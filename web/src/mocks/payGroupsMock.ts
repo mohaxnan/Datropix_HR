@@ -264,6 +264,12 @@ export function createPayGroupHandlers(db: PayrollDb, newRun: (legalEntityId: st
         .filter((run) => [old, group.id].includes(groupIdOfRun(db, run)) && run.month >= input.from_month && (!next || run.month < next))
         .sort((a, b) => a.month.localeCompare(b.month))[0];
       if (opened) return conflict('from_month', 'MONTH_OPENED', [{ field: `opened_month:${opened.month}`, code: opened.status }]);
+      // Nobody joins a group before its latest live run, whatever his next move is (q919-4): the group never adds a
+      // run before its latest one. A skipped month counts, a trial run does not; the detail names the latest run.
+      const latest = db.runs
+        .filter((run) => groupIdOfRun(db, run) === group.id && !run.is_trial && run.month > input.from_month)
+        .sort((a, b) => b.month.localeCompare(a.month))[0];
+      if (latest) return conflict('from_month', 'MONTH_OPENED', [{ field: `opened_month:${latest.month}`, code: latest.status }]);
       placeInGroup(db, employee.id, group, input.from_month);
       const body: Placement = { employee_id: employee.id, pay_group_id: group.id, from_month: input.from_month, previous_pay_group_id: old };
       return HttpResponse.json(body);

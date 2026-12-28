@@ -842,3 +842,289 @@ async fn the_month_check_and_state_name_a_group_month_that_was_never_run() {
     assert!(named("2027-02").await.is_empty());
     assert_eq!(named("2027-03").await, vec![(branch, "2027-03".to_owned())]);
 }
+
+/// The second detail of a refusal: (`<name>:<YYYY-MM>`, the code beside it).
+fn second_detail(error: &AppError) -> (&str, &str) {
+    (
+        error.details[1].field.as_str(),
+        error.details[1].code.as_str(),
+    )
+}
+
+async fn default_group_of(w: &World) -> Uuid {
+    payroll::pay_groups::list(&w.module, &caller(&w.hr), Some(w.entity))
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|g| g.is_default)
+        .unwrap()
+        .id
+}
+
+/// A membership row written past `place`, as the rows of a group that was stuck before q919-4 are.
+async fn placed_by_sql(w: &World, group: Uuid, employee: Uuid, from: &str) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, pay_group_id, from_month) \
+         VALUES ($1, $2, $3, $4, $5::date)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(employee)
+    .bind(w.entity)
+    .bind(group)
+    .bind(format!("{from}-01"))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// q919-4, the case claude-qa reproduced on PR #919: a group with nobody in it locks its first run, March. An
+/// employee with a move in March is then placed in it from February. Before the fix that was accepted (only the
+/// runs up to his next move were read), and the group could make neither February (EARLIER_THAN_LATEST) nor April
+/// (MEMBER_MONTH_UNRUN). Now the placement is refused, nothing is written and the group goes on.
+#[tokio::test]
+async fn nobody_joins_a_group_before_its_latest_run() {
+    let w = world().await;
+    let group_b = group(&w, "مجموعة ب").await;
+    let group_c = group(&w, "مجموعة ج").await;
+    let e2 = w.people[1];
+    let march = group_run(&w, group_b, "2027-03", false).await.unwrap();
+    assert_eq!(close(&w, march.id).await.status, RunStatus::Locked);
+    place(&w, group_c, e2, "2027-03").await.unwrap();
+
+    let early = place(&w, group_b, e2, "2027-02").await.unwrap_err();
+    refused(&early, ErrorCode::Conflict, "from_month", "MONTH_OPENED");
+    assert_eq!(second_detail(&early), ("opened_month:2027-03", "LOCKED"));
+    assert_eq!(members_of(&w, group_b).await, 0);
+    // An employee with no later move was refused before too, and still is.
+    let plain = place(&w, group_b, w.people[0], "2027-02")
+        .await
+        .unwrap_err();
+    refused(&plain, ErrorCode::Conflict, "from_month", "MONTH_OPENED");
+    assert_eq!(second_detail(&plain), ("opened_month:2027-03", "LOCKED"));
+
+    // The older month stays refused, and the group is not stuck: April opens.
+    let february = group_run(&w, group_b, "2027-02", false).await.unwrap_err();
+    refused(
+        &february,
+        ErrorCode::Conflict,
+        "month",
+        "EARLIER_THAN_LATEST",
+    );
+    assert_eq!(second_detail(&february), ("latest_month:2027-03", "LOCKED"));
+    group_run(&w, group_b, "2027-04", false).await.unwrap();
+}
+
+/// q919-4: "latest run" is read as the month order reads it. An open run and a skipped month count, and the
+/// refusal names the group's latest run; a trial run is no month of the payroll and does not count.
+#[tokio::test]
+async fn the_latest_run_of_a_group_counts_open_and_skipped_months_but_no_trial_run() {
+    let w = world().await;
+    let (e1, e2, e3) = (w.people[0], w.people[1], w.people[2]);
+    let away = group(&w, "مجموعة أخرى").await;
+    for employee in [e1, e2, e3] {
+        place(&w, away, employee, "2027-03").await.unwrap();
+    }
+
+    // A skipped March, then an open April: the latest one is named.
+    let skipping = group(&w, "مجموعة تتخطى").await;
+    let march = group_run(&w, skipping, "2027-03", false).await.unwrap();
+    payroll::month_order::skip(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        march.id,
+        &PayrollRunSkipInput {
+            reason: "Nobody was paid by this group".into(),
+            wages_paid_outside: true,
+        },
+    )
+    .await
+    .unwrap();
+    let skipped = place(&w, skipping, e1, "2027-02").await.unwrap_err();
+    refused(&skipped, ErrorCode::Conflict, "from_month", "MONTH_OPENED");
+    assert_eq!(second_detail(&skipped), ("opened_month:2027-03", "SKIPPED"));
+    group_run(&w, skipping, "2027-04", false).await.unwrap();
+    let open = place(&w, skipping, e2, "2027-02").await.unwrap_err();
+    refused(&open, ErrorCode::Conflict, "from_month", "MONTH_OPENED");
+    assert_eq!(second_detail(&open), ("opened_month:2027-04", "DRAFT"));
+    assert_eq!(members_of(&w, skipping).await, 0);
+
+    // A group with a trial run of March only: February is joined, and the group then runs February first.
+    let trying = group(&w, "مجموعة تجريبية").await;
+    assert!(
+        group_run(&w, trying, "2027-03", true)
+            .await
+            .unwrap()
+            .is_trial
+    );
+    place(&w, trying, e3, "2027-02").await.unwrap();
+    assert_eq!(members_of(&w, trying).await, 1);
+    group_run(&w, trying, "2027-02", false).await.unwrap();
+}
+
+/// q919-4 changes nothing from the latest run on: its own month is refused as before (a run covers it), a month after
+/// it is joined, with or without a later move of the employee.
+#[tokio::test]
+async fn joining_a_group_in_the_month_of_its_latest_run_and_after_it_is_as_before() {
+    let w = world().await;
+    let group_b = group(&w, "مجموعة ب").await;
+    let group_c = group(&w, "مجموعة ج").await;
+    let (e1, e2) = (w.people[0], w.people[1]);
+    let default = default_group_of(&w).await;
+    group_run(&w, group_b, "2027-03", false).await.unwrap();
+
+    let same = place(&w, group_b, e2, "2027-03").await.unwrap_err();
+    refused(&same, ErrorCode::Conflict, "from_month", "MONTH_OPENED");
+    assert_eq!(second_detail(&same), ("opened_month:2027-03", "DRAFT"));
+    assert_eq!(place(&w, group_b, e2, "2027-04").await.unwrap(), default);
+    // With a later move: June in another group, April and May in this one.
+    place(&w, group_c, e1, "2027-06").await.unwrap();
+    assert_eq!(place(&w, group_b, e1, "2027-04").await.unwrap(), default);
+    assert_eq!(members_of(&w, group_b).await, 2);
+}
+
+/// A group that got stuck before q919-4 (its row is written by SQL, as `place` no longer writes it): March is
+/// locked and an employee is in it from February until his move in March. The group makes neither month.
+async fn stuck_group(w: &World) -> (Uuid, Uuid) {
+    let group_b = group(w, "مجموعة ب").await;
+    let group_c = group(w, "مجموعة ج").await;
+    let e2 = w.people[1];
+    let march = group_run(w, group_b, "2027-03", false).await.unwrap();
+    close(w, march.id).await;
+    place(w, group_c, e2, "2027-03").await.unwrap();
+    placed_by_sql(w, group_b, e2, "2027-02").await;
+    let february = group_run(w, group_b, "2027-02", false).await.unwrap_err();
+    refused(
+        &february,
+        ErrorCode::Conflict,
+        "month",
+        "EARLIER_THAN_LATEST",
+    );
+    let april = group_run(w, group_b, "2027-04", false).await.unwrap_err();
+    refused(&april, ErrorCode::Conflict, "month", "MEMBER_MONTH_UNRUN");
+    assert_eq!(second_detail(&april), ("unrun_month:2027-02", "NO_RUN"));
+    (group_b, e2)
+}
+
+/// The way out of a group that is already stuck, as the web sentence names it: the employee is put back in his
+/// previous group from that same month while that group has no run of it, and the stuck group's next month opens.
+#[tokio::test]
+async fn a_stuck_group_opens_once_its_member_is_back_in_a_previous_group_without_a_run() {
+    let w = world().await;
+    let default = default_group_of(&w).await;
+    let (group_b, e2) = stuck_group(&w).await;
+    assert_eq!(place(&w, default, e2, "2027-02").await.unwrap(), group_b);
+    assert_eq!(members_of(&w, group_b).await, 0);
+    group_run(&w, group_b, "2027-04", false).await.unwrap();
+    // The previous group pays him February: its run of that month holds all three people.
+    let february = default_run(&w, "2027-02").await.unwrap();
+    assert_eq!(calculate(&w, february.id).await.employee_count, 3);
+}
+
+/// The same way out is closed once the previous group has a run of that month (the month keeps its people), and
+/// also when it has a run of a later month only (q919-4: it could never run February for him). The group stays
+/// stuck: the way out of that state is T-0116 q919-6.
+#[tokio::test]
+async fn a_stuck_group_stays_stuck_when_the_previous_group_ran_that_month_or_a_later_one() {
+    for ran in ["2027-02", "2027-03"] {
+        let w = world().await;
+        let default = default_group_of(&w).await;
+        let (group_b, e2) = stuck_group(&w).await;
+        default_run(&w, ran).await.unwrap();
+        let back = place(&w, default, e2, "2027-02").await.unwrap_err();
+        refused(&back, ErrorCode::Conflict, "from_month", "MONTH_OPENED");
+        assert_eq!(
+            second_detail(&back),
+            (format!("opened_month:{ran}").as_str(), "DRAFT")
+        );
+        assert_eq!(members_of(&w, group_b).await, 1, "{ran}");
+        let april = group_run(&w, group_b, "2027-04", false).await.unwrap_err();
+        refused(&april, ErrorCode::Conflict, "month", "MEMBER_MONTH_UNRUN");
+    }
+}
+
+/// What the other session of [`while_written`] writes, past the module.
+#[derive(Clone, Copy)]
+enum Written {
+    /// A DRAFT live run of the group for March 2027.
+    MarchRun(Uuid),
+    /// The employee in the group from February 2027.
+    FebruaryMember(Uuid, Uuid),
+}
+
+/// Another session holds the month order of the legal entity and writes `written` in it; it commits once `racing`
+/// stands in front of the lock.
+async fn while_written<T>(w: &World, written: Written, racing: impl Future<Output = T>) -> T {
+    let mut gate = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('payroll.month_order:' || $1::text, 0))",
+    )
+    .bind(w.entity)
+    .execute(&mut *gate)
+    .await
+    .unwrap();
+    let tenant = *w.tenant.tenant_id.as_uuid();
+    match written {
+        Written::MarchRun(group) => sqlx::query(
+            "INSERT INTO payroll_runs (tenant_id, legal_entity_id, pay_group_id, period_start, period_end, \
+             created_by_membership_id) VALUES ($1, $2, $3, DATE '2027-03-01', DATE '2027-03-31', $4)",
+        )
+        .bind(tenant)
+        .bind(w.entity)
+        .bind(group)
+        .bind(w.hr.membership_id),
+        Written::FebruaryMember(group, employee) => sqlx::query(
+            "INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, pay_group_id, \
+             from_month) VALUES ($1, $2, $3, $4, DATE '2027-02-01')",
+        )
+        .bind(tenant)
+        .bind(employee)
+        .bind(w.entity)
+        .bind(group),
+    }
+    .execute(&mut *gate)
+    .await
+    .unwrap();
+    let (answer, ()) = tokio::join!(racing, async {
+        one_waits(w).await;
+        gate.commit().await.unwrap();
+    });
+    answer
+}
+
+/// q919-4, the race in both directions: a placement and a new run of the group take the month-order lock before
+/// they decide, so whichever comes second sees the other. A placement from February never passes a March run being
+/// made, and a March run never passes a placement from February being written.
+#[tokio::test]
+async fn a_placement_and_a_new_run_of_the_group_never_pass_each_other() {
+    let w = world().await;
+    let group_c = group(&w, "مجموعة ج").await;
+    let e2 = w.people[1];
+    place(&w, group_c, e2, "2027-03").await.unwrap();
+
+    let running = group(&w, "مجموعة ب").await;
+    let late = while_written(
+        &w,
+        Written::MarchRun(running),
+        place(&w, running, e2, "2027-02"),
+    )
+    .await
+    .unwrap_err();
+    refused(&late, ErrorCode::Conflict, "from_month", "MONTH_OPENED");
+    assert_eq!(second_detail(&late), ("opened_month:2027-03", "DRAFT"));
+    assert_eq!(members_of(&w, running).await, 0);
+
+    let joined = group(&w, "مجموعة د").await;
+    let passed = while_written(
+        &w,
+        Written::FebruaryMember(joined, e2),
+        group_run(&w, joined, "2027-03", false),
+    )
+    .await
+    .unwrap_err();
+    refused(&passed, ErrorCode::Conflict, "month", "MEMBER_MONTH_UNRUN");
+    assert_eq!(second_detail(&passed), ("unrun_month:2027-02", "NO_RUN"));
+}

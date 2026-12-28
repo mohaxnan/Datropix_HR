@@ -200,12 +200,16 @@
     "waiting": "The settlement is waiting for approval.",
     "openRequest": "Open the approval request",
     "draftHint": "Draft: recalculate if the salary, leave balance or loans changed, then send it for approval.",
-    "provisional": "Provisional settlement: not approved yet."
+    "provisional": "Provisional settlement: not approved yet.",
+    "confirmationOutdated": "The settlement was not sent: the amount changed since it was confirmed. Recalculate, check the new amounts, confirm them again, then send it for approval."
   },
   "terms": {
     "title": "Recalculate",
     "hint": "The settlement is recalculated with today's data. Change the reason or the last working day if needed.",
-    "submit": "Recalculate"
+    "submit": "Recalculate",
+    "error": {
+      "fromExitCase": "This settlement belongs to an exit case: change the last working day or the reason on the exit case, not on the settlement."
+    }
   },
   "doc": {
     "title": "Final settlement and end-of-service dues",

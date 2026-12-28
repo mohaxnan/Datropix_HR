@@ -11,6 +11,7 @@
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0173 E10 failing notice #790)
 # NOTEBOOK — claude-backend
 
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0250 nobody joins a group before its latest run, q919-4)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0237 policy order follow-up)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0254 S5 server, team calendar read)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S4 server #801)
@@ -34,6 +35,17 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 IN REVIEW (draft PR pushed; local checks green except workspace clippy, NOT run: disk 19 GB while #917 built) T-0250 "nobody joins a
+  group before its latest run" (branch task/T-0250-place-before-latest from main, own agent worktree, no migration). T-0116
+  q919-4, q919-5, part of q917-5. `pay_groups::place` -> `refuse_before_latest_run` after the old check: 409 `from_month`
+  MONTH_OPENED (reused: the web sentence already says "choose a month after the latest run of the two groups"), detail
+  `opened_month` = the new group's latest live run. `place` is the only writer of `payroll_pay_group_members`. The same
+  rule also closes the move-back route when the previous group has only a later run (it would get stuck itself): row q919-6
+  holds the way out for groups already stuck. `NO_INPUT_ACTIONS` + `people.employee_file_update.export` / `.check`.
+  LESSONS: a contract change of descriptions only needs no drift fix (the tool strips descriptions) but `schema.d.ts`
+  carries them, so regenerate and compare. A stuck state that the fixed writer no longer makes is built in a test by SQL
+  as `app_user` inside `begin_tenant` (it has INSERT on the members table). When told not to compile: write, commit
+  locally, report, wait; then prove "failed before" with `git apply -R` on the fix file only.
 - 2026-12-28 IN REVIEW (draft PR, all local checks green) T-0250 group correctness (branch task/T-0250-group-correctness, stacked on #868 = base
   origin/task/T-0251-s1-server, own agent worktree, no migration). T-0116 q852-1, -4, -5 (race), -6 (server). One rule for
   "the employee's group in the run's month": Rust `pay_groups::employee_groups_at`, SQL macro `pay_groups::run_pays!(run alias,

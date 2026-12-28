@@ -83,6 +83,11 @@ its own run per month. One default group keeps today's behaviour, so a company t
 - Screenshots / logs: PR #852 checks.
 - S1 web = CI on PR #866, node job green at 5419eadb (29 new tests; entry 93.8 kB of 101, start-up 450.2 kB of 495; no local npm / vitest on this machine). New tests: `web/src/modules/payroll/payGroups/payGroupsModel.test.ts`,
   `payGroups.test.tsx` (screen, members, run list and dialogs, nobody to pay); `payrollModel.test.ts` (the `?group=` query).
+- Place before the latest run (q919-4, branch task/T-0250-place-before-latest), local on 2026-12-28: fmt clean; payroll
+  `--lib` 181 passed; `pay_groups_db` 18 passed (6 new; 4 of them fail with the fix switched off); with `payroll_db`,
+  `month_order_db`, `skip_items_db`, `month_db`, `trial_db`, `carry_db` 123 passed; api `permission_matrix` + `money_types`
+  10 passed; contract check OK; web lint + typecheck clean, payroll + eos + people 1139 passed, i18n 32 passed, build
+  inside the budget. Not run locally: workspace clippy (disk), and nothing again after the merge of main b6f8e3f01.
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-01). Nothing built or run.
@@ -99,5 +104,16 @@ its own run per month. One default group keeps today's behaviour, so a company t
   carry the optional `unrun_pay_group_months` (contract additive). Tests failed before, pass now: carry_db (1), sheet_pay_db (1 + 1
   guard), pay_groups_db (2; + 1 for the new field). Not done: the web part of q852-6; q852-2, -3, -7, -8, -9; `carry::next_start`
   is still per entity (safe).
+- 2026-12-28 claude-backend: nobody joins a group before its latest run (T-0116 q919-4, q919-5; branch
+  task/T-0250-place-before-latest, no migration). `pay_groups::place` also refuses a month before the latest live run of
+  the new group, whatever the employee's next move is: 409 `from_month` MONTH_OPENED, detail `opened_month:<YYYY-MM>` =
+  that latest run and its status (`refuse_before_latest_run`; SKIPPED counts, a trial run does not, as the month order
+  reads it; under the month-order lock). `place` is the only writer of `payroll_pay_group_members` (no bulk or import
+  path, no row on hire or on a legal-entity change: an employee without a row of the run's legal entity is in its
+  default group). Carried amounts, calculations and existing runs: nothing changes. Contract: descriptions only. Web:
+  the three "later run" sentences say when the move back is accepted; the mock has the same rule. Not built: a way out
+  for a group that is already stuck (T-0116 q919-6, before the first customer with several pay groups). Also in the PR,
+  asked by claude-orch: `people.employee_file_update.export` / `.check` in `NO_INPUT_ACTIONS` (not `.commit`), and the
+  web texts of q917-5 on the settlement page.
 - 2026-12-27 claude-web: S1 web, PR #866. `/payroll/pay-groups` (payroll.run.read; controls with payroll.run.manage): groups per legal entity with the default one marked, new group, rename, on / off, placing an employee from a month; refusals in sentences (GROUP_HAS_UNRUN_MONTHS and MONTH_OPENED name their month). Runs: group badge in the list and on the run, `?group=` filter, group choice in the new-run and trial dialogs only where an entity has an own group that is on, trial offer per pay group; `nobody_to_pay` said in words, no payment step. Linked from the payroll settings card and the runs list. Not built: a list of the members of a group (no route in the contract), reach limited to chosen groups (server note above). The month check / month page still read the default group's run (server note above): no change on the web.
 - 2026-12-28 claude-web: web part of q852-6, in PR of branch `task/T-0251-s1-web` (with T-0251 S1 web). The month page names each pay group that has people for a month it never ran, with its oldest such month and a link to the new-run dialog of that month and group (`unrun_pay_group_months` of the month state, else of the last check; said once; nothing when the list is empty or left out); the month card on the runs page counts them after a check. Without `payroll.run.manage` the groups are named without the link. Tests `payGroups/unrunMonths.test.tsx` (11).
