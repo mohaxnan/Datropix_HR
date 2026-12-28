@@ -318,8 +318,9 @@ function notFound() {
 function invalid(details: Array<{ field: string; code: string }>) {
   return HttpResponse.json({ error: { code: 'VALIDATION_FAILED', message: 'invalid', request_id: null, details } }, { status: 422 });
 }
+/** Like the server (`tasks::conflict`): 409 `CONFLICT`, the reason is the code of the `task` detail. */
 function conflict(code: string) {
-  return HttpResponse.json({ error: { code, message: code, request_id: null, details: [] } }, { status: 409 });
+  return HttpResponse.json({ error: { code: 'CONFLICT', message: code, request_id: null, details: [{ field: 'task', code }] } }, { status: 409 });
 }
 
 const LIST_FIELDS = [
@@ -567,6 +568,7 @@ export function createTasksHandlers(db: TasksDb): RequestHandler[] {
       const task = find(params.id);
       if (!task) return notFound();
       const body = (await request.json()) as Schemas['TaskReassignInput'];
+      if (typeof body.version === 'number' && body.version !== task.version) return conflict('STATE_CHANGED');
       const from = task.assignee?.membership_id ?? task.pool_role?.id ?? null;
       task.assignee = body.assignee_membership_id ? member(body.assignee_membership_id) : null;
       task.in_pool = !body.assignee_membership_id;

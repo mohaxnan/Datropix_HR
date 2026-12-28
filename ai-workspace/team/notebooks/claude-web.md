@@ -2041,3 +2041,18 @@
 - Mock: `confirmMockExit(db, rules, tasks, employeeId, settlementId)` runs the chosen plan like the engine; the demo
   leaver is `people.employees[5]`, settlement `b0000000-0000-4000-8000-000000000001`.
 - Left open: see the card, "S1 web as built".
+
+## 2026-12-28 — T-0116: web reads conflict codes where the server sends them (branch `task/T-0116-web-stale-codes`, draft PR)
+- The error envelope: the top-level `code` is only one of the contract's `ErrorCode` values (CONFLICT, FORBIDDEN,
+  VALIDATION_FAILED …). Every reason (STATE_CHANGED, IN_USE, NEEDS_PROOF, RECORDER_CANNOT_DECIDE …) is a `details[].code`.
+  Never compare `failure.code` with a reason. In tasks: `knownFailureKey(failure) === STALE_KEY` (`TaskDialogs.tsx`);
+  for rules and plans: `ruleModel.isStale` (field `version`). Task conflicts use field `task`.
+- A mock written from a doc comment ("409 STATE_CHANGED") hides the bug: correct the mock FIRST and watch which tests fail.
+- How to sweep for it: one temporary line in `lib/apiResult.ts` `failureFromResponse` that appends every top-level code
+  outside the enum to a file, then one full test run. It found four in 3451 tests. Remove the line before committing.
+- A stale dialog: the owner reloads (`onStale`), the dialog stays mounted and reads `task.version` from its prop, so the
+  retry carries the new version and nothing typed is lost. The host must keep showing the last task while it reloads
+  (`TaskRoutePage` did; the drawer in `TasksPage` did not).
+- Trap (zsh): `F="a b c"; git diff -- $F` passes ONE argument. Use an array: `F=(a b c)`.
+- Server facts: a pattern in use answers `people_count` IN_USE with no number (the count is the list's); the recorder's
+  refusal is 403 FORBIDDEN + `objection_id` RECORDER_CANNOT_DECIDE.

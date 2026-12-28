@@ -467,7 +467,7 @@ export function createScheduleHandlers(db: ScheduleDb): RequestHandler[] {
       if (!pattern) return errorBody(404, 'NOT_FOUND');
       if (pattern.is_default) return errorBody(409, 'DEFAULT_PATTERN');
       const count = peopleCount(pattern);
-      if (count > 0) return errorBody(409, 'IN_USE', [{ field: 'people_count', code: String(count) }]);
+      if (count > 0) return errorBody(409, 'CONFLICT', [{ field: 'people_count', code: 'IN_USE' }]);
       pattern.active = false;
       return HttpResponse.json(withCount(pattern));
     }),
