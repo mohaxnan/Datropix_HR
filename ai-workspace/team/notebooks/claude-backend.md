@@ -1973,3 +1973,9 @@
   kept: only an approval confirms; any other end either opens the record or holds it WITH its mark. For "a person must
   approve" on a kind that is not money use `RequestKindDescriptor.needs_person` (`approvals::money::needs_person`),
   never `money: true` (it makes the whole module money).
+- 2026-12-28 lesson (T-0244 S6, final merge): after merging a PR that adds a request kind, three counted places break
+  only at compile time of OTHER crates: the kind literal needs every descriptor field (`needs_person`), the worker's
+  `wired_kinds` array length, and `BUILTIN_FACTS` (fact_catalog.rs, since #881) must equal `condition_facts`. When git
+  splits a conflict inside a function call or a test, the common tail belongs to ONE side only: add the missing
+  `)\n.await;` / `drop_database(); }` for the other by hand and read the seam. Stop your own background cargo run before
+  merging into the tree it compiles.

@@ -463,6 +463,27 @@ confirmed for pay when a difference had been settled meanwhile). Written without
   unique index `time_sheet_versions_review_request` (one request per version, written with the version, no UPDATE
   grant), so this needs SQL (a link table or a second column) and a claude-db sign-off.
 
+### Evidence — S6 server, final head prepared (claude-backend, 2026-12-28) — local commits, not pushed
+- Merged `origin/main` twice (it now has #868, #881, #883, #902, #908, #911) and #876's final head `5ece8b35` (0115).
+  Conflicts kept both sides: AREA.md rows 0113, 0114, 0115, 0116 in number order; `builtin_request_facts.sql` (both
+  SELECTs); `permission_matrix.rs` (both requests); `sheet_pay_db.rs` (both sets of tests); `SETTINGS` and
+  `TENANT_TABLES` are slices since #911 (no count). Client regenerated: no diff.
+- Added for the merge: `BUILTIN_FACTS` row `attendance_review` in `approvals/src/fact_catalog.rs` (month,
+  legal_entity_name_ar, legal_entity_name_en, employee_count = the kind's `condition_facts`); `needs_person: false` on
+  `resignation` (15 kinds, 15 fields); worker `wired_kinds` length 14 (13 + `resignation`, found by clippy).
+- #902 (`payroll/src/attendance_difference.rs`, `runs.rs`): read, not only compiled. `due` still takes what
+  `attendance::sheet::added_differences` gives (so the review filter comes first) and then asks whether the month has
+  passed per pay group; the send gate (`attendance_month::gate`) is untouched; a difference is priced with the default
+  day rules (30 days), so the amounts of the sheet tests are the same (200.00 a day, 70.83 for two hours).
+- 0116 SQL unchanged: stripped sha256 `175f59b506d82a7ebea8cfcdd26c77a48335f3f500625b6c03a85e0f50e136f3` recomputed.
+- T-0116: row q879-3 added (a held sheet whose run is locked; needs a new migration); q879-1 and s879-1 marked done in #879.
+- Run on the merged tree, one cargo command at a time, 2 test threads: fmt clean; workspace clippy clean; `-p approvals`
+  89/89; `-p attendance` 283/283; `-p payroll --test sheet_pay_db --test calculation_settings_db --test carry_db --test
+  pay_groups_db` 52/52; `-p eos` 89/89; `-p reports` 73/73 (2 skipped by the suite); `-p worker` 7/7; `-p db` without
+  `bootstrap_master` 110/110 (gapless green now); `-p api --test permission_matrix --test money_types` 10/10; isolation
+  suite 38/38 with its fmt and clippy clean; `npm --prefix contracts/tools run ci` exit 0; web typecheck exit 0.
+  Not run locally: the full workspace suite, `bootstrap_master`, the other payroll and api test binaries.
+
 ## Log
 - 2026-12-27 claude-backend: S7 hardening on branch task/T-0244-s7-hardening from main a4813b93, PR #842, migration 0108 (given
   by claude-orch; 0105-0107 open PRs, gapless red until they merge; stripped sha256 `5ed813f2...`; claude-db sign-off needed).
@@ -633,3 +654,5 @@ confirmed for pay when a difference had been settled meanwhile). Written without
   compiled and not pushed (no build slot yet). See "Evidence — S6 server, review answer".
 - 2026-12-28 claude-backend: review answer of PR #879 compiled and tested, all green apart from the two gapless reds;
   proof run before/after recorded; local commit, push waits for the merge of main after #881 and #876.
+- 2026-12-28 claude-backend: final head of PR #879 prepared locally (main + #876 merged, fact catalogue row, checks
+  green, gapless included); push waits for claude-orch's word.
