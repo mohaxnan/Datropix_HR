@@ -17,6 +17,7 @@ use approvals::designer::{
     AudiencePreview, AvailableTypePage, DryRun, DryRunInput, PublishCheck, PublishInput,
     RequestForm, RequestFormInput,
 };
+use approvals::fact_catalog::ConditionFactCatalogue;
 use approvals::overview::{OverviewFilter, RequestOverviewPage};
 use approvals::remind::RequestReminder;
 use approvals::requests::{
@@ -634,6 +635,31 @@ pub async fn dry_run_request(
 }
 
 // --- chains ---------------------------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/approvals/request-types/{request_type_id}/condition-facts",
+    tag = "approvals",
+    operation_id = "listConditionFacts",
+    params(RequestTypePath),
+    responses(
+        (status = 200, description = "The facts a path condition of this request type may read, each with its value type, its operators and its choices: the module's facts of a built-in type, the form fields a condition can read (draft, else published), `request.on_behalf` and the employee facts. A changed or new condition is held against this list when a path is saved. Needs approvals.type.manage.", body = ConditionFactCatalogue),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_condition_facts(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<RequestTypePath>,
+) -> Result<ApiJson<ConditionFactCatalogue>, ApiError> {
+    let catalogue = approvals::designer::condition_facts(
+        &engine(&state),
+        &caller(&state, principal),
+        path.request_type_id,
+    )
+    .await?;
+    Ok(ApiJson(catalogue))
+}
 
 #[utoipa::path(
     get,

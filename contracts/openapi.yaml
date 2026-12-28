@@ -244,6 +244,62 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/calendar:
+    get:
+      tags: [ leave ]
+      operationId: listLeaveCalendar
+      description: |-
+        The team leave calendar (T-0254 S5): the PENDING and APPROVED leave requests that touch `from`..`to` (a leave
+        that starts before `from` or ends after `to` is included, with its own dates), of every employee your
+        `leave.request.read` covers (your team, your org unit, your legal entity or the whole company, as the role is
+        assigned) and your own. Needs `leave.request.read` at any scope. Earliest start first; paged like every list:
+        read on while `page.has_more`. A leave of a private type reads as code `private` with the names "إجازة" /
+        "Leave" outside its circle, by the rule of `listLeaveRequests`. Only what a calendar shows is sent: no note,
+        event date, paper, pay or balance. Refused and cancelled requests are never listed. 400 `to` BEFORE_FROM;
+        `to` RANGE_TOO_LONG for more than 62 days.
+      parameters:
+        - name: from
+          in: query
+          description: First day of the range.
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: Last day of the range, inclusive; at most 62 days from `from` to `to`.
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of the pending and approved leave that touches the range, earliest start first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveCalendarPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/leave/day-count:
     get:
       tags: [ leave ]
@@ -7592,6 +7648,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DryRun"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/request-types/{request_type_id}/condition-facts:
+    get:
+      tags:
+        - "approvals"
+      operationId: "listConditionFacts"
+      parameters:
+        - name: "request_type_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "200":
+          description: "The facts a path condition of this request type may read, each with its value type, its operators and its choices: the module's facts of a built-in type, the form fields a condition can read (draft, else published), `request.on_behalf` and the employee facts (legal entity, org unit, work location, position, direct manager, contract type, months of service, in probation: the facts an employee group may read, nothing beyond them). A changed or new condition is held against this list when a path is saved: `condition….field` UNKNOWN_FACT, `condition….op` NOT_FOR_THIS_FACT, `condition….value` INVALID_VALUE; a path saved earlier keeps its condition while it is sent back unchanged. Needs approvals.type.manage."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConditionFactCatalogue"
         default:
           description: "Any error, in the standard error format."
           content:
@@ -21969,6 +22050,31 @@ components:
           type:
             - string
             - "null"
+    PayGroupUnrunMonth:
+      type: object
+      description: "A pay group that has somebody placed in it for a month it never ran (q852-6)."
+      required:
+        - pay_group_id
+        - name_ar
+        - name_en
+        - is_default
+        - month
+      properties:
+        pay_group_id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type:
+            - string
+            - "null"
+        is_default:
+          type: boolean
+        month:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          description: "`YYYY-MM`: the oldest month somebody is placed in the group for that has no run of it, skipped ones counted as runs and trial runs not. The group runs or skips it under `POST /v1/payroll/pay-groups/{id}/runs`."
     SuppressionReason:
       type: string
       description: Why a member is not mailed. PERMANENT_REFUSAL = the mail server refused the address for good (a new login e-mail lifts it); HR_MARKED = HR marked the member.
@@ -23117,6 +23223,57 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/LeaveRequest"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    LeaveCalendarEntry:
+      type: object
+      description: One leave on the team calendar (T-0254 S5).
+      required: [ request_id, employee, leave_type_code, leave_type_name_ar, leave_type_name_en, start_date, end_date, days_x100, status ]
+      properties:
+        request_id:
+          type: string
+          format: uuid
+          description: The leave request.
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        leave_type_code:
+          type: string
+          description: "`private` for a private type the reader may not see (then the names are \"إجازة\" / \"Leave\")."
+        leave_type_name_ar:
+          type: string
+        leave_type_name_en:
+          type: string
+        start_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: May lie before `from`.
+        end_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: Inclusive; may lie after `to`.
+        counted_dates:
+          type: [ array, "null" ]
+          items:
+            $ref: "#/components/schemas/CivilDate"
+          description: The dates the request counts, in order, as stored at submit. Left out for requests sent before it was kept.
+        half_day:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/HalfDay"
+          description: The half of the day and its clock times. Left out for a request of whole days.
+        days_x100:
+          type: integer
+          format: int64
+          description: "Hundredths of a day the request takes: 50 for a half day."
+        status:
+          $ref: "#/components/schemas/LeaveStatus"
+          description: PENDING or APPROVED; refused and cancelled requests are never listed.
+    LeaveCalendarPage:
+      type: object
+      required: [ items, page ]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaveCalendarEntry"
         page:
           $ref: "#/components/schemas/PageInfo"
     LeaveStatus:
@@ -30088,7 +30245,7 @@ components:
           type:
             - "object"
             - "null"
-          description: "Safe condition (`all` / `any` / `{field, op, value}`); null = matches everything (fallback). Besides form and module facts, `request.on_behalf` (yes/no, set by the server: someone other than the employee filed it) is on every type."
+          description: "Safe condition (`all` / `any` / `{field, op, value}`); null = matches everything (fallback). Besides form and module facts, `request.on_behalf` (yes/no, set by the server: someone other than the employee filed it) is on every type. The facts a condition may read, with their types and operators: `GET /v1/approvals/request-types/{request_type_id}/condition-facts`."
         name:
           type: "string"
           description: "1–200 characters."
@@ -30115,6 +30272,71 @@ components:
             $ref: "#/components/schemas/Chain"
         page:
           $ref: "#/components/schemas/PageInfo"
+    ConditionFact:
+      type: "object"
+      description: "One fact a condition of this request type may read."
+      required:
+        - "field"
+        - "source"
+        - "key"
+        - "value_type"
+        - "operators"
+        - "reference"
+        - "options"
+        - "field_type"
+        - "label_ar"
+        - "label_en"
+      properties:
+        field:
+          type: "string"
+          description: "As written in a condition leaf: `request.days`, `employee.work_location_id`."
+        source:
+          $ref: "#/components/schemas/FactSource"
+        key:
+          type: "string"
+        value_type:
+          $ref: "#/components/schemas/FactValueType"
+        operators:
+          type: "array"
+          items:
+            type: "string"
+          description: "The operators a leaf on this fact may use, as its `op` writes them: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `in`, `not_in`, `is_set`, `is_not_set`."
+        reference:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/FactReference"
+        options:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/FactOption"
+          description: "The choices of a CODE fact with a fixed list (empty otherwise)."
+        field_type:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/FieldType"
+        label_ar:
+          type:
+            - "string"
+            - "null"
+          description: "A form field: its label. Null for the fixed facts, which the screen words."
+        label_en:
+          type:
+            - "string"
+            - "null"
+    ConditionFactCatalogue:
+      type: "object"
+      description: "The facts a condition of one request type may read."
+      required:
+        - "facts"
+        - "open_request_facts"
+      properties:
+        facts:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/ConditionFact"
+        open_request_facts:
+          type: "boolean"
+          description: "A company type without a form: its requests carry whatever names the sender gives, so a `request.*` name outside this list is accepted too (and holds only when a request has it)."
     Decision:
       type: "string"
       description: "A step decision."
@@ -31236,6 +31458,56 @@ components:
         - "ANYONE"
         - "TEAM"
         - "SAME_UNIT"
+    FactOption:
+      type: "object"
+      description: "One choice of a CODE fact. A form field's choice carries its labels; a built-in code is worded by the screen."
+      required:
+        - "code"
+        - "label_ar"
+        - "label_en"
+      properties:
+        code:
+          type: "string"
+        label_ar:
+          type:
+            - "string"
+            - "null"
+        label_en:
+          type:
+            - "string"
+            - "null"
+    FactReference:
+      type: "string"
+      description: "The record a REFERENCE fact points at, where the screen reads its choices. ORG_UNIT = exactly this unit; EMPLOYEE = an employee id (the direct manager); LEAVE_TYPE / VIOLATION = the code of the company's leave type / violation; LOAN = the loan a change request is about."
+      enum:
+        - "LEGAL_ENTITY"
+        - "ORG_UNIT"
+        - "WORK_LOCATION"
+        - "POSITION"
+        - "EMPLOYEE"
+        - "LEAVE_TYPE"
+        - "VIOLATION"
+        - "LOAN"
+    FactSource:
+      type: "string"
+      description: "Where a fact is read from: REQUEST = `request.*`, the request itself; EMPLOYEE = `employee.*`, the person the request is about."
+      enum:
+        - "REQUEST"
+        - "EMPLOYEE"
+    FactValueType:
+      type: "string"
+      description: "How the value of a fact is read. NUMBER a whole number; AMOUNT halalas; SHARE_BP basis points (10000 = all); YES_NO true / false; CODE one code of a closed list; REFERENCE the id (or company code) of a record; DATE `YYYY-MM-DD`; MONTH `YYYY-MM`; TIME `HH:MM`; TEXT free or joined text (only `is_set` / `is_not_set`)."
+      enum:
+        - "NUMBER"
+        - "AMOUNT"
+        - "SHARE_BP"
+        - "YES_NO"
+        - "CODE"
+        - "REFERENCE"
+        - "DATE"
+        - "MONTH"
+        - "TIME"
+        - "TEXT"
     FieldOption:
       type: "object"
       required:
@@ -38029,6 +38301,12 @@ components:
           $ref: "#/components/schemas/OpenDifferenceSum"
           description: >-
             The sums of `open_differences`.
+        unrun_pay_group_months:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayGroupUnrunMonth"
+          description: >-
+            `run_id` is the run of the default pay group only. These are the pay groups of the legal entity that have somebody placed for a month up to this one and never ran it (T-0250, q852-6): nobody pays those people for it until the group runs or skips that month. Empty for a legal entity without placed people.
     PayrollMonthState:
       type: object
       description: >-
@@ -38070,6 +38348,12 @@ components:
             $ref: "#/components/schemas/PayrollMonthStep"
           description: >-
             All six, in order.
+        unrun_pay_group_months:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayGroupUnrunMonth"
+          description: >-
+            `run` and the steps are of the default pay group only. These are the pay groups of the legal entity that have somebody placed for a month up to this one and never ran it (T-0250, q852-6). Empty for a legal entity without placed people.
     PayrollMonthStep:
       type: object
       description: >-
@@ -41849,7 +42133,7 @@ components:
           type: [string, "null"]
           description: >-
             CARRIED only: `YYYY-MM`, it goes with the salary of this month: the run it was tied to when that run was sent, else the
-            next run of the legal entity that was not sent yet. Null otherwise, and when no such run exists yet.
+            next run of the employee's pay group that was not sent yet. Null otherwise, and when no such run exists yet.
         since:
           $ref: "#/components/schemas/Timestamp"
           description: >-
@@ -42097,7 +42381,7 @@ components:
             - string
             - "null"
           format: uuid
-          description: "The later run; null while the legal entity has no open one."
+          description: "The later run; null while the employee's pay group has no open one."
         month:
           type:
             - string

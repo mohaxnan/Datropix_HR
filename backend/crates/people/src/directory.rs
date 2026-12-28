@@ -18,7 +18,7 @@ use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::AppError;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -520,20 +520,17 @@ impl OrgDirectory for PeopleDirectory {
         Box::pin(crate::heads::approver_for(tx, of, subject_ref, excluded))
     }
 
-    fn facts<'a>(&'a self, tx: &'a mut TenantTx, subject_ref: Uuid) -> OrgFuture<'a, Facts> {
-        Box::pin(async move {
-            let mut facts = Facts::new();
-            if let Some(employee) = employee_facts(tx, subject_ref).await? {
-                facts.insert(
-                    "legal_entity_id".to_owned(),
-                    Value::String(employee.legal_entity_id.to_string()),
-                );
-                if let Some(unit) = employee.org_unit_id {
-                    facts.insert("org_unit_id".to_owned(), Value::String(unit.to_string()));
-                }
-            }
-            Ok(facts)
-        })
+    fn facts<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        subject_ref: Uuid,
+        today: NaiveDate,
+    ) -> OrgFuture<'a, Facts> {
+        Box::pin(crate::groups::resolve::condition_facts(
+            tx,
+            subject_ref,
+            today,
+        ))
     }
 
     fn names<'a>(

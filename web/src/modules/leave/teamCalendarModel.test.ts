@@ -2,35 +2,38 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DayPart, LeaveRequest } from './leaveTypes';
 import { monthDays } from './leaveModel';
 import {
-  type CalendarRequest,
+  type CalendarLeave,
   DEFAULT_CALENDAR_VIEW,
   calendarViewKey,
+  countsOn,
   dayCounts,
+  holds,
+  leavesOn,
   loadCalendarView,
   overlapOn,
   overlapSpans,
   partsOf,
-  requestsOn,
   saveCalendarView,
 } from './teamCalendarModel';
 
 /** Team calendar counters, overlaps and the kept view (T-0254 S5). People are letters; no real data. */
 
 let next = 0;
-function leave(employee: string, start: string, end: string, status: LeaveRequest['status'] = 'APPROVED', part?: DayPart): CalendarRequest {
+function leave(employee: string, start: string, end: string, status: LeaveRequest['status'] = 'APPROVED', part?: DayPart, counted?: string[]): CalendarLeave {
   next += 1;
   return {
-    id: `r${String(next).padStart(3, '0')}`,
-    employee_id: employee,
+    request_id: `r${String(next).padStart(3, '0')}`,
+    employee: { id: employee },
     start_date: start,
     end_date: end,
     status,
+    ...(counted ? { counted_dates: counted } : {}),
     ...(part ? { half_day: { day_part: part, start_time: '08:00', end_time: '12:00', starts_next_day: false, ends_next_day: false } } : {}),
   };
 }
 
 const MARCH = monthDays('2027-03');
-const who = (requests: readonly CalendarRequest[]) => requests.map((request) => request.employee_id).sort();
+const who = (leaves: readonly CalendarLeave[]) => leaves.map((one) => one.employee.id).sort();
 
 beforeEach(() => {
   next = 0;
@@ -40,21 +43,72 @@ beforeEach(() => {
 describe('who is off on a day', () => {
   it('holds the first and the last date, and nothing outside them', () => {
     const request = leave('a', '2027-03-10', '2027-03-12');
-    expect(requestsOn([request], '2027-03-09')).toEqual([]);
-    expect(requestsOn([request], '2027-03-10')).toEqual([request]);
-    expect(requestsOn([request], '2027-03-12')).toEqual([request]);
-    expect(requestsOn([request], '2027-03-13')).toEqual([]);
+    expect(leavesOn([request], '2027-03-09')).toEqual([]);
+    expect(leavesOn([request], '2027-03-10')).toEqual([request]);
+    expect(leavesOn([request], '2027-03-12')).toEqual([request]);
+    expect(leavesOn([request], '2027-03-13')).toEqual([]);
   });
 
   it('leaves out rejected and cancelled requests', () => {
     const requests = [leave('a', '2027-03-10', '2027-03-10', 'REJECTED'), leave('b', '2027-03-10', '2027-03-10', 'CANCELLED')];
-    expect(requestsOn(requests, '2027-03-10')).toEqual([]);
+    expect(leavesOn(requests, '2027-03-10')).toEqual([]);
   });
 
   it('a half-day leave takes its half, a leave of whole days both', () => {
     expect(partsOf(leave('a', '2027-03-10', '2027-03-10', 'APPROVED', 'SECOND_HALF'))).toEqual(['SECOND_HALF']);
     expect(partsOf(leave('a', '2027-03-10', '2027-03-11'))).toEqual(['FIRST_HALF', 'SECOND_HALF']);
     expect(partsOf({ half_day: null })).toEqual(['FIRST_HALF', 'SECOND_HALF']);
+  });
+});
+
+describe('the days a leave counts (o-S5-4)', () => {
+  // Thursday 11 to Monday 15 March 2027; Friday 12 and Saturday 13 are this person's rest days.
+  const counted = ['2027-03-11', '2027-03-14', '2027-03-15'];
+  const overWeekend = () => leave('a', '2027-03-11', '2027-03-15', 'APPROVED', undefined, counted);
+
+  it('holds every date from the first to the last, and counts only the counted ones', () => {
+    const one = overWeekend();
+    expect(['2027-03-10', '2027-03-11', '2027-03-12', '2027-03-13', '2027-03-14', '2027-03-15', '2027-03-16'].map((day) => [holds(one, day), countsOn(one, day)])).toEqual([
+      [false, false],
+      [true, true],
+      [true, false],
+      [true, false],
+      [true, true],
+      [true, true],
+      [false, false],
+    ]);
+  });
+
+  it('falls back to first-to-last date when the counted dates were not kept', () => {
+    const old = leave('a', '2027-03-11', '2027-03-15');
+    const sentNull = { ...old, counted_dates: null };
+    for (const one of [old, sentNull]) expect(countsOn(one, '2027-03-12')).toBe(true);
+  });
+
+  it('nobody is off by a leave on his own rest day: the counters skip it', () => {
+    const counts = dayCounts([overWeekend(), leave('b', '2027-03-12', '2027-03-12', 'PENDING')], MARCH);
+    expect(['2027-03-11', '2027-03-12', '2027-03-13', '2027-03-14'].map((day) => counts.get(day))).toEqual([
+      { approved: 1, pending: 0 },
+      { approved: 0, pending: 1 },
+      { approved: 0, pending: 0 },
+      { approved: 1, pending: 0 },
+    ]);
+  });
+
+  it('two people overlap only on days that count for both', () => {
+    // b works on Friday and Saturday (a six-day roster): his leave counts them, a's does not.
+    const a = overWeekend();
+    const b = leave('b', '2027-03-11', '2027-03-15', 'PENDING', undefined, ['2027-03-11', '2027-03-12', '2027-03-13', '2027-03-14', '2027-03-15']);
+    expect(overlapOn([a, b], '2027-03-12')).toEqual([]);
+    expect(overlapOn([a, b], '2027-03-14')).toEqual([a, b]);
+    expect(overlapSpans([a, b], MARCH).map((span) => [span.from, span.to])).toEqual([
+      ['2027-03-11', '2027-03-11'],
+      ['2027-03-14', '2027-03-15'],
+    ]);
+  });
+
+  it('a leave that counts no date at all makes nobody off', () => {
+    expect(leavesOn([leave('a', '2027-03-12', '2027-03-13', 'APPROVED', undefined, [])], '2027-03-12')).toEqual([]);
   });
 });
 
@@ -149,8 +203,8 @@ describe('overlap spans of a month', () => {
     const c = leave('c', '2027-03-20', '2027-03-22');
     const spans = overlapSpans([a, b, c], MARCH);
     expect(spans).toEqual([
-      { from: '2027-03-10', to: '2027-03-12', requests: [a, b], people: 2 },
-      { from: '2027-03-20', to: '2027-03-20', requests: [b, c], people: 2 },
+      { from: '2027-03-10', to: '2027-03-12', leaves: [a, b], people: 2 },
+      { from: '2027-03-20', to: '2027-03-20', leaves: [b, c], people: 2 },
     ]);
   });
 
@@ -194,7 +248,7 @@ describe('overlap spans of a month', () => {
     const day = '2027-03-10';
     const spans = overlapSpans([leave('a', day, day, 'APPROVED', 'FIRST_HALF'), leave('a', day, day, 'PENDING', 'SECOND_HALF'), leave('b', day, day)], MARCH);
     expect(spans).toHaveLength(1);
-    expect(spans[0]!.requests).toHaveLength(3);
+    expect(spans[0]!.leaves).toHaveLength(3);
     expect(spans[0]!.people).toBe(2);
   });
 });
