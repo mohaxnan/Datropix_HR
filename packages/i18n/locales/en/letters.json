@@ -107,61 +107,158 @@
   },
   "templates": {
     "title": "Letter templates",
-    "subtitle": "The wording of each letter type in Arabic and English. Changes apply to future letters only.",
-    "saved": "Template {{name}} saved.",
-    "emptyTitle": "No templates",
-    "empty": "The default templates are created automatically; reload the page.",
-    "caption": "Letter templates",
+    "subtitle": "The kinds of letters the company issues, with their Arabic and English text. A change applies to future letters; an issued letter never changes.",
+    "caption": "Letter kinds",
+    "emptyTitle": "No letter kinds",
+    "empty": "The built-in letters are created automatically; reload the page."
+  },
+  "kinds": {
+    "new": "New letter",
     "col": {
-      "title": "Title",
+      "kind": "Letter",
       "state": "State",
-      "updated": "Last changed"
+      "who": "Who may ask",
+      "versions": "Versions",
+      "actions": "Actions"
     },
-    "active": "On",
-    "inactive": "Off",
-    "edit": "Edit",
-    "editTitle": "Edit template: {{type}} — {{language}}",
-    "editHint": "Plain text: separate paragraphs with a blank line, and write fields between double braces, like <ltr>{{example}}</ltr>.",
+    "origin": {
+      "BUILTIN": "Built-in",
+      "COMPANY": "Company"
+    },
+    "on": "On",
+    "off": "Off",
+    "turnOn": "Turn on",
+    "turnOff": "Turn off",
+    "switching": "Saving…",
+    "turnedOn": "{{name}} is on and can be requested now.",
+    "turnedOff": "{{name}} is off: no new requests are accepted, and waiting requests continue.",
+    "settings": "Settings",
+    "wordingFor": {
+      "AR": "Arabic text",
+      "EN": "English text"
+    },
+    "hrOnly": "Requested by HR only",
+    "prints": "Prints:",
+    "versionCount_one": "{{count}} version",
+    "versionCount_other": "{{count}} versions",
+    "created": "Letter {{name}} created.",
+    "saved": "Settings of {{name}} saved."
+  },
+  "class": {
+    "EMPLOYEE": "Employee data",
+    "PAY": "Salary",
+    "ID": "Identity numbers",
+    "PERSONAL": "Personal data",
+    "COMPANY": "Company",
+    "LETTER": "Letter",
+    "REQUEST": "Request questions"
+  },
+  "kindForm": {
+    "newTitle": "New letter",
+    "editTitle": "Settings of {{name}}",
+    "newHint": "Write the letter's name and its text in both languages. The letter is on as soon as it is saved.",
+    "editHint": "Changes apply to new requests.",
+    "builtinHint": "This is a built-in letter: its name, questions and date style are fixed. You can change the rest.",
+    "create": "Create letter",
+    "nameAr": "Arabic name",
+    "nameEn": "English name",
+    "code": "Letter code",
+    "codeHint": "Starts with <ltr>co_</ltr>, then small English letters, digits or _. It cannot change after saving.",
+    "who": "Who may ask",
+    "selfService": "Employees can request it for themselves",
+    "audience": "Allowed employees:",
+    "audienceLater": "This limit cannot be changed on this screen yet. Saving keeps it as it is.",
+    "asks": "Asked with the request",
+    "needsAddressee": "Who the letter is addressed to",
+    "needsPurpose": "What the letter is for",
+    "dateStyle": "Dates in the letter",
+    "date": {
+      "COMPANY": "As the company's calendar setting",
+      "GREGORIAN": "Gregorian",
+      "HIJRI": "Hijri",
+      "BOTH": "Gregorian with Hijri"
+    },
+    "path": "Approval path",
+    "pathHint": "Every letter follows the path of the letter request. The path can differ by letter kind.",
+    "pathOpen": "Open the approval path (new tab)",
+    "pathDenied": "Set by someone who may manage request types.",
+    "wording": "Text in both languages",
+    "wordingHint": "Write the Arabic and the English text. Both are required."
+  },
+  "question": {
+    "title": "Request questions",
+    "hint": "Up to {{max}} questions the requester answers. Each answer becomes a field you can put in the text.",
+    "none": "No questions.",
+    "add": "Add a question",
+    "full": "You have reached the most questions allowed.",
+    "one": "Question {{n}}",
+    "remove": "Remove question {{n}}",
+    "labelAr": "Question in Arabic",
+    "labelEn": "Question in English",
+    "key": "Field name in the text",
+    "keyHint": "Written in the text as <ltr>{{token}}</ltr>",
+    "type": "Answer type",
+    "types": {
+      "TEXT": "Short text",
+      "DATE": "Date",
+      "CHOICE": "Choice from a list"
+    },
+    "options": "Choices",
+    "optionsHint": "One choice per line, up to {{max}}.",
+    "required": "An answer is required"
+  },
+  "wording": {
+    "title": "{{language}} of {{name}}",
+    "hint": "Plain text: separate paragraphs with a blank line, and write fields between double braces, like <ltr>{{example}}</ltr>.",
     "field": {
       "title": "Letter title",
+      "header": "Text at the top of the page (optional)",
       "body": "Letter text",
-      "bodyHint": "Up to {{max}} characters. Fields are filled from the employee's data when the letter is issued.",
-      "active": "On (employees can request this letter)"
+      "footer": "Text at the bottom of the page (optional)"
     },
+    "bodyHint": "Up to {{max}} characters. Fields are filled from the employee's data when the letter is issued.",
+    "active": "The letter can be requested in this language",
     "unknownNow": "Unknown fields:",
-    "placeholders": "Fields",
-    "placeholdersHint": "Click a field to insert it at the cursor in the letter text.",
-    "error": {
-      "unknown": "The text has unknown fields: {{keys}}. Use fields from the list only."
-    }
+    "prints": "This text prints:",
+    "printsHint": "Besides the employee, only people allowed to see this data can open the letter.",
+    "fields": "Fields",
+    "fieldsHint": "Click a field to insert it at the cursor.",
+    "hiddenPay": "Salary fields are not shown because your account may not see salaries.",
+    "hiddenPersonal": "Identity and personal fields are not shown because your account may not see that data.",
+    "form": {
+      "gregorian": "Gregorian",
+      "hijri": "Hijri"
+    },
+    "gender": "Wording by the employee's gender: masculine, then feminine",
+    "genderToken": "gender:he|she",
+    "preview": "Preview PDF",
+    "previewing": "Preparing the preview…",
+    "previewHint": "The preview opens in a new tab with an invented employee. It is not a valid letter.",
+    "save": "Save a new version",
+    "saved": "{{language}} of {{name}} saved: version {{n}}.",
+    "savedPlain": "{{language}} of {{name}} saved."
   },
-  "placeholder": {
-    "employee": {
-      "name": "Employee's full name in the letter's language",
-      "name_ar": "Employee's full Arabic name",
-      "name_en": "Employee's full English name",
-      "code": "Employee code",
-      "honorific": "Title: Mr. / Ms. (or السيد / السيدة)",
-      "nationality": "Nationality in the letter's language",
-      "job_title": "Job title in the letter's language",
-      "hire_date": "Hire date",
-      "service_end": "End of service date, or \"date\" while still employed",
-      "contract_type": "Contract type in the letter's language"
-    },
-    "salary": {
-      "basic": "Basic salary in SAR",
-      "housing": "Housing allowance in SAR",
-      "other": "Other allowances in SAR",
-      "total": "Total salary in SAR"
-    },
-    "company": {
-      "name": "Name of the employee's legal entity"
-    },
-    "letter": {
-      "addressee": "Who the letter is addressed to (or \"To whom it may concern\")",
-      "purpose": "The purpose given in the request",
-      "date": "Issue date of the letter"
-    }
+  "versions": {
+    "title": "Versions",
+    "hint": "Each save adds a version. Earlier versions never change.",
+    "one": "Version {{n}}",
+    "current": "Current",
+    "bySystem": "By the system",
+    "byOther": "Another user"
+  },
+  "refusal": {
+    "required": "This field is required.",
+    "tooLong": "Write at most {{max}} characters.",
+    "unknown": "The text has unknown fields: {{keys}}. Use fields from the list only.",
+    "code": "Use small English letters, digits or _ after co_, up to 27 characters.",
+    "duplicateCode": "Another letter has this code. Write a different one.",
+    "key": "Start with a small English letter, then small letters, digits or _, up to 31 characters.",
+    "duplicateKey": "Another question uses this name.",
+    "options": "Write 1 to {{max}} choices of up to 100 characters each.",
+    "tooMany": "There are more questions than allowed.",
+    "inUse": "You removed a question whose field is still in the letter text. Take the field out of the Arabic and English text first.",
+    "builtin": "This cannot be changed on a built-in letter.",
+    "invalid": "This value is not valid. Check it."
   },
   "verify": {
     "title": "Check a letter",

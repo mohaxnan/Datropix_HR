@@ -6,7 +6,6 @@ import {
   tidyVerificationCode,
   unknownPlaceholders,
   validateLetterRequest,
-  validateTemplate,
   verifyOutcome,
 } from './lettersModel';
 import { isPublicPath, readVerifyPath } from './paths';
@@ -55,10 +54,9 @@ describe('placeholders', () => {
     expect(unknownPlaceholders('{{a}} {{b}} {{a}} {{c}}', ['b'])).toEqual(['a', 'c']);
   });
 
-  it('validates a template', () => {
-    expect(validateTemplate({ title: ' ', body: '', active: true }, [])).toEqual({ title: 'form.required', body: 'form.required' });
-    expect(validateTemplate({ title: 'T', body: 'Hi {{x}}', active: true }, ['y'])).toEqual({ body: 'templates.error.unknown' });
-    expect(validateTemplate({ title: 'T', body: 'Hi {{y}}', active: false }, ['y'])).toEqual({});
+  it('takes the gender switch, which carries its own words', () => {
+    expect(unknownPlaceholders('{{gender:يعمل|تعمل}} {{gender:|ة}}', [])).toEqual([]);
+    expect(unknownPlaceholders('{{gender:|}} {{gender:a|b|c}} {{gender:a}}', [])).toEqual(['gender:|', 'gender:a|b|c', 'gender:a']);
   });
 
   it('inserts at the caret, replacing a selection', () => {
