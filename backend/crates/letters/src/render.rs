@@ -17,6 +17,8 @@ use ring::rand::SecureRandom;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::catalog::DateStyle;
+use crate::kinds::TemplateText;
 use crate::templates::{LetterTemplate, fill};
 use crate::{Language, LetterType};
 
@@ -162,7 +164,10 @@ const GENDER_KEY: &str = "employee.gender";
 
 /// The text of a `{{key}}` token: a placeholder value, or the form of a gender switch that
 /// matches the employee (masculine when the gender is unknown).
-pub fn resolve(key: &str, values: &HashMap<&'static str, String>) -> String {
+pub fn resolve<K>(key: &str, values: &HashMap<K, String>) -> String
+where
+    K: std::borrow::Borrow<str> + std::hash::Hash + Eq,
+{
     if let Some((masculine, feminine)) = crate::templates::gender_forms(key) {
         let female = values.get(GENDER_KEY).is_some_and(|g| g == "FEMALE");
         return if female { feminine } else { masculine }.to_owned();
@@ -177,7 +182,99 @@ pub fn placeholder_values(
     company: (&str, &str),
     issued_on: NaiveDate,
 ) -> HashMap<&'static str, String> {
-    let ar = request.language == Language::Ar;
+    base_values(
+        request.language,
+        request.addressee.as_deref(),
+        request.purpose.as_deref(),
+        facts,
+        company,
+        issued_on,
+    )
+}
+
+/// What a company kind's letter prints besides the employee: its date style in force, the answers
+/// given with the request and the printed reference.
+#[derive(Debug, Clone, Copy)]
+pub struct KindPrint<'a> {
+    pub language: Language,
+    pub addressee: Option<&'a str>,
+    pub purpose: Option<&'a str>,
+    /// Never `COMPANY`: resolved with [`DateStyle::in_force`].
+    pub date_style: DateStyle,
+    /// (answer key, printed value) of the kind's request questions.
+    pub answers: &'a [(String, String)],
+    pub reference: &'a str,
+}
+
+/// The value of every catalog field ([`crate::catalog::FIELDS`]) for a company kind's letter: the
+/// built-in values, the Arabic and English forms of the name-like fields, the three forms of
+/// every date and the request answers as `request.<key>`.
+pub fn kind_values(
+    print: &KindPrint<'_>,
+    facts: &LetterFacts,
+    company: (&str, &str),
+    issued_on: NaiveDate,
+) -> HashMap<String, String> {
+    let base = base_values(
+        print.language,
+        print.addressee,
+        print.purpose,
+        facts,
+        company,
+        issued_on,
+    );
+    let mut values: HashMap<String, String> = base
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value))
+        .collect();
+    let dash = || "—".to_owned();
+    values.insert(
+        "employee.job_title_ar".to_owned(),
+        facts.job_title_ar.clone().unwrap_or_else(dash),
+    );
+    values.insert(
+        "employee.job_title_en".to_owned(),
+        facts.job_title_en.clone().unwrap_or_else(dash),
+    );
+    values.insert("company.name_ar".to_owned(), company.0.to_owned());
+    values.insert("company.name_en".to_owned(), company.1.to_owned());
+    values.insert("letter.reference".to_owned(), print.reference.to_owned());
+    let still_employed = match print.language {
+        Language::Ar => "تاريخه",
+        Language::En => "date",
+    };
+    for (key, day) in [
+        ("employee.hire_date", Some(facts.hire_date)),
+        ("employee.service_end", facts.end_date),
+        ("letter.date", Some(issued_on)),
+    ] {
+        crate::catalog::insert_date(
+            &mut values,
+            key,
+            day,
+            still_employed,
+            print.date_style,
+            print.language,
+        );
+    }
+    for (key, answer) in print.answers {
+        values.insert(
+            format!("{}{key}", crate::catalog::REQUEST_PREFIX),
+            answer.clone(),
+        );
+    }
+    values
+}
+
+fn base_values(
+    language: Language,
+    addressee: Option<&str>,
+    purpose: Option<&str>,
+    facts: &LetterFacts,
+    company: (&str, &str),
+    issued_on: NaiveDate,
+) -> HashMap<&'static str, String> {
+    let ar = language == Language::Ar;
     let pick = |a: &str, e: &str| if ar { a.to_owned() } else { e.to_owned() };
     let dash = "—".to_owned();
     let pay = facts.contract.as_ref();
@@ -201,7 +298,7 @@ pub fn placeholder_values(
             (false, true) => "Ms.".to_owned(),
         },
     );
-    let nationality = nationality_name(&facts.nationality, request.language);
+    let nationality = nationality_name(&facts.nationality, language);
     // T-0140 (UAT L11): the Arabic adjective agrees with a woman (سعودي → سعودية); an unlisted
     // nationality prints as its ISO code and stays as it is.
     let listed = nationality != facts.nationality;
@@ -246,15 +343,14 @@ pub fn placeholder_values(
     values.insert("company.name", pick(company.0, company.1));
     values.insert(
         "letter.addressee",
-        request
-            .addressee
-            .clone()
+        addressee
             .filter(|a| !a.trim().is_empty())
+            .map(str::to_owned)
             .unwrap_or_else(|| pick("من يهمه الأمر", "To whom it may concern")),
     );
     values.insert(
         "letter.purpose",
-        request.purpose.clone().unwrap_or_else(|| dash.clone()),
+        purpose.map(str::to_owned).unwrap_or_else(|| dash.clone()),
     );
     values.insert("letter.date", format_date(issued_on));
     values
@@ -274,19 +370,7 @@ pub fn layout_inputs(
     let value = |key: &str| resolve(key, values);
     let title = fill(&template.title, value);
     let body = fill(&template.body, value);
-    let paragraphs: Vec<Vec<String>> = body
-        .replace("\r\n", "\n")
-        .split("\n\n")
-        .map(|paragraph| {
-            paragraph
-                .lines()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .map(str::to_owned)
-                .collect::<Vec<_>>()
-        })
-        .filter(|lines| !lines.is_empty())
-        .collect();
+    let paragraphs = paragraphs_of(&body);
     let qr = documents::qr_svg(verify_url).map_err(|_| AppError::internal())?;
     Ok(json!({
         "lang": if ar { "ar" } else { "en" },
@@ -307,6 +391,64 @@ pub fn layout_inputs(
         "code": code,
         "qr": qr,
     }))
+}
+
+/// The paragraphs of a filled body: split at blank lines, each a list of its non-empty lines.
+fn paragraphs_of(body: &str) -> Vec<Vec<String>> {
+    body.replace("\r\n", "\n")
+        .split("\n\n")
+        .map(lines_of)
+        .filter(|lines| !lines.is_empty())
+        .collect()
+}
+
+fn lines_of(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The preview mark printed across the page.
+pub const fn watermark(language: Language) -> &'static str {
+    match language {
+        Language::Ar => "معاينة — غير صالح",
+        Language::En => "PREVIEW — not valid",
+    }
+}
+
+/// The layout inputs of a PREVIEW of a company kind's wording (T-0176 S1): header, title, body
+/// and footer filled once with `values` (a value is never scanned again, rule L7), the preview
+/// watermark, and NO verification code or QR code: a preview can never pass for a letter.
+pub fn preview_inputs(
+    language: Language,
+    text: &TemplateText,
+    values: &HashMap<String, String>,
+    company: &str,
+    date: &str,
+    reference: &str,
+) -> Value {
+    let ar = language == Language::Ar;
+    let value = |key: &str| resolve(key, values);
+    json!({
+        "lang": if ar { "ar" } else { "en" },
+        "company": company,
+        "date_label": if ar { "التاريخ" } else { "Date" },
+        "date": date,
+        "ref_label": if ar { "الرقم" } else { "Ref." },
+        "reference": reference,
+        "title": fill(text.title.trim(), value),
+        "header": lines_of(&fill(&text.header, value)),
+        "paragraphs": paragraphs_of(&fill(&text.body, value)),
+        "footer": lines_of(&fill(&text.footer, value)),
+        "sign": if ar { "إدارة الموارد البشرية" } else { "Human Resources" },
+        "watermark": watermark(language),
+        "verify_label": "",
+        "verify_url": "",
+        "code": "",
+        "qr": "",
+    })
 }
 
 /// The printed reference of a letter: `HR-` + the first 8 hex digits of its id.
@@ -556,6 +698,34 @@ mod tests {
                 )
                 .unwrap();
                 assert_eq!(inputs["reference"], "HR-ABCDEF12");
+                // T-0176: the built-in letters send exactly the inputs they sent before (no
+                // header, footer or watermark), so their page is laid out as before.
+                let mut keys: Vec<&str> = inputs
+                    .as_object()
+                    .unwrap()
+                    .keys()
+                    .map(String::as_str)
+                    .collect();
+                keys.sort_unstable();
+                assert_eq!(
+                    keys,
+                    [
+                        "code",
+                        "company",
+                        "date",
+                        "date_label",
+                        "lang",
+                        "paragraphs",
+                        "qr",
+                        "ref_label",
+                        "reference",
+                        "sign",
+                        "title",
+                        "verify_label",
+                        "verify_url",
+                    ]
+                );
+                assert_eq!(inputs["date"], "12/12/2026");
                 let pdf = documents::render_pdf(LAYOUT, &inputs)
                     .unwrap_or_else(|e| panic!("{letter_type:?} {language:?}: {e:?}"));
                 assert!(pdf.starts_with(b"%PDF-"));

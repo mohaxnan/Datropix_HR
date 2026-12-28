@@ -2786,6 +2786,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/letters/kinds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLetterKinds"];
+        put?: never;
+        post: operations["createLetterKind"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/letters/kinds/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["updateLetterKind"];
+        trace?: never;
+    };
+    "/v1/letters/kinds/{code}/templates/{language}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["saveLetterKindTemplate"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/letters/kinds/{code}/templates/{language}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLetterKindTemplateVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/letters/placeholders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLetterPlaceholders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/letters/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewLetterTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/letters/templates": {
         parameters: {
             query?: never;
@@ -9300,6 +9396,24 @@ export interface components {
             radius_m: number;
             side: components["schemas"]["PunchSide"];
         };
+        /** @description A question asked with the request of a kind; its answer prints as `{{request.<key>}}`. */
+        AnswerField: {
+            /** @description `^[a-z][a-z0-9_]{0,30}$`, unique in the kind. */
+            key: string;
+            /** @description 1–120 characters. */
+            label_ar: string;
+            /** @description 1–120 characters. */
+            label_en: string;
+            /** @description For CHOICE: 1–20 options of 1–100 characters; empty otherwise. */
+            options?: string[];
+            required: boolean;
+            type: components["schemas"]["AnswerType"];
+        };
+        /**
+         * @description The type of a request question.
+         * @enum {string}
+         */
+        AnswerType: "TEXT" | "DATE" | "CHOICE";
         /** @description Requests waiting for you (your approvals inbox) and how many are past their step due time. */
         ApprovalCounts: {
             /** Format: int64 */
@@ -11277,6 +11391,11 @@ export interface components {
             /** Format: int32 */
             unpaid_break_minutes?: number | null;
         };
+        /**
+         * @description How a date field without a form prints.
+         * @enum {string}
+         */
+        DateStyle: "COMPANY" | "GREGORIAN" | "HIJRI" | "BOTH";
         /**
          * @description What the monthly wage is divided by for the wage of a day (T-0251 S1): of absence, unpaid leave, the unpaid
          *     share of sick days, days added or taken off by hand, and the minute wage of late, early-leave and short
@@ -14685,6 +14804,23 @@ export interface components {
             state: components["schemas"]["InviteState"];
         };
         /**
+         * @description Where a kind comes from.
+         * @enum {string}
+         */
+        KindOrigin: "BUILTIN" | "COMPANY";
+        /** @description The first wording of a new kind, both languages. */
+        KindTemplates: {
+            ar: components["schemas"]["TemplateText"];
+            en: components["schemas"]["TemplateText"];
+        };
+        /** @description The current version number of a kind's wording per language (`null` = no wording yet). */
+        KindVersions: {
+            /** Format: int32 */
+            ar: number | null;
+            /** Format: int32 */
+            en: number | null;
+        };
+        /**
          * @description The language variant of a letter.
          * @enum {string}
          */
@@ -15869,9 +16005,98 @@ export interface components {
             /** @description Why (≤ 500 characters): required for NOC. */
             purpose?: string | null;
         };
+        /** @description A letter kind. */
+        LetterKind: {
+            answer_fields: components["schemas"]["AnswerField"][];
+            audience: components["schemas"]["Audience"] | null;
+            /** @description A built-in code (`SALARY_CERTIFICATE` …) or `co_<slug>`. */
+            code: string;
+            date_style: components["schemas"]["DateStyle"];
+            /** @description Off = no new requests; a waiting request is still decided and issued. */
+            enabled: boolean;
+            /**
+             * @description The classes of the fields the current wording prints (both languages). `PAY`, `ID` and
+             *     `PERSONAL` limit who besides the employee may open the letter.
+             */
+            field_classes: components["schemas"]["PlaceholderClass"][];
+            name_ar: string;
+            name_en: string;
+            needs_addressee: boolean;
+            needs_purpose: boolean;
+            origin: components["schemas"]["KindOrigin"];
+            /** @description An employee may ask for it himself. */
+            self_service: boolean;
+            versions: components["schemas"]["KindVersions"];
+        };
+        /** @description A new company kind with version 1 of its wording. */
+        LetterKindInput: {
+            /** @description At most 5. */
+            answer_fields: components["schemas"]["AnswerField"][];
+            audience?: components["schemas"]["Audience"] | null;
+            /** @description `^co_[a-z0-9_]{1,27}$`. */
+            code: string;
+            date_style: components["schemas"]["DateStyle"];
+            /** @description 1–120 characters. */
+            name_ar: string;
+            /** @description 1–120 characters. */
+            name_en: string;
+            needs_addressee: boolean;
+            needs_purpose: boolean;
+            self_service: boolean;
+            templates: components["schemas"]["KindTemplates"];
+        };
+        LetterKindList: {
+            items: components["schemas"]["LetterKind"][];
+        };
+        /** @description Only the fields sent change. `audience: null` = everyone. */
+        LetterKindPatch: {
+            /** @description Removing a question the current wording still prints is refused (`IN_USE`). */
+            answer_fields?: components["schemas"]["AnswerField"][] | null;
+            audience?: components["schemas"]["Audience"] | null;
+            date_style?: components["schemas"]["DateStyle"] | null;
+            enabled?: boolean | null;
+            /** @description Company kinds only (a built-in kind keeps its name: `BUILTIN`). */
+            name_ar?: string | null;
+            /** @description Company kinds only. */
+            name_en?: string | null;
+            needs_addressee?: boolean | null;
+            needs_purpose?: boolean | null;
+            self_service?: boolean | null;
+        };
         LetterPage: {
             items: components["schemas"]["Letter"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description One merge field a company letter may use. */
+        LetterPlaceholder: {
+            class: components["schemas"]["PlaceholderClass"];
+            /** @description A date: `{{key.gregorian}}` and `{{key.hijri}}` exist too; `{{key}}` follows the kind's date style. */
+            date: boolean;
+            description_ar: string;
+            description_en: string;
+            /** @description Written as `{{key}}` in a wording. */
+            key: string;
+        };
+        /** @description The merge-field catalog. */
+        LetterPlaceholderList: {
+            /** @description The wording switch by the employee's gender, written `{{gender:masculine|feminine}}`. */
+            gender_switch: string;
+            items: components["schemas"]["LetterPlaceholder"][];
+        };
+        /** @description A wording to preview. */
+        LetterPreviewInput: {
+            /** @description The questions as they are in the editor (a kind not saved yet, or changed questions). */
+            answer_fields?: components["schemas"]["AnswerField"][] | null;
+            /** @description 1–8000 characters. */
+            body: string;
+            date_style: components["schemas"]["DateStyle"];
+            footer?: string;
+            header?: string;
+            /** @description An existing kind: its questions are used unless `answer_fields` is sent. */
+            kind_code?: string | null;
+            language: components["schemas"]["Language"];
+            /** @description 1–200 characters. */
+            title: string;
         };
         /** @enum {string} */
         LetterStatus: "PENDING" | "ISSUED" | "REJECTED" | "CANCELLED" | "REVOKED";
@@ -15900,6 +16125,32 @@ export interface components {
         LetterTemplateList: {
             items: components["schemas"]["LetterTemplate"][];
             placeholders: components["schemas"]["Placeholder"][];
+        };
+        /** @description One saved wording of a kind in a language. Never changes. */
+        LetterTemplateVersion: {
+            body: string;
+            footer: string;
+            header: string;
+            /** Format: uuid */
+            id: string;
+            kind_code: string;
+            language: components["schemas"]["Language"];
+            saved_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: uuid
+             * @description `null` = written by the system (version 1 of a built-in letter).
+             */
+            saved_by_membership_id: string | null;
+            title: string;
+            /**
+             * Format: int32
+             * @description 1, 2, 3 … per kind and language; the highest is the current wording.
+             */
+            version_no: number;
+        };
+        LetterTemplateVersionList: {
+            /** @description Newest first. */
+            items: components["schemas"]["LetterTemplateVersion"][];
         };
         /**
          * @description The letter types (wire value = DB value).
@@ -19246,6 +19497,11 @@ export interface components {
             /** @description Written as `{{key}}` in a template. */
             key: string;
         };
+        /**
+         * @description What kind of data a merge field prints.
+         * @enum {string}
+         */
+        PlaceholderClass: "EMPLOYEE" | "PAY" | "ID" | "PERSONAL" | "COMPANY" | "LETTER" | "REQUEST";
         PlannedInstallment: {
             amount: components["schemas"]["Money"];
             balance_after: components["schemas"]["Money"];
@@ -24413,6 +24669,17 @@ export interface components {
         TeamList: {
             /** @description By employee code. */
             items: components["schemas"]["EmployeeRef"][];
+        };
+        /** @description The wording of a kind in one language: plain text with `{{placeholders}}`. */
+        TemplateText: {
+            /** @description 1–8000 characters; paragraphs separated by blank lines. */
+            body: string;
+            /** @description At most 500 characters, printed under the signature line; may be empty. */
+            footer?: string;
+            /** @description At most 500 characters, printed above the title; may be empty. */
+            header?: string;
+            /** @description 1–200 characters. */
+            title: string;
         };
         /**
          * @description Why the employment ends.
@@ -32006,6 +32273,239 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Letter"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLetterKinds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every letter kind of the company: the five built-in ones first, then its own. Each with its questions, who may ask, the classes of the fields its current wording prints and the current version number per language. Needs letters.template.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterKindList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createLetterKind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LetterKindInput"];
+            };
+        };
+        responses: {
+            /** @description The new company kind with version 1 of its Arabic and English wording. 409 `code` DUPLICATE. 422: `code` INVALID, names OUT_OF_RANGE, `answer_fields` TOO_MANY, `answer_fields[i].<part>` INVALID / DUPLICATE, `audience.<field>`, `templates.<ar|en>.<title|body|header|footer>` OUT_OF_RANGE / UNKNOWN_PLACEHOLDER. Needs letters.template.manage. Audited without the text. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterKind"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateLetterKind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A built-in code (`SALARY_CERTIFICATE` …) or a company code `co_<slug>`. */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LetterKindPatch"];
+            };
+        };
+        responses: {
+            /** @description The kind after the change; only the fields sent change. A kind is never deleted: `enabled: false` stops new requests. 422: `name_ar` / `name_en` BUILTIN for a built-in kind, `answer_fields` IN_USE when the current wording still prints a removed question. Needs letters.template.manage. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterKind"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    saveLetterKindTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A built-in code (`SALARY_CERTIFICATE` …) or a company code `co_<slug>`. */
+                code: string;
+                language: "AR" | "EN";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplateText"];
+            };
+        };
+        responses: {
+            /** @description The NEW version of a company kind's wording in this language; earlier versions never change. 409 `code` BUILTIN: a built-in letter is edited through PUT /v1/letters/templates/{letter_type}/{language} (which also writes a version). 422: `title` / `body` / `header` / `footer` OUT_OF_RANGE or UNKNOWN_PLACEHOLDER. Needs letters.template.manage. Audited with the version number, without the text. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterTemplateVersion"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLetterKindTemplateVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A built-in code (`SALARY_CERTIFICATE` …) or a company code `co_<slug>`. */
+                code: string;
+                language: "AR" | "EN";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every saved version of a kind's wording in this language, newest first (the first one is the current wording). Needs letters.template.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterTemplateVersionList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLetterPlaceholders: {
+        parameters: {
+            query?: {
+                /** @description A kind code: its request questions are listed as `request.<key>` fields. */
+                kind?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The merge fields a company letter may use, each with its class (PAY, ID and PERSONAL limit who besides the employee may open the letter) and whether it is a date. With `kind`, the kind's request questions follow as `request.<key>`. Needs letters.template.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterPlaceholderList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewLetterTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LetterPreviewInput"];
+            };
+        };
+        responses: {
+            /** @description A preview PDF of the wording for an INVENTED employee (never a real person), with a preview watermark and without a verification code or QR code. Checked like a save; nothing is stored. Needs letters.template.manage. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": components["schemas"]["PdfDocument"];
                 };
             };
             /** @description Any error, in the standard error format. */

@@ -784,6 +784,15 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(letters::list_letters, letters::request_letter))
         .routes(routes!(letters::list_letter_templates))
         .routes(routes!(letters::update_letter_template))
+        .routes(routes!(
+            letters::list_letter_kinds,
+            letters::create_letter_kind
+        ))
+        .routes(routes!(letters::update_letter_kind))
+        .routes(routes!(letters::save_letter_kind_template))
+        .routes(routes!(letters::list_letter_kind_template_versions))
+        .routes(routes!(letters::list_letter_placeholders))
+        .routes(routes!(letters::preview_letter_template))
         .routes(routes!(letters::verify_letter))
         .routes(routes!(letters::get_letter))
         .routes(routes!(letters::download_letter_pdf))

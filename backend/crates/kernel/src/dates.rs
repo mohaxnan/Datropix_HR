@@ -270,9 +270,58 @@ impl From<RecordedDate> for RecordedDateParts {
     }
 }
 
+/// The Umm al-Qura (Saudi official) Hijri date of a Gregorian day, computed with `icu_calendar`
+/// (ICU4X: the same table family the web package `@datropix/date-utils` reads through `Intl`, so
+/// the server and the screens agree). `None` outside the supported years
+/// (`HIJRI_YEAR_MIN`–`HIJRI_YEAR_MAX`, 1300–1600 AH): the caller then shows the Gregorian date only.
+/// A Hijri value recorded as written is never converted: use the stored value.
+pub fn to_hijri(date: NaiveDate) -> Option<HijriDate> {
+    let month = u8::try_from(date.month()).ok()?;
+    let day = u8::try_from(date.day()).ok()?;
+    let iso = icu_calendar::Date::try_new_iso(date.year(), month, day).ok()?;
+    let hijri = iso.to_calendar(icu_calendar::cal::Hijri::new_umm_al_qura());
+    let year = u16::try_from(hijri.year().extended_year()).ok()?;
+    HijriDate::new(year, hijri.month().ordinal, hijri.day_of_month().0).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The same pairs as `packages/date-utils/test/hijri.test.ts` (T-0012): web and server agree.
+    #[test]
+    fn to_hijri_matches_the_umm_al_qura_table_of_the_web_package() {
+        let pairs = [
+            ((1882, 11, 12), "1300-01-01"),
+            ((1999, 4, 17), "1420-01-01"),
+            ((2018, 9, 11), "1440-01-01"),
+            ((2023, 7, 19), "1445-01-01"),
+            ((2024, 3, 11), "1445-09-01"),
+            ((2024, 4, 10), "1445-10-01"),
+            ((2024, 7, 7), "1446-01-01"),
+            ((2025, 3, 1), "1446-09-01"),
+            ((2025, 6, 26), "1447-01-01"),
+            ((2026, 12, 3), "1448-06-23"),
+            ((2174, 11, 25), "1600-12-30"),
+        ];
+        for ((year, month, day), hijri) in pairs {
+            let date = NaiveDate::from_ymd_opt(year, month, day).unwrap();
+            assert_eq!(
+                to_hijri(date).map(|h| h.to_string()).as_deref(),
+                Some(hijri),
+                "{date}"
+            );
+        }
+        // Outside 1300–1600 AH: no Hijri form.
+        assert_eq!(
+            to_hijri(NaiveDate::from_ymd_opt(1882, 11, 11).unwrap()),
+            None
+        );
+        assert_eq!(
+            to_hijri(NaiveDate::from_ymd_opt(2174, 11, 26).unwrap()),
+            None
+        );
+    }
 
     #[test]
     fn civil_date_parses_and_formats_iso() {

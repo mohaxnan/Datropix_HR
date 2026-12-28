@@ -399,6 +399,15 @@ pub async fn update(
     .await
     .map_err(query_failed("update letter template"))?;
     let template = to_template(&row).map_err(query_failed("decode letter template"))?;
+    // T-0176 L2: every save is also a new immutable version of the built-in kind's wording.
+    let version = crate::kinds::record_builtin_version(
+        &mut tx,
+        letter_type,
+        language,
+        (title, body),
+        caller.principal.membership_id,
+    )
+    .await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -411,6 +420,7 @@ pub async fn update(
             after: Some(json!({
                 "letter_type": letter_type, "language": language, "active": input.active,
                 "title_chars": title.chars().count(), "body_chars": body.chars().count(),
+                "version_no": version,
             })),
         },
     )

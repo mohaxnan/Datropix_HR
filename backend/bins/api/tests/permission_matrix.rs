@@ -3348,7 +3348,8 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
 /// T-0123: `/v1/letters/*`. The company list, the fixture employee's letter and its PDF need
 /// `letters.letter.read` covering him (HR: he is nobody's own and in no team); a request on his
 /// behalf `letters.letter.request_on_behalf` (HR); revoke `letters.letter.revoke` (owner,
-/// hr_admin); templates read HR, edit owner + hr_admin. Order: the PDF before the revoke.
+/// hr_admin); templates and kinds read HR, edit and preview owner + hr_admin. Order: the PDF before the
+/// revoke.
 fn letters_cases(fixture: &Fixture) -> Vec<Case> {
     let employee = fixture.employee_id;
     let letter = fixture.letter;
@@ -3405,6 +3406,67 @@ fn letters_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({
                 "title": "خطاب عدم ممانعة", "body": "لا تمانع {{company.name}}: {{letter.purpose}}",
                 "active": true
+            })),
+            ADMINS,
+        ),
+        // T-0176 S1: kinds, versions, the field catalog and the preview. Read = HR, write and
+        // preview = owner + hr_admin. Order: the kind is created before it is changed.
+        case(
+            "GET",
+            "/v1/letters/kinds",
+            "/v1/letters/kinds".into(),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/letters/kinds",
+            "/v1/letters/kinds".into(),
+            Some(json!({
+                "code": "co_matrix", "name_ar": "خطاب تجريبي", "name_en": "Matrix letter",
+                "self_service": true, "needs_addressee": false, "needs_purpose": false,
+                "answer_fields": [], "date_style": "COMPANY",
+                "templates": {
+                    "ar": {"title": "خطاب", "body": "{{employee.name}}"},
+                    "en": {"title": "Letter", "body": "{{employee.name}}"}
+                }
+            })),
+            ADMINS,
+        ),
+        case(
+            "PATCH",
+            "/v1/letters/kinds/{code}",
+            "/v1/letters/kinds/co_matrix".into(),
+            Some(json!({"self_service": false})),
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/letters/kinds/{code}/templates/{language}",
+            "/v1/letters/kinds/co_matrix/templates/EN".into(),
+            Some(json!({"title": "Letter", "body": "{{employee.name}} {{letter.date}}"})),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/letters/kinds/{code}/templates/{language}/versions",
+            "/v1/letters/kinds/NOC/templates/AR/versions".into(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/letters/placeholders",
+            "/v1/letters/placeholders".into(),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/letters/preview",
+            "/v1/letters/preview".into(),
+            Some(json!({
+                "language": "AR", "title": "خطاب", "body": "{{employee.name}}", "date_style": "BOTH"
             })),
             ADMINS,
         ),

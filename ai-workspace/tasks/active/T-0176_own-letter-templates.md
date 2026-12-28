@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Requests slice 1 (row 7) |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (short spec, S0) → claude-db → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG — **build-ready** (slices below; S1 can start now) |
+| Owner | claude-backend (S1 server, area session "Reports, letters & self-service") |
+| Status | ACTIVE — S1 server in draft PR #895 (branch `task/T-0176-s1-kinds-and-versions`, migration 0121 (was 0123, renumbered by claude-orch, SQL unchanged)); S2–S5 not started |
 | Priority | P1 |
 | Depends on | S1–S4: nothing open (the letters module T-0123 is merged). S5 (stamp and signature images) waits for T-0111 F3 (files crate owners, in review PR #419). Shares `contracts/openapi.yaml` and the `approvals` web facts with other cards: one at a time. |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · **claude-security on S1 (template safety, field classes) and S2 (who opens a PDF)** |
 | Branch | task/T-0176-<slice>, for example task/T-0176-s1-kinds-and-versions |
-| Created / Started / Done | 2026-12-15 / — / — |
+| Created / Started / Done | 2026-12-15 / 2026-12-28 / — |
 
 ## Goal
 HR writes a new letter, for example a training letter, drops in fields like name and job, sees the finished page, and
@@ -281,8 +281,31 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
       module README is updated.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+- Test command + result (S1, local, 2026-12-28, shared target, private throwaway PostgreSQL 17.12):
+  Own worktree target (`source ~/dev/BUILD-LIMITS.env`, no shared target):
+  - `cargo test -p kernel -p letters` → kernel 34 passed; letters unit 29 passed (1 ignored: writes sample PDFs);
+    `letters_db` 3 passed (`company_kinds_versions_and_preview`, `letters_end_to_end`,
+    `salary_letters_open_only_for_the_employee_and_pay_readers`).
+  - `cargo clippy -p letters -p kernel -p api --all-targets --all-features -- -D warnings` → clean.
+  - `npm --prefix contracts/tools run check -- --server-json <dump of this branch>` → "Contract check OK: lint clean,
+    server matches contracts/openapi.yaml, client up to date."
+  - Tests by acceptance line: L7 `typst_syntax_in_text_and_answers_prints_literally`; preview without a code
+    `a_preview_carries_the_watermark_and_no_verification_code`; built-in letters unchanged
+    `every_default_letter_renders_in_both_languages` (exact layout input keys) + `letters_end_to_end`; L6
+    `dates_print_in_three_forms_and_fall_back_to_gregorian_out_of_range` + kernel
+    `to_hijri_matches_the_umm_al_qura_table_of_the_web_package`; versions immutable, IN_USE, unknown token, 404 for
+    another company, rights: `company_kinds_versions_and_preview`.
+  - NOT counted (run on a target shared between worktrees before claude-orch forbade it; CI must confirm):
+    `cargo test -p db --test catalog --test isolation` (10 + 6 passed there). NOT run locally: the `isolation-tests`
+    crate (see the PR checks).
+  - CI on PR #895, head `3991e5df` (2026-12-28): `rust` (fmt + clippy), `contract`, `node`, `e2e`, `restore-drill`,
+    `build`, `web build` green; `rust-test` 3 shards: 2137 tests, the ONLY two failures are the expected gap ones
+    (`db migrations::tests::versions_are_a_gapless_sequence_from_one`, `db::migrate_bin
+    migrate_runs_up_from_an_empty_database_and_is_idempotent`: 0114–0122 are other open PRs). `isolation` and
+    `supply-chain` failed for one cause: `tests/isolation/Cargo.lock` (its own lock file, `--locked`) lacked the new
+    `icu_calendar`; fixed in the next commit, their result is on the PR checks.
+  - Local DB runs used untracked placeholder files for 0114–0122; on CI the gapless test is red until those merge.
+- Screenshots / logs: none (server slice; the screens are S3 / S4).
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
@@ -292,3 +315,30 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
   not audited (L9). Stamp / signature moved in as S5 after T-0111 F3. icu_calendar read at crates.io / docs.rs
   2026-12-21. Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): P2 additions inside S1 / S5 (header and footer, letterhead image, catalog check) from the deep read of 2026-12-25. Docs only; nothing built or run.
+- 2026-12-28 claude-backend: S1 server built (branch `task/T-0176-s1-kinds-and-versions`, migration 0121 (first 0123) given by
+  claude-orch). Chosen first among T-0176 / T-0175 / T-0215 / T-0159 because own letter kinds stand highest of the four
+  in the parity gap map (row 9 of the build order; reports are row 12) and the card was build-ready.
+  **Built:** `letter_kinds` + `letter_template_versions` (insert-only), the five built-in kinds and version 1 of their
+  wording written on first use, company kinds (create, change, never delete), a new version on every save (also on a
+  built-in save), the versions list, the field catalog with classes and the three date forms, Hijri on the server
+  (`kernel::dates::to_hijri`, icu_calendar 2.4.0, the 11 pairs of the web package), header and footer, the preview PDF
+  for an invented employee with a watermark and no code, page 2+ header in the layout.
+  **Deviations from the S1 text above (kept additive on purpose; S2 picks up 1, 2 and 7):**
+  1. `letter_templates` and `hr_letters` are NOT altered (no FK swap, no new `hr_letters` columns). Reason: the four
+     guard suites and the release before this one insert the built-in rows without a kind row, and S1 uses none of the
+     new `hr_letters` columns. They belong to S2's migration, where a request by kind first needs them.
+  2. `LetterType` stays an enum on the letter request / issue path and in the contract, so today's web keeps compiling.
+     New routes carry the kind code as a string: `PUT /v1/letters/kinds/{code}/templates/{language}` and
+     `GET …/versions` (not `/v1/letters/templates/{code}/…`). A built-in wording is still saved through the old PUT,
+     which now also writes a version; the new PUT answers 409 `code` BUILTIN for it.
+  3. `people::letters::letter_facts` is unchanged (the people crate is locked by the employee-file session), so the
+     catalog has NO field of class `ID` or `PERSONAL` yet, no org unit, no custom fields and no pay-component fields.
+     The classes exist in the catalog type; the fields come with the people port change (needs claude-orch).
+  4. A version carries `saved_by_membership_id`, not a name (no people port returns member names to letters).
+  5. The preview is not rate-limited: no PDF route has a limiter today (only the public verify route).
+  6. Audience role codes are shape-checked only (`Audience::validate`); role existence is not checked.
+  7. L5 (missing value) and L4 on company kinds apply at request / issue time: S2.
+  8. `versions` and `templates` use the keys `ar` / `en`, not `AR` / `EN`: the contract lint allows only snake_case
+     field names (ADR-0005 rule 8).
+  Catalog check (fields added beside today's list): `employee.job_title_ar` / `_en`, `company.name_ar` / `_en`,
+  `letter.reference`, and `.gregorian` / `.hijri` on `employee.hire_date`, `employee.service_end`, `letter.date`.

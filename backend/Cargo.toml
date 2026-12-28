@@ -97,6 +97,10 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "serd
 # database (no OS lookup). Unlicense OR MIT, maintained (chrono-tz is flagged unmaintained by cargo-deny).
 jiff = { version = "0.2.46", default-features = false, features = ["std", "tzdb-bundle-always"] }
 thiserror = "2.0.21"
+# Gregorian → Umm al-Qura Hijri on the server (T-0176: Hijri dates on letters; `kernel::dates::to_hijri`).
+# Unicode-3.0, ICU4X (Unicode Consortium): the same Umm al-Qura data family the web reads through `Intl`.
+# No default features: the Umm al-Qura table is code, no locale data and no date-string parser is needed.
+icu_calendar = { version = "2.4.0", default-features = false }
 # Cron expressions of recurring jobs (T-0110). MIT; POSIX/Vixie 5-field semantics (Sunday = 0 or 7).
 croner = { version = "5.0.2", default-features = false, features = ["std", "chrono"] }
 # Biometric punch export files (T-0120). MIT OR Unlicense; the de-facto Rust CSV reader.
