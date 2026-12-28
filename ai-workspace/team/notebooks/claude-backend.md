@@ -1963,6 +1963,22 @@
   now (`&[T]`), no length to count after a merge; old notes above that say "count the rows" no longer apply to these two.
   Iterate with `.iter()` (no array `.map`). Enum `ALL` arrays (`NotificationKind::ALL` etc.) are still counted.
   Disk fell from 33 to 25 GB with db + tenancy + settingshub test builds: api tests were left to CI.
+
+- 2026-12-28 T-0151 S1 (PR #890, no migration): a bulk file is best judged by running the REAL single-employee writers
+  per row inside a savepoint and diffing a value snapshot before / after; the check is the same run rolled back, so the
+  preview cannot drift from the commit. Decide OUTDATED only after the row's writes: a row that ends with no difference
+  is UNCHANGED whatever its stamp says (the same file sent twice must not come back as rejected). In DB tests the
+  migrator is under FORCE RLS: read tenant rows through `app_user().begin_tenant`, write owner-only tables (payroll_runs)
+  with `set_config('app.tenant_id', ..., true)` in a migrator transaction and walk the run status step by step.
+  Contract block for new routes: `cargo run -p api --bin dump-openapi` → take the paths / schemas as YAML → `check --
+  --server-json <file>` runs the drift check without a second build. Never use a target shared between worktrees.
+  The isolation job's static scan (I-SQL-6) refuses `sqlx::query(variable)` even for a `&'static str` parameter: write
+  each statement as a literal at the call (an enum + match for savepoints). Run it locally before pushing:
+  `cd tests/isolation && cargo test --test static_scan` (no database, under a minute).
+- 2026-12-28 lesson (PR #890 B1): a bulk writer that reads "the stored values" once and then writes row by row loses
+  screen saves made meanwhile. Lock the employee rows FIRST (one statement, `ORDER BY id FOR UPDATE`), read after the
+  lock, and prove it with a test that holds an open write on a second connection until `pg_stat_activity` shows the
+  wait. Check the new test fails with the lock line switched off before trusting it.
 - 2026-12-27 T-0244 S6 (branch `task/T-0244-s6-attendance`, migration 0116, WIP pushed before the machine move):
   the card's S6 is the sheet REVIEW CHAIN as pay gate, not minute pricing (pricing already exists in payroll). Design that
   kept payroll untouched: a sheet in review keeps `current_version_id` (days frozen) + `time_sheets.review_pending`; the

@@ -8,6 +8,7 @@ import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { CheckboxField, usePick } from '@/modules/approvals/approvalsUi';
+import { AffectedRequests, useRequestsOutcomeText } from './AffectedRequests';
 import { useDaysLabel } from './PatternsPage';
 import { ConflictLists, LegalExceptionFields, RefusedConflictsMessage } from './PublishConflicts';
 import { exceptionRefusal, mayPublish, publishInput, refusedConflicts } from './rosterToolsModel';
@@ -20,7 +21,8 @@ import { useScheduleTranslation } from './useScheduleTranslation';
 /**
  * «مراجعة ونشر الجدول» (spec ux/07 §5): the preview of the drafts in the range and filter, the labour-law
  * warnings of the patterns (never blocking), the conflicts across days (T-0262 S1: a legal one blocks unless an
- * approved exception is recorded with its reason, audited by the server), notify on/off, then publish in one batch.
+ * approved exception is recorded with its reason, audited by the server), the requests on days that lose their shift
+ * (T-0262 S3: waiting ones are closed, approved ones stay), notify on/off, then publish in one batch.
  */
 export function PublishDialog({
   scope,
@@ -49,6 +51,7 @@ export function PublishDialog({
   const dates = useDateFormatters();
   const message = useMessage();
   const daysLabel = useDaysLabel();
+  const requestsText = useRequestsOutcomeText();
   const preview = useApiLoad(() => scheduleApi.previewPublish(client, scope), [client, JSON.stringify(scope)]);
   const [notify, setNotify] = useState(true);
   const [accept, setAccept] = useState(false);
@@ -74,7 +77,7 @@ export function PublishDialog({
       return;
     }
     onPublished(
-      `${t('publish.done', { count: outcome.data.published })} ${t('publish.notified', { count: outcome.data.notified })}`,
+      [t('publish.done', { count: outcome.data.published }), t('publish.notified', { count: outcome.data.notified }), ...requestsText(outcome.data)].join(' '),
     );
   }
 
@@ -150,6 +153,7 @@ export function PublishDialog({
                 <p className="mt-1 text-xs">{t('publish.warningsNote')}</p>
               </InlineMessage>
             ) : null}
+            <AffectedRequests requests={data.affected_requests} employeeName={employeeName} />
             <section aria-label={t('publish.changesCaption')}>
               <ul className="flex max-h-72 flex-col gap-2 overflow-y-auto text-sm">
                 {data.changes.map((change) => (

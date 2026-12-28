@@ -5801,6 +5801,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/employees/file-update/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Step 2: what the filled file would change, row by row, and the rejected rows with field and reason.
+         *     Nothing is saved. An empty cell keeps the value; a cell with exactly `-` clears it; a masked number left
+         *     as exported keeps the stored one. A row that asks for a change over values that changed after its export
+         *     is rejected (`row` OUTDATED); a row that asks for what is stored already is UNCHANGED. An employee number
+         *     that is unknown or outside your reach is `employee_code` NOT_FOUND (the same code). Every value is
+         *     checked by the single-employee endpoint of its column. Needs `people.employee.read` and one of
+         *     `people.employee.write`, `people.personal.write` (403 before the file is read). The file is read in
+         *     memory and not kept.
+         */
+        post: operations["checkEmployeeFileUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/file-update/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Step 3: the same file saved. Every CHANGED row is written by the single-employee endpoint of its
+         *     columns (their checks, audit rows and notices), all in one transaction; a rejected row saves nothing of
+         *     itself, a failed request saves nothing at all. The same rights, rules and refusals as the check. Audited
+         *     once for the file (columns, counts and the ids of the changed employees, never a value).
+         */
+        post: operations["commitEmployeeFileUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/file-update/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Step 1 of updating many employee files from one Excel file (T-0151 S1): the file to fill in. One row
+         *     per employee the filters find among those you read in the list, with the employee number (the key), the
+         *     name (read only), the present values of the chosen columns and a stamp of the row. A column comes only
+         *     with its read right; account numbers are always masked (last 4 characters), a file never reveals one.
+         *     Needs `people.employee.read` at any scope. Audited (columns and count, never a value).
+         */
+        get: operations["exportEmployeeFileUpdate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/file-update/rejected": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Step 4: the rejected rows of the same file as a new Excel file, as they were typed, each with its
+         *     reason in Arabic in the last column; corrected, it is sent like any other file. Nothing is saved and no
+         *     stored value is shown. The same rights and refusals of the file as a whole.
+         */
+        post: operations["downloadRejectedEmployeeFileUpdateRows"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/employees/xlsx": {
         parameters: {
             query?: never;
@@ -13430,6 +13522,74 @@ export interface components {
          * @enum {string}
          */
         FileStatus: "AWAITING_UPLOAD" | "QUARANTINED" | "CLEAN" | "INFECTED" | "SCAN_FAILED" | "REMOVED";
+        /** @description One value a row changes. */
+        FileUpdateChange: {
+            column: components["schemas"]["FileUpdateColumn"];
+            /** @description The value after; null when it is cleared. Masked like `old_value`. */
+            new_value: string | null;
+            /** @description The stored value before; null when there was none. An account number is masked (last 4 characters). */
+            old_value: string | null;
+            /** @description The change moves where the salary is paid: show these apart, before saving. */
+            sensitive: boolean;
+        };
+        /**
+         * @description A column of the file that updates many employees. The codes are stable.
+         * @enum {string}
+         */
+        FileUpdateColumn: "WORK_EMAIL" | "WORK_PHONE" | "WORK_PHONE_EXTENSION" | "MOBILE" | "PERSONAL_EMAIL" | "ADDRESS_BUILDING_NO" | "ADDRESS_STREET" | "ADDRESS_DISTRICT" | "ADDRESS_CITY" | "ADDRESS_POSTAL_CODE" | "ADDRESS_ADDITIONAL_NO" | "ADDRESS_SHORT" | "EMERGENCY_NAME" | "EMERGENCY_RELATIONSHIP" | "EMERGENCY_PHONE" | "IBAN" | "SALARY_DESTINATION" | "PAYROLL_CARD_NUMBER" | "FOREIGN_ACCOUNT" | "FOREIGN_BANK_BIC" | "FOREIGN_BANK_NAME";
+        /** @description What one file does (commit) or would do (check). */
+        FileUpdateResult: {
+            /** Format: int64 */
+            changed: number;
+            /** @description True: the CHANGED rows are saved. False: a check, nothing was saved. */
+            committed: boolean;
+            /**
+             * @description Columns of the file the caller may not change: a row that asks for a change of one is rejected, and
+             *     when he may not see the column either, a row that fills it at all.
+             */
+            refused_columns: components["schemas"]["FileUpdateColumn"][];
+            /** Format: int64 */
+            rejected: number;
+            rows: components["schemas"]["FileUpdateRow"][];
+            /** Format: int64 */
+            unchanged: number;
+        };
+        /** @description One filled row of the file. */
+        FileUpdateRow: {
+            /**
+             * @description CHANGED only: every value that differs after the row, also one the row did not name (a way of paying
+             *     that drops the number of the old one).
+             */
+            changes: components["schemas"]["FileUpdateChange"][];
+            /** @description As typed in the file. */
+            employee_code: string;
+            /**
+             * Format: uuid
+             * @description Null when the number is unknown or outside the caller's reach.
+             */
+            employee_id: string | null;
+            /**
+             * @description Empty unless REJECTED. `field`: `employee_code` (REQUIRED, NOT_FOUND = unknown or outside the caller's
+             *     reach), `row` (REPEATED_IN_FILE, OUTDATED = the file changed after the export), `stamp` (REQUIRED,
+             *     INVALID_VALUE), or the field of a column as its own endpoint names it (`work_email`,
+             *     `national_address.postal_code`, `emergency_contact.phone`, `iban`, …) with that endpoint's code
+             *     (INVALID_FORMAT, INVALID_VALUE, REQUIRED, DUPLICATE, NOT_FOR_DESTINATION, CASH_NOT_EXEMPT, …),
+             *     NOT_ALLOWED (the caller may not change the column, or may not see it) or CANNOT_CLEAR.
+             */
+            problems: components["schemas"]["FieldError"][];
+            /**
+             * Format: int64
+             * @description The row number in Excel (the headers are row 1).
+             */
+            row: number;
+            status: components["schemas"]["FileUpdateRowStatus"];
+        };
+        /**
+         * @description CHANGED: the row changes the file (a check says it would, a commit did). UNCHANGED: every filled cell
+         *     already is the stored value. REJECTED: nothing of the row is saved, `problems` says why.
+         * @enum {string}
+         */
+        FileUpdateRowStatus: "CHANGED" | "UNCHANGED" | "REJECTED";
         /**
          * @description DEFAULT = no stored value (the default in code) · PLAN = from the subscription plan · TENANT = company override.
          * @enum {string}
@@ -39182,6 +39342,174 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeCounts"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    checkEmployeeFileUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": components["schemas"]["FileContent"];
+            };
+        };
+        responses: {
+            /** @description What the filled file would change, row by row: old and new value per column (account numbers masked; `sensitive` marks a change of where the salary is paid), and the rejected rows with their problems. Nothing is saved. An empty cell leaves the value as it is; a cell with exactly `-` clears it; a masked number left as exported keeps the stored one. A row that asks for a change after the values its export showed were changed is rejected (`row` OUTDATED), never written over. An employee number that is unknown or outside the caller's reach is `employee_code` NOT_FOUND; one that is twice in the file is `row` REPEATED_IN_FILE on each. A cell that asks for a change of a column the caller may not change is NOT_ALLOWED on its field, and so is any filled cell of a column he may not see (the columns are listed in `refused_columns`). Every other problem is the one the single-employee endpoint of the column gives. Needs people.employee.read and one of people.employee.write, people.personal.write (403 before the file is read). The file as a whole: 413 `file` TOO_LARGE; 415 `file` NOT_XLSX (not an .xlsx, whatever its name) or MACROS_NOT_ALLOWED (macros, ActiveX or embedded objects); 400 `file` EMPTY_FILE, TOO_MANY_ROWS (more than 1000 rows), MISSING_COLUMNS (`employee_code`, `stamp`, or `columns` when no column to update is there) or REPEATED_COLUMNS. Audited (columns and counts). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileUpdateResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    commitEmployeeFileUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": components["schemas"]["FileContent"];
+            };
+        };
+        responses: {
+            /** @description The same file as checkEmployeeFileUpdate, saved: every CHANGED row is written through the single-employee endpoint of its columns (their checks, audit rows and notices), all rows in one transaction: everything of the good rows is saved, or nothing when the request fails. A rejected row saves nothing of itself; downloadRejectedEmployeeFileUpdateRows gives those rows as a file. The same rights, rules and refusals as the check. Audited once for the file (columns, counts and the ids of the changed employees). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileUpdateResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportEmployeeFileUpdate: {
+        parameters: {
+            query?: {
+                area_id?: string;
+                business_unit_id?: string;
+                /**
+                 * @description Codes of `FileUpdateColumn` separated by commas (the file keeps its own order); none = every column the
+                 *     caller may see. WORK_EMAIL, WORK_PHONE, WORK_PHONE_EXTENSION come with the list; MOBILE, PERSONAL_EMAIL,
+                 *     the ADDRESS_ and EMERGENCY_ columns need `people.personal.read`; IBAN, SALARY_DESTINATION,
+                 *     PAYROLL_CARD_NUMBER and the FOREIGN_ columns need `people.employee.read` for the whole company (403,
+                 *     `columns.<CODE>` NOT_ALLOWED per refused column; 400 `columns` INVALID_VALUE for an unknown or repeated
+                 *     code).
+                 */
+                columns?: string;
+                contract_end_from?: string;
+                contract_end_to?: string;
+                contract_type?: "FIXED" | "INDEFINITE";
+                /** @description Conditions on the company's own fields, as in `listEmployees`. */
+                custom_filters?: string;
+                document_expiry?: "EXPIRED" | "EXPIRING" | "EXPIRED_OR_EXPIRING";
+                employment_state?: "ACTIVE" | "NEW" | "PROBATION" | "NOTICE" | "TERMINATED";
+                expiry_document?: "CONTRACT" | "ID" | "PASSPORT";
+                expiry_within_days?: number;
+                grade_id?: string;
+                group_id?: string;
+                hire_date_from?: string;
+                hire_date_to?: string;
+                /**
+                 * @description True: only employees whose file lacks a value in one of the columns (an account number counts only for
+                 *     the way the employee is paid; an extension never counts).
+                 */
+                lacking_only?: boolean;
+                legal_entity_id?: string;
+                manager_id?: string;
+                nationality?: string;
+                org_unit_id?: string;
+                payment_details?: "PRESENT" | "MISSING";
+                position_id?: string;
+                q?: string;
+                status?: "ACTIVE" | "INACTIVE";
+                user_account?: "LINKED" | "NONE";
+                work_location_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description An Excel file to fill in and send back: one row per employee the filters find among those the caller reads in the list, with the employee number (the key), the name (read only), the present values of the columns and a stamp of the row (attachment, not cached). Account numbers are masked (last 4 characters): a file never reveals one. Needs people.employee.read at any scope. 400 `file` TOO_MANY_ROWS above 1000 employees (narrow the filters), or above 10000 before `lacking_only` narrows them. Audited (columns and count). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadRejectedEmployeeFileUpdateRows: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": components["schemas"]["FileContent"];
+            };
+        };
+        responses: {
+            /** @description The rejected rows of this file as an Excel file, as typed, each with its reason in Arabic as the last column (attachment, not cached). The same check as checkEmployeeFileUpdate, so after a commit of the same file these are the rows it did not save. Nothing is saved and no stored value is shown. The same rights and refusals of the file as a whole. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
                 };
             };
             /** @description Any error, in the standard error format. */

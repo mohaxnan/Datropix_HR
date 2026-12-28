@@ -176,7 +176,9 @@
   },
   "creator": {
     "system": "System",
-    "system_rule": "System · rule \"{{rule}}\""
+    "system_rule": "System · rule \"{{rule}}\"",
+    "system_plan": "System · exit plan \"{{plan}}\"",
+    "system_exit_plan": "System · an exit plan"
   },
   "detail": {
     "details": "Details",
@@ -866,6 +868,219 @@
       "ORG_UNIT": "Did not apply: the employee's org unit is not in the rule.",
       "AMOUNT": "Did not apply: the amount is not greater than the one in the rule.",
       "other": "The rule did not apply to this request."
+    }
+  },
+  "plan": {
+    "title": "Exit plans",
+    "subtitle": "The tasks that open when an employee's exit is confirmed: each plan has its tasks and the people it applies to, and each employee gets one plan.",
+    "back": "Back to automatic tasks",
+    "denied": "You do not have the \"Manage automatic tasks\" permission, which opens the exit plans.",
+    "loading": "Loading exit plans…",
+    "add": "New plan",
+    "empty": "No exit plans yet",
+    "empty_text": "While no plan is published, no tasks open when an employee's exit is confirmed. Create a plan, then publish it to put it to use.",
+    "open_page": "Open exit plans",
+    "from_rules": "Exit tasks are not built as a rule here: each employee gets one plan, chosen by who it applies to.",
+    "stale": "Someone else has just changed this plan, so your change was not saved. Reload, then do it again.",
+    "default": "Default plan",
+    "applies_to": "Applies to",
+    "tasks": "Tasks",
+    "published_at": "Published on {{date}}.",
+    "status": {
+      "DRAFT": "Draft",
+      "PUBLISHED": "Published",
+      "ARCHIVED": "Archived"
+    },
+    "status_text": {
+      "DRAFT": "Draft: not used for any case until it is published.",
+      "PUBLISHED": "Published: used for the cases confirmed from now on.",
+      "ARCHIVED": "Archived: kept for the cases that ran on it; not used and not editable. It can be restored as a draft."
+    },
+    "coverage": {
+      "none_published": "No plan is published: no tasks will open when any employee's exit is confirmed until you publish a plan.",
+      "no_default": "There is no default plan: an employee no published plan applies to gets no tasks when his exit is confirmed."
+    },
+    "how": {
+      "title": "How the plan is chosen and when a change takes effect",
+      "which": "When an exit case is confirmed, the employee gets one published plan, the most specific first: a plan that names him, then a plan whose conditions he meets, then a plan for everyone, otherwise the default plan.",
+      "tie": "If two plans are equal in that, the default plan comes first, then the one created earlier.",
+      "when": "Publishing, editing and changing the default plan apply only to the cases confirmed afterwards.",
+      "open_cases": "A case that is already confirmed keeps the tasks that were opened for it; editing, unpublishing or archiving the plan does not change them.",
+      "none": "If no published plan applies to the employee and there is no default plan, no tasks open for him."
+    },
+    "action": {
+      "edit": "Edit",
+      "edit_named": "Edit the plan \"{{name}}\"",
+      "publish": "Publish",
+      "publish_named": "Publish the plan \"{{name}}\"",
+      "unpublish": "Back to draft",
+      "unpublish_named": "Take the plan \"{{name}}\" back to draft",
+      "makeDefault": "Make default",
+      "makeDefault_named": "Make the plan \"{{name}}\" the default plan",
+      "dropDefault": "Remove default",
+      "dropDefault_named": "Stop the plan \"{{name}}\" being the default plan",
+      "duplicate": "Duplicate",
+      "duplicate_named": "Make a copy of the plan \"{{name}}\"",
+      "archive": "Archive",
+      "archive_named": "Archive the plan \"{{name}}\"",
+      "restore": "Restore as draft",
+      "restore_named": "Restore the plan \"{{name}}\" as a draft"
+    },
+    "ask": {
+      "publish": {
+        "title": "Publish the plan \"{{name}}\"?",
+        "text": "Once published, the plan is used for every exit case confirmed from now on for an employee it applies to. Cases confirmed before publishing keep their tasks; the tasks of this plan are not added to them.",
+        "confirm": "Publish the plan"
+      },
+      "unpublish": {
+        "title": "Take the plan \"{{name}}\" back to draft?",
+        "text": "The plan will not be used for the cases confirmed from now on. Cases confirmed earlier keep their open tasks.",
+        "confirm": "Back to draft"
+      },
+      "archive": {
+        "title": "Archive the plan \"{{name}}\"?",
+        "text": "The plan will not be used for the cases confirmed from now on, and it cannot be edited while archived. The cases that ran on it keep their tasks. It can be restored later as a draft.",
+        "confirm": "Archive the plan"
+      },
+      "makeDefault": {
+        "title": "Make \"{{name}}\" the default plan?",
+        "text": "The default plan is used for every employee no published plan applies to, except those it excludes by name. This applies to the cases confirmed from now on.",
+        "confirm": "Make default"
+      },
+      "dropDefault": {
+        "title": "Stop \"{{name}}\" being the default plan?",
+        "text": "The plan stays published for the people it applies to. An employee no published plan applies to will get no tasks when his exit is confirmed, until a default plan is set.",
+        "confirm": "Remove default"
+      },
+      "loses_default": "It is the default plan now and loses that mark: an employee no published plan applies to gets no tasks until another default plan is set.",
+      "replaces_default": "The current default plan \"{{name}}\" loses that mark and stays published."
+    },
+    "done": {
+      "publish": "The plan \"{{name}}\" is published. It is used for the cases confirmed from now on.",
+      "unpublish": "The plan \"{{name}}\" is a draft again. It will not be used for the cases confirmed from now on.",
+      "archive": "The plan \"{{name}}\" is archived. It will not be used any more.",
+      "makeDefault": "\"{{name}}\" is now the default plan for the cases confirmed from now on.",
+      "dropDefault": "\"{{name}}\" is no longer the default plan. There is no default plan now.",
+      "restore": "The plan \"{{name}}\" is restored as a draft. It is not used until you publish it.",
+      "duplicate": "The draft \"{{name}}\" was created. Edit it, then publish it to put it to use."
+    },
+    "saved": {
+      "new": "The plan \"{{name}}\" was saved as a draft. It is not used until you publish it.",
+      "draft": "The draft \"{{name}}\" was saved. It is not used until you publish it.",
+      "published": "The plan \"{{name}}\" was saved. The change applies to the cases confirmed from now on; cases confirmed earlier keep their tasks."
+    },
+    "refused": {
+      "NO_CHANGE": "The plan is already in that state; someone else may have been faster. Reload to see where it stands.",
+      "ARCHIVED": "The plan is archived: restore it as a draft first, then edit or publish it.",
+      "NOT_PUBLISHED": "Only a published plan can be the default. Publish it first.",
+      "content": "The plan could not be published: one of its tasks names a template, role or person that no longer exists. Open the plan, correct the task, then publish it."
+    },
+    "who": {
+      "all": "All employees",
+      "named": "Only the employees named: {{names}}",
+      "entities": "Legal entity: {{names}}",
+      "units": "Org unit (and those below it): {{names}}",
+      "roles": "Holds one of the roles: {{names}}",
+      "groups": "Member of one of the groups: {{names}}",
+      "months": "Minimum months of service: {{n}}",
+      "added": "Added by name: {{names}}",
+      "excluded": "Excluded by name: {{names}}",
+      "unnamed": "names you cannot see (count: {{n}})"
+    },
+    "mode": {
+      "all": {
+        "title": "All employees",
+        "effect": "Used for every employee who has no more specific published plan (a plan that names him, or one whose conditions he meets)."
+      },
+      "named": {
+        "title": "Employees I name",
+        "effect": "Used only for the people you name; for them it comes before any plan by conditions or for everyone."
+      },
+      "rules": {
+        "title": "Employees by conditions",
+        "effect": "Used for whoever meets every condition you set on the day the case is confirmed; for him it comes before a plan for everyone."
+      }
+    },
+    "aud_err": {
+      "rules_empty": "Set at least one condition, or choose \"All employees\".",
+      "REQUIRED": "Name at least one employee.",
+      "NOT_FOUND": "One of the choices no longer exists. Remove it, then save.",
+      "TOO_MANY": "More than allowed (the limit is {{max}}).",
+      "OUT_OF_RANGE": "Enter a number from 1 to 600, or leave it empty."
+    },
+    "form": {
+      "new_title": "New exit plan",
+      "edit_title": "Edit exit plan",
+      "description": "The plan's name, who it applies to, and the tasks that open when an exit is confirmed.",
+      "effect_new": "The plan is saved as a draft and is not used for any case until you publish it from the list.",
+      "effect_draft": "This is a draft: saving it changes nothing in any case. It is used once published, and only for the cases confirmed after that.",
+      "effect_published": "This plan is published: the change applies as soon as you save, to the cases confirmed after it. Cases confirmed earlier keep their tasks as they are.",
+      "save_draft": "Save draft",
+      "save_published": "Save change",
+      "about": "Plan name",
+      "who": "Who the plan applies to",
+      "who_hint": "Each employee gets one published plan: the most specific for him. Choose here who this plan is for.",
+      "tasks": "Tasks of the plan",
+      "tasks_hint": "All tasks of the plan open together when the exit case is confirmed, each for whoever it is assigned to. The order here is for display only. \"The employee concerned\" is the employee who is leaving.",
+      "days_hint": "Counted from the day the case is confirmed; 0 means the same day.",
+      "denied_group": "The plan was not saved: you chose a group whose members you may not see. Remove it or ask for the permission.",
+      "and_note": "Every condition you set must hold together. What you leave empty does not restrict.",
+      "entities": "Works in one of these legal entities",
+      "units": "Works in one of these org units",
+      "units_hint": "A unit includes everything below it.",
+      "roles": "Holds one of these roles",
+      "roles_hint": "This means the role of the employee's user account.",
+      "groups": "Member of one of these groups",
+      "groups_hint": "Being a member of one of them on the day the case is confirmed is enough. A deleted group applies to nobody.",
+      "groups_manage": "Manage employee groups",
+      "months": "Minimum months of service",
+      "months_hint": "1 to 600, counted on the day the case is confirmed. Leave empty for no condition.",
+      "named": "The employees this plan is for",
+      "named_hint": "The plan is used for these people only.",
+      "added": "Employees added by name",
+      "added_hint": "The plan is used for them even if they do not meet the conditions, and comes before the other plans for them.",
+      "excluded": "Employees excluded by name",
+      "excluded_hint": "This plan is never used for them, even when it is the default plan.",
+      "person": "Employee",
+      "pick_person": "Choose an employee",
+      "add": "Add",
+      "add_person": "Add to \"{{list}}\"",
+      "remove_person": "Remove {{name}} from \"{{list}}\"",
+      "person_unnamed": "An employee whose name you cannot see",
+      "people_failed": "The employee list could not be loaded; whoever was chosen before stays as is.",
+      "people_truncated": "The list shows the first 200 employees only.",
+      "people_full": "The limit is reached: {{n}} employees."
+    },
+    "match": {
+      "title": "Preview: which plan does an employee get?",
+      "text": "Worked out on the published plans as they are today. Drafts and archived plans do not count.",
+      "employee": "Employee",
+      "ask": "Show the plan",
+      "loading": "Working out the plan…",
+      "denied": "The preview cannot be shown: a published plan targets a group whose members you may not see.",
+      "not_found": "This employee was not found.",
+      "failed": "The plan could not be worked out. Try again.",
+      "gets": "If the exit case of {{employee}} were confirmed today, the plan \"{{plan}}\" would be used.",
+      "by": {
+        "NAMED": "Why: the plan names him.",
+        "AUDIENCE": "Why: he meets the plan's conditions.",
+        "EVERYONE": "Why: the plan is for everyone, and no more specific plan applies to him.",
+        "DEFAULT": "Why: no published plan applies to him, so the default plan is used."
+      },
+      "others": "Other published plans apply to him too and were not chosen (count: {{n}}): the most specific comes first; among equals the default plan, then the oldest.",
+      "none": "No published plan applies to {{employee}} and there is no default plan: no tasks will open when his exit is confirmed."
+    },
+    "case": {
+      "title": "Exit plan and its tasks",
+      "manage": "Manage exit plans",
+      "loading": "Loading the exit plan…",
+      "failed": "The exit plan could not be loaded.",
+      "retry": "Try again",
+      "needs_right": "Seeing the plan that ran for this case and its tasks needs the \"Manage automatic tasks\" permission.",
+      "none": "No plan is recorded for this case. The plan is chosen shortly after the case is confirmed; if no published plan applied to the employee that day and there was no default plan, no tasks open.",
+      "ran": "The plan \"{{plan}}\" ran when the case was confirmed ({{date}}).",
+      "frozen": "These tasks are as the plan was on the day of confirmation; editing the plan afterwards does not change them.",
+      "frozen_cancelled": "The exit case was cancelled, so its tasks that were still open were cancelled."
     }
   }
 }

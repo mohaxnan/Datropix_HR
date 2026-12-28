@@ -10,6 +10,7 @@ import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FormDialog, Notice, usePick } from '@/modules/approvals/approvalsUi';
 import { TerminationSelect, eosFieldErrors } from './EosCalculatorPage';
+import { ExitCasePlan } from '@/modules/tasks/exitPlans/ExitCasePlan';
 import { EosCustodySection } from './EosCustodySection';
 import { eosApi } from './eosApi';
 import { type CalculatorErrors, isCustodyOutstanding, settlementActions } from './eosModel';
@@ -245,6 +246,9 @@ function SettlementView({
           {t('doc.footer', { date: dates.civil(s.rules_effective_from) })}
         </footer>
       </article>
+
+      {/* The exit plan that ran for the case of this settlement, and its tasks (T-0258 S1). */}
+      <ExitCasePlan settlementId={s.id} employeeId={s.employee_id} />
 
       {dialog === 'terms' ? (
         <TermsDialog
