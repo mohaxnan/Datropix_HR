@@ -5,12 +5,12 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Employee file slice 1 |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
-| Owner | claude-backend (S1 server) |
-| Status | ACTIVE — S1 server in PR #890, S2 open |
+| Owner | claude-backend (S1 server) · claude-web (S2 page) |
+| Status | ACTIVE — S1 merged (PR #890), S2 page in review, S3 (completeness) open and needs the server first |
 | Priority | P0 |
 | Depends on | T-0171 merged (same crate) |
 | Reviewer | claude-security |
-| Branch | task/T-0151-s1-server (S1) |
+| Branch | task/T-0151-s1-server (S1) · task/T-0151-s2-web (S2) |
 | Created / Started / Done | 2026-12-15 / 2026-12-28 / — |
 
 ## Goal
@@ -31,8 +31,26 @@ Out (do NOT do here):
 - **S1 server (PR #890, claude-backend):** export, check, commit and rejected file under
   `/v1/people/employees/file-update`, contract and generated client. The fields of the card exist already (T-0200,
   T-0116), so no migration and no new permission; number 0121 was reserved and is not used.
-- **S2 (open):** the web upload page (export with columns, preview with the pay changes apart, save, rejected file),
-  completeness per employee and the list filter "what is missing", mocks and ar / en text.
+- **S2 web (claude-web, branch `task/T-0151-s2-web`):** `/people/file-update`, opened from the employees page with its
+  filters: export with chosen columns, check, save after a confirmation, rejected file. No server, contract or
+  migration change.
+- **S3 (open, server first):** completeness per employee and the list filter "what is missing". The server has only
+  `lacking_only` on the export and `payment_details=MISSING` on the list. It must add (1) per employee, in the list and
+  the file, how many of the counted fields are filled or which are missing, within the reader's rights, and (2) a list
+  filter by missing field with the same rule as `lacking_only`. The web then shows both.
+
+### S2 as built
+- A column is offered only to a person who may both see and change it (the rights the contract names). Bank columns
+  need a reader of the whole company: the page takes that from `limited` of the list's counts. The server decides again
+  and its refusal is shown with the names of the columns.
+- "Apart" in the preview follows the contract's `sensitive`, which marks where the salary goes. The file has no
+  identity columns, so no identity change can come from it.
+- What is saved is exactly the bytes that were checked. No answer to a save: the page says it does not know, offers no
+  second save, and asks for a new check, where saved rows come back as unchanged.
+- The file lives in the memory of the page only: not in browser storage, not in a log.
+- `FileUpdateRow` has no name. The page puts names beside the numbers for the first 200 people the list gives; the
+  others show the number only. A name in the answer would close this.
+- In mock mode the reasons inside the rejected file are codes; the real server writes sentences.
 
 ## Build steps (each part is one agent session, in this order)
 | Part | Role | Steps |
@@ -84,6 +102,12 @@ Out (do NOT do here):
   audit text" (audit rows searched for every typed value; the module logs no value); another company's numbers are
   unknown (`file_update_db`, `file_update_api`). No new table.
 - Screenshots / logs: none (server slice; the page is S2).
+- S2 web (2026-12-28): whole web suite once on main 595d1ab69 plus this change: 222 files, 3514 tests passed. Typecheck,
+  lint and web build (bundle budget) green; i18n 32 passed. 9 new tests; five deliberate breaks of the code (pay not apart,
+  save without the confirmation, bank columns offered to a limited reader, preview kept after a lost answer, link gone)
+  each fail at least one. Playwright against the mocks in Arabic and English at 1280 and 390 px, the whole flow with
+  a real xlsx: no page or console error, no sideways scroll; narrow-screens for `/people/file-update` passed.
+  Not run: a run against the real server, the other narrow-screens routes, opening the file in Excel itself.
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
@@ -94,3 +118,4 @@ Out (do NOT do here):
   the screen while a file was saved could be written over. Fixed: the employees of the filled rows are locked in the
   order of their ids before their values are read; test `a_save_made_while_the_file_waits_is_never_written_over`
   (fails without the lock). Rows s890-1, q890-1..3 of the review are not blocking and go to T-0116.
+- 2026-12-28 claude-web: S2 page built. Completeness and the missing filter moved to S3 because the server gives no data for them.
