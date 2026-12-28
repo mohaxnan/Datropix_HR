@@ -1320,6 +1320,56 @@ async fn request_and_approve(
     letter.id
 }
 
+/// A manager (default role, no pay right) of `senior`, whose role also holds `permission`.
+async fn manager_of_senior(w: &World, permission: &str) -> Principal {
+    let t = *w.tenant.tenant_id.as_uuid();
+    let boss = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        DefaultRole::Manager,
+    )
+    .await;
+    let mut owner_tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO role_permissions (tenant_id, role_id, permission_code) \
+         SELECT tenant_id, id, $3 FROM roles WHERE tenant_id = $1 AND code = $2",
+    )
+    .bind(t)
+    .bind(DefaultRole::Manager.code())
+    .bind(permission)
+    .execute(&mut *owner_tx)
+    .await
+    .unwrap();
+    owner_tx.commit().await.unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let boss_employee: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+         family_name_en, nationality, gender, hire_date, legal_entity_id, position_id) \
+         SELECT tenant_id, 'LTR03', 'مدير', 'تجريبي', 'Synthetic', 'Manager', 'SAU', 'MALE', hire_date, \
+         legal_entity_id, position_id FROM employees WHERE tenant_id = $1 AND id = $2 RETURNING id",
+    )
+    .bind(t)
+    .bind(w.senior)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    people::directory::seed_user_link(&mut tx, boss_employee, boss.membership_id)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE employees SET manager_id = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(t)
+        .bind(w.senior)
+        .bind(boss_employee)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    boss
+}
+
 fn details(error: &kernel::AppError) -> Vec<(String, String)> {
     error
         .details
@@ -1661,49 +1711,7 @@ async fn requests_by_kind_are_issued_with_version_number_and_rights() {
 
     // --- rights follow the data the letter prints (rule L4) -------------------------------------
     // A manager of `senior` who may also request on behalf, but holds no pay right.
-    let boss = member_with_role(
-        w.db.migrator(),
-        w.db.app_user(),
-        w.tenant,
-        DefaultRole::Manager,
-    )
-    .await;
-    let mut owner_tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
-        .await
-        .unwrap();
-    sqlx::query(
-        "INSERT INTO role_permissions (tenant_id, role_id, permission_code) \
-         SELECT tenant_id, id, 'letters.letter.request_on_behalf' FROM roles WHERE tenant_id = $1 AND code = $2",
-    )
-    .bind(t)
-    .bind(DefaultRole::Manager.code())
-    .execute(&mut *owner_tx)
-    .await
-    .unwrap();
-    owner_tx.commit().await.unwrap();
-    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    let boss_employee: Uuid = sqlx::query_scalar(
-        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
-         family_name_en, nationality, gender, hire_date, legal_entity_id, position_id) \
-         SELECT tenant_id, 'LTR03', 'مدير', 'تجريبي', 'Synthetic', 'Manager', 'SAU', 'MALE', hire_date, \
-         legal_entity_id, position_id FROM employees WHERE tenant_id = $1 AND id = $2 RETURNING id",
-    )
-    .bind(t)
-    .bind(w.senior)
-    .fetch_one(&mut *tx)
-    .await
-    .unwrap();
-    people::directory::seed_user_link(&mut tx, boss_employee, boss.membership_id)
-        .await
-        .unwrap();
-    sqlx::query("UPDATE employees SET manager_id = $3 WHERE tenant_id = $1 AND id = $2")
-        .bind(t)
-        .bind(w.senior)
-        .bind(boss_employee)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
+    let boss = manager_of_senior(&w, "letters.letter.request_on_behalf").await;
     let manager = caller(&boss);
     // On behalf: the kinds that print pay are not offered to him and are refused with 403.
     let offered: Vec<String> = letters::letters::requestable(&w.letters, &manager, Some(w.senior))
@@ -2022,4 +2030,154 @@ async fn requests_by_kind_are_issued_with_version_number_and_rights() {
     }
 
     w.db.drop_database().await;
+}
+
+/// q916-2: a built-in letter prints the text of the version it records, so the stored classes are
+/// those of the printed text even when the head row says something else at that moment.
+#[tokio::test]
+async fn a_built_in_letter_prints_the_version_its_classes_come_from() {
+    let w = world().await;
+    let before = request_and_approve(&w, &w.staff, None, "EXPERIENCE", &[]).await;
+    // The head row gains the salary and several pages, without a new version (a save between the
+    // two reads of the issue job, or by the release before the versions).
+    let long: String = (0..1200).map(|i| format!("word{i} ")).collect();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE letter_templates SET body = $2 WHERE tenant_id = $1 AND letter_type = 'EXPERIENCE' \
+         AND language = 'EN'",
+    )
+    .bind(*w.tenant.tenant_id.as_uuid())
+    .bind(format!("{{{{salary.total}}}} {}", &long[..7900]))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let after = request_and_approve(&w, &w.staff, None, "EXPERIENCE", &[]).await;
+
+    let (status, version, _, _, _, classes) = letter_row(&w, after).await;
+    assert_eq!((status.as_str(), version), ("ISSUED", Some(1)));
+    assert_eq!(classes, Some(Vec::new()));
+    let mut sizes = Vec::new();
+    for id in [before, after] {
+        let pdf = letters::letters::pdf(&w.letters, &caller(&w.staff), &meta(), id)
+            .await
+            .unwrap();
+        sizes.push(pdf.bytes.len());
+    }
+    // The same one-page wording: only the codes and references differ.
+    assert!(sizes[0].abs_diff(sizes[1]) < 3000, "{sizes:?}");
+}
+
+/// q916-1: a number that another letter already carries fails the issue with a reason instead of
+/// leaving the letter PENDING, and the series goes on after the used numbers.
+#[tokio::test]
+async fn a_used_number_fails_the_issue_and_does_not_block_the_series() {
+    use letters::numbering::{self, LetterNumberingInput};
+
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let save = async |value: serde_json::Value| {
+        let input: LetterNumberingInput = serde_json::from_value(value).unwrap();
+        numbering::update(&w.letters, &hr, &meta(), &input)
+            .await
+            .unwrap()
+    };
+    save(serde_json::json!({
+        "mode": "PER_COMPANY", "series": [{"prefix": "HR", "year_basis": "GREGORIAN", "padding": 3}]
+    }))
+    .await;
+    let mut old = Vec::new();
+    for _ in 0..2 {
+        let id = request_and_approve(&w, &w.staff, None, "EXPERIENCE", &[]).await;
+        old.push(letter_row(&w, id).await.2.unwrap());
+    }
+    assert!(old[0].ends_with("-001") && old[1].ends_with("-002"));
+
+    // The company's series gives the prefix up and the legal entity's series takes it.
+    save(serde_json::json!({
+        "mode": "PER_COMPANY", "series": [{"prefix": "GEN", "year_basis": "GREGORIAN", "padding": 3}]
+    }))
+    .await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let entity: Uuid = sqlx::query_scalar(
+        "SELECT legal_entity_id FROM employees WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(*w.tenant.tenant_id.as_uuid())
+    .bind(w.senior)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    save(serde_json::json!({
+        "mode": "PER_LEGAL_ENTITY",
+        "series": [{"legal_entity_id": entity, "prefix": "HR", "year_basis": "GREGORIAN", "padding": 3}]
+    }))
+    .await;
+
+    let refused = request_and_approve(&w, &w.staff, None, "EXPERIENCE", &[]).await;
+    let (status, _, number, failure, pdf, _) = letter_row(&w, refused).await;
+    assert_eq!(status, "ISSUE_FAILED");
+    assert_eq!(failure, Some(format!("NUMBER_TAKEN:{}", old[0])));
+    assert!(number.is_none() && pdf.is_none());
+
+    // The series is free again, for the next letter and for the refused one.
+    let next = request_and_approve(&w, &w.staff, None, "EXPERIENCE", &[]).await;
+    let (status, _, number, _, _, _) = letter_row(&w, next).await;
+    assert_eq!(status, "ISSUED");
+    assert!(number.unwrap().ends_with("-003"));
+    letters::letters::reissue(&w.letters, &caller(&w.officer), &meta(), refused)
+        .await
+        .unwrap();
+    drain(&w).await;
+    let (status, _, number, failure, _, _) = letter_row(&w, refused).await;
+    assert_eq!((status.as_str(), failure), ("ISSUED", None));
+    assert!(number.unwrap().ends_with("-004"));
+}
+
+/// q916-3: "issue again" answers with the letter, so it is refused like the letter itself (404)
+/// for a caller who may not open it.
+#[tokio::test]
+async fn issue_again_is_refused_for_a_letter_the_caller_may_not_open() {
+    let w = world().await;
+    letters::kinds::create(&w.letters, &caller(&w.hr), &meta(), &bank_kind())
+        .await
+        .unwrap();
+    let boss = manager_of_senior(&w, "letters.letter.reissue").await;
+    let mut failed = Vec::new();
+    for code in ["co_bank", "EXPERIENCE"] {
+        let letter = letters::letters::request(
+            &w.letters,
+            &caller(&w.staff),
+            &meta(),
+            &kind_input(None, code, Language::En, &[]),
+        )
+        .await
+        .unwrap();
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        sqlx::query(
+            "UPDATE hr_letters SET status = 'ISSUE_FAILED', decided_at = now(), \
+             failure_code = 'MISSING_VALUE:employee.job_title' WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(*w.tenant.tenant_id.as_uuid())
+        .bind(letter.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        failed.push(letter.id);
+    }
+    // The bank letter prints the salary; the manager holds no pay right.
+    assert_eq!(
+        letters::letters::reissue(&w.letters, &caller(&boss), &meta(), failed[0])
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::NotFound
+    );
+    letters::letters::reissue(&w.letters, &caller(&boss), &meta(), failed[1])
+        .await
+        .unwrap();
+    letters::letters::reissue(&w.letters, &caller(&w.hr), &meta(), failed[0])
+        .await
+        .unwrap();
 }

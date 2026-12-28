@@ -33,6 +33,8 @@ pub const MAX_ADDRESSEE: usize = 200;
 pub const MAX_PURPOSE: usize = 500;
 /// The start of `failure_code` when a field of the wording has no value (the key follows).
 pub const MISSING_VALUE: &str = "MISSING_VALUE";
+/// The start of `failure_code` when another letter already carries the number (it follows).
+pub const NUMBER_TAKEN: &str = "NUMBER_TAKEN";
 
 /// The letter row with the names of its kind and the number of the wording version it was
 /// printed with.
@@ -64,7 +66,7 @@ pub enum LetterStatus {
     Cancelled,
     /// Withdrawn by HR after issue: the public check answers "not valid".
     Revoked,
-    /// Approved, but a field of the wording had no value for the employee (`failure_code`): HR
+    /// Approved, but not issued (`failure_code`: a field without a value, or a used number): HR
     /// fixes the data and issues it again.
     IssueFailed,
 }
@@ -126,7 +128,8 @@ pub struct Letter {
     pub letter_number: Option<String>,
     /// The PDF can be downloaded (the letter is ISSUED).
     pub pdf_available: bool,
-    /// For ISSUE_FAILED: `MISSING_VALUE:<field key>`.
+    /// For ISSUE_FAILED: `MISSING_VALUE:<field key>`, or `NUMBER_TAKEN:<number>` (another letter
+    /// carries that number; issuing again takes a free one).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub failure_code: Option<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -580,6 +583,25 @@ async fn resolve_employee(
 
 // --- read ---------------------------------------------------------------------------------------
 
+/// Refuses a caller who may not open `letter`: without `letters.letter.read` on its employee, or
+/// (404) without the right to a class of data it prints ([`crate::classes`]).
+async fn require_open(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    letter: &Letter,
+) -> Result<ClassView, AppError> {
+    require_on_employee(tx, caller, LETTER_READ, letter.employee_id).await?;
+    let view = ClassView::of(tx, caller).await?;
+    if view
+        .may_open(tx, caller, letter, &mut SubjectCache::default())
+        .await?
+    {
+        Ok(view)
+    } else {
+        Err(AppError::not_found())
+    }
+}
+
 /// Needs `letters.letter.read` on the letter's employee, and for a letter that prints pay (ID,
 /// personal data) the matching right as well unless it is the caller's own ([`crate::classes`]).
 /// 404 unknown or protected.
@@ -590,14 +612,7 @@ pub async fn get(module: &Letters, caller: &Caller<'_>, id: Uuid) -> Result<Lett
         .await?;
     caller.grants(&mut tx, LETTER_READ).await?;
     let letter = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
-    require_on_employee(&mut tx, caller, LETTER_READ, letter.employee_id).await?;
-    let view = ClassView::of(&mut tx, caller).await?;
-    if !view
-        .may_open(&mut tx, caller, &letter, &mut SubjectCache::default())
-        .await?
-    {
-        return Err(AppError::not_found());
-    }
+    require_open(&mut tx, caller, &letter).await?;
     tx.commit().await?;
     Ok(letter)
 }
@@ -700,14 +715,7 @@ pub async fn pdf(
         .await?;
     caller.grants(&mut tx, LETTER_READ).await?;
     let letter = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
-    require_on_employee(&mut tx, caller, LETTER_READ, letter.employee_id).await?;
-    let view = ClassView::of(&mut tx, caller).await?;
-    if !view
-        .may_open(&mut tx, caller, &letter, &mut SubjectCache::default())
-        .await?
-    {
-        return Err(AppError::not_found());
-    }
+    let view = require_open(&mut tx, caller, &letter).await?;
     let classes = view.classes(&letter);
     match letter.status {
         LetterStatus::Issued => {}
@@ -810,10 +818,11 @@ pub async fn revoke(
 
 // --- issue again --------------------------------------------------------------------------------
 
-/// Needs `letters.letter.reissue` on the letter's employee. Only for a letter whose issue failed
+/// Needs `letters.letter.reissue` on the letter's employee, and the caller must be allowed to open
+/// the letter as in [`get`] (404 otherwise: the answer carries its texts). Only for a letter whose issue failed
 /// (409 `status` NOT_FAILED otherwise): the issue job runs again with today's data and the
-/// wording in force now, and the letter becomes ISSUED or stays ISSUE_FAILED with the field that
-/// is still missing. 404 unknown. Audited.
+/// wording in force now, and the letter becomes ISSUED or stays ISSUE_FAILED with the reason. 404
+/// unknown. Audited.
 pub async fn reissue(
     module: &Letters,
     caller: &Caller<'_>,
@@ -833,6 +842,7 @@ pub async fn reissue(
         .map_err(query_failed("lock letter"))?;
     let letter = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     require_on_employee(&mut tx, caller, LETTER_REISSUE, letter.employee_id).await?;
+    require_open(&mut tx, caller, &letter).await?;
     let (LetterStatus::IssueFailed, Some(approval_request_id)) =
         (letter.status, letter.approval_request_id)
     else {

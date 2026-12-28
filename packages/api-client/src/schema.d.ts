@@ -15596,7 +15596,7 @@ export interface components {
             decided_at: components["schemas"]["Timestamp"] | null;
             /** Format: uuid */
             employee_id: string;
-            /** @description For ISSUE_FAILED: `MISSING_VALUE:<field key>`. */
+            /** @description For ISSUE_FAILED: `MISSING_VALUE:<field key>`, or `NUMBER_TAKEN:<number>` (another letter carries that number; issuing again takes a free one). */
             failure_code: null | string;
             /** Format: uuid */
             id: string;
@@ -15745,7 +15745,7 @@ export interface components {
             title: string;
         };
         /**
-         * @description PENDING (waiting for approval), ISSUED (the PDF is ready), REJECTED, CANCELLED, REVOKED (withdrawn after issue), ISSUE_FAILED (approved, but a field of the wording had no value: HR fixes the data and issues it again).
+         * @description PENDING (waiting for approval), ISSUED (the PDF is ready), REJECTED, CANCELLED, REVOKED (withdrawn after issue), ISSUE_FAILED (approved, but not issued, `failure_code` says why: HR fixes the data if a value is missing, and issues it again).
          * @enum {string}
          */
         LetterStatus: "PENDING" | "ISSUED" | "REJECTED" | "CANCELLED" | "REVOKED" | "ISSUE_FAILED";
@@ -31380,7 +31380,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The issue of an ISSUE_FAILED letter is queued again (today's data, the wording in force now); read the letter to see ISSUED or the field still missing. 409 `status` NOT_FAILED for any other letter. Needs letters.letter.reissue on the employee. At most 30 PDF requests per minute and member (429). Audited. */
+            /** @description The issue of an ISSUE_FAILED letter is queued again (today's data, the wording in force now); read the letter to see ISSUED or why it failed again. 409 `status` NOT_FAILED for any other letter. Needs letters.letter.reissue on the employee and the right to open the letter (404 otherwise). At most 30 PDF requests per minute and member (429). Audited. */
             202: {
                 headers: {
                     [name: string]: unknown;

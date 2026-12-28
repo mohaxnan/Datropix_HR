@@ -5,7 +5,10 @@
 //!
 //! The number is taken in the transaction that issues the letter, under the counter row's lock:
 //! issued letters of a series and year carry consecutive numbers, without a gap or a duplicate (a
-//! failed issue rolls its number back). A revoked letter keeps its number.
+//! failed issue uses none). A revoked letter keeps its number. A number that another letter already
+//! carries (its prefix moved from one series to another) is refused: that letter ends in
+//! ISSUE_FAILED with `NUMBER_TAKEN:<number>`, the counter moves past the used numbers, and HR
+//! issues the letter again.
 //!
 //! The mode is not stored on its own: it is what the ACTIVE series say (none = OFF, only the
 //! company's = PER_COMPANY, any of a legal entity = PER_LEGAL_ENTITY). A series that is switched
@@ -408,14 +411,26 @@ pub async fn update(
     Ok(after)
 }
 
+/// What [`assign`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Assigned {
+    /// Numbering is off for the letter.
+    Off,
+    Number(String),
+    /// Another letter already carries this number (the prefix belonged to another series before).
+    /// The counter now stands after every number used with the prefix and year, so the series
+    /// goes on once the caller commits.
+    Taken(String),
+}
+
 /// Takes the next number for a letter of `legal_entity_id` issued on `issued_on`, in the issue
-/// transaction; `None` = numbering is off for it. The counter row stays locked until the
-/// transaction ends, so two issues at the same moment take two consecutive numbers.
+/// transaction. The counter row stays locked until the transaction ends, so two issues at the
+/// same moment take two consecutive numbers.
 pub(crate) async fn assign(
     tx: &mut TenantTx,
     legal_entity_id: Uuid,
     issued_on: NaiveDate,
-) -> Result<Option<String>, AppError> {
+) -> Result<Assigned, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let row = sqlx::query(
         "SELECT id, prefix, year_basis, padding FROM letter_number_series \
@@ -428,7 +443,7 @@ pub(crate) async fn assign(
     .await
     .map_err(query_failed("find letter number series"))?;
     let Some(row) = row else {
-        return Ok(None);
+        return Ok(Assigned::Off);
     };
     let decoded = (|| -> Result<(Uuid, String, String, i16), sqlx::Error> {
         Ok((
@@ -455,7 +470,38 @@ pub(crate) async fn assign(
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("take letter number"))?;
-    Ok(Some(format_number(&prefix, year, sequence, padding)))
+    let number = format_number(&prefix, year, sequence, padding);
+    let taken: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM hr_letters WHERE tenant_id = $1 AND letter_number = $2)",
+    )
+    .bind(tenant)
+    .bind(&number)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("check letter number"))?;
+    if !taken {
+        return Ok(Assigned::Number(number));
+    }
+    // Everything before the sequence. A prefix is A-Z and 0-9 only, so it is a safe pattern.
+    let start = if year == 0 {
+        format!("{prefix}-")
+    } else {
+        format!("{prefix}-{year}-")
+    };
+    sqlx::query(
+        "UPDATE letter_number_counters SET next_value = ( \
+             SELECT max(substr(letter_number, char_length($4) + 1)::bigint) + 1 FROM hr_letters \
+             WHERE tenant_id = $1 AND letter_number ~ ('^' || $4 || '[0-9]+$')) \
+         WHERE tenant_id = $1 AND series_id = $2 AND year = $3",
+    )
+    .bind(tenant)
+    .bind(series_id)
+    .bind(year)
+    .bind(&start)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("move letter number counter"))?;
+    Ok(Assigned::Taken(number))
 }
 
 #[cfg(test)]

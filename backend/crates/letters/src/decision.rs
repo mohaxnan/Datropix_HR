@@ -8,6 +8,8 @@
 //! - a company kind whose wording prints a field with no value for the employee is not issued:
 //!   ISSUE_FAILED with `MISSING_VALUE:<field key>` (rule L5); HR fixes the data and issues it again
 //!   (`letters::reissue` queues this job once more). The five built-in letters print "—" as before;
+//! - a letter whose number another letter already carries is not issued either: ISSUE_FAILED with
+//!   `NUMBER_TAKEN:<number>`; its series moves past the used numbers, so issuing it again works;
 //! - the company letter number is taken under the counter's lock (rule L8), the classes of
 //!   protected data the letter prints are stored (rule L4), and the issue is audited by the System
 //!   actor with kind, version, number, PDF hash and classes, never a value (rule L9).
@@ -29,8 +31,10 @@ use uuid::Uuid;
 
 use crate::classes::{FieldClass, classes_of};
 use crate::kinds::{LetterTemplateVersion, TemplateText};
-use crate::letters::{LetterStatus, MISSING_VALUE};
+use crate::letters::{LetterStatus, MISSING_VALUE, NUMBER_TAKEN};
+use crate::numbering::Assigned;
 use crate::render::{KindPrint, LetterRequest, Rendered, reference, render, render_kind};
+use crate::templates::LetterTemplate;
 use crate::{Language, LetterType, MODULE, answers, kinds, numbering, templates};
 
 pub const LETTER_ISSUED: Action = Action::new("letters.letter.issue");
@@ -162,8 +166,8 @@ pub async fn apply(job: &JobContext, web_origin: &str) -> Result<Applied, JobFai
             Ok(Applied::Moved(LetterStatus::Issued))
         }
         Outcome::Failed => {
-            // The letter id only: the missing field is on the row and in the audit.
-            tracing::warn!(letter_id = %letter_id, "letter issue failed: a field has no value");
+            // The letter id only: the reason is on the row and in the audit.
+            tracing::warn!(letter_id = %letter_id, "letter issue failed");
             Ok(Applied::Moved(LetterStatus::IssueFailed))
         }
     }
@@ -223,9 +227,17 @@ async fn issue(
     let classes = classes_of(&asked.kind_code, &wording);
     let printed = match builtin {
         Some(letter_type) => {
-            let number = numbering::assign(tx, facts.legal_entity_id, issued_on)
+            let number = match numbering::assign(tx, facts.legal_entity_id, issued_on)
                 .await
-                .map_err(unavailable("letter number unavailable"))?;
+                .map_err(unavailable("letter number unavailable"))?
+            {
+                Assigned::Off => None,
+                Assigned::Number(number) => Some(number),
+                Assigned::Taken(number) => {
+                    fail(tx, asked, &version, &format!("{NUMBER_TAKEN}:{number}")).await?;
+                    return Ok(Outcome::Failed);
+                }
+            };
             let request = LetterRequest {
                 id: asked.id,
                 employee_id: asked.employee_id,
@@ -235,10 +247,16 @@ async fn issue(
                 purpose: asked.purpose.clone(),
                 number: number.clone(),
             };
-            // The head row holds the same text as the current version (every save writes both).
-            let template = templates::find(tx, letter_type, asked.language)
+            // The head row gives its id only. The text is the version's: the one the stored
+            // version and classes describe, whatever is saved on the head row meanwhile.
+            let head = templates::find(tx, letter_type, asked.language)
                 .await
                 .map_err(unavailable("letter template unavailable"))?;
+            let template = LetterTemplate {
+                title: version.title.clone(),
+                body: version.body.clone(),
+                ..head
+            };
             let rendered = render(tx, &request, &template, issued_on, web_origin)
                 .await
                 .map_err(unavailable("letter render failed"))?;
@@ -294,9 +312,17 @@ async fn issue(
                 fail(tx, asked, &version, &format!("{MISSING_VALUE}:{key}")).await?;
                 return Ok(Outcome::Failed);
             }
-            let number = numbering::assign(tx, facts.legal_entity_id, issued_on)
+            let number = match numbering::assign(tx, facts.legal_entity_id, issued_on)
                 .await
-                .map_err(unavailable("letter number unavailable"))?;
+                .map_err(unavailable("letter number unavailable"))?
+            {
+                Assigned::Off => None,
+                Assigned::Number(number) => Some(number),
+                Assigned::Taken(number) => {
+                    fail(tx, asked, &version, &format!("{NUMBER_TAKEN}:{number}")).await?;
+                    return Ok(Outcome::Failed);
+                }
+            };
             let printed_reference = number.clone().unwrap_or(plain_reference);
             let rendered = render_kind(
                 asked.language,

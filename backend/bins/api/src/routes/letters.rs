@@ -638,7 +638,7 @@ pub async fn list_requestable_letter_kinds(
     operation_id = "reissueLetter",
     params(LetterPath),
     responses(
-        (status = 202, description = "The issue of an ISSUE_FAILED letter is queued again (today's data, the wording in force now); read the letter to see ISSUED or the field still missing. 409 `status` NOT_FAILED for any other letter. Needs letters.letter.reissue on the employee. At most 30 PDF requests per minute and member (429). Audited.", body = Letter),
+        (status = 202, description = "The issue of an ISSUE_FAILED letter is queued again (today's data, the wording in force now); read the letter to see ISSUED or why it failed again. 409 `status` NOT_FAILED for any other letter. Needs letters.letter.reissue on the employee and the right to open the letter (404 otherwise). At most 30 PDF requests per minute and member (429). Audited.", body = Letter),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
