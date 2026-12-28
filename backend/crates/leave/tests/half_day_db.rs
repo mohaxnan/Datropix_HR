@@ -674,7 +674,12 @@ async fn the_calendar_port_gives_attendance_the_half_and_its_hours() {
         async move {
             let mut tx = db.begin_tenant(&tenant).await.unwrap();
             let spans = leave::calendar::LeaveCalendar
-                .approved_leave(&mut tx, &[staff], date(12, 1).as_naive(), date(12, 31).as_naive())
+                .approved_leave(
+                    &mut tx,
+                    &[staff],
+                    date(12, 1).as_naive(),
+                    date(12, 31).as_naive(),
+                )
                 .await
                 .unwrap();
             tx.rollback().await.unwrap();
@@ -689,7 +694,10 @@ async fn the_calendar_port_gives_attendance_the_half_and_its_hours() {
     let spans = read(&w).await;
     assert_eq!(spans.len(), 2);
     // 08:00-12:00 of the 08:00-16:00 shift, in minutes from the midnight of the date.
-    assert_eq!((spans[0].start, spans[0].end), (monday().as_naive(), monday().as_naive()));
+    assert_eq!(
+        (spans[0].start, spans[0].end),
+        (monday().as_naive(), monday().as_naive())
+    );
     assert_eq!(
         spans[0].half,
         Some(LeaveHalf {
@@ -709,7 +717,10 @@ async fn the_calendar_port_gives_attendance_the_half_and_its_hours() {
     let parts: Vec<_> = spans
         .iter()
         .filter(|span| span.start == monday().as_naive())
-        .map(|span| span.half.map(|half| (half.part, half.start_minute, half.end_minute)))
+        .map(|span| {
+            span.half
+                .map(|half| (half.part, half.start_minute, half.end_minute))
+        })
         .collect();
     assert_eq!(
         parts,

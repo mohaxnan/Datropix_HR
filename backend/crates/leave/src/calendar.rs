@@ -106,7 +106,8 @@ impl AbsenceCalendar for LeaveCalendar {
                 "SELECT employee_id, start_date, end_date, leave_type_code, day_part, part_start_minute, \
                  part_end_minute FROM leave_requests \
                  WHERE tenant_id = $1 AND employee_id = ANY($2) AND status = 'APPROVED' \
-                   AND start_date <= $4 AND end_date >= $3 ORDER BY employee_id, start_date, id",
+                   AND start_date <= $4 AND end_date >= $3 \
+                 ORDER BY employee_id, start_date, part_start_minute NULLS FIRST, id",
             )
             .bind(tx.tenant().tenant_id.as_uuid())
             .bind(employees)

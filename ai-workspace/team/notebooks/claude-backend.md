@@ -1943,3 +1943,15 @@
   now (`&[T]`), no length to count after a merge; old notes above that say "count the rows" no longer apply to these two.
   Iterate with `.iter()` (no array `.map`). Enum `ALL` arrays (`NotificationKind::ALL` etc.) are still counted.
   Disk fell from 33 to 25 GB with db + tenancy + settingshub test builds: api tests were left to CI.
+- 2026-12-28 T-0253 S2 part A (branch task/T-0253-s2-server, no migration, stacked on #877): attendance and payroll read a
+  half-day leave. Lessons: (1) a struct with full literals in files you may not edit (`DayResult`, `ComputedDay` in
+  `sheet/days.rs` tests) cannot get a field: carry the new fact in a wrapper (`report::JudgedDay`) and keep a second reader
+  with the old behaviour for the locked area (`compute_days` = whole day). (2) One question, one function: every reader of
+  approved leave asks `half_leave::day_leave`; the window "fits" only when it equals `DayPlan::halves()`, the same function
+  the leave module stores with. (3) Fractions of a day in money: carry hundredths to the line and round once
+  (`wage x x100 / (divisor x 100)`); keep the old whole-day fields as the floor and write the new key only when not whole, so
+  old stored JSON and old tests stay byte-identical. (4) Never edit a source file while a chained background test run is
+  compiling crates that depend on it: the results are of neither tree; stop the chain, then rerun. (5) A port that returns
+  rows of one date needs a full ORDER BY (two halves came back in uuid order). (6) Test DBs of a failed or killed run stay on
+  the throwaway server: drop `test_<32 hex>` after each suite (port 55437 only). NEXT: part B = the confirmed sheet stores
+  the half (migration 0123, `sheet/**` after #879), then `HALF_DAY_ATTENDANCE_READY` true and NEEDS_FULL_PAY lifted.
