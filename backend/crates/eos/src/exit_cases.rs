@@ -10,7 +10,8 @@
 //! (`announce`, T-0258): the exit plan that fits the leaver opens its tasks, a cancel ends the open ones.
 //! This module knows nothing of plans or tasks.
 //!
-//! Not in this slice: the money lines of notice and Art. 77 (S2), the clearance gate (S3), closing
+//! The money lines of notice and Art. 77 are in [`crate::exit_lines`] and on the settlement (S2).
+//! Not in this slice: the clearance gate (S3), closing
 //! access and the handover on the last day (S4), the leaver sheet (S5).
 
 use access::Caller;
@@ -222,7 +223,8 @@ pub struct ExitCase {
     /// Art. 75: 30 days from the employee, 60 from the employer (indefinite contract, read as
     /// monthly pay), none on a fixed term or without notice; or the longer `notice_days`.
     pub notice_required_days: i32,
-    /// `last_working_day − notice_date + 1`.
+    /// `last_working_day − notice_date` (the day the notice is given is not counted; 0 = told on
+    /// the last working day).
     pub notice_given_days: i32,
     /// `notice_required_days − notice_given_days`, at least 0 (Art. 76: paid by whoever owed it).
     pub notice_shortfall_days: i32,
@@ -268,6 +270,9 @@ pub struct ExitCase {
     pub settlement_id: Option<Uuid>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub settlement_status: Option<SettlementStatus>,
+    /// The employee's own resignation request that opened the case (T-0257); absent when HR opened it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resignation_request_id: Option<Uuid>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub cancel_reason: Option<ExitCancelReason>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -580,14 +585,15 @@ async fn refuse_self(
 async fn person_of(
     tx: &mut TenantTx,
     employee_id: Uuid,
+    last_working_day: NaiveDate,
 ) -> Result<Option<(ExitPerson, Option<Uuid>)>, AppError> {
     let Some(facts) = people::directory::employee_facts(tx, employee_id).await? else {
         return Ok(None);
     };
-    let contract = people::overview::facts(tx, employee_id)
+    // The same contract the settlement reads: the one that covers the last working day.
+    let fixed_term = crate::exit_lines::contract_on(tx, employee_id, last_working_day)
         .await?
-        .and_then(|overview| overview.contract);
-    let fixed_term = contract.map(|c| c.contract_type == people::contracts::ContractType::Fixed);
+        .map(|contract| contract.fixed_term);
     Ok(Some((
         ExitPerson {
             hire_date: facts.hire_date,
@@ -608,7 +614,7 @@ async fn view(
     private_for: Option<Uuid>,
     events: Vec<ExitCaseEvent>,
 ) -> Result<ExitCase, AppError> {
-    let (person, membership) = person_of(tx, stored.employee_id)
+    let (person, membership) = person_of(tx, stored.employee_id, stored.terms.last_working_day)
         .await?
         .ok_or_else(AppError::internal)?;
     let with_private = private_for.is_some_and(|reader| membership != Some(reader));
@@ -631,6 +637,7 @@ async fn view(
         warnings.push("ONLY_ADMIN".to_owned());
     }
     let settlement = settlements::of_exit_case(tx, stored.id).await?;
+    let resignation_request_id = crate::resignations::of_exit_case(tx, stored.id).await?;
     let terms = &stored.terms;
     let resignation = terms
         .resignation_submitted_on
@@ -673,6 +680,7 @@ async fn view(
         version: stored.version,
         settlement_id: settlement.map(|(id, _)| id),
         settlement_status: settlement.map(|(_, status)| status),
+        resignation_request_id,
         cancel_reason: stored.cancel_reason,
         cancel_note: stored.cancel_note,
         warnings,
@@ -704,7 +712,7 @@ async fn check(
     today: NaiveDate,
     confirming: bool,
 ) -> Result<(ExitPerson, Option<Uuid>), AppError> {
-    let (person, membership) = person_of(tx, employee_id)
+    let (person, membership) = person_of(tx, employee_id, terms.last_working_day)
         .await?
         .ok_or_else(|| invalid("employee_id", "NOT_FOUND"))?;
     let mut problems = exit_rules::problems(terms, &person, today);
@@ -830,11 +838,12 @@ async fn ensure_settlement(
     let open = settlements::lock_open_of(tx, stored.employee_id).await?;
     let (id, before, after) = match open {
         Some((id, SettlementStatus::Draft, linked)) if linked.is_none_or(|c| c == stored.id) => {
-            let current = settlements::lock_draft(tx, id).await?;
-            let after = settlements::recalculate_in(tx, &current, termination, last_day).await?;
+            // Tied first: the calculation reads the notice of the case it is tied to (S2).
             if linked.is_none() {
                 settlements::link_exit_case(tx, id, stored.id).await?;
             }
+            let current = settlements::lock_draft(tx, id).await?;
+            let after = settlements::recalculate_in(tx, &current, termination, last_day).await?;
             (id, Some(settlements::amounts(&current)), after)
         }
         Some((_, SettlementStatus::PendingApproval, Some(linked))) if linked == stored.id => {
@@ -859,16 +868,15 @@ async fn ensure_settlement(
             ));
         }
         None => {
-            let created = settlements::create_in(
+            let created = settlements::create_for_case_in(
                 tx,
                 stored.employee_id,
                 termination,
                 last_day,
-                None,
                 Some(caller.principal.membership_id),
+                stored.id,
             )
             .await?;
-            settlements::link_exit_case(tx, created.id, stored.id).await?;
             (created.id, None, created)
         }
     };
@@ -890,6 +898,57 @@ async fn ensure_settlement(
     )
     .await?;
     Ok(id)
+}
+
+// --- opened by a resignation request --------------------------------------------------------------
+
+/// Opens the DRAFT case of a finally approved resignation request (T-0257, the worker): a
+/// RESIGNATION by the employee, the request day as notice date and submission day, the last working
+/// day he proposed and the notice figures the approver was shown. `None` when the employee already
+/// has an open case (nothing is written). Nobody is the creator: history and audit name the system.
+pub(crate) async fn open_for_resignation(
+    tx: &mut TenantTx,
+    request: &crate::resignations::ResignationRequest,
+) -> Result<Option<Uuid>, AppError> {
+    let id: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
+         notice_required_days, notice_given_days, resignation_submitted_on) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $5) \
+         ON CONFLICT (tenant_id, employee_id) WHERE status IN ('DRAFT', 'IN_PROGRESS') DO NOTHING RETURNING id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(request.employee_id)
+    .bind(ExitInitiatedBy::Employee.db_value())
+    .bind(ExitLegalReason::Resignation.db_value())
+    .bind(request.requested_on.as_naive())
+    .bind(request.last_working_day.as_naive())
+    .bind(request.notice_required_days)
+    .bind(request.notice_given_days)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("insert the exit case of a resignation request"))?;
+    let Some(id) = id else {
+        return Ok(None);
+    };
+    let stored = load(tx, id, false).await?.ok_or_else(AppError::internal)?;
+    let mut snapshot = snapshot(&stored.terms, &stored);
+    snapshot.insert("resignation_request_id".into(), json!(request.id));
+    let snapshot = Value::Object(snapshot);
+    add_event(tx, id, ExitCaseEventKind::Created, snapshot.clone(), None).await?;
+    audit::record(
+        tx,
+        &Actor::System,
+        &RequestMeta::default(),
+        AuditEvent {
+            action: EXIT_CASE_CREATED,
+            entity_type: "exit_case",
+            entity_id: Some(id),
+            before: None,
+            after: Some(snapshot),
+        },
+    )
+    .await?;
+    Ok(Some(id))
 }
 
 // --- services ------------------------------------------------------------------------------------
@@ -1082,7 +1141,7 @@ pub async fn list(
     Ok(ExitCasePage { items, page })
 }
 
-fn decode_cursor(cursor: &str) -> Result<(DateTime<Utc>, Uuid), AppError> {
+pub(crate) fn decode_cursor(cursor: &str) -> Result<(DateTime<Utc>, Uuid), AppError> {
     let bad = || invalid("cursor", "INVALID_VALUE");
     let (micros, id) = cursor.split_once('_').ok_or_else(bad)?;
     let at = DateTime::from_timestamp_micros(micros.parse().map_err(|_| bad())?).ok_or_else(bad)?;
@@ -1245,11 +1304,14 @@ pub async fn update(
     after.notice_required_days = figures.required;
     after.notice_given_days = figures.given;
     after.version = before.version + 1;
-    let moved = after.terms.legal_reason != before.terms.legal_reason
-        || after.terms.last_working_day != before.terms.last_working_day;
-    if confirmed && moved {
-        ensure_settlement(&mut tx, caller, meta, &after).await?;
-    }
+    // Everything the settlement reads from the case: its type, its day and its notice money (S2).
+    let (was, now) = (&before.terms, &after.terms);
+    let moved = now.legal_reason != was.legal_reason
+        || now.last_working_day != was.last_working_day
+        || now.initiated_by != was.initiated_by
+        || now.consent_on != was.consent_on
+        || (after.notice_required_days, after.notice_given_days)
+            != (before.notice_required_days, before.notice_given_days);
     let t = &after.terms;
     sqlx::query(
         "UPDATE exit_cases SET initiated_by = $3, legal_reason = $4, internal_reason = $5, rehire_eligible = $6, \
@@ -1283,6 +1345,10 @@ pub async fn update(
     .execute(&mut *tx)
     .await
     .map_err(query_failed("update exit case"))?;
+    // After the row: the settlement reads the notice figures of the stored case.
+    if confirmed && moved {
+        ensure_settlement(&mut tx, caller, meta, &after).await?;
+    }
     let changes = diff(&before, &after);
     add_event(
         &mut tx,

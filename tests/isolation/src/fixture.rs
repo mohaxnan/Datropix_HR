@@ -98,6 +98,9 @@ pub struct Tenant {
     pub punch_location_group: Uuid,
     /// T-0152: a DRAFT exit case of this tenant's employee (exit case FK probes).
     pub exit_case: Uuid,
+    /// T-0152 S2: a CONFIRMED settlement of this tenant, one of three without a payment (payment fixtures and
+    /// FK probes; the table fixture pays the first by id).
+    pub eos_settlement: Uuid,
     /// T-0242 S4: the employee's objection to `violation` (legal hold FK probes).
     pub objection: Uuid,
     /// T-0242 S3: the ACTIVE phone of the tenant's employee (device FK probes).
@@ -616,6 +619,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         time_punch: Uuid::nil(),
         punch_location_group: Uuid::nil(),
         exit_case: Uuid::nil(),
+        eos_settlement: Uuid::nil(),
         objection: Uuid::nil(),
         time_device: Uuid::nil(),
         leave_entitlement: Uuid::nil(),
@@ -896,13 +900,55 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     tenant.exit_case = sqlx::query_scalar(
         "INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
          notice_required_days, notice_given_days) \
-         VALUES ($1, $2, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 31) RETURNING id",
+         VALUES ($1, $2, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 30) RETURNING id",
     )
     .bind(id)
     .bind(tenant.employee)
     .fetch_one(&mut *tx)
     .await
     .expect("exit case");
+    // T-0152 S2: three CONFIRMED settlements, each of an employee of its own (one open settlement per employee).
+    // A payment needs a CONFIRMED one and an INSERT fixture cannot confirm it. The owner moves the status the
+    // way the approval decision does. Their ids sort last, so whoever takes the first settlement of the tenant
+    // still gets a DRAFT one (a CONFIRMED row refuses every UPDATE).
+    let settlements: Vec<Uuid> = sqlx::query_scalar(
+        "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+           family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         SELECT o.tenant_id, 'QS' || n, 'أ', 'ب', $3, 'B', 'SAU', 'MALE', DATE '2026-01-01', o.legal_entity_id \
+         FROM employees o, generate_series(1, 3) AS n WHERE o.tenant_id = $1 AND o.id = $2 RETURNING tenant_id, id) \
+         INSERT INTO eos_settlements (id, tenant_id, employee_id, termination_type, last_working_day, service_days, \
+           wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+         SELECT overlay(gen_random_uuid()::text PLACING 'ffffffff' FROM 1 FOR 8)::uuid, tenant_id, id, 'CONTRACT_END', DATE '2026-12-31', 365, 100, 100, 0, 0, 100, '{}' FROM e RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.employee)
+    .bind(&tenant.marker)
+    .fetch_all(&mut *tx)
+    .await
+    .expect("settlements to pay");
+    for status in ["PENDING_APPROVAL", "CONFIRMED"] {
+        sqlx::query("UPDATE eos_settlements SET status = $3, confirmed_at = CASE WHEN $3 = 'CONFIRMED' THEN now() END \
+             WHERE tenant_id = $1 AND id = ANY($2)",
+        )
+            .bind(id)
+            .bind(&settlements)
+            .bind(status)
+            .execute(&mut *tx)
+            .await
+            .expect("confirm settlements");
+    }
+    tenant.eos_settlement = *settlements.iter().max().expect("a settlement");
+    // T-0257: a waiting resignation request of the tenant's employee (the FK probes change it).
+    sqlx::query(
+        "INSERT INTO resignation_requests (tenant_id, employee_id, requested_on, last_working_day, reason_code, \
+         notice_required_days, notice_given_days, notice_shortfall_days) \
+         VALUES ($1, $2, DATE '2026-12-01', DATE '2026-12-31', 'PERSONAL', 30, 30, 0)",
+    )
+    .bind(id)
+    .bind(tenant.employee)
+    .execute(&mut *tx)
+    .await
+    .expect("resignation request");
     // T-0242 S4: the employee's objection to the seed violation.
     tenant.objection = sqlx::query_scalar(
         "INSERT INTO discipline_objections (tenant_id, violation_id, employee_id, filed_by_membership_id, text, \

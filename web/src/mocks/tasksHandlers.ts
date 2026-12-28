@@ -280,13 +280,23 @@ export function seedAnswerTasks(db: TasksDb): void {
 /** A task an approval opened (demo + tests of the request page). */
 export function addOpenedTask(
   db: TasksDb,
-  opened: { title: string; requestId: string; subject: Schemas['EmployeeRef'] | null; byRole: boolean; dueDays: number; rule: Schemas['TaskRuleRef']; asks?: Task['result_fields'] },
+  opened: {
+    title: string;
+    requestId: string;
+    subject: Schemas['EmployeeRef'] | null;
+    byRole: boolean;
+    dueDays: number;
+    rule: Schemas['TaskRuleRef'];
+    asks?: Task['result_fields'];
+    /** A task of an exit plan hangs on the settlement of the exit case (T-0258), not on a request. */
+    settlementId?: string;
+  },
 ): Task {
   db.seq += 1;
   const task = blankTask(db, db.seq, {
     title: opened.title,
-    source: 'REQUEST',
-    record: { type: 'REQUEST', id: opened.requestId },
+    source: opened.settlementId ? 'OFFBOARDING' : 'REQUEST',
+    record: opened.settlementId ? { type: 'EOS_SETTLEMENT', id: opened.settlementId } : { type: 'REQUEST', id: opened.requestId },
     subject: opened.subject,
     creator: null,
     rule: opened.rule,
@@ -308,8 +318,9 @@ function notFound() {
 function invalid(details: Array<{ field: string; code: string }>) {
   return HttpResponse.json({ error: { code: 'VALIDATION_FAILED', message: 'invalid', request_id: null, details } }, { status: 422 });
 }
+/** Like the server (`tasks::conflict`): 409 `CONFLICT`, the reason is the code of the `task` detail. */
 function conflict(code: string) {
-  return HttpResponse.json({ error: { code, message: code, request_id: null, details: [] } }, { status: 409 });
+  return HttpResponse.json({ error: { code: 'CONFLICT', message: code, request_id: null, details: [{ field: 'task', code }] } }, { status: 409 });
 }
 
 const LIST_FIELDS = [
@@ -557,6 +568,7 @@ export function createTasksHandlers(db: TasksDb): RequestHandler[] {
       const task = find(params.id);
       if (!task) return notFound();
       const body = (await request.json()) as Schemas['TaskReassignInput'];
+      if (typeof body.version === 'number' && body.version !== task.version) return conflict('STATE_CHANGED');
       const from = task.assignee?.membership_id ?? task.pool_role?.id ?? null;
       task.assignee = body.assignee_membership_id ? member(body.assignee_membership_id) : null;
       task.in_pool = !body.assignee_membership_id;

@@ -331,12 +331,13 @@ impl Search {
         limit: i64,
     ) -> Result<Vec<Found>, AppError> {
         let (after_at, after_id) = after.unzip();
-        // Every change of the approver writes a history row, so the last one is when the wait began.
+        // Every change of the approver writes a history row, so the last one is when the wait began. A
+        // reminder changes no approver.
         let rows = sqlx::query(concat!(
             "SELECT ",
             request_columns!(),
             ", t.name_ar, t.name_en, (SELECT max(h.occurred_at) FROM approval_history h \
-                 WHERE h.tenant_id = r.tenant_id AND h.request_id = r.id) AS last_event_at",
+                 WHERE h.tenant_id = r.tenant_id AND h.request_id = r.id AND h.event <> 'REMIND') AS last_event_at",
             overview_rows!(),
             " AND ($10::timestamptz IS NULL OR (r.created_at, r.id) < ($10, $11)) \
               ORDER BY r.created_at DESC, r.id DESC LIMIT $12"
@@ -416,7 +417,7 @@ async fn finish(
                 // Its subject is only the person who sent it (T-0191).
                 subject: request
                     .subject
-                    .filter(|_| request.request_type_code != "payroll_run"),
+                    .filter(|_| !crate::requests::about_a_month(&request.request_type_code)),
                 request_type_code: request.request_type_code,
                 requester: request.requester,
                 status: request.status,

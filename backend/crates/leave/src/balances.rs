@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::law::{self, BalanceRule, HeldEntitlement, RateSchedule};
+use crate::law::{self, BalanceRule, DayUnit, HeldEntitlement, RateSchedule};
 use crate::payroll::ANNUAL_TYPE_CODE;
 use crate::privacy::PrivateLeave;
 use crate::tiers::{self, DaysOff, StoredLeave, YearUse};
@@ -596,9 +596,33 @@ fn year_ends_of(
     approved: &[(NaiveDate, i64)],
     policy: &YearPolicy,
 ) -> Vec<law::YearEnd> {
+    year_ends_in_of(
+        employee,
+        code,
+        schedule,
+        until,
+        stored,
+        approved,
+        policy,
+        DayUnit::Hundredths,
+    )
+}
+
+/// [`year_ends_of`] counted in `unit` ([`law::year_ends_in`]).
+#[allow(clippy::too_many_arguments)]
+fn year_ends_in_of(
+    employee: &EmployeeFacts,
+    code: &str,
+    schedule: &RateSchedule,
+    until: NaiveDate,
+    stored: Option<(i64, i64)>,
+    approved: &[(NaiveDate, i64)],
+    policy: &YearPolicy,
+    unit: DayUnit,
+) -> Vec<law::YearEnd> {
     let (adjustment, used) = stored.unwrap_or_default();
     let explained: i64 = approved.iter().map(|(_, taken_x100)| *taken_x100).sum();
-    law::year_ends(
+    law::year_ends_in(
         &law::YearEndInput {
             hire_date: employee.hire_date,
             until,
@@ -609,6 +633,7 @@ fn year_ends_of(
             approved,
         },
         &policy.recorded(employee.id, code),
+        unit,
     )
 }
 
@@ -890,6 +915,53 @@ pub(crate) async fn balances_with(
     as_of: NaiveDate,
     held: &std::collections::HashMap<Uuid, Vec<HeldEntitlement>>,
 ) -> Result<std::collections::HashMap<Uuid, Vec<LeaveBalance>>, AppError> {
+    balances_in(tx, employees, types, as_of, held, None).await
+}
+
+/// The available days of ONE ACCRUAL type for many employees on `as_of`, both ways: `.0` = `available_x100` exactly
+/// as [`balances_of`] gives it, `.1` = the same balance counted in [`DayUnit::Exact`] (1/36500 of a day) from the
+/// same rows in the same pass (T-0152 S2: the leave encashment of a settlement is paid on the exact days).
+pub(crate) async fn available_exact_of(
+    tx: &mut TenantTx,
+    employees: &[EmployeeFacts],
+    leave_type: &LeaveType,
+    as_of: NaiveDate,
+) -> Result<std::collections::HashMap<Uuid, (i64, i64)>, AppError> {
+    let held = if leave_type.code == ANNUAL_TYPE_CODE {
+        let ids: Vec<Uuid> = employees.iter().map(|e| e.id).collect();
+        crate::entitlements::held_of(tx, &ids).await?
+    } else {
+        std::collections::HashMap::new()
+    };
+    let mut exact = std::collections::HashMap::with_capacity(employees.len());
+    let balances = balances_in(
+        tx,
+        employees,
+        std::slice::from_ref(leave_type),
+        as_of,
+        &held,
+        Some(&mut exact),
+    )
+    .await?;
+    Ok(balances
+        .into_iter()
+        .filter_map(|(employee, items)| {
+            let x100 = items.first()?.available_x100;
+            Some((employee, (x100, *exact.get(&employee)?)))
+        })
+        .collect())
+}
+
+/// [`balances_with`]; with `exact`, the available days of every ACCRUAL balance are also counted in
+/// [`DayUnit::Exact`] and put there per employee (the caller asks for one type).
+async fn balances_in(
+    tx: &mut TenantTx,
+    employees: &[EmployeeFacts],
+    types: &[LeaveType],
+    as_of: NaiveDate,
+    held: &std::collections::HashMap<Uuid, Vec<HeldEntitlement>>,
+    mut exact: Option<&mut std::collections::HashMap<Uuid, i64>>,
+) -> Result<std::collections::HashMap<Uuid, Vec<LeaveBalance>>, AppError> {
     use std::collections::HashMap;
 
     let mut out: HashMap<Uuid, Vec<LeaveBalance>> = HashMap::with_capacity(employees.len());
@@ -971,6 +1043,24 @@ pub(crate) async fn balances_with(
                 .map_or_else(YearUse::default, |of_type| {
                     tiers::year_use(of_type, as_of, &off)
                 });
+            if let Some(exact) = exact.as_deref_mut()
+                && leave_type.balance_rule == BalanceRule::Accrual
+            {
+                let (entitled, adjustment, used, pending, forfeited) = accrual_figures(
+                    employee,
+                    leave_type,
+                    as_of,
+                    stored,
+                    rows,
+                    policy.as_ref(),
+                    rows_held,
+                    DayUnit::Exact,
+                );
+                exact.insert(
+                    employee.id,
+                    entitled + adjustment - used - pending - forfeited,
+                );
+            }
             items.push(balance_from_rows(
                 employee,
                 leave_type,
@@ -1006,42 +1096,19 @@ fn balance_from_rows(
     let mut sick_year = None;
     let (entitled, adjustment, used, pending, forfeited) = match leave_type.balance_rule {
         BalanceRule::Accrual => {
-            let until = employee.end_date.map_or(as_of, |end| end.min(as_of));
-            let held: &[HeldEntitlement] = if leave_type.code == ANNUAL_TYPE_CODE {
-                held
-            } else {
-                &[]
-            };
-            let schedule = schedule_of(employee, leave_type, held);
-            let accrued = schedule.accrued_x100(employee.hire_date, until);
-            let (adjustment, used) = stored.unwrap_or_default();
-            let pending: i64 = rows
-                .iter()
-                .filter(|(s, _, _)| *s == "PENDING")
-                .map(|(_, _, taken_x100)| *taken_x100)
-                .sum();
-            // forfeited_of, on the same rows.
-            let approved: Vec<(NaiveDate, i64)> = rows
-                .iter()
-                .filter(|(s, _, _)| *s == "APPROVED")
-                .map(|(_, start, taken_x100)| (*start, *taken_x100))
-                .collect();
-            let forfeited = policy.map_or(0, |policy| {
+            if let Some(policy) = policy {
                 cap_days = policy.cap_days();
-                year_ends_of(
-                    employee,
-                    &leave_type.code,
-                    &schedule,
-                    until,
-                    stored,
-                    &approved,
-                    policy,
-                )
-                .iter()
-                .map(|end| end.lapsed_x100)
-                .sum()
-            });
-            (accrued, adjustment, used, pending, forfeited)
+            }
+            accrual_figures(
+                employee,
+                leave_type,
+                as_of,
+                stored,
+                rows,
+                policy,
+                held,
+                DayUnit::Hundredths,
+            )
         }
         BalanceRule::SickTiers => {
             let total = law::tiers_total(leave_type.pay_tiers.as_deref().unwrap_or_default());
@@ -1068,6 +1135,67 @@ fn balance_from_rows(
         breakdown: None,
         tiers_left: None,
     }
+}
+
+/// The five figures of an ACCRUAL balance over rows already read, counted in `unit`: (entitled, adjustment, used,
+/// pending, forfeited); available = entitled + adjustment − used − pending − forfeited. One implementation for the
+/// balance everybody sees ([`DayUnit::Hundredths`]) and for the exact days a settlement pays ([`DayUnit::Exact`]),
+/// so the two cannot drift apart: the stored hundredths (adjustment, used, requests, written year ends) are the
+/// same numbers in both, only the accrual keeps or drops its fraction.
+#[allow(clippy::too_many_arguments)]
+fn accrual_figures(
+    employee: &EmployeeFacts,
+    leave_type: &LeaveType,
+    as_of: NaiveDate,
+    stored: Option<(i64, i64)>,
+    rows: &[(&str, NaiveDate, i64)],
+    policy: Option<&YearPolicy>,
+    held: &[HeldEntitlement],
+    unit: DayUnit,
+) -> (i64, i64, i64, i64, i64) {
+    let scale = unit.per_hundredth();
+    let until = employee.end_date.map_or(as_of, |end| end.min(as_of));
+    let held: &[HeldEntitlement] = if leave_type.code == ANNUAL_TYPE_CODE {
+        held
+    } else {
+        &[]
+    };
+    let schedule = schedule_of(employee, leave_type, held);
+    let accrued = schedule.accrued_in(unit, employee.hire_date, until);
+    let (adjustment, used) = stored.unwrap_or_default();
+    let pending: i64 = rows
+        .iter()
+        .filter(|(s, _, _)| *s == "PENDING")
+        .map(|(_, _, taken_x100)| *taken_x100)
+        .sum();
+    // forfeited_of, on the same rows.
+    let approved: Vec<(NaiveDate, i64)> = rows
+        .iter()
+        .filter(|(s, _, _)| *s == "APPROVED")
+        .map(|(_, start, taken_x100)| (*start, *taken_x100))
+        .collect();
+    let forfeited = policy.map_or(0, |policy| {
+        year_ends_in_of(
+            employee,
+            &leave_type.code,
+            &schedule,
+            until,
+            stored,
+            &approved,
+            policy,
+            unit,
+        )
+        .iter()
+        .map(|end| end.lapsed_x100)
+        .sum()
+    });
+    (
+        accrued,
+        adjustment * scale,
+        used * scale,
+        pending * scale,
+        forfeited,
+    )
 }
 
 /// What the employee's PENDING requests of `code` take together, in hundredths of a day (a half day takes 50).

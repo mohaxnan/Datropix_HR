@@ -63,6 +63,8 @@ export interface PayrollRun {
   pay_group?: Schemas['RunPayGroup'] | null;
   /** Calculated, and every person is left out or it has nobody: no payment step; sent and locked like any run (T-0250 S1). */
   nobody_to_pay?: boolean;
+  /** What the wage of a day is divided by and how a part month is paid in this run: taken from the calculation settings when it was opened, and kept (T-0251 S1). Optional in the generated client. */
+  day_rules?: Schemas['DayRules'];
 }
 
 /** What skipping a month gives back to waiting (T-0244 S5 safeguards): a preview for an open run, the stored list after. */

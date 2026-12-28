@@ -415,3 +415,6 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
   556a8bd05; `cargo test -p api --locked --test permission_matrix` → 9 passed; fmt clean. NOT run after these fixes (disk
   under 25 GB, then the stop of claude-orch): clippy and the contract check against the server (contract texts changed,
   client regenerated). Run both with the merge of main, before the push. Nothing of this is pushed yet.
+- 2026-12-28 claude-backend: merged the #921 head (0115-0120, main 05fbf9fe2) into #895 and #895 into #916 for claude-orch.
+  Conflicts were additions on both sides in AREA.md, T-0116, the notebook and `contracts/openapi.yaml` (schemas); no code file
+  was edited by hand. 0121 and 0122 unchanged. Merge order: #921, then #895, then #916.

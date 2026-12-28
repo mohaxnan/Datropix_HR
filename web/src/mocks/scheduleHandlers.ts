@@ -17,6 +17,12 @@ type Rule = Schemas['EmployeeRule'];
 type Conflict = Schemas['RosterConflict'];
 type DayCount = Schemas['RosterDayCount'];
 
+/** What the roster needs of an overtime request or a short absence; `row` is the attendance mock's own object. */
+export interface MockDayRequest {
+  kind: Schemas['RosterRequestKind'];
+  row: { id: string; employee_id: string; work_date: string; status: string; approval_request_id: string | null };
+}
+
 export interface ScheduleDb {
   patterns: WorkPattern[];
   assignments: Assignment[];
@@ -30,6 +36,11 @@ export interface ScheduleDb {
   units?: ReadonlyArray<{ id: string; parent_id: string | null }>;
   /** Work location per employee (`work_location_id` filter and grouping, T-0262 S1). */
   places?: ReadonlyMap<string, string | null>;
+  /**
+   * The overtime requests and short absences of the attendance mock (T-0262 S3): the same row objects, so a request the
+   * roster closes is CANCELLED there too. `cancelApproval` ends its approval request, as the server does.
+   */
+  requests?: { rows: () => MockDayRequest[]; cancelApproval: (approvalRequestId: string) => void };
   /** Every publish that recorded an approved exception, as the server audits it. */
   exceptions: Array<{ reason: string; conflicts: Conflict[] }>;
 }
@@ -355,7 +366,38 @@ function previewOf(db: ScheduleDb, scope: Schemas['RosterScopeInput']) {
   const after = planned(db, changes);
   const affected = [...new Set(changes.map((change) => change.employee_id).filter((id): id is string => id !== null))];
   const conflicts = affected.flatMap((id) => conflictsOf(after, id, scope.from, scope.to));
-  return { changes, affected, conflicts, blocked: conflicts.some((conflict) => conflict.blocking) };
+  return { changes, affected, conflicts, blocked: conflicts.some((conflict) => conflict.blocking), requests: requestsOnRemovedShifts(db, after) };
+}
+
+/** The waiting and approved requests on a day that had a shift and gets another one, or none, in `after` (T-0262 S3). */
+function requestsOnRemovedShifts(db: ScheduleDb, after: ScheduleDb): MockDayRequest[] {
+  const plan = (day: ScheduleDay) => JSON.stringify([day.shift_id, day.rest_day, day.periods, day.open_required_minutes]);
+  return (db.requests?.rows() ?? [])
+    .filter(({ row }) => row.status === 'PENDING' || row.status === 'APPROVED')
+    .filter(({ row }) => {
+      const was = resolve(db, row.employee_id, row.work_date, false);
+      return was.source !== 'NONE' && !was.rest_day && plan(was) !== plan(resolve(after, row.employee_id, row.work_date, false));
+    });
+}
+
+const affectedOf = ({ kind, row }: MockDayRequest): Schemas['RosterAffectedRequest'] => ({
+  request_id: row.id,
+  kind,
+  status: row.status as Schemas['RosterRequestStatus'],
+  employee_id: row.employee_id,
+  work_date: row.work_date,
+  approval_request_id: row.approval_request_id,
+});
+
+/** Closes the waiting ones and leaves the approved ones; the answer lists both as they stood before. */
+function closeRequests(db: ScheduleDb, found: readonly MockDayRequest[]): Pick<Schemas['RosterUnpublishResult'], 'closed_requests' | 'affected_requests'> {
+  const affected_requests = found.map(affectedOf);
+  const waiting = found.filter(({ row }) => row.status === 'PENDING');
+  for (const { row } of waiting) {
+    row.status = 'CANCELLED';
+    if (row.approval_request_id) db.requests?.cancelApproval(row.approval_request_id);
+  }
+  return { closed_requests: waiting.length, affected_requests };
 }
 
 /** The read / export filters from the query string. */
@@ -425,7 +467,7 @@ export function createScheduleHandlers(db: ScheduleDb): RequestHandler[] {
       if (!pattern) return errorBody(404, 'NOT_FOUND');
       if (pattern.is_default) return errorBody(409, 'DEFAULT_PATTERN');
       const count = peopleCount(pattern);
-      if (count > 0) return errorBody(409, 'IN_USE', [{ field: 'people_count', code: String(count) }]);
+      if (count > 0) return errorBody(409, 'CONFLICT', [{ field: 'people_count', code: 'IN_USE' }]);
       pattern.active = false;
       return HttpResponse.json(withCount(pattern));
     }),
@@ -528,11 +570,11 @@ export function createScheduleHandlers(db: ScheduleDb): RequestHandler[] {
     }),
     http.post('*/v1/time/roster/publish/preview', async ({ request }) => {
       const body = (await request.json()) as Schemas['RosterScopeInput'];
-      const { changes, affected, conflicts, blocked } = previewOf(db, body);
+      const { changes, affected, conflicts, blocked, requests } = previewOf(db, body);
       const warnings = changes
         .filter((change) => change.shift_id === db.patterns[1]?.id && change.employee_id)
         .map((change) => ({ employee_id: change.employee_id!, date: change.effective_from, code: 'SPAN_OVER_12' as const }));
-      return HttpResponse.json({ changes, employees: affected.length, warnings, conflicts, blocked });
+      return HttpResponse.json({ changes, employees: affected.length, warnings, conflicts, blocked, affected_requests: requests.map(affectedOf) });
     }),
     http.post('*/v1/time/roster/publish', async ({ request }) => {
       const body = (await request.json()) as Schemas['RosterPublishInput'];
@@ -541,7 +583,7 @@ export function createScheduleHandlers(db: ScheduleDb): RequestHandler[] {
       if (!accept && reason) return errorBody(400, 'VALIDATION_FAILED', [{ field: 'legal_exception_reason', code: 'ONLY_WITH_ACCEPT' }]);
       if (accept && !reason) return errorBody(400, 'VALIDATION_FAILED', [{ field: 'legal_exception_reason', code: 'REQUIRED' }]);
       if (reason && [...reason].length > 300) return errorBody(400, 'VALIDATION_FAILED', [{ field: 'legal_exception_reason', code: 'TOO_LONG' }]);
-      const { changes, conflicts } = previewOf(db, body);
+      const { changes, conflicts, requests } = previewOf(db, body);
       const legal = conflicts.filter((conflict) => conflict.blocking);
       if (legal.length > 0 && !accept) {
         return errorBody(
@@ -554,18 +596,14 @@ export function createScheduleHandlers(db: ScheduleDb): RequestHandler[] {
       const batch = uuid();
       for (const change of changes) Object.assign(change, { status: 'PUBLISHED', publish_batch_id: batch, published_at: new Date().toISOString() });
       const notified = body.notify === false ? 0 : new Set(changes.map((change) => change.employee_id)).size;
-      return HttpResponse.json({ batch_id: batch, published: changes.length, notified });
+      return HttpResponse.json({ batch_id: batch, published: changes.length, notified, ...closeRequests(db, requests) });
     }),
     http.post('*/v1/time/roster/unpublish', async ({ request }) => {
       const body = (await request.json()) as Schemas['RosterUnpublishInput'];
-      let count = 0;
-      for (const assignment of db.assignments) {
-        if (body.assignment_ids.includes(assignment.id) && assignment.status === 'PUBLISHED') {
-          assignment.status = 'DRAFT';
-          count += 1;
-        }
-      }
-      return HttpResponse.json({ unpublished: count });
+      const back = db.assignments.filter((assignment) => body.assignment_ids.includes(assignment.id) && assignment.status === 'PUBLISHED');
+      const found = requestsOnRemovedShifts(db, { ...db, assignments: db.assignments.filter((assignment) => !back.includes(assignment)) });
+      for (const assignment of back) assignment.status = 'DRAFT';
+      return HttpResponse.json({ unpublished: back.length, ...closeRequests(db, found) });
     }),
 
     http.get('*/v1/time/employee-rules', ({ request }) => {

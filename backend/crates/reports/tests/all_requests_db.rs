@@ -18,7 +18,8 @@ use approvals::config::{ChainInput, RequestTypeInput, SubmitMode};
 use approvals::delegations::DelegationInput;
 use approvals::overview::{self, OverviewFilter, RequestOverviewPage};
 use approvals::requests::{
-    self, ApprovalRequest, Decision, DecisionInput, RequestStatus, SubmitInput,
+    self, ActedAs, ApprovalRequest, Decision, DecisionInput, HistoryEvent, RequestStatus,
+    SubmitInput,
 };
 use approvals::stand_in::{self, DecideForInput, HandOverInput};
 use audit::RequestMeta;
@@ -277,6 +278,18 @@ impl World {
         .fetch_one(&mut *tx)
         .await
         .unwrap()
+    }
+
+    /// The reminders in the history of request `id`: the step, who pressed and in what capacity.
+    async fn reminder_lines(&self, id: Uuid) -> Vec<(Option<i32>, Option<Uuid>, ActedAs)> {
+        requests::get(&self.engine(), &caller(self.ali), id)
+            .await
+            .unwrap()
+            .history
+            .into_iter()
+            .filter(|line| line.event == HistoryEvent::Remind)
+            .map(|line| (line.step, line.actor_membership_id, line.acted_as))
+            .collect()
     }
 
     async fn hand_over(
@@ -743,9 +756,11 @@ async fn one_reminder_a_day_goes_to_whoever_may_decide() {
         (
             found.items[0].can_remind,
             found.items[0].last_reminded_at.is_some(),
+            found.items[0].waiting_since,
         )
     };
-    assert_eq!(shown().await, (true, false));
+    let (can_remind, reminded, since) = shown().await;
+    assert_eq!((can_remind, reminded), (true, false));
 
     // Without the right; out of reach, which answers like a request that does not exist.
     let refused = w.remind(w.ali, id).await.unwrap_err();
@@ -762,7 +777,8 @@ async fn one_reminder_a_day_goes_to_whoever_may_decide() {
     assert_eq!(w.remind(w.hr_first, id).await.unwrap(), 1);
     assert_eq!(w.reminders_of(w.owner).await, 1);
     assert_eq!(conflict(w.remind(w.hr_all, id).await), "ALREADY_SENT_TODAY");
-    assert_eq!(shown().await, (false, true));
+    // He waits as long as before: a reminder is no new approver.
+    assert_eq!(shown().await, (false, true, since));
     let detail = requests::get(&w.engine(), &caller(w.ali), id)
         .await
         .unwrap();
@@ -779,6 +795,36 @@ async fn one_reminder_a_day_goes_to_whoever_may_decide() {
     assert_eq!(w.reminders_of(w.owner).await, 2);
     w.approve(w.admin, id).await;
     assert_eq!(conflict(w.remind(w.hr_all, id).await), "NOT_WAITING");
+
+    // The history says who reminded about which step; a refused press leaves nothing.
+    let (first, all) = (w.hr_first.membership_id, w.hr_all.membership_id);
+    assert_eq!(
+        w.reminder_lines(id).await,
+        [
+            (Some(1), Some(first), ActedAs::Own),
+            (Some(1), Some(all), ActedAs::Own),
+            (Some(2), Some(all), ActedAs::Own),
+        ]
+    );
+    w.db.drop_database().await;
+}
+
+/// Pressing "remind" is no part in the request: it opens no amount to whoever pressed.
+#[tokio::test]
+async fn whoever_reminds_learns_no_amount_by_it() {
+    let w = World::new().await;
+    let facts = json!({"month": "2026-11", "net_total": 987_653_321});
+    let run = w.send(w.ali, "payroll_run", facts).await;
+    let withheld = || async {
+        requests::get(&w.engine(), &caller(w.hr_first), run)
+            .await
+            .unwrap()
+            .facts_withheld
+    };
+    assert!(withheld().await);
+    assert_eq!(w.remind(w.hr_first, run).await.unwrap(), 1);
+    assert_eq!(w.reminder_lines(run).await.len(), 1);
+    assert!(withheld().await);
     w.db.drop_database().await;
 }
 
@@ -786,7 +832,7 @@ async fn one_reminder_a_day_goes_to_whoever_may_decide() {
 async fn the_scan_reminds_before_the_limit_once() {
     let w = World::new().await;
     // Two days to decide.
-    w.send(w.ali, "leave", json!({"days": 2})).await;
+    let id = w.send(w.ali, "leave", json!({"days": 2})).await;
     // No limit: never by itself.
     w.send(w.ali, "loan", json!({"kind": "LOAN"})).await;
     // Not on the day it reached the approver.
@@ -797,6 +843,9 @@ async fn the_scan_reminds_before_the_limit_once() {
     // Not again for the same approver.
     assert_eq!(w.remind_before_limit(1).await, (0, 0));
     assert_eq!(w.reminders_of(w.owner).await, 1);
+    // One line, by nobody.
+    let lines = w.reminder_lines(id).await;
+    assert_eq!(lines, [(Some(1), None, ActedAs::System)]);
 
     // After the limit the step's own rule takes over.
     w.send(w.basma, "leave", json!({"days": 2})).await;
@@ -887,6 +936,8 @@ async fn the_step_of_an_absent_approver_is_taken_over() {
         .await
         .unwrap()
         .history;
+    let mut taken = history.iter().filter(|line| line.reason.is_some());
+    assert!(taken.all(|line| line.acted_as == ActedAs::InPlace));
     let lines: Vec<_> = history
         .iter()
         .filter_map(|line| {

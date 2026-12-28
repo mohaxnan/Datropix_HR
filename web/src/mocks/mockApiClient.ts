@@ -1,6 +1,7 @@
 import { type ApiClient, createApiClient } from '@datropix/api-client';
 import { getResponse, http, HttpResponse, type RequestHandler } from 'msw';
 import {
+  cancelByModuleMock,
   MOCK_COLLEAGUE,
   MOCK_ME,
   createApprovalsDb,
@@ -17,7 +18,8 @@ import { departmentHeadFor } from './departmentHeads';
 import { seedDrafts } from './draftHandlers';
 import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandlers';
 import { configuredEmailDb, createEmailHandlers, demoEmailLog } from './emailHandlers';
-import { createEosDb, createEosHandlers } from './eosHandlers';
+import { addMockSettlement, createEosDb, createEosHandlers } from './eosHandlers';
+import { confirmMockExit, createExitPlansDb, createExitPlansHandlers } from './exitPlansMock';
 import { createFilesDb, createFilesHandlers } from './filesHandlers';
 import { linkGroupsToApprovals, membersOf } from './groupsHandlers';
 import { createBalanceYearDb, createBalanceYearHandlers, yearEndLine } from './leaveBalanceYearHandlers';
@@ -156,6 +158,13 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   seedAnswerTasks(tasks);
   const taskRules = createTaskRulesDb();
   linkTaskRules(taskRules, tasks, approvals);
+  // Exit plans (T-0258 S1): a published default plan and a draft; one confirmed exit case whose settlement shows
+  // the plan that ran and its tasks.
+  const eos = createEosDb({ loans, custody });
+  const exitPlans = createExitPlansDb({ people });
+  const leaver = people.employees[5]!;
+  const leaverSettlement = addMockSettlement(eos, { employee_id: leaver.id, termination_type: 'RESIGNATION', last_working_day: people.today });
+  confirmMockExit(exitPlans, taskRules, tasks, leaver.id, leaverSettlement.id);
   const leave = createLeaveDb({ employees: people.employees, approvals, files, opensPapers: true });
   leave.types.find((type) => type.code === 'SICK')!.paper_after_days = 1;
   const sheet = createSheetDb(time, { owner: true, seed: true });
@@ -175,6 +184,15 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   // Leave years (T-0252 S3): one written year end on the first employee's file, as the daily job writes it.
   const balanceYears = createBalanceYearDb({ employees: people.employees });
   if (people.employees[0]) balanceYears.lines.set(people.employees[0].id, [yearEndLine('2026-03-01', 34, 'CARRY_UP_TO', 30)]);
+  // Publishing the roster ends the attendance mock's waiting requests on days that lose their shift (T-0262 S3).
+  const schedule = createScheduleDb({ people });
+  schedule.requests = {
+    rows: () => [
+      ...time.overtime.rows.map((row) => ({ kind: 'OVERTIME' as const, row })),
+      ...time.short.rows.map((row) => ({ kind: 'SHORT_ABSENCE' as const, row })),
+    ],
+    cancelApproval: (id) => cancelByModuleMock(approvals, id),
+  };
   const handlers: RequestHandler[] = [
     http.get('*/health', () => HttpResponse.json({ status: 'OK', version: 'mock' })),
     http.get('*/v1/auth/session', () =>
@@ -208,7 +226,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     // Annual entitlements per company and per employee (T-0252 S1).
     ...createEntitlementHandlers(createEntitlementDb({ employees: people.employees })),
     ...createBalanceYearHandlers(balanceYears),
-    ...createScheduleHandlers(createScheduleDb({ people })),
+    ...createScheduleHandlers(schedule),
     // Fences, location groups and own location policies (T-0242 S1).
     ...createPunchPlacesHandlers({ db: createPunchPlacesDb(), job: people.job, policies: time.policies, employees: () => people.employees }),
     ...createTimeHandlers(time),
@@ -218,7 +236,8 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createSickReviewHandlers(payroll),
     ...createPayrollHandlers(payroll),
     ...createLoansHandlers(loans),
-    ...createEosHandlers(createEosDb({ loans, custody })),
+    ...createEosHandlers(eos),
+    ...createExitPlansHandlers(exitPlans),
     ...createCustodyHandlers(custody),
     ...createDisciplineHandlers(discipline),
     ...createLettersHandlers(letters),

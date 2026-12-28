@@ -4,6 +4,14 @@
 //! settles the outstanding loans) — or back to DRAFT on rejection / cancellation; a DRAFT can be
 //! CANCELLED. The database enforces the state machine and freezes the amounts once submitted
 //! (migration 0021 trigger); one open settlement per employee (unique index).
+//!
+//! T-0152 slice 2 (migration 0118): a settlement tied to an exit case carries the notice money of
+//! the case (Art. 76: `NOTICE_PAY` owed to the worker, `NOTICE_OWED` his debt), a settlement of type
+//! ART_77_UNLAWFUL the compensation (Art. 77), calculated by [`crate::exit_lines`]. The worker's debt
+//! is deducted only after HR confirmed it, and a settlement with both the Art. 76 pay and the Art. 77
+//! compensation is sent only after HR confirmed that ([`resolve_exit_lines_of`]). A confirmation
+//! holds for the amounts it was given for: a recalculation that moves them takes it back. The
+//! payment of a CONFIRMED settlement is recorded in [`crate::settlement_payments`].
 
 use access::Caller;
 use approvals::requests::SubmitInput;
@@ -16,10 +24,12 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::exit_lines::{self, CompensationBasis, CompensationTerm, SettlementExit};
 use crate::rules::{
-    ContractWage, EosInput, EosLine, EosLineKind, EosRules, TerminationType,
+    ContractWage, EosInput, EosLine, EosLineKind, EosRules, QuantityUnit, TerminationType,
     calculate as calculate_award,
 };
+use crate::settlement_payments::{self, SettlementPayment};
 use crate::{
     APPROVAL_TYPE_CODE, Eos, RULE_MANAGE, SETTLEMENT_MANAGE, SETTLEMENT_READ, conflict,
     ensure_setup, field_error, invalid, query_failed,
@@ -30,6 +40,7 @@ pub const SETTLEMENT_RECALCULATED: Action = Action::new("eos.settlement.recalcul
 pub const SETTLEMENT_SUBMITTED: Action = Action::new("eos.settlement.submit");
 pub const SETTLEMENT_CANCELLED: Action = Action::new("eos.settlement.cancel");
 pub const SETTLEMENT_CUSTODY_RESOLVED: Action = Action::new("eos.settlement.custody_resolve");
+pub const SETTLEMENT_EXIT_LINES_RESOLVED: Action = Action::new("eos.settlement.exit_lines_resolve");
 pub const RULES_VERSION_CREATED: Action = Action::new("eos.rule.version_create");
 const MAX_NOTE: usize = 500;
 const MIN_OVERRIDE_REASON: usize = 10;
@@ -40,12 +51,27 @@ const MAX_CHARGE: i64 = 100_000_000_000;
 pub const CUSTODY_OUTSTANDING: &str = "CUSTODY_OUTSTANDING";
 /// Un-returned custody waived with an override reason.
 pub const CUSTODY_WAIVED: &str = "CUSTODY_WAIVED";
+/// The worker owes for the notice he did not keep and HR has not confirmed the set-off: it is shown
+/// (`exit.notice_owed_calculated`) and NOT deducted (T-0152, Q-E1).
+pub const NOTICE_OWED_NOT_DEDUCTED: &str = "NOTICE_OWED_NOT_DEDUCTED";
+/// Both the Art. 76 notice pay and the Art. 77 compensation are on the settlement: it is sent only
+/// after HR confirmed that (T-0152, Q18).
+pub const NOTICE_AND_COMPENSATION_BOTH: &str = "NOTICE_AND_COMPENSATION_BOTH";
+/// 409 on recalculate: the last working day and the reason of a settlement that belongs to an exit case are
+/// changed on the case (which moves the settlement), never on the settlement alone: its notice money comes from
+/// the case.
+pub const TERMS_FROM_EXIT_CASE: &str = "TERMS_FROM_EXIT_CASE";
+/// 409 on submit: something HR confirmed on the exit lines no longer holds for the amounts of today. Nothing is
+/// sent; HR recalculates, sees the new amounts and confirms again.
+pub const CONFIRMATION_OUTDATED: &str = "CONFIRMATION_OUTDATED";
 
 macro_rules! settlement_columns {
     () => {
         "id, employee_id, termination_type, last_working_day, status, service_days, wage_base, award_amount, \
          leave_encashment, loan_deduction, net_amount, calculation, warnings, approval_request_id, note, \
-         calculated_at, submitted_at, confirmed_at, created_at, custody_deduction, custody_override_reason"
+         calculated_at, submitted_at, confirmed_at, created_at, custody_deduction, custody_override_reason, \
+         notice_pay, notice_owed, compensation, notice_owed_confirmed, notice_and_compensation_confirmed, \
+         contract_compensation, exit_case_id"
     };
 }
 
@@ -100,12 +126,21 @@ struct Calculation {
     fraction: (i64, i64),
     leave_wage: i64,
     leave_days_x100: i64,
+    /// The days the encashment was paid on, in 1/36500 of a day: `leave_wage × this / (36500 × the rules' leave
+    /// days per month)`, rounded once, is the leave line (T-0152 S2). Absent in rows calculated before: those
+    /// were paid on `leave_days_x100`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    leave_days_exact: Option<i64>,
     loans_in_payroll: i64,
     rules_effective_from: NaiveDate,
     service: ServicePeriod,
     /// The un-returned custody when calculated (T-0125; absent in older rows).
     #[serde(default)]
     custody: Vec<CustodyItem>,
+    /// What the settlement read of its exit case when calculated (T-0152; absent without a case
+    /// and in older rows).
+    #[serde(default)]
+    exit: Option<SettlementExit>,
 }
 
 /// One un-returned custody item of the employee on the settlement (T-0125).
@@ -169,7 +204,7 @@ pub struct Settlement {
     /// The fraction applied ("1/1", "1/3", "0/1", …).
     pub award_fraction: String,
     pub award_amount: Money,
-    /// Unused annual leave on the last working day, hundredths of a day.
+    /// Unused annual leave on the last working day, hundredths of a day, as the balance shows it. The leave encashment is paid on these days before they are cut to a hundredth (the leave line can be a few halalas above days x rate) and rounded once, on the money.
     pub leave_days_x100: i64,
     pub leave_encashment: Money,
     /// Outstanding loans deducted by this settlement.
@@ -190,16 +225,57 @@ pub struct Settlement {
     /// Why un-returned, uncharged custody is waived (set by HR, audited); null = not waived.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub custody_override_reason: Option<String>,
-    /// award + leave encashment − loan deduction − custody deduction (may be negative: the employee
-    /// owes the rest; see `loan_uncovered`).
+    /// Art. 76: the pay for the notice the employer did not give (line NOTICE_PAY; T-0152). Always
+    /// sent since migration 0118; 0 without an exit case.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub notice_pay: Money,
+    /// Art. 76: what the worker owes for the notice he did not keep, DEDUCTED (line NOTICE_OWED):
+    /// `exit.notice_owed_calculated` once `notice_owed_confirmed`, else 0. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub notice_owed: Money,
+    /// HR confirmed that the worker's notice debt is set off against his dues
+    /// (`PUT …/exit-lines`). Taken back when a recalculation changes the debt. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub notice_owed_confirmed: bool,
+    /// Art. 77: the compensation for a termination without a valid reason (line
+    /// ART_77_COMPENSATION), type ART_77_UNLAWFUL only: `contract_compensation` when HR typed it,
+    /// else 15 days' wage per year of service (indefinite contract) or the wage of the rest of the
+    /// term (fixed term), at least two months' wage. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub compensation: Money,
+    /// The compensation the contract fixes, typed by HR; absent = the law's amount is calculated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contract_compensation: Option<Money>,
+    /// HR confirmed that both the Art. 76 notice pay and the Art. 77 compensation are due (warning
+    /// NOTICE_AND_COMPENSATION_BOTH; needed to send it). Taken back when a recalculation changes
+    /// either amount. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub notice_and_compensation_confirmed: bool,
+    /// What the settlement read of its exit case when calculated: who owed the notice, the days,
+    /// the wage of the notice lines. Absent for a settlement without an exit case.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exit: Option<SettlementExit>,
+    /// Art. 88: the last day to pay the dues (`exit.due_by`). Absent without an exit case: the
+    /// deadline depends on who ended it, and only the case records that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub due_by: Option<CivilDate>,
+    /// The recorded payment (`POST …/payment`); absent while it is not paid.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payment: Option<SettlementPayment>,
+    /// award + leave encashment + notice pay + compensation − loan deduction − custody deduction −
+    /// notice owed (may be negative: the employee owes the rest; see `loan_uncovered`).
     pub net_amount: Money,
+    /// The exit case the settlement belongs to (the column; `exit` is what was calculated from it).
+    #[serde(skip)]
+    pub(crate) exit_case_id: Option<Uuid>,
     pub lines: Vec<EosLine>,
     /// The rules version used.
     pub rules_effective_from: CivilDate,
     /// NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
     /// CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
     /// ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: `GET /v1/payroll/open-differences`;
-    /// they are not in `net_amount`).
+    /// they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's
+    /// confirmation), NOTICE_AND_COMPENSATION_BOTH (blocks sending until HR confirmed it).
     pub warnings: Vec<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub approval_request_id: Option<Uuid>,
@@ -218,6 +294,56 @@ pub struct Settlement {
 pub struct SettlementPage {
     pub items: Vec<Settlement>,
     pub page: PageInfo,
+}
+
+/// What HR says about the exit lines of a draft settlement. Replaces what was said before.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct SettlementExitLinesInput {
+    /// Deduct what the worker owes for the notice he did not keep (Art. 76,
+    /// `exit.notice_owed_calculated`) from his dues. 400 NOTHING_OWED when he owes nothing.
+    pub deduct_notice_owed: bool,
+    /// Both the notice pay (Art. 76) and the compensation (Art. 77) are due on this settlement.
+    /// 400 NOT_BOTH_LINES when it does not carry both.
+    pub confirm_notice_and_compensation: bool,
+    /// The compensation the contract fixes (Art. 77), halalas 1 – 100 000 000 000 (OUT_OF_RANGE);
+    /// null or absent = the law's amount is calculated. Type ART_77_UNLAWFUL only (NOT_FOR_TYPE).
+    pub contract_compensation: Option<Money>,
+}
+
+/// What HR said about the exit lines, as a calculation reads it.
+#[derive(Debug, Clone, Copy, Default)]
+struct ExitSaid {
+    deduct_notice_owed: bool,
+    notice_and_compensation: bool,
+    contract_compensation: Option<i64>,
+    /// The amounts the confirmations were given for. `Some` on a recalculation: a confirmation
+    /// holds only while its amounts are the same. `None`: HR confirms what is calculated now.
+    confirmed_for: Option<ConfirmedFor>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ConfirmedFor {
+    notice_owed_calculated: i64,
+    notice_pay: i64,
+    compensation: i64,
+}
+
+/// What HR said on `settlement`, held to the amounts it shows.
+fn said_on(settlement: &Settlement) -> ExitSaid {
+    ExitSaid {
+        deduct_notice_owed: settlement.notice_owed_confirmed,
+        notice_and_compensation: settlement.notice_and_compensation_confirmed,
+        contract_compensation: settlement.contract_compensation.map(Money::halalas),
+        confirmed_for: Some(ConfirmedFor {
+            notice_owed_calculated: settlement
+                .exit
+                .map_or(0, |exit| exit.notice_owed_calculated.halalas()),
+            notice_pay: settlement.notice_pay.halalas(),
+            compensation: settlement.compensation.halalas(),
+        }),
+    }
 }
 
 /// A new settlement draft.
@@ -320,6 +446,13 @@ struct Computed {
     custody_deduction: i64,
     /// The charges that still apply (items returned since are dropped).
     custody_charges: Vec<CustodyCharge>,
+    notice_pay: i64,
+    notice_owed: i64,
+    notice_owed_confirmed: bool,
+    compensation: i64,
+    /// Kept only for the type it belongs to.
+    contract_compensation: Option<i64>,
+    notice_and_compensation_confirmed: bool,
     net: i64,
     calculation: Calculation,
     warnings: Vec<&'static str>,
@@ -426,6 +559,7 @@ async fn compute(
     last_day: NaiveDate,
     charges: &[CustodyCharge],
     waived: bool,
+    (exit_case_id, said): (Option<Uuid>, ExitSaid),
 ) -> Result<Computed, AppError> {
     let facts = people::directory::employee_facts(tx, employee_id)
         .await?
@@ -455,7 +589,8 @@ async fn compute(
             ContractWage::default()
         }
     };
-    let leave = leave::payroll::annual_available_x100(tx, employee_id, last_day).await?;
+    // Both counts of the same balance: hundredths to show, exact days to pay (T-0152 S2).
+    let leave = leave::payroll::annual_days(tx, employee_id, last_day).await?;
     if leave.is_none() {
         warnings.push("NO_ANNUAL_LEAVE_TYPE");
     }
@@ -474,7 +609,8 @@ async fn compute(
             service_days,
             termination,
             wage,
-            leave_available_x100: leave.unwrap_or(0),
+            leave_available_x100: leave.map_or(0, |days| days.x100),
+            leave_available_exact: leave.map(|days| days.exact),
             loan_outstanding: owed.free,
         },
     );
@@ -493,9 +629,98 @@ async fn compute(
             quantity: Some(i64::try_from(custody_charges.len()).unwrap_or(i64::MAX)),
             unit: None,
             rate: None,
+            wage_base: None,
         });
     }
-    let net = result.net - custody_deduction;
+    // The exit lines (T-0152 S2): the notice money of the case, the Art. 77 compensation of the type.
+    let case = match exit_case_id {
+        Some(case_id) => exit_lines::facts_of(tx, case_id).await?,
+        None => None,
+    };
+    let unlawful = termination == TerminationType::Art77Unlawful;
+    // The contract that covers the last working day (the one the wage above comes from), never a later one.
+    let contract = if case.is_some() || unlawful {
+        exit_lines::contract_on(tx, employee_id, last_day).await?
+    } else {
+        None
+    };
+    // `Some(end)` = a fixed term (no notice, R-NT-05; Art. 77(2) pays the rest of it).
+    let fixed_term = contract.filter(|c| c.fixed_term).map(|c| c.end_date);
+    let exit_wage = wage.of(&exit_lines::EXIT_WAGE_COMPONENTS);
+    let notice = case
+        .as_ref()
+        .map(|facts| exit_lines::notice_money(facts, fixed_term.is_some(), exit_wage, last_day));
+    let notice_pay = notice.map_or(0, |n| n.notice_pay);
+    let owed_calculated = notice.map_or(0, |n| n.exit.notice_owed_calculated.halalas());
+    let contract_compensation = said.contract_compensation.filter(|_| unlawful);
+    let compensated = unlawful.then(|| {
+        let term = match fixed_term {
+            Some(end) => CompensationTerm::Fixed {
+                remaining_days: end.map_or(0, |end| exit_lines::remaining_term_days(last_day, end)),
+            },
+            None => CompensationTerm::Indefinite {
+                service_days,
+                days_per_year: rules.days_per_year,
+            },
+        };
+        exit_lines::compensation(exit_wage, term, contract_compensation)
+    });
+    let compensation = compensated.map_or(0, |c| c.amount);
+    // A confirmation holds for the amounts HR saw (`confirmed_for`), never for new ones.
+    let notice_owed_confirmed = said.deduct_notice_owed
+        && owed_calculated > 0
+        && said
+            .confirmed_for
+            .is_none_or(|c| c.notice_owed_calculated == owed_calculated);
+    let both_lines = notice_pay > 0 && compensation > 0;
+    let notice_and_compensation_confirmed = said.notice_and_compensation
+        && both_lines
+        && said
+            .confirmed_for
+            .is_none_or(|c| (c.notice_pay, c.compensation) == (notice_pay, compensation));
+    let notice_owed = if notice_owed_confirmed {
+        owed_calculated
+    } else {
+        0
+    };
+    let shortfall = notice.map(|n| i64::from(n.exit.notice_shortfall_days));
+    let notice_line = |code: &str, kind, amount| EosLine {
+        code: code.to_owned(),
+        kind,
+        amount,
+        quantity: shortfall,
+        unit: Some(QuantityUnit::Days),
+        rate: Some(format!("1/{}", exit_lines::WAGE_DAYS_PER_MONTH)),
+        wage_base: Some(exit_wage),
+    };
+    if notice_pay > 0 {
+        lines.push(notice_line("NOTICE_PAY", EosLineKind::Earning, notice_pay));
+    }
+    if let Some(c) = compensated.filter(|c| c.amount > 0) {
+        lines.push(EosLine {
+            code: "ART_77_COMPENSATION".to_owned(),
+            kind: EosLineKind::Earning,
+            amount: c.amount,
+            quantity: c.days,
+            unit: c.days.map(|_| QuantityUnit::Days),
+            rate: Some(c.basis.code().to_owned()),
+            wage_base: (c.basis != CompensationBasis::ContractAmount).then_some(exit_wage),
+        });
+    }
+    if notice_owed > 0 {
+        lines.push(notice_line(
+            "NOTICE_OWED",
+            EosLineKind::Deduction,
+            notice_owed,
+        ));
+    }
+    if owed_calculated > 0 && !notice_owed_confirmed {
+        warnings.push(NOTICE_OWED_NOT_DEDUCTED);
+    }
+    if both_lines {
+        warnings.push(NOTICE_AND_COMPENSATION_BOTH);
+    }
+    let net = result.net - custody_deduction + notice_pay + compensation - notice_owed;
     if net < 0 {
         warnings.push("NET_NEGATIVE");
     }
@@ -510,17 +735,25 @@ async fn compute(
         loan_deduction: result.loan_deduction,
         custody_deduction,
         custody_charges,
+        notice_pay,
+        notice_owed,
+        notice_owed_confirmed,
+        compensation,
+        contract_compensation,
+        notice_and_compensation_confirmed,
         net,
         calculation: Calculation {
             lines,
             full_award: result.full_award,
             fraction: result.fraction,
             leave_wage: result.leave_wage,
-            leave_days_x100: leave.unwrap_or(0).max(0),
+            leave_days_x100: leave.map_or(0, |days| days.x100).max(0),
+            leave_days_exact: leave.map(|days| days.exact.max(0)),
             loans_in_payroll: owed.in_payroll,
             rules_effective_from: rules_from,
             service: service_period(facts.hire_date, last_day),
             custody,
+            exit: notice.map(|n| n.exit),
         },
         warnings,
     })
@@ -582,6 +815,7 @@ pub(crate) fn amounts(s: &Settlement) -> serde_json::Value {
         "last_working_day": s.last_working_day, "status": s.status, "service_days": s.service_days,
         "award_amount": s.award_amount, "leave_encashment": s.leave_encashment,
         "loan_deduction": s.loan_deduction, "custody_deduction": s.custody_deduction,
+        "notice_pay": s.notice_pay, "notice_owed": s.notice_owed, "compensation": s.compensation,
         "net_amount": s.net_amount,
     })
 }
@@ -596,7 +830,59 @@ pub async fn create_in(
     note: Option<&str>,
     created_by: Option<Uuid>,
 ) -> Result<Settlement, AppError> {
-    let computed = compute(tx, employee_id, termination, last_day, &[], false).await?;
+    create_for(
+        tx,
+        employee_id,
+        termination,
+        last_day,
+        note,
+        created_by,
+        None,
+    )
+    .await
+}
+
+/// The DRAFT of an exit case (T-0152): as [`create_in`], tied to the case from its first
+/// calculation, so it carries the notice money of the case.
+pub(crate) async fn create_for_case_in(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    termination: TerminationType,
+    last_day: NaiveDate,
+    created_by: Option<Uuid>,
+    case_id: Uuid,
+) -> Result<Settlement, AppError> {
+    create_for(
+        tx,
+        employee_id,
+        termination,
+        last_day,
+        None,
+        created_by,
+        Some(case_id),
+    )
+    .await
+}
+
+async fn create_for(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    termination: TerminationType,
+    last_day: NaiveDate,
+    note: Option<&str>,
+    created_by: Option<Uuid>,
+    exit_case_id: Option<Uuid>,
+) -> Result<Settlement, AppError> {
+    let computed = compute(
+        tx,
+        employee_id,
+        termination,
+        last_day,
+        &[],
+        false,
+        (exit_case_id, ExitSaid::default()),
+    )
+    .await?;
     let open: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM eos_settlements WHERE tenant_id = $1 AND employee_id = $2 \
          AND status <> 'CANCELLED')",
@@ -612,8 +898,8 @@ pub async fn create_in(
     let id: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
          wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation, warnings, \
-         created_by_membership_id, note, custody_deduction) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) \
+         created_by_membership_id, note, custody_deduction, notice_pay, compensation, exit_case_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) \
          ON CONFLICT (tenant_id, employee_id) WHERE status <> 'CANCELLED' DO NOTHING RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -631,6 +917,9 @@ pub async fn create_in(
     .bind(created_by)
     .bind(note)
     .bind(computed.custody_deduction)
+    .bind(computed.notice_pay)
+    .bind(computed.compensation)
+    .bind(exit_case_id)
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("insert settlement"))?;
@@ -665,16 +954,24 @@ pub async fn recalculate(
         .await?;
     caller.require(&mut tx, SETTLEMENT_MANAGE).await?;
     let before = lock_draft(&mut tx, id).await?;
-    let after = recalculate_in(
-        &mut tx,
-        &before,
-        input.termination_type.unwrap_or(before.termination_type),
-        input
-            .last_working_day
-            .unwrap_or(before.last_working_day)
-            .as_naive(),
-    )
-    .await?;
+    let termination = input.termination_type.unwrap_or(before.termination_type);
+    let last_day = input.last_working_day.unwrap_or(before.last_working_day);
+    if before.exit_case_id.is_some() {
+        // The notice days are the case's: other terms here would leave its notice money on a different exit.
+        for (field, changed) in [
+            ("last_working_day", last_day != before.last_working_day),
+            ("termination_type", termination != before.termination_type),
+        ] {
+            if changed {
+                return Err(conflict(
+                    "This settlement belongs to an exit case: change the last working day or the reason on the case.",
+                    field,
+                    TERMS_FROM_EXIT_CASE,
+                ));
+            }
+        }
+    }
+    let after = recalculate_in(&mut tx, &before, termination, last_day.as_naive()).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -706,6 +1003,7 @@ pub(crate) async fn recalculate_in(
         last_day,
         &charges,
         current.custody_override_reason.as_deref(),
+        said_on(current),
     )
     .await
 }
@@ -731,6 +1029,7 @@ async fn recalculate_with(
     last_day: NaiveDate,
     charges: &[CustodyCharge],
     override_reason: Option<&str>,
+    said: ExitSaid,
 ) -> Result<Settlement, AppError> {
     let computed = compute(
         tx,
@@ -739,12 +1038,15 @@ async fn recalculate_with(
         last_day,
         charges,
         override_reason.is_some(),
+        (current.exit_case_id, said),
     )
     .await?;
     sqlx::query(
         "UPDATE eos_settlements SET termination_type = $3, last_working_day = $4, service_days = $5, wage_base = $6, \
          award_amount = $7, leave_encashment = $8, loan_deduction = $9, net_amount = $10, calculation = $11, \
          warnings = $12, custody_deduction = $13, custody_charges = $14, custody_override_reason = $15, \
+         notice_pay = $16, notice_owed = $17, compensation = $18, notice_owed_confirmed = $19, \
+         notice_and_compensation_confirmed = $20, contract_compensation = $21, \
          calculated_at = now() WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -762,6 +1064,12 @@ async fn recalculate_with(
     .bind(computed.custody_deduction)
     .bind(serde_json::to_value(&computed.custody_charges).map_err(|_| AppError::internal())?)
     .bind(override_reason)
+    .bind(computed.notice_pay)
+    .bind(computed.notice_owed)
+    .bind(computed.compensation)
+    .bind(computed.notice_owed_confirmed)
+    .bind(computed.notice_and_compensation_confirmed)
+    .bind(computed.contract_compensation)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("update settlement"))?;
@@ -891,6 +1199,29 @@ pub async fn submit(
             "The employee has un-returned custody: charge each item to the settlement or record an override reason.",
             "custody",
             CUSTODY_OUTSTANDING,
+        ));
+    }
+    // What HR confirmed holds for the amounts HR saw. When the recalculation above took a confirmation back,
+    // nothing is sent (and, as for every refusal here, nothing of the recalculation is stored): HR recalculates
+    // or sets the exit lines again, sees the amounts of today and confirms them.
+    if (before.notice_owed_confirmed && !fresh.notice_owed_confirmed)
+        || (before.notice_and_compensation_confirmed && !fresh.notice_and_compensation_confirmed)
+    {
+        return Err(conflict(
+            "The amounts changed since they were confirmed: recalculate the settlement and confirm its exit lines again.",
+            "exit_lines",
+            CONFIRMATION_OUTDATED,
+        ));
+    }
+    if exit_lines::NOTICE_AND_COMPENSATION_NEED_HR_CONFIRMATION
+        && fresh.notice_pay.halalas() > 0
+        && fresh.compensation.halalas() > 0
+        && !fresh.notice_and_compensation_confirmed
+    {
+        return Err(conflict(
+            "The settlement carries both the notice pay and the compensation: confirm that both are due first.",
+            "exit_lines",
+            NOTICE_AND_COMPENSATION_BOTH,
         ));
     }
     let approval = approvals::requests::submit_in(
@@ -1059,6 +1390,7 @@ pub async fn resolve_custody_of(
         before.last_working_day.as_naive(),
         &input.charges,
         reason,
+        said_on(&before),
     )
     .await?;
     let resolution = |s: &Settlement| {
@@ -1077,6 +1409,87 @@ pub async fn resolve_custody_of(
             entity_id: Some(id),
             before: Some(resolution(&before)),
             after: Some(resolution(&after)),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+// --- exit lines (T-0152 S2) ---------------------------------------------------------------------
+
+/// Needs `eos.settlement.manage`. 404 unknown; 409 NOT_DRAFT; 400 `contract_compensation`
+/// OUT_OF_RANGE / NOT_FOR_TYPE, `deduct_notice_owed` NOTHING_OWED, `confirm_notice_and_compensation`
+/// NOT_BOTH_LINES. Replaces what HR said about the exit lines, then recalculates: the confirmations
+/// are given for the amounts of this answer. Audited (amounts and the two confirmations).
+pub async fn resolve_exit_lines_of(
+    module: &Eos,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    input: &SettlementExitLinesInput,
+) -> Result<Settlement, AppError> {
+    let typed = input.contract_compensation.map(Money::halalas);
+    if typed.is_some_and(|amount| !(1..=exit_lines::MAX_CONTRACT_COMPENSATION).contains(&amount)) {
+        return Err(invalid("contract_compensation", "OUT_OF_RANGE"));
+    }
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, SETTLEMENT_MANAGE).await?;
+    let before = lock_draft(&mut tx, id).await?;
+    if typed.is_some() && before.termination_type != TerminationType::Art77Unlawful {
+        return Err(invalid("contract_compensation", "NOT_FOR_TYPE"));
+    }
+    let charges = charges_of(&before);
+    let after = recalculate_with(
+        &mut tx,
+        &before,
+        before.termination_type,
+        before.last_working_day.as_naive(),
+        &charges,
+        before.custody_override_reason.as_deref(),
+        ExitSaid {
+            deduct_notice_owed: input.deduct_notice_owed,
+            notice_and_compensation: input.confirm_notice_and_compensation,
+            contract_compensation: typed,
+            confirmed_for: None,
+        },
+    )
+    .await?;
+    let mut problems = Vec::new();
+    if input.deduct_notice_owed && !after.notice_owed_confirmed {
+        problems.push(field_error("deduct_notice_owed", "NOTHING_OWED"));
+    }
+    if input.confirm_notice_and_compensation && !after.notice_and_compensation_confirmed {
+        problems.push(field_error(
+            "confirm_notice_and_compensation",
+            "NOT_BOTH_LINES",
+        ));
+    }
+    if !problems.is_empty() {
+        return Err(AppError::validation(problems));
+    }
+    let said = |s: &Settlement| {
+        json!({
+            "notice_pay": s.notice_pay, "notice_owed": s.notice_owed,
+            "notice_owed_confirmed": s.notice_owed_confirmed, "compensation": s.compensation,
+            "contract_compensation": s.contract_compensation,
+            "notice_and_compensation_confirmed": s.notice_and_compensation_confirmed,
+            "net_amount": s.net_amount,
+        })
+    };
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: SETTLEMENT_EXIT_LINES_RESOLVED,
+            entity_type: "eos_settlement",
+            entity_id: Some(id),
+            before: Some(said(&before)),
+            after: Some(said(&after)),
         },
     )
     .await?;
@@ -1147,12 +1560,13 @@ pub async fn list(
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list settlements"))?;
-    tx.commit().await?;
     let mut items = rows
         .iter()
         .map(to_settlement)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("decode settlement"))?;
+    settlement_payments::fill(&mut tx, &mut items).await?;
+    tx.commit().await?;
     let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
     let page = if items.len() > limit {
         items.truncate(limit);
@@ -1231,10 +1645,15 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<Settlemen
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("find settlement"))?;
-    row.as_ref()
+    let mut found = row
+        .as_ref()
         .map(to_settlement)
         .transpose()
-        .map_err(query_failed("decode settlement"))
+        .map_err(query_failed("decode settlement"))?;
+    if let Some(settlement) = found.as_mut() {
+        settlement_payments::fill(tx, std::slice::from_mut(settlement)).await?;
+    }
+    Ok(found)
 }
 
 fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, sqlx::Error> {
@@ -1279,7 +1698,19 @@ fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, sqlx::Error>
         custody: calculation.custody,
         custody_deduction: money("custody_deduction")?,
         custody_override_reason: row.try_get("custody_override_reason")?,
+        notice_pay: money("notice_pay")?,
+        notice_owed: money("notice_owed")?,
+        notice_owed_confirmed: row.try_get("notice_owed_confirmed")?,
+        compensation: money("compensation")?,
+        contract_compensation: row
+            .try_get::<Option<i64>, _>("contract_compensation")?
+            .map(Money::from_halalas),
+        notice_and_compensation_confirmed: row.try_get("notice_and_compensation_confirmed")?,
+        exit: calculation.exit,
+        due_by: calculation.exit.map(|exit| exit.due_by),
+        payment: None,
         net_amount,
+        exit_case_id: row.try_get("exit_case_id")?,
         lines: calculation.lines,
         rules_effective_from: CivilDate::from_naive(calculation.rules_effective_from),
         warnings: row.try_get("warnings")?,

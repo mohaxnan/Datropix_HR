@@ -3,7 +3,9 @@
 //!
 //! Every day comes from the sheet of the legal entity that employed the person on it, so somebody who
 //! moved has days of two sheets. A confirmed sheet gives its stored days; an open one gives the days as
-//! they are now, with the answers given so far.
+//! they are now, with the answers given so far. A sheet that waits for its approval chain (T-0244 S6) is not
+//! confirmed for pay: it is read with its stored days but without a version, so a run calculated from it is a
+//! trial and is not sent.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -93,6 +95,7 @@ pub async fn pay_month(
         let records = records_with(module.calendar.as_ref(), tx, &scope, &here).await?;
         let version = scope
             .stored
+            .filter(|stored| stored.review.is_none())
             .and_then(|stored| Some((stored, stored.version?)));
         let version = version.map(|(stored, version)| PayVersion {
             id: version.id,
@@ -134,7 +137,7 @@ pub async fn pay_month(
 }
 
 /// The version in force of each confirmed sheet among `sheets` (legal entity, first day of the month);
-/// an open one is missing.
+/// an open one is missing, and so is one that waits for its review (T-0244 S6).
 pub async fn versions_in_force(
     tx: &mut TenantTx,
     sheets: &BTreeSet<(Uuid, NaiveDate)>,
@@ -147,7 +150,7 @@ pub async fn versions_in_force(
         "SELECT s.legal_entity_id, s.month, s.current_version_id FROM time_sheets s \
          JOIN UNNEST($2::uuid[], $3::date[]) AS wanted(entity, month) \
            ON wanted.entity = s.legal_entity_id AND wanted.month = s.month \
-         WHERE s.tenant_id = $1 AND s.current_version_id IS NOT NULL",
+         WHERE s.tenant_id = $1 AND s.current_version_id IS NOT NULL AND NOT s.review_pending",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(entities)
@@ -239,7 +242,9 @@ pub async fn differences_of(
 }
 
 /// What HR added to the salaries of `entity` up to the month that starts on `until`, for `employees`,
-/// in the order it was decided.
+/// in the order it was decided. A difference measured against a version that its approval chain has not
+/// approved (T-0244 S6) is left out: that sheet is not confirmed for pay. Settling refuses such a difference,
+/// so this only guards a row written around that rule.
 pub async fn added_differences(
     tx: &mut TenantTx,
     entity: Uuid,
@@ -254,7 +259,9 @@ pub async fn added_differences(
          JOIN time_sheet_versions v ON v.tenant_id = d.tenant_id AND v.id = d.version_id \
          JOIN time_sheets s ON s.tenant_id = v.tenant_id AND s.id = v.sheet_id \
          WHERE d.tenant_id = $1 AND d.status = 'ADDED' AND t.legal_entity_id = $2 AND t.month <= $3 \
-           AND d.employee_id = ANY($4) ORDER BY d.decided_at, d.id",
+           AND d.employee_id = ANY($4) \
+           AND NOT (s.review_pending AND s.current_version_id IS NOT DISTINCT FROM d.version_id) \
+         ORDER BY d.decided_at, d.id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(entity)

@@ -125,7 +125,8 @@ pub async fn sheets(
     Ok(TimeSheetList { items })
 }
 
-/// When the sheet of `entity` for the month starting `month` was confirmed; None while it is open. In the
+/// When the sheet of `entity` for the month starting `month` was confirmed; None while it is open or waits for
+/// its review (T-0244 S6). In the
 /// caller's transaction, no permission check: payroll shows it as a step of the month (T-0202).
 pub async fn confirmed_at(
     tx: &mut TenantTx,
@@ -135,7 +136,7 @@ pub async fn confirmed_at(
     sqlx::query_scalar(
         "SELECT v.confirmed_at FROM time_sheets s \
          JOIN time_sheet_versions v ON v.tenant_id = s.tenant_id AND v.id = s.current_version_id \
-         WHERE s.tenant_id = $1 AND s.legal_entity_id = $2 AND s.month = $3",
+         WHERE s.tenant_id = $1 AND s.legal_entity_id = $2 AND s.month = $3 AND NOT s.review_pending",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(entity)

@@ -299,6 +299,7 @@
     "SKIP": "Skipped automatically after the time limit passed",
     "ESCALATE": "Escalated after the time limit passed",
     "CANCEL": "Request cancelled",
+    "REMIND": "Approver reminded",
     "by": "by {{actor}}",
     "onBehalf": "on behalf of {{actor}}",
     "insteadOf": "instead of {{actor}}",

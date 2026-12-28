@@ -99,6 +99,7 @@ import { RunExclusions } from './holds/RunExclusions';
 import { isTrial, trialRefusalOf } from './trial/trialModel';
 import { TrialBadge, TrialRefusalMessage, TrialRunNote } from './trial/TrialUi';
 import { NobodyToPayNote, PayGroupBadge, isNobodyToPay, usePayGroups } from './payGroups/PayGroupUi';
+import { RunDayRulesNote } from './calcSettings/calcSettingsUi';
 import { MoneyWarnings, generalWarnings, moneyWarnings } from './MoneyWarnings';
 import { CarriedSalaries } from './payments/CarriedSalaries';
 import { PaidTwiceDialog } from './PaidTwiceDialog';
@@ -353,6 +354,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           <Notice text={notice} />
           <TrialRunNote run={run} />
           <NobodyToPayNote run={run} />
+          <RunDayRulesNote run={run} />
           <RunAttendanceBlock run={run} attendance={attendance} editable={open && mayManage && holdsAmountsRight} onRun={onRun} />
           <HalfMoves
             halves={halves}
