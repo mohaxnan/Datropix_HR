@@ -167,7 +167,7 @@ export function TableTools({
       <Button ref={filterButton} type="button" variant="outline" className="max-md:h-11" aria-expanded={open === 'filters'} onClick={() => toggle('filters')}>
         <FunnelIcon aria-hidden="true" />
         {t('view.filter')}
-        {active.length > 0 ? <span className="tabular-nums">{t('runPage.table.filterCount', { n: active.length })}</span> : null}
+        {active.length > 0 ? <span className="tabular-nums">{`(${active.length})`}</span> : null}
       </Button>
       {wide ? null : <PhoneSort sort={view.sort} offered={offered} labelOf={labelOf} onSort={(sort) => onView({ ...view, sort })} />}
       {tabs}

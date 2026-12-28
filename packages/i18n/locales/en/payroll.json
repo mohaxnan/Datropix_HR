@@ -3146,11 +3146,7 @@
       "minus": "minus",
       "equals": "equals",
       "none": "There are no items in this part.",
-      "withLeftOut_zero": "Nobody is left out.",
       "withLeftOut_one": "These amounts are for the whole run and include 1 left-out employee who isn't paid.",
-      "withLeftOut_two": "These amounts are for the whole run and include {{count}} left-out employees who aren't paid.",
-      "withLeftOut_few": "These amounts are for the whole run and include {{count}} left-out employees who aren't paid.",
-      "withLeftOut_many": "These amounts are for the whole run and include {{count}} left-out employees who aren't paid.",
       "withLeftOut_other": "These amounts are for the whole run and include {{count}} left-out employees who aren't paid.",
       "newer": "The run was calculated again since you opened this page. Refresh to see all the new figures.",
       "refresh": "Refresh the figures"
@@ -3162,8 +3158,7 @@
       "name": "Employee name",
       "customise": "Customise view",
       "export": "Export",
-      "leftOut": "Left out",
-      "filterCount": "({{n}})"
+      "leftOut": "Left out"
     },
     "tabs": {
       "label": "Who the table shows",
@@ -3185,20 +3180,13 @@
       "deductionTotal": "Total deductions"
     },
     "foot": {
-      "people_zero": "No employees",
       "people_one": "1 employee",
-      "people_two": "{{count}} employees",
-      "people_few": "{{count}} employees",
-      "people_many": "{{count}} employees",
       "people_other": "{{count}} employees",
       "total": "Total amount",
       "shown": "Total of those shown",
       "run": "total of the run",
-      "whole_zero": "Whole run",
+      "wholeOnly": "Whole run",
       "whole_one": "Whole run, 1 of them left out",
-      "whole_two": "Whole run, {{count}} of them left out",
-      "whole_few": "Whole run, {{count}} of them left out",
-      "whole_many": "Whole run, {{count}} of them left out",
       "whole_other": "Whole run, {{count}} of them left out"
     },
     "pager": {

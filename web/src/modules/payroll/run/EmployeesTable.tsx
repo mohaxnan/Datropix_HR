@@ -435,7 +435,7 @@ export function EmployeesTable({
     <>
       {t('runPage.foot.people', { count: summed.length })} • {t(partial ? 'runPage.foot.shown' : 'runPage.foot.total')}
       {!partial && (leftOutHere > 0 || listedPeople.length < all.length) ? (
-        <span className="block text-xs font-normal text-muted-foreground">{t('runPage.foot.whole', { count: leftOutHere })}</span>
+        <span className="block text-xs font-normal text-muted-foreground">{leftOutHere > 0 ? t('runPage.foot.whole', { count: leftOutHere }) : t('runPage.foot.wholeOnly')}</span>
       ) : null}
     </>
   );
