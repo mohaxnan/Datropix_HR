@@ -10,13 +10,14 @@ import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { renderScreen } from '@/test/fakeApi';
 import { PayrollRunPage } from './PayrollRunPage';
 import { formatSar } from './payrollModel';
-import { RunSummary, itemsByGroup, summaryGroupOf, summaryProblemOf } from './RunSummary';
+import { RunSummary, itemsByGroup, summaryGroupOf, summaryProblemOf, useRunSummary } from './RunSummary';
+import { openSummary } from './run/runPageTestKit';
 
 vi.setConfig({ testTimeout: 20_000 });
 
 const HR = grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts, PERMISSION.employeeRead]);
 const SUMMARY = '/v1/payroll/runs/:runId/summary';
-const TITLE = 'ملخص المسير';
+const OPEN = 'عرض ملخص المسير';
 
 function setup({ extra = [] as RequestHandler[], firstRun = false } = {}) {
   const people = createPeopleDb({ count: 4 });
@@ -36,8 +37,9 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** The figure as the page prints it (Latin digits, kept left-to-right). */
 const sar = (halalas: number, signed = false) => formatSar(halalas, { signed });
 
-async function openSummary(user: ReturnType<typeof renderScreen>['user']) {
-  await user.click(await screen.findByText(TITLE));
+/** What stands in the panel, on its own: the page opens it from its button. */
+function Panel({ run, outdated }: { run: Parameters<typeof useRunSummary>[0]; outdated: boolean }) {
+  return <RunSummary summary={useRunSummary(run)} outdated={outdated} />;
 }
 
 beforeEach(() => window.history.replaceState(null, '', '/payroll/runs/x'));
@@ -101,7 +103,7 @@ describe('the run summary on the run page (T-0244 S1)', () => {
     expect(await screen.findByRole('region', { name: 'إجماليات المسير' })).toBeInTheDocument();
     // Give the summary call its answer, then look.
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.queryByText(TITLE)).toBeNull();
+    expect(screen.queryByRole('button', { name: OPEN })).toBeNull();
   });
 
   it('is not shown for a run that was never calculated', async () => {
@@ -111,7 +113,7 @@ describe('the run summary on the run page (T-0244 S1)', () => {
     const client = createMockApiClient([...createPeopleHandlers(people), ...createPayrollHandlers(payroll)]);
     renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: HR });
     expect(await screen.findByText(/احسب/, { selector: '[role="status"]' })).toBeInTheDocument();
-    expect(screen.queryByText(TITLE)).toBeNull();
+    expect(screen.queryByRole('button', { name: OPEN })).toBeNull();
   });
 
   it('renders the items the server sends as they are, also a merged "other" one', async () => {
@@ -125,8 +127,7 @@ describe('the run summary on the run page (T-0244 S1)', () => {
       ],
     };
     const client = createMockApiClient([http.get(`*${SUMMARY}`, () => HttpResponse.json(merged))]);
-    const { user } = renderScreen(<RunSummary run={api.run} outdated={false} />, { client });
-    await openSummary(user);
+    renderScreen(<Panel run={api.run} outdated={false} />, { client });
     const row = await screen.findByRole('row', { name: /^بنود أخرى/ });
     expect(row).toHaveTextContent('123.45');
     expect(row).toHaveTextContent('3');
@@ -134,19 +135,17 @@ describe('the run summary on the run page (T-0244 S1)', () => {
 });
 
 describe('the run summary states', () => {
-  const run = { id: '90000000-0000-4000-8000-000000000001' };
+  const run = { id: '90000000-0000-4000-8000-000000000001', calculated_at: '2026-12-01T00:00:00Z' };
 
   it('asks to calculate first on 409 NOT_CALCULATED', async () => {
     const client = createMockApiClient([failWith(409, 'CONFLICT', [{ field: 'status', code: 'NOT_CALCULATED' }])]);
-    const { user } = renderScreen(<RunSummary run={run} outdated={false} />, { client });
-    await openSummary(user);
+    renderScreen(<Panel run={run} outdated={false} />, { client });
     expect(await screen.findByText('احسب المسير أولًا ليظهر ملخصه.')).toBeInTheDocument();
   });
 
   it('says the run is gone on 404', async () => {
     const client = createMockApiClient([failWith(404, 'NOT_FOUND')]);
-    const { user } = renderScreen(<RunSummary run={run} outdated={false} />, { client });
-    await openSummary(user);
+    renderScreen(<Panel run={run} outdated={false} />, { client });
     expect(await screen.findByText(/لم نجد هذا المسير/)).toBeInTheDocument();
   });
 
@@ -159,8 +158,7 @@ describe('the run summary states', () => {
         ? HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: 'r', details: [] } }, { status: 500 })
         : HttpResponse.json(api.summary());
     });
-    const { user } = renderScreen(<RunSummary run={api.run} outdated={false} />, { client: createMockApiClient([flaky]) });
-    await openSummary(user);
+    const { user } = renderScreen(<Panel run={api.run} outdated={false} />, { client: createMockApiClient([flaky]) });
     expect(await screen.findByRole('alert')).toHaveTextContent('تعذّر تحميل ملخص المسير.');
     await user.click(screen.getByRole('button', { name: 'حاول مرة أخرى' }));
     expect(await screen.findByRole('region', { name: 'الإجماليات (ر.س)' })).toBeInTheDocument();
@@ -172,8 +170,7 @@ describe('the run summary states', () => {
     const data = api.summary();
     const withheld: Schemas['RunSummary'] = { ...data, breakdown_withheld: true, by_item: [], by_payment_method: [], previous: null, change: null };
     const client = createMockApiClient([http.get(`*${SUMMARY}`, () => HttpResponse.json(withheld))]);
-    const { user } = renderScreen(<RunSummary run={api.run} outdated={false} />, { client });
-    await openSummary(user);
+    renderScreen(<Panel run={api.run} outdated={false} />, { client });
     const totals = within(await screen.findByRole('region', { name: 'الإجماليات (ر.س)' }));
     expect(totals.getByText('صافي الرواتب').nextSibling).toHaveTextContent(sar(data.totals.net));
     expect(screen.getByRole('region', { name: 'الموظفون' })).toBeInTheDocument();
@@ -188,16 +185,14 @@ describe('the run summary states', () => {
   it('warns that the figures are old when the run changed after the calculation', async () => {
     const api = setup();
     const client = createMockApiClient([http.get(`*${SUMMARY}`, () => HttpResponse.json(api.summary()))]);
-    const { user } = renderScreen(<RunSummary run={api.run} outdated />, { client });
-    await openSummary(user);
+    renderScreen(<Panel run={api.run} outdated />, { client });
     expect(await screen.findByText(/هذه الأرقام من قبل آخر تغيير/)).toBeInTheDocument();
   });
 
   it('reads in English, left to right', async () => {
     const api = setup();
     const client = createMockApiClient([http.get(`*${SUMMARY}`, () => HttpResponse.json(api.summary()))]);
-    const { user } = renderScreen(<RunSummary run={api.run} outdated={false} />, { client, locale: 'en' });
-    await user.click(await screen.findByText('Run summary'));
+    renderScreen(<Panel run={api.run} outdated={false} />, { client, locale: 'en' });
     expect(await screen.findByRole('region', { name: 'Totals (SAR)' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Compared with the last locked run' })).toBeInTheDocument();
     expect(document.documentElement.dir).toBe('ltr');

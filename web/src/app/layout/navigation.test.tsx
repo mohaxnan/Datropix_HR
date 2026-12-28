@@ -7,7 +7,7 @@ import { createI18n } from '../i18n';
 import { AppProviders } from '../providers';
 import { ROUTE_PERMISSIONS } from '../routePermissions';
 import { AppShell } from './AppShell';
-import { COMPANY_NAV, COMPANY_NAV_FOOT, positionOf } from './navModel';
+import { COMPANY_NAV, COMPANY_NAV_FOOT, SELF_SERVICE_NAV, positionOf } from './navModel';
 import { NAV_STORAGE_KEY } from './SideNav';
 
 const MENU = 'القائمة الرئيسية';
@@ -107,5 +107,47 @@ describe('pages of a section', () => {
     view.unmount();
     open('/payroll/runs/some-run');
     expect(tabs('صفحات مسير الرواتب')).toBeNull();
+  });
+});
+
+/**
+ * Every address of the menu as it was before T-0278 S1 (q954-1). A fixed list on purpose: whoever moves the menu again must
+ * keep a way to each of these pages, or take its line out here knowingly.
+ */
+const OLD_MENU = [
+  '/', '/tasks',
+  '/me', '/me/schedule', '/me/payslips', '/me/violations', '/me/access', '/me/email',
+  '/people/employees', '/people/org', '/people/structure', '/people/chart', '/people/positions', '/people/job-changes',
+  '/people/expiring-documents', '/people/contract-reviews', '/custody/assets', '/custody/requests', '/discipline/violations', '/letters/manage',
+  '/requests', '/approvals', '/all-requests', '/loans/mine', '/custody/mine', '/letters/mine',
+  '/leave/mine', '/leave/calendar', '/leave/balances',
+  '/time/attendance', '/time/short-absences', '/time/overtime-requests', '/time/board', '/time/roster', '/time/punches', '/time/issues', '/time/sheet',
+  '/payroll/month', '/payroll/runs', '/payroll/corrections', '/payroll/names', '/loans/manage', '/eos/settlements',
+  '/reports', '/admin/settings',
+];
+const OLD_SELF_SERVICE_MENU = [
+  '/', '/tasks', '/me/payslips', '/leave/mine', '/me/schedule', '/time/attendance', '/time/short-absences', '/time/overtime-requests',
+  '/requests', '/letters/mine', '/custody/mine', '/loans/mine', '/me/violations', '/me/access', '/me/email',
+];
+/** Settings pages outside `/admin/settings`: reached from the hub, and marked as settings. */
+const OLD_SETTINGS_AREA = [
+  '/admin/company', '/people/work-locations', '/people/business-units', '/people/grades', '/people/areas', '/people/prehire-form', '/people/groups',
+  '/admin/roles', '/admin/users', '/admin/request-types', '/admin/leave', '/admin/time', '/discipline/table', '/admin/letter-templates', '/admin/alerts', '/admin/audit',
+];
+
+describe('the addresses of the old menu (q954-1)', () => {
+  const pagesOf = (groups: typeof COMPANY_NAV) =>
+    groups.flatMap(({ entries }) => entries.flatMap((entry) => [entry, ...(entry.sub ?? [])].flatMap(({ pages }) => pages.map(({ href }) => href))));
+
+  it('each is still a page of the menu, once', () => {
+    const pages = pagesOf([...COMPANY_NAV, COMPANY_NAV_FOOT]);
+    expect(OLD_MENU.filter((href) => !pages.includes(href))).toEqual([]);
+    expect(new Set(pages).size).toBe(pages.length);
+    expect(OLD_SELF_SERVICE_MENU.filter((href) => !pagesOf(SELF_SERVICE_NAV).includes(href))).toEqual([]);
+  });
+
+  it('the settings pages still mark the settings', () => {
+    const elsewhere = OLD_SETTINGS_AREA.filter((href) => positionOf([...COMPANY_NAV, COMPANY_NAV_FOOT], href)?.entry.labelKey !== 'nav.admin.settings');
+    expect(elsewhere).toEqual([]);
   });
 });

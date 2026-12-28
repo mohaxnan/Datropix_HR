@@ -87,7 +87,7 @@ describe('adding from the row of an employee', () => {
 
     // At the top the old totals say so, and the one main button calculates instead of sending (T-0230).
     expect(screen.getByRole('region', { name: 'إجماليات المسير' })).toHaveTextContent('هذه الأرقام من قبل آخر تغيير');
-    expect(screen.queryByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'إرسال المسير للموافقة' })).toBeNull();
     const calculate = screen.getAllByRole('button', { name: 'أعد الحساب' });
     expect(calculate).toHaveLength(1);
     await user.click(calculate[0]!);
@@ -98,7 +98,7 @@ describe('adding from the row of an employee', () => {
     expect(within(row).getAllByText('75.00')).toHaveLength(2);
     expect(bar()).toBeNull();
     expect(screen.queryByText(/من قبل آخر تغيير/)).toBeNull();
-    expect(screen.getByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'إرسال المسير للموافقة' })).toBeInTheDocument();
   });
 
   it('an addition and overtime hours have their own buttons and cells; the hours ask no name', async () => {

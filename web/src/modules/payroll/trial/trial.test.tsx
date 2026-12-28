@@ -17,6 +17,7 @@ import { PayTab } from '../PayTab';
 import type { PayrollRun } from '../payrollTypes';
 import { summaryFileName } from './SummaryPdfButton';
 import { lockedEntities, trialMonthOf, trialRefusalOf } from './trialModel';
+import { openSummary, runAction, runActions } from '../run/runPageTestKit';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -179,15 +180,17 @@ describe('a trial run on its page (T-0244 S9)', () => {
     expect(screen.getByText('هذا مسير تجريبي')).toBeInTheDocument();
     expect(screen.getByText(/يأخذ مكان مسير .*: احذفه قبل أن تنشئ المسير الحقيقي لهذا الشهر/)).toBeInTheDocument();
     expect(screen.getByText('لا يُرسل المسير التجريبي للاعتماد ولا يُتخطى ولا يُقفل، لذلك لا تظهر أزرار الإرسال للاعتماد والتخطي والإقفال.')).toBeInTheDocument();
-    // Only the steps a trial run can reach.
-    expect(within(screen.getByRole('list', { name: 'مراحل المسير' })).getAllByRole('listitem')).toHaveLength(2);
-    expect(screen.queryByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' })).toBeNull();
+    // Only the stage a trial run can reach.
+    expect(within(screen.getByRole('list', { name: 'مراحل المسير' })).getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'إرسال المسير للموافقة' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'أقفل المسير' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'تخطّي هذا الشهر' })).toBeNull();
+    expect(await runActions(user)).toEqual(['حذف المسير']);
+    // To calculate again is all there is to do with it.
+    expect(screen.getByRole('button', { name: 'أعد الحساب' })).toBeInTheDocument();
     // No entry form on a trial run, and one line says why.
     expect(screen.getByText(/^لا تُدخل بنود في المسير التجريبي/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'حذف المسير' }));
+    await runAction(user, 'حذف المسير');
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByText(/لم يُصرف منه شيء ولم يره الموظفون، ويصبح الشهر متاحًا للمسير الحقيقي\./)).toBeInTheDocument();
     await user.click(await dialog.findByRole('checkbox', { name: 'أفهم أن المسير يُحذف نهائيًا' }));
@@ -241,7 +244,7 @@ describe('a trial run on its page (T-0244 S9)', () => {
     const run = api.payroll.runs.find(({ status }) => status === 'DRAFT')!;
     calculate(api.payroll, run);
     const { user } = await openRun(api, run);
-    await user.click(screen.getByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' }));
+    await user.click(screen.getByRole('button', { name: 'إرسال المسير للموافقة' }));
     const dialog = within(await screen.findByRole('dialog'));
     await user.click(dialog.getByRole('button', { name: 'نعم، أرسل للاعتماد' }));
     expect(await dialog.findByText('المسير التجريبي لا يُرسل للاعتماد ولا يُتخطى. احذفه ثم أنشئ المسير الحقيقي لهذا الشهر.')).toBeInTheDocument();
@@ -273,6 +276,7 @@ describe('the run summary PDF (T-0244 S9)', () => {
     const api = setup();
     const run = await calculatedRun(api);
     const { user } = await openRun(api, run, EXPORT);
+    await openSummary(user);
     await user.click(await screen.findByRole('button', { name: PDF_BUTTON }));
     expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['بالعربية', 'بالإنجليزية']);
     await user.click(screen.getByRole('menuitem', { name: 'بالعربية' }));
@@ -290,6 +294,7 @@ describe('the run summary PDF (T-0244 S9)', () => {
     const api = setup();
     const run = await trialRun(api);
     const { user } = await openRun(api, run, EXPORT);
+    await openSummary(user);
     await user.click(await screen.findByRole('button', { name: PDF_BUTTON }));
     await user.click(await screen.findByRole('menuitem', { name: 'بالعربية' }));
     await waitFor(() => expect(files).toEqual([`payroll-summary-${run.month}-trial.pdf`]));
@@ -299,10 +304,12 @@ describe('the run summary PDF (T-0244 S9)', () => {
     const api = setup();
     const draft = api.payroll.runs.find(({ status }) => status === 'DRAFT')!;
     const first = await openRun(api, draft, EXPORT);
-    expect(screen.queryByRole('button', { name: PDF_BUTTON })).toBeNull();
+    // Nothing calculated: there is no summary to open.
+    expect(screen.queryByRole('button', { name: 'عرض ملخص المسير' })).toBeNull();
     first.unmount();
     calculate(api.payroll, draft);
-    await openRun(api, draft, HR);
+    const second = await openRun(api, draft, HR);
+    await openSummary(second.user);
     expect(screen.queryByRole('button', { name: PDF_BUTTON })).toBeNull();
   });
 
@@ -311,6 +318,7 @@ describe('the run summary PDF (T-0244 S9)', () => {
     const run = await calculatedRun(api);
     trialOf(api.payroll).exportAllowed = false;
     const { user } = await openRun(api, run, EXPORT);
+    await openSummary(user);
     await user.click(await screen.findByRole('button', { name: PDF_BUTTON }));
     await user.click(await screen.findByRole('menuitem', { name: 'بالعربية' }));
     expect(await screen.findByText('لم يُنزَّل الملخص: لا تملك صلاحية «تصدير ملف التحويل البنكي». اطلبها من مالك الحساب.')).toBeInTheDocument();

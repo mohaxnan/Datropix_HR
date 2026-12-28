@@ -340,9 +340,6 @@ export function actionsFor(status: RunStatus): RunAction[] {
   }
 }
 
-/** The steps a run goes through, for the progress line on the run page. */
-export const RUN_STEPS: readonly RunStatus[] = ['DRAFT', 'CALCULATED', 'REVIEWED', 'APPROVED', 'LOCKED'];
-
 // --- comparison with the previous month ------------------------------------------------------------
 
 /**

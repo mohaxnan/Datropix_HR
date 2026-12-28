@@ -125,7 +125,7 @@ describe('without the right to change the amounts', () => {
     expect(cell.queryByRole('button', { name: /^Edit/ })).toBeNull();
     await user.click(cell.getByRole('button', { name: 'Close' }));
     // Sending stays with the managing right.
-    expect(screen.getByRole('button', { name: /^Reviewed.*send for approval$/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Send run for approval' })).toBeEnabled();
   });
 
   it('with the amounts right alone he enters amounts but does not calculate', async () => {
@@ -135,7 +135,7 @@ describe('without the right to change the amounts', () => {
     expect(await screen.findByRole('button', { name: `Add: Deduction (${api.name})` })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Add items from an Excel file' })).toBeVisible();
     expect(screen.queryByText(NO_RIGHT)).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Reviewed.*send for approval$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send run for approval' })).toBeNull();
   });
 
   it('the bar of what is not calculated yet says who calculates it (u816-5)', async () => {

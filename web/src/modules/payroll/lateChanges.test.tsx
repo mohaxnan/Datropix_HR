@@ -51,7 +51,7 @@ async function setup(extra: RequestHandler[] = []) {
 type User = ReturnType<Awaited<ReturnType<typeof setup>>['show']>['user'];
 
 async function send(user: User) {
-  await user.click(await screen.findByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' }));
+  await user.click(await screen.findByRole('button', { name: 'إرسال المسير للموافقة' }));
   await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'نعم، أرسل للاعتماد' }));
 }
 
@@ -73,7 +73,7 @@ describe('sending a run whose pay changed', () => {
   it('names who and why, calculates right there, then shows by how much; after that it can be sent', async () => {
     const api = await setup();
     const { user } = api.show();
-    await screen.findByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' });
+    await screen.findByRole('button', { name: 'إرسال المسير للموافقة' });
     await api.raise();
     await send(user);
 
@@ -86,7 +86,7 @@ describe('sending a run whose pay changed', () => {
     expect(api.run.status).toBe('CALCULATED');
 
     // Old totals say so, and sending is not offered until they are new (T-0230).
-    expect(screen.queryByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'إرسال المسير للموافقة' })).toBeNull();
     expect(screen.getByText(/^هذه الأرقام من قبل آخر تغيير/)).toBeInTheDocument();
 
     // One button on the page, inside the message.
@@ -153,7 +153,7 @@ describe('locking a run whose pay changed', () => {
     expect(screen.queryByRole('button', { name: 'Lock run' })).toBeNull();
     await user.click(within(alert).getByRole('button', { name: 'Recalculate' }));
     expect(await screen.findByText(/^Net was/)).toHaveTextContent('(+300.00 SAR)');
-    expect(screen.getByRole('button', { name: 'Reviewed — send for approval' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Send run for approval' })).toBeEnabled();
   });
 
   it('who may lock but not calculate reads who does it', async () => {

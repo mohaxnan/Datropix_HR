@@ -14,6 +14,7 @@ import { PayrollRunPage } from './PayrollRunPage';
 import { PayslipPage } from './PayslipPage';
 import { PayTab } from './PayTab';
 import type { RunEntryInput } from './payrollTypes';
+import { customise } from './run/runPageTestKit';
 
 // Free names of additions and deductions, the run's item columns, lost answers (T-0180, T-0182).
 vi.setConfig({ testTimeout: 30_000 });
@@ -305,6 +306,7 @@ describe('the run page', () => {
     const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: READER });
     await screen.findByRole('table', tableName);
     // The totals with their chevrons are the compact table (T-0235).
+    await customise(user);
     await user.click(screen.getByRole('button', { name: 'المجاميع فقط' }));
     const table = screen.getByRole('table', tableName);
     const heads = () => within(table).getAllByRole('columnheader').map((head) => head.textContent!.trim());
@@ -322,7 +324,7 @@ describe('the run page', () => {
     expect(first.slice(3, 6)).toEqual(['75.00', '50.00', '25.00']);
     const second = cells(within(table).getByRole('row', { name: new RegExp(api.file(1).name) }));
     expect(second.slice(3, 6)).toEqual(['10.00', '10.00', '—']);
-    const total = cells(within(table).getByRole('row', { name: /^الإجمالي/ }));
+    const total = cells(within(table).getByRole('row', { name: /المبلغ الإجمالي/ }));
     expect(total.slice(3, 6)).toEqual(['85.00', '60.00', '25.00']);
 
     await user.click(within(table).getByRole('button', { name: 'البدلات والإضافات بندًا بندًا' }));
@@ -356,6 +358,7 @@ describe('the run page', () => {
     await user.click(await screen.findByRole('button', { name: 'Load the names again' }));
     expect(await within(table).findByRole('columnheader', { name: /Phone allowance$/ })).toBeInTheDocument();
     // The compact table says the same when its items are opened.
+    await customise(user);
     await user.click(screen.getByRole('button', { name: 'Totals only' }));
     await user.click(within(table).getByRole('button', { name: 'Allowances and additions item by item' }));
     expect(await within(table).findByRole('columnheader', { name: /Phone allowance$/ })).toBeInTheDocument();

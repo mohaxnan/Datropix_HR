@@ -13,6 +13,7 @@ import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { renderScreen } from '@/test/fakeApi';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { formatSar } from '../payrollModel';
+import { openSummary, runAction, runActions } from '../run/runPageTestKit';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -47,7 +48,7 @@ function setup({ extra = [] as RequestHandler[], count = 4 } = {}) {
 
 async function openDialog(api: ReturnType<typeof setup>, permissions = HR) {
   const view = renderScreen(<PayrollRunPage runId={api.locked.id} />, { client: api.client, permissions });
-  await view.user.click(await screen.findByRole('button', { name: BUTTON }));
+  await runAction(view.user, BUTTON);
   return { ...view, dialog: within(await screen.findByRole('dialog', {}, { timeout: LATER })) };
 }
 
@@ -147,9 +148,9 @@ describe('the bank file (WPS) of a locked run (T-0244 S9a)', () => {
 
   it('is offered only on a locked run, and only with payroll.run.export', async () => {
     const api = setup();
-    renderScreen(<PayrollRunPage runId={api.locked.id} />, { client: api.client, permissions: grantedPermissions(READ) });
+    const { user } = renderScreen(<PayrollRunPage runId={api.locked.id} />, { client: api.client, permissions: grantedPermissions(READ) });
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
+    expect(await runActions(user)).not.toContain(BUTTON);
   });
 });
 
@@ -247,7 +248,7 @@ describe('the run summary by salary destination and employment kind (T-0244 S8)'
     const shares = peopleShares(payroll, run, slips);
     const client = createMockApiClient([...createPeopleHandlers(people), ...createPayrollHandlers(payroll)]);
     const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: HR });
-    await user.click(await screen.findByText('ملخص المسير'));
+    await openSummary(user);
 
     const destinations = within(await screen.findByRole('region', { name: 'جهات صرف الرواتب' }));
     expect(destinations.getAllByRole('row')).toHaveLength(6);

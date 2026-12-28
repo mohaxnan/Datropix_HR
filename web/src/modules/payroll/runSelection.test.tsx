@@ -14,6 +14,7 @@ import { payrollApi } from './payrollApi';
 import type { RunEntriesInput } from './payrollTypes';
 import { payslipParts, peopleAt } from './runSelectionModel';
 import { DEFAULT_VIEW, saveView, viewKey } from './tableView';
+import { customise, exportTable, openFilters } from './run/runPageTestKit';
 
 // Ticking employees in the run's table (T-0197 part 2): payslips, one entry for many, facts in the row.
 vi.setConfig({ testTimeout: 30_000 });
@@ -113,8 +114,7 @@ describe('payslips of a selection', () => {
       client: createMockApiClient([http.post(PDF, pdf), ...createPeopleHandlers(page.db.people), ...createPayrollHandlers(page.db)]),
       permissions: READER,
     });
-    const button = await screen.findByRole('button', { name: /^طباعة كل قسائم المسير/ });
-    await page.user.click(button);
+    await exportTable(page.user, /^طباعة كل قسائم المسير/);
     expect(await screen.findByText(/وهي ليست في هذه القسائم/)).toBeInTheDocument();
     expect(files).toEqual([`payslips-${page.run.month}-${page.slips.length}.pdf`]);
     expect(sent).toEqual([]);
@@ -198,6 +198,7 @@ describe('payslips of a selection', () => {
     ]);
     const { user } = renderScreen(<PayrollRunPage runId={base.run.id} />, { client, permissions: READER });
     // By text: the role with a name would compute the names of 230 buttons on every try.
+    await user.click(await screen.findByText('تصدير'));
     await user.click(await screen.findByText('طباعة كل قسائم المسير (230)'));
     // Nothing is sent only to be refused.
     expect(sent).toEqual([]);
@@ -365,7 +366,7 @@ describe('facts in the row', () => {
     const job = page.db.people.positions.find((one) => one.id === page.paid[0]!.position_id)!.title_ar;
     const row = () => within(screen.getByRole('row', { name: new RegExp(page.name(0)) }));
     expect(row().getByText(`${job} · ${unit}`)).toBeInTheDocument();
-    await page.user.click(screen.getByRole('button', { name: 'الأعمدة' }));
+    await customise(page.user);
     await page.user.click(screen.getByRole('checkbox', { name: 'القسم' }));
     await page.user.click(screen.getByRole('checkbox', { name: 'طريقة الدفع' }));
     expect(screen.getByRole('columnheader', { name: 'القسم' })).toBeInTheDocument();
@@ -386,7 +387,7 @@ describe('facts in the row', () => {
     );
     const page = await setup();
     const unit = page.db.people.orgUnits.find((one) => one.id === page.paid[0]!.org_unit_id)!.name_ar;
-    expect(screen.queryByRole('button', { name: 'الأعمدة' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'تخصيص العرض' })).toBeNull();
     expect(screen.queryByRole('columnheader', { name: 'القسم' })).toBeNull();
     const head = within(screen.getByRole('row', { name: new RegExp(page.name(0)) })).getByRole('rowheader');
     expect(head).toHaveTextContent(unit);
@@ -404,8 +405,11 @@ describe('facts in the row', () => {
       client: createMockApiClient([bare, ...createPeopleHandlers(page.db.people), ...createPayrollHandlers(page.db)]),
       permissions: HR,
     });
-    await page.user.click(await screen.findByRole('button', { name: 'الأعمدة' }));
+    await customise(page.user);
     expect(screen.queryByRole('checkbox', { name: 'القسم' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'تصفية' })).toBeNull();
+    // The filter keeps what it can tell: changed, with warnings; no facts to choose from.
+    await openFilters(page.user);
+    expect(screen.getByRole('checkbox', { name: 'المتغيّر عن الشهر السابق فقط' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).toBeNull();
   });
 });

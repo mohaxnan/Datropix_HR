@@ -17,6 +17,7 @@ import { payrollApi } from './payrollApi';
 import type { RunEntry, RunEntryInput } from './payrollTypes';
 import { uncalculatedChanges, withDeleted, withEdited } from './runEntries';
 import { DEFAULT_VIEW, saveView } from './tableView';
+import { customise, openFilters } from './run/runPageTestKit';
 
 // Correcting an entry and entering work days from the run's table (T-0197 part 3).
 vi.setConfig({ testTimeout: 60_000 });
@@ -208,7 +209,7 @@ describe('work days', () => {
     // Said under the name, because something moved the days; as a column on request.
     const row = within(screen.getByRole('row', { name: new RegExp(api.name) }));
     expect(row.getByText(`الأيام المدفوعة: ${of - 2} من ${of}`)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'الأعمدة' }));
+    await customise(user);
     await user.click(screen.getByRole('checkbox', { name: 'الأيام المدفوعة' }));
     expect(row.getByRole('cell', { name: `${of - 2} من ${of} يومًا` })).toBeInTheDocument();
     unmount();
@@ -281,12 +282,13 @@ describe('work days', () => {
 
     const rows = () => within(screen.getByRole('table')).getAllByRole('row').length;
     const before = rows();
+    await openFilters(user);
     await user.click(screen.getByRole('checkbox', { name: 'مَن قد يكون راتبه خطأ فقط (1)' }));
     expect(before).toBeGreaterThan(3);
     // The head, him, the total.
     expect(rows()).toBe(3);
 
-    await user.click(screen.getByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' }));
+    await user.click(screen.getByRole('button', { name: 'إرسال المسير للموافقة' }));
     const doubt = await within(await screen.findByRole('dialog')).findByRole('alert');
     expect(doubt).toHaveTextContent('راجع هؤلاء قبل الإرسال');
     await waitFor(() => expect(within(doubt).getByRole('listitem')).toHaveTextContent(`${api.name}: قد يُحسم اليوم نفسه مرتين`));

@@ -53,7 +53,7 @@ async function setup({ extra = [] }: { extra?: RequestHandler[] } = {}) {
 
 /** The first look of a slow machine gets more time. */
 const stops = () => screen.findByRole('region', { name: 'The run cannot be sent for approval yet' }, { timeout: 10_000 });
-const sendButton = () => screen.findByRole('button', { name: /^Reviewed.*send for approval$/ });
+const sendButton = () => screen.findByRole('button', { name: 'Send run for approval' });
 
 beforeEach(() => window.history.replaceState(null, '', '/'));
 
@@ -305,15 +305,14 @@ describe('written consent', () => {
     api.db.attendance.differences.set(api.person.id, [{ month: shiftMonth(MONTH, -1), amount: -20_000 }]);
     await api.calculate();
     const { user } = api.show();
-    const block = await screen.findByRole('region', { name: 'Attendance in this run' });
-    expect(await within(block).findByText(/1 attendance difference against an employee is not taken/)).toBeVisible();
-    expect(within(block).getByText(/This does not stop the run from being sent/)).toBeVisible();
+    expect(await screen.findByText(/1 attendance difference against an employee is not taken/)).toBeVisible();
+    expect(screen.getByText(/This does not stop the run from being sent/)).toBeVisible();
     expect(screen.queryByRole('region', { name: 'The run cannot be sent for approval yet' })).toBeNull();
-    await user.click(within(block).getByRole('button', { name: /^Record the consent date/ }));
+    await user.click(screen.getByRole('button', { name: /^Record the consent date/ }));
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText(/^Date of his written consent/), today);
     await user.click(within(dialog).getByRole('button', { name: 'Save the date' }));
-    expect(await within(block).findByText('The consent date is recorded. Recalculate the run.')).toBeVisible();
+    expect(await screen.findByText('The consent date is recorded. Recalculate the run.')).toBeVisible();
     expect([...api.db.law.consents]).toEqual([[`${api.person.id}|${shiftMonth(MONTH, -1)}|-20000`, today]]);
     await api.calculate();
     expect(api.slip().lines.some((line) => line.code.startsWith('ATTENDANCE_DIFFERENCE') && line.amount === 20_000)).toBe(true);

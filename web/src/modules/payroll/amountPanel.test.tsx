@@ -15,6 +15,7 @@ import { payrollApi } from './payrollApi';
 import { formatSar, payslipColumns } from './payrollModel';
 import type { PayLine, RunEntriesInput, RunEntryInput, RunTableInput } from './payrollTypes';
 import { DEFAULT_VIEW, saveView } from './tableView';
+import { customise, exportChoices, exportTable } from './run/runPageTestKit';
 
 // What an amount of the run's table is made of, and the table as a file (T-0201 slice 2).
 vi.setConfig({ testTimeout: 30_000 });
@@ -73,7 +74,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 const filterBy = async (user: Awaited<ReturnType<typeof setup>>['user'], field: string, value: string) => {
-  const open = screen.getByRole('button', { name: 'تصفية' });
+  const open = screen.getByRole('button', { name: /^تصفية/ });
   if (open.getAttribute('aria-expanded') !== 'true') await user.click(open);
   await user.selectOptions(screen.getByRole('combobox', { name: field }), value);
 };
@@ -129,7 +130,7 @@ describe('the parts of an amount', () => {
 
   it('the total of those shown opens into its items, with how many people have each', async () => {
     const page = await setup([{ who: 0 }, { who: 1, amount: 7_500 }, { who: 1, code: 'TRAFFIC_FINE', amount: 100 }]);
-    const total = within(screen.getByRole('table')).getByRole('row', { name: /^الإجمالي/ });
+    const total = within(screen.getByRole('table')).getByRole('row', { name: /المبلغ الإجمالي/ });
     await page.user.click(within(total).getByRole('button', { name: /^126\.00 \(الحسميات، إجمالي الظاهرين/ }));
     const panel = within(await screen.findByRole('dialog', { name: 'تفصيل الحسميات: إجمالي الظاهرين' }));
     expect(panel.getByRole('row', { name: /^فاتورة هاتف موظفان 125\.00/ })).toBeInTheDocument();
@@ -154,7 +155,7 @@ describe('the parts of an amount', () => {
 describe('the table as Excel', () => {
   it('asks for the people and columns on screen in their order, and sends no amount', async () => {
     const page = await setup([{ who: 0 }]);
-    await page.user.click(screen.getByRole('button', { name: 'الأعمدة' }));
+    await customise(page.user);
     await page.user.click(screen.getByRole('checkbox', { name: 'الأساسي' }));
     await page.user.click(screen.getByRole('checkbox', { name: 'الجنسية' }));
     await page.user.click(within(screen.getByRole('table')).getByRole('button', { name: 'الحسميات بندًا بندًا' }));
@@ -162,7 +163,7 @@ describe('the table as Excel', () => {
     await filterBy(page.user, 'طريقة الدفع', 'تحويل بنكي');
     const onScreen = [...document.querySelectorAll('tr[data-employee]')].map((one) => one.getAttribute('data-employee'));
     expect(onScreen.length).toBeLessThan(page.paid.length);
-    await page.user.click(screen.getByRole('button', { name: `تنزيل الظاهرين إكسل (${onScreen.length})` }));
+    await exportTable(page.user, `تنزيل الظاهرين إكسل (${onScreen.length})`);
     expect(await screen.findByText(/^نُزّل ملف فيه/)).toBeInTheDocument();
     expect(page.sent.tables).toEqual([
       {
@@ -185,18 +186,18 @@ describe('the table as Excel', () => {
     // Another table: the old answer is gone.
     await page.user.click(screen.getByRole('button', { name: /^أزل التصفية/ }));
     expect(screen.queryByText(/^نُزّل ملف فيه/)).toBeNull();
-    expect(screen.getByRole('button', { name: `تنزيل الجدول إكسل (${page.paid.length})` })).toBeInTheDocument();
+    expect(await exportChoices(page.user)).toContain(`تنزيل الجدول إكسل (${page.paid.length})`);
   });
 
   it('the run was calculated again somewhere else: no file, the table is read again, and the next try works', async () => {
     const page = await setup();
     await new Promise((resolve) => setTimeout(resolve, 5));
     await payrollApi.calculate(page.client, page.run.id);
-    await page.user.click(screen.getByRole('button', { name: /^تنزيل الجدول إكسل/ }));
+    await exportTable(page.user, /^تنزيل الجدول إكسل/);
     expect(await screen.findByText(/^حُسب المسير من جديد/)).toBeInTheDocument();
     expect(files).toEqual([]);
     await waitFor(async () => {
-      await page.user.click(screen.getByRole('button', { name: /^تنزيل الجدول إكسل/ }));
+      await exportTable(page.user, /^تنزيل الجدول إكسل/);
       expect(await screen.findByText(/^نُزّل ملف فيه/)).toBeInTheDocument();
     });
   });
@@ -205,14 +206,15 @@ describe('the table as Excel', () => {
 describe('a filter is on', () => {
   it('"all" and "those shown" are two buttons with their numbers (q493-1)', async () => {
     const page = await setup();
-    expect(screen.getByRole('button', { name: `طباعة كل قسائم المسير (${page.paid.length})` })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^طباعة قسائم الظاهرين/ })).toBeNull();
+    const before = await exportChoices(page.user);
+    expect(before).toContain(`طباعة كل قسائم المسير (${page.paid.length})`);
+    expect(before.filter((name) => name.startsWith('طباعة قسائم الظاهرين'))).toEqual([]);
     await filterBy(page.user, 'طريقة الدفع', 'تحويل بنكي');
     const shown = page.paid.filter((one) => one.iban).map((one) => one.id);
-    await page.user.click(screen.getByRole('button', { name: `طباعة قسائم الظاهرين (${shown.length})` }));
+    await exportTable(page.user, `طباعة قسائم الظاهرين (${shown.length})`);
     await waitFor(() => expect(files).toEqual([`payslips-${page.run.month}-${shown.length}.pdf`]));
     expect(page.sent.prints).toEqual([{ employee_ids: shown, language: 'AR' }]);
-    expect(screen.getByRole('button', { name: `طباعة كل قسائم المسير (${page.paid.length})` })).toBeInTheDocument();
+    expect(await exportChoices(page.user)).toContain(`طباعة كل قسائم المسير (${page.paid.length})`);
   });
 
   it('people ticked under one filter stay the ones who get the entry under another (q493-3)', async () => {
@@ -233,7 +235,7 @@ describe('a filter is on', () => {
   it('sending is about the whole run and says so (q493-4)', async () => {
     const page = await setup();
     await filterBy(page.user, 'طريقة الدفع', 'تحويل بنكي');
-    await page.user.click(screen.getByRole('button', { name: /أرسل للاعتماد/ }));
+    await page.user.click(screen.getByRole('button', { name: 'إرسال المسير للموافقة' }));
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByText(String(page.run.employee_count))).toBeInTheDocument();
     expect(dialog.getByText(formatSar(page.run.net_total))).toBeInTheDocument();

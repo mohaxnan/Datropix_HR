@@ -19,6 +19,7 @@ import type { PayrollRun } from '../payrollTypes';
 import { payGroupsApi } from './payGroupsApi';
 import { placeRefusal } from './payGroupsModel';
 import { PayGroupsPage } from './PayGroupsPage';
+import { runActions } from '../run/runPageTestKit';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -452,7 +453,8 @@ describe('a run that pays nobody (T-0250 S1)', () => {
     await screen.findByRole('heading', { level: 1 });
     expect(await screen.findByText(NOBODY)).toBeInTheDocument();
     expect(screen.getByText(/ليس له خطوة صرف ولا ملف بنك\. أرسله للاعتماد وأقفله كأي مسير، ليمكن إنشاء مسير الشهر التالي لمجموعته\./)).toBeInTheDocument();
-    expect(await screen.findByText(FACTORY)).toBeInTheDocument();
+    // Its own list in the path, not the default group's.
+    expect(await screen.findByRole('link', { name: FACTORY })).toHaveAttribute('href', PAYROLL_PATHS.runsOf(run.legal_entity_id, run.pay_group_id));
   });
 
   it('has no payment step once it is locked, while a locked run that pays people has one', async () => {
@@ -467,19 +469,20 @@ describe('a run that pays nobody (T-0250 S1)', () => {
     await screen.findByRole('heading', { level: 1 });
     expect(await screen.findByText(NOBODY)).toBeInTheDocument();
     expect(screen.getByText(/ليس له خطوة صرف ولا ملف بنك\. أُقفل ليمكن إنشاء مسير الشهر التالي لمجموعته\./)).toBeInTheDocument();
-    expect(within(screen.getByRole('list', { name: 'مراحل المسير' })).getAllByRole('listitem')).toHaveLength(5);
+    expect(within(screen.getByRole('list', { name: 'مراحل المسير' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual([expect.stringContaining('احتساب'), expect.stringContaining('مراجعة')]);
     expect(screen.queryByRole('link', { name: 'صرف الرواتب' })).toBeNull();
     // No bank file and no handover sheet either (u866-7).
-    expect(screen.queryByRole('button', { name: BANK_FILE })).toBeNull();
-    expect(empty.container.querySelector(`a[href="${PAYROLL_PATHS.handover(run.id)}"]`)).toBeNull();
+    const offered = await runActions(empty.user);
+    expect(offered).not.toContain(BANK_FILE);
+    expect(offered).not.toContain('كشف تسليم الرواتب');
     empty.unmount();
 
-    renderScreen(<PayrollRunPage runId={paying.id} />, { client: api.client, permissions });
+    const other = renderScreen(<PayrollRunPage runId={paying.id} />, { client: api.client, permissions });
     await screen.findByRole('heading', { level: 1 });
     const ways = await screen.findAllByRole('link', { name: 'صرف الرواتب' });
     expect(ways.some((link) => link.getAttribute('href') === PAYROLL_PATHS.payments(paying.id))).toBe(true);
-    expect(within(screen.getByRole('list', { name: 'مراحل المسير' })).getAllByRole('listitem')).toHaveLength(6);
-    expect(screen.getByRole('button', { name: BANK_FILE })).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'مراحل المسير' })).getAllByRole('listitem')).toHaveLength(3);
+    expect(await runActions(other.user)).toContain(BANK_FILE);
     expect(screen.queryByText(NOBODY)).toBeNull();
   });
 

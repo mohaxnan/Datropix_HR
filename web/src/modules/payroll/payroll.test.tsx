@@ -14,6 +14,7 @@ import { PayrollRunPage } from './PayrollRunPage';
 import { PayrollRunsPage } from './PayrollRunsPage';
 import { PayslipPage } from './PayslipPage';
 import { PayTab } from './PayTab';
+import { openFilters, runAction, runActions } from './run/runPageTestKit';
 
 // Screen flows with many mocked calls: more than the 5 s default on a busy machine.
 vi.setConfig({ testTimeout: 20_000 });
@@ -128,9 +129,10 @@ describe('Payroll run', () => {
     expect(within(withOvertime).queryByText('0.00')).not.toBeNull(); // GOSI etc. columns render
     expect(screen.getByText(/في المسير موظف واحد لديه تنبيهات\. راجعه/)).toBeInTheDocument();
 
+    await openFilters(user);
     await user.click(screen.getByRole('checkbox', { name: 'المتغيّر عن الشهر السابق فقط' }));
     // Overtime (employee 1) and the phone allowance (employee 2) changed.
-    expect(screen.getByText('يظهر 2 من 5 موظف')).toBeInTheDocument();
+    expect(within(screen.getByRole('table')).getAllByRole('row').at(-1)).toHaveTextContent(/^موظفان • إجمالي الظاهرين/);
   });
 
   it('saves a deduction by its Arabic type, "other" needs the note, and the name shows in the table and the payslip (T-0167)', async () => {
@@ -218,16 +220,17 @@ describe('Payroll run', () => {
   it('links to the payroll report of this run for holders of the report permission', async () => {
     const { client, db } = mockApi();
     const locked = db.runs.find((run) => run.status === 'LOCKED')!;
-    const { unmount } = renderScreen(<PayrollRunPage runId={locked.id} />, {
+    const { user, unmount } = renderScreen(<PayrollRunPage runId={locked.id} />, {
       client,
       permissions: grantedPermissions([...ALL_CODES, 'reports.payroll.read']),
     });
-    const link = await screen.findByRole('link', { name: /تقرير المسير/ });
+    await user.click(await screen.findByRole('button', { name: 'إجراءات أخرى على المسير' }));
+    const link = await screen.findByRole('menuitem', { name: /تقرير المسير/ });
     expect(link).toHaveAttribute('href', `/reports/payroll?entity=${locked.legal_entity_id}&run=${locked.id}`);
     unmount();
-    renderScreen(<PayrollRunPage runId={locked.id} />, { client, permissions: ALL });
+    const other = renderScreen(<PayrollRunPage runId={locked.id} />, { client, permissions: ALL });
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /تقرير المسير/ })).toBeNull();
+    expect((await runActions(other.user)).filter((name) => /تقرير المسير/.test(name))).toEqual([]);
   });
 
   it('sends for approval, locks after a confirm, and downloads the WPS file', async () => {
@@ -239,13 +242,13 @@ describe('Payroll run', () => {
     const { user, unmount } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: ALL, locale: 'en' });
     await user.click(await screen.findByRole('button', { name: 'Calculate run' }));
     // Sending cannot be taken back here: it asks first, with the figures (T-0184).
-    await user.click(await screen.findByRole('button', { name: 'Reviewed — send for approval' }));
+    await user.click(await screen.findByRole('button', { name: 'Send run for approval' }));
     let sending = await screen.findByRole('dialog', { name: 'Send this run for approval?' });
     expect(within(sending).getByText(/can't be edited or recalculated/)).toBeInTheDocument();
     expect(within(sending).getByText('Employees').nextElementSibling).toHaveTextContent('5');
     await user.click(within(sending).getByRole('button', { name: 'Cancel' }));
     expect(run.status).toBe('CALCULATED');
-    await user.click(screen.getByRole('button', { name: 'Reviewed — send for approval' }));
+    await user.click(screen.getByRole('button', { name: 'Send run for approval' }));
     sending = await screen.findByRole('dialog', { name: 'Send this run for approval?' });
     await user.click(within(sending).getByRole('button', { name: 'Yes, send for approval' }));
     expect(await screen.findByText('The run was sent for approval.')).toBeInTheDocument();
@@ -262,7 +265,7 @@ describe('Payroll run', () => {
     expect(await screen.findByText('The run was locked.')).toBeInTheDocument();
     expect(db.runs.find((candidate) => candidate.id === run.id)!.status).toBe('LOCKED');
 
-    await user.click(screen.getByRole('button', { name: 'Bank file (WPS)' }));
+    await runAction(user, 'Bank file (WPS)');
     const bankFile = within(await screen.findByRole('dialog', { name: /^Bank file \(WPS\) for / }));
     await user.click(bankFile.getByRole('button', { name: 'Make the bank file' }));
     expect(await bankFile.findByText(/Bank file \(WPS\) downloaded: 4 employee/)).toBeInTheDocument();
@@ -323,7 +326,8 @@ describe('what the Owner met on the demo (T-0184)', () => {
     const first = db.runs.find((candidate) => candidate.status === 'LOCKED')!;
     const page = renderScreen(<PayrollRunPage runId={first.id} />, { client, permissions: ALL });
     await screen.findByRole('table', { name: /رواتب الموظفين/ });
-    await waitFor(() => expect(screen.getByText(/لا يوجد مسير/)).toBeInTheDocument());
+    // The cards compare with nothing, and say no change.
+    expect(await screen.findByRole('region', { name: 'إجماليات المسير' })).not.toHaveTextContent('%');
     expect(screen.queryByText('جديد هذا الشهر')).toBeNull();
     page.unmount();
 

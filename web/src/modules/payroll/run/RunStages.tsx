@@ -28,6 +28,7 @@ export function RunStages({ run, attendance, onDetails }: { run: PayrollRun; att
               {state === 'todo' ? null : <Icon className="size-5" aria-hidden="true" />}
               {t(`runPage.stage.${stage}`)}
               {state === 'done' ? <span className="sr-only"> {t('run.stepDone')}</span> : null}
+              {stage === 'pay' && run.payment?.state === 'PARTLY' ? <span className="font-normal text-muted-foreground">{t('payments.state.PARTLY')}</span> : null}
             </li>
           );
         })}

@@ -20,6 +20,7 @@ import { renderScreen } from '@/test/fakeApi';
 import { payrollApi } from './payrollApi';
 import { PayrollRunPage } from './PayrollRunPage';
 import { recalculatedSince, sentBackBy } from './ReturnedRun';
+import { runAction, runActions } from './run/runPageTestKit';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -74,13 +75,13 @@ describe('a returned run on its own page (T-0185)', () => {
     expect(notice.getByText(/يُرسل بطلب جديد/)).toBeInTheDocument();
     expect(notice.getByRole('link', { name: 'افتح الطلب المُعاد' })).toHaveAttribute('href', `/requests/${api.request.id}`);
 
-    await user.click(screen.getByRole('button', { name: 'أعد الحساب' }));
+    await runAction(user, 'أعد الحساب');
     expect(await screen.findByText('حُسب المسير. راجع الأرقام.')).toBeInTheDocument();
     // T-0194: calculated, so the next step is to send it; the note stays.
     expect(await notice.findByText(SEND)).toBeInTheDocument();
     expect(notice.queryByText(/أعد الحساب/)).toBeNull();
     expect(notice.getByText(NOTE)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' }));
+    await user.click(screen.getByRole('button', { name: 'إرسال المسير للموافقة' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'نعم، أرسل للاعتماد' }));
     expect(await screen.findByText(/أُرسل المسير للاعتماد ولا يمكن تعديله/)).toBeInTheDocument();
     expect(screen.queryByText(TITLE)).toBeNull();
@@ -95,18 +96,19 @@ describe('a returned run on its own page (T-0185)', () => {
     const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: HR });
     expect(await screen.findByText(/اضغط «أعد الحساب» أولًا ليُفتح المسير/)).toBeInTheDocument();
     expect(screen.queryByText(/ولا يمكن تعديله حتى يُتخذ القرار/)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'أعد الحساب' }));
-    expect(await screen.findByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'إرسال المسير للموافقة' })).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'أعد الحساب' }));
+    expect(await screen.findByRole('button', { name: 'إرسال المسير للموافقة' })).toBeInTheDocument();
     expect(api.run.status).toBe('CALCULATED');
     expect(screen.getByText(NOTE)).toBeInTheDocument();
   });
 
   it('a run still waiting for a decision offers nothing to calculate', async () => {
     const api = await setup();
-    renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: HR });
+    const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: HR });
     expect(await screen.findByText(/ولا يمكن تعديله حتى يُتخذ القرار/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'أعد الحساب' })).toBeNull();
+    expect(await runActions(user)).not.toContain('أعد الحساب');
   });
 
   it('who may not read the request gets no note and no invented reason', async () => {
@@ -158,13 +160,13 @@ describe('a rejected run on its own page (T-0189)', () => {
     expect(notice.getByRole('link', { name: 'افتح الطلب المرفوض' })).toHaveAttribute('href', `/requests/${api.request.id}`);
     expect(screen.queryByText(TITLE)).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'أعد الحساب' }));
+    await runAction(user, 'أعد الحساب');
     expect(await screen.findByText('حُسب المسير. راجع الأرقام.')).toBeInTheDocument();
     // T-0194: calculated, so the next step is to send it; the note stays.
     expect(await notice.findByText(SEND)).toBeInTheDocument();
     expect(notice.queryByText(/أعد الحساب/)).toBeNull();
     expect(notice.getByText(NOTE)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' }));
+    await user.click(screen.getByRole('button', { name: 'إرسال المسير للموافقة' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'نعم، أرسل للاعتماد' }));
     expect(await screen.findByText(/أُرسل المسير للاعتماد ولا يمكن تعديله/)).toBeInTheDocument();
     expect(screen.queryByText(REJECTED)).toBeNull();
