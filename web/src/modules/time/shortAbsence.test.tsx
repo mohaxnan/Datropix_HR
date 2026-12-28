@@ -95,7 +95,7 @@ describe('asking for a short absence', () => {
     await user.click(await within(dialog).findByRole('button', { name: 'To the end of work 17:00' }));
     await user.type(within(dialog).getByLabelText(/^From/), '15:00');
     await waitFor(() => expect(within(dialog).getByText('Covers of the work time').nextElementSibling).toHaveTextContent('2 hours'));
-    expect(within(dialog).getByText('Left after this request').nextElementSibling).toHaveTextContent('2 hours');
+    expect(within(dialog).getByText("Left of the company's limit after this request").nextElementSibling).toHaveTextContent('2 hours');
     expect(within(dialog).getByText(/^Once approved, the attendance sheet does not count these hours/)).toBeInTheDocument();
     expect(within(dialog).getByText(/they are not deducted from the salary/)).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText(/^Reason/), 'Bank appointment');
@@ -263,7 +263,7 @@ describe("the employee's excuse policy and what an approval changes (T-0237 slic
     const { user } = open(api, `/time/short-absences?date=${DAY}&ask=1`);
     const dialog = await fill(user, '15:00', '17:00');
     expect(within(dialog).getByRole('radio', { name: 'Personal' })).toBeChecked();
-    expect(await within(dialog).findByText('The request is above the time a month the attendance policy allows for this kind of reason.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('The request is above the time a month the excuse policy allows for this kind of reason.')).toBeInTheDocument();
     expect(within(dialog).getByText('Left for this month: 1 hour 30 minutes.')).toBeInTheDocument();
     const box = within(dialog).getByRole('region', { name: 'Excuse policy' });
     expect(within(box).getByText('Policy that applies: Office staff')).toBeInTheDocument();
@@ -287,9 +287,59 @@ describe("the employee's excuse policy and what an approval changes (T-0237 slic
     expect(api.time.short.rows[0]).toMatchObject({ reason_kind: 'WORK', kind: 'EARLY_LEAVE' });
   });
 
+  // u878-1 and u878-3: the refusal names the part of the day that was asked for, and a refused request says nothing of an approval.
   it.each([
-    [{ monthly_minutes: 180 }, 'Time this month: 3 hours', /^The request is above the time a month the attendance policy allows/, 'Left for this month: 1 hour 30 minutes.'],
-    [{ monthly_requests: 1 }, 'Requests this month: 1', /^The request is above the number of requests a month the attendance policy allows/, 'No request is left this month.'],
+    ['en', 'The excuse policy does not allow a short absence for leaving early. Choose other hours, or contact HR.', /arriving late|out during the work day/, /^Once approved/],
+    ['ar', 'سياسة الاستئذان لا تسمح بالاستئذان عن الانصراف المبكر. اختر ساعات أخرى، أو تواصل مع الموارد البشرية.', /الحضور المتأخر|الخروج أثناء الدوام/, /^إذا اعتُمد الطلب/],
+  ] as const)('a part of the day the policy does not allow is named, and the box of an approval is gone while it refuses (%s)', async (locale, refusal, otherParts, onceApproved) => {
+    const api = setup();
+    addPolicy(api.time.policies, 'EXCUSE', {
+      name: 'Office staff',
+      excuse: { kinds: ['LATE_ARRIVAL', 'MID_DAY'], reasons: 'PERSONAL_AND_WORK', personal: null, work: null, whole_lateness_over_grace: false },
+    });
+    const { user } = open(api, `/time/short-absences?date=${DAY}&ask=1`, EMPLOYEE, locale);
+    const dialog = await screen.findByRole('dialog');
+    const field = (name: string) => dialog.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+    // Before any hour: nothing is refused, and what an approval does is said.
+    expect(await within(dialog).findByText(onceApproved)).toBeInTheDocument();
+    await user.type(field('from'), '15:00');
+    await user.type(field('to'), '17:00');
+    expect(await within(dialog).findByText(refusal)).toBeInTheDocument();
+    expect(field('from')).toHaveAttribute('aria-invalid', 'true');
+    expect(within(dialog).queryByText(otherParts)).toBeNull();
+    expect(within(dialog).queryByText(onceApproved)).toBeNull();
+    // Hours in a part it allows: the refusal goes and the box is back.
+    await user.clear(field('from'));
+    await user.type(field('from'), '11:00');
+    await user.clear(field('to'));
+    await user.type(field('to'), '12:00');
+    expect(await within(dialog).findByText(onceApproved)).toBeInTheDocument();
+    expect(within(dialog).queryByText(refusal)).toBeNull();
+    expect(posted(api)).toEqual([]);
+  });
+
+  // u878-2 and u878-4: one name for the policy, and each of the two monthly limits says whose it is.
+  it.each([
+    ['en', "Left of the company's limit after this request", "Left of the policy's limits before this request, for this kind of reason:", 'The excuse policy counts personal and work requests apart.', /attendance policy/i],
+    ['ar', 'الباقي من حد الشركة بعد هذا الطلب', 'المتبقي من حدود السياسة قبل هذا الطلب لهذا النوع من الأسباب:', 'تحسب سياسة الاستئذان الطلبات الشخصية وطلبات العمل كلًّا على حدة.', /سياسة الحضور/],
+  ] as const)("the company's monthly limit and the policy's are named apart, and the policy has one name (%s)", async (locale, company, policy, hint, oldName) => {
+    const api = setup();
+    api.time.short.limit = 180;
+    limitPersonal(api, { monthly_minutes: 120 });
+    const { user } = open(api, `/time/short-absences?date=${DAY}&ask=1`, EMPLOYEE, locale);
+    const dialog = await screen.findByRole('dialog');
+    const field = (name: string) => dialog.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+    expect(within(dialog).getByText(hint)).toBeInTheDocument();
+    await user.type(field('from'), '15:00');
+    await user.type(field('to'), '17:00');
+    expect(await within(dialog).findByText(policy)).toBeInTheDocument();
+    expect(within(dialog).getByText(company)).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent(oldName);
+  });
+
+  it.each([
+    [{ monthly_minutes: 180 }, 'Time this month: 3 hours', /^The request is above the time a month the excuse policy allows/, 'Left for this month: 1 hour 30 minutes.'],
+    [{ monthly_requests: 1 }, 'Requests this month: 1', /^The request is above the number of requests a month the excuse policy allows/, 'No request is left this month.'],
   ] as const)('a limit reached between the preview and sending (409) is said with what is left now: %o', async (limits, before, refusal, left) => {
     const api = setup();
     limitPersonal(api, limits);

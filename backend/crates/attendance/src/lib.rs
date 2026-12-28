@@ -58,6 +58,7 @@ pub mod patterns;
 pub mod policies;
 pub mod punch_export;
 pub mod punch_location;
+pub mod punch_reminders;
 pub mod punches;
 pub mod report;
 pub mod retention;

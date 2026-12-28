@@ -31,6 +31,7 @@ mod cursor;
 pub mod delegations;
 pub mod designer;
 mod engine;
+pub mod fact_catalog;
 pub mod form;
 pub mod kinds;
 pub mod money;

@@ -9,7 +9,8 @@
 //!   warning [`NOT_PAID`] tells HR to settle it by hand.
 //! - **Once.** A payslip keeps the ids of what it settled. A difference belongs to the salary HR added it to;
 //!   when that run is locked without it (no contract that month), the next run takes it. No other run takes
-//!   what a payslip of any run holds.
+//!   what a payslip of any run holds. "That run" is the run of the pay group that held the employee in the month HR
+//!   chose (T-0250, q852-4): another group's locked or skipped month never lets a run take it early.
 //! - Against the employee it is taken only with the date of his written consent to exactly this amount, and only
 //!   when it fits into half of the wage due; until then it waits, whole ([`crate::deduction_limit`], T-0229).
 
@@ -150,10 +151,11 @@ pub(crate) async fn due(
         return Ok(out);
     }
     let held = held_elsewhere(tx, run.id, employees).await?;
-    let passed = locked_months(tx, run.legal_entity_id, month).await?;
+    added.retain(|difference| !held.contains(&difference.id));
+    let passed = passed_months(tx, run.legal_entity_id, month, &added).await?;
     added.retain(|difference| {
-        !held.contains(&difference.id)
-            && (difference.salary_month == month || passed.contains(&difference.salary_month))
+        difference.salary_month == month
+            || passed.contains(&(difference.employee, difference.salary_month))
     });
     // One line per person and month; a month has one confirmed version in force.
     let mut groups: BTreeMap<(Uuid, NaiveDate, Uuid), Vec<AddedDifference>> = BTreeMap::new();
@@ -332,6 +334,8 @@ impl Taken {
             overtime_day: rates.overtime_day,
             overtime_premium_bp: rates.overtime_premium_bp,
             minutes,
+            // The built-in day rules (T-0251 S1): a difference is priced with 30 days until the settings offer more.
+            rules: crate::calc::DayRules::default(),
         })
         .net
     }
@@ -516,15 +520,31 @@ pub(crate) async fn held_by_run(tx: &mut TenantTx, run: Uuid) -> Result<i64, App
     .map_err(query_failed("count the differences of a run"))
 }
 
-/// The months before `month` whose run is locked, or skipped (T-0244 S5): a skipped month pays nothing, so what HR
-/// added to it waits for the next run like a month that was locked without it.
-async fn locked_months(
+/// (employee, salary month) of `added` whose month before `month` has passed for that employee: the run of the pay
+/// group that held him in THAT month is locked, or skipped (T-0244 S5: a skipped month pays nothing, so what HR added
+/// to it waits for the next run like a month that was locked without it). Another group's locked or skipped run of
+/// the month says nothing about him (q852-4, [`crate::pay_groups::employee_groups_at`]).
+async fn passed_months(
     tx: &mut TenantTx,
     entity: Uuid,
     month: NaiveDate,
-) -> Result<HashSet<NaiveDate>, AppError> {
-    let months: Vec<NaiveDate> = sqlx::query_scalar(
-        "SELECT period_start FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 \
+    added: &[AddedDifference],
+) -> Result<HashSet<(Uuid, NaiveDate)>, AppError> {
+    let mut asked: BTreeMap<NaiveDate, BTreeSet<Uuid>> = BTreeMap::new();
+    for difference in added {
+        if difference.salary_month < month {
+            asked
+                .entry(difference.salary_month)
+                .or_default()
+                .insert(difference.employee);
+        }
+    }
+    let mut passed = HashSet::new();
+    if asked.is_empty() {
+        return Ok(passed);
+    }
+    let closed: Vec<(NaiveDate, Uuid)> = sqlx::query_as(
+        "SELECT period_start, pay_group_id FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 \
          AND status IN ('LOCKED', 'SKIPPED') AND period_start < $3",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -533,7 +553,21 @@ async fn locked_months(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read locked payroll months"))?;
-    Ok(months.into_iter().collect())
+    let closed: HashSet<(NaiveDate, Uuid)> = closed.into_iter().collect();
+    for (salary_month, employees) in asked {
+        if !closed.iter().any(|(start, _)| *start == salary_month) {
+            continue;
+        }
+        let employees: Vec<Uuid> = employees.into_iter().collect();
+        let groups =
+            crate::pay_groups::employee_groups_at(tx, entity, salary_month, &employees).await?;
+        for (employee, group) in groups {
+            if closed.contains(&(salary_month, group)) {
+                passed.insert((employee, salary_month));
+            }
+        }
+    }
+    Ok(passed)
 }
 
 /// Tells everybody whose payslip in the locked `run` settles a difference, once per attendance month:

@@ -1,3 +1,6 @@
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0250 group correctness, q852-1/-4/-5/-6)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0251 S1 #868: main with 0112 + 0113 merged, local checks green)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0251 S1 server #868)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0258 S1 #867: main with 0112 merged, first local compile green)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0253 S1 half-day leave #865)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0250 S1 pay groups #852)
@@ -8,6 +11,8 @@
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0173 E10 failing notice #790)
 # NOTEBOOK — claude-backend
 
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0237 policy order follow-up)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0254 S5 server, team calendar read)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S4 server #801)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0264 S2 server #750)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S2 server #752)
@@ -29,6 +34,57 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 IN REVIEW (draft PR, all local checks green) T-0250 group correctness (branch task/T-0250-group-correctness, stacked on #868 = base
+  origin/task/T-0251-s1-server, own agent worktree, no migration). T-0116 q852-1, -4, -5 (race), -6 (server). One rule for
+  "the employee's group in the run's month": Rust `pay_groups::employee_groups_at`, SQL macro `pay_groups::run_pays!(run alias,
+  employee expr)`; used by `carry::going_with`, payments `home_join!`, open payments `with_month`,
+  `attendance_difference::passed_months`. `pay_groups::refuse_turned_off` after the month-order lock in `place`,
+  `runs::create_for`, `trial::create_for`. `pay_groups::unrun_months` -> optional `unrun_pay_group_months` on month check and
+  state (contract + client regenerated). Still per entity: q852-2, -3, `carry::next_start`.
+  LESSONS: prove "failed before" by `git diff -- <fix files> > patch; git apply -R patch`, run only the new tests, `git apply`
+  again (never stash: shared). A race on an advisory lock is tested with a gate transaction that takes the same
+  `pg_advisory_xact_lock` + the competing write, `tokio::join!` with the call under test, and commits once `pg_stat_activity`
+  shows one `wait_event_type = 'Lock'`. A check that calculates in a rolled-back transaction (`month::check`) must read "which
+  months have a run" BEFORE it inserts its temporary run. SQL fragments shared between queries = `macro_rules!` + `concat!` of
+  literals only (the sql_text_scan flags `format!`). The machine is shared: orch may pause cargo; then commit locally and report.
+- 2026-12-28 T-0251 S1 PR #868 merged up to main (0112, 0113), all local checks green, pushed and marked ready. Only fix
+  beyond the merge: db `TENANT_TABLES` 148 -> 149.
+  LESSONS: two branches that each add one entry to a counted array and each bump the length to the same number merge
+  with NO conflict and a wrong length: after every merge count the entries of every `[T; N]` registry (a 40-line script
+  does it). `-p payroll` alone does not compile two test files (`entry_files_db`, `payslip_files_db` need
+  `files/test-util`): run them with `-p payroll -p files --features files/test-util --test entry_files_db --test
+  payslip_files_db`, the others by `--test` name. A script that runs cargo steps in sequence keeps its flags once
+  started: to change limits, stop it and restart (the build cache keeps the work).
+- 2026-12-27 IN REVIEW (draft) T-0251 S1 server PR #868 (branch task/T-0251-s1-server from main acc0f16f, worktree
+  .claude/worktrees/t0251-s1-server, migration 0114 given by orch incl. the claude-db part; 0111-0113 open, gapless red until
+  they merge; stripped sha256 `e2ce5ba5b139fcd6...`). `payroll::calculation_settings` (company default = `pay_group_id` NULL
+  or one pay group, value not stated = inherited group -> company -> built in; `get` / `set`, read payroll.run.read, change
+  payroll.component.manage, audit `payroll.calculation_setting.update` in NO_INPUT_ACTIONS), routes
+  `/v1/payroll/calculation-settings` and `/v1/payroll/pay-groups/{pay_group_id}/calculation-settings` (GET / PUT),
+  `calc::DayRules { day_basis, proration }` on `EmployeeMonth.rules` and `PayrollRun.day_rules`. A run takes the values
+  when it is INSERTed (trigger `payroll_runs_take_settings`, after `_attach_group` by name) and keeps them (`_keep_settings`,
+  no column grant). ONLY the built-in values are offered (`OFFERED_*` consts, 400 NOT_OFFERED): the card's law check of the day
+  basis is not written. Not built: the readers outside `calculate` (corrections `days_line`, sick_review, attendance_difference,
+  work_days.day_divisor), WORKING_DAYS, the screen, q852 per-entity readers.
+  Same PR, extra item from orch (u866-14): `pay_groups::refuse_after_unrun_month` in `runs::create_for` = 409 `month`
+  MEMBER_MONTH_UNRUN (detail `unrun_month:YYYY-MM`) for a live run later than a member month the group has not run;
+  `oldest_unrun_month` is shared with the turn-off check.
+  LESSONS: "versioned by month" for a calculation choice = snapshot columns on the run filled by a BEFORE INSERT trigger from
+  the settings table: every writer of runs (service, DB functions, raw test fixtures) is covered and no reader needs a date
+  lookup. A new field on `EmployeeMonth` = 5 literals in the payroll crate (calc tests use `..month()`); on `PayrollRun` = 6
+  literals incl. `reports/src/handover.rs`. A company row and group rows in one table = `UNIQUE NULLS NOT DISTINCT` +
+  `ON CONFLICT ON CONSTRAINT`; the registry INSERT then uses a NEW group each time, the platform seed the company row.
+  rustfmt sorts `pub mod` lines: put a new module in order. An enum variant named like another type (`Proration::DayBasis`)
+  compiles but reads badly in docs: link the type with a full path if it ever confuses rustdoc.
+- 2026-12-28 IN REVIEW T-0237 follow-up "where a new policy goes" (branch task/T-0237-policy-order). `policies::manage::goes_above_last`
+  is the ONE rule of a save (`new_position`) and of the preview (`place`): a new policy that names people goes directly above a
+  last policy for everybody (every kind); a new policy for everybody goes to the bottom, except PUNCH_LOCATION (above the last
+  one, as before: three test files open punching for everybody with one save). A change never moves a policy. No migration.
+  Trap: after creating a named policy the default is no longer `list(..)[0]`; tests that looked it up that way break.
+- 2026-12-28 IN REVIEW T-0254 S5 server (branch task/T-0254-s5-server, agent worktree, no migration): `GET /v1/leave/calendar?from=&to=`
+  (`leave::team_calendar`): PENDING + APPROVED requests touching a range (max 62 days) for everyone the reader's `leave.request.read`
+  covers + his own, paged, masked by the list's `hide_private` before type names are read. Reach = `people::directory::subjects_of`
+  (batched) + `Grants::covers`, the same decision as `require_on_employee`. Web follow-up open: the screen still reads the list.
 - 2026-12-27 IN REVIEW T-0258 S1 server PR #867 (branch task/T-0258-s1-server, migration 0113 given by orch; 0110-0112
   open, gapless red until they merge; stripped sha256 `40ea5b78...`; claude-db sign-off + claude-qa review needed).
   An exit plan = one task_rules row on event EOS_CASE_OPENED + one exit_plans row (audience, DRAFT/PUBLISHED/ARCHIVED,
@@ -1376,6 +1432,11 @@
   items), then mark the holder run for recalculation. Isolation FK probes run as BOTH app_user and app_worker, so a
   new table needs INSERT/UPDATE grants for both. `bool` decoded from SQL with a possibly-NULL side needs coalesce.
 
+- 2026-12-28 lesson (T-0254 S5): a list "within the reader's reach" over another table: read the DISTINCT employees of the candidate
+  rows, `people::directory::subjects_of` them (3 statements), keep those `Grants::covers`, then page in SQL with `employee_id = ANY`.
+  The reader's own employee is NOT covered by a TEAM grant: decide on purpose whether "own" is added. Killing a cargo test run leaves
+  its `TestDb` database behind on the throwaway server.
+
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
 - T-0013 (claude-devops) must call `npm --prefix contracts/tools run ci` (needs cargo + root `npm ci`).
@@ -1803,6 +1864,18 @@
 - 2026-12-27 lesson (T-0253): a DB test that ends with `w.db.drop_database()` must drop or commit every open `TenantTx` first;
   an open one makes the drop wait forever and the CI shard hangs until cancelled (nextest prints SLOW, no failure).
 
+- 2026-12-28 T-0236 slice 6 A2 (branch task/T-0236-s6-condition-facts, no migration, first session on the Mac): the typed
+  list of condition facts is `approvals::fact_catalog` (employee facts + per-kind typed facts); a new kind in `kinds.rs`
+  needs its row there or `every_builtin_fact_has_its_type_and_nothing_else_has_one` fails (open PRs that add a kind, e.g.
+  #876 resignation, must add it after this merges). A string enum in the contract must be UPPER_SNAKE (lint), so the
+  operators go out as plain strings (`eq`, `not_in`). The condition parser already refuses `gt` on a yes/no: test an
+  operator that does not fit with `in`. Never `s.replace(s[i:j], …)` with an unchecked slice in a Python edit: an empty
+  slice rewrote a whole file (restored with git checkout). Mac: the compose Postgres does not start (init script "bad
+  interpreter: Permission denied", infra); a throwaway `initdb` in the scratchpad on its own port works with
+  `TEST_DATABASE_ADMIN_URL` / `TEST_DATABASE_ROLE_PASSWORD`. Build rules of orch (final, same night): `source ~/dev/BUILD-LIMITS.env` before cargo / npm; NO shared cargo target
+  (it can run another branch's binary: a test there once failed to find my own new module); own `backend/target`, `-p` tests only,
+  `rm -rf backend/target` after the push; a full run only with `~/dev/_fulltest.lock`. PR #881 green at 46b99490.
+
 - 2026-12-28 T-0116 hardening batch mac1 (PR #884, branch task/T-0116-batch-mac1, no migration, no contract change): 8 rows
   (identity invite client, people unmask / reveal isolation tests / hired papers CheckAgain / GOSI wage date, alerts claim /
   member choice at send / suppression hash). Lessons: many T-0116 rows are already fixed on main without a mark, so read the
@@ -1821,3 +1894,23 @@
   an api test target costs ~5 GB and 9 min; under machine load ~150 an api test can answer 500 once (rerun alone before
   believing it). Contract check without a second build: `target/debug/dump-openapi > file`, then
   `npm --prefix contracts/tools run check -- --server-json file`.
+- 2026-12-28 T-0265 S1a (branch task/T-0265-s1, no migration; Attendance operations area on the Mac): punch reminders =
+  four tenancy settings (`time.punch_reminder.*_minutes`, 0 = off; a key in `tenancy::settings::SETTINGS` needs no migration,
+  only the array length and the contract text) + `attendance::punch_reminders` (per-minute job, 10-minute look-back, dedupe
+  key `PUNCH_REMINDER:<employee>:<date>.<STATE>`) + the schedule kept in step by a hook in the api settings route
+  (`routes/tenancy.rs`, beside `leave::years::settings_changed`). A new NotificationKind needs no migration and no web edit
+  (the web shows `kind.UNKNOWN` + a bell); it needs the enum line in the contract and `generate`. Cut a slice so the part
+  without a migration merges alone: reserved numbers behind 9 open PRs keep the gapless test red for days. Mac rules of
+  claude-orch: `CARGO_TARGET_DIR=~/dev/_target-shared CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, `cargo check/clippy -p`
+  only while the disk is under 25 GB, never `--workspace`; `npm ci` in `contracts/tools` works on the Mac (no junction trick).
+  NEXT: S1b = own mute of reminders 1 and 3 (migration 0122, one table, `/v1/me/punch-reminders`); S2 = claude-web.
+  Other cards of the area: T-0256 S4/S5 need `sheet/**` (locked by other sessions), T-0262 S3/S4 free, T-0266 waits for the
+  Owner's device decision + ADR.
+- 2026-12-28 T-0265 S1a = PR #883, green on 4f4c5827. A new ATTENDANCE setting key must also be added to the two ordered key
+  lists of `tenancy/tests/tenancy_db.rs` (`setting_rights_follow_the_key_group...`): run `cargo test -p tenancy` for any new key.
+  Rules of claude-orch on the Mac (final): `source ~/dev/BUILD-LIMITS.env`, own target per worktree (never a shared
+  `CARGO_TARGET_DIR`: another branch's binary gives a false green), `-p` tests only, `rm -rf backend/target` after the push;
+  a full `--workspace` run only under `mkdir ~/dev/_fulltest.lock`. DB tests: no compose server on the Mac; start an own
+  throwaway Postgres 17 in the scratchpad (`initdb` + `pg_ctl -o "-p <port>"`) and set `TEST_DATABASE_ADMIN_URL`; stop it
+  after. Rule from #881: a PR that adds a REQUEST kind adds its row to `fact_catalog::BUILTIN_FACTS` (not needed for a
+  notification kind).

@@ -431,3 +431,49 @@ numbers and is never logged (the audit row holds counts only).
   overtime or day entry typed into it would never be paid. `runs::insert_entry` (one entry, bulk, Excel import) refuses it
   with 409 `status` TRIAL_RUN (`trial::refuse_entries`). No move can target a trial run: carries and corrections come from
   LOCKED runs only, and no run is locked while a trial run exists.
+
+## Pay groups: who judges a month per group (src/pay_groups.rs, T-0250, migration 0110)
+- ONE rule says which group pays an employee in a month: his latest membership row up to that month when it is of the
+  run's legal entity, else the default group. It is judged at the RUN's month, never at today's date. In Rust:
+  `pay_groups::employee_groups_at` (`employee_group_at` for one, `crew` for a run's people). In SQL, for a `payroll_runs`
+  alias: the macro `pay_groups::run_pays!("<run alias>", "<employee expression>")`. A new reader uses one of the two and
+  never compares `legal_entity_id` alone.
+- Per group today: the month order, skip and trial (`month_order`, `trial`), who a run pays (`crew`), a hold's last sent
+  month and next open run in release (`holds`, #852 B1), an untied carried salary (`carry::going_with`, payments
+  `home_join!`, open payments `with_month`: it goes with, is shown on and is sent back by the next open run of the
+  employee's own group only, q852-1), an attendance difference's passed month (`attendance_difference::passed_months`:
+  the run of the group that held him in the month HR chose, q852-4).
+- Still per legal entity (T-0116): holds `create` MONTH_SENT and `mark_stale` (q852-2), `time_locks` and `reopen`
+  (q852-3, over-strict), `carry::next_start` (LEAVES_BEFORE / NO_OPEN_RUN look at any group's open run: over-strict, or
+  the salary comes back NOT_IN_RUN with a notice).
+- A group is turned off only under the month-order lock of its legal entity (`update`), and everything that puts a
+  person or a run into a group decides `active` again under that lock (`refuse_turned_off` in `place`,
+  `runs::create_for`, `trial::create_for`; q852-5). Turning off is refused 409 `active` HAS_MEMBERS (somebody is placed
+  from this month on), GROUP_HAS_UNRUN_MONTHS (a past member month without a live run), OPEN_RUN.
+- The month check and the month state (`month.rs`) show the default group's run. Both carry `unrun_pay_group_months`:
+  the groups that have somebody placed for a month up to the asked one and no live run of it, with the oldest such month
+  (`pay_groups::unrun_months`, q852-6). Optional in the contract; empty when nobody was ever placed.
+
+## Calculation settings per pay group (src/calculation_settings.rs, T-0251 S1, migration 0114)
+- Two settings, the day rules of a run (`calc::DayRules`): `day_basis` (DAYS_30 built in / CALENDAR_DAYS: what the
+  monthly wage is divided by for the wage of a day) and `proration` (CALENDAR_DAYS built in / DAY_BASIS: how a month
+  worked in part is paid). The built-in values are the behaviour before the settings, so nothing changes for a company
+  that never opens them.
+- Scopes: the company default (`pay_group_id` NULL) and one pay group, one row each in `payroll_calculation_settings`. A
+  value not stated is inherited: group -> company -> built in. `GET` / `PUT /v1/payroll/calculation-settings` and
+  `/v1/payroll/pay-groups/{pay_group_id}/calculation-settings` (`payroll.run.read` / `payroll.component.manage`); the
+  answer marks what is inherited and lists the values that can be chosen. Audited `payroll.calculation_setting.update`
+  with the old and the new value.
+- A run takes the values of its group when it is opened and keeps them (`payroll_runs.day_basis`, `.proration`, triggers
+  `payroll_runs_take_settings` / `_keep_settings`; shown as `PayrollRun.day_rules`). A change reaches the runs opened
+  after it; an open month and a closed month keep theirs. To calculate an open month with new values, delete the run and
+  open it again.
+- What follows the day basis in `calc::calculate`: absence, unpaid leave, the unpaid share of sick days, days added or
+  taken off by hand, and the minute wage (late, early leave, short hours). What never does: overtime (30 days, Art. 107
+  with the ministry's divisor), the Art. 70 penalty cap, and the GOSI wage of a part month (always by the days of the
+  month).
+- Offered today: the built-in values only (`OFFERED_DAY_BASES`, `OFFERED_PRORATIONS`; another value = 400 NOT_OFFERED).
+  Before more is offered: (1) the law check of the day basis that the card asks for; (2) the places that price a day
+  outside `calculate` must read the run's rules: `corrections` (`calc::days_line`), `sick_review::right_amount`,
+  `attendance_difference` (`Taken::pay`), `work_days` (`day_divisor` on the payslip). A third basis (working days of the
+  month) is not built: it needs the law check and a source for the work days of a month.

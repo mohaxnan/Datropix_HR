@@ -416,7 +416,7 @@ impl Context {
         };
         let day = company_day(tx, now).await?;
         let employee_facts = people::directory::PeopleDirectory
-            .facts(tx, facts.subject_ref)
+            .facts(tx, facts.subject_ref, day.today)
             .await?;
         Ok(Context {
             subject_employee_id: employee.as_ref().map(|e| e.id),
