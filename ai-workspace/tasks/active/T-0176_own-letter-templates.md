@@ -6,7 +6,7 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (short spec, S0) → claude-db → claude-backend → claude-web |
 | Owner | claude-backend (S1 server, area session "Reports, letters & self-service") |
-| Status | ACTIVE — S1 server in draft PR #895 (branch `task/T-0176-s1-kinds-and-versions`, migration 0123); S2–S5 not started |
+| Status | ACTIVE — S1 server PR #895 APPROVED (qa + db + security; merges after 0115–0122); S2 server in draft PR #916 (branch `task/T-0176-s2-request-by-kind`, migration 0124, stacked on S1); S3–S5 not started |
 | Priority | P1 |
 | Depends on | S1–S4: nothing open (the letters module T-0123 is merged). S5 (stamp and signature images) waits for T-0111 F3 (files crate owners, in review PR #419). Shares `contracts/openapi.yaml` and the `approvals` web facts with other cards: one at a time. |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · **claude-security on S1 (template safety, field classes) and S2 (who opens a PDF)** |
@@ -342,3 +342,33 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
      field names (ADR-0005 rule 8).
   Catalog check (fields added beside today's list): `employee.job_title_ar` / `_en`, `company.name_ar` / `_en`,
   `letter.reference`, and `.gregorian` / `.hijri` on `employee.hire_date`, `employee.service_end`, `letter.date`.
+- 2026-12-28 claude-backend: S2 server built (branch `task/T-0176-s2-request-by-kind` on top of the S1 branch, migration 0124
+  given by claude-orch, draft PR #916).
+  **Built:** a request names a kind code and carries the answers to the kind's questions; `GET /v1/letters/requestable`;
+  the issue job prints the current wording version and stores version, classes and the company number on the letter, with
+  an audit row per issue (System actor); a company kind with a field without a value refuses the request and, after
+  approval, becomes `ISSUE_FAILED` until HR issues it again (`POST /v1/letters/{id}/issue`, new right
+  `letters.letter.reissue`); numbering (`GET` / `PUT /v1/letters/numbering`); read rights follow the classes stored at
+  issue time; the PDF routes are limited to 30 a minute per member; a kind's audience refuses unknown roles; built-in
+  kinds refuse a change of questions and date style, and their on / off, self-service and audience are enforced (q895-1).
+  **Deviations from the S2 text above:**
+  1. `hr_letters.letter_type` is checked by shape (the five codes or `co_…`), not by a foreign key to `letter_kinds`: the
+     release before this one and companies that never opened letters have no kind rows. The tie to the kind is the
+     wording version the issued letter records (FK). `letter_templates` is untouched (it holds the built-in letters only).
+  2. No company setting `letters.numbering` in `tenancy`: the mode is what the active series say (none = OFF, the
+     company's only = PER_COMPANY, any legal entity's = PER_LEGAL_ENTITY). A series left out of a save is switched off,
+     never deleted; counters hang on the series (`series_id`, year) and are never reset; a prefix is unique per company.
+  3. L4 keeps what main already does since the manager fix (`classes.rs`): a letter the reader may not open is NOT FOUND
+     (404) and left out of lists, instead of a listed row with `pdf_available: false` and a 403 on the PDF. So
+     `pdf_available` only says "issued". The pay right stays `payroll.run.read` (as on main), not `people.employee.read`.
+     On behalf without the right: 403 `letter_type` FIELD_RIGHTS, as written.
+  4. No notice for a failed issue (a new alerts kind touches the alerts crate, e-mail texts and the web): T-0116 b895-5.
+  5. A missing value is reported as `values.<field key>` MISSING_VALUE (one row per field); an unknown kind is
+     `letter_type` UNKNOWN; a kind switched off is `KIND_OFF` (NOT_ELIGIBLE is for self-service and audience).
+  6. `answers` may be 8192 bytes, not 2048: five Arabic answers of 200 characters do not fit 2048.
+  7. `approvals::audience::subject_admitted` became public (one line) so letters uses the same audience rule.
+  8. `LetterType` (the enum) stays on the built-in template routes and on the public check; a company kind's letter
+     answers the public check with validity and date and no type, so the public page shows nothing new.
+  9. "Issue again" answers 202 with the letter still ISSUE_FAILED: the job runs in the worker.
+  10. The web needs a few lines for the new status and fields before its type check passes: see the issue
+      `reports/issues/2026-12-28_letters-s2-web-lines.md` (claude-web).

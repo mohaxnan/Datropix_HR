@@ -17567,6 +17567,7 @@ paths:
               - REJECTED
               - CANCELLED
               - REVOKED
+              - ISSUE_FAILED
         - name: limit
           in: query
           description: Page size, 1–200 (default 50).
@@ -17607,7 +17608,7 @@ paths:
         required: true
       responses:
         "201":
-          description: The PENDING letter; the approvals request is created in the same transaction. The PDF is generated when it is approved.
+          description: "The PENDING letter of a kind (`letter_type` = a code of `GET /v1/letters/requestable`); the approvals request is created in the same transaction. The PDF is generated when it is approved. 422: `letter_type` UNKNOWN / KIND_OFF / NOT_ELIGIBLE / TEMPLATE_INACTIVE, `employee_id` INACTIVE / NO_CONTRACT, `addressee` / `purpose` REQUIRED / TOO_LONG, `answers.<key>` UNKNOWN / REQUIRED / TOO_LONG / NOT_AN_OPTION / INVALID_DATE, `values.<field key>` MISSING_VALUE (a field of a company kind's wording has no value for the employee). 403 `letter_type` FIELD_RIGHTS: on behalf, the letter prints pay or personal data the caller may not read for that employee."
           content:
             application/json:
               schema:
@@ -17743,7 +17744,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The kind after the change; only the fields sent change. A kind is never deleted: `enabled: false` stops new requests. 422: `name_ar` / `name_en` BUILTIN for a built-in kind, `answer_fields` IN_USE when the current wording still prints a removed question. Needs letters.template.manage. Audited."
+          description: "The kind after the change; only the fields sent change. A kind is never deleted: `enabled: false` stops new requests. 422: `name_ar` / `name_en` / `answer_fields` / `date_style` BUILTIN for a built-in kind (its other fields are enforced when it is requested), `audience.role_codes[i]` UNKNOWN for a role the company does not have, `answer_fields` IN_USE when the current wording still prints a removed question. Needs letters.template.manage. Audited."
           content:
             application/json:
               schema:
@@ -17866,11 +17867,103 @@ paths:
         required: true
       responses:
         "200":
-          description: A preview PDF of the wording for an INVENTED employee (never a real person), with a preview watermark and without a verification code or QR code. Checked like a save; nothing is stored. Needs letters.template.manage.
+          description: A preview PDF of the wording for an INVENTED employee (never a real person), with a preview watermark and without a verification code or QR code. Checked like a save; nothing is stored. Needs letters.template.manage. At most 30 PDF requests per minute and member (429).
           content:
             application/pdf:
               schema:
                 $ref: "#/components/schemas/PdfDocument"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/letters/numbering:
+    get:
+      tags:
+        - letters
+      operationId: getLetterNumbering
+      responses:
+        "200":
+          description: "How issued letters are numbered: the mode and every series with the number its next letter would take today. OFF = the reference stays `HR-` + 8 hex digits."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LetterNumbering"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - letters
+      operationId: updateLetterNumbering
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LetterNumberingInput"
+        required: true
+      responses:
+        "200":
+          description: "The numbering as saved. A series left out is switched off, never deleted, and no counter is reset: a number is never used twice. Letters already issued keep their number. 422: `series` REQUIRED / NOT_ALLOWED / OUT_OF_RANGE, `series[i].prefix` INVALID_VALUE / DUPLICATE, `series[i].padding` OUT_OF_RANGE, `series[i].legal_entity_id` UNKNOWN / DUPLICATE / NOT_ALLOWED. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LetterNumbering"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/letters/requestable:
+    get:
+      tags:
+        - letters
+      operationId: listRequestableLetterKinds
+      parameters:
+        - in: query
+          name: employee_id
+          required: false
+          schema:
+            format: uuid
+            type: string
+          description: The employee the letter is for (needs request-on-behalf on him); omit for yourself.
+      responses:
+        "200":
+          description: "The letter kinds the caller may request for the employee (himself when omitted): switched on; for oneself also self-service; the employee inside the kind's audience; on behalf, the caller may read every class of data the letter prints. `includes` names the protected data a letter prints (PAY = it shows the salary)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestableKindList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/letters/{letter_id}/issue:
+    post:
+      tags:
+        - letters
+      operationId: reissueLetter
+      parameters:
+        - in: path
+          name: letter_id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "202":
+          description: The issue of an ISSUE_FAILED letter is queued again (today's data, the wording in force now); read the letter to see ISSUED or the field still missing. 409 `status` NOT_FAILED for any other letter. Needs letters.letter.reissue on the employee. At most 30 PDF requests per minute and member (429). Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Letter"
         default:
           description: Any error, in the standard error format.
           content:
@@ -17941,7 +18034,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: The PDF of an ISSUED letter (attachment, not cached). 409 NOT_ISSUED / REVOKED otherwise.
+          description: The PDF of an ISSUED letter (attachment, not cached). 409 NOT_ISSUED / REVOKED otherwise. At most 30 PDF requests per minute and member (429).
           content:
             application/pdf:
               schema:
@@ -22253,6 +22346,13 @@ components:
         - RATE_LIMITED
         - INTERNAL
         - SERVICE_UNAVAILABLE
+    FieldClass:
+      enum:
+        - ID
+        - PAY
+        - PERSONAL
+      type: string
+      description: "A class of data a letter prints that `letters.letter.read` alone does not open: PAY (salary figures), ID (identity numbers), PERSONAL (personal data)."
     FieldError:
       type: object
       description: One field-level problem. `field` is a schema field path (never a client-chosen key or value); `code` is UPPER_SNAKE.
@@ -23817,6 +23917,46 @@ components:
           description: |-
             The types you may ask for yourself today: in force, enabled, not recorded by HR only, and open to you
             (gender, service). Empty when your user is not linked to an employee. Always sent.
+    RequestableKind:
+      properties:
+        answer_fields:
+          items:
+            $ref: "#/components/schemas/AnswerField"
+          type: array
+        code:
+          type: string
+        includes:
+          items:
+            $ref: "#/components/schemas/FieldClass"
+          type: array
+          description: 'The protected data the letter prints (`PAY`: "this letter shows the salary").'
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        needs_addressee:
+          type: boolean
+        needs_purpose:
+          type: boolean
+      required:
+        - answer_fields
+        - code
+        - includes
+        - name_ar
+        - name_en
+        - needs_addressee
+        - needs_purpose
+      type: object
+      description: A letter kind the caller may request for an employee.
+    RequestableKindList:
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/RequestableKind"
+          type: array
+      required:
+        - items
+      type: object
     RequestableLeaveType:
       type: object
       description: A leave type the employee may ask for (T-0178).
@@ -46552,6 +46692,66 @@ components:
         - ACCEPTED
         - AMENDED
         - REJECTED
+    NumberSeries:
+      properties:
+        active:
+          type: boolean
+          description: Off = kept (with its counters) but not used.
+        legal_entity_id:
+          format: uuid
+          type:
+            - "null"
+            - string
+          description: "`null` = the company's series."
+        next_number:
+          type: string
+          description: The number the next letter issued today would take from this series.
+        padding:
+          format: int32
+          type: integer
+        prefix:
+          type: string
+        year_basis:
+          $ref: "#/components/schemas/YearBasis"
+      required:
+        - active
+        - legal_entity_id
+        - next_number
+        - padding
+        - prefix
+        - year_basis
+      type: object
+      description: A number series as stored.
+    NumberSeriesInput:
+      additionalProperties: false
+      properties:
+        legal_entity_id:
+          format: uuid
+          type:
+            - "null"
+            - string
+          description: "`null` (or omitted) = the company's series."
+        padding:
+          format: int32
+          type: integer
+          description: "3–8: the sequence is padded with zeros to this many digits."
+        prefix:
+          type: string
+          description: 1–12 characters of `A`–`Z` and `0`–`9`; no two series share one.
+        year_basis:
+          $ref: "#/components/schemas/YearBasis"
+      required:
+        - padding
+        - prefix
+        - year_basis
+      type: object
+    NumberingMode:
+      enum:
+        - OFF
+        - PER_COMPANY
+        - PER_LEGAL_ENTITY
+      type: string
+      description: "Which letters are numbered: OFF (the reference stays `HR-` + 8 hex digits), PER_COMPANY (one series), PER_LEGAL_ENTITY (a series per legal entity; the company's series, if given, serves the others)."
     Objection:
       type: object
       description: |-
@@ -47041,11 +47241,18 @@ components:
         - reference
         - employee_id
         - letter_type
+        - kind_name_ar
+        - kind_name_en
         - language
         - addressee
         - purpose
+        - answers
         - status
         - approval_request_id
+        - template_version_no
+        - letter_number
+        - pdf_available
+        - failure_code
         - issued_on
         - issued_at
         - decided_at
@@ -47085,20 +47292,51 @@ components:
         language:
           $ref: "#/components/schemas/Language"
         letter_type:
-          $ref: "#/components/schemas/LetterType"
+          type: string
+          description: "The kind code: a built-in one (`SALARY_CERTIFICATE`, `EXPERIENCE`, `NOC`, `EMBASSY`, `SALARY_TRANSFER`) or the company's own `co_<slug>`."
         purpose:
           type:
             - string
             - "null"
         reference:
           type: string
-          description: "Printed on the letter: `HR-` + 8 hex digits."
+          description: "`HR-` + 8 hex digits of the id: printed on the letter unless it carries a `letter_number`."
         revoked_at:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
         status:
           $ref: "#/components/schemas/LetterStatus"
+        answers:
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
+          type: object
+          description: The answers to the kind's questions (key → text as typed; a date as `YYYY-MM-DD`).
+        failure_code:
+          type:
+            - "null"
+            - string
+          description: "For ISSUE_FAILED: `MISSING_VALUE:<field key>`."
+        kind_name_ar:
+          type: string
+        kind_name_en:
+          type: string
+        letter_number:
+          type:
+            - "null"
+            - string
+          description: "The company letter number (`null`: not issued, or numbering was off)."
+        pdf_available:
+          type: boolean
+          description: The PDF can be downloaded (the letter is ISSUED).
+        template_version_no:
+          format: int32
+          type:
+            - integer
+            - "null"
+          description: The version of the wording the letter was printed with (`null` until issued).
     LetterInput:
       type: object
       description: A new letter request.
@@ -47110,7 +47348,7 @@ components:
           type:
             - string
             - "null"
-          description: "To whom (≤ 200 characters): required for EMBASSY (the country) and SALARY_TRANSFER (the bank)."
+          description: "To whom (≤ 200 characters): required when the kind says `needs_addressee`."
         employee_id:
           type:
             - string
@@ -47120,12 +47358,20 @@ components:
         language:
           $ref: "#/components/schemas/Language"
         letter_type:
-          $ref: "#/components/schemas/LetterType"
+          type: string
+          description: The kind code, as `GET /v1/letters/requestable` lists it.
         purpose:
           type:
             - string
             - "null"
-          description: "Why (≤ 500 characters): required for NOC."
+          description: "Why (≤ 500 characters): required when the kind says `needs_purpose`."
+        answers:
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
+          type: object
+          description: "The answers to the kind's questions (`answer_fields`): key → text; a DATE as `YYYY-MM-DD`, a CHOICE as one of its options."
       additionalProperties: false
     LetterKind:
       type: object
@@ -47283,6 +47529,32 @@ components:
             - boolean
             - "null"
       additionalProperties: false
+    LetterNumbering:
+      properties:
+        mode:
+          $ref: "#/components/schemas/NumberingMode"
+        series:
+          items:
+            $ref: "#/components/schemas/NumberSeries"
+          type: array
+      required:
+        - mode
+        - series
+      type: object
+      description: The numbering of the company's letters.
+    LetterNumberingInput:
+      additionalProperties: false
+      properties:
+        mode:
+          $ref: "#/components/schemas/NumberingMode"
+        series:
+          items:
+            $ref: "#/components/schemas/NumberSeriesInput"
+          type: array
+          description: "OFF: none. PER_COMPANY: exactly the company's series. PER_LEGAL_ENTITY: one per legal entity that numbers its letters, and optionally the company's series for the others."
+      required:
+        - mode
+      type: object
     LetterPage:
       type: object
       required:
@@ -47375,6 +47647,8 @@ components:
         - REJECTED
         - CANCELLED
         - REVOKED
+        - ISSUE_FAILED
+      description: "PENDING (waiting for approval), ISSUED (the PDF is ready), REJECTED, CANCELLED, REVOKED (withdrawn after issue), ISSUE_FAILED (approved, but a field of the wording had no value: HR fixes the data and issues it again)."
     LetterTemplate:
       type: object
       description: A letter template.
@@ -50611,3 +50885,10 @@ components:
           description: Up to 500 characters.
       additionalProperties: false
     # --- end T-0152 S1 -------------------------------------------------------------------------
+    YearBasis:
+      enum:
+        - GREGORIAN
+        - HIJRI
+        - NONE
+      type: string
+      description: "The year printed in a number: GREGORIAN, HIJRI (Umm al-Qura), or NONE (no year part: the sequence never restarts)."

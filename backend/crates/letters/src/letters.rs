@@ -205,6 +205,13 @@ pub struct LetterPdf {
     pub bytes: Vec<u8>,
 }
 
+const LIST_LETTERS: &str = letter_select!(
+    " AND ($2::uuid IS NULL OR l.employee_id = $2) AND ($3::text IS NULL OR l.status = $3) \
+       AND ($4::timestamptz IS NULL OR (l.created_at, l.id) < ($4, $5)) \
+     ORDER BY l.created_at DESC, l.id DESC LIMIT $6"
+);
+const ONE_LETTER: &str = letter_select!(" AND l.id = $2");
+
 fn clean(value: Option<&str>) -> Option<String> {
     value
         .map(str::trim)
@@ -621,20 +628,16 @@ pub async fn list(
     // Hidden letters shorten a batch: read on until the page (+ 1 to know of more) is full.
     loop {
         let (after_at, after_id) = after.unzip();
-        let rows = sqlx::query(letter_select!(
-            " AND ($2::uuid IS NULL OR l.employee_id = $2) AND ($3::text IS NULL OR l.status = $3) \
-               AND ($4::timestamptz IS NULL OR (l.created_at, l.id) < ($4, $5)) \
-             ORDER BY l.created_at DESC, l.id DESC LIMIT $6"
-        ))
-        .bind(tx.tenant().tenant_id.as_uuid())
-        .bind(filter.employee_id)
-        .bind(filter.status.map(LetterStatus::db_value))
-        .bind(after_at)
-        .bind(after_id)
-        .bind(i64::from(page.limit) + 1)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(query_failed("list letters"))?;
+        let rows = sqlx::query(LIST_LETTERS)
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(filter.employee_id)
+            .bind(filter.status.map(LetterStatus::db_value))
+            .bind(after_at)
+            .bind(after_id)
+            .bind(i64::from(page.limit) + 1)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(query_failed("list letters"))?;
         let batch = rows
             .iter()
             .map(to_letter)
@@ -873,7 +876,7 @@ pub async fn reissue(
 }
 
 pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<Letter>, AppError> {
-    let row = sqlx::query(letter_select!(" AND l.id = $2"))
+    let row = sqlx::query(ONE_LETTER)
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(id)
         .fetch_optional(&mut **tx)
