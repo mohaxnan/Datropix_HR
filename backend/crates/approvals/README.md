@@ -50,6 +50,12 @@ fails otherwise.
 probation (what an employee group reads, by the same rules, through `OrgDirectory::facts` on the day the path is chosen);
 `request.*` of a built-in type = its module's facts with their types (number, amount, share, yes/no, code, reference, date,
 month, time, text) and the operators that fit; of a company type = its form fields (checked at publish, as before).
+Three employee facts are lists (REFERENCE_LIST, T-0236 slice 6 A2b): `group_ids` (the groups he is in, answered by the
+groups' resolver for the groups the candidate paths name, `fact_catalog::employee_facts`), `org_unit_ids` (his unit and
+each unit above it) and `manager_ids_above` (the line above him); a list is asked with `has_any` / `has_none` and a list
+of ids. The two org lists are whole, so they also take `is_set` / `is_not_set` (not empty / empty); `group_ids` does
+not: only the named groups are read, so "in no group at all" would hold for everybody (`FactDef::operators`). A group named in a path must exist (`condition` GROUP_NOT_FOUND), needs the right to
+read groups, and is a use of the group (`config::types_with_path_on_group`): it is not deleted while the path names it.
 Refused on save: `condition….field` UNKNOWN_FACT, `….op` NOT_FOR_THIS_FACT, `….value` INVALID_VALUE. A path saved before
 the catalogue keeps its condition while it is sent back unchanged (reorder, rename, switch off); it never matched a fact
 nobody carries and still does not. Rollback: an older release reads every condition the catalogue accepts.

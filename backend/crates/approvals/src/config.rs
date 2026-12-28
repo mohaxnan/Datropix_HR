@@ -988,6 +988,41 @@ pub struct TypeUsingGroup {
     pub name_en: String,
 }
 
+/// The request types with a path (active or not) whose condition names `group_id` in an
+/// `employee.group_ids` leaf, by code (T-0236 slice 6: such a group is in use and is not deleted).
+/// No permission check: the caller (the people module's list of uses) has checked its own.
+pub async fn types_with_path_on_group(
+    tx: &mut TenantTx,
+    group_id: Uuid,
+) -> Result<Vec<TypeUsingGroup>, AppError> {
+    let rows: Vec<(Uuid, String, String, String, Value)> = sqlx::query_as(
+        "SELECT t.id, t.code, t.name_ar, t.name_en, c.condition FROM approval_chains c \
+         JOIN approval_request_types t ON t.tenant_id = c.tenant_id AND t.id = c.request_type_id \
+         WHERE c.tenant_id = $1 AND c.condition IS NOT NULL AND strpos(c.condition::text, $2) > 0 \
+         ORDER BY t.code, t.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(group_id.to_string())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list paths using a group"))?;
+    let mut types: Vec<TypeUsingGroup> = Vec::new();
+    for (id, code, name_ar, name_en, condition) in rows {
+        // The id may stand in the text for another reason (a unit, an employee): only a group leaf counts.
+        let names = Condition::parse(&condition)
+            .is_ok_and(|parsed| crate::fact_catalog::groups_named(&parsed).contains(&group_id));
+        if names && types.iter().all(|one| one.id != id) {
+            types.push(TypeUsingGroup {
+                id,
+                code,
+                name_ar,
+                name_en,
+            });
+        }
+    }
+    Ok(types)
+}
+
 /// The request types (any lifecycle) whose audience names `group_id`, by code. No permission
 /// check: the caller (the people module's list of uses) has checked its own.
 pub async fn types_using_group(
@@ -1207,7 +1242,7 @@ pub async fn create_chain(
     let request_type = find_type(&mut tx, request_type_id)
         .await?
         .ok_or_else(AppError::not_found)?;
-    validate_chain(&mut tx, &request_type, input, None).await?;
+    validate_chain(engine, &mut tx, caller, &request_type, input, None).await?;
     let row = sqlx::query(concat!("INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, condition, steps, active) \
          VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ", chain_columns!()))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1277,7 +1312,15 @@ pub async fn update_chain(
     let request_type = find_type(&mut tx, before.request_type_id)
         .await?
         .ok_or_else(AppError::internal)?;
-    validate_chain(&mut tx, &request_type, input, before.condition.as_ref()).await?;
+    validate_chain(
+        engine,
+        &mut tx,
+        caller,
+        &request_type,
+        input,
+        before.condition.as_ref(),
+    )
+    .await?;
     let row = sqlx::query(concat!("UPDATE approval_chains SET name = $3, priority = $4, condition = $5, steps = $6, active = $7, \
          version = version + 1 WHERE tenant_id = $1 AND id = $2 RETURNING ", chain_columns!()))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1346,13 +1389,20 @@ pub(crate) fn candidate(chain: &Chain) -> ChainCandidate {
 /// `stored` = the condition the chain has now (an update). A condition sent back unchanged is not
 /// held against the fact catalogue again: a path saved before the catalogue (T-0236 slice 6) can
 /// still be renamed, reordered or switched off; a changed or new condition must fit it.
+///
+/// Employee groups a new or changed condition names (`employee.group_ids`): each must exist
+/// (`condition` GROUP_NOT_FOUND) and is locked against a delete until the save commits, and the
+/// caller must be allowed to read them (403), exactly as for an audience (T-0172, T-0240).
 async fn validate_chain(
+    engine: &Approvals,
     tx: &mut TenantTx,
+    caller: &Caller<'_>,
     request_type: &RequestType,
     input: &ChainInput,
     stored: Option<&Value>,
 ) -> Result<(), AppError> {
     let mut problems = Vec::new();
+    let mut groups = Vec::new();
     let name = input.name.trim();
     if name.is_empty() || name.chars().count() > 200 || name.chars().any(char::is_control) {
         problems.push(field_error("name", "INVALID_VALUE"));
@@ -1365,6 +1415,9 @@ async fn validate_chain(
             Err(error) => problems.extend(error.details),
             Ok(parsed) if stored != Some(condition) => {
                 problems.extend(crate::fact_catalog::problems(&request_type.code, &parsed));
+                groups = crate::fact_catalog::groups_named(&parsed);
+                groups.sort_unstable();
+                groups.dedup();
             }
             Ok(_) => {}
         }
@@ -1378,6 +1431,16 @@ async fn validate_chain(
     }
     if !problems.is_empty() {
         return Err(AppError::validation(problems));
+    }
+    if !groups.is_empty() {
+        let existing = engine.org.lock_groups(tx, &groups).await?;
+        if groups.iter().any(|group| !existing.contains(group)) {
+            return Err(AppError::validation(vec![field_error(
+                "condition",
+                "GROUP_NOT_FOUND",
+            )]));
+        }
+        engine.org.require_group_reader(tx, caller, &groups).await?;
     }
     for (i, step) in input.steps.iter().enumerate() {
         match (step.actor, step.membership_id, &step.role_code) {
