@@ -73,6 +73,19 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
   This answers o-S5-1 and o-S5-2 on the server, and gives the screen the `counted_dates` it needs for the counters of o-S5-4.
   OPEN, the web follow-up: `TeamCalendarPage` still reads `GET /v1/leave/requests`; switching it to this read (page until `has_more` is
   false, drop the "N+" state, mock handler, names from the entry) is not done here. o-S5-3 and the weekend of o-S5-4 stay open.
+- S5 web 2, built 2026-12-28 (claude-web, branch `task/T-0254-s5-web2`, stacked on the S5 server PR #901): the team calendar reads
+  `GET /v1/leave/calendar` for the month shown, every page (200 a page, at most 10 pages). State of the open points after it:
+  - o-S5-1 CLOSED on the screen: the rows, counters and overlaps are of everyone the reader's `leave.request.read` covers and his own;
+    the names of the people and of the types come from the entry (no directory or type list is read). The screen says whose leave is
+    shown in one sentence that fits every reader.
+  - o-S5-2 CLOSED but for the bound: the month is read to its last page. Left: a month with more than 2,000 leaves in the reader's reach
+    (10 pages) or a page after the first that does not load is shown as a part, said as "not complete" (banner, "N+" counters,
+    "Load again" for a failed page), never as the month.
+  - o-S5-4 counters CLOSED: counters and overlaps follow `counted_dates` (first to last date for a request without them); a day inside a
+    leave that the leave does not count shows as an outline with a dash, named in the legend. Left of o-S5-4: the GREY of a weekend
+    day in the grid is still the web's Friday + Saturday default, the same for every row (the calendar entry does not say a person's
+    rest days as such; `counted_dates` only says which days of a leave count).
+  - o-S5-3 stays OPEN (no server store for a reader's view).
 
 ## Scope
 - In: the five slices; audit entry for every setting change.
@@ -125,6 +138,13 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
   `teamCalendar.test.tsx`; `packages/i18n/locales/*/leave.json` (new keys `calendar.tab.*`, `calendar.count.*`, `calendar.overlap.*`
   only, at the end of `calendar`); `web/AREA.md` (one row). No backend, contract, client, mock or migration file. Added by the orch brief of 2026-12-28: rows q880-1 and
   u880-3 of `tasks/backlog/T-0116_hardening-backlog.md` (the day cell of the same grid), marked DONE there.
+
+- S5 web 2 (claude-web, 2026-12-28, branch `task/T-0254-s5-web2` from the S5 server head 73cfa8c0): `web/src/modules/leave/TeamCalendarPage.tsx`,
+  `TeamCalendarOverlap.tsx`, `teamCalendarModel.ts`, new `useLeaveCalendar.ts`, `leaveApi.ts` (`calendar`), `leaveTypes.ts` (one type),
+  tests `teamCalendar.test.tsx`, `teamCalendarModel.test.ts`, new `teamCalendarRead.test.ts`, `leaveModel.test.ts` (the rows test);
+  `web/src/mocks/leaveHandlers.ts` (the calendar handler, `calendarReach`, `withoutCountedDates`); `packages/i18n/locales/*/leave.json`
+  (`calendar.*` only); `web/AREA.md` (one row); rows u887-1 and u887-2 of `tasks/backlog/T-0116_hardening-backlog.md`, marked DONE there
+  (orch brief). No backend, contract, client or migration file.
 
 ## Acceptance criteria
 - [ ] S1: a start date outside the window is refused for the employee with the allowed range in the message; HR with the right and a reason passes, audited.
@@ -185,9 +205,31 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
   and `the_matrix_lists_every_documented_operation`); `npm --prefix contracts/tools run check` ("lint clean, server matches
   contracts/openapi.yaml, client up to date"). NOT run locally: the other crates and api test binaries, `cargo clippy --workspace`, the
   force-warn check, the isolation suite, node, e2e. CI result: on the PR.
+- S5 web 2 (claude-web, 2026-12-28, branch task/T-0254-s5-web2 = S5 server head 73cfa8c0 + this change; origin/main was already in it),
+  local run on the Mac from the worktree root after `npm ci`, limits of `BUILD-LIMITS.env`, all exit 0: `npm run lint --workspaces
+  --if-present`; `npm run typecheck --workspaces --if-present`; `npm test -w @datropix/web -- --maxWorkers=2` (216 files / 3384 tests
+  passed, none failed, 346 s); i18n 32, date-utils 44, design-tokens 25; `npm run build --workspaces --if-present` (largest chunk 488.4 kB
+  of 500, entry 93.7 kB of 101, start-up 450.1 kB of 495). Tests of this change: `leave/teamCalendar.test.tsx` (40: a manager sees his
+  team and himself and not another team, ar + en; an employee sees only himself, ar + en; two pages read; a failed second page said and
+  read again, ar + en; the bound; a month left while loading; counted dates over a weekend, ar + en, and the fall-back; overlap only on
+  days that count for both; private type, ar + en; halves; the kept tab; 403; a failed month keeps the month buttons),
+  `leave/teamCalendarRead.test.ts` (19: the mock's reach, masking, entry shape, range and page refusals, paging; `readLeaveCalendar`),
+  `leave/teamCalendarModel.test.ts` (+5 counted-date cases), `leave/leaveModel.test.ts` (the rows test). No cargo. NOT verified: not
+  looked at in a browser (no screenshots); not run against the real server of #901; CI result: on the PR.
 - Screenshots / logs:
 
 ## Log
+- 2026-12-28 claude-web: S5 web 2, branch task/T-0254-s5-web2, stacked on the S5 server PR #901. The team calendar reads
+  `GET /v1/leave/calendar` for the month shown (see S5 above). Decisions: d-S5w-1 the bound is 10 pages of 200 (2,000 leaves a month in
+  one reader's reach); d-S5w-2 a failed later page keeps what was read, says "not complete" and offers "Load again", which reads the
+  month from its first page; d-S5w-3 the "N+" / "at least N" marks stay, but ONLY in those two states (the pages come earliest start
+  first, so a part is a lower bound); d-S5w-4 the month's answer is stored with its month and the state derived from it, so every
+  change of month shows loading and nothing of the month left behind; the tabs stay during that loading once a month was read;
+  d-S5w-5 a day inside a leave that the leave does not count: an outline in the colour of its status with a dash, no fill, own words
+  for a screen reader, own legend entry; d-S5w-6 u887-1 is SAID in the note, not counted twice, so the two rows still add up to
+  everybody counted; d-S5w-7 a first page that fails for another reason than "denied" keeps the month buttons; d-S5w-8 the mock's team
+  is the direct reports of the signed-in employee (`manager_id`), the only team the mock knows: the server decides by scope, which
+  may reach further. Asked of nobody on the server: nothing was missing for this slice. Open: o-S5-3, the weekend grey of o-S5-4.
 - 2026-12-28 claude-backend: S5 server, branch task/T-0254-s5-server from origin/main 56a761e5 (then 4fdd2a86 merged in). New read
   `GET /v1/leave/calendar` (see S5 above). Reach: not a second scope logic: the employees with a leave in the range are read once, their
   `access::Subject`s together (`people::directory::subjects_of`, three statements for all), and kept when `Grants::covers` says so, which

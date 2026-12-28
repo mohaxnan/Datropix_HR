@@ -4,7 +4,7 @@ import { EmptyState } from '@/components/states';
 import { InlineMessage } from '@/components/ui/field';
 import { useDateFormatters } from '@/lib/date';
 import { HalfDayLine } from './HalfDayUi';
-import type { LeaveRequest } from './leaveTypes';
+import type { LeaveCalendarEntry } from './leaveTypes';
 import { LeaveStatusBadge } from './leaveUi';
 import { CALENDAR_TABS, type CalendarTab, overlapSpans } from './teamCalendarModel';
 import { useLeaveTranslation } from './useLeaveTranslation';
@@ -65,28 +65,30 @@ export function CalendarPanel({ tab, children }: { tab: CalendarTab; children: R
 
 /**
  * The overlap view: the days of the month on which two or more people are off in the same part of the day, with who
- * they are and whether each leave is approved or pending. It lists only the requests the server sent to this reader;
- * `incomplete` (a cut page, or the pending list did not load) says so instead of letting the list read as everything.
+ * they are and whether each leave is approved or pending. It lists only the leave the server sent to this reader;
+ * `incomplete` (more pages than the screen follows, or a page did not load) says so instead of letting the list read
+ * as everything. A person's own dates stand under the name only when they differ from the dates of the group (u887-2).
  */
 export function TeamCalendarOverlap({
-  requests,
+  leaves,
   days,
   monthLabel,
   incomplete,
   nameOf,
-  typeName,
+  typeOf,
 }: {
-  requests: readonly LeaveRequest[];
+  leaves: readonly LeaveCalendarEntry[];
   days: readonly string[];
   monthLabel: string;
   incomplete: boolean;
-  nameOf: (employeeId: string) => string;
-  typeName: (code: string) => string;
+  nameOf: (leave: LeaveCalendarEntry) => string;
+  typeOf: (leave: LeaveCalendarEntry) => string;
 }) {
   const { t } = useLeaveTranslation();
   const dates = useDateFormatters();
-  const spans = overlapSpans(requests, days);
-  const byName = (a: LeaveRequest, b: LeaveRequest) => nameOf(a.employee_id).localeCompare(nameOf(b.employee_id)) || a.start_date.localeCompare(b.start_date);
+  const spans = overlapSpans(leaves, days);
+  const byName = (a: LeaveCalendarEntry, b: LeaveCalendarEntry) => nameOf(a).localeCompare(nameOf(b)) || a.start_date.localeCompare(b.start_date);
+  const range = (from: string, to: string) => (from === to ? dates.civil(from) : t('calendar.overlap.range', { from: dates.civil(from), to: dates.civil(to) }));
 
   return (
     <section aria-labelledby="leave-overlap-title">
@@ -107,25 +109,23 @@ export function TeamCalendarOverlap({
           {spans.map((span) => (
             <li key={span.from} className="rounded-card border border-border bg-card p-4">
               <h3 className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm font-semibold">
-                <span>{span.from === span.to ? dates.civil(span.from) : t('calendar.overlap.range', { from: dates.civil(span.from), to: dates.civil(span.to) })}</span>
+                <span>{range(span.from, span.to)}</span>
                 <span className="text-xs font-normal text-muted-foreground">{t('calendar.overlap.people', { count: span.people })}</span>
               </h3>
               <ul className="mt-3 flex flex-col gap-2">
-                {[...span.requests].sort(byName).map((request) => (
-                  <li key={request.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 border-t border-border pt-2 text-sm">
+                {[...span.leaves].sort(byName).map((leave) => (
+                  <li key={leave.request_id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 border-t border-border pt-2 text-sm">
                     <div className="min-w-0">
-                      <span className="block font-medium">{nameOf(request.employee_id)}</span>
+                      <span className="block font-medium">{nameOf(leave)}</span>
                       <span className="block text-muted-foreground">
-                        {typeName(request.leave_type_code)}
-                        <HalfDayLine request={request} />
+                        {typeOf(leave)}
+                        <HalfDayLine request={leave} />
                       </span>
-                      <span className="block text-xs text-muted-foreground">
-                        {request.start_date === request.end_date
-                          ? dates.civil(request.start_date)
-                          : t('calendar.overlap.range', { from: dates.civil(request.start_date), to: dates.civil(request.end_date) })}
-                      </span>
+                      {leave.start_date === span.from && leave.end_date === span.to ? null : (
+                        <span className="block text-xs text-muted-foreground">{range(leave.start_date, leave.end_date)}</span>
+                      )}
                     </div>
-                    <LeaveStatusBadge status={request.status} />
+                    <LeaveStatusBadge status={leave.status} />
                   </li>
                 ))}
               </ul>

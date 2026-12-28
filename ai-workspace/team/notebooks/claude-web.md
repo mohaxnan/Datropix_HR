@@ -1,6 +1,7 @@
 # NOTEBOOK — claude-web
 
 > Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-28 (T-0237 web review follow-ups, branch `task/T-0237-policy-web-followups`, PR open)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-28 (T-0254 S5 web 2: the team calendar reads `GET /v1/leave/calendar`, stacked on #901)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1971,3 +1972,16 @@
   the column without `display: none` (which would end the region for a screen reader).
 - Trap: the Arabic dual from `common.days` is nominative («يومان»): put it after a colon, not after a preposition.
 - Trap: the demo leave type ids are made from the code (length × 7 + first letter): two codes can collide; give a new type its own id.
+
+## 2026-12-28 — T-0254 S5 web 2: the team calendar reads the calendar of the reader's reach (branch `task/T-0254-s5-web2`, stacked on #901)
+- `leave/useLeaveCalendar.ts`: `readLeaveCalendar` (every page, 200 a page, at most 10; a later page that fails = `stopped: FAILED`,
+  the bound = `LIMIT`) and `useLeaveCalendar(client, month)`: the answer is stored WITH its month, client and attempt, and the state is
+  derived (`loading` unless they match). No `setState('loading')` in the effect, so no frame shows one month's data under another's name.
+- The model works on `LeaveCalendarEntry` (`request_id`, `employee.id`): `holds` (first to last date) against `countsOn` (`counted_dates`).
+  Names of people and types come from the entry; the page reads no directory and no type list any more.
+- Mock: `LeaveDb.calendarReach` (COMPANY default / TEAM = `manager_id === me` / SELF / NONE = 403) and `withoutCountedDates`; the mock
+  masks a private type by itself on the calendar (IDDAH is the seeded private type), and still honours `maskLeave`.
+- Trap: an MSW handler that returns nothing lets the request through to the next handler: a spy or a "hold this month" gate needs no
+  copy of the mock. Put it BEFORE the real handlers in the list.
+- Trap: test data `employee i % 7` with `day i % 28` puts the same person on a day every time (7 divides 28); use 27.
+- Left open: o-S5-3 (a view kept on the server), the grey of the weekend per person (o-S5-4), more than 2,000 leaves in one month.
