@@ -3,15 +3,17 @@
 //! until it is paid.
 //!
 //! The system RECORDS the payment; it never sends money.
-//! - One payment per settlement, of its whole net amount (UNIQUE and a trigger in the database).
+//! - One live payment per settlement, of its whole net amount (keys and a trigger in the database).
 //! - Only a CONFIRMED settlement is paid (the same trigger refuses any other state).
 //! - The method, reference and reason rules are those of a salary payment
 //!   (`payroll::payments`): the money goes through a bank unless the company recorded its cash
 //!   exemption.
 //! - Nobody records the payment of his own settlement.
-//! - A payment is not taken back here: a CONFIRMED settlement never changes and cannot be
-//!   cancelled, so a paid one blocks cancelling it and its exit case by its state.
-//! - The reference, the reason and the note are never logged and never audited.
+//! - A wrong record is reversed with a reason ([`reverse`], migration 0123) and the right one is
+//!   recorded after it. Both rows stay for ever. A reversal corrects the record only: no money
+//!   moves, the settlement stays CONFIRMED (it never changes and cannot be cancelled), and loans
+//!   and custody are untouched (they were settled by the confirmation, not by the payment).
+//! - The reference, the reasons and the note are never logged and never audited.
 
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
@@ -28,6 +30,10 @@ use crate::settlements::{self, Settlement, SettlementStatus};
 use crate::{Eos, SETTLEMENT_MANAGE, conflict, field_error, invalid, query_failed};
 
 pub const PAYMENT_RECORDED: Action = Action::new("eos.settlement.payment_record");
+pub const PAYMENT_REVERSED: Action = Action::new("eos.settlement.payment_reverse");
+/// Warning on a settlement whose live payment is dated before its last working day. Not refused: dues
+/// may lawfully be paid early (Art. 88 only sets the latest day), so HR is told and decides.
+pub const PAID_BEFORE_LAST_DAY: &str = "PAID_BEFORE_LAST_DAY";
 
 const MAX_REFERENCE: usize = 60;
 const MAX_NOTE: usize = 300;
@@ -54,12 +60,41 @@ pub struct SettlementPayment {
     pub recorded_at: Timestamp,
 }
 
+/// A payment record that was wrong and was taken back. The payment is shown as it was recorded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SettlementPaymentReversal {
+    pub id: Uuid,
+    pub payment: SettlementPayment,
+    /// Why the record was wrong, as HR typed it.
+    pub reason: String,
+    pub reversed_by_membership_id: Uuid,
+    pub reversed_at: Timestamp,
+}
+
+/// Takes back a wrong payment record. It moves no money.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct SettlementPaymentReversalInput {
+    /// The payment HR saw as wrong (`payment.id` of the settlement): a newer one is never reversed
+    /// by mistake. 400 NOT_FOUND when it is no payment of this settlement.
+    pub payment_id: Uuid,
+    /// Why the record is wrong, 10–300 characters (REQUIRED, LENGTH).
+    pub reason: String,
+    /// A UUID made once per opened form and sent again with every retry: the reversal is stored
+    /// once, and a repeat answers with the settlement as it is. With other content: 409
+    /// `idempotency_key` KEY_REUSED.
+    pub idempotency_key: Uuid,
+}
+
 /// The payment HR made. The money was given or sent BEFORE this is saved; the system sends nothing.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SettlementPaymentInput {
-    /// Not after today in Saudi Arabia (FUTURE_DATE).
+    /// Not after today in Saudi Arabia (FUTURE_DATE). Before the last working day it is accepted, and
+    /// the settlement carries the warning PAID_BEFORE_LAST_DAY.
     pub paid_on: CivilDate,
     /// BANK_TRANSFER; CASH only while the company recorded its exemption from paying wages through
     /// a bank (else 400 `method` CASH_NOT_EXEMPT); CHEQUE is NOT_OFFERED.
@@ -158,10 +193,13 @@ async fn check_method(tx: &mut TenantTx, method: PayoutMethod) -> Result<(), App
     }
 }
 
-/// The payment stored under `key`: its settlement and its content.
-async fn stored_under(tx: &mut TenantTx, key: Uuid) -> Result<Option<(Uuid, Fields)>, AppError> {
+/// The payment stored under `key`: its id, its settlement and its content.
+async fn stored_under(
+    tx: &mut TenantTx,
+    key: Uuid,
+) -> Result<Option<(Uuid, Uuid, Fields)>, AppError> {
     let row = sqlx::query(
-        "SELECT settlement_id, paid_on, method, reference, method_reason, payee_note \
+        "SELECT id, settlement_id, paid_on, method, reference, method_reason, payee_note \
          FROM eos_settlement_payments WHERE tenant_id = $1 AND idempotency_key = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -172,6 +210,7 @@ async fn stored_under(tx: &mut TenantTx, key: Uuid) -> Result<Option<(Uuid, Fiel
     row.map(|row| {
         let method: String = row.try_get("method")?;
         Ok((
+            row.try_get("id")?,
             row.try_get("settlement_id")?,
             Fields {
                 paid_on: row.try_get("paid_on")?,
@@ -195,9 +234,37 @@ fn key_reused() -> AppError {
     )
 }
 
-/// Needs `eos.settlement.manage`. Records the one payment of a CONFIRMED settlement: its whole net
-/// amount. The same `idempotency_key` with the same content answers with the settlement as it is,
-/// and stores nothing again.
+/// The settlement, row-locked (404): two people paying or reversing the same one wait for each other.
+async fn lock(tx: &mut TenantTx, settlement_id: Uuid) -> Result<Settlement, AppError> {
+    sqlx::query("SELECT id FROM eos_settlements WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(settlement_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("lock settlement"))?;
+    settlements::load(tx, settlement_id)
+        .await?
+        .ok_or_else(AppError::not_found)
+}
+
+/// 400 `settlement_id` OWN_SETTLEMENT: nobody touches the payment record of his own settlement.
+async fn refuse_own(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    settlement: &Settlement,
+) -> Result<(), AppError> {
+    let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
+    if own == Some(settlement.employee_id) {
+        return Err(invalid("settlement_id", "OWN_SETTLEMENT"));
+    }
+    Ok(())
+}
+
+/// Needs `eos.settlement.manage`. Records the payment of a CONFIRMED settlement: its whole net
+/// amount. One at a time: after a wrong one was reversed ([`reverse`]) the right one is recorded.
+/// The same `idempotency_key` with the same content answers with the settlement as it is, and stores
+/// nothing again; the key of a payment reversed since is KEY_REUSED, so an old retry never passes for
+/// a payment.
 ///
 /// 404 unknown; 400 bad fields (see [`SettlementPaymentInput`]), `settlement_id` OWN_SETTLEMENT
 /// (nobody records his own payment), `method` CASH_NOT_EXEMPT / NOT_OFFERED; 409 `status`
@@ -218,29 +285,17 @@ pub async fn record(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, SETTLEMENT_MANAGE).await?;
-    // The row lock: two people recording the same settlement wait for each other.
-    sqlx::query("SELECT id FROM eos_settlements WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
-        .bind(tx.tenant().tenant_id.as_uuid())
-        .bind(settlement_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(query_failed("lock settlement"))?;
-    let settlement = settlements::load(&mut tx, settlement_id)
-        .await?
-        .ok_or_else(AppError::not_found)?;
-    if let Some((of, stored)) = stored_under(&mut tx, key).await? {
-        return if of == settlement_id && stored == fields {
+    let settlement = lock(&mut tx, settlement_id).await?;
+    if let Some((id, of, stored)) = stored_under(&mut tx, key).await? {
+        let live = settlement.payment.as_ref().is_some_and(|p| p.id == id);
+        return if live && of == settlement_id && stored == fields {
             tx.commit().await?;
             Ok(settlement)
         } else {
             Err(key_reused())
         };
     }
-    let own =
-        people::directory::employee_of_membership(&mut tx, caller.principal.membership_id).await?;
-    if own == Some(settlement.employee_id) {
-        return Err(invalid("settlement_id", "OWN_SETTLEMENT"));
-    }
+    refuse_own(&mut tx, caller, &settlement).await?;
     if settlement.status != SettlementStatus::Confirmed {
         return Err(conflict(
             "Only a confirmed settlement is paid.",
@@ -264,10 +319,15 @@ pub async fn record(
         ));
     }
     check_method(&mut tx, fields.method).await?;
+    // After a reversal the payment names it: the database lets in one payment per reversal (0123).
     let stored: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO eos_settlement_payments (tenant_id, settlement_id, amount, paid_on, method, reference, \
-         method_reason, payee_note, idempotency_key, recorded_by_membership_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT DO NOTHING RETURNING id",
+         method_reason, payee_note, idempotency_key, recorded_by_membership_id, replaces_reversal_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, \
+           (SELECT r.id FROM eos_settlement_payment_reversals r WHERE r.tenant_id = $1 AND r.settlement_id = $2 \
+             AND NOT EXISTS (SELECT 1 FROM eos_settlement_payments p WHERE p.tenant_id = r.tenant_id \
+               AND p.settlement_id = r.settlement_id AND p.replaces_reversal_id = r.id))) \
+         ON CONFLICT DO NOTHING RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(settlement_id)
@@ -309,7 +369,116 @@ pub async fn record(
     Ok(paid)
 }
 
-/// Puts the recorded payment on each of `settlements` that has one.
+/// The trimmed reason; 400 `reason` REQUIRED / LENGTH.
+fn check_reason(reason: &str) -> Result<&str, AppError> {
+    let reason = reason.trim();
+    if reason.is_empty() {
+        return Err(invalid("reason", "REQUIRED"));
+    }
+    if !REASON.contains(&reason.chars().count()) {
+        return Err(invalid("reason", "LENGTH"));
+    }
+    Ok(reason)
+}
+
+/// Needs `eos.settlement.manage`. Takes back a wrong payment record: the payment row stays, the
+/// reversal is stored with who, when and why, and the settlement is unpaid again until the right
+/// payment is recorded. Whoever recorded the payment may reverse it. The same `idempotency_key` with
+/// the same content answers with the settlement as it is, and stores nothing again.
+///
+/// 404 unknown; 400 `reason` REQUIRED / LENGTH, `settlement_id` OWN_SETTLEMENT, `payment_id`
+/// NOT_FOUND (no payment of this settlement); 409 `payment_id` ALREADY_REVERSED, `idempotency_key`
+/// KEY_REUSED. Audited (payment, amount, date, method — never the reason, the reference or the note).
+pub async fn reverse(
+    module: &Eos,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    settlement_id: Uuid,
+    input: &SettlementPaymentReversalInput,
+) -> Result<Settlement, AppError> {
+    let reason = check_reason(&input.reason)?;
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, SETTLEMENT_MANAGE).await?;
+    let settlement = lock(&mut tx, settlement_id).await?;
+    let repeated: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT payment_id, reason FROM eos_settlement_payment_reversals \
+         WHERE tenant_id = $1 AND idempotency_key = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(input.idempotency_key)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(query_failed("read settlement payment reversal by key"))?;
+    let reversed = settlement
+        .payment_reversals
+        .iter()
+        .any(|r| r.payment.id == input.payment_id);
+    if let Some((payment_id, stored)) = repeated {
+        return if reversed && payment_id == input.payment_id && stored == reason {
+            tx.commit().await?;
+            Ok(settlement)
+        } else {
+            Err(key_reused())
+        };
+    }
+    refuse_own(&mut tx, caller, &settlement).await?;
+    if reversed {
+        return Err(conflict(
+            "This payment record is reversed already.",
+            "payment_id",
+            "ALREADY_REVERSED",
+        ));
+    }
+    let payment = settlement
+        .payment
+        .filter(|p| p.id == input.payment_id)
+        .ok_or_else(|| invalid("payment_id", "NOT_FOUND"))?;
+    let stored: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO eos_settlement_payment_reversals (tenant_id, settlement_id, payment_id, reason, \
+         idempotency_key, reversed_by_membership_id) \
+         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING RETURNING id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(settlement_id)
+    .bind(payment.id)
+    .bind(reason)
+    .bind(input.idempotency_key)
+    .bind(caller.principal.membership_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(query_failed("reverse settlement payment"))?;
+    // The settlement is locked and the payment is live, so only the key can be taken.
+    let reversal_id = stored.ok_or_else(key_reused)?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: PAYMENT_REVERSED,
+            entity_type: "eos_settlement",
+            entity_id: Some(settlement_id),
+            before: Some(json!({
+                "payment_id": payment.id,
+                "amount": payment.amount,
+                "paid_on": payment.paid_on,
+                "method": payment.method.db_value(),
+            })),
+            after: Some(json!({ "reversal_id": reversal_id })),
+        },
+    )
+    .await?;
+    let unpaid = settlements::load(&mut tx, settlement_id)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    tx.commit().await?;
+    Ok(unpaid)
+}
+
+/// Puts on each of `settlements` its live payment and its reversed ones (oldest first), and warns of a
+/// live payment dated before the last working day.
 pub(crate) async fn fill(
     tx: &mut TenantTx,
     settlements: &mut [Settlement],
@@ -319,9 +488,12 @@ pub(crate) async fn fill(
     }
     let ids: Vec<Uuid> = settlements.iter().map(|s| s.id).collect();
     let rows = sqlx::query(
-        "SELECT id, settlement_id, amount, paid_on, method, reference, method_reason, payee_note, \
-         recorded_by_membership_id, recorded_at \
-         FROM eos_settlement_payments WHERE tenant_id = $1 AND settlement_id = ANY($2)",
+        "SELECT p.id, p.settlement_id, p.amount, p.paid_on, p.method, p.reference, p.method_reason, p.payee_note, \
+         p.recorded_by_membership_id, p.recorded_at, \
+         r.id AS reversal_id, r.reason, r.reversed_by_membership_id, r.reversed_at \
+         FROM eos_settlement_payments p LEFT JOIN eos_settlement_payment_reversals r \
+           ON r.tenant_id = p.tenant_id AND r.settlement_id = p.settlement_id AND r.payment_id = p.id \
+         WHERE p.tenant_id = $1 AND p.settlement_id = ANY($2) ORDER BY r.reversed_at, r.id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(&ids)
@@ -330,11 +502,39 @@ pub(crate) async fn fill(
     .map_err(query_failed("read settlement payments"))?;
     for row in &rows {
         let (of, payment) = to_payment(row).map_err(query_failed("decode settlement payment"))?;
-        if let Some(settlement) = settlements.iter_mut().find(|s| s.id == of) {
-            settlement.payment = Some(payment);
+        let reversed = to_reversal(row, &payment)
+            .map_err(query_failed("decode settlement payment reversal"))?;
+        let Some(settlement) = settlements.iter_mut().find(|s| s.id == of) else {
+            continue;
+        };
+        if let Some(reversal) = reversed {
+            settlement.payment_reversals.push(reversal);
+            continue;
         }
+        if payment.paid_on < settlement.last_working_day {
+            settlement.warnings.push(PAID_BEFORE_LAST_DAY.to_owned());
+        }
+        settlement.payment = Some(payment);
     }
     Ok(())
+}
+
+/// The reversal of `payment` on the same row; `None` while the payment is live.
+fn to_reversal(
+    row: &sqlx::postgres::PgRow,
+    payment: &SettlementPayment,
+) -> Result<Option<SettlementPaymentReversal>, sqlx::Error> {
+    let Some(id) = row.try_get::<Option<Uuid>, _>("reversal_id")? else {
+        return Ok(None);
+    };
+    let reversed_at: DateTime<Utc> = row.try_get("reversed_at")?;
+    Ok(Some(SettlementPaymentReversal {
+        id,
+        payment: payment.clone(),
+        reason: row.try_get("reason")?,
+        reversed_by_membership_id: row.try_get("reversed_by_membership_id")?,
+        reversed_at: Timestamp::from_datetime(reversed_at),
+    }))
 }
 
 fn to_payment(row: &sqlx::postgres::PgRow) -> Result<(Uuid, SettlementPayment), sqlx::Error> {
@@ -442,6 +642,24 @@ mod tests {
                 code("reference", "TOO_LONG"),
                 code("payee_note", "TOO_LONG"),
             ]
+        );
+    }
+
+    #[test]
+    fn a_reversal_needs_a_reason_of_ten_to_three_hundred_characters() {
+        let refusal = |text: &str| {
+            let error = check_reason(text).expect_err("refused");
+            (
+                error.details[0].field.clone(),
+                error.details[0].code.clone(),
+            )
+        };
+        assert_eq!(refusal("   "), code("reason", "REQUIRED"));
+        assert_eq!(refusal(" too short "), code("reason", "LENGTH"));
+        assert_eq!(refusal(&"x".repeat(301)), code("reason", "LENGTH"));
+        assert_eq!(
+            check_reason("  wrong date typed ").expect("kept"),
+            "wrong date typed"
         );
     }
 

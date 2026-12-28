@@ -264,7 +264,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The DRAFT recalculated with what HR said about its exit lines: the worker's notice debt is deducted only when confirmed here (NOTICE_OWED line), and a settlement with both the notice pay and the Art. 77 compensation can be sent only when confirmed here (409 NOTICE_AND_COMPENSATION_BOTH on submit). 400 `contract_compensation` OUT_OF_RANGE / NOT_FOR_TYPE, `deduct_notice_owed` NOTHING_OWED, `confirm_notice_and_compensation` NOT_BOTH_LINES; 409 NOT_DRAFT."
+          description: "The DRAFT recalculated with what HR said about its exit lines: the worker's notice debt is deducted only when confirmed here (NOTICE_OWED line), and a settlement with both the notice pay and the Art. 77 compensation can be sent only when confirmed here (409 NOTICE_AND_COMPENSATION_BOTH on submit). 400 `contract_compensation` OUT_OF_RANGE / NOT_FOR_TYPE, `deduct_notice_owed` NOTHING_OWED, `confirm_notice_and_compensation` NOT_BOTH_LINES; 409 NOT_DRAFT; 409 `seen_notice_owed` / `seen_notice_pay` / `seen_compensation` AMOUNTS_CHANGED when an amount sent as seen is not the current one (nothing is stored: recalculate and check again)."
           content:
             application/json:
               schema:
@@ -296,6 +296,37 @@ paths:
       responses:
         "200":
           description: "The settlement with its recorded payment (its whole net amount; the system records, it sends no money). 400 `settlement_id` OWN_SETTLEMENT, `method` CASH_NOT_EXEMPT / NOT_OFFERED, bad fields; 409 `status` NOT_CONFIRMED, `payment` ALREADY_PAID, `net_amount` NOTHING_TO_PAY, `idempotency_key` KEY_REUSED."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settlement"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/settlements/{settlement_id}/payment/reversal:
+    post:
+      tags:
+        - eos
+      operationId: reverseEosSettlementPayment
+      parameters:
+        - name: settlement_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettlementPaymentReversalInput"
+        required: true
+      responses:
+        "200":
+          description: "The settlement without a payment: the wrong record is kept under `payment_reversals` with who, when and why, and the right payment can be recorded. Corrects the record only: no money moves, the settlement stays CONFIRMED. 400 `reason` REQUIRED / LENGTH, `settlement_id` OWN_SETTLEMENT, `payment_id` NOT_FOUND (no payment of this settlement); 409 `payment_id` ALREADY_REVERSED, `idempotency_key` KEY_REUSED."
           content:
             application/json:
               schema:
@@ -15288,7 +15319,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: "The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since: recalculate, read the new amounts, confirm the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT."
+          description: "The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT."
           content:
             application/json:
               schema:
@@ -45949,7 +45980,15 @@ components:
           oneOf:
             - $ref: "#/components/schemas/SettlementPayment"
             - type: "null"
-          description: The recorded payment (`POST …/payment`); absent while it is not paid.
+          description: |-
+            The recorded payment (`POST …/payment`); absent while it is not paid, also after the payment was reversed.
+        payment_reversals:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettlementPaymentReversal"
+          description: |-
+            Payment records that were wrong and were taken back (`POST …/payment/reversal`), oldest first. None of them
+            counts as paid. Always sent.
         rules_effective_from:
           $ref: "#/components/schemas/CivilDate"
           description: The rules version used.
@@ -45979,7 +46018,9 @@ components:
             CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
             ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: see `GET /v1/payroll/open-differences?employee_id=`;
             they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),
-            NOTICE_AND_COMPENSATION_BOTH (blocks sending until HR confirmed it).
+            NOTICE_CONFIRMATION_TAKEN_BACK (HR had confirmed that deduction and its amount changed: blocks sending while a
+            debt is left, until HR deducts it or not on the exit lines), NOTICE_AND_COMPENSATION_BOTH (blocks sending until
+            HR confirmed it), PAID_BEFORE_LAST_DAY (the recorded payment is dated before the last working day).
     SettlementExit:
       type: object
       description: What the settlement keeps of its exit case, frozen with the amounts.
@@ -46055,6 +46096,25 @@ components:
           description: |-
             Deduct what the worker owes for the notice he did not keep (Art. 76, `exit.notice_owed_calculated`) from his
             dues. 400 NOTHING_OWED when he owes nothing.
+        seen_compensation:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: |-
+            The `compensation` HR saw, before the amount this request types: 409 `seen_compensation` AMOUNTS_CHANGED.
+        seen_notice_owed:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: |-
+            The worker's notice debt HR saw (`exit.notice_owed_calculated`, 0 without one). With it, 409
+            `seen_notice_owed` AMOUNTS_CHANGED when it is not the amount of today; nothing is stored. Absent = not
+            checked (as the other two).
+        seen_notice_pay:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "The `notice_pay` HR saw: 409 `seen_notice_pay` AMOUNTS_CHANGED."
       additionalProperties: false
     SettlementPayment:
       type: object
@@ -46127,7 +46187,9 @@ components:
             refused for BANK_TRANSFER (NOT_ALLOWED).
         paid_on:
           $ref: "#/components/schemas/CivilDate"
-          description: Not after today in Saudi Arabia (FUTURE_DATE).
+          description: |-
+            Not after today in Saudi Arabia (FUTURE_DATE). Before the last working day it is accepted, and the settlement
+            carries the warning PAID_BEFORE_LAST_DAY.
         payee_note:
           type:
             - string
@@ -46138,6 +46200,53 @@ components:
             - string
             - "null"
           description: The transfer or cheque number, up to 60 characters (TOO_LONG). Required unless CASH (REFERENCE_REQUIRED).
+      additionalProperties: false
+    SettlementPaymentReversal:
+      type: object
+      description: A payment record that was wrong and was taken back. The payment is shown as it was recorded.
+      required:
+        - id
+        - payment
+        - reason
+        - reversed_by_membership_id
+        - reversed_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        payment:
+          $ref: "#/components/schemas/SettlementPayment"
+        reason:
+          type: string
+          description: Why the record was wrong, as HR typed it.
+        reversed_at:
+          $ref: "#/components/schemas/Timestamp"
+        reversed_by_membership_id:
+          type: string
+          format: uuid
+    SettlementPaymentReversalInput:
+      type: object
+      description: Takes back a wrong payment record. It moves no money.
+      required:
+        - payment_id
+        - reason
+        - idempotency_key
+      properties:
+        idempotency_key:
+          type: string
+          format: uuid
+          description: |-
+            A UUID made once per opened form and sent again with every retry: the reversal is stored once, and a repeat
+            answers with the settlement as it is. With other content: 409 `idempotency_key` KEY_REUSED.
+        payment_id:
+          type: string
+          format: uuid
+          description: |-
+            The payment HR saw as wrong (`payment.id` of the settlement): a newer one is never reversed by mistake. 400
+            NOT_FOUND when it is no payment of this settlement.
+        reason:
+          type: string
+          description: Why the record is wrong, 10–300 characters (REQUIRED, LENGTH).
       additionalProperties: false
     SettlementDocument:
       type: object

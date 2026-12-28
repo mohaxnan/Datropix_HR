@@ -1192,6 +1192,19 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  WHERE o.tenant_id = s.tenant_id AND o.settlement_id = s.id) ORDER BY s.id LIMIT 1) AS f ON true"
         ),
     },
+    // T-0152 (0123): the reversal of a payment that is not reversed yet; the same rule for `f`.
+    TenantTable {
+        name: "public.eos_settlement_payment_reversals",
+        insert: with_params!(
+            "INSERT INTO eos_settlement_payment_reversals (tenant_id, settlement_id, payment_id, reason, \
+             idempotency_key, reversed_by_membership_id) \
+             SELECT p.tenant_id, COALESCE(f.settlement_id, gen_random_uuid()), COALESCE(f.id, gen_random_uuid()), \
+             left('Synthetic reason ' || p.marker, 300), gen_random_uuid(), p.membership_id \
+             FROM p LEFT JOIN LATERAL (SELECT y.id, y.settlement_id FROM eos_settlement_payments y \
+               WHERE NOT EXISTS (SELECT 1 FROM eos_settlement_payment_reversals r \
+                 WHERE r.tenant_id = y.tenant_id AND r.payment_id = y.id) ORDER BY y.id LIMIT 1) AS f ON true"
+        ),
+    },
     // T-0152 (0074): an exit case of its own employee, and a history row of one.
     TenantTable {
         name: "public.exit_cases",
@@ -1830,6 +1843,9 @@ pub enum FkTarget {
     ExitCase,
     /// T-0152 S2: a CONFIRMED settlement of B.
     EosSettlement,
+    /// T-0152 (0123): a payment of a settlement of B that is not reversed, and a reversal of B.
+    EosSettlementPayment,
+    EosSettlementPaymentReversal,
     /// T-0242 S4: an objection (grievance) of B.
     Objection,
     /// T-0242 S3: a bound phone of B's employee.
@@ -3594,6 +3610,34 @@ pub const FK_PROBES: &[FkProbe] = &[
                     FROM eos_settlements s WHERE s.tenant_id = $2 AND s.status = 'CONFIRMED' \
                     AND NOT EXISTS (SELECT 1 FROM eos_settlement_payments o WHERE o.tenant_id = s.tenant_id \
                       AND o.settlement_id = s.id) ORDER BY s.id LIMIT 1",
+    },
+    // T-0152 (0123): a reversal belongs to a payment and a person of the same company, and the payment recorded after
+    // it names a reversal of the same settlement.
+    FkProbe {
+        constraint: "public.eos_settlement_payments.eos_settlement_payments_replaces_fk",
+        target: FkTarget::EosSettlementPaymentReversal,
+        statement: "INSERT INTO eos_settlement_payments (tenant_id, settlement_id, amount, paid_on, method, reference, \
+                    recorded_by_membership_id, replaces_reversal_id) \
+                    SELECT $2, s.id, s.net_amount, DATE '2026-12-31', 'BANK_TRANSFER', 'TRX-1', $3, $1::uuid \
+                    FROM eos_settlements s WHERE s.tenant_id = $2 AND s.status = 'CONFIRMED' ORDER BY s.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.eos_settlement_payment_reversals.eos_settlement_payment_reversals_payment_fk",
+        target: FkTarget::EosSettlementPayment,
+        statement: "INSERT INTO eos_settlement_payment_reversals (tenant_id, settlement_id, payment_id, reason, \
+                    idempotency_key, reversed_by_membership_id) \
+                    SELECT $2, s.id, $1::uuid, 'Synthetic reason', gen_random_uuid(), $3 \
+                    FROM eos_settlements s WHERE s.tenant_id = $2 AND s.status = 'CONFIRMED' ORDER BY s.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.eos_settlement_payment_reversals.eos_settlement_payment_reversals_reversed_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO eos_settlement_payment_reversals (tenant_id, settlement_id, payment_id, reason, \
+                    idempotency_key, reversed_by_membership_id) \
+                    SELECT $2, y.settlement_id, y.id, 'Synthetic reason', gen_random_uuid(), $1::uuid \
+                    FROM eos_settlement_payments y WHERE y.tenant_id = $2 \
+                    AND NOT EXISTS (SELECT 1 FROM eos_settlement_payment_reversals r WHERE r.tenant_id = y.tenant_id \
+                      AND r.payment_id = y.id) ORDER BY y.id LIMIT 1",
     },
     // T-0211 S1 (0094): a renewal points at a contract of the same company; a review at an employee, a
     // contract, a next contract, an exit case, a history line and members of the same company. A's seeded

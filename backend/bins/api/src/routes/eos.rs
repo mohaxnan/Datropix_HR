@@ -14,7 +14,7 @@ use eos::exit_cases::{
     ExitCancelInput, ExitCase, ExitCaseFilter, ExitCaseInput, ExitCasePage, ExitCasePatch,
     ExitCaseStatus, ExitConfirmInput,
 };
-use eos::settlement_payments::SettlementPaymentInput;
+use eos::settlement_payments::{SettlementPaymentInput, SettlementPaymentReversalInput};
 use eos::settlements::{
     EosRulesInput, EosRulesList, EosRulesVersion, RecalculateInput, Settlement,
     SettlementCustodyInput, SettlementDocument, SettlementExitLinesInput, SettlementFilter,
@@ -241,7 +241,7 @@ pub async fn resolve_eos_settlement_custody(
     params(SettlementPath),
     request_body = SettlementExitLinesInput,
     responses(
-        (status = 200, description = "The DRAFT recalculated with what HR said about its exit lines: the worker's notice debt is deducted only when confirmed here (NOTICE_OWED line), and a settlement with both the notice pay and the Art. 77 compensation can be sent only when confirmed here (409 NOTICE_AND_COMPENSATION_BOTH on submit). 400 `contract_compensation` OUT_OF_RANGE / NOT_FOR_TYPE, `deduct_notice_owed` NOTHING_OWED, `confirm_notice_and_compensation` NOT_BOTH_LINES; 409 NOT_DRAFT.", body = Settlement),
+        (status = 200, description = "The DRAFT recalculated with what HR said about its exit lines: the worker's notice debt is deducted only when confirmed here (NOTICE_OWED line), and a settlement with both the notice pay and the Art. 77 compensation can be sent only when confirmed here (409 NOTICE_AND_COMPENSATION_BOTH on submit). 400 `contract_compensation` OUT_OF_RANGE / NOT_FOR_TYPE, `deduct_notice_owed` NOTHING_OWED, `confirm_notice_and_compensation` NOT_BOTH_LINES; 409 NOT_DRAFT; 409 `seen_notice_owed` / `seen_notice_pay` / `seen_compensation` AMOUNTS_CHANGED when an amount sent as seen is not the current one (nothing is stored: recalculate and check again).", body = Settlement),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -299,12 +299,44 @@ pub async fn record_eos_settlement_payment(
 
 #[utoipa::path(
     post,
+    path = "/v1/eos/settlements/{settlement_id}/payment/reversal",
+    tag = "eos",
+    operation_id = "reverseEosSettlementPayment",
+    params(SettlementPath),
+    request_body = SettlementPaymentReversalInput,
+    responses(
+        (status = 200, description = "The settlement without a payment: the wrong record is kept under `payment_reversals` with who, when and why, and the right payment can be recorded. Corrects the record only: no money moves, the settlement stays CONFIRMED. 400 `reason` REQUIRED / LENGTH, `settlement_id` OWN_SETTLEMENT, `payment_id` NOT_FOUND (no payment of this settlement); 409 `payment_id` ALREADY_REVERSED, `idempotency_key` KEY_REUSED.", body = Settlement),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn reverse_eos_settlement_payment(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SettlementPath>,
+    ApiJson(input): ApiJson<SettlementPaymentReversalInput>,
+) -> Result<ApiJson<Settlement>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_payments::reverse(
+            &module(&state),
+            &caller,
+            &meta,
+            path.settlement_id,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
     path = "/v1/eos/settlements/{settlement_id}/submit",
     tag = "eos",
     operation_id = "submitEosSettlement",
     params(SettlementPath),
     responses(
-        (status = 200, description = "The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since: recalculate, read the new amounts, confirm the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT.", body = Settlement),
+        (status = 200, description = "The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT.", body = Settlement),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

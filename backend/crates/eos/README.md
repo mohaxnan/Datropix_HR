@@ -77,13 +77,24 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
   is sent only after HR confirms that both are due. A recalculation that changes the confirmed amounts takes the
   confirmation back. The same call types the contract's compensation amount.
 - `settlement_payments` (`POST …/{id}/payment`, `eos.settlement.manage`): HR records that the whole net of a
-  CONFIRMED settlement was given or sent; the system sends nothing. One payment per settlement (409 ALREADY_PAID;
+  CONFIRMED settlement was given or sent; the system sends nothing. One live payment per settlement (409 ALREADY_PAID;
   the same `idempotency_key` with the same content answers the first result, with other content 409 KEY_REUSED),
   never changed or removed; only for CONFIRMED and only for its net (database trigger too); the method, reference and
   reason rules of salary payments (bank transfer; cash only with the company's recorded exemption; no cheque);
   nobody records his own (400 OWN_SETTLEMENT); nothing to pay when the net is not above zero (409 NOTHING_TO_PAY).
   The reference, the reason and the note are never logged or audited. A CONFIRMED settlement cannot be cancelled,
-  nor its exit case, so a paid one cannot either.
+  nor its exit case, so a paid one cannot either. A `paid_on` before the last working day is accepted with the
+  warning PAID_BEFORE_LAST_DAY (dues may lawfully be paid early; Art. 88 only sets the latest day).
+- A wrong payment record is reversed (`POST …/{id}/payment/reversal`, same right, not on one's own settlement, reason
+  required; migration 0123): the payment row and the reversal both stay (`payment_reversals`), the settlement is unpaid
+  again and stays CONFIRMED, and the right payment is recorded after it. The new payment names the reversal
+  (`replaces_reversal_id`); a unique key over settlement and reversal lets in one payment per reversal, so the database
+  itself holds "at most one live payment". No money, loan or custody item moves: those are settled by the confirmation.
+- A confirmed notice deduction that a recalculation or a change of the case took back carries the warning
+  NOTICE_CONFIRMATION_TAKEN_BACK until HR sets the exit lines again (deduct or not); while a debt is left, `submit` is
+  refused (409 CONFIRMATION_OUTDATED). The stored warning is what remembers it.
+- `PUT …/{id}/exit-lines` takes the amounts HR saw (`seen_notice_owed`, `seen_notice_pay`, `seen_compensation`, all
+  optional): 409 AMOUNTS_CHANGED at the field when one is not current, and nothing is stored.
 - A settlement without an exit case never gets a notice line; of type ART_77_UNLAWFUL it does get the compensation
   line, calculated from the type.
 - One contract decides an exit: the one that covers the last working day (`exit_lines::contract_on`, the contract the

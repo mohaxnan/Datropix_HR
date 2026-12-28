@@ -763,6 +763,7 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(eos::resolve_eos_settlement_custody))
         .routes(routes!(eos::resolve_eos_settlement_exit_lines))
         .routes(routes!(eos::record_eos_settlement_payment))
+        .routes(routes!(eos::reverse_eos_settlement_payment))
         .routes(routes!(eos::submit_eos_settlement))
         .routes(routes!(eos::cancel_eos_settlement))
         .routes(routes!(eos::get_eos_settlement_document))
