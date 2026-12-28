@@ -26,6 +26,7 @@ import { cn } from '@/lib/utils';
 import { CheckboxField, FilterTabs, LoadMore, Notice, usePick } from '@/modules/approvals/approvalsUi';
 import { peopleApi } from '@/modules/people/peopleApi';
 import { reportsApi } from '@/modules/reports/reportsApi';
+import { useRequestsOutcomeText } from './AffectedRequests';
 import { AssignDialog, type AssignTarget } from './AssignDialog';
 import { TIME_PATHS, readRosterLink } from './paths';
 import { PublishDialog } from './PublishDialog';
@@ -113,6 +114,7 @@ export function RosterPage() {
   const [pending, setPending] = useState<Pending>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const requestsText = useRequestsOutcomeText();
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
 
@@ -626,7 +628,7 @@ export function RosterPage() {
             const outcome = await callApi(() => scheduleApi.unpublish(client, [pending.assignmentId]));
             if (!outcome.ok) return outcome.failure;
             setPending(null);
-            changed(t('roster.menu.unpublished'));
+            changed([t('roster.menu.unpublished'), ...requestsText(outcome.data)].join(' '));
             return null;
           }}
         >

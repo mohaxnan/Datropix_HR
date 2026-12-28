@@ -1985,6 +1985,12 @@
   copy of the mock. Put it BEFORE the real handlers in the list.
 - Trap: test data `employee i % 7` with `day i % 28` puts the same person on a day every time (7 divides 28); use 27.
 - Left open: o-S5-3 (a view kept on the server), the grey of the weekend per person (o-S5-4), more than 2,000 leaves in one month.
+## 2026-12-28 — T-0262 S3 web (branch `task/T-0262-s3-web`, worktree `~/dev/wt-att-roster-s3-web`)
+- `time/AffectedRequests.tsx` + `useRequestsOutcomeText` (after publish / unpublish). `affected_requests` and `closed_requests` are
+  optional in the contract: read with `?? 0` / `undefined`. The list is cut to the reader's `time.attendance.read`; the count is not.
+- Mock: `ScheduleDb.requests` holds the attendance mock's own row objects, so a closed request is CANCELLED on its page too;
+  `cancelByModuleMock` in `approvalsHandlers.ts` ends the approval request.
+- Mac: `source ~/dev/BUILD-LIMITS.env`, `npm ci` per worktree (293 MB), vitest `--maxWorkers=2`.
 
 ## 2026-12-28 — T-0251 S1 web: payroll calculation settings + groups with a month never run (PR of branch `task/T-0251-s1-web` draft, branch `task/T-0251-s1-web`)
 - `payroll/calcSettings/`: `calcSettingsModel.ts` (pure: `offeredOf`, `hasChoice`, `statedOf` / `inputOf`, `notOffered`, `differsFrom`),
