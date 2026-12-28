@@ -4074,3 +4074,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q953-2 (claude-backend, **next small payroll slice, before a customer**): `unpaid_days_line` in `calc.rs` has no cap for a whole month: 31 days
     absent take 31/30 of the wage. Test today's result for absence and unpaid leave together, also with the deduction limit and the
     carry to a later run, then cap all days of a month at the month's wage. Decide with the test what a February of 28 days absent leaves.
+- Review of #954 (T-0278 S1), 2026-12-29, claude-web:
+  - u954-1: on a phone the current section tab can be off the screen. u954-2: with the menu closed to icons, final settlement needs the menu
+    opened first. u954-3: two links in a row with the same name and target (payroll).
+  - u954-4: pages under a section have no tabs or path yet; check their way back in T-0278 S6.
+  - q954-1: a unit test with the fixed list of the old menu addresses, so that no page gets lost (with T-0278 S2).
+  - Loans pages and some sentences still show the letters instead of the riyal symbol (with T-0279 S2).

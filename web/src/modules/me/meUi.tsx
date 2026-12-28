@@ -2,6 +2,7 @@ import { DownloadIcon, type LucideIcon } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from '@/app/router';
+import { badgeVariants } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
@@ -120,16 +121,7 @@ export function MeCard({
 
 /** A count chip: text, never colour alone. */
 export function CountChip({ children, tone = 'muted' }: { children: ReactNode; tone?: 'muted' | 'warning' }) {
-  return (
-    <span
-      className={cn(
-        'inline-flex items-center whitespace-nowrap rounded-badge border px-2 py-0.5 text-xs font-medium tabular-nums',
-        tone === 'warning' ? 'border-warning-border bg-warning-bg text-warning-fg' : 'border-border bg-muted text-muted-foreground',
-      )}
-    >
-      {children}
-    </span>
-  );
+  return <span className={badgeVariants({ tone })}>{children}</span>;
 }
 
 /** The empty line inside a card. */

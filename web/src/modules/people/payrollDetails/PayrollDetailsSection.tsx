@@ -8,7 +8,7 @@ import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
-import { useMoney } from '../ContractDialog';
+import { ContractMoney, useMoney } from '../ContractDialog';
 import { FormDialog } from '../FormDialog';
 import { PEOPLE_PATHS } from '../paths';
 import { DetailList, Ltr, masked } from '../peopleUi';
@@ -169,10 +169,9 @@ function DetailsView({
 }) {
   const { t } = usePeopleTranslation();
   const dates = useDateFormatters();
-  const money = useMoney();
   const destination = details.salary_destination;
   const gap = accountGap(details);
-  const amount = (value: number | null) => (value === null ? null : money(value));
+  const amount = (value: number | null) => (value === null ? null : <ContractMoney halalas={value} />);
   const gosiRows: Array<{ label: string; value: ReactNode }> =
     details.gosi_registered_basic !== null
       ? [

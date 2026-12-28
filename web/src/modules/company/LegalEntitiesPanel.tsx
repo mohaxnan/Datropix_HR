@@ -1,6 +1,7 @@
 import { currentLocale } from '@/app/i18n';
 import { Building2Icon, CircleCheckIcon, CircleMinusIcon, PlusIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Badge } from '@/components/ui/badge';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage, focusRingClasses, rowFocusClasses } from '@/components/ui/field';
@@ -243,17 +244,9 @@ function IdentifierCell({ value }: { value: string | null }) {
 export function StatusBadge({ status }: { status: LegalEntity['status'] }) {
   const { t } = useAdminTranslation();
   const active = status === 'ACTIVE';
-  const Icon = active ? CircleCheckIcon : CircleMinusIcon;
   return (
-    <span
-      className={
-        active
-          ? 'inline-flex items-center gap-1.5 rounded-badge border border-success-border bg-success-bg px-2 py-0.5 text-xs font-medium text-success-fg'
-          : 'inline-flex items-center gap-1.5 rounded-badge border border-border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground'
-      }
-    >
-      <Icon className="size-3.5" aria-hidden="true" />
+    <Badge tone={active ? 'success' : 'muted'} icon={active ? CircleCheckIcon : CircleMinusIcon}>
       {t(`entities.status.${status}`)}
-    </span>
+    </Badge>
   );
 }

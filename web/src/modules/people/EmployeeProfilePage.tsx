@@ -14,7 +14,7 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { HirePapers } from '@/modules/prehire/HirePapers';
 import { useMyEmployee } from '@/modules/time/timeUi';
-import { ContractDialog, useMoney } from './ContractDialog';
+import { ContractDialog, ContractMoney } from './ContractDialog';
 import { DocumentDialog } from './DocumentDialog';
 import { ContactLine } from './file/ContactLine';
 import { ContactDialog } from './file/contactDialogs';
@@ -592,7 +592,6 @@ function ContractTab({ employee, mayWrite, mayChangePapers }: { employee: Employ
   const { t } = usePeopleTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
-  const money = useMoney();
   const employeeId = employee.id;
   const { state, reload } = useApiLoad(() => peopleApi.listContracts(client, employeeId), [client, employeeId]);
   const [editing, setEditing] = useState<{ contract: Contract | null } | null>(null);
@@ -680,10 +679,10 @@ function ContractTab({ employee, mayWrite, mayChangePapers }: { employee: Employ
               { label: t('profile.contract.weeklyHours'), value: contract.weekly_hours },
               { label: t('profile.contract.workDays'), value: contract.work_days_per_week ?? null },
               { label: t('profile.contract.eos'), value: t(contract.eos_applies === false ? 'profile.contract.eosNo' : 'profile.contract.eosYes') },
-              { label: t('profile.contract.basic'), value: money(contract.basic_salary) },
-              { label: t('profile.contract.housing'), value: money(contract.housing_allowance) },
-              { label: t('profile.contract.other'), value: money(contract.other_allowances) },
-              { label: t('profile.contract.total'), value: <strong>{money(contract.total_salary)}</strong> },
+              { label: t('profile.contract.basic'), value: <ContractMoney halalas={contract.basic_salary} /> },
+              { label: t('profile.contract.housing'), value: <ContractMoney halalas={contract.housing_allowance} /> },
+              { label: t('profile.contract.other'), value: <ContractMoney halalas={contract.other_allowances} /> },
+              { label: t('profile.contract.total'), value: <strong><ContractMoney halalas={contract.total_salary} /></strong> },
             ]}
           />
           {/* Until the EOS calculation reads eos_applies (q788-5, T-0116 u822-21): say so under every contract. */}

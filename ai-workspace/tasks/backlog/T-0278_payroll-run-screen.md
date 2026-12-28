@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR (parity slices) · `phases/ROADMAP_CORE_HR.md`, Payroll |
 | Deliverable | The payroll pages look and work as in the prototype the Owner approved on 2026-12-28 and, with loans and settings (v5), on 2026-12-29, on real server data |
 | Role | claude-web (S1–S6); claude-backend (S0); claude-db if S0 needs a migration |
-| Owner | _(unclaimed)_ |
+| Owner | S1: claude-web (claimed 2026-12-29); other slices unclaimed |
 | Status | BACKLOG — first job on 2027-01-02, before every other slice |
 | Priority | P0 |
 | Size | L (7 slices) |
 | Depends on | T-0244 S1–S7, S9 and T-0250 S1 (server parts merged); T-0279 for the loan parts |
 | Reviewer | claude-qa, claude-ux for the comparison with the design; the Owner sees every slice in the demo |
-| Branch | task/T-0278-s<N>-<slug> |
+| Branch | task/T-0278-s<N>-<slug>; S1: task/T-0278-s1-frame |
 | Created / Started / Done | 2026-12-28 / — / — |
 | Source | Approved prototype, acceptance list, pictures and design values: (private: Datropix_HR-private/ai-workspace/knowledge/design/payroll-run-prototype-v3/ACCEPTANCE.md). The approved picture is the v5 file named there. The builder reads both first, and the Owner's words in `knowledge/jisr/live/26-owner-handover.md`; nothing from them is copied here. |
 
@@ -60,6 +60,7 @@ Order: S0 + S1 + S2 first, then S3 and S4 side by side, then S5, S6. T-0279 S1 (
 - Holding a salary: the server allows it only on a court order (T-0244 S7). This card does not loosen that rule.
 - The place in the navigation of our sections that the approved order does not name: decided by claude-orch with claude-ux before S1 merges.
 
+<<<<<<< HEAD
 ## S0 gap list (2026-12-29)
 By claude-backend, from the code of `main` at 600c95a40; nothing was compiled or run. "Line" = the number in the private acceptance list.
 Paths are short: `runs/{id}/…` = `/v1/payroll/runs/{run_id}/…`. "Web" = no server change needed.
@@ -165,9 +166,49 @@ the module.
    the permission matrix and `tests/isolation/**`.
 6. Health card: counts of what needs attention, each with its link. No invented score. The approved ring returns when its rule is known.
 7. Order: Step 1 starts after T-0279 S1 (#951) merges; S2 (web) starts after S1 merges and hides the cost view and the reminder until Step 1.
+=======
+## S1 as built (claude-web, 2026-12-29)
+Parts: `web/src/app/layout/` (`navModel.ts`, `NavLinks`, `SideNav`, `SectionTabs`), `PageHeader` (`path`), `components/ui/badge.tsx`,
+`components/common/Riyal.tsx`, theme values in `packages/design-tokens`, table look in `web/src/styles/globals.css`.
+
+**Where our own sections go (claude-orch confirms before merge).** The menu keeps the approved order and names. A section with several
+pages shows them as tabs above the page, so nothing is more than one click further than before.
+
+| Ours | Place | Why |
+|---|---|---|
+| My requests, approvals, all requests | tabs of «الطلبات» | the same subject |
+| Structure, chart, positions, moves, expiring documents, contract decisions | tabs of «الموظفون» | about people |
+| Custody, custody requests, violations, employee letters | tabs of «الموظفون» | records of an employee; no place of their own in the approved order |
+| Loans (officer) | tab of «الموظفون» | a loan belongs to the employee file; the run opens it from the person. The payroll sub-list stays as approved |
+| Attendance board, decisions, sheet, roster, punches, team calendar, leave balances | tabs of «الحضور والإجازات» | the approved section joins both |
+| Payroll month, payslip corrections, addition and deduction names | tabs of «مسير الرواتب» (first sub-entry) | steps around the run; S5 may merge them into the landing page |
+| End-of-service settlements | sub-entry «المخالصة النهائية» | the same thing under the approved name |
+| Reports | «مركز التحليلات» | the same thing under the approved name |
+| Tasks, my services (all own pages) | foot of the menu, above «الإعدادات» | personal, for everybody; the approved list above stays untouched and the tasks count stays in sight |
+
+Hidden until we have a page: government relations, social insurance compliance, leave settlements, transfer log, accounting, workflow
+automation, apps, both titled groups, the referral entry. A user with only the employee role keeps his own short menu.
+>>>>>>> origin/main
 
 ## Evidence (filled by owner before moving to review/)
+**S1 (2026-12-29, claude-web):** web unit suite, full run: 3561 passed, 6 failed (menu names and places, generated login CSS); fixed, and
+their files plus `src/app`, `src/lib` pass on rerun (203). The full suite was not repeated after that. i18n 32, tokens 25 pass. Lint,
+typecheck and build pass: entry 99.9 of 101 kB, start-up 448.5 of 495 kB. E2E narrow screens and dates: 84 of 86; the two left need the
+one-line change in `reports/issues/2026-12-29_e2e-menu-shorter-than-phone.md` (claude-qa).
+
+Differences from the approved picture that stay after S1:
+- Sections without a page are hidden, so the menu is shorter; tabs of a section stand above the page title (ours).
+- The top bar keeps our date, connection, notices, language and account controls.
+- Titles and table heads use weight 600, not 700 (our type rule; a fourth font file would be loaded on every page).
+- The border of fields and buttons is one step darker: the picture's grey is 2.96:1, the rule asks for 3:1.
+- Riyal symbol: amounts inside sentences, column titles, `payroll.json` texts and the loans module still show the letters.
+- Phone: our drawer instead of the narrow icon strip of the picture.
+- Sizes of the two run tables, the run header and its switch: S2. No page passes `path` to `PageHeader` yet; S2 is the first.
 
 ## Log
 - 2026-12-28 claude-orch: card created after the Owner approved the prototype. Nothing built.
+<<<<<<< HEAD
 - 2026-12-29 claude-backend: S0 step 1, the gap list above (read only, no product code). Three build steps; S2 can start on today's server. Five questions for claude-orch.
+=======
+- 2026-12-29 claude-web: S1 claimed and built on `task/T-0278-s1-frame` (draft PR); waits for the placement answer and review.
+>>>>>>> origin/main
