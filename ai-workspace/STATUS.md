@@ -3,7 +3,7 @@
 > Only claude-orch edits this file (after every phase change, assignment change, or Owner decision).
 > Every other file links here instead of repeating the current phase.
 
-**Last updated:** 2026-12-28 by claude-orch (merges of 2026-12-28, migration order, queue for 2027-01-02)
+**Last updated:** 2026-12-28 by claude-orch (second round of 2026-12-28, migration order, queue for 2027-01-02)
 **Project location:** `~/dev/Datropix_HR` on the Owner's Mac since 2026-12-27 (before: `C:\dev\Datropix_HR`) (outside any cloud-synced folder). Private companion repo: see PRIVATE-REPO.md.
 
 ---
@@ -70,31 +70,35 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 
 ## Where the work stands (2026-12-28)
 
-Weekly usage limit: no new slices since 58 %, orderly stop at 62 %. Work resumes after the reset on **2027-01-02, 08:00 Riyadh**.
-main has migrations **0001–0122** without gaps.
+Weekly usage limit: the Owner asked to go on after the first stop, so a second round was built; no new slices since 62 %. Work resumes after the reset on **2027-01-02, 08:00 Riyadh**.
+main has migrations **0001–0123** without gaps.
 
 **Merged on 2026-12-28 (evening of the reset week):**
 | Area | PRs |
 |---|---|
-| Requests and approvals | #914 path conditions by group, unit and manager · #921 reminder and "decided in place of" marks (0120) |
-| Payroll and exit | #919 calculation settings screens · #932 placement that would block a pay group is refused · #876 resignation request (0115) · #917 final settlement: notice, Art. 77, payment record (0118) · #925 exit plans screen |
+| Requests and approvals | #914 path conditions by group, unit and manager · #921 reminder and "decided in place of" marks (0120) · #942 step record and buttons by the server's flags (web) · #938 + #939 a person decides every resignation, who sees the reason, acceptance date; the server refuses to switch the kind on (T-0257 S1b) |
+| Payroll and exit | #919 calculation settings screens · #932 placement that would block a pay group is refused · #876 resignation request (0115) · #917 final settlement: notice, Art. 77, payment record (0118) · #925 exit plans screen · #936 HR confirms the exit lines (web) · #945 reverse a wrong payment record (0123, server) |
 | Attendance and leave | #905 + #923 requests closed by a roster change · #879 attendance sheet review by approval (0116) · #877 flexible start (0117) · #920 + #924 punch reminders and mutes (0119) · #928 half-day leave in attendance and payroll, switch still off (T-0253 S2 part A) |
-| Letters | #895 own letter kinds, wording versions, Hijri dates, preview (0121) · #916 letters requested by kind, issued with version and number (0122). Rollout: start the new worker before the new api (row q916-5) |
-| Employee file and tasks | #890 update many files from one Excel file (server) · #929 stale task message |
+| Letters | #895 own letter kinds, wording versions, Hijri dates, preview (0121) · #916 letters requested by kind, issued with version and number (0122). Rollout: start the new worker before the new api (row q916-5) · #943 letter kinds and template editor (web, T-0176 S3) |
+| Employee file and tasks | #890 update many files from one Excel file (server) · #941 its page (web) · #929 stale task message |
 
 **Open pull requests:** none.
 
 **First work after the reset, in this order:**
 1. Check that CI on main passed in full on its last commit.
-2. T-0152 web: the screen where HR confirms the exit lines. Until it exists no customer uses settlements for exits with a notice debt or Art. 77 compensation.
-3. T-0257 S1b safety slice: `needs_person` on for resignation. The resignation kind stays off for every company until then.
-4. T-0253 S2 part B (0123): half-day leave in sheet mode, then the switch. The decisions are in the card; the rows marked "before the half-day switch is turned on" come first.
-5. T-0151 S2: the web page for the Excel file update.
-6. T-0176 S3 letters. Row q916-6 comes before the numbering screen.
-7. Payment reversal record (T-0152), with row q917-6.
-8. T-0265 mobile part; web part of T-0236 slice 6 A3.
+2. One run against the real server, with pictures, of the pages that were only seen on mocks: exit lines (#936), Excel update with a
+   file saved by Excel itself (#941), step record (#942), letter kinds with a real Arabic and English preview (#943). No customer
+   uses them before that.
+3. T-0152 web: reversal of a payment, texts for the two new warnings (they show as bare codes until then), the seen amounts. With
+   rows s945-1, q945-1, q945-3.
+4. T-0253 S2 part B (**0124**): half-day leave in sheet mode, then the switch. The decisions are in the card; the rows marked
+   "before the half-day switch is turned on" come first.
+5. T-0176: audience picker (w176-1) with S4 (request dialog), s943-1 and u943-1; q916-6 (server) before the numbering page.
+6. Resignation: rows s939-1..3, q939-1, q939-2, b257-1, the screens and T-0276. Then lift `NOT_READY_KINDS`. The kind stays off until then.
+7. T-0151 S3: completeness per employee and the filter "what is missing" (server, then web).
+8. Row q942-2: cancelling somebody else's request. T-0265 mobile part.
 
-**Migration numbers:** 0123 T-0253 S2 part B · 0124 T-0264 S5 · next free 0125. A number goes to work that is close to merging, never to a slice nobody has started.
+**Migration numbers:** 0124 T-0253 S2 part B · 0125 T-0264 S5 · next free 0126. A number goes to work that is close to merging, never to a slice nobody has started.
 
 Building follows `phases/ROADMAP_CORE_HR.md`. Owner questions #36 and #37 are still open.
 
