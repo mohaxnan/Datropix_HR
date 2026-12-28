@@ -1,7 +1,7 @@
 # Daily report — claude-web — 2026-12-28 — T-0152 web: confirm the exit lines
 
 **Done.** HR confirms the exit lines of a final settlement on the settlement page (`PUT /v1/eos/settlements/{id}/exit-lines`).
-Rows o917-8 and q917-5 closed (pending merge); q917-6 stays open; q917-7..9 added.
+Rows o917-8 and q917-5 closed (pending merge); q917-6 stays open; q917-8..10 added.
 Also fixed because the page showed them wrong: missing names of five leaving reasons, the text of NET_NEGATIVE (it named only loans).
 
 **Checks.** Typecheck, lint and web build green; vitest (eos, exitPlans, mocks, app) 98 passed; i18n 32 passed; 8 of the 9 new

@@ -2065,6 +2065,6 @@
 ## 2026-12-28 — T-0152 web: confirm the exit lines (IN REVIEW, branch `task/T-0152-web-exit-lines` from bb5b20051)
 - `eos/EosExitLinesSection.tsx` + helpers at the end of `eosModel.ts`. PUT replaces all three answers: always send all of them.
 - `exit` on the settlement = it belongs to an exit case (terms hidden). Its confirmations are for the amounts of the ANSWER:
-  `confirmedOtherAmounts` warns when they differ from the screen (q917-7).
+  `confirmedOtherAmounts` warns when they differ from the screen (q917-10).
 - Mock: `giveMockExit(db, settlement, facts)`; demo settlements ...001 (notice debt) and ...002 (both amounts).
 - Trap: after a refusal the page moves the focus in the next frame; a test must wait for that focus before typing.

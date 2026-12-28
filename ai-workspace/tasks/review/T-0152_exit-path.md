@@ -515,7 +515,7 @@ effect on service (Q9).
     recalculation, then leads to it; NOTICE_AND_COMPENSATION_BOTH leads to it. A tick that is not saved stops sending.
   - The terms are hidden on a settlement with `exit` (q917-5).
   - The contract has no way to "decline": not confirmed and declined are the same (`false`), and the warning stays.
-  - Gaps of the contract: q917-6 (open), q917-7, q917-8 (no version and no seen amounts in the request).
+  - Gaps of the contract: q917-6 (open), q917-8, q917-10 (no version and no seen amounts in the request).
   - Evidence: typecheck, lint, build; vitest eos + exitPlans + mocks + app 98 passed, i18n 32 passed; 8 of the 9 new tests
     fail on the page of main; seen in Chromium against the mocks (ar, en), the eos routes of narrow-screens 5 passed. No axe
     test exists in the repo.
