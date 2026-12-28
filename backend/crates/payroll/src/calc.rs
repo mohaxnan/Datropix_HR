@@ -771,6 +771,31 @@ impl EmployeeMonth {
     }
 }
 
+/// The unpaid days of a month (absence, unpaid leave, sick days without pay) take together at most `earned`, the
+/// wage of the fixed components for the employed days (q953-2): 31 days at 1/30 would take 31/30 of the wage. What
+/// is above it comes off the ABSENCE line, then the UNPAID_LEAVE line, then the unpaid sick days. The days on the
+/// lines stay as they were. Sick days paid in part and the days HR takes off by hand are outside.
+fn cap_unpaid_days(lines: &mut [PayLine], earned: i64) {
+    let place = |line: &PayLine| match line.code.as_str() {
+        "ABSENCE" => Some(0),
+        "UNPAID_LEAVE" => Some(1),
+        SICK_LEAVE_REDUCED if line.rate_bp == Some(WHOLE_DAY_BP) => Some(2),
+        _ => None,
+    };
+    let mut unpaid: Vec<(i32, &mut PayLine)> = lines
+        .iter_mut()
+        .filter_map(|line| place(line).map(|place| (place, line)))
+        .collect();
+    unpaid.sort_by_key(|(place, _)| *place);
+    let taken: i64 = unpaid.iter().map(|(_, line)| line.amount).sum();
+    let mut above = (taken - earned).max(0);
+    for (_, line) in unpaid {
+        let less = above.min(line.amount);
+        line.amount -= less;
+        above -= less;
+    }
+}
+
 /// Calculates one employee's month.
 pub fn calculate(input: &EmployeeMonth) -> Calculated {
     let mut lines = Vec::new();
@@ -814,6 +839,13 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
         lines.push(line(code, LineKind::Earning, *amount));
     }
 
+    // What the fixed components pay for the days he was employed: the most his unpaid days may take.
+    let earned: i64 = lines
+        .iter()
+        .filter(|l| l.unit == Some(LineUnit::Days) && l.code != WORK_DAYS_ADDED)
+        .map(|l| l.amount)
+        .sum();
+
     // Deductions: absence, unpaid leave, sick days below full pay, late, one-off deductions, GOSI
     // employee share.
     lines.extend(
@@ -846,6 +878,7 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
             )
         });
     }
+    cap_unpaid_days(&mut lines, earned);
     let chargeable = (input.late_minutes - input.late_rule.allowance_minutes.max(0)).max(0);
     if input.late_rule.by_minute && chargeable > 0 {
         lines.push(counted(
@@ -1423,8 +1456,10 @@ mod tests {
         let mut input = month();
         input.employed_days = 5;
         input.absent_days = 20;
+        // The absence takes the five days' wage and no more (q953-2); the loan is above it.
+        input.deductions = vec![("LOAN_INSTALLMENT".to_owned(), 30_000)];
         let result = calculate(&input);
-        assert!(result.net < 0);
+        assert_eq!(result.net, -30_000);
         assert_eq!(
             result.warnings,
             vec!["NET_NEGATIVE", UNPAID_DAYS_OVER_EMPLOYMENT]
@@ -2023,5 +2058,119 @@ mod tests {
         }
         // (10 000 + 2 500) × 16 / 31 = 6 451.61; × 9.75 % = 629.03
         assert_eq!(amount_of(&built_in, "GOSI_EMPLOYEE"), 62_903);
+    }
+
+    // --- q953-2: unpaid days never take more than the wage of the month ------------------------------
+
+    /// What the unpaid days of `input` take: (ABSENCE, UNPAID_LEAVE, unpaid sick days, net).
+    fn unpaid(input: &EmployeeMonth) -> (i64, i64, i64, i64) {
+        let result = calculate(input);
+        (
+            amount_of(&result, "ABSENCE"),
+            amount_of(&result, "UNPAID_LEAVE"),
+            amount_of(&result, SICK_LEAVE_REDUCED),
+            result.net,
+        )
+    }
+
+    fn with_unpaid(mut input: EmployeeMonth, absent: i64, leave: i64, sick: i64) -> EmployeeMonth {
+        input.absent_days = absent;
+        input.unpaid_leave_days = leave;
+        if sick > 0 {
+            input.sick_reduced = vec![SickReduction {
+                days: sick,
+                deducted_bp: WHOLE_DAY_BP,
+            }];
+        }
+        input
+    }
+
+    #[test]
+    fn unpaid_days_take_at_most_the_wage_earned_in_the_month() {
+        // 13 000.00 SAR; days of the month, employed days, absent, unpaid leave, unpaid sick days.
+        let cases = [
+            // The whole month: 31 days at 1/30 would be 13 433.33.
+            ((31, 31, 31, 0, 0), THIRTY, (1_300_000, 0, 0, 0)),
+            ((31, 31, 0, 31, 0), THIRTY, (0, 1_300_000, 0, 0)),
+            ((31, 31, 0, 0, 31), THIRTY, (0, 0, 1_300_000, 0)),
+            // Together: the absence gives way, then the unpaid leave, then the sick days.
+            ((31, 31, 16, 15, 0), THIRTY, (650_000, 650_000, 0, 0)),
+            ((31, 31, 0, 1, 30), THIRTY, (0, 0, 1_300_000, 0)),
+            ((31, 31, 11, 10, 10), THIRTY, (433_334, 433_333, 433_333, 0)),
+            // Thirty days are the month's wage exactly; below it nothing moves.
+            ((31, 31, 30, 0, 0), THIRTY, (1_300_000, 0, 0, 0)),
+            ((30, 30, 30, 0, 0), THIRTY, (1_300_000, 0, 0, 0)),
+            ((31, 31, 15, 14, 0), THIRTY, (650_000, 606_667, 0, 43_333)),
+            // February: ÷ 30 is the limit of the law for a day, so a whole month absent leaves 2/30 or 1/30.
+            ((28, 28, 28, 0, 0), THIRTY, (1_213_333, 0, 0, 86_667)),
+            ((29, 29, 29, 0, 0), THIRTY, (1_256_667, 0, 0, 43_333)),
+            // Joined or left within the month, unpaid on every employed day: the prorated wage, not 10/30.
+            ((31, 10, 10, 0, 0), THIRTY, (419_355, 0, 0, 0)),
+            ((31, 10, 5, 5, 0), THIRTY, (202_688, 216_667, 0, 0)),
+            ((31, 10, 9, 0, 0), THIRTY, (390_000, 0, 0, 29_355)),
+            ((30, 10, 10, 0, 0), THIRTY, (433_333, 0, 0, 0)),
+            ((28, 10, 10, 0, 0), THIRTY, (433_333, 0, 0, 30_953)),
+            // The days of the month as divisor: a day is 1/31, so nothing is above the wage.
+            ((31, 31, 31, 0, 0), CALENDAR, (1_300_000, 0, 0, 0)),
+            ((31, 31, 16, 15, 0), CALENDAR, (670_968, 629_032, 0, 0)),
+            ((28, 28, 28, 0, 0), CALENDAR, (1_300_000, 0, 0, 0)),
+            ((31, 10, 10, 0, 0), CALENDAR, (419_355, 0, 0, 0)),
+        ];
+        let now: Vec<_> = cases
+            .iter()
+            .map(|((days, employed, absent, leave, sick), rules, _)| {
+                let input = month_of(*days, *employed, *rules);
+                unpaid(&with_unpaid(input, *absent, *leave, *sick))
+            })
+            .collect();
+        let wanted: Vec<_> = cases.iter().map(|case| case.2).collect();
+        assert_eq!(now, wanted);
+    }
+
+    #[test]
+    fn beside_a_whole_unpaid_month_nothing_is_left_for_other_deductions() {
+        let mut input = with_unpaid(month(), 16, 15, 0);
+        input.deductions = vec![("LOAN_INSTALLMENT".to_owned(), 30_000)];
+        let result = calculate(&input);
+        assert_eq!((wage_due(&result), deduction_budget(&result)), (0, 0));
+        assert_eq!(result.net, -30_000);
+        // The lines keep the days as they were.
+        assert_eq!(line_of(&result, "ABSENCE").quantity, Some(16));
+        assert_eq!(line_of(&result, "UNPAID_LEAVE").quantity, Some(15));
+
+        // Overtime is outside: the unpaid days no longer eat 433.33 of it, and half of it is the budget.
+        let mut input = with_unpaid(month(), 31, 0, 0);
+        input.additions = vec![("BONUS".to_owned(), 100_000)];
+        let result = calculate(&input);
+        assert_eq!(result.net, 100_000);
+        assert_eq!(
+            (wage_due(&result), deduction_budget(&result)),
+            (100_000, 50_000)
+        );
+    }
+
+    #[test]
+    fn days_by_hand_and_partly_paid_sick_days_are_not_cut() {
+        // HR typed 2 days beside a whole month of absence: they stay, and the warnings say so.
+        let mut input = with_unpaid(month(), 31, 0, 0);
+        input.days_deducted = 2;
+        let result = calculate(&input);
+        assert_eq!(amount(&result, WORK_DAYS_DEDUCTED), Some(86_667));
+        assert_eq!(result.net, -86_667);
+        assert_eq!(
+            result.warnings,
+            [
+                "NET_NEGATIVE",
+                DEDUCTED_DAYS_MAY_REPEAT,
+                UNPAID_DAYS_OVER_EMPLOYMENT
+            ]
+        );
+        // 30 absent days and one sick day at 75 %: 108.33 above the wage of the month.
+        let mut input = with_unpaid(month(), 30, 0, 0);
+        input.sick_reduced = vec![SickReduction {
+            days: 1,
+            deducted_bp: 2_500,
+        }];
+        assert_eq!(unpaid(&input), (1_300_000, 0, 10_833, -10_833));
     }
 }
