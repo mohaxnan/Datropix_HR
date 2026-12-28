@@ -34,9 +34,19 @@ const ENTITY_TYPE: &str = "approval_request";
 const MAX_COMMENT: usize = 2000;
 
 /// Built-in types whose module corrects its own record after a return and sends it as a NEW request
-/// (T-0185, payroll run): the returned request stays as history and is never resubmitted, so an old
-/// approval never waits next to a changed record.
-const SENT_AGAIN_AS_NEW: &[&str] = &["payroll_run"];
+/// (T-0185, payroll run; T-0244 S6, the review of a monthly attendance sheet): the returned request stays as
+/// history and is never resubmitted, so an old approval never waits next to a changed record.
+const SENT_AGAIN_AS_NEW: &[&str] = &["payroll_run", "attendance_review"];
+
+/// Built-in types whose request is about a month of a legal entity (a payroll run, a monthly attendance sheet),
+/// not about a person: its subject is only the person who sent it (T-0191). Such a request names the month and
+/// the legal entity in its facts.
+const ABOUT_A_MONTH: &[&str] = &["payroll_run", "attendance_review"];
+
+/// See [`ABOUT_A_MONTH`].
+pub fn about_a_month(request_type_code: &str) -> bool {
+    ABOUT_A_MONTH.contains(&request_type_code)
+}
 
 /// Is a RETURNED request of this type closed for good (see [`SENT_AGAIN_AS_NEW`])?
 pub(crate) fn return_is_final(request_type_code: &str) -> bool {
@@ -1626,12 +1636,13 @@ pub async fn open_about(
          FROM approval_requests r JOIN approval_request_types t \
            ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id \
          WHERE r.tenant_id = $1 AND r.subject_ref = ANY($2) \
-           AND r.status IN ('IN_APPROVAL', 'RETURNED') AND t.code <> 'payroll_run' \
+           AND r.status IN ('IN_APPROVAL', 'RETURNED') AND t.code <> ALL($4) \
          ORDER BY r.submitted_at, r.id LIMIT $3",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(refs)
     .bind(limit)
+    .bind(ABOUT_A_MONTH)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list open requests about a person"))?;

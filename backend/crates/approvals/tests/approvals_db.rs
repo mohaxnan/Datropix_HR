@@ -666,6 +666,11 @@ fn builtin_facts(code: &str) -> (&'static str, serde_json::Value, &'static str) 
             json!({"platform": "ANDROID", "label": "Synthetic phone"}),
             "platform",
         ),
+        "attendance_review" => (
+            "time",
+            json!({"month": "2026-11", "employee_count": 3}),
+            "employee_count",
+        ),
         "letter" => (
             "letters",
             json!({"letter_type": "SALARY_TRANSFER", "language": "AR"}),
@@ -763,9 +768,12 @@ async fn a_builtin_request_starts_only_from_its_module() {
     assert_eq!(count().await, i64::try_from(types.len()).unwrap() + 1);
 }
 
+/// The types whose returned request is never sent again: the module sends a new one (T-0185, T-0244 S6).
+const SENT_FROM_RECORD: [&str; 2] = ["payroll_run", "attendance_review"];
+
 /// T-0186: for EVERY built-in type the facts stay those of the record, and the path is chosen from
-/// them, whatever the resubmit carries; the request goes on as usual. A payroll run is not
-/// resubmitted at all (T-0185).
+/// them, whatever the resubmit carries; the request goes on as usual. A payroll run and the review of an
+/// attendance sheet are not resubmitted at all (T-0185, T-0244 S6).
 #[tokio::test]
 async fn a_resubmitted_builtin_request_keeps_the_facts_of_its_record() {
     let w = World::new().await;
@@ -815,7 +823,7 @@ async fn a_resubmitted_builtin_request_keeps_the_facts_of_its_record() {
                 },
             )
             .await;
-            if *code == "payroll_run" {
+            if SENT_FROM_RECORD.contains(code) {
                 assert_eq!(sent.unwrap_err().details[0].code, "SENT_FROM_RECORD");
                 break;
             }
@@ -826,7 +834,7 @@ async fn a_resubmitted_builtin_request_keeps_the_facts_of_its_record() {
             assert_eq!(again.round, request.round + 1, "{code}");
             request = again;
         }
-        if *code != "payroll_run" {
+        if !SENT_FROM_RECORD.contains(code) {
             let done = w
                 .decide(w.owner, request.id, Decision::Approve, request.activation)
                 .await
@@ -1904,4 +1912,136 @@ async fn a_path_can_ask_whether_the_request_was_filed_on_behalf() {
         for_him.assignee_membership_id,
         Some(w.manager2.membership_id)
     );
+}
+
+/// s879-1: the review of the monthly attendance sheet is the pay gate, so a person approves it although it is
+/// not money. A path that lets the system or the clock approve is refused when saved; one stored around the
+/// rule waits for a person; paths of people, in one step or two, work as for every type.
+#[tokio::test]
+async fn a_kind_that_needs_a_person_is_never_approved_by_the_system_or_the_clock() {
+    let w = World::new().await;
+    // The company's own path of two people is saved with the type.
+    let two_steps = vec![
+        role_step("hr_admin"),
+        person_step(w.manager2.membership_id, 2, OnTimeout::Escalate),
+    ];
+    let review = w
+        .request_type_of(
+            Some("time"),
+            "attendance_review",
+            vec![(0, None, two_steps)],
+        )
+        .await;
+    let chain = |name: &str, priority, steps| ChainInput {
+        name: name.into(),
+        priority,
+        condition: None,
+        steps,
+        active: true,
+    };
+    let refused = [
+        (vec![system_step(StepActor::AutoApprove)], "steps[0].actor"),
+        (
+            vec![manager_step(1, 2, OnTimeout::AutoApprove)],
+            "steps[0].on_timeout",
+        ),
+        (
+            vec![
+                role_step("hr_admin"),
+                manager_step(1, 2, OnTimeout::AutoSkip),
+            ],
+            "steps[1].on_timeout",
+        ),
+    ];
+    for (steps, field) in refused {
+        let error = approvals::config::create_chain(
+            &w.engine(),
+            &w.caller(w.hr),
+            &RequestMeta::default(),
+            review,
+            &chain("automatic", 7, steps),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.code, ErrorCode::ValidationFailed, "{field}");
+        assert_eq!(error.details[0].field, field);
+        assert_eq!(error.details[0].code, "NOT_ALLOWED_FOR_MONEY", "{field}");
+    }
+    // Both people of the company's path decide; the first alone approves nothing.
+    let by_people = w
+        .submit(w.employee, "attendance_review", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(by_people.assignee_role_code.as_deref(), Some("hr_admin"));
+    let after_first = w
+        .decide(w.hr, by_people.id, Decision::Approve, by_people.activation)
+        .await
+        .unwrap();
+    assert_eq!(after_first.status, RequestStatus::InApproval);
+    assert!(w.outbox("request.approved").await.is_empty());
+    let after_second = w
+        .decide(
+            w.manager2,
+            by_people.id,
+            Decision::Approve,
+            after_first.activation,
+        )
+        .await
+        .unwrap();
+    assert_eq!(after_second.status, RequestStatus::Approved);
+    assert_eq!(w.outbox("request.approved").await.len(), 1);
+
+    // Stored around the rule, only an automatic step: a person holds it, nothing is approved.
+    w.store_steps(
+        review,
+        json!([{"actor": "AUTO_APPROVE", "sla_days": 0, "on_timeout": "ESCALATE"}]),
+    )
+    .await;
+    let held = w
+        .submit(w.employee, "attendance_review", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(held.status, RequestStatus::InApproval);
+    assert_eq!(held.assignee_role_code.as_deref(), Some("hr_admin"));
+    assert_eq!(
+        w.history(held.id).await[1].reason.as_deref(),
+        Some("auto_held")
+    );
+    assert_eq!(w.outbox("request.approved").await.len(), 1);
+
+    // Stored around the rule, the last step skips after two days: the clock escalates, it never approves.
+    w.store_steps(
+        review,
+        json!([{"actor": "DIRECT_MANAGER", "manager_level": 1, "sla_days": 2, "on_timeout": "AUTO_SKIP"}]),
+    )
+    .await;
+    let waiting = w
+        .submit(w.employee, "attendance_review", json!({}))
+        .await
+        .unwrap();
+    w.clock.advance(TimeDelta::days(2));
+    assert_eq!(
+        w.timeout(waiting.id, waiting.activation).await,
+        TimeoutOutcome::Escalated
+    );
+    let after = approvals::requests::get(&w.engine(), &w.caller(w.hr), waiting.id)
+        .await
+        .unwrap()
+        .request;
+    assert_eq!(after.status, RequestStatus::InApproval);
+    assert_eq!(w.outbox("request.approved").await.len(), 1);
+
+    // Another kind of the same module is not held to the rule: the system may approve it.
+    let correction = w
+        .request_type_of(Some("time"), "attendance_correction", Vec::new())
+        .await;
+    approvals::config::create_chain(
+        &w.engine(),
+        &w.caller(w.hr),
+        &RequestMeta::default(),
+        correction,
+        &chain("automatic", 0, vec![system_step(StepActor::AutoApprove)]),
+    )
+    .await
+    .unwrap();
 }

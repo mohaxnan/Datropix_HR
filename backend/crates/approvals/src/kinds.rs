@@ -35,6 +35,10 @@ pub struct RequestKindDescriptor {
     /// Approving it moves money (T-0160): a person confirms, never the clock. A money kind makes its
     /// whole module a money module ([`crate::money::is_money_type`]).
     pub money: bool,
+    /// A person approves it, never the system or the clock, although it is not money: the same rules as a
+    /// money kind ([`crate::money::needs_person`]), for this kind only and not for its whole module. For a
+    /// kind whose approval opens a gate (the monthly sheet as the pay gate, T-0244 S6).
+    pub needs_person: bool,
     /// The right that shows its amounts, and which facts are amounts (T-0206).
     pub pay_facts: Option<PayFacts>,
     /// (exact share of the wage, its band): the band is what a reader without the payroll right sees
@@ -93,6 +97,13 @@ const fn decided(job: &'static str) -> DecisionJob {
     }
 }
 
+/// The attendance job: it also hears a returned request, because a returned sheet review opens the sheet again
+/// (T-0244 S6). A returned request of its other kinds changes nothing there.
+const TIME_DECISION: DecisionJob = DecisionJob {
+    job: "time.correction.decided",
+    on_returned: true,
+};
+
 const fn pay(
     permission: &'static str,
     company_wide: bool,
@@ -112,6 +123,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         code: "leave",
         module: "leave",
         money: false,
+        needs_person: false,
         pay_facts: None,
         share_fact: None,
         condition_facts: &["leave_type_code", "days"],
@@ -130,17 +142,19 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         code: "attendance_correction",
         module: "time",
         money: false,
+        needs_person: false,
         pay_facts: None,
         share_fact: None,
         condition_facts: &["work_date"],
         record_type: None,
         task_event: None,
-        decision: decided("time.correction.decided"),
+        decision: TIME_DECISION,
     },
     RequestKindDescriptor {
         code: "short_absence",
         module: "time",
         money: false,
+        needs_person: false,
         pay_facts: None,
         share_fact: None,
         condition_facts: &[
@@ -153,36 +167,59 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         ],
         record_type: None,
         task_event: None,
-        decision: decided("time.correction.decided"),
+        decision: TIME_DECISION,
     },
     // Overtime asked for (T-0207): HR accepts the minutes on the sheet, approval pays nothing.
     RequestKindDescriptor {
         code: "overtime_request",
         module: "time",
         money: false,
+        needs_person: false,
         pay_facts: None,
         share_fact: None,
         condition_facts: &["work_date", "minutes", "worked_minutes"],
         record_type: None,
         task_event: None,
-        decision: decided("time.correction.decided"),
+        decision: TIME_DECISION,
     },
     // A new phone for self check-in (T-0242 slice 3): approved, it becomes the employee's bound phone. Never the key.
     RequestKindDescriptor {
         code: "time.device_binding",
         module: "time",
         money: false,
+        needs_person: false,
         pay_facts: None,
         share_fact: None,
         condition_facts: &["platform", "label"],
         record_type: None,
         task_event: None,
-        decision: decided("time.correction.decided"),
+        decision: TIME_DECISION,
+    },
+    // The monthly sheet sent for review (T-0244 S6): approved, pay reads it as confirmed; returned, rejected or
+    // cancelled, it is open again. Nothing in it is an amount, but its approval is the pay gate: a person
+    // approves it (s879-1). Not `money`: that would make every kind of `time` a money kind.
+    RequestKindDescriptor {
+        code: "attendance_review",
+        module: "time",
+        money: false,
+        needs_person: true,
+        pay_facts: None,
+        share_fact: None,
+        condition_facts: &[
+            "month",
+            "legal_entity_name_ar",
+            "legal_entity_name_en",
+            "employee_count",
+        ],
+        record_type: None,
+        task_event: None,
+        decision: TIME_DECISION,
     },
     RequestKindDescriptor {
         code: "payroll_run",
         module: "payroll",
         money: true,
+        needs_person: false,
         pay_facts: pay(
             "payroll.run.read",
             true,
@@ -220,6 +257,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         code: "loan",
         module: "loans",
         money: true,
+        needs_person: false,
         pay_facts: pay(
             "loans.loan.read",
             false,
@@ -249,6 +287,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         code: "loan_change",
         module: "loans",
         money: true,
+        needs_person: false,
         pay_facts: pay(
             "loans.loan.read",
             false,
@@ -277,6 +316,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         code: "eos_settlement",
         module: "eos",
         money: true,
+        needs_person: false,
         pay_facts: pay("eos.settlement.read", true, &["net_amount"]),
         share_fact: None,
         condition_facts: &["termination_type", "service_days", "net_amount"],
@@ -289,6 +329,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         code: "custody_request",
         module: "custody",
         money: false,
+        needs_person: false,
         pay_facts: None,
         share_fact: None,
         condition_facts: &["kind", "category"],
@@ -300,6 +341,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         code: "letter",
         module: "letters",
         money: false,
+        needs_person: false,
         pay_facts: None,
         share_fact: None,
         condition_facts: &["letter_type", "language"],
@@ -318,6 +360,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         code: "discipline_penalty",
         module: "discipline",
         money: false,
+        needs_person: false,
         pay_facts: pay("discipline.violation.read", false, &["deduction_amount"]),
         share_fact: None,
         condition_facts: &[
@@ -338,6 +381,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         code: "resignation",
         module: "exit",
         money: false,
+        needs_person: false,
         pay_facts: None,
         share_fact: None,
         condition_facts: &[
@@ -479,8 +523,11 @@ mod tests {
             .filter(|decision| decision.on_returned)
             .map(|decision| decision.job)
             .collect();
-        assert_eq!(returned, ["payroll.run.decided"]);
+        assert_eq!(returned, ["time.correction.decided", "payroll.run.decided"]);
         assert_eq!(decisions[0].events().len(), 3);
+        // Attendance opens a returned sheet review again.
+        assert_eq!(decisions[1].job, "time.correction.decided");
+        assert_eq!(decisions[1].events().len(), 4);
         // Payroll reopens a returned run.
         assert_eq!(decisions[2].job, "payroll.run.decided");
         assert_eq!(decisions[2].events().len(), 4);

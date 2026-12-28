@@ -2447,6 +2447,17 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, confirmed_by_membership_id) \
              VALUES ($2, $1::uuid, 1, DATE '2031-01-31', '{}', $3)",
     },
+    // T-0244 S6 (0116): the approval request that reviews a version.
+    FkProbe {
+        constraint: "public.time_sheet_versions.time_sheet_versions_review_request_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: concat!(
+            sheet_probe_cte!(),
+            "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, \
+             confirmed_by_membership_id, review_request_id) \
+             SELECT $2, s.id, 1, DATE '2031-01-31', '{}', $3, $1::uuid FROM s"
+        ),
+    },
     FkProbe {
         constraint: "public.time_sheet_versions.time_sheet_versions_confirmed_by_fk",
         target: FkTarget::Membership,

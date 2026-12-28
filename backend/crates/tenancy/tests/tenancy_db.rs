@@ -945,6 +945,7 @@ async fn setting_rights_follow_the_key_group_and_meta_comes_from_audit() {
             (settings::SHORT_HOURS_DEDUCTION, false),
             (settings::MISSING_PUNCH_DEDUCTION, false),
             (settings::SHEET_OPEN_EXCEPTIONS, true),
+            (settings::SHEET_REVIEW_BY_CHAIN, true),
             (settings::LATE_ROUNDING_MINUTES, false),
             // They limit what may be asked for; each request is still approved by a person (T-0207).
             (settings::SHORT_ABSENCE_MONTH_MINUTES, true),
@@ -1008,6 +1009,7 @@ async fn setting_rights_follow_the_key_group_and_meta_comes_from_audit() {
             settings::SHORT_HOURS_DEDUCTION,
             settings::MISSING_PUNCH_DEDUCTION,
             settings::SHEET_OPEN_EXCEPTIONS,
+            settings::SHEET_REVIEW_BY_CHAIN,
             settings::LATE_ROUNDING_MINUTES,
             settings::SHORT_ABSENCE_MONTH_MINUTES,
             settings::SHORT_ABSENCE_OVER_LIMIT,
