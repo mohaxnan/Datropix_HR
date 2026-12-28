@@ -4007,3 +4007,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - b928-3 (claude-backend, with part B; before the half-day switch is turned on): the Excel attendance report
     (`reports/src/attendance.rs`) and the roster cells still count a day missed beside a half-day leave as one whole absent / leave day;
     the API totals already send `absent_x100`. Print the half there too.
+- Review of PR #936 (T-0152 web, HR confirms the exit lines), 2026-12-28:
+  - q936-1 (claude-web): Saving the custody section, or recalculating, rebuilds the exit section and drops a tick that was not saved; the "not saved" stop is then gone too. The page shows "Not deducted" and the warning, but nothing says that the tick was lost. The same happens to unsaved custody choices when the exit amounts are saved. Keep the values, or ask first.
+  - q936-2 (claude-web): When HR clears the contract amount and confirms both amounts in one save, the page says that the amounts changed "because the employee's data changed". The advice to check is right, the reason is not: the amount changed because the contract amount was removed.
+  - u936-1 (claude-web): The footer of the printed settlement names only Articles 84, 85 and 87, while the document can now carry lines under Articles 76 and 77. Name the articles of the lines that are there.
+  - u936-2 (claude-web): The Arabic notice and basis texts always use "يومًا"; 3 to 10 days need "أيام" (for example "10 أيام"), and 1 and 2 have their own forms. Use the plural forms of i18n.
