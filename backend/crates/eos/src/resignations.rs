@@ -20,13 +20,15 @@
 //!
 //! Not in this slice: a request sent by HR for somebody else, papers, a company list of reasons.
 
-use access::Caller;
+use std::sync::Arc;
+
+use access::{Caller, Target};
 use approvals::config::BuiltinType;
-use approvals::requests::SubmitInput;
+use approvals::requests::{Decision, SubmitInput};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use db::TenantTx;
-use kernel::{AppError, CivilDate, PageInfo, PageRequest, Timestamp};
+use kernel::{AppError, CivilDate, Clock, PageInfo, PageRequest, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
@@ -202,7 +204,29 @@ pub struct ResignationRequest {
     pub case_problem: Option<ResignationCaseProblem>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub decided_at: Option<Timestamp>,
+    /// The day the company accepted the resignation: the Saudi day of the final approval. Null unless
+    /// APPROVED; nothing is ever accepted by the passing of days.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub accepted_on: Option<CivilDate>,
+    /// Days since it was sent, while it waits for a decision (0 = sent today); null once decided.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub open_days: Option<i32>,
+    /// APPROVED, then taken back with the company's agreement: the day HR recorded it by cancelling the
+    /// exit case as WITHDRAWN (who and why are on the case).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub withdrawal_recorded_on: Option<CivilDate>,
     pub created_at: Timestamp,
+}
+
+impl ResignationRequest {
+    /// With the days it has waited on `today`.
+    fn on(mut self, today: NaiveDate) -> Self {
+        self.open_days = (self.status == ResignationStatus::Pending).then(|| {
+            let days = (today - self.requested_on.as_naive()).num_days().max(0);
+            i32::try_from(days).unwrap_or(i32::MAX)
+        });
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -255,11 +279,21 @@ pub struct ResignationFilter {
     pub employee_id: Option<Uuid>,
 }
 
+// `updated_at` of a decided request is the moment its decision was applied: it never changes again. The exit
+// case that was open then is the one an approval with OPEN_CASE found.
 macro_rules! request_columns {
     () => {
         "id, employee_id, requested_on, last_working_day, reason_code, reason_note, notice_required_days, \
          notice_given_days, notice_shortfall_days, status, approval_request_id, exit_case_id, case_problem, \
-         decided_at, created_at"
+         decided_at, created_at, \
+         (SELECT c.cancelled_at FROM exit_cases c WHERE c.tenant_id = resignation_requests.tenant_id \
+            AND resignation_requests.status = 'APPROVED' AND c.cancel_reason = 'WITHDRAWN' \
+            AND (c.id = resignation_requests.exit_case_id \
+                 OR (resignation_requests.case_problem = 'OPEN_CASE' \
+                     AND c.employee_id = resignation_requests.employee_id \
+                     AND c.created_at <= resignation_requests.updated_at \
+                     AND c.cancelled_at >= resignation_requests.updated_at)) \
+          ORDER BY c.cancelled_at LIMIT 1) AS withdrawal_recorded_at"
     };
 }
 
@@ -272,6 +306,9 @@ fn to_request(row: &PgRow) -> Result<ResignationRequest, sqlx::Error> {
     let problem: Option<String> = row.try_get("case_problem")?;
     let decided: Option<DateTime<Utc>> = row.try_get("decided_at")?;
     let created: DateTime<Utc> = row.try_get("created_at")?;
+    let withdrawn: Option<DateTime<Utc>> = row.try_get("withdrawal_recorded_at")?;
+    let civil = |at: DateTime<Utc>| CivilDate::from_naive(approvals::saudi_date(at));
+    let status = ResignationStatus::from_db(&status).ok_or_else(unknown)?;
     Ok(ResignationRequest {
         id: row.try_get("id")?,
         employee_id: row.try_get("employee_id")?,
@@ -282,11 +319,16 @@ fn to_request(row: &PgRow) -> Result<ResignationRequest, sqlx::Error> {
         notice_required_days: row.try_get("notice_required_days")?,
         notice_given_days: row.try_get("notice_given_days")?,
         notice_shortfall_days: row.try_get("notice_shortfall_days")?,
-        status: ResignationStatus::from_db(&status).ok_or_else(unknown)?,
+        status,
         approval_request_id: row.try_get("approval_request_id")?,
         exit_case_id: row.try_get("exit_case_id")?,
         case_problem: problem.map(|_| ResignationCaseProblem::OpenCase),
         decided_at: decided.map(Timestamp::from_datetime),
+        accepted_on: decided
+            .filter(|_| status == ResignationStatus::Approved)
+            .map(civil),
+        open_days: None,
+        withdrawal_recorded_on: withdrawn.map(civil),
         created_at: Timestamp::from_datetime(created),
     })
 }
@@ -323,19 +365,122 @@ async fn load(
         .map_err(query_failed("decode resignation request"))
 }
 
-/// The request that opened exit case `case_id`, if one did.
+/// The request that opened exit case `case_id`, if one did, and the day the company accepted it.
 pub(crate) async fn of_exit_case(
     tx: &mut TenantTx,
     case_id: Uuid,
-) -> Result<Option<Uuid>, AppError> {
-    sqlx::query_scalar(
-        "SELECT id FROM resignation_requests WHERE tenant_id = $1 AND exit_case_id = $2",
+) -> Result<Option<(Uuid, Option<CivilDate>)>, AppError> {
+    let found: Option<(Uuid, Option<DateTime<Utc>>)> = sqlx::query_as(
+        "SELECT id, decided_at FROM resignation_requests WHERE tenant_id = $1 AND exit_case_id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(case_id)
     .fetch_optional(&mut **tx)
     .await
-    .map_err(query_failed("find the resignation request of an exit case"))
+    .map_err(query_failed("find the resignation request of an exit case"))?;
+    Ok(found.map(|(id, decided)| {
+        let accepted = decided.map(|at| CivilDate::from_naive(approvals::saudi_date(at)));
+        (id, accepted)
+    }))
+}
+
+/// The APPROVED request that stands on the open exit case `case_id` (d876-2): it opened the case, or its
+/// approval found the case already open (OPEN_CASE).
+pub(crate) async fn approved_on_case(
+    tx: &mut TenantTx,
+    case_id: Uuid,
+) -> Result<Option<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "SELECT r.id FROM resignation_requests r JOIN exit_cases c ON c.tenant_id = r.tenant_id AND c.id = $2 \
+         WHERE r.tenant_id = $1 AND r.status = 'APPROVED' \
+           AND (r.exit_case_id = c.id OR (r.case_problem = 'OPEN_CASE' AND r.employee_id = c.employee_id \
+                AND c.created_at <= r.updated_at)) \
+         ORDER BY r.updated_at DESC LIMIT 1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(case_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find the approved resignation of an exit case"))
+}
+
+/// Whether the employee of a request is still active, and its last working day. `None` = unknown request.
+async fn standing(tx: &mut TenantTx, id: Uuid) -> Result<Option<(bool, NaiveDate)>, AppError> {
+    let Some(request) = load(tx, id, false).await? else {
+        return Ok(None);
+    };
+    let active = people::directory::employee_facts(tx, request.employee_id)
+        .await?
+        .is_some_and(|facts| facts.active);
+    Ok(Some((active, request.last_working_day.as_naive())))
+}
+
+fn no_longer_active() -> AppError {
+    conflict(
+        "The employee is no longer active.",
+        "employee_id",
+        "INACTIVE",
+    )
+}
+
+/// The decide guard of resignation requests (s938-3, s876-6), for every engine that decides or resubmits:
+/// - the final approval is refused (409 `employee_id` INACTIVE) once the employee is no longer active.
+///   Rejecting, returning and withdrawing stay possible;
+/// - a returned request is not sent again by an inactive employee (the same 409), nor after its last
+///   working day has passed (409 `last_working_day` IN_THE_PAST: he withdraws it and asks again).
+struct ResignationGuard {
+    clock: Arc<dyn Clock>,
+}
+
+/// The guard of resignation requests (wired by the composition root with the other modules' guards).
+pub fn decide_guard(clock: Arc<dyn Clock>) -> Arc<dyn approvals::DecideGuard> {
+    Arc::new(ResignationGuard { clock })
+}
+
+impl approvals::DecideGuard for ResignationGuard {
+    fn check<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        attempt: approvals::DecideAttempt<'a>,
+    ) -> approvals::GuardFuture<'a> {
+        Box::pin(async move {
+            let (Some(RESIGNATION_MODULE), Decision::Approve, true, Some(id)) = (
+                attempt.module,
+                attempt.decision,
+                attempt.last_step,
+                attempt.entity_ref,
+            ) else {
+                return Ok(());
+            };
+            match standing(tx, id).await? {
+                Some((false, _)) => Err(no_longer_active()),
+                _ => Ok(()),
+            }
+        })
+    }
+
+    fn check_resubmit<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        attempt: approvals::ResubmitAttempt<'a>,
+    ) -> approvals::GuardFuture<'a> {
+        Box::pin(async move {
+            let (Some(RESIGNATION_MODULE), Some(id)) = (attempt.module, attempt.entity_ref) else {
+                return Ok(());
+            };
+            match standing(tx, id).await? {
+                Some((false, _)) => Err(no_longer_active()),
+                Some((true, last)) if last < approvals::saudi_date(self.clock.now()) => {
+                    Err(conflict(
+                        "The last working day of this request has passed. Withdraw it and send a new one.",
+                        "last_working_day",
+                        "IN_THE_PAST",
+                    ))
+                }
+                _ => Ok(()),
+            }
+        })
+    }
 }
 
 // --- rules (pure) --------------------------------------------------------------------------------
@@ -456,6 +601,8 @@ pub async fn mine(module: &Eos, caller: &Caller<'_>) -> Result<MyResignationRequ
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("decode resignation request"))?;
     tx.commit().await?;
+    let today = module.today();
+    let items = items.into_iter().map(|item| item.on(today)).collect();
     Ok(MyResignationRequests { available, items })
 }
 
@@ -590,7 +737,7 @@ pub async fn create(
         .await?
         .ok_or_else(AppError::internal)?;
     tx.commit().await?;
-    Ok(created)
+    Ok(created.on(today))
 }
 
 /// `POST /v1/me/resignation-requests/{request_id}/withdraw`: the employee takes his PENDING request
@@ -726,6 +873,8 @@ pub async fn list(
     let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
     let more = items.len() > limit;
     items.truncate(limit);
+    let today = module.today();
+    let mut items: Vec<ResignationRequest> = items.into_iter().map(|item| item.on(today)).collect();
     for item in &mut items {
         item.reason_note = None;
     }
@@ -741,8 +890,10 @@ pub async fn list(
     Ok(ResignationRequestPage { items, page })
 }
 
-/// `GET /v1/eos/resignation-requests/{request_id}`. Needs `eos.exit.read` (company-wide). With the
-/// note. 404 unknown (another company's id included).
+/// `GET /v1/eos/resignation-requests/{request_id}`. For who holds `eos.exit.read` (company-wide) and for
+/// whoever is a step of the request's own approval path (s876-8): this is where an approver reads the reason
+/// and the note, which are never approval facts. Anyone else: 403, the employee himself included (he reads
+/// his own under `/v1/me`). 404 unknown (another company's id included) for a holder of the right.
 pub async fn get(
     module: &Eos,
     caller: &Caller<'_>,
@@ -752,12 +903,31 @@ pub async fn get(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, EXIT_READ).await?;
-    let found = load(&mut tx, id, false)
+    let found = load(&mut tx, id, false).await?;
+    let reads_exits = caller
+        .access
+        .grants(&mut tx, &caller.principal, EXIT_READ)
         .await?
-        .ok_or_else(AppError::not_found)?;
+        .covers(&caller.principal, &Target::Tenant);
+    if !reads_exits {
+        let approval = found
+            .as_ref()
+            .and_then(|request| request.approval_request_id);
+        let in_path = match approval {
+            Some(approval) => {
+                let engine = &module.approvals;
+                approvals::requests::is_in_path(engine, &mut tx, &caller.principal, approval)
+                    .await?
+            }
+            None => false,
+        };
+        if !in_path {
+            return Err(access::AccessDenied.into());
+        }
+    }
+    let found = found.ok_or_else(AppError::not_found)?;
     tx.commit().await?;
-    Ok(found)
+    Ok(found.on(module.today()))
 }
 
 // --- the decision (worker) -----------------------------------------------------------------------
@@ -796,10 +966,16 @@ pub(crate) async fn decide(
     } else {
         None
     };
+    // The moment of the decision itself, not of this job: its day is the day of acceptance (d876-1).
+    let decided_at = approvals::requests::decided_at(tx, approval)
+        .await?
+        .unwrap_or_else(Utc::now);
+    let accepted_on =
+        (status == ResignationStatus::Approved).then(|| approvals::saudi_date(decided_at));
     let problem = (status == ResignationStatus::Approved && exit_case.is_none())
         .then_some(ResignationCaseProblem::OpenCase);
     sqlx::query(
-        "UPDATE resignation_requests SET status = $3, exit_case_id = $4, case_problem = $5, decided_at = now() \
+        "UPDATE resignation_requests SET status = $3, exit_case_id = $4, case_problem = $5, decided_at = $6 \
          WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -807,6 +983,7 @@ pub(crate) async fn decide(
     .bind(status.db_value())
     .bind(exit_case)
     .bind(problem.map(ResignationCaseProblem::db_value))
+    .bind(decided_at)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("decide resignation request"))?;
@@ -821,7 +998,7 @@ pub(crate) async fn decide(
             before: Some(json!({ "status": current.status })),
             after: Some(json!({
                 "status": status, "employee_id": current.employee_id, "exit_case_id": exit_case,
-                "case_problem": problem,
+                "case_problem": problem, "accepted_on": accepted_on,
             })),
         },
     )

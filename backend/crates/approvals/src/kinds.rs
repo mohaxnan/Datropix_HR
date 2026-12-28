@@ -39,6 +39,11 @@ pub struct RequestKindDescriptor {
     /// money kind ([`crate::money::needs_person`]), for this kind only and not for its whole module. For a
     /// kind whose approval opens a gate (the monthly sheet as the pay gate, T-0244 S6).
     pub needs_person: bool,
+    /// A person rejects it too: no AUTO_REJECT step (s938-2). Only with `needs_person`.
+    pub person_rejects: bool,
+    /// Who opens a request of it without being a party or a step of its path: the company-wide right of the
+    /// owning module, besides `approvals.request.read` (s876-1). `None` = `approvals.request.read` alone.
+    pub reader_right: Option<Permission>,
     /// The right that shows its amounts, and which facts are amounts (T-0206).
     pub pay_facts: Option<PayFacts>,
     /// (exact share of the wage, its band): the band is what a reader without the payroll right sees
@@ -124,6 +129,8 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         module: "leave",
         money: false,
         needs_person: false,
+        person_rejects: false,
+        reader_right: None,
         pay_facts: None,
         share_fact: None,
         condition_facts: &["leave_type_code", "days"],
@@ -143,6 +150,8 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         module: "time",
         money: false,
         needs_person: false,
+        person_rejects: false,
+        reader_right: None,
         pay_facts: None,
         share_fact: None,
         condition_facts: &["work_date"],
@@ -155,6 +164,8 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         module: "time",
         money: false,
         needs_person: false,
+        person_rejects: false,
+        reader_right: None,
         pay_facts: None,
         share_fact: None,
         condition_facts: &[
@@ -175,6 +186,8 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         module: "time",
         money: false,
         needs_person: false,
+        person_rejects: false,
+        reader_right: None,
         pay_facts: None,
         share_fact: None,
         condition_facts: &["work_date", "minutes", "worked_minutes"],
@@ -188,6 +201,8 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         module: "time",
         money: false,
         needs_person: false,
+        person_rejects: false,
+        reader_right: None,
         pay_facts: None,
         share_fact: None,
         condition_facts: &["platform", "label"],
@@ -203,6 +218,8 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         module: "time",
         money: false,
         needs_person: true,
+        person_rejects: false,
+        reader_right: None,
         pay_facts: None,
         share_fact: None,
         condition_facts: &[
@@ -220,6 +237,8 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         module: "payroll",
         money: true,
         needs_person: false,
+        person_rejects: false,
+        reader_right: None,
         pay_facts: pay(
             "payroll.run.read",
             true,
@@ -258,6 +277,8 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         module: "loans",
         money: true,
         needs_person: false,
+        person_rejects: false,
+        reader_right: None,
         pay_facts: pay(
             "loans.loan.read",
             false,
@@ -288,6 +309,8 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         module: "loans",
         money: true,
         needs_person: false,
+        person_rejects: false,
+        reader_right: None,
         pay_facts: pay(
             "loans.loan.read",
             false,
@@ -317,6 +340,8 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         module: "eos",
         money: true,
         needs_person: false,
+        person_rejects: false,
+        reader_right: None,
         pay_facts: pay("eos.settlement.read", true, &["net_amount"]),
         share_fact: None,
         condition_facts: &["termination_type", "service_days", "net_amount"],
@@ -330,6 +355,8 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         module: "custody",
         money: false,
         needs_person: false,
+        person_rejects: false,
+        reader_right: None,
         pay_facts: None,
         share_fact: None,
         condition_facts: &["kind", "category"],
@@ -342,6 +369,8 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         module: "letters",
         money: false,
         needs_person: false,
+        person_rejects: false,
+        reader_right: None,
         pay_facts: None,
         share_fact: None,
         condition_facts: &["letter_type", "language"],
@@ -361,6 +390,8 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         module: "discipline",
         money: false,
         needs_person: false,
+        person_rejects: false,
+        reader_right: None,
         pay_facts: pay("discipline.violation.read", false, &["deduction_amount"]),
         share_fact: None,
         condition_facts: &[
@@ -377,12 +408,14 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
     // `exit`, not `eos`: a resignation moves no money, the settlement that follows is its own kind.
     // The company switches it on itself (`config::ensure_optional_builtin_type`). The reason he gives
     // is NOT a fact: a path chosen by it would tell the reason to people who may not read it.
-    // A person always decides it, never the system or the clock (s876-4).
+    // A person always decides it, both ways, never the system or the clock (s876-4, s938-2).
     RequestKindDescriptor {
         code: "resignation",
         module: "exit",
         money: false,
         needs_person: true,
+        person_rejects: true,
+        reader_right: Some(Permission::new("eos.exit.read")),
         pay_facts: None,
         share_fact: None,
         condition_facts: &[
@@ -409,6 +442,29 @@ const LOAN_APPROVED: TaskEvent = TaskEvent {
 /// The descriptor of the built-in kind `code`.
 pub fn kind(code: &str) -> Option<&'static RequestKindDescriptor> {
     REQUEST_KINDS.iter().find(|kind| kind.code == code)
+}
+
+/// Built-in kinds NOBODY may switch on yet: the server refuses to enable them on every path (s938-1).
+/// `resignation` waits for the rest of T-0257 S1b, its screens and the legal answer of T-0276. To lift the
+/// hold, take the code out of this list; nothing else changes.
+pub const NOT_READY_KINDS: &[&str] = &["resignation"];
+
+/// The field error code (on `enabled`) of a kind of [`NOT_READY_KINDS`].
+pub const KIND_NOT_READY: &str = "KIND_NOT_READY";
+
+/// 409 `enabled` [`KIND_NOT_READY`] when the built-in kind `code` would be switched on although it is held.
+/// A company's own type that holds the code is not the kind.
+pub(crate) fn check_ready(
+    code: &str,
+    module: Option<&str>,
+    enabled: bool,
+) -> Result<(), kernel::AppError> {
+    if !enabled || !NOT_READY_KINDS.contains(&code) || is_taken_builtin_code(code, module) {
+        return Ok(());
+    }
+    let mut refused = crate::conflict("This kind of request cannot be switched on yet.");
+    refused.details = vec![crate::field_error("enabled", KIND_NOT_READY)];
+    Err(refused)
 }
 
 /// Does a type of `module` take the code of a built-in kind that is not its own (s876-3)? The decision
@@ -532,6 +588,21 @@ mod tests {
         }
         assert!(!is_taken_builtin_code("resignation.other", None));
         assert!(!is_taken_builtin_code("company_x", Some("exit")));
+    }
+
+    /// s938-1: a held kind is refused only when it would be switched on, and only as the kind itself.
+    #[test]
+    fn a_held_kind_cannot_be_switched_on() {
+        for code in NOT_READY_KINDS {
+            let module = kind(code).map(|kind| kind.module);
+            let refused = check_ready(code, module, true).unwrap_err();
+            assert_eq!(refused.code, kernel::ErrorCode::Conflict);
+            assert_eq!(refused.details[0].field, "enabled");
+            assert_eq!(refused.details[0].code, KIND_NOT_READY);
+            assert!(check_ready(code, module, false).is_ok());
+            assert!(check_ready(code, None, true).is_ok());
+        }
+        assert!(check_ready("leave", Some("leave"), true).is_ok());
     }
 
     #[test]

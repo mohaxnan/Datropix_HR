@@ -185,6 +185,14 @@ pub struct DecideAttempt<'a> {
     pub last_step: bool,
 }
 
+/// What a [`DecideGuard`] sees of a request sent again: codes and ids only.
+#[derive(Debug, Clone, Copy)]
+pub struct ResubmitAttempt<'a> {
+    pub request_type_code: &'a str,
+    pub module: Option<&'a str>,
+    pub entity_ref: Option<Uuid>,
+}
+
 /// The future a [`DecideGuard`] returns.
 pub type GuardFuture<'a> = Pin<Box<dyn Future<Output = Result<(), AppError>> + Send + 'a>>;
 
@@ -195,6 +203,15 @@ pub type GuardFuture<'a> = Pin<Box<dyn Future<Output = Result<(), AppError>> + S
 /// refuses the decision with that error.
 pub trait DecideGuard: Send + Sync {
     fn check<'a>(&'a self, tx: &'a mut TenantTx, attempt: DecideAttempt<'a>) -> GuardFuture<'a>;
+
+    /// The same for a RETURNED request its requester sends again (s938-3): `Err` refuses it. Default: allowed.
+    fn check_resubmit<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _attempt: ResubmitAttempt<'a>,
+    ) -> GuardFuture<'a> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 /// Somebody the path does not name is about to take a step over (T-0206): ids and codes only.
@@ -282,6 +299,23 @@ impl Approvals {
     pub fn with_taken_back(mut self, module: Arc<dyn TakenBack>) -> Self {
         self.taken_back.push(module);
         self
+    }
+
+    /// Asks every decide guard about a request sent again; the first refusal wins.
+    pub(crate) async fn check_resubmit(
+        &self,
+        tx: &mut TenantTx,
+        request: &engine::RequestRow,
+    ) -> Result<(), AppError> {
+        for guard in &self.decide_guards {
+            let attempt = ResubmitAttempt {
+                request_type_code: &request.type_code,
+                module: request.module.as_deref(),
+                entity_ref: request.entity_ref,
+            };
+            guard.check_resubmit(tx, attempt).await?;
+        }
+        Ok(())
     }
 
     /// Asks the guards of the request's type; the first refusal wins. A type that needs a guard and has

@@ -79,6 +79,7 @@ fn decide_guards() -> Vec<Arc<dyn approvals::DecideGuard>> {
         discipline::decide_guard(Arc::new(SystemClock)),
         loans::decide_guard(Arc::new(SystemClock)),
         ::leave::approval_check::decide_guard(),
+        ::eos::resignations::decide_guard(Arc::new(SystemClock)),
     ]
 }
 
@@ -107,6 +108,18 @@ mod tests {
             checked += 1;
         }
         assert_eq!(checked, 5);
+        // The rights that open a request besides its path (s876-1).
+        for kind in approvals::kinds::REQUEST_KINDS {
+            if let Some(right) = kind.reader_right {
+                assert!(
+                    crate::routes::PERMISSION_REGISTRY
+                        .get(right.code())
+                        .is_some(),
+                    "{}",
+                    kind.code
+                );
+            }
+        }
     }
 
     /// The generic cancel endpoint's engine refuses the subject's own penalty cancel and nothing
