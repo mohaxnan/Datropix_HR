@@ -1,4 +1,4 @@
-import { Columns3Icon, FileUpIcon, ListFilterIcon, PlusIcon, SearchIcon, UsersIcon } from 'lucide-react';
+import { Columns3Icon, FileSpreadsheetIcon, FileUpIcon, ListFilterIcon, PlusIcon, SearchIcon, UsersIcon } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { usePeopleTranslation } from './usePeopleTranslation';
 import { Link, navigate } from '@/app/router';
@@ -280,6 +280,16 @@ export function EmployeesPage() {
   const filtered = Object.values(filters).some((value) => value !== '');
   const card = activeCard(filters);
   const pressed = card && card !== 'ALL' ? card : null;
+  const updateLink =
+    can(PERMISSION.employeeWrite) || can(PERMISSION.personalWrite) ? (
+      <Button asChild variant="outline">
+        {/* The filters come along: the file can hold just the people shown here. */}
+        <Link href={`${PEOPLE_PATHS.fileUpdate}${listSearch(filters, DEFAULT_ORDER, null)}`}>
+          <FileSpreadsheetIcon aria-hidden="true" />
+          {t('fileUpdate.open')}
+        </Link>
+      </Button>
+    ) : null;
   const addButton = can(PERMISSION.employeeWrite) ? (
     <>
       <Button asChild variant="outline">
@@ -301,7 +311,7 @@ export function EmployeesPage() {
 
   return (
     <>
-      <PageHeader title={t('list.title')} subtitle={t('list.subtitle')} actions={addButton} />
+      <PageHeader title={t('list.title')} subtitle={t('list.subtitle')} actions={<>{updateLink}{addButton}</>} />
       {can(PERMISSION.employeeWrite) ? <DraftsLine /> : null}
 
       <div className="mb-4 flex flex-col gap-2">

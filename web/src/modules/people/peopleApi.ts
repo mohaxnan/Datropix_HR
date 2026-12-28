@@ -18,6 +18,18 @@ function compact<T extends object>(query: T): T {
 
 export const PEOPLE_PAGE_SIZE = 25;
 
+export type FileUpdateExportQuery = Omit<EmployeeListQuery, 'limit' | 'cursor' | 'columns' | 'sort' | 'descending' | 'custom_columns'> & {
+  columns: string;
+  lacking_only: boolean;
+};
+
+/** The contract types binary content as `string`; the browser sends the bytes themselves. */
+const excelBody = (content: ArrayBuffer) => ({
+  headers: { 'Content-Type': 'application/octet-stream' },
+  body: content as unknown as string,
+  bodySerializer: (body: unknown) => body as BodyInit,
+});
+
 /** Every people call (PROTOCOL §4: the generated client only). */
 export const peopleApi = {
   listEmployees: (client: ApiClient, query: EmployeeListQuery) =>
@@ -28,6 +40,13 @@ export const peopleApi = {
   /** The same people as `listEmployees` finds, in its order, as a workbook; `columns` = codes in the order of the file. */
   downloadEmployees: (client: ApiClient, filters: Omit<EmployeeListQuery, 'limit' | 'cursor' | 'columns'>, columns: string) =>
     client.GET('/v1/people/employees/xlsx', { params: { query: compact({ ...filters, columns }) }, parseAs: 'blob' }),
+  /** Many files from one Excel file (T-0151): the file to fill in, then the same bytes to check, save and get the rejected rows. */
+  exportFileUpdate: (client: ApiClient, query: FileUpdateExportQuery) =>
+    client.GET('/v1/people/employees/file-update/export', { params: { query }, parseAs: 'blob' }),
+  checkFileUpdate: (client: ApiClient, content: ArrayBuffer) => client.POST('/v1/people/employees/file-update/check', excelBody(content)),
+  commitFileUpdate: (client: ApiClient, content: ArrayBuffer) => client.POST('/v1/people/employees/file-update/commit', excelBody(content)),
+  rejectedFileUpdateRows: (client: ApiClient, content: ArrayBuffer) =>
+    client.POST('/v1/people/employees/file-update/rejected', { parseAs: 'blob', ...excelBody(content) }),
   /** Saved views of the list (T-0239): the reader's own, then those shared with the company. */
   listEmployeeViews: (client: ApiClient) => client.GET('/v1/people/employee-views'),
   createEmployeeView: (client: ApiClient, body: EmployeeViewInput) => client.POST('/v1/people/employee-views', { body }),
