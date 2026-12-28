@@ -4,15 +4,18 @@
 
 mod sheet_world;
 
-use access::Principal;
+use access::testing::member;
+use access::{DataScope, Principal};
 use attendance::LeaveSpan;
 use attendance::compute::{PunchDirection, local_instant};
 use attendance::policies::TimePolicyKind;
 use attendance::policies::manage::{self, TimePolicyInput};
 use attendance::punch_location::{PunchChannel, PunchLocationMode, PunchLocationRules};
-use attendance::punch_reminders::{self, SCHEDULE};
+use attendance::punch_reminders::{self, PunchReminderMutes, SCHEDULE};
+use attendance::shifts::ShiftInput;
 use audit::RequestMeta;
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use kernel::ErrorCode;
 use serde_json::json;
 use tenancy::settings::{PUNCH_REMINDER_KEYS, SELF_PUNCH_ENABLED};
 use uuid::Uuid;
@@ -359,6 +362,136 @@ async fn a_site_in_another_time_zone_is_reminded_at_its_local_time() {
     // The others at 07:50 Saudi time; he is not reminded a second time.
     assert_eq!(run(&w, at(14, 7, 50)).await, 3);
     assert_eq!(reminders(&w, &w.staff).await.len(), 1);
+    w.db.drop_database().await;
+}
+
+/// q883-1: a shift that starts at midnight has its "before start" on the evening before.
+#[tokio::test]
+async fn a_shift_starting_just_after_midnight_is_reminded_the_evening_before() {
+    let w = world().await;
+    // The world's clock stands on Friday 11 December: a new default pattern applies from the next day.
+    attendance::shifts::create(
+        &w.module,
+        &caller(&w.owner),
+        &RequestMeta::default(),
+        &ShiftInput {
+            code: "NIGHT".into(),
+            name_ar: "وردية ليلية".into(),
+            name_en: "Night shift".into(),
+            start_time: "00:00".into(),
+            end_time: "08:00".into(),
+            grace_minutes: 15,
+            work_days: vec![7, 1, 2, 3, 4],
+            is_default: true,
+            active: true,
+        },
+    )
+    .await
+    .unwrap();
+    set(&w, SELF_PUNCH_ENABLED, json!(true)).await;
+    policy(&w, "Everybody", &[], PunchLocationMode::Anywhere).await;
+    minutes(&w, [30, 0, 0, 0]).await;
+
+    // Monday's shift starts at 00:00: the reminder comes on Sunday at 23:30, for Monday.
+    assert_eq!(run(&w, at(13, 23, 29)).await, 0);
+    assert_eq!(run(&w, at(13, 23, 30)).await, 4);
+    assert_eq!(reminders(&w, &w.staff).await, ["2026-12-14.BEFORE_START"]);
+    // After midnight the same reminder is not sent a second time.
+    assert_eq!(run(&w, at(14, 0, 0)).await, 0);
+    assert_eq!(run(&w, at(14, 0, 5)).await, 0);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn an_employee_mutes_before_start_and_before_end_for_himself_only() {
+    let w = world().await;
+    ready(&w).await;
+    let staff = caller(&w.staff);
+
+    // Nothing muted at first; the company's minutes are shown.
+    let mine = punch_reminders::mine(&w.module, &staff).await.unwrap();
+    assert_eq!(
+        (
+            mine.before_start_minutes,
+            mine.before_late_minutes,
+            mine.before_end_minutes,
+            mine.after_end_minutes
+        ),
+        (Some(10), Some(5), Some(5), Some(5))
+    );
+    assert_eq!(mine.muted, PunchReminderMutes::default());
+
+    let both = PunchReminderMutes {
+        before_start: true,
+        before_end: true,
+    };
+    let stored = punch_reminders::set_mine(&w.module, &staff, &RequestMeta::default(), &both)
+        .await
+        .unwrap();
+    assert_eq!(stored.muted, both);
+    // The same choice again writes nothing new.
+    punch_reminders::set_mine(&w.module, &staff, &RequestMeta::default(), &both)
+        .await
+        .unwrap();
+    let audited = "SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND action = 'time.punch_reminder.mute'";
+    assert_eq!(count(&w, audited).await, 1);
+    assert_eq!(
+        count(
+            &w,
+            "SELECT count(*) FROM time_punch_reminder_mutes WHERE tenant_id = $1"
+        )
+        .await,
+        1
+    );
+    // Somebody else's own choices are untouched.
+    let other = punch_reminders::mine(&w.module, &caller(&w.hr))
+        .await
+        .unwrap();
+    assert_eq!(other.muted, PunchReminderMutes::default());
+
+    // Before start: the three others only. Before late cannot be muted: he gets it.
+    assert_eq!(run(&w, at(14, 7, 50)).await, 3);
+    assert!(reminders(&w, &w.staff).await.is_empty());
+    assert_eq!(run(&w, at(14, 8, 10)).await, 4);
+    assert_eq!(reminders(&w, &w.staff).await, ["2026-12-14.BEFORE_LATE"]);
+    // He checks in: before end is muted, after end is not.
+    w.clock.set(at(14, 8, 12));
+    manual_punch(&w, w.staff_employee, PunchDirection::In, at(14, 8, 12)).await;
+    assert_eq!(run(&w, at(14, 16, 55)).await, 0);
+    assert_eq!(run(&w, at(14, 17, 5)).await, 1);
+    assert_eq!(
+        reminders(&w, &w.staff).await,
+        ["2026-12-14.BEFORE_LATE", "2026-12-14.AFTER_END"]
+    );
+
+    // He takes one mute back: the next day's "before start" comes again; "before end" stays muted.
+    let one = PunchReminderMutes {
+        before_start: false,
+        before_end: true,
+    };
+    punch_reminders::set_mine(&w.module, &staff, &RequestMeta::default(), &one)
+        .await
+        .unwrap();
+    assert_eq!(count(&w, audited).await, 2);
+    assert_eq!(run(&w, at(15, 7, 50)).await, 4);
+
+    // A member without an employee has nothing to mute: 404, nothing written.
+    let own = [("employee", DataScope::OwnSelf)];
+    let unlinked = member(w.db.migrator(), w.db.app_user(), w.tenant, &own).await;
+    let error = punch_reminders::mine(&w.module, &caller(&unlinked))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    let error = punch_reminders::set_mine(
+        &w.module,
+        &caller(&unlinked),
+        &RequestMeta::default(),
+        &both,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    assert_eq!(count(&w, audited).await, 2);
     w.db.drop_database().await;
 }
 

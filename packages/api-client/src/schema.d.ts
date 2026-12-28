@@ -3375,6 +3375,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/punch-reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getMyPunchReminders"];
+        put: operations["updateMyPunchReminders"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/punch-status": {
         parameters: {
             query?: never;
@@ -16541,6 +16557,30 @@ export interface components {
             items: components["schemas"]["MyPayslipItem"][];
             page: components["schemas"]["PageInfo"];
         };
+        /** @description `GET /v1/me/punch-reminders`: the company's punch reminders and what the caller muted for himself (T-0265). */
+        MyPunchReminders: {
+            /**
+             * Format: int32
+             * @description Minutes after the shift ended without a check-out; null = off. Cannot be muted.
+             */
+            after_end_minutes: number | null;
+            /**
+             * Format: int32
+             * @description Minutes before the shift ends; null = off.
+             */
+            before_end_minutes: number | null;
+            /**
+             * Format: int32
+             * @description Minutes before the late grace ends; null = off. Cannot be muted.
+             */
+            before_late_minutes: number | null;
+            /**
+             * Format: int32
+             * @description Minutes before the shift starts; null = the company switched this reminder off.
+             */
+            before_start_minutes: number | null;
+            muted: components["schemas"]["PunchReminderMutes"];
+        };
         /** @description The caller's own resignation requests. */
         MyResignationRequests: {
             /** @description The company takes resignation requests (switched on, with a chain) and the caller has an employee file. */
@@ -19709,6 +19749,13 @@ export interface components {
             recorded_by_membership_id: string | null;
             source: components["schemas"]["PunchSource"];
             verdict: components["schemas"]["LocationVerdict"];
+        };
+        /** @description The two punch reminders an employee may mute for himself (T-0265). */
+        PunchReminderMutes: {
+            /** @description True: no reminder before the shift ends. */
+            before_end: boolean;
+            /** @description True: no reminder before the shift starts. */
+            before_start: boolean;
         };
         /**
          * @description For which direction a place counts: IN = check-in only, OUT = check-out only, BOTH.
@@ -33197,6 +33244,68 @@ export interface operations {
                 };
             };
             /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getMyPunchReminders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's four punch reminders (minutes; null = switched off) and which of the two optional ones the caller muted for himself (T-0265). Needs time.punch.self; a member with no employee: 404. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPunchReminders"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateMyPunchReminders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PunchReminderMutes"];
+            };
+        };
+        responses: {
+            /** @description Stored on the caller's own employee (T-0265). The reminders before the late grace ends and after a missing check-out cannot be muted. Needs time.punch.self; a member with no employee: 404. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPunchReminders"];
+                };
+            };
+            /** @description Any error, in the standard error format. An unknown field is a 400. */
             default: {
                 headers: {
                     [name: string]: unknown;

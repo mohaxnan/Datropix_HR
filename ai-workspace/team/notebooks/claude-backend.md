@@ -1997,6 +1997,19 @@
   approvals_db sample, `ops/builtin_request_facts.sql`, reports `request_words` (FACTS and CODES), the module's submit.
   Stopping a background chain: `pkill -f` on a marker in the command line also kills the shell that was about to run
   the next step; kill by pid and check `ps` after.
+- 2026-12-28 T-0265 S1b (branch task/T-0265-s1b, migration 0119, first written as 0122) + T-0262 S3 (PR #905, built by a builder I briefed):
+  a job that reads "today" per person must also read tomorrow when an event lies BEFORE a time of day (q883-1: a shift at
+  00:00 has its reminder the evening before); a new default shift applies from the day after the clock, so a test that
+  needs other hours creates the shift first and runs two days later. One new tenant table = migration + AREA row + db
+  `TENANT_TABLES` (count + row + seed statement) + `tests/isolation` registry row + one FkProbe per FK + restore-drill seed.
+  An item appended to a route file lands after `mod tests`: insert before `#[cfg(test)]`. An advisory-lock key from a uuid
+  bind is `$1::uuid::text`. Finished job rows are never deleted (T-0277 opened).
+  From T-0262 S3: a module that must end a waiting approval inside its own transaction uses
+  `approvals::requests::cancel_by_module` (`cancel` opens its own transaction and needs `approvals.request.cancel_any`);
+  `time_overtime_requests` / `time_short_absences` allow PENDING to CANCELLED but a reason only on WITHDRAWN rows, so a
+  closing reason goes on `approval_history.reason`, the audit and the notice; `/v1/time/shift-assignments` create / delete
+  still write published rows, so a rule about published shifts covers `shifts.rs` as well as `roster.rs`; `shifts.rs`
+  already re-exports `load_book`; the `sheet_world` clock stands on Fri 2026-12-11 (future roster tests on 13-17 Dec).
 - 2026-12-28 T-0116 o-tt-1 (branch `task/T-0116-tenant-tables-count`): db `TENANT_TABLES` and tenancy `SETTINGS` are slices
   now (`&[T]`), no length to count after a merge; old notes above that say "count the rows" no longer apply to these two.
   Iterate with `.iter()` (no array `.map`). Enum `ALL` arrays (`NotificationKind::ALL` etc.) are still counted.

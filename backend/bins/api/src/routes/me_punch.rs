@@ -20,6 +20,7 @@ use access::Caller;
 use attendance::Attendance;
 use attendance::devices::{DeviceCheck, DeviceVerdict};
 use attendance::punch_location::PunchChannel;
+use attendance::punch_reminders::{self, MyPunchReminders, PunchReminderMutes};
 use attendance::self_punch::{
     self, PunchNotice, PunchNoticeAckInput, PunchPosition, PunchStatus, SelfPunchCreated,
     SelfPunchInput, SelfPunchOutcome, SelfPunchRefused,
@@ -253,6 +254,49 @@ pub async fn get_punch_position(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         self_punch::position(&module(&state), &caller, &meta, path.punch_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/me/punch-reminders",
+    tag = "me",
+    operation_id = "getMyPunchReminders",
+    responses(
+        (status = 200, description = "The company's four punch reminders (minutes; null = switched off) and which of the two optional ones the caller muted for himself. Needs time.punch.self; a member with no employee: 404.", body = MyPunchReminders),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_my_punch_reminders(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<MyPunchReminders>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        punch_reminders::mine(&module(&state), &caller).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/me/punch-reminders",
+    tag = "me",
+    operation_id = "updateMyPunchReminders",
+    request_body = PunchReminderMutes,
+    responses(
+        (status = 200, description = "Stored on the caller's own employee: `before_start` true = no reminder before the shift starts, `before_end` true = none before it ends. The reminders before the late grace ends and after a missing check-out cannot be muted. Needs time.punch.self; a member with no employee: 404. Audited.", body = MyPunchReminders),
+        (status = "default", description = "Any error, in the standard error format. An unknown field is a 400.", body = ErrorResponse)
+    )
+)]
+pub async fn update_my_punch_reminders(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<PunchReminderMutes>,
+) -> Result<ApiJson<MyPunchReminders>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        punch_reminders::set_mine(&module(&state), &caller, &meta, &input).await?,
     ))
 }
 

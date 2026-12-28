@@ -562,6 +562,16 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  INSERT INTO time_punch_policy_overrides (tenant_id, employee_id, policy_id, set_by_membership_id) \
                  SELECT e.tenant_id, e.id, pol.id, m.id FROM e, pol, user_memberships m WHERE m.tenant_id = $1 LIMIT 1",
     },
+    // T-0265 S1b: the punch reminders an employee muted for himself (the employee in the same statement).
+    TenantTable {
+        name: "time_punch_reminder_mutes",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'RM' || left(md5(random()::text), 20), 'أ', 'ب', 'A', 'B', 'SAU', 'MALE', DATE '2026-01-01', id \
+                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO time_punch_reminder_mutes (tenant_id, employee_id, before_start) \
+                 SELECT e.tenant_id, e.id, true FROM e",
+    },
     // T-0172: an employee group, and a person named in one (the group in the same statement). The names
     // derive from the user id, so the fixture can run once per runtime role.
     TenantTable {
@@ -1501,6 +1511,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         // T-0255 S1: the seed punch is outside every window and was accepted for its day.
         "INSERT INTO time_punch_acceptances (tenant_id, punch_id, work_date, accepted_by_membership_id) \
          SELECT $1, id, (punched_at AT TIME ZONE 'Asia/Riyadh')::date, $3 FROM time_punches WHERE tenant_id = $1",
+        // T-0265 S1b: the seed employee muted the "shift starts soon" reminder.
+        "INSERT INTO time_punch_reminder_mutes (tenant_id, employee_id, before_start) \
+         SELECT $1, id, true FROM employees WHERE tenant_id = $1",
         // T-0242 S4: the seed employee acknowledged the self-punch notice, and a manual legal hold on him.
         "INSERT INTO privacy_notice_acks (tenant_id, employee_id, notice_key, text_version, channel, shown_at) \
          SELECT $1, id, 'time.self_punch', '0123456789abcdef0123456789abcdef', 'WEB', now() FROM employees WHERE tenant_id = $1",

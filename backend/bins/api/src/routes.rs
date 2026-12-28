@@ -876,6 +876,10 @@ fn privacy_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(me_punch::get_my_punch_status))
         .routes(routes!(me_punch::create_my_punch))
         .routes(routes!(me_punch::acknowledge_my_privacy_notice))
+        .routes(routes!(
+            me_punch::get_my_punch_reminders,
+            me_punch::update_my_punch_reminders
+        ))
         .routes(routes!(me_punch::get_punch_position))
         // T-0242 slice 3: the employee's own phones and binding requests, HR's list and release.
         .routes(routes!(me_devices::get_my_devices))
