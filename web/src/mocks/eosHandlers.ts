@@ -8,6 +8,8 @@ import {
   type Settlement,
   type SettlementCustodyInput,
   type SettlementDocument,
+  type SettlementExit,
+  type SettlementExitLinesInput,
   type SettlementInput,
 } from '@/modules/eos/eosTypes';
 import type { CustodyDb } from './custodyHandlers';
@@ -25,12 +27,31 @@ import { type LoansDb, createLoansDb, outstandingFor } from './loansHandlers';
  * when the items differ from those frozen at submit. The two refusals of a settlement made by an exit case (T-0152 S2
  * server) have no data of their own here: a test names the settlement in `fromExitCase` (recalculate with other
  * terms → 409 TERMS_FROM_EXIT_CASE on the changed field) or `outdatedConfirmation` (submit → 409 `exit_lines`
- * CONFIRMATION_OUTDATED until it is recalculated). Synthetic data only.
+ * CONFIRMATION_OUTDATED until it is recalculated). `exits` gives a settlement the facts of its exit case: the notice
+ * lines and the Art. 77 compensation follow, PUT …/exit-lines confirms them, and a confirmation holds only for the
+ * amounts it was given for. Synthetic data only.
  */
 
 const T0 = '2026-12-01T07:00:00Z';
 const pad = (n: number) => n.toString(16).padStart(12, '0');
 const uuid = (prefix: string, n: number) => `${prefix}-0000-4000-8000-${pad(n)}`;
+
+/** What the mock knows of an exit case; `compensation` = the Art. 77 line (amount, basis code, days). */
+export interface MockExit {
+  initiated_by: SettlementExit['initiated_by'];
+  notice_owed_by: SettlementExit['notice_owed_by'];
+  required: number;
+  given: number;
+  compensation?: { amount: number; basis: string; days: number | null };
+}
+
+interface ExitSaid {
+  input: SettlementExitLinesInput;
+  /** The amounts the confirmations were given for. */
+  owed: number;
+  pay: number;
+  compensation: number;
+}
 
 export interface EosDb {
   loans: LoansDb;
@@ -45,11 +66,14 @@ export interface EosDb {
   fromExitCase: Set<string>;
   /** Settlements whose amounts changed after HR confirmed them; a recalculation takes the settlement out. */
   outdatedConfirmation: Set<string>;
+  /** The exit case of a settlement, and what HR said about its exit lines. */
+  exits: Map<string, MockExit>;
+  exitSaid: Map<string, ExitSaid>;
   seq: number;
 }
 
 export function createEosDb({ loans = createLoansDb(), custody = null }: { loans?: LoansDb; custody?: CustodyDb | null } = {}): EosDb {
-  return { loans, custody, settlements: [], resolutions: new Map(), frozen: new Map(), fromExitCase: new Set(), outdatedConfirmation: new Set(), seq: 0 };
+  return { loans, custody, settlements: [], resolutions: new Map(), frozen: new Map(), fromExitCase: new Set(), outdatedConfirmation: new Set(), exits: new Map(), exitSaid: new Map(), seq: 0 };
 }
 
 /** The OPEN custody assignments of an employee, oldest first (`custody::clearance::outstanding_of`). */
@@ -125,15 +149,19 @@ function compute(db: EosDb, input: Pick<SettlementInput, 'employee_id' | 'termin
   }));
   const deduction = custody.reduce((sum, item) => sum + (item.charge ?? 0), 0);
   if (deduction > 0) result.lines.push({ code: 'CUSTODY_CHARGE', kind: 'DEDUCTION', amount: deduction, quantity: null, unit: null, rate: null });
-  const net = result.net_amount - deduction;
+  const exit = exitLines(db, settlementId, input.last_working_day, contract ? contract.basic_salary + contract.housing_allowance + contract.other_allowances : 0);
+  result.lines.push(...exit.lines);
+  const net = result.net_amount - deduction + exit.fields.notice_pay + exit.fields.compensation - exit.fields.notice_owed;
   const open = custody.some((item) => item.charge === null);
   const warnings = result.warnings.filter((warning) => warning !== 'NET_NEGATIVE');
   if (net < 0) warnings.push('NET_NEGATIVE');
   if (open) warnings.push(resolution.reason ? 'CUSTODY_WAIVED' : 'CUSTODY_OUTSTANDING');
+  warnings.push(...exit.warnings);
   // Information only (T-0163, spec 13 §7): the loan balance the settlement does not cover.
   const uncovered = Math.min(result.loan_deduction, Math.max(0, -net));
   return {
     ...result,
+    ...exit.fields,
     loan_covered: result.loan_deduction - uncovered,
     loan_uncovered: uncovered,
     net_amount: net,
@@ -142,6 +170,62 @@ function compute(db: EosDb, input: Pick<SettlementInput, 'employee_id' | 'termin
     custody_deduction: deduction,
     custody_override_reason: open ? resolution.reason : null,
   };
+}
+
+/** The exit lines of a settlement as the server's `calculate` builds them from the case and what HR said. */
+function exitLines(db: EosDb, id: string | undefined, lastDay: string, wage: number) {
+  const facts = id ? db.exits.get(id) : undefined;
+  const said = id ? db.exitSaid.get(id) : undefined;
+  const missing = facts ? Math.max(0, facts.required - facts.given) : 0;
+  const money = Math.round((wage * missing) / 30);
+  const owed = facts?.notice_owed_by === 'EMPLOYEE' ? money : 0;
+  const pay = facts?.notice_owed_by === 'EMPLOYER' ? money : 0;
+  const typed = said?.input.contract_compensation ?? null;
+  const law = facts?.compensation;
+  const compensation = law ? (typed ?? law.amount) : 0;
+  const deduct = Boolean(said?.input.deduct_notice_owed) && owed > 0 && said?.owed === owed;
+  const bothLines = pay > 0 && compensation > 0;
+  const both = Boolean(said?.input.confirm_notice_and_compensation) && bothLines && said?.pay === pay && said.compensation === compensation;
+  const notice = { quantity: missing, unit: 'DAYS' as const, rate: '1/30', wage_base: wage };
+  const lines: Settlement['lines'] = [];
+  if (pay > 0) lines.push({ code: 'NOTICE_PAY', kind: 'EARNING', amount: pay, ...notice });
+  if (law && typed !== null) lines.push({ code: 'ART_77_COMPENSATION', kind: 'EARNING', amount: typed, quantity: null, unit: null, rate: 'CONTRACT_AMOUNT' });
+  else if (law) lines.push({ code: 'ART_77_COMPENSATION', kind: 'EARNING', amount: law.amount, quantity: law.days, unit: 'DAYS', rate: law.basis, wage_base: wage });
+  if (deduct) lines.push({ code: 'NOTICE_OWED', kind: 'DEDUCTION', amount: owed, ...notice });
+  const dueBy = new Date(Date.parse(`${lastDay}T00:00:00Z`) + (facts?.initiated_by === 'EMPLOYEE' ? 14 : 7) * 86_400_000).toISOString().slice(0, 10);
+  const exit: SettlementExit | null = facts
+    ? {
+        exit_case_id: uuid('b2000000', 1),
+        initiated_by: facts.initiated_by,
+        notice_owed_by: facts.notice_owed_by,
+        notice_required_days: facts.required,
+        notice_given_days: facts.given,
+        notice_shortfall_days: missing,
+        released_by_consent: false,
+        wage_base: wage,
+        notice_owed_calculated: owed,
+        due_by: dueBy,
+      }
+    : null;
+  return {
+    lines,
+    warnings: [...(owed > 0 && !deduct ? ['NOTICE_OWED_NOT_DEDUCTED'] : []), ...(bothLines ? ['NOTICE_AND_COMPENSATION_BOTH'] : [])],
+    fields: {
+      notice_pay: pay,
+      compensation,
+      contract_compensation: typed,
+      notice_owed: deduct ? owed : 0,
+      notice_owed_confirmed: deduct,
+      notice_and_compensation_confirmed: both,
+      ...(exit ? { exit, due_by: dueBy } : {}),
+    },
+  };
+}
+
+/** Demo and tests: ties a settlement to an exit case and recalculates it. */
+export function giveMockExit(db: EosDb, settlement: Settlement, exit: MockExit): void {
+  db.exits.set(settlement.id, exit);
+  Object.assign(settlement, compute(db, settlement, settlement.id));
 }
 
 /** A new DRAFT settlement with what `compute` worked out, kept in the db. */
@@ -232,7 +316,7 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       if (!settlement) return error(404, 'NOT_FOUND');
       if (settlement.status !== 'DRAFT') return notDraft();
       const input = ((await request.json().catch(() => ({}))) ?? {}) as RecalculateInput;
-      if (db.fromExitCase.has(settlement.id)) {
+      if (db.fromExitCase.has(settlement.id) || db.exits.has(settlement.id)) {
         // The first changed term, the last working day before the reason, as the server answers.
         const changed = (['last_working_day', 'termination_type'] as const).find((field) => input[field] != null && input[field] !== settlement[field]);
         if (changed) return error(409, 'CONFLICT', [{ field: changed, code: 'TERMS_FROM_EXIT_CASE' }]);
@@ -273,11 +357,46 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       Object.assign(settlement, compute(db, settlement, settlement.id), { calculated_at: new Date().toISOString() });
       return HttpResponse.json(settlement);
     }),
+    http.put('*/v1/eos/settlements/:id/exit-lines', async ({ params, request }) => {
+      const settlement = find(String(params.id));
+      if (!settlement) return error(404, 'NOT_FOUND');
+      const input = (await request.json()) as SettlementExitLinesInput;
+      const typed = input.contract_compensation ?? null;
+      if (typed !== null && (typed < 1 || typed > 100_000_000_000)) return error(400, 'VALIDATION_FAILED', [{ field: 'contract_compensation', code: 'OUT_OF_RANGE' }]);
+      if (settlement.status !== 'DRAFT') return notDraft();
+      if (typed !== null && settlement.termination_type !== 'ART_77_UNLAWFUL') return error(400, 'VALIDATION_FAILED', [{ field: 'contract_compensation', code: 'NOT_FOR_TYPE' }]);
+      const before = db.exitSaid.get(settlement.id);
+      // The confirmations are given for the amounts of this answer.
+      db.exitSaid.set(settlement.id, { input, owed: 0, pay: 0, compensation: 0 });
+      const fresh = compute(db, settlement, settlement.id);
+      const owed = fresh.exit?.notice_owed_calculated ?? 0;
+      const details: Array<{ field: string; code: string }> = [];
+      if (input.deduct_notice_owed && owed === 0) details.push({ field: 'deduct_notice_owed', code: 'NOTHING_OWED' });
+      if (input.confirm_notice_and_compensation && !(fresh.notice_pay > 0 && fresh.compensation > 0)) details.push({ field: 'confirm_notice_and_compensation', code: 'NOT_BOTH_LINES' });
+      if (details.length > 0) {
+        if (before) db.exitSaid.set(settlement.id, before);
+        else db.exitSaid.delete(settlement.id);
+        return error(400, 'VALIDATION_FAILED', details);
+      }
+      db.exitSaid.set(settlement.id, { input, owed, pay: fresh.notice_pay, compensation: fresh.compensation });
+      Object.assign(settlement, compute(db, settlement, settlement.id), { calculated_at: new Date().toISOString() });
+      return HttpResponse.json(settlement);
+    }),
     http.post('*/v1/eos/settlements/:id/submit', ({ params }) => {
       const settlement = find(String(params.id));
       if (!settlement) return error(404, 'NOT_FOUND');
       if (settlement.status !== 'DRAFT') return notDraft();
-      Object.assign(settlement, compute(db, settlement, settlement.id));
+      const fresh = compute(db, settlement, settlement.id);
+      // As on the server: a refusal about the exit lines stores nothing of the recalculation.
+      const takenBack =
+        (settlement.notice_owed_confirmed && !fresh.notice_owed_confirmed) || (settlement.notice_and_compensation_confirmed && !fresh.notice_and_compensation_confirmed);
+      if (!fresh.warnings.includes('CUSTODY_OUTSTANDING')) {
+        if (takenBack) return error(409, 'CONFLICT', [{ field: 'exit_lines', code: 'CONFIRMATION_OUTDATED' }]);
+        if (fresh.warnings.includes('NOTICE_AND_COMPENSATION_BOTH') && !fresh.notice_and_compensation_confirmed) {
+          return error(409, 'CONFLICT', [{ field: 'exit_lines', code: 'NOTICE_AND_COMPENSATION_BOTH' }]);
+        }
+      }
+      Object.assign(settlement, fresh);
       if (settlement.warnings.includes('CUSTODY_OUTSTANDING')) return error(409, 'CONFLICT', [{ field: 'custody', code: 'CUSTODY_OUTSTANDING' }]);
       if (db.outdatedConfirmation.has(settlement.id)) return error(409, 'CONFLICT', [{ field: 'exit_lines', code: 'CONFIRMATION_OUTDATED' }]);
       db.frozen.set(settlement.id, outstandingCustody(db, settlement.employee_id).map((item) => item.id));

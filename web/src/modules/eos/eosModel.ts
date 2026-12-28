@@ -6,6 +6,7 @@ import type {
   ServicePeriod,
   Settlement,
   SettlementCustodyInput,
+  SettlementExitLinesInput,
   SettlementStatus,
   TerminationType,
 } from './eosTypes';
@@ -61,6 +62,7 @@ export function articleOf(type: TerminationType): 'ART_84' | 'ART_85' | 'ART_87'
     case 'RESIGNATION':
       return 'ART_85';
     case 'FORCE_MAJEURE':
+    case 'RESIGNATION_ART_87':
       return 'ART_87';
     case 'ART_80_DISMISSAL':
       return 'ART_80';
@@ -309,4 +311,93 @@ export function isCustodyOutstanding(failure: { code: string; details: ReadonlyA
  */
 export function isConfirmationOutdated(failure: { details: ReadonlyArray<{ field: string; code: string }> }): boolean {
   return failure.details.some((detail) => detail.code === 'CONFIRMATION_OUTDATED');
+}
+
+// --- the exit lines (T-0152 S2) -----------------------------------------------------------------
+
+type Refusal = { details: ReadonlyArray<{ field: string; code: string }> };
+
+/** The submit refusal while both the notice pay and the Art. 77 compensation wait for HR (409 `exit_lines`). */
+export function isBothLinesUnconfirmed(failure: Refusal): boolean {
+  return failure.details.some((detail) => detail.code === 'NOTICE_AND_COMPENSATION_BOTH');
+}
+
+/** The settlement was sent or cancelled by somebody else meanwhile (409 `status: NOT_DRAFT`). */
+export function isNotDraft(failure: Refusal): boolean {
+  return failure.details.some((detail) => detail.code === 'NOT_DRAFT');
+}
+
+/** What the settlement carries of the exit lines, read from the server's fields (nothing is calculated here). */
+export function exitLinesOf(s: Settlement) {
+  const owed = s.exit?.notice_owed_calculated ?? 0;
+  const pay = s.notice_pay ?? 0;
+  const compensation = s.compensation ?? 0;
+  const unlawful = s.termination_type === 'ART_77_UNLAWFUL';
+  return { owed, pay, compensation, unlawful, both: pay > 0 && compensation > 0, shown: Boolean(s.exit) || unlawful || compensation > 0 };
+}
+
+export interface ExitLinesValues {
+  deduct: boolean;
+  both: boolean;
+  /** Riyals as typed; empty = the law's amount. */
+  contract: string;
+}
+
+export type ExitLinesErrors = Partial<Record<keyof ExitLinesValues, string>>;
+
+/** The form as the settlement stands. */
+export function exitLinesFormOf(s: Settlement): ExitLinesValues {
+  return {
+    deduct: s.notice_owed_confirmed ?? false,
+    both: s.notice_and_compensation_confirmed ?? false,
+    contract: s.contract_compensation != null ? sarInputValue(s.contract_compensation) : '',
+  };
+}
+
+export function exitLinesDirty(s: Settlement, values: ExitLinesValues): boolean {
+  const saved = exitLinesFormOf(s);
+  return saved.deduct !== values.deduct || saved.both !== values.both || saved.contract !== values.contract.trim();
+}
+
+/** The PUT body: it replaces everything said before, so all three always go; a line that is not there is never confirmed. */
+export function validateExitLines(s: Settlement, values: ExitLinesValues): { errors: ExitLinesErrors; body: SettlementExitLinesInput | null } {
+  const lines = exitLinesOf(s);
+  const text = lines.unlawful ? values.contract.trim() : '';
+  const typed = text ? parseSar(text) : null;
+  if (text && typed === null) return { errors: { contract: 'exitLines.error.amount' }, body: null };
+  return {
+    errors: {},
+    body: {
+      deduct_notice_owed: lines.owed > 0 && values.deduct,
+      confirm_notice_and_compensation: lines.both && values.both,
+      contract_compensation: typed,
+    },
+  };
+}
+
+const EXIT_LINE_ERRORS: Record<string, [keyof ExitLinesValues, string]> = {
+  'deduct_notice_owed:NOTHING_OWED': ['deduct', 'exitLines.error.nothingOwed'],
+  'confirm_notice_and_compensation:NOT_BOTH_LINES': ['both', 'exitLines.error.notBoth'],
+  'contract_compensation:OUT_OF_RANGE': ['contract', 'exitLines.error.outOfRange'],
+  'contract_compensation:NOT_FOR_TYPE': ['contract', 'exitLines.error.notForType'],
+};
+
+/** Server refusals of the PUT → the form's errors (null when none belongs to a field). */
+export function exitLinesServerErrors(details: Refusal['details']): ExitLinesErrors | null {
+  const errors: ExitLinesErrors = {};
+  for (const { field, code } of details) {
+    const known = EXIT_LINE_ERRORS[`${field}:${code}`];
+    if (known) errors[known[0]] = known[1];
+  }
+  return Object.keys(errors).length > 0 ? errors : null;
+}
+
+/**
+ * The server recalculates while it saves and confirms the amounts of its answer. True when a confirmed amount is not
+ * the one that was on the screen: HR must look again before sending.
+ */
+export function confirmedOtherAmounts(before: Settlement, sent: SettlementExitLinesInput, after: Settlement): boolean {
+  const [a, b] = [exitLinesOf(before), exitLinesOf(after)];
+  const expected = sent.contract_compensation ?? a.compensation;
+  return (sent.deduct_notice_owed && a.owed !== b.owed) || (sent.confirm_notice_and_compensation && (a.pay !== b.pay || expected !== b.compensation));
 }
