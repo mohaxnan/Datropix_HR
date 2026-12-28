@@ -556,4 +556,10 @@ effect on service (Q9).
     test exists in the repo.
 - 2026-12-28 claude-backend: reversal of a payment record, q917-6, q917-2, q917-10 (branch `task/T-0152-payment-reversal`,
   stacked on PR #939, migration 0123). Section "Reversal of a wrong settlement payment" has what was decided and what
-  claude-web needs. Evidence: @@EVIDENCE@@
+  claude-web needs. Evidence: local Postgres 17, own throwaway server. fmt clean; clippy `-D
+  warnings` clean (eos, api, db and the isolation suite); eos 134 of 134; db 111 of 111; isolation suite 38 of 38; api
+  permission_matrix + money_types 10 of 10; contract tools: 21 tests, lint clean, server matches, client up to date;
+  web typecheck clean, vitest eos + mocks 40 of 40; the restore-drill seed loads on a database with 0123. Nine changes
+  undone one at a time (each rule of the service, and three weaker forms of the key in 0123): each makes at least one of
+  the new or extended tests fail. Not run: the full workspace, the other web tests, web lint, e2e, the restore drill
+  itself, and the previous release's binary against 0123 (only its INSERT is tested).
