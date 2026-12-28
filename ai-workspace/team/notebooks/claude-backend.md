@@ -1932,3 +1932,10 @@
   throwaway Postgres 17 in the scratchpad (`initdb` + `pg_ctl -o "-p <port>"`) and set `TEST_DATABASE_ADMIN_URL`; stop it
   after. Rule from #881: a PR that adds a REQUEST kind adds its row to `fact_catalog::BUILTIN_FACTS` (not needed for a
   notification kind).
+- 2026-12-28 T-0257 S1 last head (PR #876): in this codebase "fact a module sends" and "fact a condition may ask"
+  are ONE list (`kinds::condition_facts` = `fact_catalog::BUILTIN_FACTS` = what the api fact-check test allows on a
+  stored request). A value that must not choose a path (here: why he resigns) therefore cannot be an approval fact at
+  all: keep it on the module's own record. Then remove it in every place a fact lives: kinds, request_names OLD_BUILTIN,
+  approvals_db sample, `ops/builtin_request_facts.sql`, reports `request_words` (FACTS and CODES), the module's submit.
+  Stopping a background chain: `pkill -f` on a marker in the command line also kills the shell that was about to run
+  the next step; kill by pid and check `ps` after.

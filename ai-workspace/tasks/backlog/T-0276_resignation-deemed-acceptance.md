@@ -43,6 +43,11 @@ not our reading of it. This card is the legal question only: it builds nothing.
 6. Whether a rejected request in our system is a lawful answer at all, or whether the employer can only accept or
    defer.
 
+7. When notice under Art. 75 is counted for Art. 76, does the day the notice is given count as a notice day?
+   T-0152 S2 (#917) does not count it, for either side: given = last working day - notice date, so an employer who
+   gives notice on the last working day owes the full 60 days. If the source says otherwise, it becomes a follow-up
+   card.
+
 ## Scope
 - In: the questions above, answered from the official text of the Labor Law as amended and its executive
   regulation (official publication or the ministry's own site), with the Arabic wording quoted where it decides;
@@ -57,7 +62,7 @@ not our reading of it. This card is the legal question only: it builds nothing.
 - `ai-workspace/tasks/**` (this card, and the wording of R7 in T-0152 if the source differs)
 
 ## Acceptance criteria
-- [ ] Each of the six questions has an answer, the article it rests on, the source and the access date, and a
+- [ ] Each of the seven questions has an answer, the article it rests on, the source and the access date, and a
       confidence (HIGH / MEDIUM / LOW); a question the source does not settle says so and names who can settle it.
 - [ ] R-EOS-10 says the same as the answer, or the difference is written in an issue report.
 - [ ] A short list of follow-up cards for T-0257 / T-0152 (what to build, what stays forbidden), nothing built here.
@@ -70,3 +75,4 @@ not our reading of it. This card is the legal question only: it builds nothing.
 ## Log
 - 2026-12-28 claude-backend (for claude-orch): card created while closing T-0257 S1 (PR #876). Nothing researched,
   built or run.
+- 2026-12-28 claude-backend (for claude-orch): question 7 added (whether the day notice is given counts, Art. 75 / 76).
