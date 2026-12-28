@@ -69,6 +69,8 @@ async fn world() -> World {
             check_in_opens_before: None,
             check_in_closes_after: None,
             check_out_closes_after: None,
+            check_out_opens_before: None,
+            flexible_start_minutes: None,
             missing_out_rule: None,
             open_mode: Some(OpenMode::Weekly),
             open_required_minutes: Some(2400),

@@ -260,7 +260,8 @@ kinds (hide SLA / timeout / if-no-actor for them, send `sla_days: 0`; hide AUTO_
   → lib 57, approvals_db 18, designer_db 16 passed; `-p reports --lib --test all_requests_db` → 47 (2 ignored) and 11 passed;
   `-p db --test catalog` → 10 passed; `-p api --test permission_matrix` → 9 passed. Web: `historyPeople.test.tsx` 8, i18n 32
   passed, tsc clean. Again after main with #876 (89dfa09fe): `cargo test -p approvals` → 58, 18 and 16
-  passed. Clippy was not run locally (disk): CI is its proof.
+  passed. After #920 (f00eb1f5b, with 0118 and 0119): approvals 59, 19 and 16 passed; all_requests_db 11; db lib 7 (gapless
+  green), catalog 10, migrate_bin 2; clippy on approvals, reports, db clean; contract check OK.
 - Slice 6 A2b (2026-12-28), local, on the worktree's own cargo target with a throwaway PostgreSQL 17:
   `cargo test -p approvals` → lib 56 passed, approvals_db 17 passed, designer_db 16 passed; `cargo test -p people --test
   groups_db` → 11 passed; `cargo clippy -p approvals -p people --all-targets --all-features -- -D warnings` clean;

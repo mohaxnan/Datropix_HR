@@ -383,6 +383,11 @@ FROM employees WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO time_punch_positions (tenant_id, punch_id, latitude, longitude, purge_after)
 SELECT tenant_id, id, 24.7424, 46.6753, DATE '2026-09-02' FROM time_punches
 WHERE tenant_id = :'tenant'::uuid AND source = 'SELF_WEB';
+-- T-0255 S1 (0117): those punches are outside every punch window and were accepted for their day.
+INSERT INTO time_punch_acceptances (tenant_id, punch_id, work_date, accepted_by_membership_id)
+SELECT p.tenant_id, p.id, DATE '2026-03-06', m.id FROM time_punches p
+JOIN LATERAL (SELECT id FROM user_memberships WHERE tenant_id = p.tenant_id ORDER BY id LIMIT 1) m ON true
+WHERE p.tenant_id = :'tenant'::uuid AND p.source = 'SELF_WEB';
 -- T-0242 S4 (0078): every synthetic employee acknowledged the self-punch notice; a manual legal hold on one of them.
 INSERT INTO privacy_notice_acks (tenant_id, employee_id, notice_key, text_version, channel, shown_at)
 SELECT tenant_id, id, 'time.self_punch', '0123456789abcdef0123456789abcdef', 'WEB', TIMESTAMPTZ '2026-03-06 04:59Z'
@@ -492,10 +497,16 @@ INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_work
                              award_amount, leave_encashment, loan_deduction, net_amount, calculation)
 SELECT tenant_id, id, 'CONTRACT_END', DATE '2026-12-31', 365, 1250000, 625000, 0, 300000, 325000, '{"lines": []}'
 FROM employees WHERE tenant_id = :'tenant'::uuid;
+-- T-0152 S2 (migration 0118): each settlement confirmed (the way the approval decision moves it) and its one payment.
+UPDATE eos_settlements SET status = 'PENDING_APPROVAL' WHERE tenant_id = :'tenant'::uuid;
+UPDATE eos_settlements SET status = 'CONFIRMED', confirmed_at = now() WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO eos_settlement_payments (tenant_id, settlement_id, amount, paid_on, method, reference, recorded_by_membership_id)
+SELECT s.tenant_id, s.id, s.net_amount, DATE '2027-01-05', 'BANK_TRANSFER', 'SYNTHETIC-TRX-1', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1)
+FROM eos_settlements AS s WHERE s.tenant_id = :'tenant'::uuid;
 -- T-0152 (migration 0074): an exit case of each employee and its history row.
 INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day,
                         notice_required_days, notice_given_days, internal_reason)
-SELECT tenant_id, id, 'NONE', 'FIXED_TERM_END', DATE '2026-12-01', DATE '2026-12-31', 0, 31, 'Synthetic reason'
+SELECT tenant_id, id, 'NONE', 'FIXED_TERM_END', DATE '2026-12-01', DATE '2026-12-31', 0, 30, 'Synthetic reason'
 FROM employees WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO exit_case_events (tenant_id, case_id, kind, changes)
 SELECT tenant_id, id, 'CREATED', '{"status": {"from": null, "to": "DRAFT"}}'
@@ -503,7 +514,7 @@ FROM exit_cases WHERE tenant_id = :'tenant'::uuid;
 -- T-0257 (migration 0115): a waiting resignation request of each employee.
 INSERT INTO resignation_requests (tenant_id, employee_id, requested_on, last_working_day, reason_code, reason_note,
                                   notice_required_days, notice_given_days, notice_shortfall_days)
-SELECT tenant_id, id, DATE '2026-12-01', DATE '2026-12-31', 'OTHER', 'Synthetic note', 30, 31, 0
+SELECT tenant_id, id, DATE '2026-12-01', DATE '2026-12-31', 'OTHER', 'Synthetic note', 30, 30, 0
 FROM employees WHERE tenant_id = :'tenant'::uuid;
 -- T-0123 letters (migration 0023): one template, one ISSUED salary certificate per employee (status, PDF and hashes
 -- are not INSERT columns: issued the way the decision job does; the hash derives from the letter id, globally unique).
@@ -738,4 +749,7 @@ UPDATE payroll_skip_items SET outcome = 'SETTLED_OUTSIDE', outcome_reason = 'Syn
                                    ORDER BY m.id LIMIT 1)
 WHERE tenant_id = :'tenant'::uuid
   AND id = (SELECT id FROM payroll_skip_items WHERE tenant_id = :'tenant'::uuid ORDER BY employee_id LIMIT 1);
+-- T-0265 S1b: the first employee muted the "shift starts soon" punch reminder.
+INSERT INTO time_punch_reminder_mutes (tenant_id, employee_id, before_start)
+SELECT e.tenant_id, e.id, true FROM employees e WHERE e.tenant_id = :'tenant'::uuid ORDER BY e.id LIMIT 1;
 COMMIT;

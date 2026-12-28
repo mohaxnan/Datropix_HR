@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils';
 import { useApiClient } from '@/lib/api';
 import { callApi } from '@/lib/apiResult';
 import { AnswerCardDialog } from './TaskAnswers';
-import { ConfirmDialog, ReasonDialog, knownFailureKey } from './TaskDialogs';
+import { ConfirmDialog, ReasonDialog, STALE_KEY, knownFailureKey } from './TaskDialogs';
 import { tasksApi } from './tasksApi';
 import {
   BOARD_COLUMNS,
@@ -104,6 +104,7 @@ export function TaskBoard({
         text: known ? t(known) : t('err.generic'),
         href: known === 'err.NEEDS_PROOF' && item.record ? recordHref(item.record, item.subject?.id) : null,
       });
+      if (knownFailureKey(outcome.failure) === STALE_KEY) onStale();
       return;
     }
     onUpdated(outcome.data);

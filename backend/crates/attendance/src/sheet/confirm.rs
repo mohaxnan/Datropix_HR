@@ -3,6 +3,10 @@
 //! A confirmation is ONE transaction: the legal entity's lock, the sheet row, the version, its days,
 //! the pointer, the history entry, the audit event and the notices. Either all of it is there or
 //! nothing. The caller must reach every person of the sheet.
+//!
+//! With the company setting `time.sheet_review_by_chain` on (T-0244 S6) the same call also sends the sheet to the
+//! company's approval chain ([`super::review`]): the version is written and holds its numbers, but pay reads
+//! the sheet as confirmed only once the request is approved.
 
 use access::{AccessDenied, Caller, Grants};
 use audit::{Action, RequestMeta};
@@ -17,6 +21,7 @@ use uuid::Uuid;
 use super::days::{SheetDay, check_text};
 use super::read::{counts_of, lines_of};
 use super::reconcile::{self, Judged};
+use super::review;
 use super::write::{lock_scope, record};
 use super::{
     Person, Records, Scope, SheetChange, SheetConfirmInput, SheetDifferenceCause, SheetEvent,
@@ -161,16 +166,25 @@ pub async fn confirm(
     refuse_open(&mut tx, &scope, &people, &records, input.without_effect).await?;
 
     end_stale(&mut tx, caller, sheet, &people, &records).await?;
-    let version = insert_version(&mut tx, caller, sheet, &scope, reason).await?;
-    if !input.without_effect {
-        insert_days(&mut tx, version.id, &people, &records).await?;
-    }
-    point_at(&mut tx, sheet, Some(version.id)).await?;
-    event(&mut tx, caller, sheet, "CONFIRMED", version.id, None).await?;
-    let version_no = scope.stored.map_or(0, |stored| stored.version_count) + 1;
     let (excluded, counted): (Vec<&Person>, Vec<&Person>) = people
         .iter()
         .partition(|person| records.exclusions.contains_key(&person.facts.id));
+    // T-0244 S6: the request first, so the version is written with it.
+    let review = if tenancy::settings::sheet_review_by_chain(&mut tx).await? {
+        let sent =
+            review::send(module, &mut tx, caller, meta, sheet, &scope, counted.len()).await?;
+        Some(sent)
+    } else {
+        None
+    };
+    let version = insert_version(&mut tx, caller, sheet, &scope, reason, review).await?;
+    if !input.without_effect {
+        insert_days(&mut tx, version.id, &people, &records).await?;
+    }
+    point_at(&mut tx, sheet, Some(version.id), review.is_some()).await?;
+    let actor = caller.principal.membership_id;
+    event(&mut tx, actor, sheet, "CONFIRMED", version.id, None).await?;
+    let version_no = scope.stored.map_or(0, |stored| stored.version_count) + 1;
     record(
         &mut tx,
         caller,
@@ -182,7 +196,7 @@ pub async fn confirm(
             Some(json!({
                 "legal_entity_id": entity, "month": month, "version_no": version_no,
                 "without_effect": input.without_effect, "employee_count": counted.len(),
-                "excluded_count": excluded.len(),
+                "excluded_count": excluded.len(), "review_request_id": review,
             })),
         ),
     )
@@ -204,27 +218,42 @@ pub async fn confirm(
     if last_day(scope.from) < module.today() {
         reconcile::judge_later_days(calendar, &mut tx, sheet).await?;
     }
-    let members: Vec<Uuid> = counted
-        .iter()
-        .filter_map(|person| person.facts.membership_id)
-        .collect();
+    // A sheet under review is not confirmed yet: its people are told when the chain approves it.
+    if review.is_none() {
+        let members: Vec<Uuid> = counted
+            .iter()
+            .filter_map(|person| person.facts.membership_id)
+            .collect();
+        confirmed_notice(&mut tx, sheet, scope.from, version_no, &members).await?;
+    }
+    tx.commit().await?;
+    Ok(SheetChange {
+        status: SheetStatus::Confirmed,
+        version_no,
+        at: Timestamp::from_datetime(version.at),
+        review_request_id: review,
+    })
+}
+
+/// Tells `members` once per version that their month is confirmed.
+pub(super) async fn confirmed_notice(
+    tx: &mut TenantTx,
+    sheet: Uuid,
+    month: NaiveDate,
+    version_no: i32,
+    members: &[Uuid],
+) -> Result<(), AppError> {
     let notice = alerts::Notice::new(
         alerts::NotificationKind::AttendanceConfirmed,
         alerts::EntityType::AttendanceSheet,
         sheet,
     )
     .with(alerts::NotificationParams {
-        period: Some(month_text(scope.from)),
+        period: Some(month_text(month)),
         ..Default::default()
     })
     .once_per(version_no.to_string());
-    alerts::notify(&mut tx, &notice, &members).await?;
-    tx.commit().await?;
-    Ok(SheetChange {
-        status: SheetStatus::Confirmed,
-        version_no,
-        at: Timestamp::from_datetime(version.at),
-    })
+    alerts::notify(tx, &notice, members).await.map(|_| ())
 }
 
 /// The days after an early closing day of EARLIER months must be differences before this month is
@@ -365,13 +394,14 @@ async fn insert_version(
     sheet: Uuid,
     scope: &Scope,
     without_effect_reason: Option<&str>,
+    review: Option<Uuid>,
 ) -> Result<Version, AppError> {
     let number = scope.stored.map_or(0, |stored| stored.version_count) + 1;
     let policy = serde_json::to_value(scope.policy).map_err(|_| AppError::internal())?;
     let (id, at): (Uuid, DateTime<Utc>) = sqlx::query_as(
         "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, without_effect, \
-         without_effect_reason, policy, confirmed_by_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
-         RETURNING id, confirmed_at",
+         without_effect_reason, policy, confirmed_by_membership_id, review_request_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, confirmed_at",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(sheet)
@@ -381,6 +411,7 @@ async fn insert_version(
     .bind(without_effect_reason)
     .bind(policy)
     .bind(caller.principal.membership_id)
+    .bind(review)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("store sheet version"))?;
@@ -511,21 +542,31 @@ async fn insert_days(
 }
 
 /// Confirmed by `version`, or open.
-async fn point_at(tx: &mut TenantTx, sheet: Uuid, version: Option<Uuid>) -> Result<(), AppError> {
-    sqlx::query("UPDATE time_sheets SET current_version_id = $3 WHERE tenant_id = $1 AND id = $2")
+/// Puts `version` in force (`None` = the sheet is open); `in_review` = it still waits for its approval chain.
+async fn point_at(
+    tx: &mut TenantTx,
+    sheet: Uuid,
+    version: Option<Uuid>,
+    in_review: bool,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE time_sheets SET current_version_id = $3, review_pending = $4 WHERE tenant_id = $1 AND id = $2",
+    )
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(sheet)
         .bind(version)
+        .bind(in_review)
         .execute(&mut **tx)
         .await
         .map(|_| ())
         .map_err(query_failed("change the state of an attendance sheet"))
 }
 
-/// Writes what happened, after it happened; the actor comes from the session.
+/// Writes what happened, after it happened; `actor` is the member of the session, or for a decision of the
+/// approval chain the member who sent the sheet.
 async fn event(
     tx: &mut TenantTx,
-    caller: &Caller<'_>,
+    actor: Uuid,
     sheet: Uuid,
     kind: &'static str,
     version: Uuid,
@@ -540,7 +581,7 @@ async fn event(
     .bind(kind)
     .bind(version)
     .bind(reason)
-    .bind(caller.principal.membership_id)
+    .bind(actor)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("store sheet history"))
@@ -580,6 +621,23 @@ pub async fn reopen(
             "This attendance sheet is not confirmed.",
         ));
     };
+    // T-0244 S6: the chain decides a sheet it holds; cancelling the request opens the sheet. A request that is
+    // decided holds nothing any more: its sheet is still marked only when the decision could not open it (the
+    // pay run was sent then) or was never applied, and HR opens it here once the rules below allow it.
+    let waits = match stored.review {
+        Some(request) => {
+            approvals::requests::status_of(&mut tx, request).await?
+                == Some(approvals::requests::RequestStatus::InApproval)
+        }
+        None => false,
+    };
+    if waits {
+        return Err(conflict(
+            "month",
+            "IN_REVIEW",
+            "This attendance sheet waits for its review. Cancel the review request to open it again.",
+        ));
+    }
     // Held until the end: the run cannot be sent while the sheet opens.
     let run = module
         .payroll_locks
@@ -592,43 +650,15 @@ pub async fn reopen(
             "The pay run of this month was already sent. Changes become differences of the next month.",
         ));
     }
-    let tenant = *tx.tenant().tenant_id.as_uuid();
-    let settled: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM time_sheet_differences WHERE tenant_id = $1 AND version_id = $2 \
-         AND status IN ('ADDED', 'SETTLED_OUTSIDE'))",
-    )
-    .bind(tenant)
-    .bind(version.id)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(query_failed("check settled differences"))?;
-    if settled {
+    if difference_settled(&mut tx, version.id).await? {
         return Err(conflict(
             "differences",
             "DIFFERENCE_SETTLED",
             "A difference of this sheet was already settled, so its days cannot count here again.",
         ));
     }
-    // The days count in the sheet again, so nothing waits about them.
-    sqlx::query(
-        "UPDATE time_sheet_differences SET status = 'VOID', decided_at = now() \
-         WHERE tenant_id = $1 AND version_id = $2 AND status = 'PENDING'",
-    )
-    .bind(tenant)
-    .bind(version.id)
-    .execute(&mut *tx)
-    .await
-    .map_err(query_failed("close waiting differences"))?;
-    point_at(&mut tx, stored.id, None).await?;
-    let at = event(
-        &mut tx,
-        caller,
-        stored.id,
-        "REOPENED",
-        version.id,
-        Some(reason),
-    )
-    .await?;
+    let actor = caller.principal.membership_id;
+    let at = open_again(&mut tx, stored.id, version.id, actor, reason).await?;
     let facts = json!({
         "legal_entity_id": entity, "month": month, "version_no": stored.version_count,
     });
@@ -646,7 +676,44 @@ pub async fn reopen(
         status: SheetStatus::Open,
         version_no: stored.version_count,
         at: Timestamp::from_datetime(at),
+        review_request_id: None,
     })
+}
+
+/// A difference of `version` was already settled: its days cannot count in the sheet again.
+pub(super) async fn difference_settled(tx: &mut TenantTx, version: Uuid) -> Result<bool, AppError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM time_sheet_differences WHERE tenant_id = $1 AND version_id = $2 \
+         AND status IN ('ADDED', 'SETTLED_OUTSIDE'))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(version)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("check settled differences"))
+}
+
+/// Opens the sheet whose version in force is `version`: what waited about its days is closed, no version is in
+/// force, and the history says so. The caller holds the legal entity's lock and checked that it may open.
+pub(super) async fn open_again(
+    tx: &mut TenantTx,
+    sheet: Uuid,
+    version: Uuid,
+    actor: Uuid,
+    reason: &str,
+) -> Result<DateTime<Utc>, AppError> {
+    // The days count in the sheet again, so nothing waits about them.
+    sqlx::query(
+        "UPDATE time_sheet_differences SET status = 'VOID', decided_at = now() \
+         WHERE tenant_id = $1 AND version_id = $2 AND status = 'PENDING'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(version)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("close waiting differences"))?;
+    point_at(tx, sheet, None, false).await?;
+    event(tx, actor, sheet, "REOPENED", version, Some(reason)).await
 }
 
 // --- history --------------------------------------------------------------------------------------

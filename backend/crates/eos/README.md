@@ -11,7 +11,7 @@ End-of-service settlements per Saudi Labour Law, as DATA-driven rules.
     DEATH, FORCE_MAJEURE, and since T-0152 RESIGNATION_ART_87, ART_77_UNLAWFUL, MUTUAL_AGREEMENT, CLOSURE → FULL;
     ART_80_DISMISSAL, PROBATION → NONE; RESIGNATION → RESIGNATION_TIERS (`TerminationType::default_policy`). A
     version stored before a type existed is completed with that policy when read and flagged `needs_verification`;
-  - wage base = the last contract's BASIC + HOUSING (configurable `wage_components`);
+  - wage base = the last contract's BASIC + HOUSING + OTHER, the actual wage (configurable `wage_components`);
   - Art. 111 leave encashment: unused ANNUAL balance on the last working day × (BASIC + HOUSING + OTHER) / 30
     (configurable `leave_wage_components`, `leave_days_per_month`).
 - **Settlement** (`/v1/eos/settlements`): DRAFT (calculated: award, leave encashment, outstanding loans
@@ -61,3 +61,42 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
 - Not yet: the screen, a request sent by HR for somebody else, papers, a company list of reasons, telling HR that a
   case was opened.
 
+## Settlement exit lines and the payment record (T-0152 slice 2, migration 0118)
+
+- `exit_lines` (pure): one notice day = 1/30 of the actual wage (BASIC + HOUSING + OTHER, `EXIT_WAGE_COMPONENTS`);
+  the Art. 77 compensation = the amount the contract fixes when HR typed it, else 15 days' wage per year of service
+  (indefinite) or the wage of the rest of the term (fixed term: calendar months × 30 + days), at least two months' wage.
+- The settlement of an exit case carries `notice_pay` (line NOTICE_PAY: the days the employer did not give),
+  `notice_owed` (line NOTICE_OWED: the days the worker did not keep) and `compensation` (line ART_77_COMPENSATION,
+  type ART_77_UNLAWFUL). net = award + leave + notice pay + compensation − loans − custody − notice owed (CHECK).
+  Every line keeps the wage and the days it used (`wage_base`, `quantity`, `rate`); `exit` keeps what was read of the
+  case and `due_by` is the Art. 88 deadline (last day + 7, + 14 when the worker ended it).
+- Two things wait for a person (`PUT …/{id}/exit-lines`, `eos.settlement.manage`, audited): the worker's notice debt
+  is calculated and shown (`exit.notice_owed_calculated`, warning NOTICE_OWED_NOT_DEDUCTED) but deducted only after
+  HR confirms it; a settlement with both the notice pay and the compensation (warning NOTICE_AND_COMPENSATION_BOTH)
+  is sent only after HR confirms that both are due. A recalculation that changes the confirmed amounts takes the
+  confirmation back. The same call types the contract's compensation amount.
+- `settlement_payments` (`POST …/{id}/payment`, `eos.settlement.manage`): HR records that the whole net of a
+  CONFIRMED settlement was given or sent; the system sends nothing. One payment per settlement (409 ALREADY_PAID;
+  the same `idempotency_key` with the same content answers the first result, with other content 409 KEY_REUSED),
+  never changed or removed; only for CONFIRMED and only for its net (database trigger too); the method, reference and
+  reason rules of salary payments (bank transfer; cash only with the company's recorded exemption; no cheque);
+  nobody records his own (400 OWN_SETTLEMENT); nothing to pay when the net is not above zero (409 NOTHING_TO_PAY).
+  The reference, the reason and the note are never logged or audited. A CONFIRMED settlement cannot be cancelled,
+  nor its exit case, so a paid one cannot either.
+- A settlement without an exit case never gets a notice line; of type ART_77_UNLAWFUL it does get the compensation
+  line, calculated from the type.
+- One contract decides an exit: the one that covers the last working day (`exit_lines::contract_on`, the contract the
+  wage of that day comes from), for the notice days of the case and for the notice money and the compensation of the
+  settlement. A contract that starts later decides nothing; no contract on that day = read as indefinite, wage 0,
+  warning NO_CONTRACT.
+- The day a notice is given is not a day of notice: `notice_given_days = last_working_day − notice_date`, both sides.
+- The last working day and the reason of a settlement that belongs to a case change on the case (which moves the
+  settlement): other terms on `recalculate` are refused (409 TERMS_FROM_EXIT_CASE).
+- `submit` recalculates first. When that takes back something HR confirmed (the amount changed since), nothing is sent
+  and nothing is stored (409 CONFIRMATION_OUTDATED): HR recalculates, sees the new amounts and confirms again.
+- Leave is paid on the exact days: `leave::payroll::annual_days` gives the balance in hundredths (shown, the quantity
+  of the line) and in 1/36500 of a day (paid: `leave_wage × exact / (36500 × leave days per month)`, rounded once).
+  `calculation.leave_days_exact` keeps the days paid; rows without it were paid on the hundredths. The liability report
+  reads the same days.
+- The legal rules behind these lines stay flagged for verification; the open questions are in the card.

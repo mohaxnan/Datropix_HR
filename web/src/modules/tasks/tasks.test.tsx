@@ -210,6 +210,46 @@ describe('Task page (spec 11 §3)', () => {
     expect(seen.filter((r) => r !== post && JSON.stringify(r.body ?? '').includes(text.slice(1, 8)))).toHaveLength(0);
   });
 
+  // The server answers 409 CONFLICT with STATE_CHANGED in the details (`tasks::state_changed`), not as the top-level code.
+  it('somebody took the task first: says so and reloads the task', async () => {
+    window.history.replaceState(null, '', `/tasks/${LOAN_TASK}`);
+    const { client, db, seen } = mockApi();
+    const { user } = renderScreen(<TaskRoutePage />, { client, permissions: HR });
+    const take = await screen.findByRole('button', { name: 'استلام المهمة' });
+    const task = db.tasks.find((t) => t.id === LOAN_TASK)!;
+    task.in_pool = false;
+    task.assignee = { membership_id: MOCK_OTHER, employee: null };
+    const reads = () => seen.filter((r) => r.method === 'GET' && r.path === `/v1/tasks/${LOAN_TASK}`).length;
+    const before = reads();
+    await user.click(take);
+    expect(await screen.findByText(/تغيّرت حالة المهمة للتو، فأُعيد تحميلها/)).toBeInTheDocument();
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'استلام المهمة' })).not.toBeInTheDocument());
+    expect(screen.getByText(/تغيّرت حالة المهمة للتو، فأُعيد تحميلها/)).toBeInTheDocument();
+  });
+
+  it('a reason sent with an old version: the dialog keeps the text, the task reloads and the second try goes through', async () => {
+    window.history.replaceState(null, '', `/tasks/${LOAN_TASK}`);
+    const { client, db, seen } = mockApi();
+    const { user } = renderScreen(<TaskRoutePage />, { client, permissions: HR });
+    await screen.findByRole('heading', { level: 1, name: /صرف سلفة/ });
+    await user.click(screen.getByRole('button', { name: /المزيد/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'إغلاق دون إثبات' }));
+    const dialog = await screen.findByRole('dialog');
+    const reason = 'دفع نقدي موثق خارج النظام';
+    await user.type(within(dialog).getByLabelText(/سبب الإغلاق دون إثبات/), reason);
+    db.tasks.find((t) => t.id === LOAN_TASK)!.version = 9;
+    await user.click(within(dialog).getByRole('button', { name: 'إغلاق دون إثبات' }));
+    expect(await within(dialog).findByText(/تغيّرت حالة المهمة للتو، فأُعيد تحميلها/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/سبب الإغلاق دون إثبات/)).toHaveValue(reason);
+    const sends = () => seen.filter((r) => r.path.endsWith('/close-unproven'));
+    await waitFor(async () => {
+      await user.click(within(dialog).getByRole('button', { name: 'إغلاق دون إثبات' }));
+      expect(screen.getByText('أُغلقت المهمة دون إثبات.')).toBeInTheDocument();
+    });
+    expect(sends().at(-1)!.body).toEqual({ reason, version: 9 });
+  });
+
   it('unknown id = not found, no hint the task exists', async () => {
     window.history.replaceState(null, '', `/tasks/${taskId(999)}`);
     const { client } = mockApi();

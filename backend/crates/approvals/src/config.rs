@@ -1485,8 +1485,9 @@ async fn validate_chain(
     if let Err(error) = validate_steps(&input.steps) {
         problems.extend(error.details);
     }
-    // Payroll, loans, end of service: a timeout never approves (T-0160).
-    if crate::money::is_money_type(&request_type.code, request_type.module.as_deref()) {
+    // Payroll, loans, end of service: a timeout never approves (T-0160). The same for a kind a person must
+    // approve (s879-1).
+    if crate::money::needs_person(&request_type.code, request_type.module.as_deref()) {
         problems.extend(crate::money::step_problems(&input.steps));
     }
     if !problems.is_empty() {

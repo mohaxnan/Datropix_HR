@@ -10,6 +10,10 @@
 //! - at run time a stored path that still says so (saved before this rule) is treated as ESCALATE:
 //!   the request stays pending with a person and an audit row records it ([`crate::timeout`]).
 //!
+//! The same rules hold for a kind that is not money but whose descriptor says `needs_person` (s879-1: the
+//! review of the monthly attendance sheet, the pay gate): [`needs_person`]. The field error code stays
+//! NOT_ALLOWED_FOR_MONEY for them, the one code the clients know for "the system may not approve here".
+//!
 //! Every built-in type must have a descriptor: [`crate::config::ensure_builtin_type`] refuses one
 //! without, so a new module cannot forget to decide.
 
@@ -114,6 +118,13 @@ pub fn is_money_type(code: &str, module: Option<&str>) -> bool {
         .any(|kind| kind.money && (kind.code == code || module == Some(kind.module)))
 }
 
+/// Must a person approve a request of this type? Every money type ([`is_money_type`]), and a built-in kind
+/// whose descriptor says so (`needs_person`, by its code only: its module stays free). The rules of this
+/// module about steps and timeouts apply to all of them.
+pub fn needs_person(code: &str, module: Option<&str>) -> bool {
+    is_money_type(code, module) || crate::kinds::kind(code).is_some_and(|kind| kind.needs_person)
+}
+
 /// Is `code` a built-in type, so classified money or not (it has a descriptor)?
 pub fn is_classified_builtin(code: &str) -> bool {
     crate::kinds::kind(code).is_some()
@@ -148,9 +159,9 @@ fn refused(index: usize, name: &str) -> FieldError {
     field_error(format!("steps[{index}].{name}"), NOT_ALLOWED_FOR_MONEY)
 }
 
-/// [`step_problems`] as a 400 when the type moves money; `Ok` otherwise.
+/// [`step_problems`] as a 400 when a person must approve the type ([`needs_person`]); `Ok` otherwise.
 pub fn check_steps(code: &str, module: Option<&str>, steps: &[StepSpec]) -> Result<(), AppError> {
-    if !is_money_type(code, module) {
+    if !needs_person(code, module) {
         return Ok(());
     }
     let problems = step_problems(steps);
@@ -216,6 +227,7 @@ mod tests {
         "short_absence",
         "overtime_request",
         "time.device_binding",
+        "attendance_review",
         "letter",
         "discipline_penalty",
         "custody_request",
@@ -308,6 +320,53 @@ mod tests {
                 (*code == "loan").then_some(("installment_share_bp", "installment_share_band"));
             assert_eq!(share_fact(code), share, "{code}");
         }
+    }
+
+    /// s879-1: the sheet review is no money type, and its module is no money module, but a person approves it.
+    #[test]
+    fn a_kind_that_needs_a_person_follows_the_money_rules_without_being_money() {
+        assert!(!is_money_type("attendance_review", Some("time")));
+        assert!(needs_person("attendance_review", Some("time")));
+        assert!(needs_person("attendance_review", None));
+        // By its code only: the other kinds of its module, and a company type that names the module, stay free.
+        for code in [
+            "attendance_correction",
+            "short_absence",
+            "overtime_request",
+            "company_x",
+        ] {
+            assert!(!needs_person(code, Some("time")), "{code}");
+        }
+        // Every money type needs a person, as before.
+        for (code, module) in [("loan", None), ("company_x", Some("payroll"))] {
+            assert!(needs_person(code, module), "{code}");
+        }
+        // Only automatic steps, or a clock that approves the last step: refused.
+        let system = StepSpec {
+            actor: StepActor::AutoApprove,
+            membership_id: None,
+            role_code: None,
+            manager_level: None,
+            sla_days: 0,
+            on_timeout: OnTimeout::Escalate,
+            if_no_actor: None,
+            reassign_to_membership_id: None,
+        };
+        let error = check_steps("attendance_review", Some("time"), &[system]).unwrap_err();
+        assert_eq!(error.details[0].field, "steps[0].actor");
+        assert_eq!(error.details[0].code, NOT_ALLOWED_FOR_MONEY);
+        for on_timeout in [OnTimeout::AutoApprove, OnTimeout::AutoSkip] {
+            let last = [step(on_timeout, None)];
+            let error = check_steps("attendance_review", Some("time"), &last).unwrap_err();
+            assert_eq!(error.details[0].field, "steps[0].on_timeout");
+        }
+        // People in one or two steps: allowed.
+        let people = [
+            step(OnTimeout::Escalate, None),
+            step(OnTimeout::Delegate, None),
+        ];
+        assert!(check_steps("attendance_review", Some("time"), &people[..1]).is_ok());
+        assert!(check_steps("attendance_review", Some("time"), &people).is_ok());
     }
 
     #[test]
