@@ -42,9 +42,24 @@ the company sets and are assigned by role in the org structure, with a warning w
   settlement (T-0152 S3); additional tasks never do. Each system task has its own doer setting.
 - A role assignee is resolved for each case when its tasks open, and the case shows who it resolved to.
 
+### S2b — before S3 and the settlement gate (T-0152 S3)
+Decided by claude-orch on 2026-12-28 after the reviews of PR #867 (details: rows q867-1, d867-*, s867-* of T-0116). Not started.
+- A cancel handled before its confirm opens no tasks for a cancelled exit (q867-1).
+- An exit plan counts as a use of a group, so a group named by a plan cannot be deleted (d867-1).
+- One run per case, held by a unique index, also when an event is delivered twice and the plans changed in between
+  (d867-3; needs a migration: ask claude-orch for the number).
+- Without `eos.exit.read` the doer of a plan task sees only its title and due date, no details of the exit; the match preview
+  hides unit, role and length of service of employees outside the reader's `people.read` scope (s867-3).
+- The server sends the plan's name only to holders of `tasks.rule.manage` or `eos.exit.read`; everybody else gets the general
+  label "خطة إنهاء خدمة" (s867-4, the same fix as q864-11). Today only the web hides it.
+- Release note (d867-5): deploy the worker before the API.
+
 ### S3 — more triggers, templates and payment tasks (P2)
 - Trigger events "clearance closed" and "settlement paid"; ready task templates the company can add to a plan.
 - Typed payment tasks (settlement, expense, trip, ticket) that carry the amount and close with a payment reference.
+
+- Decided 2026-12-28: with this slice the exit case gets its own page under employee exit. The plan section that PR #925 put on
+  the settlement page moves there, and the settlement page keeps only a link.
 
 ### S4 — guided clearance page per leaver (added 2026-12-26; P1)
 - One page per leaver where HR sees everything still tied to the person and settles it before the exit: for example
