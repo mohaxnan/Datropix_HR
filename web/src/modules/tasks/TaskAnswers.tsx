@@ -10,7 +10,7 @@ import { usePick } from '@/modules/approvals/approvalsUi';
 import { AnswersList } from '@/modules/approvals/designer/AnswersSection';
 import { RequestFormFields } from '@/modules/approvals/designer/RequestFormFields';
 import { type AnswerErrors, serverAnswerErrors, toAnswers, valuesFromAnswers } from '@/modules/approvals/designer/formModel';
-import { TaskFormDialog } from './TaskDialogs';
+import { STALE_KEY, TaskFormDialog, knownFailureKey } from './TaskDialogs';
 import { tasksApi } from './tasksApi';
 import { isOpenState } from './tasksModel';
 import type { Task, TaskMember } from './tasksTypes';
@@ -55,7 +55,7 @@ export function AnswerDialog({
       onDone(outcome.data);
       return false;
     }
-    if (outcome.failure.code === 'STATE_CHANGED') {
+    if (knownFailureKey(outcome.failure) === STALE_KEY) {
       const fresh = await callApi(() => tasksApi.get(client, task.id));
       if (fresh.ok) setTask(fresh.data);
     }

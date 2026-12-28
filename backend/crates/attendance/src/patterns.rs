@@ -32,6 +32,8 @@ pub const PATTERN_CREATE: Action = Action::new("time.pattern.create");
 pub const PATTERN_UPDATE: Action = Action::new("time.pattern.update");
 pub const PATTERN_DEACTIVATE: Action = Action::new("time.pattern.deactivate");
 pub const PATTERN_ACTIVATE: Action = Action::new("time.pattern.activate");
+/// T-0255: the longest a flexible start may move (minutes).
+pub const MAX_FLEXIBLE_START_MINUTES: i32 = 360;
 
 /// Saudi labour-law hour limits (knowledge/saudi-labor-rules.md). Warnings only (D7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -133,6 +135,17 @@ pub struct WorkPattern {
     pub check_in_closes_after: Option<i32>,
     /// Minutes after the last period end until which a check-out belongs to the day.
     pub check_out_closes_after: i32,
+    /// Minutes before a period end from which a punch can be its check-out; null = no limit. With it
+    /// and `check_in_closes_after`, a punch between the two windows is kept and flagged for HR, and
+    /// is not used for the day until HR accepts it (T-0255). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub check_out_opens_before: Option<i32>,
+    /// FIXED with one period a day: the minutes the start may move later (0 = fixed start). The
+    /// period start is the earliest start and start + this the latest; the end moves by the minutes
+    /// the check-in came after the start, so the required hours stay the same. Late is counted after
+    /// the latest start, and the check-in and check-out windows close later by it (T-0255). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub flexible_start_minutes: i32,
     pub missing_out_rule: MissingOutRule,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub open_mode: Option<OpenMode>,
@@ -194,6 +207,13 @@ pub struct WorkPatternInput {
     pub check_in_closes_after: Option<i32>,
     /// 0–720, default 240.
     pub check_out_closes_after: Option<i32>,
+    /// FIXED only, 0–720; omit = no limit (T-0255).
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub check_out_opens_before: Option<i32>,
+    /// FIXED with one period on every work day (Ramadan times too), 0–360; default 0 = fixed start
+    /// (T-0255).
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub flexible_start_minutes: Option<i32>,
     pub missing_out_rule: Option<MissingOutRule>,
     pub open_mode: Option<OpenMode>,
     /// OPEN, required. DAILY 60–720, WEEKLY 60–3600.
@@ -255,6 +275,10 @@ pub struct PatternSettings {
     pub check_in_opens_before: i32,
     pub check_in_closes_after: Option<i32>,
     pub check_out_closes_after: i32,
+    /// T-0255; `None` = no limit.
+    pub check_out_opens_before: Option<i32>,
+    /// T-0255; 0 = fixed start.
+    pub flexible_start_minutes: i32,
     pub missing_out_rule: MissingOutRule,
     pub open_mode: Option<OpenMode>,
     pub open_required_minutes: Option<i32>,
@@ -276,6 +300,8 @@ impl PatternSettings {
             check_in_opens_before: 240,
             check_in_closes_after: None,
             check_out_closes_after: 480,
+            check_out_opens_before: None,
+            flexible_start_minutes: 0,
             missing_out_rule: MissingOutRule::Incomplete,
             open_mode: None,
             open_required_minutes: None,
@@ -370,6 +396,8 @@ fn build_rule(
             check_in_closes_after: s.check_in_closes_after.map(i64::from),
             check_out_closes_after: i64::from(s.check_out_closes_after),
             missing_out: s.missing_out_rule,
+            flexible_start_minutes: i64::from(s.flexible_start_minutes),
+            check_out_opens_before: s.check_out_opens_before.map(i64::from),
         },
         overtime: OvertimeRule {
             mode: s.ot_mode,
@@ -394,7 +422,8 @@ macro_rules! pattern_columns {
          note, is_adhoc, late_grace_minutes, early_leave_grace_minutes, late_counts_from, check_in_opens_before, \
          check_in_closes_after, check_out_closes_after, missing_out_rule, open_mode, open_required_minutes, \
          open_earliest, open_latest, ot_mode, ot_min_minutes, ot_needs_assignment, daily_cap_minutes, \
-         has_ramadan_times, version_of, version_until, applies_from, deactivated_on, default_from, default_until"
+         has_ramadan_times, version_of, version_until, applies_from, deactivated_on, default_from, default_until, \
+         check_out_opens_before, flexible_start_minutes"
     };
 }
 
@@ -417,6 +446,8 @@ fn read_record(row: &sqlx::postgres::PgRow) -> Result<PatternRecord, AppError> {
         check_in_opens_before: row.try_get("check_in_opens_before").map_err(read)?,
         check_in_closes_after: row.try_get("check_in_closes_after").map_err(read)?,
         check_out_closes_after: row.try_get("check_out_closes_after").map_err(read)?,
+        check_out_opens_before: row.try_get("check_out_opens_before").map_err(read)?,
+        flexible_start_minutes: row.try_get("flexible_start_minutes").map_err(read)?,
         missing_out_rule: MissingOutRule::from_db(&text("missing_out_rule")?)
             .ok_or_else(AppError::internal)?,
         open_mode: open_mode.as_deref().and_then(OpenMode::from_db),
@@ -570,6 +601,8 @@ impl PatternRecord {
             check_in_opens_before: s.check_in_opens_before,
             check_in_closes_after: s.check_in_closes_after,
             check_out_closes_after: s.check_out_closes_after,
+            check_out_opens_before: s.check_out_opens_before,
+            flexible_start_minutes: s.flexible_start_minutes,
             missing_out_rule: s.missing_out_rule,
             open_mode: s.open_mode,
             open_required_minutes: s.open_required_minutes,
@@ -873,6 +906,20 @@ pub(crate) fn normalize(input: &WorkPatternInput) -> Result<Normalized, AppError
         0,
         720,
     );
+    let flexible = check_range(
+        &mut problems,
+        "flexible_start_minutes",
+        input.flexible_start_minutes,
+        0,
+        0,
+        MAX_FLEXIBLE_START_MINUTES,
+    );
+    if input
+        .check_out_opens_before
+        .is_some_and(|minutes| !(0..=720).contains(&minutes))
+    {
+        problems.push(field_error("check_out_opens_before", "OUT_OF_RANGE"));
+    }
     let ot_min = check_range(
         &mut problems,
         "ot_min_minutes",
@@ -903,6 +950,8 @@ pub(crate) fn normalize(input: &WorkPatternInput) -> Result<Normalized, AppError
         check_in_opens_before: opens,
         check_in_closes_after: Some(closes),
         check_out_closes_after: out_after,
+        check_out_opens_before: input.check_out_opens_before,
+        flexible_start_minutes: flexible,
         missing_out_rule: input.missing_out_rule.unwrap_or(MissingOutRule::Incomplete),
         open_mode: None,
         open_required_minutes: None,
@@ -941,6 +990,12 @@ pub(crate) fn normalize(input: &WorkPatternInput) -> Result<Normalized, AppError
         if ramadan_periods.iter().any(|p| !days.contains(&p.weekday)) {
             problems.push(field_error("ramadan_periods", "NOT_A_WORK_DAY"));
         }
+        // T-0255: only a day with one period can move its start (several periods keep their clock
+        // times), in the usual and in the Ramadan times.
+        let several = |rows: &[PeriodRow]| rows.iter().any(|p| p.seq > 1);
+        if flexible > 0 && (several(&periods) || several(&ramadan_periods)) {
+            problems.push(field_error("flexible_start_minutes", "ONE_PERIOD_ONLY"));
+        }
         if input.work_days.as_ref().is_some_and(|w| {
             let mut w = w.clone();
             w.sort_unstable();
@@ -968,6 +1023,13 @@ pub(crate) fn normalize(input: &WorkPatternInput) -> Result<Normalized, AppError
                 .is_some_and(|p| !p.is_empty())
         {
             problems.push(field_error("periods", "OPEN_PATTERN"));
+        }
+        // T-0255: an hours-only pattern has no clock start to move and no check-out window.
+        if flexible > 0 {
+            problems.push(field_error("flexible_start_minutes", "OPEN_PATTERN"));
+        }
+        if input.check_out_opens_before.is_some() {
+            problems.push(field_error("check_out_opens_before", "OPEN_PATTERN"));
         }
         let mode = input.open_mode;
         if mode.is_none() {
@@ -1070,9 +1132,9 @@ pub(crate) async fn insert(
          is_default, active, kind, color, note, is_adhoc, late_grace_minutes, early_leave_grace_minutes, \
          late_counts_from, check_in_opens_before, check_in_closes_after, check_out_closes_after, missing_out_rule, \
          open_mode, open_required_minutes, open_earliest, open_latest, ot_mode, ot_min_minutes, ot_needs_assignment, \
-         daily_cap_minutes, has_ramadan_times, default_from) \
+         daily_cap_minutes, has_ramadan_times, default_from, check_out_opens_before, flexible_start_minutes) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, \
-         $23, $24, $25, $26, $27, $28, $29, $30, $31) ON CONFLICT (tenant_id, code) DO NOTHING RETURNING id",
+         $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33) ON CONFLICT (tenant_id, code) DO NOTHING RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(code)
@@ -1105,6 +1167,8 @@ pub(crate) async fn insert(
     .bind(s.daily_cap_minutes)
     .bind(!n.ramadan_periods.is_empty())
     .bind(flags.default_from)
+    .bind(s.check_out_opens_before)
+    .bind(s.flexible_start_minutes)
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("insert pattern"))?;
@@ -1150,12 +1214,14 @@ async fn freeze(tx: &mut TenantTx, live: Uuid, until: NaiveDate) -> Result<(), A
          is_default, active, kind, color, note, is_adhoc, late_grace_minutes, early_leave_grace_minutes, \
          late_counts_from, check_in_opens_before, check_in_closes_after, check_out_closes_after, missing_out_rule, \
          open_mode, open_required_minutes, open_earliest, open_latest, ot_mode, ot_min_minutes, ot_needs_assignment, \
-         daily_cap_minutes, has_ramadan_times, version_of, version_until, applies_from) \
+         daily_cap_minutes, has_ramadan_times, version_of, version_until, applies_from, check_out_opens_before, \
+         flexible_start_minutes) \
          SELECT tenant_id, $3, name_ar, name_en, start_time, end_time, grace_minutes, work_days, false, true, kind, \
                 color, note, true, late_grace_minutes, early_leave_grace_minutes, late_counts_from, \
                 check_in_opens_before, check_in_closes_after, check_out_closes_after, missing_out_rule, open_mode, \
                 open_required_minutes, open_earliest, open_latest, ot_mode, ot_min_minutes, ot_needs_assignment, \
-                daily_cap_minutes, has_ramadan_times, id, $4, applies_from \
+                daily_cap_minutes, has_ramadan_times, id, $4, applies_from, check_out_opens_before, \
+                flexible_start_minutes \
            FROM time_shifts WHERE tenant_id = $1 AND id = $2 RETURNING id",
     )
     .bind(tenant)
@@ -1196,7 +1262,8 @@ async fn overwrite(
          late_counts_from = $13, check_in_opens_before = $14, check_in_closes_after = $15, \
          check_out_closes_after = $16, missing_out_rule = $17, open_mode = $18, open_required_minutes = $19, \
          open_earliest = $20, open_latest = $21, ot_mode = $22, ot_min_minutes = $23, ot_needs_assignment = $24, \
-         daily_cap_minutes = $25, has_ramadan_times = $26, applies_from = $27 WHERE tenant_id = $1 AND id = $2",
+         daily_cap_minutes = $25, has_ramadan_times = $26, applies_from = $27, check_out_opens_before = $28, \
+         flexible_start_minutes = $29 WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(id)
@@ -1225,6 +1292,8 @@ async fn overwrite(
     .bind(s.daily_cap_minutes)
     .bind(!n.ramadan_periods.is_empty())
     .bind(applies_from)
+    .bind(s.check_out_opens_before)
+    .bind(s.flexible_start_minutes)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("update pattern"))?;
@@ -1635,6 +1704,8 @@ fn audit_of(view: &WorkPattern) -> Value {
         "late_grace_minutes": view.late_grace_minutes,
         "early_leave_grace_minutes": view.early_leave_grace_minutes,
         "late_counts_from": view.late_counts_from, "check_in_closes_after": view.check_in_closes_after,
+        "check_out_opens_before": view.check_out_opens_before,
+        "flexible_start_minutes": view.flexible_start_minutes,
         "open_required_minutes": view.open_required_minutes, "ot_mode": view.ot_mode,
         "applies_from": view.applies_from, "is_default": view.is_default, "active": view.active,
         "warnings": view.warnings.iter().map(|w| w.code).collect::<Vec<_>>(),
@@ -1730,6 +1801,8 @@ pub(crate) mod tests {
             check_in_opens_before: None,
             check_in_closes_after: None,
             check_out_closes_after: None,
+            check_out_opens_before: None,
+            flexible_start_minutes: None,
             missing_out_rule: None,
             open_mode: None,
             open_required_minutes: None,
@@ -1833,5 +1906,140 @@ pub(crate) mod tests {
         assert_eq!(n.settings.ot_mode, OvertimeMode::AfterTarget);
         open.open_required_minutes = Some(800);
         assert!(normalize(&open).is_err());
+    }
+
+    fn refusal(input: &WorkPatternInput) -> Vec<(String, String)> {
+        let error = normalize(input).unwrap_err();
+        error
+            .details
+            .into_iter()
+            .map(|detail| (detail.field, detail.code))
+            .collect()
+    }
+
+    /// T-0255 S1: the flexible start and the check-out opening of a pattern.
+    #[test]
+    fn flexible_start_and_check_out_opening_are_checked() {
+        let one_period = || input(vec![period(7, "07:00", "15:00", 0)]);
+        // Left out: a fixed start and no opening, as every pattern before.
+        let n = normalize(&one_period()).unwrap();
+        assert_eq!(
+            (
+                n.settings.flexible_start_minutes,
+                n.settings.check_out_opens_before
+            ),
+            (0, None)
+        );
+        let rule = |n: &Normalized| {
+            build_rule(
+                n.kind,
+                n.start,
+                n.end,
+                &n.work_days,
+                &n.periods,
+                &n.ramadan_periods,
+                &n.settings,
+            )
+        };
+        assert_eq!(rule(&n).tolerance.flexible_start_minutes, 0);
+        assert_eq!(rule(&n).tolerance.check_out_opens_before, None);
+
+        let mut flexible = one_period();
+        flexible.flexible_start_minutes = Some(120);
+        flexible.check_out_opens_before = Some(60);
+        let n = normalize(&flexible).unwrap();
+        assert_eq!(
+            (
+                n.settings.flexible_start_minutes,
+                n.settings.check_out_opens_before
+            ),
+            (120, Some(60))
+        );
+        assert_eq!(rule(&n).tolerance.flexible_start_minutes, 120);
+        assert_eq!(rule(&n).tolerance.check_out_opens_before, Some(60));
+
+        for minutes in [-1, MAX_FLEXIBLE_START_MINUTES + 1] {
+            flexible.flexible_start_minutes = Some(minutes);
+            assert_eq!(
+                refusal(&flexible),
+                vec![(
+                    "flexible_start_minutes".to_owned(),
+                    "OUT_OF_RANGE".to_owned()
+                )]
+            );
+        }
+        flexible.flexible_start_minutes = Some(MAX_FLEXIBLE_START_MINUTES);
+        for minutes in [-1, 721] {
+            flexible.check_out_opens_before = Some(minutes);
+            assert_eq!(
+                refusal(&flexible),
+                vec![(
+                    "check_out_opens_before".to_owned(),
+                    "OUT_OF_RANGE".to_owned()
+                )]
+            );
+        }
+
+        // Two periods on a day (also in the Ramadan times only) keep their clock times.
+        let mut split = input(vec![
+            period(7, "09:00", "13:00", 0),
+            period(7, "17:00", "21:00", 0),
+        ]);
+        split.flexible_start_minutes = Some(60);
+        assert_eq!(
+            refusal(&split),
+            vec![(
+                "flexible_start_minutes".to_owned(),
+                "ONE_PERIOD_ONLY".to_owned()
+            )]
+        );
+        split.flexible_start_minutes = Some(0);
+        assert!(normalize(&split).is_ok());
+        let mut ramadan = one_period();
+        ramadan.flexible_start_minutes = Some(60);
+        ramadan.ramadan_periods = Some(vec![
+            period(7, "09:00", "12:00", 0),
+            period(7, "20:00", "23:00", 0),
+        ]);
+        assert_eq!(
+            refusal(&ramadan),
+            vec![(
+                "flexible_start_minutes".to_owned(),
+                "ONE_PERIOD_ONLY".to_owned()
+            )]
+        );
+
+        // An hours-only pattern has neither.
+        let mut open = input(vec![]);
+        open.kind = PatternKind::Open;
+        open.periods = None;
+        open.open_mode = Some(OpenMode::Daily);
+        open.open_required_minutes = Some(480);
+        open.work_days = Some(vec![7, 1, 2, 3, 4]);
+        open.flexible_start_minutes = Some(60);
+        open.check_out_opens_before = Some(60);
+        assert_eq!(
+            refusal(&open),
+            vec![
+                (
+                    "flexible_start_minutes".to_owned(),
+                    "OPEN_PATTERN".to_owned()
+                ),
+                (
+                    "check_out_opens_before".to_owned(),
+                    "OPEN_PATTERN".to_owned()
+                ),
+            ]
+        );
+        open.flexible_start_minutes = Some(0);
+        open.check_out_opens_before = None;
+        assert!(normalize(&open).is_ok());
+
+        // A shift saved through the old endpoint has neither.
+        let legacy = PatternSettings::legacy(15);
+        assert_eq!(
+            (legacy.flexible_start_minutes, legacy.check_out_opens_before),
+            (0, None)
+        );
     }
 }

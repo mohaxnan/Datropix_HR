@@ -1985,6 +1985,12 @@
   copy of the mock. Put it BEFORE the real handlers in the list.
 - Trap: test data `employee i % 7` with `day i % 28` puts the same person on a day every time (7 divides 28); use 27.
 - Left open: o-S5-3 (a view kept on the server), the grey of the weekend per person (o-S5-4), more than 2,000 leaves in one month.
+## 2026-12-28 — T-0262 S3 web (branch `task/T-0262-s3-web`, worktree `~/dev/wt-att-roster-s3-web`)
+- `time/AffectedRequests.tsx` + `useRequestsOutcomeText` (after publish / unpublish). `affected_requests` and `closed_requests` are
+  optional in the contract: read with `?? 0` / `undefined`. The list is cut to the reader's `time.attendance.read`; the count is not.
+- Mock: `ScheduleDb.requests` holds the attendance mock's own row objects, so a closed request is CANCELLED on its page too;
+  `cancelByModuleMock` in `approvalsHandlers.ts` ends the approval request.
+- Mac: `source ~/dev/BUILD-LIMITS.env`, `npm ci` per worktree (293 MB), vitest `--maxWorkers=2`.
 
 ## 2026-12-28 — T-0251 S1 web: payroll calculation settings + groups with a month never run (PR of branch `task/T-0251-s1-web` draft, branch `task/T-0251-s1-web`)
 - `payroll/calcSettings/`: `calcSettingsModel.ts` (pure: `offeredOf`, `hasChoice`, `statedOf` / `inputOf`, `notOffered`, `differsFrom`),
@@ -2008,3 +2014,45 @@
 - Phone look without touching claude-qa's spec: `vite --mode mock` on a free port + a scratch Playwright script from
   `tests/e2e/node_modules` (scrollWidth - clientWidth, full-page screenshot).
 - Open: CI of the PR, review (claude-qa, claude-ux copy). Gaps reported in the T-0251 card log (1)-(4).
+## 2026-12-28 — T-0258 S1 web: exit plans screen (branch `task/T-0258-s1-web` from main af7c90e9f, draft PR)
+- Where: `web/src/modules/tasks/exitPlans/` (`planModel.ts`, `ExitPlansPage.tsx`, `PlanDialog.tsx`, `PlanAudience.tsx`,
+  `PlanMatch.tsx`, `ExitCasePlan.tsx`, `usePlanLookups.ts`), route `/tasks/exit-plans`, mock `web/src/mocks/exitPlansMock.ts`,
+  keys `tasks:plan.*`. A plan is a task rule: the steps editor is the rule one, moved out to `tasks/admin/StepsEditor.tsx`,
+  and `LineFields` takes `limits` (`kinds`, `noPath`, `noReceivers`, `daysHint`) for what a plan line refuses.
+- Server facts (read in `backend/crates/tasks/src/exit_plans.rs`, do not guess them again): all 8 operations need
+  `tasks.rule.manage`, there is no read-only right. The choice is the most specific PUBLISHED plan: named > audience >
+  everyone > default; among equals the default, then the oldest; excluded always wins, also over the default; a plan
+  with names only is for the named alone; no plan = no tasks. A change, a publish or a new default reaches only the cases
+  confirmed afterwards: a run keeps its own lines. Leaving PUBLISHED drops the default mark. Plan lines refuse `after`,
+  `condition`, `termination_reasons`, `contract_types`, `result_to`, LAST_APPROVER and REQUESTER.
+- `ExitPlan` has no `rule_id`, and the exit case does not say which plan ran: the only way is the run log by
+  `source_ref` = exit case id (needs `tasks.rule.manage`), which names the rule. So no link from a run to a plan card.
+- There is no exit-case screen in web: the "plan and its tasks" section sits on the settlement page
+  (`eos/EosSettlementPage.tsx` → `ExitCasePlan`), found through `GET /v1/eos/exit-cases?employee_id=` (`eos.exit.read`).
+  A DRAFT case has no settlement, so nothing shows before confirmation.
+- Privacy on the web side: `tasksUi.useRuleLabel()` shows the plan name on an OFFBOARDING task only with
+  `eos.exit.read`, otherwise "النظام · خطة إنهاء خدمة". The server still sends the name: masking is in the web only.
+- Trap: the conflict envelope is 409 `CONFLICT` + `details[{field, code: STATE_CHANGED}]`, not a top-level
+  `STATE_CHANGED`. Use `ruleModel.isStale(failure)`. The task screens still read the top level (issue
+  `2026-12-28_0345_tasks-web-stale-code-mismatch.md`).
+- Trap: `user.type('{employee}')` reads `{` as a key: write `{{employee}`.
+- Trap: a person label for a picker carries the code ("name · E1002"); a sentence needs the plain name: keep both.
+- Trap: in a test, `setup(...)` arguments are evaluated before the mock db exists: fill the db after setup.
+- Mock: `confirmMockExit(db, rules, tasks, employeeId, settlementId)` runs the chosen plan like the engine; the demo
+  leaver is `people.employees[5]`, settlement `b0000000-0000-4000-8000-000000000001`.
+- Left open: see the card, "S1 web as built".
+
+## 2026-12-28 — T-0116: web reads conflict codes where the server sends them (branch `task/T-0116-web-stale-codes`, draft PR)
+- The error envelope: the top-level `code` is only one of the contract's `ErrorCode` values (CONFLICT, FORBIDDEN,
+  VALIDATION_FAILED …). Every reason (STATE_CHANGED, IN_USE, NEEDS_PROOF, RECORDER_CANNOT_DECIDE …) is a `details[].code`.
+  Never compare `failure.code` with a reason. In tasks: `knownFailureKey(failure) === STALE_KEY` (`TaskDialogs.tsx`);
+  for rules and plans: `ruleModel.isStale` (field `version`). Task conflicts use field `task`.
+- A mock written from a doc comment ("409 STATE_CHANGED") hides the bug: correct the mock FIRST and watch which tests fail.
+- How to sweep for it: one temporary line in `lib/apiResult.ts` `failureFromResponse` that appends every top-level code
+  outside the enum to a file, then one full test run. It found four in 3451 tests. Remove the line before committing.
+- A stale dialog: the owner reloads (`onStale`), the dialog stays mounted and reads `task.version` from its prop, so the
+  retry carries the new version and nothing typed is lost. The host must keep showing the last task while it reloads
+  (`TaskRoutePage` did; the drawer in `TasksPage` did not).
+- Trap (zsh): `F="a b c"; git diff -- $F` passes ONE argument. Use an array: `F=(a b c)`.
+- Server facts: a pattern in use answers `people_count` IN_USE with no number (the count is the list's); the recorder's
+  refusal is 403 FORBIDDEN + `objection_id` RECORDER_CANNOT_DECIDE.

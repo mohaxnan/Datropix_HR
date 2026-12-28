@@ -678,6 +678,17 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, id, 24.7136, 46.6753, DATE '2026-08-01' FROM pu"
         ),
     },
+    // T-0255 S1 (0117): a punch outside every window that HR accepted for a work day (punch in the same statement).
+    TenantTable {
+        name: "public.time_punch_acceptances",
+        insert: with_params!(
+            employee_cte!(),
+            ", pu AS (INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source) \
+                 SELECT tenant_id, id, TIMESTAMPTZ '2026-02-01 23:30Z', 'OUT', 'MANUAL' FROM e RETURNING tenant_id, id) \
+             INSERT INTO time_punch_acceptances (tenant_id, punch_id, work_date, accepted_by_membership_id) \
+             SELECT pu.tenant_id, pu.id, DATE '2026-02-01', p.membership_id FROM pu, p"
+        ),
+    },
     // T-0264 S1 (0090): the company's new-hire form (code from the tag: one per company), its papers, a pre-hire
     // space (no draft: the live-draft key cannot fire) and a paper of a space made in the same statement.
     TenantTable {
@@ -2264,6 +2275,22 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO time_punch_positions (tenant_id, punch_id, latitude, longitude, purge_after) \
                     VALUES ($2, $1::uuid, 24.7136, 46.6753, DATE '2026-08-01')",
     },
+    // T-0255 S1 (0117): accepting another company's punch, or in the name of another company's member (an own
+    // punch that is not accepted yet, else the once-per-punch key would fire before the FK).
+    FkProbe {
+        constraint: "public.time_punch_acceptances.time_punch_acceptances_punch_fk",
+        target: FkTarget::TimePunch,
+        statement: "INSERT INTO time_punch_acceptances (tenant_id, punch_id, work_date, accepted_by_membership_id) \
+                    VALUES ($2, $1::uuid, DATE '2026-02-01', $3)",
+    },
+    FkProbe {
+        constraint: "public.time_punch_acceptances.time_punch_acceptances_accepted_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO time_punch_acceptances (tenant_id, punch_id, work_date, accepted_by_membership_id) \
+                    SELECT $2, pu.id, DATE '2026-02-01', $1::uuid FROM time_punches pu WHERE pu.tenant_id = $2 \
+                    AND NOT EXISTS (SELECT 1 FROM time_punch_acceptances a WHERE a.tenant_id = pu.tenant_id \
+                      AND a.punch_id = pu.id) ORDER BY pu.id LIMIT 1",
+    },
     FkProbe {
         constraint: "public.time_punch_location_group_items.time_punch_location_group_items_group_fk",
         target: FkTarget::PunchLocationGroup,
@@ -2436,6 +2463,17 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::TimeSheet,
         statement: "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, confirmed_by_membership_id) \
              VALUES ($2, $1::uuid, 1, DATE '2031-01-31', '{}', $3)",
+    },
+    // T-0244 S6 (0116): the approval request that reviews a version.
+    FkProbe {
+        constraint: "public.time_sheet_versions.time_sheet_versions_review_request_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: concat!(
+            sheet_probe_cte!(),
+            "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, \
+             confirmed_by_membership_id, review_request_id) \
+             SELECT $2, s.id, 1, DATE '2031-01-31', '{}', $3, $1::uuid FROM s"
+        ),
     },
     FkProbe {
         constraint: "public.time_sheet_versions.time_sheet_versions_confirmed_by_fk",

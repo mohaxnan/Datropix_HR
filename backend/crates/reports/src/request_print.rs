@@ -121,7 +121,7 @@ async fn company_of(
     tx: &mut TenantTx,
     request: &ApprovalRequest,
 ) -> Result<Option<(String, String)>, AppError> {
-    if request.request_type_code == "payroll_run" {
+    if approvals::requests::about_a_month(&request.request_type_code) {
         let name = |key: &str| request.facts.get(key).and_then(Value::as_str);
         return Ok(name("legal_entity_name_ar").map(|ar| {
             let en = name("legal_entity_name_en").unwrap_or(ar);
@@ -566,7 +566,7 @@ fn header_rows(words: &Words<'_>) -> Vec<[String; 2]> {
     };
     // A payroll run is about nobody: its subject is only the person who sent it (T-0191).
     if let Some(subject) = &request.subject
-        && request.request_type_code != "payroll_run"
+        && !approvals::requests::about_a_month(&request.request_type_code)
     {
         let name = words.person(subject);
         let code = ltr(&subject.employee_code);

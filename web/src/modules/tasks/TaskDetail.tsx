@@ -15,7 +15,7 @@ import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { Link } from '@/app/router';
 import { useMyMembershipId, usePick } from '@/modules/approvals/approvalsUi';
-import { ConfirmDialog, EditTaskDialog, ReassignDialog, ReasonDialog, knownFailureKey } from './TaskDialogs';
+import { ConfirmDialog, EditTaskDialog, ReassignDialog, ReasonDialog, STALE_KEY, knownFailureKey } from './TaskDialogs';
 import { AnswerDialog, AsksFor, EarlierSteps, ResultSection } from './TaskAnswers';
 import { TaskChecklist } from './TaskChecklist';
 import { TaskComments } from './TaskComments';
@@ -34,6 +34,7 @@ import {
   useEmployeeText,
   useMemberText,
   useRecordName,
+  useRuleLabel,
   useTaskTitle,
 } from './tasksUi';
 import { useTaskDirectory } from './useTaskDirectory';
@@ -108,6 +109,7 @@ export function TaskDetail({
   const recordName = useRecordName();
   const directory = useTaskDirectory();
   const seriesText = useSeriesText();
+  const ruleLabel = useRuleLabel();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
@@ -153,7 +155,7 @@ export function TaskDetail({
     if (!outcome.ok) {
       setDialog(null);
       setFailure(outcome.failure);
-      if (outcome.failure.code === 'STATE_CHANGED') onReload();
+      if (knownFailureKey(outcome.failure) === STALE_KEY) onReload();
       return;
     }
     changed(outcome.data, noticeKey);
@@ -432,7 +434,7 @@ export function TaskDetail({
                   {task.creator
                     ? memberText(task.creator)
                     : task.rule
-                      ? t('creator.system_rule', { rule: pick(task.rule.name_ar, task.rule.name_en) })
+                      ? ruleLabel(task.rule, task.source)
                       : t('creator.system')}
                 </Row>
                 <Row label={t('people.assignee')}>{assigneeText(task)}</Row>
@@ -442,7 +444,7 @@ export function TaskDetail({
 
           <TaskChecklist task={task} canEdit={isPartyToTask} onChanged={(next) => changed(next, 'notice.saved')} />
           <TaskComments taskId={task.id} canComment={actions.comment} candidates={directory.mentionCandidates} />
-          <TaskTimeline taskId={task.id} refreshKey={timelineKey} />
+          <TaskTimeline taskId={task.id} source={task.source} refreshKey={timelineKey} />
         </>
       )}
 
@@ -451,14 +453,15 @@ export function TaskDetail({
           task={task}
           action={dialog.action}
           onClose={() => setDialog(null)}
+          onStale={onReload}
           onDone={(next) => changed(next, `notice.${dialog.action === 'close-unproven' ? 'closed_unproven' : dialog.action}`)}
         />
       ) : null}
       {dialog?.kind === 'reassign' ? (
-        <ReassignDialog task={task} onClose={() => setDialog(null)} onDone={(next) => changed(next, 'notice.reassigned')} />
+        <ReassignDialog task={task} onClose={() => setDialog(null)} onStale={onReload} onDone={(next) => changed(next, 'notice.reassigned')} />
       ) : null}
       {dialog?.kind === 'edit' ? (
-        <EditTaskDialog task={task} onClose={() => setDialog(null)} onDone={(next) => changed(next, 'notice.saved')} />
+        <EditTaskDialog task={task} onClose={() => setDialog(null)} onStale={onReload} onDone={(next) => changed(next, 'notice.saved')} />
       ) : null}
       {dialog?.kind === 'answer' ? (
         <AnswerDialog

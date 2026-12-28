@@ -6,7 +6,7 @@
 | Deliverable | HR plans and fixes the roster faster: filters and counters, upload from Excel, safe clearing, import undo |
 | Role | claude-backend → claude-web |
 | Owner | claude-backend (S1 server) |
-| Status | ACTIVE — S1 server + screen merged (#730, #737); S2 server merged (#749); S2 screen in review (#753); S3 server in review (draft PR, branch task/T-0262-s3), its screen not started; S4 not started |
+| Status | ACTIVE — S1 server + screen merged (#730, #737); S2 server merged (#749); S2 screen in review (#753); S3 server merged (#905); S3 screen in review (branch task/T-0262-s3-web); S4 not started |
 | Priority | P1 (S4 is P2) |
 | Size | M (4 slices) |
 | Depends on | T-0207 (short absence and overtime requests), T-0149 (month sheet); shares `backend/crates/attendance/**` with T-0237 and T-0255, take turns |
@@ -49,7 +49,7 @@ The roster with drafts exists. This card adds the tools a planner needs around i
 - `backend/crates/attendance/**`, the attendance routes under `backend/bins/api/src/routes/`
 - `backend/migrations/` (only if a slice needs one; number reserved by claude-orch)
 - `contracts/openapi.yaml`, `packages/api-client/src/**`
-- `web/src/modules/time/**`, mocks and i18n files
+- `web/src/modules/time/**`, mocks and i18n files; `web/src/modules/notifications/**` (S3 screen: one kind, assigned by claude-orch)
 
 ## Acceptance criteria
 - [ ] S1: each conflict kind has a test; a legal conflict blocks publish with the rule named; counters match the grid.
@@ -153,3 +153,14 @@ The roster with drafts exists. This card adds the tools a planner needs around i
     no list in their answer (201 with the assignment / 204): theirs is in their audit entry only.
   - Left for the screen slice (claude-web): show `affected_requests` in the publish review and after publish / unpublish;
     ar / en text of the new notice kind. No read endpoint for "approved requests on a day without a shift" was built.
+- 2026-12-28 claude-web: S3 screen on `task/T-0262-s3-web` (from main cb65d20c6, #905 merged).
+  - Publish review: the waiting requests that publishing closes and the approved ones that stay, each line with the
+    person, day, kind and a link (new tab) to that employee's list of the kind. After publish and after "return to
+    draft": how many were closed (`closed_requests`, all of them) and how many approved ones wait for HR.
+  - A reader without `time.attendance.read` gets an empty list from the server: the review says that requests may close
+    unseen. A narrower attendance reach than the publish reach cannot be seen in the preview (it has no total).
+  - ar / en sentence of REQUEST_CLOSED_SHIFT_REMOVED. Status CANCELLED of the two kinds now reads "cancelled before a
+    decision" (was "withdrawn"): the roster can close a request too.
+  - Tests: `rosterTools.test.tsx`, `notifications.test.tsx`; local `src/modules/time src/modules/notifications` 482 passed.
+  - Open: the request page's history shows only "request cancelled"; the reason `shift_removed` has no sentence there
+    (`web/src/modules/approvals/**` is outside this card's lock).

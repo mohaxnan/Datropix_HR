@@ -24,7 +24,7 @@ function runProgress(run: TaskRuleRun): { done: number; total: number } | null {
   return opened.length > 0 ? { done: opened.filter((step) => step.task_state === 'DONE').length, total: opened.length } : null;
 }
 
-function Progress({ run }: { run: TaskRuleRun }) {
+export function RunProgress({ run }: { run: TaskRuleRun }) {
   const { t } = useTasksTranslation();
   const progress = runProgress(run);
   return progress ? <p className="text-sm font-medium">{t('log.progress', progress)}</p> : null;
@@ -58,7 +58,7 @@ function Step({ step }: { step: TaskRuleStep }) {
 }
 
 /** What one rule did for one request: each step and why it opened or not. */
-function RunBody({ run }: { run: TaskRuleRun }) {
+export function RunBody({ run }: { run: TaskRuleRun }) {
   const { t } = useTasksTranslation();
   if (run.outcome === 'NOT_MATCHED') {
     return <p className="text-sm text-muted-foreground">{t(`log.mismatch.${run.mismatch ?? 'other'}`, { defaultValue: t('log.mismatch.other') })}</p>;
@@ -153,7 +153,7 @@ export function RuleLogDrawer({ rule, onClose }: { rule: TaskRule; onClose: () =
                   </div>
                 }
               >
-                <Progress run={run} />
+                <RunProgress run={run} />
                 <RunBody run={run} />
               </RunItem>
             ))}

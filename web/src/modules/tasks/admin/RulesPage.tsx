@@ -1,4 +1,4 @@
-import { ArrowRightIcon, PlusIcon, WorkflowIcon } from 'lucide-react';
+import { ArrowRightIcon, ClipboardListIcon, PlusIcon, WorkflowIcon } from 'lucide-react';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, DeniedState, EmptyState, LoadingState } from '@/components/states';
@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { Notice } from '@/modules/approvals/approvalsUi';
+import { EXIT_EVENT, EXIT_PLANS_PATH } from '../exitPlans/planModel';
 import { useTasksTranslation } from '../useTasksTranslation';
 import { RuleFailure } from './RuleDialog';
 import { RuleList } from './RuleList';
@@ -46,7 +47,7 @@ function Rules() {
       {t('rule.add')}
     </Button>
   );
-  const later = ready ? state.data.events.filter((event) => !event.available && i18n.exists(`rule.event.${event.code}`, { ns: 'tasks' })) : [];
+  const later = ready ? state.data.events.filter((event) => !event.available && event.code !== EXIT_EVENT && i18n.exists(`rule.event.${event.code}`, { ns: 'tasks' })) : [];
   return (
     <>
       <PageHeader title={t('rule.title')} subtitle={t('rule.subtitle')} actions={ready && state.data.items.length > 0 ? add : undefined} />
@@ -83,6 +84,21 @@ function Rules() {
               onToggle={(rule) => void admin.toggle(rule)}
             />
           )}
+          {/* The exit event belongs to the exit plans: one leaver gets one plan, not every rule that matches. */}
+          <section aria-labelledby="rules-exit-plans" className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-border p-4">
+            <div className="min-w-0">
+              <h2 id="rules-exit-plans" className="mb-1 text-sm font-semibold">
+                {t('plan.title')}
+              </h2>
+              <p className="text-sm text-muted-foreground">{t('plan.from_rules')}</p>
+            </div>
+            <Button asChild variant="outline">
+              <Link href={EXIT_PLANS_PATH}>
+                <ClipboardListIcon aria-hidden="true" />
+                {t('plan.open_page')}
+              </Link>
+            </Button>
+          </section>
           {later.length > 0 ? (
             <section aria-labelledby="rules-later" className="rounded-card border border-border p-4">
               <h2 id="rules-later" className="mb-1 text-sm font-semibold">

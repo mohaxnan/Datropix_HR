@@ -80,6 +80,11 @@ pub struct TimeSheet {
     pub facts_key: Option<String>,
     pub pay_run_state: SheetPayRunState,
     pub differences: SheetDifferenceCounts,
+    /// The approval request this confirmed sheet still waits for (setting `time.sheet_review_by_chain`, T-0244
+    /// S6). While it is there the numbers do not change, but a pay run does not read the sheet as confirmed.
+    /// Absent once the chain approved, and on a sheet confirmed without a chain.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review_request_id: Option<Uuid>,
 }
 
 /// Rows and people of the sheet in reach. People left out count only in `employees` and `excluded`.

@@ -345,6 +345,163 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   (new target AsyncOperation); restore-drill seed; worker wiring test. Local compile / test: not run (no local cargo, machine
   limit); rustfmt run on every changed Rust file; contract lint + client generation run (node). CI: see the PR.
 
+### Evidence — S6 server (claude-backend, 2026-12-27, branch `task/T-0244-s6-attendance`) — WIP, CI not seen yet
+- Built as the card's S6 says (review of the monthly sheet through an approval chain, as the pay gate). The dispatch brief
+  listed pricing of late / early / absence minutes, the monthly late allowance and recalculation: those exist already
+  (`payroll/src/attendance_month.rs`, `calc.rs` `LateRule`, 409 `ATTENDANCE_CHANGED`) and were not touched.
+- Setting `time.sheet_review_by_chain` (boolean, default false; the card's name `attendance.review_by_chain` was changed to
+  the `time.sheet_*` family). Request kind `attendance_review` (module `time`, not money, facts: month, legal entity names,
+  employee_count; returned = final, a new confirmation sends a new request). Migration `0116_attendance_sheet_review.sql`,
+  stripped sha256 `175f59b506d82a7ebea8cfcdd26c77a48335f3f500625b6c03a85e0f50e136f3` (since 2026-12-28; the first version was `420f5924...`).
+- Confirm with the setting on = version written + request sent in one transaction; `review_request_id` on the sheet and on
+  the confirm answer. While it waits: days frozen, manual reopen 409 `month` IN_REVIEW, pay reads the sheet as not
+  confirmed (`sheet::pay::versions_in_force`, `pay_month`, `confirmed_at`), so payroll needs no change: trial calculation,
+  send 409 `ATTENDANCE_NOT_CONFIRMED`, after approval `ATTENDANCE_CHANGED` until calculated again.
+- Decision job (`sheet/review.rs`, wired in the worker under the attendance decision job, which now also hears RETURNED):
+  APPROVED = confirmed + employees told; RETURNED / REJECTED / CANCELLED = open again (history REOPENED with reason code
+  `REVIEW_*`); if the run was sent meanwhile or a difference was settled, the sheet stays confirmed (audited).
+- Tests written, NOT yet run (no local cargo; CI is the first run): `attendance/tests/sheet_review_db.rs` (4), kinds /
+  money / request_names lists, `approvals_db.rs`, `permission_matrix.rs` fact check + `ops/builtin_request_facts.sql`,
+  `money_types.rs`, worker wiring tests, tenancy settings lists, FK probe in `tests/isolation`.
+- NOT done: (1) the payroll-level test "send refused until the chain approves" in `payroll/tests/sheet_pay_db.rs` (the
+  mechanism is tested at the attendance boundary only); (2) the same gate in the final settlement (`eos/settlements.rs`):
+  left out on purpose, it needs a decision: a sheet cannot be confirmed before its days are over (409 NOT_OVER), so a leaver
+  in mid-month would wait for the month end, and companies with attendance source LIVE / NONE must not be blocked;
+  (3) web: setting row, "in review" state of the sheet, labels of the new request kind and of the `REVIEW_*` reason codes
+  (claude-web card needed; `packages/i18n` is not in the backend zone); (4) spec `ux/15` §8 does not list the new key yet.
+- q864-3 and q864-7 do not belong to this slice (excuse figures and excuse limits); they stay in T-0116.
+
+### Evidence — S6 server, first compile and tests (claude-backend, 2026-12-28, branch `task/T-0244-s6-attendance`)
+- Merged `origin/main` (0112); AREA.md rows in number order; client regenerated (no diff). Migration 0116 unchanged in that
+  step (changed later the same day, see the next evidence block).
+- Compile errors fixed (2): `tenancy` `SETTINGS` length 76 -> 77 (main added a setting); `attendance/src/sheet/confirm.rs`
+  `confirmed_notice` returned the count of `alerts::notify` where `()` was declared.
+- Payroll-level tests added in `backend/crates/payroll/tests/sheet_pay_db.rs` (3): setting on (trial + 409
+  `ATTENDANCE_NOT_CONFIRMED` while open, in review, returned, in review again; approved -> 409 `ATTENDANCE_CHANGED` ->
+  calculated from version 2 -> sent); setting off (one confirmation, no request, sent); two-step chain (first step alone
+  keeps the trial, the run goes through after the second step only). The decision job runs with the real
+  `payroll::time_locks::LockedMonths`. No wrong-pay path found; no product code changed for these tests.
+- Run locally (Postgres 17), one crate at a time: `cargo nextest run -p payroll --test sheet_pay_db` 25/25;
+  `-p attendance` 263/263; `-p approvals` 79/79; `-p tenancy` 36/36; `-p worker` 7/7; workspace clippy (`--all-targets --all-features -D warnings`) clean; `cargo check --workspace --all-targets --locked` clean;
+  `cargo fmt --all --check` clean; web `npm run typecheck --workspaces` and `npm run lint --workspaces` exit 0;
+  `contracts/tools` generate: no diff.
+- NOT run locally (disk limit of the machine, stopped under 12 GB free on claude-orch's rule): the rest of `-p payroll`,
+  `-p reports`, db (incl. `bootstrap_master`), api (`permission_matrix`, `money_types`), the isolation suite,
+  `contracts/tools` `npm run ci`. The full workspace suite was not run locally at all.
+
+### Evidence — S6 server, CI isolation fixes (claude-backend, 2026-12-28)
+- CI of `50c61e74` : backend tests green apart from the two expected gapless reds; the isolation job found two defects:
+  (1) `sql7` FK probe: `app_worker` had no INSERT on `time_sheet_versions.review_request_id` (42501). 0116 edited in place:
+  `GRANT INSERT (review_request_id) ... TO app_user, app_worker` (as the table's other INSERT columns in 0039; only the api
+  code writes it). New stripped sha256 `175f59b506d82a7ebea8cfcdd26c77a48335f3f500625b6c03a85e0f50e136f3` (claude-db signs this one).
+  (2) static scan: `sheet/review.rs` `waiting` passed `if lock { LOCKED } else { READ }` to `sqlx::query_as`; now one
+  `query_as` per branch, same behaviour. No other case of either pattern in the diff of the slice.
+- Merged `origin/main` again (#880).
+- Run locally after the fixes, one crate at a time: fmt clean; workspace clippy clean; isolation suite 38/38 with its fmt and
+  clippy clean; `-p attendance` 263/263; `-p payroll --test sheet_pay_db` 25/25; `-p db` without `bootstrap_master` 108/110
+  (the 2 reds are the expected gapless ones: `versions_are_a_gapless_sequence_from_one`,
+  `migrate_runs_up_from_an_empty_database_and_is_idempotent`); `-p api --test permission_matrix --test money_types` 10/10;
+  `-p reports` 72/72 (2 skipped by the suite); `npm --prefix contracts/tools run ci` exit 0; client regenerated, no diff.
+  Not run locally: the full workspace suite, `bootstrap_master`, the other payroll test binaries (CI runs them).
+
+### Evidence — S6 server, review answer (claude-backend, 2026-12-28) — written first without a build (compiled later: next block)
+Review of PR #879 at `0d8c0b752`: changes requested, one blocker (a rejected or cancelled review could leave the sheet
+confirmed for pay when a difference had been settled meanwhile). Written without a build slot; local commit only.
+- Blocker: `sheet/differences.rs` `decide_difference` answers 409 `difference_id` IN_REVIEW while the sheet of the
+  difference is in review, under the legal entity's lock (the lock the decision job takes too); `move_difference` has the
+  same guard; the pay reader `sheet/pay.rs` `added_differences` leaves out a difference measured against a version in
+  review. Other writers of `time_sheet_differences` (`reconcile.rs`, `confirm.rs` `open_again`) only open, change or
+  void a waiting difference; payroll has no writer of its own.
+- `sheet/review.rs` `apply`: only an approval confirms. A decision that is not an approval either opens the sheet or
+  holds it (`ReviewApplied::Held`, audit status `NOT_APPROVED_HELD`): the mark `review_pending` stays, pay does not read
+  the sheet, nobody is told it is confirmed. Held when the pay run was sent meanwhile (q879-1, done without SQL: the
+  mark is `review_pending` itself) and when a settled difference is met all the same (error logged).
+  `sheet/confirm.rs` `reopen`: 409 IN_REVIEW only while the request still waits (`approvals::requests::status_of`); a
+  sheet whose request is decided is opened by hand under the usual rules (PAYROLL_SENT, DIFFERENCE_SETTLED).
+- s879-1: `RequestKindDescriptor.needs_person` (true for `attendance_review` only); `approvals::money::needs_person`
+  (money type, or the kind's own code) now decides the step rules when a chain is saved, created with the type,
+  published, tried, at an automatic step and at a timeout. `is_money_type` is unchanged, so money types and pay facts
+  behave as before. The field code stays `NOT_ALLOWED_FOR_MONEY` (no contract or web change; wording for the web card).
+- Contract: text of `decideTimeSheetDifference` and `reopenTimeSheet` only; client regenerated.
+- Tests written: `attendance/tests/sheet_review_db.rs` (+3, one rewritten: run sent then rejected never confirms and is
+  opened by hand later; settling refused in review in three ways + reject; sender settles + cancels; a difference
+  settled around the rule never confirms), `payroll/tests/sheet_pay_db.rs` (+1: cancelled review never lets the run
+  through, the day is paid once), `approvals/tests/approvals_db.rs` (+1) and a unit test in `approvals/src/money.rs`.
+- 0116 SQL not changed (signed `175f59b5...`).
+- Open point for q879-1: a sheet held after a rejection while the run is sent AND later locked has no way out today
+  (reopen answers PAYROLL_SENT; its differences answer IN_REVIEW). Before this change it counted as confirmed. Needs a
+  product decision; d879-1 and q879-2 stay as their T-0116 rows.
+- Waiting: the merge of main (after #881 and #876) with the `BUILTIN_FACTS` row in `approvals/src/fact_catalog.rs`
+  (`month`, `legal_entity_name_ar`, `legal_entity_name_en`, `employee_count`, equal to `kind.condition_facts`), and the
+  new descriptor field `needs_person: false` on any kind those PRs add (`resignation` will say `true` in its own PR).
+
+### Evidence — S6 server, review answer compiled and tested (claude-backend, 2026-12-28) — local commit, not pushed
+- Proof of the blocker, before the fix: with the changes of `sheet/differences.rs`, `sheet/pay.rs` and `sheet/review.rs`
+  reverse-applied (tests kept), `cargo nextest run -p attendance --test sheet_review_db`: 3 passed, 4 failed.
+  `a_difference_is_not_settled_while_its_sheet_is_in_review_and_a_reject_opens_it` and
+  `the_sender_cannot_confirm_a_sheet_by_settling_a_difference_and_cancelling` fail because settling SUCCEEDS during the
+  review (`unwrap_err` on `Ok`: status ADDED to 2026-12, and SETTLED_OUTSIDE); the two "held" tests fail because the
+  mark is cleared (`review_request_id` None where the request was expected), which is the sheet read as confirmed.
+  After restoring the fix: 7 of 7 pass.
+- No red in the first build: nothing had to be fixed after compiling.
+- Run, one cargo command at a time, 2 test threads: `cargo fmt --all --check` clean; workspace clippy
+  (`--all-targets --all-features --locked -D warnings`) clean; `-p approvals` 81/81; `-p attendance` 266/266;
+  `-p payroll --test sheet_pay_db` 26/26; `-p api --test permission_matrix --test money_types` 10/10; `-p worker` 7/7;
+  `-p reports` 72/72 (2 skipped by the suite); `-p db` without `bootstrap_master` 108/110 (the two expected gapless reds);
+  isolation suite 38/38 with its fmt and clippy clean; `npm --prefix contracts/tools run ci` exit 0.
+  Not run locally: the full workspace suite, `bootstrap_master`, the other payroll test binaries.
+- Decided by the area lead (2026-12-28): "only an approval confirms" stays, with no exception for a locked run.
+- Row to add to T-0116 at the merge of main (the q879 rows live on main only, so adding it on this branch now would
+  conflict): **q879-3 (claude-backend): a sheet held after a review that was not approved has no way out once the pay run
+  of its month is locked.** Steps: source of pay is LIVE or NONE; setting `time.sheet_review_by_chain` on; HR confirms
+  the sheet (request sent); the pay run of the month is sent, approved and locked while the request waits; the reviewer
+  rejects (or returns, or the sender cancels). The decision job holds the sheet: version in force, `review_pending` true,
+  request decided. From then on: reopen answers 409 `month` PAYROLL_SENT for good; `decide_difference` answers 409
+  `difference_id` IN_REVIEW for every late day of that month; pay never reads the sheet as confirmed. Wanted: HR sends
+  the SAME version for review again (a new request for the version in force, without reopening), and once it is approved
+  the mark is cleared and its differences can be settled. Needs: a new request per version is refused today by the
+  unique index `time_sheet_versions_review_request` (one request per version, written with the version, no UPDATE
+  grant), so this needs SQL (a link table or a second column) and a claude-db sign-off.
+
+### Evidence — S6 server, final head prepared (claude-backend, 2026-12-28) — local commits, not pushed
+- Merged `origin/main` twice (it now has #868, #881, #883, #902, #908, #911) and #876's final head `5ece8b35` (0115).
+  Conflicts kept both sides: AREA.md rows 0113, 0114, 0115, 0116 in number order; `builtin_request_facts.sql` (both
+  SELECTs); `permission_matrix.rs` (both requests); `sheet_pay_db.rs` (both sets of tests); `SETTINGS` and
+  `TENANT_TABLES` are slices since #911 (no count). Client regenerated: no diff.
+- Added for the merge: `BUILTIN_FACTS` row `attendance_review` in `approvals/src/fact_catalog.rs` (month,
+  legal_entity_name_ar, legal_entity_name_en, employee_count = the kind's `condition_facts`); `needs_person: false` on
+  `resignation` (15 kinds, 15 fields); worker `wired_kinds` length 14 (13 + `resignation`, found by clippy).
+- #902 (`payroll/src/attendance_difference.rs`, `runs.rs`): read, not only compiled. `due` still takes what
+  `attendance::sheet::added_differences` gives (so the review filter comes first) and then asks whether the month has
+  passed per pay group; the send gate (`attendance_month::gate`) is untouched; a difference is priced with the default
+  day rules (30 days), so the amounts of the sheet tests are the same (200.00 a day, 70.83 for two hours).
+- 0116 SQL unchanged: stripped sha256 `175f59b506d82a7ebea8cfcdd26c77a48335f3f500625b6c03a85e0f50e136f3` recomputed.
+- T-0116: row q879-3 added (a held sheet whose run is locked; needs a new migration); q879-1 and s879-1 marked done in #879.
+- Run on the merged tree, one cargo command at a time, 2 test threads: fmt clean; workspace clippy clean; `-p approvals`
+  89/89; `-p attendance` 283/283; `-p payroll --test sheet_pay_db --test calculation_settings_db --test carry_db --test
+  pay_groups_db` 52/52; `-p eos` 89/89; `-p reports` 73/73 (2 skipped by the suite); `-p worker` 7/7; `-p db` without
+  `bootstrap_master` 110/110 (gapless green now); `-p api --test permission_matrix --test money_types` 10/10; isolation
+  suite 38/38 with its fmt and clippy clean; `npm --prefix contracts/tools run ci` exit 0; web typecheck exit 0.
+  Not run locally: the full workspace suite, `bootstrap_master`, the other payroll and api test binaries.
+
+### Evidence — S6 server, final head pushed (claude-backend, 2026-12-28)
+- Merged `origin/main` three more times before the push (#876 as merged, #905, #914; then the people file-update slice
+  with records; then web-only #929 with records). Only the notebook conflicted. Checked by reading after the first:
+  15 kind literals / 15 `needs_person`; worker `wired_kinds` 14 of 14; `attendance_review` in `BUILTIN_FACTS`; no new
+  counted array broke (clippy compiles every target). #905 `approvals::requests::cancel_by_module`: its only caller
+  (`attendance/src/roster_requests.rs`) passes requests of short absences and overtime requests, and it ends a request
+  through `engine::finish`, which publishes `request.cancelled`: a sheet review ended that way would be opened by the
+  decision job, so it cannot leave a sheet in review.
+- 0116 unchanged: `175f59b506d82a7ebea8cfcdd26c77a48335f3f500625b6c03a85e0f50e136f3`. Client regenerated: no diff.
+- Full ordered run on the tree with #876, #905, #914 (`d50d5faa3`): fmt clean; workspace clippy clean; `-p approvals`
+  92/92; `-p attendance` 287/287; `-p eos` 89/89; `-p db` without `bootstrap_master` 110/110 (catalog and gapless
+  included); `-p api --test permission_matrix --test money_types` 10/10; `-p payroll --test sheet_pay_db` 28/28;
+  `-p worker` 7/7; isolation suite 38/38 with its fmt and clippy clean; contract ci exit 0; web typecheck exit 0.
+- Repeated after the second merge (people crate, api routes, `permission_matrix.rs`, contract, web): fmt, workspace
+  clippy, the two api tests 10/10, contract ci, web typecheck: all green. After the third merge (web and records only):
+  web typecheck, green. NOT repeated after those two merges: approvals, attendance, eos, db, payroll, worker, isolation
+  (none of their code changed). Never run locally: the full workspace suite, `bootstrap_master`.
+
 ## Log
 - 2026-12-27 claude-backend: S7 hardening on branch task/T-0244-s7-hardening from main a4813b93, PR #842, migration 0108 (given
   by claude-orch; 0105-0107 open PRs, gapless red until they merge; stripped sha256 `5ed813f2...`; claude-db sign-off needed).
@@ -505,3 +662,17 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
 - 2026-12-27 claude-backend: S4 follow-ups (queued reopen, queued payslip files) built on task/T-0244-s4-followups, migration 0107
   (orch). Touched outside the slice list, flagged: `backend/crates/files/**` (`store_generated`, owner of the generated file
   rows), `tests/isolation/**`, db `tests/common/mod.rs`, restore-drill seed. Trial-run guard added after 0104 merged (s4f-1 done).
+- 2026-12-27 claude-backend: S6 server written on `task/T-0244-s6-attendance` (migration 0116), pushed as a WIP draft PR
+  before the move to another computer; CI not seen yet. See "Evidence — S6 server". Card stays ACTIVE.
+- 2026-12-28 claude-backend: S6 server compiled for the first time (2 compile fixes), 3 payroll-level tests added, touched
+  crates green locally; remaining checks stopped by the disk limit. See "Evidence — S6 server, first compile and tests".
+- 2026-12-28 claude-backend: two isolation-job defects of S6 fixed (grant of `review_request_id` to `app_worker` in 0116,
+  new sha256 `175f59b5...`; one `query_as` per branch in `sheet/review.rs`). See "Evidence — S6 server, CI isolation fixes".
+- 2026-12-28 claude-backend: answer to the review of PR #879 written (blocker + s879-1 + q879-1), local commit, not
+  compiled and not pushed (no build slot yet). See "Evidence — S6 server, review answer".
+- 2026-12-28 claude-backend: review answer of PR #879 compiled and tested, all green apart from the two gapless reds;
+  proof run before/after recorded; local commit, push waits for the merge of main after #881 and #876.
+- 2026-12-28 claude-backend: final head of PR #879 prepared locally (main + #876 merged, fact catalogue row, checks
+  green, gapless included); push waits for claude-orch's word.
+- 2026-12-28 claude-backend: final head of PR #879 pushed (review answer + merges of main); waits for the review of the
+  delta and CI. Card stays ACTIVE: S6 web, the final-settlement gate and q879-2 / q879-3 / d879-1 are open.

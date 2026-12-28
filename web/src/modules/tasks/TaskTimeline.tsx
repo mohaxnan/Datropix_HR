@@ -5,8 +5,8 @@ import { shortRef } from '@/modules/approvals/approvalsForms';
 import { LoadMore, usePick } from '@/modules/approvals/approvalsUi';
 import { usePaged } from '@/modules/approvals/usePaged';
 import { tasksApi } from './tasksApi';
-import { TASK_PRIORITIES, TASK_STATES, type TaskEvent } from './tasksTypes';
-import { useMemberText } from './tasksUi';
+import { TASK_PRIORITIES, TASK_STATES, type TaskEvent, type TaskSource } from './tasksTypes';
+import { useMemberText, useRuleLabel } from './tasksUi';
 import { useTasksTranslation } from './useTasksTranslation';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -17,11 +17,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * codes, dates or ids only (contract): dates and known codes are shown in words; people and role pools by
  * name (`from_person` / `to_person` / `from_role` / `to_role`), any other id as a short reference.
  */
-export function TaskTimeline({ taskId, refreshKey }: { taskId: string; refreshKey: number }) {
+export function TaskTimeline({ taskId, source, refreshKey }: { taskId: string; source?: TaskSource | null; refreshKey: number }) {
   const { t, i18n } = useTasksTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
   const member = useMemberText();
+  const ruleLabel = useRuleLabel();
   const pick = usePick();
   const list = usePaged((cursor) => tasksApi.events(client, taskId, cursor), [client, taskId, refreshKey]);
   const headingId = `task-${taskId}-timeline`;
@@ -45,7 +46,7 @@ export function TaskTimeline({ taskId, refreshKey }: { taskId: string; refreshKe
 
   const actor = (event: TaskEvent): string => {
     if (event.actor) return member(event.actor);
-    if (event.rule) return t('creator.system_rule', { rule: pick(event.rule.name_ar, event.rule.name_en) });
+    if (event.rule) return ruleLabel(event.rule, source);
     return t('creator.system');
   };
 

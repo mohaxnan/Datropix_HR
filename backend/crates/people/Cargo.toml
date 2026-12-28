@@ -16,6 +16,8 @@ access = { workspace = true }
 alerts = { workspace = true }
 approvals = { workspace = true }
 audit = { workspace = true }
+# Reads the Excel file that updates many employee files (T-0151): rust_xlsxwriter only writes.
+calamine = { workspace = true }
 chrono = { workspace = true }
 db = { workspace = true }
 # The paper of a decision (T-0208).
@@ -24,12 +26,16 @@ jobs = { workspace = true }
 # IANA time zone ids of work locations (T-0249 S2), the bundled zone database of the workspace.
 jiff = { workspace = true }
 kernel = { workspace = true }
+# The export and the rejected rows of a file update (T-0151). No default features, as in reports.
+rust_xlsxwriter = { workspace = true }
 secrets = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
 # The company's display name on the pre-hire privacy notice (T-0264, u731-1).
 tenancy = { workspace = true }
+# An uploaded workbook is unpacked on a blocking thread, two at a time (T-0151).
+tokio = { workspace = true }
 tracing = { workspace = true }
 utoipa = { workspace = true, optional = true, features = ["uuid"] }
 uuid = { workspace = true }

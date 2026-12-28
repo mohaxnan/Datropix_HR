@@ -432,6 +432,23 @@ class MockError extends Error {
 /** Built-in types the server never resubmits (T-0185). */
 const SENT_AGAIN_AS_NEW: readonly string[] = ['payroll_run'];
 
+/** The owning module ends a request that waits (T-0262 S3: the roster removed the shift it stood on). No `onClosed`: the module writes its own record. */
+export function cancelByModuleMock(db: ApprovalsDb, id: string) {
+  const request = db.requests.find((candidate) => candidate.id === id);
+  if (!request || (request.status !== 'IN_APPROVAL' && request.status !== 'RETURNED')) return;
+  const at = db.now().toISOString();
+  addHistory(db, request, 'CANCEL', db.me, at, { reason: 'shift_removed' });
+  Object.assign(request, {
+    status: 'CANCELLED',
+    decided_at: at,
+    current_step: null,
+    assignee_membership_id: null,
+    assignee_role_code: null,
+    step_due_at: null,
+    activation: request.activation + 1,
+  });
+}
+
 /** Submits a request into the mock engine (also used by the leave mock, like the real leave → approvals call). */
 export function submitMockRequest(db: ApprovalsDb, requester: string, input: SubmitInput, at: string) {
   return submit(db, requester, input, at);

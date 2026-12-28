@@ -43,6 +43,7 @@ pub mod people_catalogues;
 pub mod people_chart;
 pub mod people_fields;
 pub mod people_file;
+pub mod people_file_update;
 pub mod people_groups;
 pub mod people_reviews;
 pub mod people_structure;
@@ -56,6 +57,7 @@ pub mod settings;
 pub mod tasks;
 pub mod tenancy;
 pub mod time;
+pub mod time_outside;
 pub mod time_overtime;
 pub mod time_policies;
 pub mod time_roster_import;
@@ -501,6 +503,11 @@ fn time_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(time::delete_shift_assignment))
         .routes(routes!(time::list_punches, time::create_punch))
         .routes(routes!(time::import_punches))
+        .routes(routes!(time_outside::list_outside_punches))
+        .routes(routes!(
+            time_outside::accept_outside_punch,
+            time_outside::unaccept_outside_punch
+        ))
         .routes(routes!(time::get_employee_attendance))
         .routes(routes!(time::get_attendance_summary))
         .routes(routes!(time::list_time_sheets))
@@ -949,6 +956,12 @@ fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> 
 fn report_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
     router
         .routes(routes!(reports::export_employees))
+        .routes(routes!(people_file_update::export_employee_file_update))
+        .routes(routes!(people_file_update::check_employee_file_update))
+        .routes(routes!(people_file_update::commit_employee_file_update))
+        .routes(routes!(
+            people_file_update::download_rejected_employee_file_update_rows
+        ))
         .routes(routes!(reports::create_employee_summary_pdf))
         .routes(routes!(reports::list_reports))
         .routes(routes!(reports::get_headcount_report))

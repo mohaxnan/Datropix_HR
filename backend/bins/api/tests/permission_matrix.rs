@@ -371,6 +371,14 @@ const ROSTER_FILE_OWNED: [(&str, &str); 2] = [
     ("POST", "/v1/time/roster/import/rejected"),
 ];
 
+/// T-0151 S1: the three calls that carry an employee file-update Excel file (raw bytes, not JSON): every
+/// default role, another company and a member without a role are in tests/file_update_api.rs.
+const FILE_UPDATE_OWNED: [(&str, &str); 3] = [
+    ("POST", "/v1/people/employees/file-update/check"),
+    ("POST", "/v1/people/employees/file-update/commit"),
+    ("POST", "/v1/people/employees/file-update/rejected"),
+];
+
 /// T-0210: one half-entered person, deleted by finishing and by discarding, so no second role could get a
 /// 2xx here. Every role, a colleague and another company are in crates/people tests/drafts_db.rs.
 const DRAFT_OWNED: [(&str, &str); 4] = [
@@ -882,6 +890,8 @@ struct TimeIds {
     /// T-0207: an approved short absence of the fixture employee.
     short_absence: Uuid,
     overtime_request: Uuid,
+    /// T-0255: a punch of the fixture employee outside every punch window (02:30 of 2026-11-17, Saudi time).
+    outside_punch: Uuid,
     /// T-0144: an unused pattern (deactivate / activate), a DRAFT change, a future PUBLISHED
     /// assignment (unpublish) and a special case.
     spare_pattern: Uuid,
@@ -1203,6 +1213,7 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
         correction,
         short_absence,
         overtime_request,
+        outside_punch,
         policy,
         default_policy,
         spare_policy,
@@ -1412,6 +1423,29 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/time/overtime-requests/{overtime_request_id}/withdrawal",
             format!("/v1/time/overtime-requests/{overtime_request}/withdrawal"),
             Some(json!({"reason": "Synthetic reason"})),
+            HR,
+        ),
+        // T-0255: his punches outside every window. Read: `time.attendance.read` covering him; accept and take
+        // back (in this order: every role has its own company): `time.punch.manage` covering him.
+        case(
+            "GET",
+            "/v1/time/outside-punches",
+            format!("/v1/time/outside-punches?employee_id={employee}&from=2026-11-01&to=2026-11-30"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/time/outside-punches/{punch_id}/acceptance",
+            format!("/v1/time/outside-punches/{outside_punch}/acceptance"),
+            Some(json!({"work_date": "2026-11-16"})),
+            HR,
+        ),
+        case(
+            "DELETE",
+            "/v1/time/outside-punches/{punch_id}/acceptance",
+            format!("/v1/time/outside-punches/{outside_punch}/acceptance"),
+            None,
             HR,
         ),
         // T-0237: attendance policies. Read: a company-wide attendance read; change: `time.shift.manage`.
@@ -4340,6 +4374,13 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             None,
         ),
         case(
+            "GET",
+            "/v1/people/employees/file-update/export",
+            "/v1/people/employees/file-update/export?columns=WORK_EMAIL,MOBILE&lacking_only=true"
+                .into(),
+            None,
+        ),
+        case(
             "POST",
             "/v1/people/employees",
             "/v1/people/employees".into(),
@@ -5825,6 +5866,18 @@ async fn time_ids(
     .await
     .unwrap();
     tx.commit().await.unwrap();
+    // T-0255: 02:30 of Tuesday 17 November: after the window of the 16th closed (01:00), before the 17th opens (04:00).
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let outside_punch: Uuid = sqlx::query_scalar(
+        "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source) \
+         VALUES ($1, $2, TIMESTAMPTZ '2026-11-16 23:30Z', 'OUT', 'MANUAL') RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .bind(employee_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     let overtime_request = attendance::overtime_request::submit(
         &module,
         &as_owner,
@@ -6058,6 +6111,7 @@ async fn time_ids(
         correction: correction.id,
         short_absence: short_absence.id,
         overtime_request: overtime_request.id,
+        outside_punch,
         spare_pattern: spare.id,
         draft: draft.items[0].id,
         future: future.id,
@@ -6318,6 +6372,7 @@ fn the_matrix_lists_every_documented_operation() {
             correction: Uuid::nil(),
             short_absence: Uuid::nil(),
             overtime_request: Uuid::nil(),
+            outside_punch: Uuid::nil(),
             spare_pattern: Uuid::nil(),
             draft: Uuid::nil(),
             future: Uuid::nil(),
@@ -6412,6 +6467,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(ENTRY_FILE_OWNED.iter())
         .chain(MONTH_ORDER_ELSEWHERE.iter())
         .chain(ROSTER_FILE_OWNED.iter())
+        .chain(FILE_UPDATE_OWNED.iter())
         .chain(DRAFT_OWNED.iter())
         .chain(VIEW_OWNED.iter())
         .chain(PUNCH_POSITION_KEPT.iter())
@@ -6676,6 +6732,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
                 letters::approval_type(),
                 custody::approval_type(),
                 attendance::devices::binding_type(),
+                attendance::sheet::review_type(),
             ] {
                 approvals::config::ensure_builtin_type(&mut tx, &builtin)
                     .await
@@ -6734,6 +6791,15 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         "time.device_binding",
         device_record,
         json!({"platform": "ANDROID", "label": "Synthetic phone"}),
+    )
+    .await;
+    // T-0244 S6: a monthly sheet sent for review, and the version that keeps the request.
+    let sheet_record = Uuid::now_v7();
+    let sheet_request = send(
+        "attendance_review",
+        sheet_record,
+        json!({"month": "2031-03", "legal_entity_name_ar": "منشأة الفحص", "legal_entity_name_en": "Check entity",
+            "employee_count": 1}),
     )
     .await;
     // T-0257 S1: a resignation request. Its type starts switched off and without a chain: the company (here the
@@ -6893,6 +6959,36 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     .execute(&mut *tx)
     .await
     .unwrap();
+    sqlx::query(
+        "INSERT INTO time_sheets (id, tenant_id, legal_entity_id, month) VALUES ($1, $2, $3, DATE '2031-03-01')",
+    )
+    .bind(sheet_record)
+    .bind(t)
+    .bind(fixture.legal_entity_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let sheet_version: Uuid = sqlx::query_scalar(
+        "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, \
+           confirmed_by_membership_id, review_request_id) \
+         VALUES ($1, $2, 1, DATE '2031-03-31', '{}', $3, $4) RETURNING id",
+    )
+    .bind(t)
+    .bind(sheet_record)
+    .bind(owner.membership_id)
+    .bind(sheet_request)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE time_sheets SET current_version_id = $3, review_pending = true WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(t)
+    .bind(sheet_record)
+    .bind(sheet_version)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     let requests: BTreeMap<String, Uuid> = sqlx::query_as::<_, (String, Uuid)>(
         "SELECT t.code, r.id FROM approval_requests r JOIN approval_request_types t ON t.id = r.request_type_id \
          WHERE r.tenant_id = $1 AND t.module IS NOT NULL",
@@ -6950,6 +7046,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         ("short_absence", json!({"to_time": "16:00"})),
         ("overtime_request", json!({"minutes": 600})),
         ("time.device_binding", json!({"platform": "IOS"})),
+        ("attendance_review", json!({"month": "2020-01"})),
         // The reason of a resignation is never a fact: one that appears is reported.
         ("resignation", json!({"reason_code": "OTHER"})),
     ];
