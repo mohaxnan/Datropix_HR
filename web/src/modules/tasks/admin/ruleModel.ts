@@ -429,3 +429,11 @@ export function validateRule(
 export function serverRuleErrors(failure: Pick<ApiFailure, 'details'>): RuleErrors {
   return Object.fromEntries(failure.details.map(({ field, code }) => [field, code]));
 }
+
+/**
+ * Someone else changed it first. The server answers 409 CONFLICT with `version` STATE_CHANGED in the
+ * details (`tasks::conflict`); the bare code is still read for older answers.
+ */
+export function isStale(failure: Pick<ApiFailure, 'code' | 'details'>): boolean {
+  return failure.code === 'STATE_CHANGED' || failure.details.some((detail) => detail.field === 'version' && detail.code === 'STATE_CHANGED');
+}

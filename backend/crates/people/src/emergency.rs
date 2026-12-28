@@ -172,13 +172,28 @@ pub async fn update(
     input: &EmergencyContactInput,
 ) -> Result<EmergencyContact, AppError> {
     let mut tx = ctx.begin(PERSONAL_WRITE).await?;
+    let after = update_in(&mut tx, ctx, meta, employee_id, id, input).await?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+/// [`update`] in the caller's transaction, after his check of `people.personal.write` (T-0151: many files from one
+/// Excel file).
+pub(crate) async fn update_in(
+    tx: &mut TenantTx,
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    employee_id: Uuid,
+    id: Uuid,
+    input: &EmergencyContactInput,
+) -> Result<EmergencyContact, AppError> {
     let input = validate(input)?;
-    lock(&mut tx, employee_id).await?;
-    let before = read(&mut tx, ctx.keyring, employee_id, Some(id))
+    lock(tx, employee_id).await?;
+    let before = read(tx, ctx.keyring, employee_id, Some(id))
         .await?
         .pop()
         .ok_or_else(AppError::not_found)?;
-    let after = write(&mut tx, ctx.keyring, id, input).await?;
+    let after = write(tx, ctx.keyring, id, input).await?;
     let fields = changed(&[
         ("name", before.name != after.name),
         ("relationship", before.relationship != after.relationship),
@@ -193,10 +208,21 @@ pub async fn update(
             row: Some(id),
             changed: &fields,
         };
-        personal::record(&mut tx, ctx, meta, employee_id, touch).await?;
+        personal::record(tx, ctx, meta, employee_id, touch).await?;
     }
-    tx.commit().await?;
     Ok(after)
+}
+
+/// The contact to call first, if the employee has any (T-0151: the one a file of many employees shows and changes).
+pub(crate) async fn first(
+    tx: &mut TenantTx,
+    keyring: Option<&Keyring>,
+    employee_id: Uuid,
+) -> Result<Option<EmergencyContact>, AppError> {
+    Ok(read(tx, keyring, employee_id, None)
+        .await?
+        .into_iter()
+        .next())
 }
 
 /// Needs `people.personal.write`. Audited.
