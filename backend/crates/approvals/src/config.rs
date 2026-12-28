@@ -180,6 +180,7 @@ pub struct AfterApproval {
 #[serde(deny_unknown_fields)]
 pub struct RequestTypeInput {
     /// `^[a-z][a-z0-9_.]{0,62}$`, unique in the company, never changes. Omit in the designer.
+    /// The code of a built-in type is refused (400 `code` NOT_ALLOWED) unless `module` is its owning module.
     #[serde(default)]
     pub code: Option<String>,
     /// 1–200 characters, unique in the company.
@@ -417,6 +418,14 @@ pub async fn create_type(
         .is_some_and(|module| !is_fact_key(module))
     {
         problems.push(field_error("module", "INVALID_VALUE"));
+    }
+    // The code of a built-in kind belongs to its module (s876-3).
+    if input
+        .code
+        .as_deref()
+        .is_some_and(|code| crate::kinds::is_taken_builtin_code(code, input.module.as_deref()))
+    {
+        problems.push(field_error("code", "NOT_ALLOWED"));
     }
     if !designer && input.template.is_some() {
         problems.push(field_error("template", "NOT_ALLOWED"));
@@ -1169,12 +1178,15 @@ pub struct TypeSwitch {
     pub enabled: bool,
     /// Active chains of the type.
     pub active_chains: i32,
+    /// The type is not the built-in kind of this code: the company made its own with the code before
+    /// that was refused (s876-3). The module takes no request of it.
+    pub code_taken: bool,
 }
 
 impl TypeSwitch {
-    /// Switched on AND given a chain: a request of it can be sent.
+    /// Switched on AND given a chain, and the kind's own type: a request of it can be sent.
     pub fn takes_requests(&self) -> bool {
-        self.enabled && self.active_chains > 0
+        self.enabled && self.active_chains > 0 && !self.code_taken
     }
 }
 
@@ -1218,6 +1230,7 @@ pub async fn switch_of(tx: &mut TenantTx, code: &str) -> Result<Option<TypeSwitc
             id: request_type.id,
             enabled: request_type.enabled && request_type.lifecycle == TypeLifecycle::Published,
             active_chains: request_type.chains_count,
+            code_taken: crate::kinds::is_taken_builtin_code(code, request_type.module.as_deref()),
         }))
 }
 
