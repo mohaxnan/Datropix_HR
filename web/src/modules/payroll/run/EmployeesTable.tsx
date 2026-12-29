@@ -90,6 +90,8 @@ export function EmployeesTable({
   data,
   tableView: { view, change: setView },
   changedEntries,
+  warningsOnly,
+  onWarningsOnly: setWarningsOnly,
   onShow,
   onAdd,
   onUpload,
@@ -100,6 +102,9 @@ export function EmployeesTable({
   data: RunData;
   tableView: ReturnType<typeof useTableView>;
   changedEntries: readonly ChangedEntry[];
+  /** Only people with warnings: the filter here, and the run notes, turn it on. */
+  warningsOnly: boolean;
+  onWarningsOnly: (on: boolean) => void;
   onShow: ShowFor;
   onAdd: AddFor;
   /** Opens the upload of an Excel file; null = nothing can be entered. */
@@ -128,7 +133,6 @@ export function EmployeesTable({
   const [query, setQuery] = useState('');
   const idSearch = useIdSearch(query, run.legal_entity_id);
   const [changedOnly, setChangedOnly] = useState(false);
-  const [warningsOnly, setWarningsOnly] = useState(false);
   const [moneyOnly, setMoneyOnly] = useState(false);
   const [wanted, setWanted] = useState<Filters>({});
   const [tab, setTab] = useState<PeopleTab>('all');

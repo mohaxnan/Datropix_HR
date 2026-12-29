@@ -14,6 +14,7 @@ import { payrollApi } from '../payrollApi';
 import type { AllowedByCourt as Allowed, PayrollRun, RunEntry, SendingStop, StopEntry } from '../payrollTypes';
 import { Sar, useLineLabel } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { calculatedSince } from '../lateChanges';
 import { LineButton, RunLine } from '../run/RunLine';
 import { EntryConsentDialog } from './ConsentDialogs';
 import { CourtDecisionDialog } from './CourtDecisions';
@@ -29,7 +30,8 @@ export interface LoadedStops {
   /** Where and how often the run was refused because of them; each refusal takes the focus. */
   refused: { at: 'send' | 'lock'; count: number } | null;
   refresh: () => Promise<readonly SendingStop[] | null>;
-  refuse: (at: 'send' | 'lock') => void;
+  /** `calculatedAt` = the calculation that was refused. */
+  refuse: (at: 'send' | 'lock', calculatedAt: string | null) => void;
 }
 
 /** Who stops this run from being sent. Asked once it was calculated, and again when it moves. */
@@ -38,7 +40,7 @@ export function useSendingStops({ id, status, calculated_at, needs_recalculation
   const [items, setItems] = useState<readonly SendingStop[] | null>(null);
   const [allowed, setAllowed] = useState<readonly Allowed[]>([]);
   const [failed, setFailed] = useState(false);
-  const [refused, setRefused] = useState<LoadedStops['refused']>(null);
+  const [refusal, setRefused] = useState<{ at: 'send' | 'lock'; count: number; calculatedAt: string | null } | null>(null);
   const turn = useRef(0);
   const calculated = calculated_at !== null;
   const refresh = useCallback(async () => {
@@ -63,14 +65,14 @@ export function useSendingStops({ id, status, calculated_at, needs_recalculation
       turn.current += 1;
     };
   }, [refresh, calculated, status, calculated_at, needs_recalculation]);
-  // Calculated again: the refusal was about the old numbers.
-  useEffect(() => setRefused(null), [calculated_at]);
   // Nobody stops it any more: whoever stops it later was not the reason of that refusal.
   const nobody = items?.length === 0;
   useEffect(() => {
     if (nobody) setRefused(null);
   }, [nobody]);
-  const refuse = useCallback((at: 'send' | 'lock') => setRefused((prev) => ({ at, count: (prev?.count ?? 0) + 1 })), []);
+  const refuse = useCallback((at: 'send' | 'lock', calculatedAt: string | null) => setRefused((prev) => ({ at, count: (prev?.count ?? 0) + 1, calculatedAt })), []);
+  // Calculated again: the refusal was about the old numbers.
+  const refused = refusal && !calculatedSince({ calculated_at }, refusal.calculatedAt) ? refusal : null;
   return { items, allowed, failed, refused, refresh, refuse };
 }
 

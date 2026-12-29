@@ -36,6 +36,7 @@ export function RunNotes({
   mayManage,
   mayEdit,
   onEntries,
+  onWarned,
   children,
 }: {
   run: PayrollRun;
@@ -49,6 +50,8 @@ export function RunNotes({
   mayEdit: boolean;
   /** Leads to the entries of the month. */
   onEntries: () => void;
+  /** Leads to the people with warnings. */
+  onWarned: () => void;
   children?: ReactNode;
 }) {
   const { t } = usePayrollTranslation();
@@ -76,7 +79,7 @@ export function RunNotes({
         {trial && open ? null : returned.kind === 'loading' ? null : <ClosedNote run={run} returned={returned} mayManage={mayManage} mayEdit={mayEdit} />}
         {run.previous_month_skipped ? <p>{t('skip.previousSkipped', { month: monthLabel(run.previous_month_skipped) })}</p> : null}
         <RunDayRulesNote run={run} />
-        <PayNotes run={run} notes={notes} />
+        <PayNotes run={run} notes={notes} onWarned={onWarned} />
         <LegalHintsNote items={entries} onShow={onEntries} />
         <AllowedByCourt items={stops.allowed} />
         {/* In none of the figures (spec 16 §6.3); read again with every new state of the run. */}

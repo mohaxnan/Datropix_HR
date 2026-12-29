@@ -25,7 +25,7 @@ import { filtersQuery } from '@/modules/reports/reportsModel';
 import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { DeleteRunDialog, isDeletable, rememberDeleted, wasSent } from '../DeleteRun';
 import { isOpenRun } from '../entryMonth';
-import { type LateChanges, type LatePerson, isRunBusy, latePeopleOf, lockRefusalOf } from '../lateChanges';
+import { type LateChanges, type LatePerson, calculatedSince, isRunBusy, latePeopleOf, lockRefusalOf } from '../lateChanges';
 import { LateChangesLine, RunBusy } from '../LateChangesPanel';
 import { moneyWarnings } from '../MoneyWarnings';
 import { PaidTwiceDialog } from '../PaidTwiceDialog';
@@ -111,7 +111,8 @@ export function RunActions({
   late: LateChanges | null;
   onLateDetails: () => void;
   onReturnDetails: () => void;
-  onRefused: (at: 'send' | 'lock', people: LatePerson[], sheet?: boolean) => void;
+  /** `calculatedAt` = the calculation that was refused; the page may have shown an older one. */
+  onRefused: (at: 'send' | 'lock', people: LatePerson[], calculatedAt: string | null, sheet?: boolean) => void;
   attendance: LoadedRunAttendance;
   /** Who does not let the run be sent (T-0229). */
   stops: LoadedStops;
@@ -143,7 +144,7 @@ export function RunActions({
   const [reopening, setReopening] = useState(false);
   const [skipping, setSkipping] = useState(false);
   /** Counts "send for approval" refused because entries changed (T-0168): each refusal takes the focus (T-0184). */
-  const [sendRefused, setSendRefused] = useState(0);
+  const [sendRefusal, setSendRefused] = useState<{ count: number; calculatedAt: string | null } | null>(null);
   /** The main button: the focus goes back to it when a question about sending is closed. */
   const mainRef = useRef<HTMLButtonElement>(null);
   /** What the ⋮ menu was asked to open. */
@@ -155,7 +156,7 @@ export function RunActions({
   const monthLabel = useMonthLabel();
 
   // Calculated again: the refusal is about the old numbers.
-  useEffect(() => setSendRefused(0), [run.calculated_at]);
+  const sendRefused = sendRefusal && !calculatedSince(run, sendRefusal.calculatedAt) ? sendRefusal.count : 0;
 
   const known = attendance.state.status === 'ready' ? attendance.state.data : null;
   const sheetState = known?.state;
@@ -168,9 +169,16 @@ export function RunActions({
   const waitsForSheet = known ? known.state === 'OPEN' && (sheetRefused > 0 || refusedLate?.sheet === true) : sheetRefused > 0;
 
   /** The numbers were calculated from another sheet, or from another place. */
-  function sheetChanged(at: 'send' | 'lock') {
-    onChanged({ ...run, needs_recalculation: true }, null);
-    onRefused(at, [], true);
+  async function sheetChanged() {
+    onRefused('send', [], await showRefused(), true);
+  }
+
+  /** Sending was refused: the run as it is now, to be calculated again. The answer is the calculation that was refused. */
+  async function showRefused(): Promise<string | null> {
+    const fresh = await callApi(() => payrollApi.getRun(client, run.id));
+    const now = fresh.ok ? fresh.data : run;
+    onChanged(now.status === 'CALCULATED' ? { ...now, needs_recalculation: true } : now, null);
+    return now.calculated_at;
   }
 
   async function askSend() {
@@ -180,17 +188,18 @@ export function RunActions({
       // It may have been confirmed in another tab or by somebody else since the page was opened.
       const now = await attendance.refresh();
       if (now?.state === 'OPEN') return setSheetRefused((n) => n + 1);
-      if (now?.state === 'CHANGED') return sheetChanged('send');
+      if (now?.state === 'CHANGED') return sheetChanged();
     }
     // Somebody may have repaired it since: asked again before saying no.
-    if (stops.items?.length && (await stops.refresh())?.length) return stops.refuse('send');
+    if (stops.items?.length && (await stops.refresh())?.length) return stops.refuse('send', await rereadRun());
     setConfirmSend(true);
   }
 
-  /** Somebody else calculated the run meanwhile: the page behind the dialog shows it as it is now. */
+  /** Somebody else calculated the run meanwhile: the page behind the dialog shows it as it is now. Which calculation that is. */
   async function rereadRun() {
     const fresh = await callApi(() => payrollApi.getRun(client, run.id));
     if (fresh.ok) onChanged(fresh.data, null);
+    return (fresh.ok ? fresh.data : run).calculated_at;
   }
 
   /** `acceptRepeats` = the mark of the list that was shown and found right. */
@@ -203,8 +212,9 @@ export function RunActions({
       if (isSendingStopped(outcome.failure)) {
         setConfirmSend(false);
         setTwice(null);
+        const calculatedAt = await rereadRun();
         await stops.refresh();
-        stops.refuse('send');
+        stops.refuse('send', calculatedAt);
         return false;
       }
       const sheet = sheetRefusalOf(outcome.failure);
@@ -214,7 +224,7 @@ export function RunActions({
         // Never sent again by itself: another list is shown and asked about.
         setTwice((before) => (!repeats ? null : repeats === 'CHANGED' ? (before ?? 0) + 1 : 0));
         if (repeats === 'CHANGED') void rereadRun();
-        if (sheet === 'CHANGED') sheetChanged('send');
+        if (sheet === 'CHANGED') await sheetChanged();
         if (sheet) void attendance.refresh();
         if (sheet === 'NOT_CONFIRMED') setSheetRefused((n) => n + 1);
         return false;
@@ -226,14 +236,14 @@ export function RunActions({
       }
       setConfirmSend(false);
       setTwice(null);
-      onChanged({ ...run, needs_recalculation: true }, null);
-      if (people) onRefused('send', people);
-      else setSendRefused((n) => n + 1);
+      const calculatedAt = await showRefused();
+      if (people) onRefused('send', people, calculatedAt);
+      else setSendRefused((prev) => ({ count: (prev?.count ?? 0) + 1, calculatedAt }));
       return false;
     }
     setConfirmSend(false);
     setTwice(null);
-    setSendRefused(0);
+    setSendRefused(null);
     onChanged(outcome.data, t('run.done.reviewed'));
     return false;
   }
@@ -247,8 +257,7 @@ export function RunActions({
       if (isOverHalfAtLock(outcome.failure)) {
         // A court decision was ended after the run was sent: it is open again, and the list says who.
         setConfirmLock(false);
-        await rereadRun();
-        stops.refuse('lock');
+        stops.refuse('lock', await rereadRun());
         return false;
       }
       const refused = lockRefusalOf(outcome.failure);
@@ -256,9 +265,11 @@ export function RunActions({
         // The server put the run back to CALCULATED: close the dialog, say who and what to do next, and
         // show the run as it is now (read again; the page keeps its place, no full reload).
         setConfirmLock(false);
-        onRefused('lock', refused, sheetRefusalOf(outcome.failure) === 'CHANGED');
         const fresh = await callApi(() => payrollApi.getRun(client, run.id));
-        onChanged(fresh.ok ? fresh.data : { ...run, status: 'CALCULATED', approved_at: null, needs_recalculation: true }, null);
+        const now: PayrollRun = fresh.ok ? fresh.data : { ...run, status: 'CALCULATED', approved_at: null, needs_recalculation: true };
+        // Somebody may have calculated it since this page was read: the refusal is about that calculation.
+        onRefused('lock', refused, now.calculated_at, sheetRefusalOf(outcome.failure) === 'CHANGED');
+        onChanged(now, null);
         return false;
       }
       setLockFailure(outcome.failure);

@@ -123,7 +123,7 @@ describe('more than half of the wage', () => {
       return (
         <>
           <SendingStopsLine stops={loaded} run={api.run} onOpen={() => {}} />
-          <button type="button" onClick={() => loaded.refuse('send')}>refuse</button>
+          <button type="button" onClick={() => loaded.refuse('send', api.run.calculated_at)}>refuse</button>
           <button type="button" onClick={() => void loaded.refresh()}>read</button>
         </>
       );

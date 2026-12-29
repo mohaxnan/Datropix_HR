@@ -1,5 +1,5 @@
 import { ArrowRightIcon, CalculatorIcon, CalendarDaysIcon, InfoIcon, LandmarkIcon, ListChecksIcon, ListIcon, PlusIcon, Trash2Icon, UploadIcon } from 'lucide-react';
-import { type RefObject, Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { type RefObject, Suspense, lazy, useRef, useState } from 'react';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { useApiClient } from '@/lib/api';
@@ -79,6 +79,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const payGroups = usePayGroups(run.legal_entity_id);
   const permissions = usePermissions();
   const [tab, setTab] = useState<Tab>('employees');
+  /** Only the people with warnings; `turn` counts how often the run notes asked for them, each time in a fresh table. */
+  const [warned, setWarned] = useState({ on: false, turn: 0 });
   const [said, setSaid] = useState<Said | null>(null);
   const entries = useApiLoad(() => payrollApi.listEntries(client, run.id), [client, run.id]);
   const entriesTurn = useRef(0);
@@ -90,8 +92,6 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const [calculating, setCalculating] = useState(false);
   const [calculateFailure, setCalculateFailure] = useState<ApiFailure | null>(null);
   const [lateChanges, setLate] = useState<LateChanges | null>(null);
-  // Calculated again, also by somebody else: a later change must not bring the old refusal back.
-  useEffect(() => setLate((prev) => (prev?.step === 'refused' ? null : prev)), [run.calculated_at]);
   const late = lateNow(lateChanges, run);
   const refused = late?.step === 'refused' ? late : null;
   const request = useRunRequest(run);
@@ -184,6 +184,12 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     // Done for this group: the bar with the recalculation takes its place.
     endSelecting();
     void reread(t('saved.many', { count: added.length }));
+  }
+
+  /** From the run notes to the people behind them: nothing else that was searched or filtered hides one of them. */
+  function showWarned() {
+    setWarned(({ turn }) => ({ on: true, turn: turn + 1 }));
+    showTab('employees');
   }
 
   /** To the head of the table or of the entries, for the keyboard and a screen reader too. */
@@ -354,7 +360,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         late={late}
         onLateDetails={() => setPanel({ kind: 'late' })}
         onReturnDetails={() => setPanel({ kind: 'returned' })}
-        onRefused={(at, people, sheet) => setLate({ step: 'refused', at, people, count: (refused?.count ?? 0) + 1, sheet })}
+        onRefused={(at, people, calculatedAt, sheet) => setLate({ step: 'refused', at, people, count: (refused?.count ?? 0) + 1, sheet, calculatedAt })}
         attendance={attendance}
         onReviewEntries={() => showTab('entries')}
         calculating={calculating}
@@ -395,6 +401,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           data={data}
           tableView={tableView}
           changedEntries={changedEntries}
+          warned={warned}
+          onWarnedOnly={(on) => setWarned((prev) => ({ ...prev, on }))}
           chosen={chosen}
           onChosen={setChosen}
           onEndSelecting={selecting ? endSelecting : null}
@@ -440,7 +448,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       ) : null}
       {panel?.kind === 'notes' ? (
         <RunDrawer title={t('runPage.notes.title')} onClose={() => setPanel(null)}>
-          <RunNotes run={run} request={request} returned={returned} notes={notes} stops={stops} entries={items} mayManage={mayManage} mayEdit={mayEditAmounts} onEntries={() => showTab('entries')}>
+          <RunNotes run={run} request={request} returned={returned} notes={notes} stops={stops} entries={items} mayManage={mayManage} mayEdit={mayEditAmounts} onEntries={() => showTab('entries')} onWarned={showWarned}>
             {/* The summary has the same button; somebody who may only export has no summary. */}
             {hasSummary ? null : summaryPdf}
           </RunNotes>
@@ -496,6 +504,8 @@ function EmployeesSection({
   data,
   tableView,
   changedEntries,
+  warned,
+  onWarnedOnly,
   chosen,
   onChosen,
   onEndSelecting,
@@ -505,6 +515,8 @@ function EmployeesSection({
   data: RunData;
   tableView: ReturnType<typeof useTableView>;
   changedEntries: readonly ChangedEntry[];
+  warned: { on: boolean; turn: number };
+  onWarnedOnly: (on: boolean) => void;
   chosen: Chosen;
   onChosen: (next: Chosen) => void;
   /** Null = nobody is choosing people. */
@@ -528,7 +540,7 @@ function EmployeesSection({
         </RunLine>
       ) : null}
       {run.calculated_at ? (
-        <EmployeesTable month={month} data={data} tableView={tableView} changedEntries={changedEntries} onShow={onShow} onAdd={onAdd} onUpload={editable ? onUpload : null} picking={picking} />
+        <EmployeesTable key={warned.turn} warningsOnly={warned.on} onWarningsOnly={onWarnedOnly} month={month} data={data} tableView={tableView} changedEntries={changedEntries} onShow={onShow} onAdd={onAdd} onUpload={editable ? onUpload : null} picking={picking} />
       ) : (
         <DraftTable month={month} onShow={onShow} onAdd={onAdd} onUpload={onUpload} picking={picking} />
       )}
