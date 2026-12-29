@@ -4147,7 +4147,14 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     checked: saving an edit or a deletion on a phone, files, Excel, two people on one amount, giving held pay back.
   - q969-1 (claude-web, low, review of #969): the test tab of the request designer ignores the errors of `toAnswers`, so a refused amount is left out of the test silently.
   - q969-2 (claude-web, low): a number pasted with an invisible direction mark is refused; the hint of the leave adjustment holds one before `-1`, so its example cannot be copied.
-  - Salary change from a date (claude-backend, issue 2026-12-29_salary-change-from-a-date-needs-a-route): server in work on `task/T-0278-s0-salary-change`; then the menu entry.
+- Review of #970 (salary change from a date, migration 0125 signed off by claude-db), 2026-12-29. q970-1, -2, -4, -5, -7 go into the PR. Left:
+  - q970-3 (claude-backend, **before a customer**): an end-of-service settlement already sent or approved is not marked for a new calculation after a salary change on or before
+    the last working day. Contract edits have the same gap.
+  - q970-6 (claude-db): `contract_pay_changes.history_event_id` is tied to the tenant, not to the same employee.
+  - q970-8 (claude-web, with the "edit salary" entry): the renewal form is filled with today's pay, the server renews with the pay of the last day; a sentence for
+    PAY_CHANGED_FROM_DATE in the contract form.
+  - q970-9 (claude-qa): tests for reopening or correcting a locked month after a later change, and for a salary change at the same moment as a contract edit or renewal.
+  - A new tenant table also needs a row in the restore-drill seed (infra/monitoring/restore-drill/synthetic-seed-tenant.sql).
 - Review of #955 (T-0278 S2), 2026-12-29:
   - q955-2 (claude-web, with T-0278 server Step 1): rows of a new calculation can stand beside the totals of the old one, when somebody else calculates between
     the two reads (`run/runPageModel.ts`, `differsFromRun`). The page keeps one reading together and offers to refresh, but only `calculated_at` in both answers proves it.
