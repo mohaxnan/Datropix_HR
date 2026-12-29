@@ -1,10 +1,11 @@
-import { CalculatorIcon, DownloadIcon, FileUpIcon } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { CalculatorIcon, CircleCheckIcon, CircleXIcon, CloudUploadIcon, DownloadIcon, FileUpIcon } from 'lucide-react';
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from 'react';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
-import { InlineMessage } from '@/components/ui/field';
-import { usePick } from '@/modules/approvals/approvalsUi';
+import { InlineMessage, focusRingClasses } from '@/components/ui/field';
+import { cn } from '@/lib/utils';
+import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { formatHours, formatSar } from './payrollModel';
 import type { PayrollRun } from './payrollTypes';
@@ -49,15 +50,18 @@ export function EntryFileDialog({ run, onClose, onCalculate }: { run: PayrollRun
     <Dialog open onOpenChange={(open) => (open ? undefined : leave())}>
       <DialogContent
         closeLabel={t('common.close')}
-        className="max-w-3xl max-sm:min-h-full"
+        className={cn('max-sm:min-h-full', check || saved ? 'max-w-3xl' : 'max-w-2xl')}
+        // A file dropped beside its place must not open in the browser instead of the page.
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => event.preventDefault()}
         // Opened from state, not from a Radix trigger: the button that opened it gets the focus back here.
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
         }}
       >
-        <DialogTitle>{t('excel.title', { month: monthLabel(run.month) })}</DialogTitle>
-        <DialogDescription>{saved ? t('excel.savedFrom', { file: state.file?.name }) : t('excel.about')}</DialogDescription>
+        <DialogTitle>{t('tools.upload.title', { month: monthLabel(run.month) })}</DialogTitle>
+        <DialogDescription>{saved ? t('excel.savedFrom', { file: state.file?.name }) : check ? t('excel.about') : `${t('tools.upload.lead')} ${t('excel.about')}`}</DialogDescription>
         {closed ? (
           <InlineMessage tone="danger" role="alert">
             {t(saved ? 'excel.runClosedSaved' : unsure ? 'excel.runClosedUnsure' : 'excel.runClosed')}
@@ -67,7 +71,7 @@ export function EntryFileDialog({ run, onClose, onCalculate }: { run: PayrollRun
             {saved ? <SavedResult state={state} saved={saved} draft={draft} /> : <CheckResult state={state} check={check!} />}
           </div>
         ) : (
-          <Steps state={state} />
+          <Start state={state} />
         )}
         {/* Below a long list too, the answer to the last button is in view. */}
         <div className="sticky -bottom-6 -mx-6 -mb-6 mt-auto flex flex-col gap-3 border-t border-border bg-card px-6 py-3">
@@ -98,60 +102,96 @@ export function EntryFileDialog({ run, onClose, onCalculate }: { run: PayrollRun
   );
 }
 
-function Steps({ state }: { state: EntryFile }) {
+/** The template, and the place for the file: pressed to choose it, or the file is dropped there. */
+function Start({ state }: { state: EntryFile }) {
   const { t } = usePayrollTranslation();
   return (
-    <ol className="flex flex-col gap-4">
-      <Step n={1} title={t('excel.step1')} text={t('excel.step1Text')}>
-        <Button type="button" variant="outline" className="max-sm:h-11" disabled={!!state.busy} onClick={() => void state.download('template')}>
-          <DownloadIcon aria-hidden="true" />
-          {t('excel.template')}
-        </Button>
-      </Step>
-      <Step n={2} title={t('excel.step2')} text={t('excel.step2Text', { max: MAX_ENTRY_ROWS })}>
-        <FilePicker state={state} label={t('excel.choose')} primary />
-      </Step>
-    </ol>
+    <>
+      <section aria-label={t('tools.upload.template')} className="rounded-card border border-border bg-muted p-4 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="font-semibold">{t('tools.upload.template')}</p>
+            <p className="text-muted-foreground">{t('tools.upload.templateHint')}</p>
+          </div>
+          <Button type="button" variant="outline" className="max-sm:h-11" disabled={!!state.busy} onClick={() => void state.download('template')}>
+            <DownloadIcon aria-hidden="true" />
+            {t('excel.template')}
+          </Button>
+        </div>
+        <details className="mt-2">
+          <summary className={cn('w-fit cursor-pointer rounded-input font-medium max-sm:min-h-11', focusRingClasses)}>{t('tools.upload.how')}</summary>
+          <p className="mt-1 text-muted-foreground">{t('excel.step1Text')}</p>
+        </details>
+      </section>
+      <DropPlace state={state} />
+    </>
   );
 }
 
-function Step({ n, title, text, children }: { n: number; title: string; text: string; children: ReactNode }) {
+function DropPlace({ state }: { state: EntryFile }) {
+  const { t } = usePayrollTranslation();
+  const ref = useRef<HTMLInputElement>(null);
+  const [over, setOver] = useState(false);
   return (
-    <li className="flex gap-3 rounded-card border border-border p-4">
-      <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold tabular-nums">
-        {n}
-      </span>
-      <div className="flex min-w-0 flex-col items-start gap-2">
-        <p className="font-semibold">{title}</p>
-        <p className="text-sm text-muted-foreground">{text}</p>
-        {children}
-      </div>
-    </li>
+    <>
+      <button
+        type="button"
+        disabled={!!state.busy}
+        onClick={() => ref.current?.click()}
+        onDragOver={(event) => {
+          event.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(event) => {
+          event.preventDefault();
+          setOver(false);
+          const dropped = event.dataTransfer.files[0];
+          if (dropped && !state.busy) void state.choose(dropped);
+        }}
+        className={cn(
+          'flex w-full cursor-pointer flex-col items-center justify-center gap-1.5 rounded-card border border-dashed border-input px-4 py-9 text-sm hover:bg-muted disabled:cursor-default disabled:opacity-50',
+          over && 'border-foreground bg-muted',
+          focusRingClasses,
+        )}
+      >
+        <CloudUploadIcon className="size-5" aria-hidden="true" />
+        <span className="font-medium">{t('tools.upload.drop')}</span>{' '}
+        <span className="text-muted-foreground">{t('tools.upload.kind', { max: MAX_ENTRY_ROWS })}</span>
+      </button>
+      <FileInput ref={ref} state={state} label={t('excel.choose')} />
+    </>
+  );
+}
+
+function FileInput({ ref, state, label }: { ref: RefObject<HTMLInputElement | null>; state: EntryFile; label: string }) {
+  return (
+    <input
+      ref={ref}
+      type="file"
+      hidden
+      aria-label={label}
+      accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      onChange={(event) => {
+        const picked = event.target.files?.[0];
+        // The same file, corrected, can be chosen again.
+        event.target.value = '';
+        if (picked) void state.choose(picked);
+      }}
+    />
   );
 }
 
 /** A native file input under a button that stays a real button for the keyboard. */
-function FilePicker({ state, label, primary = false }: { state: EntryFile; label: string; primary?: boolean }) {
+function FilePicker({ state, label }: { state: EntryFile; label: string }) {
   const ref = useRef<HTMLInputElement>(null);
   return (
     <>
-      <Button type="button" variant={primary ? 'default' : 'outline'} className="max-sm:h-11" disabled={!!state.busy} onClick={() => ref.current?.click()}>
+      <Button type="button" variant="outline" className="max-sm:h-11" disabled={!!state.busy} onClick={() => ref.current?.click()}>
         <FileUpIcon aria-hidden="true" />
         {label}
       </Button>
-      <input
-        ref={ref}
-        type="file"
-        hidden
-        aria-label={label}
-        accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        onChange={(event) => {
-          const picked = event.target.files?.[0];
-          // The same file, corrected, can be chosen again.
-          event.target.value = '';
-          if (picked) void state.choose(picked);
-        }}
-      />
+      <FileInput ref={ref} state={state} label={label} />
     </>
   );
 }
@@ -208,7 +248,11 @@ function CheckResult({ state, check }: { state: EntryFile; check: EntryFileCheck
   const allSaved = check.ready === 0 && check.refused === 0 && check.already_saved > 0;
   return (
     <>
-      <p className="text-sm">{t('excel.result', { file: state.file?.name })}</p>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <p>{t('excel.result', { file: state.file?.name })}</p>
+        <Badge tone="success" icon={CircleCheckIcon}>{t('tools.upload.accepted', { n: check.ready })}</Badge>
+        <Badge tone={check.refused > 0 ? 'danger' : 'muted'} icon={CircleXIcon}>{t('tools.upload.refused', { n: check.refused })}</Badge>
+      </div>
       {state.changed ? (
         <InlineMessage tone="warning" role="alert">
           {t(`excel.${state.changed}`)}

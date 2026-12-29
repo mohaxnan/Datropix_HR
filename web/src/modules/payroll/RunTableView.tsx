@@ -1,27 +1,12 @@
-import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon, FunnelIcon, Rows3Icon, SlidersHorizontalIcon, TableIcon, XIcon } from 'lucide-react';
+import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon, EllipsisVerticalIcon, FunnelIcon, SlidersHorizontalIcon, XIcon } from 'lucide-react';
 import { type ReactNode, useRef, useState } from 'react';
-import { ColumnPanel } from '@/components/common/ColumnPanel';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Field, Select } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
-import { CheckboxField } from '@/modules/approvals/approvalsUi';
 import { useOptionalSession } from '@/modules/auth/session';
-import {
-  type ColumnId,
-  DEFAULT_VIEW,
-  type ExtraColumn,
-  FILTER_FACTS,
-  type FilterFact,
-  type FilterOption,
-  type Filters,
-  type Sort,
-  type SortBy,
-  type TableLayout,
-  type TableView,
-  loadView,
-  nextSort,
-  saveView,
-} from './tableView';
+import { type ColumnId, FILTER_FACTS, type FilterFact, type FilterOptions, type Filters, type Sort, type SortBy, type TableView, loadView, nextSort, saveView } from './tableView';
+import { FilterDrawer } from './run/FilterDrawer';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 // The tools above the run's table (T-0201): filters, columns and their order, sorting.
@@ -115,14 +100,14 @@ export interface FilterCheck {
 }
 
 /**
- * The tools in one line: filter, `tabs`, and at the end `actions` and the button that customises the view; the open panel
- * and what is filtered now stand under them.
+ * The tools in one line: filter, `tabs`, and at the end `actions` and what changes the view; what is filtered now stands
+ * under them. In the old view the button at the end holds what the approved page has there: more columns, and the
+ * differences from the month before.
  */
 export function TableTools({
   wide,
   view,
   offered,
-  extraOffered,
   labelOf,
   onView,
   filters,
@@ -131,40 +116,42 @@ export function TableTools({
   checks,
   tabs,
   actions,
+  onCustomise,
+  onDifferences,
 }: {
   wide: boolean;
   view: TableView;
   offered: readonly ColumnId[];
-  /** What this run lets the reader add to the grouped table (only what the server sends). */
-  extraOffered: readonly ExtraColumn[];
   labelOf: (id: ColumnId) => string;
   onView: (next: TableView) => void;
   filters: Filters;
-  /** Null: the server sends no facts to filter by. */
-  options: Record<FilterFact, readonly FilterOption[]> | null;
+  options: FilterOptions;
   onFilters: (next: Filters) => void;
   checks: readonly FilterCheck[];
   tabs?: ReactNode;
   actions?: ReactNode;
+  onCustomise: () => void;
+  onDifferences: () => void;
 }) {
   const { t } = usePayrollTranslation();
-  const [open, setOpen] = useState<'filters' | 'columns' | null>(null);
-  const toggle = (panel: 'filters' | 'columns') => setOpen((prev) => (prev === panel ? null : panel));
+  const [filtering, setFiltering] = useState(false);
   const filterButton = useRef<HTMLButtonElement>(null);
+  /** The drawer opens once the menu has given the focus back: that is where the focus returns to later. */
+  const next = useRef<(() => void) | null>(null);
   const old = view.design === 'old';
   const active = [
-    ...(options
-      ? FILTER_FACTS.filter((fact) => filters[fact]).map((fact) => ({
-          key: fact as string,
-          label: `${t(`facts.${fact}`)}: ${options[fact].find(({ value }) => value === filters[fact])?.label ?? ''}`,
-          remove: () => onFilters({ ...filters, [fact]: undefined }),
-        }))
-      : []),
+    ...FILTER_FACTS.flatMap((fact) =>
+      (filters[fact] ?? []).map((value) => ({
+        key: `${fact}:${value}`,
+        label: `${t(`facts.${fact}`)}: ${options[fact]?.find((option) => option.value === value)?.label ?? ''}`,
+        remove: () => onFilters({ ...filters, [fact]: filters[fact]?.filter((one) => one !== value) }),
+      })),
+    ),
     ...checks.filter(({ on }) => on).map(({ name, label, set }) => ({ key: name, label, remove: () => set(false) })),
   ];
   return (
     <>
-      <Button ref={filterButton} type="button" variant="outline" className="max-md:h-11" aria-expanded={open === 'filters'} onClick={() => toggle('filters')}>
+      <Button ref={filterButton} type="button" variant="outline" className="max-md:h-11" aria-haspopup="dialog" onClick={() => setFiltering(true)}>
         <FunnelIcon aria-hidden="true" />
         {t('view.filter')}
         {active.length > 0 ? <span className="tabular-nums">{`(${active.length})`}</span> : null}
@@ -173,58 +160,33 @@ export function TableTools({
       {tabs}
       <div className="ms-auto flex flex-wrap items-center gap-2 max-md:ms-0">
         {actions}
-        {wide ? (
-          <Button
-            type="button"
-            variant="outline"
-            className={old ? 'w-(--button-height) px-0' : undefined}
-            aria-label={old ? t('runPage.table.customise') : undefined}
-            title={old ? t('runPage.table.customise') : undefined}
-            aria-expanded={open === 'columns'}
-            onClick={() => toggle('columns')}
-          >
+        {old ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="outline" className="w-(--button-height) px-0 max-md:size-11" aria-label={t('tools.more')} title={t('tools.more')}>
+                <EllipsisVerticalIcon aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              onCloseAutoFocus={() => {
+                next.current?.();
+                next.current = null;
+              }}
+            >
+              {/* A phone has one column: there is nothing to choose. */}
+              {wide ? <DropdownMenuItem onSelect={() => { next.current = onCustomise; }}>{t('tools.moreColumns')}</DropdownMenuItem> : null}
+              <DropdownMenuItem onSelect={() => { next.current = onDifferences; }}>{t('tools.differences.open')}</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : wide ? (
+          <Button type="button" variant="outline" aria-haspopup="dialog" onClick={onCustomise}>
             <SlidersHorizontalIcon aria-hidden="true" />
-            {old ? null : t('runPage.table.customise')}
+            {t('runPage.table.customise')}
           </Button>
         ) : null}
       </div>
-      {open === 'filters' ? (
-        <FilterFields filters={filters} options={options} onFilters={onFilters}>
-          <div className="flex flex-wrap gap-x-6">
-            {checks.map(({ name, label, on, set }) => (
-              <CheckboxField key={name} name={name} label={label} checked={on} onChange={set} />
-            ))}
-          </div>
-        </FilterFields>
-      ) : null}
-      {wide && open === 'columns' ? (
-        <div className="flex basis-full flex-col items-start gap-2">
-          <LayoutSwitch layout={view.layout} onLayout={(layout) => onView({ ...view, layout })} />
-          {view.layout === 'grouped' ? (
-            // The items, the totals and the net are the table itself; the reader adds what he wants to read beside them.
-            <ColumnPanel
-              columns={view.extra}
-              offered={extraOffered}
-              labelOf={labelOf}
-              onChange={(extra, hidden) => onView({ ...view, extra, sort: hidden && view.sort?.by === hidden ? null : view.sort })}
-              onReset={() => onView({ ...view, extra: DEFAULT_VIEW.extra })}
-            />
-          ) : (
-            <ColumnPanel
-              columns={view.columns}
-              offered={offered}
-              labelOf={labelOf}
-              hiddenGroups={[
-                { key: 'allowances', label: t('view.itemsOf.allowances'), has: (id) => id.startsWith('EARNING:') },
-                { key: 'deductions', label: t('view.itemsOf.deductions'), has: (id) => id.startsWith('DEDUCTION:') },
-              ]}
-              // Nobody can see any more what the table is sorted by when that column is hidden.
-              onChange={(columns, hidden) => onView({ ...view, columns, sort: hidden && view.sort?.by === hidden ? null : view.sort })}
-              onReset={() => onView({ ...view, columns: DEFAULT_VIEW.columns, sort: DEFAULT_VIEW.sort })}
-            />
-          )}
-        </div>
-      ) : null}
+      {filtering ? <FilterDrawer filters={filters} options={options} onFilters={onFilters} checks={checks} onClose={() => setFiltering(false)} /> : null}
       {active.length > 0 ? (
         <ul aria-label={t('view.active')} className="flex basis-full flex-wrap gap-2">
           {active.map(({ key, label, remove }) => (
@@ -233,13 +195,13 @@ export function TableTools({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="max-md:h-11"
+                className="max-w-full max-md:h-11"
                 onClick={() => {
                   remove();
                   filterButton.current?.focus();
                 }}
               >
-                <span className="sr-only">{t('view.remove')}</span> {label}
+                <span className="sr-only">{t('view.remove')}</span> <span className="truncate">{label}</span>
                 <XIcon aria-hidden="true" />
               </Button>
             </li>
@@ -250,67 +212,24 @@ export function TableTools({
   );
 }
 
-/** The whole table with every item, or the short one with the totals (T-0235); remembered with the rest of the view. */
-function LayoutSwitch({ layout, onLayout }: { layout: TableLayout; onLayout: (next: TableLayout) => void }) {
-  const { t } = usePayrollTranslation();
-  const choices: ReadonlyArray<{ key: TableLayout; icon: typeof TableIcon }> = [
-    { key: 'grouped', icon: TableIcon },
-    { key: 'compact', icon: Rows3Icon },
-  ];
-  return (
-    <div role="group" aria-label={t('wide.layout.label')} className="inline-flex rounded-input border border-border p-0.5">
-      {choices.map(({ key, icon: Icon }) => (
-        <Button
-          key={key}
-          type="button"
-          size="sm"
-          variant={layout === key ? 'secondary' : 'ghost'}
-          aria-pressed={layout === key}
-          onClick={() => onLayout(key)}
-        >
-          <Icon aria-hidden="true" />
-          {t(`wide.layout.${key}`)}
-        </Button>
-      ))}
-    </div>
-  );
-}
-
-/** One choice per fact of the employee, and `children` under them. Also on the payments of a run (T-0150). */
-export function FilterFields({
-  filters,
-  options,
-  onFilters,
-  children,
-}: {
-  filters: Filters;
-  /** Null: no facts to choose from. */
-  options: Record<FilterFact, readonly FilterOption[]> | null;
-  onFilters: (next: Filters) => void;
-  children?: ReactNode;
-}) {
+/** One choice per fact of the employee: the payments of a run (T-0150). */
+export function FilterFields({ facts, filters, options, onFilters }: { facts: readonly FilterFact[]; filters: Filters; options: FilterOptions; onFilters: (next: Filters) => void }) {
   const { t } = usePayrollTranslation();
   return (
     <fieldset className="basis-full rounded-card border border-border bg-card p-4">
       <legend className="sr-only">{t('view.filter')}</legend>
-      {children ? <div className="not-only:mb-3">{children}</div> : null}
-      {options ? <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {FILTER_FACTS.map((fact) => (
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {facts.map((fact) => (
           <Field key={fact} label={t(`facts.${fact}`)}>
             {(control) => (
-              <Select
-                {...control}
-                name={`filter-${fact}`}
-                value={filters[fact] ?? ''}
-                onChange={({ target }) => onFilters(target.value ? { ...filters, [fact]: target.value } : { ...filters, [fact]: undefined })}
-              >
+              <Select {...control} name={`filter-${fact}`} value={filters[fact]?.[0] ?? ''} onChange={({ target }) => onFilters({ ...filters, [fact]: target.value ? [target.value] : undefined })}>
                 <option value="">{t('view.all')}</option>
-                {options[fact].map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                {(options[fact] ?? []).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
               </Select>
             )}
           </Field>
         ))}
-      </div> : null}
+      </div>
     </fieldset>
   );
 }

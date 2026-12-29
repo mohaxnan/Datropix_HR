@@ -28,7 +28,7 @@ import {
   validFilters,
   viewKey,
 } from './tableView';
-import { customise, pickPeople } from './run/runPageTestKit';
+import { customise, filterBy, pickPeople, saveView as saveColumns, toggleColumns } from './run/runPageTestKit';
 
 // The run's table as each person wants it (T-0201): filters, columns, their order, sorting.
 vi.setConfig({ testTimeout: 30_000 });
@@ -67,7 +67,8 @@ async function setup() {
     nameOf: (id: string) => person(id).full_name_ar,
     nationality: (id: string) => person(id).nationality,
     open,
-    heads: () => screen.getAllByRole('columnheader').map((head) => head.textContent!.trim()),
+    /** Also behind an open drawer. */
+    heads: () => screen.getAllByRole('columnheader', { hidden: true }).map((head) => head.textContent!.trim()),
     names: () => [...screen.getByRole('table').querySelectorAll('tr[data-employee]')].map((row) => row.getAttribute('data-employee')),
     total: () => within(screen.getByRole('table')).getByRole('row', { name: /إجمالي/ }),
   };
@@ -86,8 +87,7 @@ describe('filters', () => {
   it('by nationality: only they are shown, the totals are theirs to the halala, and one press clears it', async () => {
     const page = await setup();
     const { user } = await page.open();
-    await user.click(screen.getByRole('button', { name: 'تصفية' }));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'الجنسية' }), 'غير السعوديين');
+    await filterBy(user, 'غير السعوديين');
     const theirs = page.slips.filter((slip) => page.nationality(slip.employee_id) !== 'SAU');
     expect(theirs.length).toBeGreaterThan(0);
     expect(theirs.length).toBeLessThan(page.slips.length);
@@ -118,17 +118,20 @@ describe('filters', () => {
   it('department, way of payment, and what is not recorded', () => {
     const one = { employee_id: 'a', org_unit_name_ar: 'المالية', org_unit_name_en: 'Finance', job_title_ar: null, job_title_en: null, nationality: 'EGY', payment_method: 'BANK_TRANSFER' } as PayslipEmployee;
     const other = { ...one, employee_id: 'b', org_unit_name_ar: null, org_unit_name_en: null, nationality: 'SAU', payment_method: 'NO_BANK_ACCOUNT' } as PayslipEmployee;
-    expect(passes(one, { department: filterKey(one, 'department'), payment: 'BANK_TRANSFER' })).toBe(true);
-    expect(passes(one, { department: filterKey(one, 'department'), payment: 'NO_BANK_ACCOUNT' })).toBe(false);
-    expect(passes(other, { department: NOT_RECORDED })).toBe(true);
-    expect([one, other, undefined].map((person) => passes(person, { nationality: NON_SAUDI }))).toEqual([true, false, false]);
+    expect(passes(one, { department: [filterKey(one, 'department')], payment: ['BANK_TRANSFER'] })).toBe(true);
+    expect(passes(one, { department: [filterKey(one, 'department')], payment: ['NO_BANK_ACCOUNT'] })).toBe(false);
+    // Of one fact any value is enough.
+    expect(passes(one, { payment: ['NO_BANK_ACCOUNT', 'BANK_TRANSFER'] })).toBe(true);
+    expect(passes(one, { payment: [] })).toBe(true);
+    expect(passes(other, { department: [NOT_RECORDED] })).toBe(true);
+    expect([one, other, undefined].map((person) => passes(person, { nationality: [NON_SAUDI] }))).toEqual([true, false, false]);
     const words = { notRecorded: 'None', nonSaudi: 'Others' };
     const departments = filterOptions([other, one, one], 'department', (person) => person.org_unit_name_en, words, 'en');
     expect(departments.map(({ label }) => label)).toEqual(['Finance', 'None']);
     expect(filterOptions([other], 'nationality', () => 'Saudi', words, 'en')).toEqual([{ value: 'SAU', label: 'Saudi' }]);
     // A value that left the run hides nobody.
     const options = { department: departments, jobTitle: [], nationality: [], payment: [] };
-    expect(validFilters({ department: NOT_RECORDED, jobTitle: 'gone' }, options)).toEqual({ department: NOT_RECORDED });
+    expect(validFilters({ department: [NOT_RECORDED, 'gone'], jobTitle: ['gone'], location: ['gone'] }, options)).toEqual({ department: [NOT_RECORDED] });
   });
 });
 
@@ -140,7 +143,6 @@ describe('columns', () => {
     await customise(first.user);
     await first.user.click(screen.getByRole('checkbox', { name: 'الأساسي' }));
     await first.user.click(screen.getByRole('checkbox', { name: 'العمل الإضافي' }));
-    expect(page.heads()).toHaveLength(standard.length - 2);
     // The box moved to the hidden ones: the focus went with it.
     expect(screen.getByRole('checkbox', { name: 'العمل الإضافي' })).toHaveFocus();
     const earlier = () => screen.getByRole('button', { name: 'قدّم عمود الصافي' });
@@ -152,9 +154,13 @@ describe('columns', () => {
     // At the start the arrow is off; the focus stays on the column.
     expect(earlier()).toBeDisabled();
     expect(screen.getByRole('checkbox', { name: 'الصافي' })).toHaveFocus();
-    expect(page.heads()[1]).toBe('الصافي');
     // One item of the allowances as a column of its own, not a second time when all are opened.
     await first.user.click(within(screen.getByRole('group', { name: 'بنود من البدلات والإضافات' })).getByRole('checkbox', { name: 'بدل السكن' }));
+    // The table waits for the button that saves.
+    expect(page.heads()).toEqual(standard);
+    await saveColumns(first.user);
+    expect(page.heads()).toHaveLength(standard.length - 1);
+    expect(page.heads().slice(1, 3).map((head) => head.split(': ').at(-1))).toEqual(['بدل السكن', 'الصافي']);
     await first.user.click(screen.getByRole('button', { name: 'البدلات والإضافات بندًا بندًا' }));
     expect(page.heads().filter((head) => head.endsWith('بدل السكن'))).toHaveLength(1);
     const cells = within(screen.getByRole('table')).getAllByRole('row').map((row) => row.children.length);
@@ -166,7 +172,12 @@ describe('columns', () => {
     const second = await page.open();
     expect(page.heads()).toEqual(chosen);
     await customise(second.user);
-    await second.user.click(screen.getByRole('button', { name: 'أعد الجدول الأصلي' }));
+    await second.user.click(screen.getByRole('button', { name: 'العودة للجدول الافتراضي' }));
+    // The standard table is the full one: the short one was a choice too.
+    expect(loadView(ME)).toMatchObject({ layout: 'grouped', columns: DEFAULT_VIEW.columns, extra: [], hidden: [] });
+    await customise(second.user);
+    await second.user.click(screen.getByRole('radio', { name: 'المجاميع فقط' }));
+    await saveColumns(second.user);
     expect(page.heads()).toEqual(standard);
   });
 
@@ -176,17 +187,16 @@ describe('columns', () => {
     const { user } = await page.open();
     expect(page.heads()).toHaveLength(2);
     expect(screen.getByText(/^عمود واحد من اختيارك لا يظهر/)).toBeInTheDocument();
-    await customise(user);
-    await user.click(screen.getByRole('checkbox', { name: 'الأساسي' }));
+    await toggleColumns(user, 'الأساسي');
     expect(loadView(ME).columns).toEqual(['basic', 'net', 'DEDUCTION:TRAFFIC_FINE']);
   });
 
   it('each person has his own view; only column ids are stored, and broken storage gives the standard table', () => {
-    saveView('a', { design: 'old', layout: 'compact', columns: ['net', 'EARNING:HOUSING'], extra: ['jobTitle', 'diff'], sort: { by: 'net', down: true } });
+    saveView('a', { design: 'old', layout: 'compact', columns: ['net', 'EARNING:HOUSING'], extra: ['jobTitle', 'diff'], hidden: ['EARNING:HOUSING'], dense: true, sort: { by: 'net', down: true } });
     expect(window.localStorage.getItem(viewKey('a'))).toBe(
-      '{"design":"old","layout":"compact","columns":["net","EARNING:HOUSING"],"extra":["jobTitle","diff"],"sort":{"by":"net","down":true}}',
+      '{"design":"old","layout":"compact","columns":["net","EARNING:HOUSING"],"extra":["jobTitle","diff"],"hidden":["EARNING:HOUSING"],"dense":true,"sort":{"by":"net","down":true}}',
     );
-    expect(loadView('a')).toEqual({ design: 'old', layout: 'compact', columns: ['net', 'EARNING:HOUSING'], extra: ['jobTitle', 'diff'], sort: { by: 'net', down: true } });
+    expect(loadView('a')).toEqual({ design: 'old', layout: 'compact', columns: ['net', 'EARNING:HOUSING'], extra: ['jobTitle', 'diff'], hidden: ['EARNING:HOUSING'], dense: true, sort: { by: 'net', down: true } });
     expect(loadView('b')).toEqual(DEFAULT_VIEW);
     expect(DEFAULT_VIEW.layout).toBe('grouped');
     // Nobody signed in: nothing is written, so nothing is shared (q493-2).
@@ -197,7 +207,7 @@ describe('columns', () => {
     // A view kept before T-0235 has no layout: it opens grouped, with the columns kept for the compact table.
     window.localStorage.setItem(viewKey('a'), '{"columns":["net","net","x y",5],"sort":{"by":"nothing"}}');
     // ... and, kept before slice 2, without additions: the table shows the items of the run alone (T-0278 S2).
-    expect(loadView('a')).toEqual({ design: 'new', layout: 'grouped', columns: ['net'], extra: [], sort: null });
+    expect(loadView('a')).toEqual({ design: 'new', layout: 'grouped', columns: ['net'], extra: [], hidden: [], dense: false, sort: null });
     // Only known additions are kept, each once.
     window.localStorage.setItem(viewKey('a'), '{"columns":[],"extra":["department","department","payment","net",7],"design":"other"}');
     expect(loadView('a')).toMatchObject({ design: 'new', extra: ['department', 'payment'] });
@@ -243,8 +253,7 @@ describe('sorting', () => {
     expect(amounts()).toEqual([...amounts()].sort((a, b) => b - a));
     await user.click(screen.getByRole('button', { name: 'تنازلي' }));
     expect(amounts()).toEqual([...amounts()].sort((a, b) => a - b));
-    await user.click(screen.getByRole('button', { name: 'تصفية' }));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'طريقة الدفع' }), 'تحويل بنكي');
+    await filterBy(user, 'تحويل بنكي');
     const net = formatSar(amounts().reduce((all, amount) => all + amount, 0));
     expect(within(page.total()).getByRole('rowheader')).toHaveTextContent(`الصافي ${net}`);
   });

@@ -17,7 +17,7 @@ import { payrollApi } from './payrollApi';
 import type { RunEntry, RunEntryInput } from './payrollTypes';
 import { uncalculatedChanges, withDeleted, withEdited } from './runEntries';
 import { DEFAULT_VIEW, saveView } from './tableView';
-import { confirmWith, customise, openFilters, rowNote } from './run/runPageTestKit';
+import { confirmWith, filterBy, rowNote, toggleColumns } from './run/runPageTestKit';
 
 // Correcting an entry and entering work days from the run's table (T-0197 part 3).
 vi.setConfig({ testTimeout: 60_000 });
@@ -212,8 +212,7 @@ describe('work days', () => {
     const row = within(screen.getByRole('row', { name: new RegExp(api.name) }));
     expect(await rowNote(user, screen.getByRole('row', { name: new RegExp(api.name) }))).toHaveTextContent(`الأيام المدفوعة: ${of - 2} من ${of}`);
     await user.keyboard('{Escape}');
-    await customise(user);
-    await user.click(screen.getByRole('checkbox', { name: 'الأيام المدفوعة' }));
+    await toggleColumns(user, 'الأيام المدفوعة');
     expect(row.getByRole('cell', { name: `${of - 2} من ${of} يومًا` })).toBeInTheDocument();
     unmount();
 
@@ -284,8 +283,7 @@ describe('work days', () => {
 
     const rows = () => within(screen.getByRole('table')).getAllByRole('row').length;
     const before = rows();
-    await openFilters(user);
-    await user.click(screen.getByRole('checkbox', { name: 'مَن قد يكون راتبه خطأ فقط (1)' }));
+    await filterBy(user, 'مَن قد يكون راتبه خطأ فقط (1)');
     expect(before).toBeGreaterThan(3);
     // The head, him, the total.
     expect(rows()).toBe(3);

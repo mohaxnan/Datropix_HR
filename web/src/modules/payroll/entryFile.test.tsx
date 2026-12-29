@@ -67,8 +67,8 @@ describe('entries from one Excel file', () => {
     const { user } = await start();
     await openDialog(user);
     expect(dialog().getByText(/لا يُحفظ شيء قبل أن تضغط زر الحفظ/)).toBeInTheDocument();
-    await user.click(dialog().getByRole('button', { name: 'نزّل النموذج' }));
-    expect(await dialog().findByText(/نُزّل النموذج\. املأه/)).toBeInTheDocument();
+    await user.click(dialog().getByRole('button', { name: 'تنزيل القالب' }));
+    expect(await dialog().findByText(/نُزّل القالب\. املأه/)).toBeInTheDocument();
     expect(files).toEqual([`payroll-items-${run.month}-template.xlsx`]);
 
     await pick(user, file([0, 'إضافة,مكافأة نجاح,500,,'], [1, 'حسم,عجز الصندوق,150.5,,'], [2, 'وقت إضافي,,,90,'], ['X99', 'إضافة,مكافأة نجاح,1.234,,']));
@@ -351,7 +351,7 @@ describe('entries from one Excel file', () => {
     ]);
     const { user } = await start();
     await openDialog(user);
-    await user.click(dialog().getByRole('button', { name: 'نزّل النموذج' }));
+    await user.click(dialog().getByRole('button', { name: 'تنزيل القالب' }));
     expect(await dialog().findByText(/صلاحية/)).toBeInTheDocument();
     expect(files).toEqual([]);
     await pick(user, file([0, 'إضافة,مكافأة نجاح,500,,']));

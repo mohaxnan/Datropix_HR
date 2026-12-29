@@ -86,6 +86,11 @@ export function useEntryFile(run: PayrollRun) {
     setSaved(null);
     setFile(null);
     setUnsure(false);
+    // Any file can be dropped; one that is no workbook is not sent at all.
+    if (!/\.xlsx$/i.test(picked.name)) {
+      setBusy(null);
+      return setRefusal({ code: 'NOT_XLSX', columns: [] });
+    }
     if (picked.size > MAX_ENTRY_FILE) {
       setBusy(null);
       return setRefusal({ code: 'TOO_LARGE', columns: [] });

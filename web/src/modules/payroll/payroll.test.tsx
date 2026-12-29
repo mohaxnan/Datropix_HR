@@ -14,7 +14,7 @@ import { PayrollRunPage } from './PayrollRunPage';
 import { PayrollRunsPage } from './PayrollRunsPage';
 import { PayslipPage } from './PayslipPage';
 import { PayTab } from './PayTab';
-import { confirmWith, openEmployees, openEntries, openFilters, openNotes, rowNote, runAction, runActions } from './run/runPageTestKit';
+import { confirmWith, filterBy, openEmployees, openEntries, openNotes, rowNote, runAction, runActions } from './run/runPageTestKit';
 
 // Screen flows with many mocked calls: more than the 5 s default on a busy machine.
 vi.setConfig({ testTimeout: 20_000 });
@@ -137,8 +137,7 @@ describe('Payroll run', () => {
     expect(within(table).getAllByRole('button', { name: /^(تنبيه واحد|تنبيهان|\d+ تنبيه)/ })).toHaveLength(1);
     expect(screen.queryByText(/موظف واحد لديه تنبيهات/)).toBeNull();
 
-    await openFilters(user);
-    await user.click(screen.getByRole('checkbox', { name: 'المتغيّر عن الشهر السابق فقط' }));
+    await filterBy(user, 'المتغيّر عن الشهر السابق فقط');
     // Overtime (employee 1) and the phone allowance (employee 2) changed.
     expect(screen.getByText('يظهر 2 من 5 موظف')).toBeInTheDocument();
     expect(within(screen.getByRole('table')).getAllByRole('row').at(-1)).toHaveTextContent(/^موظفان • إجمالي الظاهرين/);

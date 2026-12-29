@@ -14,7 +14,7 @@ import { payrollApi } from './payrollApi';
 import type { RunEntriesInput } from './payrollTypes';
 import { payslipParts, peopleAt } from './runSelectionModel';
 import { DEFAULT_VIEW, saveView, viewKey } from './tableView';
-import { confirmWith, customise, exportTable, openFilters, pickPeople, rowNote } from './run/runPageTestKit';
+import { confirmWith, customise, exportTable, openFilters, pickPeople, rowNote, toggleColumns } from './run/runPageTestKit';
 
 // Ticking employees in the run's table (T-0197 part 2): payslips, one entry for many, facts in the row.
 vi.setConfig({ testTimeout: 30_000 });
@@ -376,9 +376,7 @@ describe('facts in the row', () => {
     const unit = page.db.people.orgUnits.find((one) => one.id === page.paid[0]!.org_unit_id)!.name_ar;
     const row = () => within(screen.getByRole('row', { name: new RegExp(page.name(0)) }));
     expect(row().getByRole('rowheader')).toHaveTextContent(unit);
-    await customise(page.user);
-    await page.user.click(screen.getByRole('checkbox', { name: 'القسم' }));
-    await page.user.click(screen.getByRole('checkbox', { name: 'طريقة الدفع' }));
+    await toggleColumns(page.user, 'القسم', 'طريقة الدفع');
     expect(screen.getByRole('columnheader', { name: 'القسم' })).toBeInTheDocument();
     expect(row().getByRole('cell', { name: unit })).toBeInTheDocument();
     expect(row().getByRole('cell', { name: 'تحويل بنكي' })).toBeInTheDocument();
@@ -418,9 +416,10 @@ describe('facts in the row', () => {
     });
     await customise(page.user);
     expect(screen.queryByRole('checkbox', { name: 'القسم' })).toBeNull();
+    await page.user.keyboard('{Escape}');
     // The filter keeps what it can tell: changed, with warnings; no facts to choose from.
-    await openFilters(page.user);
-    expect(screen.getByRole('checkbox', { name: 'المتغيّر عن الشهر السابق فقط' })).toBeInTheDocument();
-    expect(screen.queryByRole('combobox')).toBeNull();
+    const filters = await openFilters(page.user);
+    expect(filters.getByRole('checkbox', { name: 'المتغيّر عن الشهر السابق فقط' })).toBeInTheDocument();
+    expect(filters.queryByRole('group')).toBeNull();
   });
 });

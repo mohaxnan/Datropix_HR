@@ -22,6 +22,7 @@ export function SideDrawer({
   onClose,
   locked = false,
   action,
+  footer,
   children,
 }: {
   title: string;
@@ -36,6 +37,8 @@ export function SideDrawer({
   locked?: boolean;
   /** Beside the last button. */
   action?: ReactNode;
+  /** Its own buttons instead of the last one. */
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = usePayrollTranslation();
@@ -88,10 +91,14 @@ export function SideDrawer({
               {children}
             </div>
             <div className="flex flex-wrap items-center gap-2 border-t border-border px-5.5 py-4.5">
-              <Button type="button" variant="outline" className="max-md:h-11" disabled={locked} onClick={onClose}>
-                {t(back ? 'drawer.back' : 'drawer.close')}
-              </Button>
-              {action}
+              {footer ?? (
+                <>
+                  <Button type="button" variant="outline" className="max-md:h-11" disabled={locked} onClick={onClose}>
+                    {t(back ? 'drawer.back' : 'drawer.close')}
+                  </Button>
+                  {action}
+                </>
+              )}
             </div>
           </OverAnother.Provider>
         </DialogPrimitive.Content>

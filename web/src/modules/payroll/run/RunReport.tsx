@@ -1,0 +1,484 @@
+import { ArrowDownIcon, ArrowUpIcon, MinusIcon, XIcon } from 'lucide-react';
+import { Dialog as DialogPrimitive } from 'radix-ui';
+import { type ReactNode, useId, useState } from 'react';
+import { LoadingState } from '@/components/states';
+import { Button } from '@/components/ui/button';
+import { InlineMessage, focusRingClasses } from '@/components/ui/field';
+import { useThemeScope } from '@/lib/themeScope';
+import { cn } from '@/lib/utils';
+import { usePick } from '@/modules/approvals/approvalsUi';
+import { useMonthLabel } from '@/modules/time/timeUi';
+import type { PayrollRun } from '../payrollTypes';
+import { RunStatusBadge, Sar } from '../payrollUi';
+import { type LoadedRunSummary, type RunSummaryData, type SummaryGroup, type SummaryItem, groupTotalOf, summaryGroupOf } from '../RunSummary';
+import { usePayrollTranslation } from '../usePayrollTranslation';
+import { useRunName, useRunPeriod } from './RunHeader';
+import { costOf, inPayOrder, percentChange } from './runPageModel';
+
+/**
+ * The report of a calculated run over the whole screen (T-0278 S4, before it the summary drawer of T-0244 S1): what it
+ * costs and pays, what that is made of, how and to whom it is paid, and what changed since the last locked run. Every
+ * amount is the server's; only a percentage of two of them is made here.
+ */
+export function RunReport({ run, entityName, summary, outdated, download, onClose }: { run: PayrollRun; entityName: string; summary: LoadedRunSummary; /** Changed after the calculation. */ outdated: boolean; /** The button that makes the PDF; null = not this reader's. */ download: ReactNode; onClose: () => void }) {
+  const { t } = usePayrollTranslation();
+  const scope = useThemeScope();
+  const monthLabel = useMonthLabel();
+  const period = useRunPeriod(run);
+  const name = useRunName(run, entityName);
+  const [opener] = useState(() => document.activeElement);
+  const { state } = summary;
+  const counts = state.status === 'ready' ? state.data?.counts : undefined;
+  return (
+    <DialogPrimitive.Root open onOpenChange={(open) => (open ? undefined : onClose())}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Content
+          data-theme-scope={scope}
+          data-slot="run-report"
+          className="fixed inset-0 z-40 overflow-y-auto bg-muted text-foreground outline-none"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+          }}
+        >
+          <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-border bg-card px-4 py-4 md:px-8 md:py-5">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <DialogPrimitive.Title className="text-xl font-semibold wrap-anywhere md:text-2xl">
+                  {name} — {monthLabel(run.month)}
+                </DialogPrimitive.Title>
+                <RunStatusBadge status={run.status} />
+              </div>
+              <DialogPrimitive.Description className="mt-1 text-sm text-muted-foreground">
+                {period}
+                {counts ? (
+                  <>
+                    {' · '}
+                    <span data-report-count="paid">{t('tools.report.inRun', { count: counts.included - counts.left_out })}</span>
+                    {counts.left_out > 0 ? (
+                      <>
+                        {' · '}
+                        <span data-report-count="left_out">{t('tools.report.leftOut', { count: counts.left_out })}</span>
+                      </>
+                    ) : null}
+                  </>
+                ) : null}
+              </DialogPrimitive.Description>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              {download}
+              <DialogPrimitive.Close
+                aria-label={t('tools.report.close')}
+                className={cn('inline-flex size-(--button-height) cursor-pointer items-center justify-center rounded-input border border-input bg-card hover:bg-accent max-md:size-11', focusRingClasses)}
+              >
+                <XIcon className="size-4" aria-hidden="true" />
+              </DialogPrimitive.Close>
+            </div>
+          </header>
+          <div className="mx-auto flex w-full max-w-(--content-max-width) flex-col gap-5 px-4 py-6 md:px-8">
+            <ReportState summary={summary} outdated={outdated} />
+            <div className="flex justify-end">
+              <Button type="button" className="max-md:h-11" onClick={onClose}>
+                {t('tools.report.exit')}
+              </Button>
+            </div>
+          </div>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+}
+
+/** What the report holds, in every state. */
+export function ReportState({ summary, outdated }: { summary: LoadedRunSummary; outdated: boolean }) {
+  const { t } = usePayrollTranslation();
+  const { state, problem, reload } = summary;
+  if (state.status === 'loading') return <LoadingState lines={8} label={t('runSummary.loading')} />;
+  if (state.status === 'ready') return state.data ? <ReportBody summary={state.data} outdated={outdated} /> : null;
+  if (problem === 'hidden') return null;
+  if (problem === 'notFound') return <InlineMessage tone="warning" role="status">{t('runSummary.notFound')}</InlineMessage>;
+  if (problem === 'notCalculated') return <InlineMessage tone="info" role="status">{t('runSummary.notCalculated')}</InlineMessage>;
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-3">
+      <InlineMessage tone="danger">{t('runSummary.failed')}</InlineMessage>
+      <Button type="button" variant="outline" size="sm" className="max-md:h-11" onClick={reload}>
+        {t('runSummary.retry')}
+      </Button>
+    </div>
+  );
+}
+
+function ReportBody({ summary, outdated }: { summary: RunSummaryData; outdated: boolean }) {
+  const { t } = usePayrollTranslation();
+  const { totals, counts } = summary;
+  return (
+    <>
+      {outdated ? (
+        <InlineMessage tone="warning" role="status">
+          {t('totals.old')}
+        </InlineMessage>
+      ) : null}
+      <Headline summary={summary} />
+      {/* A reader who is only a party to the run's approval gets totals and counts (the server leaves the rest out). */}
+      {summary.breakdown_withheld ? (
+        <>
+          <WithheldTotals totals={totals} />
+          <p className="text-sm text-muted-foreground">{t('runSummary.withheld')}</p>
+        </>
+      ) : (
+        <>
+          {/* The items are known for the whole run only: said, because the two figures above are of those who are paid. */}
+          {counts.left_out > 0 ? <p className="text-sm text-muted-foreground">{t('runPage.figures.withLeftOut', { count: counts.left_out })}</p> : null}
+          <Shares summary={summary} />
+          <div className="grid items-start gap-5 lg:grid-cols-2">
+            <PeopleTable
+              name="methods"
+              title={t('runSummary.methods')}
+              column={t('runSummary.method')}
+              rows={summary.by_payment_method.map(({ method, people, net }) => ({ key: method, label: t(`facts.method.${method}`, { defaultValue: method }), people, net }))}
+              whole={{ people: counts.included, net: totals.net }}
+            />
+            <PeopleTable
+              name="kinds"
+              title={t('runSummary.kinds')}
+              column={t('runSummary.kindsColumn')}
+              rows={(summary.by_employment_kind ?? []).map(({ kind, people, net }) => ({ key: kind, label: t(`runSummary.kind.${kind}`, { defaultValue: kind }), people, net }))}
+              whole={{ people: counts.included, net: totals.net }}
+            />
+            <PeopleTable
+              name="destinations"
+              title={t('runSummary.destinations')}
+              column={t('runSummary.destinationsColumn')}
+              rows={(summary.by_salary_destination ?? []).map(({ destination, people, net }) => ({ key: destination, label: t(`runSummary.destination.${destination}`, { defaultValue: destination }), people, net }))}
+              whole={{ people: counts.included, net: totals.net }}
+            />
+            <Comparison summary={summary} />
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+function Card({ title, className, children, ...rest }: { title: string; className?: string; children: ReactNode } & { 'data-summary-group'?: SummaryGroup | 'GOSI' }) {
+  const heading = useId();
+  return (
+    <section aria-labelledby={heading} className={cn('min-w-0 rounded-card border border-border bg-card p-4 md:p-5', className)} {...rest}>
+      <h3 id={heading} className="mb-3 font-semibold">
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+const amountClasses = 'text-2xl font-semibold [&_[data-slot=riyal]]:size-4 [&_[data-slot=riyal]]:font-normal [&_[data-slot=riyal]]:text-muted-foreground';
+
+/** What the run costs the company and what its people are paid, beside the last locked run. Without the cost only the net. */
+function Headline({ summary }: { summary: RunSummaryData }) {
+  const { t } = usePayrollTranslation();
+  const monthLabel = useMonthLabel();
+  const cost = costOf(summary);
+  const { previous } = summary;
+  const figures = [
+    ...(cost ? [{ key: 'cost', label: t('tools.report.cost'), amount: cost.amount, before: cost.before?.amount }] : []),
+    { key: 'net', label: t('tools.report.net'), amount: (cost?.totals ?? summary.totals).net, before: cost ? cost.before?.totals.net : previous?.totals.net },
+  ];
+  return (
+    <dl className={cn('grid gap-5', figures.length > 1 && 'sm:grid-cols-2')}>
+      {figures.map(({ key, label, amount, before }) => {
+        const change = percentChange(amount, before);
+        return (
+          <div key={key} data-report-figure={key} className="rounded-card border border-border bg-card px-4 py-4 md:px-5.5">
+            <dt className="text-sm">{label}</dt>
+            <dd className={cn(amountClasses, 'mt-1')}>
+              <Sar halalas={amount} unit />
+            </dd>
+            {change && previous ? (
+              <dd className={cn('mt-1 text-sm', change.startsWith('+') ? 'text-success-fg' : change.startsWith('\u2212') ? 'text-danger-fg' : 'text-muted-foreground')}>
+                <bdi dir="ltr">{change}</bdi> {t('tools.report.against', { month: monthLabel(previous.month) })}
+              </dd>
+            ) : null}
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
+
+/** For a reader who may not see the items: the server's sums alone. */
+function WithheldTotals({ totals }: { totals: RunSummaryData['totals'] }) {
+  const { t } = usePayrollTranslation();
+  const rows = [
+    ['fixed_pay', t('totals.salaries')],
+    ['additions', t('totals.additions')],
+    ['gross', t('totals.gross')],
+    ['deductions', t('totals.deductions')],
+    ['employer', t('totals.employer')],
+  ] as const;
+  return (
+    <Card title={t('runSummary.totals')}>
+      <dl className="flex flex-col divide-y divide-border text-sm">
+        {rows.map(([key, label]) => (
+          <div key={key} data-summary-total={key} className="flex items-baseline justify-between gap-4 py-2">
+            <dt>{label}</dt>
+            <dd className="font-semibold">
+              <Sar halalas={totals[key]} />
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </Card>
+  );
+}
+
+// --- what the run is made of -----------------------------------------------------------------------
+
+/** One colour for each card, lighter from piece to piece. Never alone: the list under the ring names each with its amount. */
+const RING = {
+  blue: { stroke: 'stroke-shift-2', dot: 'bg-shift-2' },
+  green: { stroke: 'stroke-shift-6', dot: 'bg-shift-6' },
+  red: { stroke: 'stroke-destructive', dot: 'bg-destructive' },
+  purple: { stroke: 'stroke-shift-3', dot: 'bg-shift-3' },
+} as const;
+const SHADES = ['opacity-100', 'opacity-80', 'opacity-65', 'opacity-50', 'opacity-40', 'opacity-30'] as const;
+const shade = (index: number) => SHADES[Math.min(index, SHADES.length - 1)]!;
+
+interface Slice {
+  key: string;
+  label: string;
+  amount: number;
+  people: number;
+}
+
+function Shares({ summary }: { summary: RunSummaryData }) {
+  const { t } = usePayrollTranslation();
+  const pick = usePick();
+  const { totals } = summary;
+  const ordered = inPayOrder(summary.by_item);
+  const sliceOf = (item: SummaryItem): Slice => ({ key: `${item.kind}:${item.code}`, label: pick(item.name_ar, item.name_en), amount: item.amount, people: item.employee_count });
+  const of = (group: SummaryGroup) => ordered.filter((item) => summaryGroupOf(item) === group).map(sliceOf);
+  const ungrouped = of('EARNING');
+  const employer = of('EMPLOYER');
+  const employee = ordered.filter(({ kind, code }) => kind === 'DEDUCTION' && code === 'GOSI_EMPLOYEE');
+  return (
+    <div className="grid items-start gap-5 sm:grid-cols-2 xl:grid-cols-4">
+      {/* An older server sends no groups: the earnings are then one card, and never called salary. */}
+      {ungrouped.length > 0 ? (
+        <Ring group="EARNING" title={t('runSummary.group.EARNING')} tone="blue" slices={[...of('FIXED_PAY'), ...of('ADDITION'), ...ungrouped]} total={totals.gross} />
+      ) : (
+        <>
+          <Ring group="FIXED_PAY" title={t('runPage.figures.earnings')} tone="blue" slices={of('FIXED_PAY')} total={groupTotalOf(totals, 'FIXED_PAY')} />
+          <Ring group="ADDITION" title={t('runPage.figures.additions')} tone="green" slices={of('ADDITION')} total={groupTotalOf(totals, 'ADDITION')} />
+        </>
+      )}
+      <Ring group="DEDUCTION" title={t('runPage.figures.deductions')} tone="red" slices={of('DEDUCTION')} total={groupTotalOf(totals, 'DEDUCTION')} />
+      {/* The server has no sum of the two shares: the ring says the employer's, which is what the run costs on top. */}
+      <Ring
+        group="GOSI"
+        title={t('tools.report.gosi')}
+        tone="purple"
+        slices={[...employer, ...employee.map((item) => ({ ...sliceOf(item), label: t('tools.report.gosiEmployee') }))]}
+        total={totals.employer}
+        totalLabel={t('runSummary.group.EMPLOYER')}
+      />
+    </div>
+  );
+}
+
+function Ring({ group, title, tone, slices, total, totalLabel }: { group: SummaryGroup | 'GOSI'; title: string; tone: keyof typeof RING; slices: readonly Slice[]; total: number | null; totalLabel?: string }) {
+  const { t } = usePayrollTranslation();
+  // The largest first, as the ring is read; an amount below zero has no length, the list still says it.
+  const sorted = [...slices].sort((a, b) => b.amount - a.amount);
+  const whole = sorted.reduce((sum, { amount }) => sum + Math.max(0, amount), 0);
+  let start = 0;
+  const arcs = sorted.flatMap(({ key, label, amount }, index) => {
+    if (amount <= 0) return [];
+    const length = (amount / whole) * 100;
+    const at = start;
+    start += length;
+    return [{ key, label, index, at, length }];
+  });
+  const gap = arcs.length > 1 ? 0.8 : 0;
+  return (
+    <Card title={title} data-summary-group={group}>
+      <div className="relative mx-auto mb-4 size-46">
+        <svg viewBox="0 0 100 100" className="size-full -rotate-90" aria-hidden="true">
+          <circle cx="50" cy="50" r="43" fill="none" strokeWidth="13" className="stroke-secondary" />
+          {arcs.length > 0 ? <circle cx="50" cy="50" r="43" fill="none" strokeWidth="13.5" className="stroke-card" /> : null}
+          {arcs.map(({ key, label, index, at, length }) => (
+            <circle
+              key={key}
+              cx="50"
+              cy="50"
+              r="43"
+              fill="none"
+              strokeWidth="13"
+              pathLength="100"
+              strokeDasharray={`${Math.max(length - gap, 0.4)} 100`}
+              strokeDashoffset={-at}
+              className={cn(RING[tone].stroke, shade(index))}
+            >
+              <title>{label}</title>
+            </circle>
+          ))}
+        </svg>
+        <p className="absolute inset-0 flex flex-col items-center justify-center text-center">
+          {total === null ? null : (
+            <span className="text-lg font-semibold" data-summary-total={group}>
+              <Sar halalas={total} />
+            </span>
+          )}
+          {totalLabel ? <span className="text-xs text-muted-foreground">{totalLabel}</span> : null}
+        </p>
+      </div>
+      {sorted.length === 0 ? (
+        <p className="text-center text-sm text-muted-foreground">{t('runPage.figures.none')}</p>
+      ) : (
+        <ul className="divide-y divide-border border-t border-border text-sm">
+          {sorted.map(({ key, label, amount, people }, index) => (
+            <li key={key} className="flex items-center gap-2.5 py-2.5">
+              <span className={cn('size-2.5 shrink-0 rounded-badge', RING[tone].dot, shade(index))} aria-hidden="true" />
+              <span className="min-w-0 grow wrap-anywhere">
+                {label} <span className="text-xs text-muted-foreground">{t('amount.people', { count: people })}</span>
+              </span>{' '}
+              <span className="font-semibold">
+                <Sar halalas={amount} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+// --- the tables ------------------------------------------------------------------------------------
+
+const headClasses = 'px-1.5 py-2 text-start font-medium text-muted-foreground';
+const cellClasses = 'px-1.5 py-2.5 text-start tabular-nums';
+
+function ReportTable({ caption, heads, children }: { caption: string; heads: readonly string[]; children: ReactNode }) {
+  return (
+    <div className="overflow-x-auto">
+      <table data-own-rows="" className="w-full text-sm">
+        <caption className="sr-only">{caption}</caption>
+        <thead>
+          <tr className="border-b border-border">
+            {heads.map((head) => (
+              <th key={head} scope="col" className={headClasses}>
+                {head}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        {children}
+      </table>
+    </div>
+  );
+}
+
+/**
+ * The people and their net by one fact (T-0244 S8): every row the server sent, in its order, also with nobody; nothing
+ * when an older server sends none. The last row is the whole run, as the server added it.
+ */
+function PeopleTable({ name, title, column, rows, whole }: { name: 'methods' | 'kinds' | 'destinations'; title: string; column: string; rows: ReadonlyArray<{ key: string; label: string; people: number; net: number }>; whole: { people: number; net: number } }) {
+  const { t } = usePayrollTranslation();
+  if (rows.length === 0) return null;
+  return (
+    <Card title={title}>
+      <ReportTable caption={t(`runSummary.${name}Caption`)} heads={[column, t('runSummary.people'), t('tools.report.netSar')]}>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.key} data-summary-share={row.key} className="border-b border-border">
+              <th scope="row" className={cn(cellClasses, 'font-normal')}>
+                {row.label}
+              </th>
+              <td className={cellClasses}>{row.people}</td>
+              <td className={cellClasses}>
+                <Sar halalas={row.net} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot className="font-semibold">
+          <tr>
+            <th scope="row" className={cellClasses}>
+              {t('table.total')}
+            </th>
+            <td className={cellClasses}>{whole.people}</td>
+            <td className={cellClasses}>
+              <Sar halalas={whole.net} />
+            </td>
+          </tr>
+        </tfoot>
+      </ReportTable>
+    </Card>
+  );
+}
+
+/** A difference with its direction as an icon and a word (never colour alone); amounts in SAR, people as a count. */
+function Change({ value, money }: { value: number; money: boolean }) {
+  const { t } = usePayrollTranslation();
+  const Icon = value > 0 ? ArrowUpIcon : value < 0 ? ArrowDownIcon : MinusIcon;
+  return (
+    <span className="inline-flex items-center gap-1">
+      <Icon className="size-4 shrink-0" aria-hidden="true" />
+      <span className="sr-only">{t(value > 0 ? 'runSummary.up' : value < 0 ? 'runSummary.down' : 'runSummary.same')} </span>
+      {money ? <Sar halalas={value} signed /> : <bdi dir="ltr">{value > 0 ? `+${value}` : value}</bdi>}
+    </span>
+  );
+}
+
+function Comparison({ summary }: { summary: RunSummaryData }) {
+  const { t } = usePayrollTranslation();
+  const monthLabel = useMonthLabel();
+  const { previous, change, totals, counts } = summary;
+  if (!previous || !change) {
+    return (
+      <Card title={t('runSummary.compare')}>
+        <p className="text-sm text-muted-foreground">{t('runSummary.firstRun')}</p>
+      </Card>
+    );
+  }
+  const month = monthLabel(previous.month);
+  const rows = [
+    ...(['gross', 'deductions', 'net'] as const).map((key) => ({ key, label: t(`totals.${key}`), before: previous.totals[key], now: totals[key], by: change[key], money: true })),
+    { key: 'included', label: t('runSummary.employees'), before: previous.included, now: counts.included, by: change.included, money: false },
+  ];
+  const people = [
+    { key: 'new', label: t('runSummary.peopleNew'), value: change.people_new },
+    { key: 'removed', label: t('runSummary.peopleRemoved'), value: change.people_removed },
+    { key: 'changed', label: t('runSummary.peopleChanged'), value: change.people_changed },
+  ];
+  const figure = (value: number, money: boolean) => (money ? <Sar halalas={value} /> : value);
+  return (
+    <Card title={t('runSummary.compare')}>
+      <ReportTable caption={t('runSummary.compareCaption', { month })} heads={[t('runSummary.figure'), t('runSummary.previous', { month }), t('runSummary.current'), t('runSummary.difference')]}>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.key} data-summary-change={row.key} className="border-b border-border">
+              <th scope="row" className={cn(cellClasses, 'font-normal')}>
+                {row.label}
+              </th>
+              <td className={cellClasses}>{figure(row.before, row.money)}</td>
+              <td className={cellClasses}>{figure(row.now, row.money)}</td>
+              <td className={cellClasses}>
+                <Change value={row.by} money={row.money} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </ReportTable>
+      <h4 className="mt-4 mb-1 text-sm font-medium">{t('runSummary.peopleTitle', { month })}</h4>
+      <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
+        {people.map((fact) => (
+          <div key={fact.key} data-summary-people={fact.key} className="flex gap-2">
+            <dt className="text-muted-foreground">{fact.label}</dt>
+            <dd className="font-semibold tabular-nums">{fact.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </Card>
+  );
+}

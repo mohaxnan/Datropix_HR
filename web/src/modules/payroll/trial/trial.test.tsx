@@ -29,7 +29,7 @@ const EXPORT = grantedPermissions([...MANAGE, PERMISSION.payrollRunExport, PERMI
 /** The first entity has a locked run in the mock; the second has none. */
 const [LIVE, FRESH] = MOCK_LEGAL_ENTITIES.map(({ id }) => id) as [string, string];
 const TRIAL_BUTTON = 'إنشاء مسير تجريبي';
-const PDF_BUTTON = 'ملخص المسير PDF';
+const PDF_BUTTON = /^(تحميل التقرير|ملخص المسير PDF)$/;
 
 const conflict = (field: string, code: string, extra: Array<{ field: string; code: string }> = []): ApiFailure => ({
   kind: 'error',

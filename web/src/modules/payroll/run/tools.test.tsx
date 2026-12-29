@@ -1,0 +1,392 @@
+import { todayCivilDate } from '@datropix/date-utils';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { type PayrollDb, calculate, createPayrollDb, createPayrollHandlers, runSummaryOf, sendRun } from '@/mocks/payrollHandlers';
+import { createPeopleDb } from '@/mocks/peopleData';
+import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { leaveOut } from '@/mocks/salaryHoldsMock';
+import { monthOf } from '@/modules/leave/leaveModel';
+import { renderScreen } from '@/test/fakeApi';
+import { PayrollRunPage } from '../PayrollRunPage';
+import { formatSar } from '../payrollModel';
+import type { RunComparison } from '../payrollTypes';
+import { DEFAULT_VIEW, loadView, saveView as storeView } from '../tableView';
+import { customise, exportChoices, exportTable, filterBy, openFilters, openSummary, openUpload, saveView, toggleColumns } from './runPageTestKit';
+
+// The tools of the run page (T-0278 S4): customise, filter, the differences, the files, the report, and what is never hidden.
+vi.setConfig({ testTimeout: 40_000 });
+
+vi.mock('@/modules/auth/session', async (original) => ({
+  ...(await original<typeof import('@/modules/auth/session')>()),
+  useOptionalSession: () => ({ state: { status: 'signed-in', session: { membership_id: 'member-1' } } }),
+}));
+
+const READ = [PERMISSION.employeeRead, PERMISSION.payrollRunRead];
+const HR = grantedPermissions([...READ, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts, PERMISSION.payrollRunExport, PERMISSION.payrollReportRead]);
+const TABLE = { name: /رواتب الموظفين في هذا المسير/ };
+
+function setWidth(wide: boolean) {
+  vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query) => ({ matches: wide, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+  );
+}
+
+function setup({ count = 8, extra }: { count?: number; extra?: (db: PayrollDb) => RequestHandler[] } = {}) {
+  const people = createPeopleDb({ count });
+  const db = createPayrollDb({ people });
+  const run = db.runs.find((one) => one.month === monthOf(todayCivilDate()))!;
+  calculate(db, run);
+  window.history.replaceState(null, '', `/payroll/runs/${run.id}`);
+  const client = createMockApiClient([...(extra?.(db) ?? []), ...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
+  const slips = () => db.payslips.get(run.id)!;
+  const show = (permissions = HR, locale: 'ar' | 'en' = 'ar') => renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions, locale });
+  return { db, people, run, slips, show, nameOf: (id: string) => people.employees.find((one) => one.id === id)!.full_name_ar };
+}
+
+const table = () => screen.findByRole('table', TABLE);
+const shownPeople = () => [...document.querySelectorAll('tr[data-employee]')].map((row) => row.getAttribute('data-employee'));
+const heads = () => within(screen.getByRole('table', TABLE)).getAllByRole('columnheader').map((head) => head.textContent);
+const comparison = (over: (db: PayrollDb) => Partial<RunComparison>) => (db: PayrollDb) => [
+  http.get('*/v1/payroll/runs/:runId/comparison', ({ params }) =>
+    HttpResponse.json({ run_id: params.runId, previous_run_id: 'p', previous_month: '2026-11', previous_net_total: 0, current_net_total: 0, net_difference: 0, items: [], names: [], ...over(db) }),
+  ),
+];
+
+let files: string[];
+beforeEach(() => {
+  window.localStorage.clear();
+  setWidth(true);
+  files = [];
+  Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() });
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    if (this.download) files.push(this.download);
+  });
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe('customise the view', () => {
+  it('starts closed with its counters, hides items, says so, keeps their amounts in the totals, and resets', async () => {
+    const api = setup();
+    const { user } = api.show();
+    await table();
+    const standard = heads();
+    expect(standard).toContain('بدل السكن');
+    await user.click(screen.getByRole('button', { name: 'تخصيص العرض' }));
+    const closed = within(await screen.findByRole('dialog', { name: 'تخصيص جدول الرواتب' }));
+    expect(closed.queryByRole('checkbox')).toBeNull();
+    // One of the facts is always there: the name.
+    expect(closed.getByRole('button', { name: /^بيانات الموظف 1\/\d+$/ })).toBeInTheDocument();
+    expect(closed.getByRole('button', { name: 'حفظ التغييرات' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+
+    const drawer = await customise(user);
+    expect(drawer.getByRole('checkbox', { name: 'اسم الموظف' })).toBeDisabled();
+    expect(drawer.getByRole('checkbox', { name: 'الصافي' })).toBeDisabled();
+    await user.click(drawer.getByRole('checkbox', { name: 'بدل السكن' }));
+    await user.click(drawer.getByRole('checkbox', { name: 'صفوف متقاربة' }));
+    await saveView(user);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'تخصيص العرض' })).toHaveFocus();
+    expect(heads()).toEqual(standard.filter((head) => head !== 'بدل السكن'));
+    expect(screen.getByText(/^أخفيت بندًا واحدًا من الجدول، ومبلغه باقٍ/)).toBeInTheDocument();
+    const slip = api.slips()[0]!;
+    expect(document.querySelector(`tr[data-employee="${slip.employee_id}"]`)).toHaveTextContent(formatSar(slip.net_amount));
+    expect(loadView('member-1')).toMatchObject({ hidden: ['EARNING:HOUSING'], dense: true });
+
+    await user.click((await customise(user)).getByRole('button', { name: 'العودة للجدول الافتراضي' }));
+    expect(heads()).toEqual(standard);
+    expect(loadView('member-1')).toEqual(DEFAULT_VIEW);
+  });
+
+  it('cancel changes nothing; facts, the location and the employer share are columns on request', async () => {
+    const api = setup();
+    const { user } = api.show();
+    await table();
+    const standard = heads();
+    const drawer = await customise(user);
+    await user.click(drawer.getByRole('checkbox', { name: 'الموقع أو الفرع' }));
+    await user.click(drawer.getByRole('button', { name: 'إلغاء' }));
+    expect(heads()).toEqual(standard);
+
+    await toggleColumns(user, 'الموقع أو الفرع', 'تاريخ الانضمام', 'نوع الوظيفة', 'الرقم الوظيفي', 'حصة المنشأة في التأمينات');
+    expect(heads()).toEqual(expect.arrayContaining(['الموقع أو الفرع', 'تاريخ الانضمام', 'نوع الوظيفة', 'الرقم الوظيفي', 'حصة المنشأة في التأمينات']));
+    expect(screen.getAllByRole('cell', { name: 'المكتب الرئيسي' }).length).toBeGreaterThan(0);
+    // The last row is the server's own sum of the share.
+    const last = within(screen.getByRole('table', TABLE)).getAllByRole('row').at(-1)!;
+    expect(last).toHaveTextContent(formatSar(runSummaryOf(api.db, api.run, api.slips()).totals.employer));
+    // The file says what it cannot hold.
+    await exportTable(user, /^ملف إكسل للمسير كله/);
+    expect(await screen.findByText(/^لا يحمل الملف هذه الأعمدة: الموقع أو الفرع، تاريخ الانضمام، نوع الوظيفة، حصة المنشأة/)).toBeInTheDocument();
+    expect(files).toEqual([`payroll-${api.run.month}-${api.slips().length}.xlsx`]);
+  });
+
+  it('works by the keyboard alone', async () => {
+    const api = setup();
+    const { user } = api.show();
+    await table();
+    act(() => screen.getByRole('button', { name: 'تخصيص العرض' }).focus());
+    await user.keyboard('{Enter}');
+    const drawer = within(await screen.findByRole('dialog', { name: 'تخصيص جدول الرواتب' }));
+    act(() => drawer.getByRole('button', { name: /^الصفوف/ }).focus());
+    await user.keyboard('{Enter}');
+    act(() => drawer.getByRole('checkbox', { name: 'صفوف متقاربة' }).focus());
+    await user.keyboard(' ');
+    act(() => drawer.getByRole('button', { name: 'حفظ التغييرات' }).focus());
+    await user.keyboard('{Enter}');
+    expect(loadView('member-1').dense).toBe(true);
+  });
+});
+
+describe('filter', () => {
+  it('several values of one fact, applied only by the button, over the whole run and not one page of it', async () => {
+    const api = setup({ count: 120 });
+    storeView('member-1', { ...DEFAULT_VIEW, design: 'old' });
+    const { user } = api.show();
+    await table();
+    const all = api.slips().length;
+    expect(shownPeople()).toHaveLength(30);
+    const drawer = await openFilters(user);
+    const boxes = within(drawer.getByRole('group', { name: 'المسمى الوظيفي' })).getAllByRole('checkbox');
+    expect(boxes.length).toBeGreaterThan(1);
+    await user.click(boxes[0]!);
+    await user.click(boxes[1]!);
+    expect(screen.queryByText(/^يظهر \d+ من/)).not.toHaveTextContent(/الإجمالي في آخر الجدول/);
+    await user.click(drawer.getByRole('button', { name: 'تطبيق' }));
+    // Said to everybody: how many of the run, and whose totals stand where.
+    const said = screen.getByText(/^يظهر \d+ من/).closest('p')!;
+    expect(said).not.toHaveClass('sr-only');
+    expect(said).toHaveTextContent('الإجمالي في آخر الجدول للظاهرين فقط. المبالغ في أعلى الصفحة للمسير كله.');
+    const [shown, of] = said.textContent!.match(/\d+/g)!.map(Number);
+    expect(of).toBe(all);
+    const jobs = api.slips().map((slip) => api.people.employees.find((one) => one.id === slip.employee_id)!);
+    expect(shown).toBeGreaterThan(0);
+    expect(shown).toBeLessThan(all);
+    expect(jobs).toHaveLength(all);
+    expect(screen.getAllByRole('button', { name: /^أزل التصفية: المسمى الوظيفي/ })).toHaveLength(2);
+
+    await user.click((await openFilters(user)).getByRole('button', { name: 'إزالة كل الفلاتر' }));
+    expect(screen.queryByRole('button', { name: /^أزل التصفية/ })).toBeNull();
+  });
+
+  it('those with additions or deductions this month: social insurance alone is none', async () => {
+    const api = setup();
+    api.slips().forEach((slip) => (slip.lines = slip.lines.filter(({ code }) => ['BASIC', 'GOSI_EMPLOYEE', 'GOSI_EMPLOYER'].includes(code))));
+    const him = api.slips()[2]!;
+    him.lines.push({ code: 'LATE', kind: 'DEDUCTION', amount: 100, quantity: null, unit: null, rate_bp: null });
+    const { user } = api.show();
+    await table();
+    await filterBy(user, 'لديهم إضافات أو خصومات هذا الشهر');
+    expect(shownPeople()).toEqual([him.employee_id]);
+  });
+});
+
+describe('a pay that may be wrong is never out of sight unsaid (q955-7)', () => {
+  it('on another page, behind a search or a tab, one line says so and leads to him; hidden columns keep his sign', async () => {
+    const api = setup({ count: 120 });
+    storeView('member-1', { ...DEFAULT_VIEW, design: 'old' });
+    api.slips().forEach((slip) => (slip.warnings = []));
+    const him = api.slips().at(-1)!;
+    him.warnings = ['NET_NEGATIVE'];
+    const { user } = api.show();
+    await table();
+    expect(shownPeople()).not.toContain(him.employee_id);
+    expect(screen.getByText(/^موظف واحد قد يكون راتبه خطأ، ولا يظهر الآن/)).toBeInTheDocument();
+    await user.type(screen.getByRole('searchbox'), 'لا أحد');
+    await user.click(screen.getByRole('button', { name: 'أظهرهم' }));
+    expect(shownPeople()).toEqual([him.employee_id]);
+    expect(screen.queryByText(/ولا يظهر الآن/)).toBeNull();
+
+    // Every item hidden: the sign beside the name does not go with a column.
+    const drawer = await customise(user);
+    for (const box of drawer.getAllByRole('checkbox', { checked: true }).filter((one) => (one as HTMLInputElement).name.match(/^column-(EARNING|DEDUCTION)/))) await user.click(box);
+    await saveView(user);
+    expect(document.querySelectorAll('[data-row-note="money"]')).toHaveLength(1);
+  });
+});
+
+describe('the differences from the month before', () => {
+  const open = async (user: ReturnType<ReturnType<typeof setup>['show']>['user']) => {
+    await user.click(await screen.findByRole('button', { name: 'خيارات أخرى للجدول' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'عرض فروقات الرواتب' }));
+    return within(await screen.findByRole('dialog'));
+  };
+  const item = (id: string, change: string, by: number, codes: string[] = []) => ({ employee_id: id, employee_code: `E-${change}`, change, previous_net: 1, current_net: 1, net_difference: by, previous_gross: 1, current_gross: 1, changed_codes: codes });
+
+  it('who, what changed and by how much, as the server says; a leaver without a name stands with his number', async () => {
+    const api = setup({
+      extra: comparison((db) => {
+        const [a, b, c] = [...db.payslips.values()].at(-1)!;
+        return {
+          net_difference: 12_345,
+          items: [item(a!.employee_id, 'CHANGED', -50_000, ['HOUSING']), item(b!.employee_id, 'NEW', 90_000), item('gone', 'REMOVED', -70_000), item(c!.employee_id, 'SAME', 0)] as RunComparison['items'],
+          names: [{ code: 'HOUSING', name_ar: 'بدل السكن', name_en: 'Housing' }] as RunComparison['names'],
+        };
+      }),
+    });
+    storeView('member-1', { ...DEFAULT_VIEW, design: 'old' });
+    const { user } = api.show();
+    await table();
+    const drawer = await open(user);
+    expect(screen.getByRole('dialog', { name: /^فروقات الرواتب عن نوفمبر 2026$/ })).toBeInTheDocument();
+    const rows = drawer.getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent('بدل السكن');
+    expect(rows[0]).toHaveTextContent(formatSar(-50_000, { signed: true }));
+    expect(rows[0]).toHaveTextContent('نقص');
+    expect(rows[2]).toHaveTextContent('E-REMOVED');
+    expect(rows[2]).toHaveTextContent('ليس في هذا المسير');
+    expect(drawer.getByText(/^الفرق في الصافي عن/)).toHaveTextContent('123.45');
+    await user.click(drawer.getByRole('button', { name: 'إغلاق' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'خيارات أخرى للجدول' })).toHaveFocus());
+  });
+
+  it('says when there is no month before, and offers a retry when it cannot be read', async () => {
+    const none = setup({ extra: comparison(() => ({ previous_run_id: null })) });
+    storeView('member-1', { ...DEFAULT_VIEW, design: 'old' });
+    const first = none.show();
+    await table();
+    expect((await open(first.user)).getByText(/^لا يوجد مسير لشهر/)).toBeInTheDocument();
+    first.unmount();
+
+    const broken = setup({ extra: () => [http.get('*/v1/payroll/runs/:runId/comparison', () => HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: null, details: [] } }, { status: 500 }))] });
+    const second = broken.show();
+    await table();
+    expect((await open(second.user)).getByRole('button', { name: /حاول|أعد/ })).toBeInTheDocument();
+  });
+});
+
+describe('upload and export', () => {
+  it('while the run is open: the upload and its template first; the parts open in place', async () => {
+    const api = setup();
+    const { user } = api.show();
+    await table();
+    const choices = await exportChoices(user);
+    expect(choices.slice(0, 3)).toEqual(['رفع إضافات وخصومات', 'تنزيل قالب الإدخال', 'تصدير جدول الرواتب']);
+    expect(choices).toContain('تقرير للطباعة أو PDF');
+    // Not locked: there are no transfers yet.
+    expect(choices).not.toContain('تصدير بيانات التحويلات');
+    await exportTable(user, 'تنزيل قالب الإدخال');
+    expect(await screen.findByText(/^نُزّل القالب/)).toBeInTheDocument();
+    expect(files).toEqual([`payroll-items-${api.run.month}-template.xlsx`]);
+  });
+
+  it('after the run is sent the upload is gone and the export stays; a locked one has its transfers', async () => {
+    const api = setup();
+    sendRun(api.db, api.run);
+    const first = api.show();
+    await table();
+    const sent = await exportChoices(first.user);
+    expect(sent).not.toContain('رفع إضافات وخصومات');
+    expect(sent).not.toContain('تنزيل قالب الإدخال');
+    expect(sent.some((name) => name.startsWith('ملف إكسل للمسير كله'))).toBe(true);
+    first.unmount();
+    Object.assign(api.run, { status: 'LOCKED' });
+    const locked = api.show();
+    await table();
+    const choices = await exportChoices(locked.user);
+    expect(choices).toEqual(expect.arrayContaining(['تصدير بيانات التحويلات']));
+    await exportTable(locked.user, /WPS|حماية الأجور|ملف التحويل/);
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('a reader is offered no more than before: no upload, no transfers, no report file', async () => {
+    const api = setup();
+    Object.assign(api.run, { status: 'LOCKED' });
+    const { user } = api.show(grantedPermissions(READ));
+    await table();
+    const choices = await exportChoices(user);
+    expect(choices.map((name) => name.replace(/ \(\d+\)$/, ''))).toEqual(['تصدير جدول الرواتب', 'طباعة كل قسائم المسير', 'ملف إكسل للمسير كله']);
+  });
+
+  it('filtered: the shown people or the whole run, each with its number, and the answer says which', async () => {
+    const api = setup();
+    const { user } = api.show();
+    await table();
+    await filterBy(user, 'تحويل بنكي');
+    const some = shownPeople().length;
+    expect(some).toBeLessThan(api.slips().length);
+    await exportTable(user, `ملف إكسل للظاهرين فقط (${some})`);
+    expect(await screen.findByText(/الملف للظاهرين فقط، لا للمسير كله/)).toBeInTheDocument();
+    await exportTable(user, `ملف إكسل للمسير كله (${api.slips().length})`);
+    expect(await screen.findByText(/الملف للمسير كله، لا للظاهرين فقط/)).toBeInTheDocument();
+    expect(files).toEqual([`payroll-${api.run.month}-${some}.xlsx`, `payroll-${api.run.month}-${api.slips().length}.xlsx`]);
+  });
+
+  it('a file dropped on its place is checked; another kind is refused before it is sent', async () => {
+    let sent = 0;
+    const api = setup({ extra: () => [http.post('*/v1/payroll/runs/:runId/entries-excel*', () => { sent += 1; return undefined; })] });
+    const { user } = api.show();
+    await table();
+    await openUpload(user);
+    const place = within(await screen.findByRole('dialog')).getByRole('button', { name: /^اضغط لاختيار الملف أو اسحبه هنا/ });
+    fireEvent.drop(place, { dataTransfer: { files: [new File(['x'], 'photo.png')] } });
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(sent).toBe(0);
+  });
+});
+
+describe('the report', () => {
+  it('is an address of its own: Back closes it and the page is as it was; the focus returns', async () => {
+    const api = setup();
+    const { user } = api.show();
+    await table();
+    await filterBy(user, 'تحويل بنكي');
+    const people = shownPeople();
+    await openSummary(user);
+    expect(window.location.search).toBe('?report');
+    await user.click(screen.getByRole('button', { name: 'الخروج' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(window.location.search).toBe('');
+    expect(shownPeople()).toEqual(people);
+    expect(screen.getByRole('button', { name: 'عرض تقرير الرواتب' })).toHaveFocus();
+  });
+
+  it('opened by its link it is there at once, and closes to the run', async () => {
+    const api = setup();
+    window.history.replaceState(null, '', `/payroll/runs/${api.run.id}?report`);
+    const { user } = api.show();
+    expect(await screen.findByRole('dialog', { name: / — / })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(window.location.search).toBe('');
+  });
+
+  it('with somebody left out: how many are paid, and that the parts are of the whole run', async () => {
+    const api = setup();
+    leaveOut(api.db, api.run.id, api.slips()[1]!.employee_id, 'NO_CONTRACT');
+    const { user } = api.show();
+    await table();
+    const report = await openSummary(user);
+    expect(document.querySelector('[data-report-count="paid"]')).toHaveTextContent(String(api.slips().length - 1));
+    expect(document.querySelector('[data-report-count="left_out"]')).toHaveTextContent('مستبعد واحد');
+    expect(report.getByText(/^هذه المبالغ للمسير كله، ومعها مبالغ موظف مستبعد واحد/)).toBeInTheDocument();
+  });
+
+  it('without the export right there is no file to download; in English it reads the same', async () => {
+    const api = setup();
+    const { user } = api.show(grantedPermissions(READ), 'en');
+    await screen.findByRole('table', { name: 'Employee pay in this run (SAR)' });
+    const report = await openSummary(user);
+    expect(report.queryByRole('button', { name: 'Download the report' })).toBeNull();
+    expect(report.getByRole('button', { name: 'Exit' })).toBeInTheDocument();
+    expect(report.getByText('Cost to the company')).toBeInTheDocument();
+  });
+});
+
+describe('on a phone', () => {
+  it('filters, files and differences are there; there are no columns to choose', async () => {
+    setWidth(false);
+    const api = setup();
+    storeView('member-1', { ...DEFAULT_VIEW, design: 'old' });
+    const { user } = api.show();
+    await table();
+    await user.click(screen.getByRole('button', { name: 'خيارات أخرى للجدول' }));
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['عرض فروقات الرواتب']);
+    await user.keyboard('{Escape}');
+    await filterBy(user, 'تحويل بنكي');
+    expect(shownPeople().length).toBeLessThan(api.slips().length);
+  });
+});

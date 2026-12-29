@@ -251,7 +251,8 @@ describe('the run summary by salary destination and employment kind (T-0244 S8)'
     await openSummary(user);
 
     const destinations = within(await screen.findByRole('region', { name: 'جهات صرف الرواتب' }));
-    expect(destinations.getAllByRole('row')).toHaveLength(6);
+    // The heads, five destinations and the total of the run.
+    expect(destinations.getAllByRole('row')).toHaveLength(7);
     const card = shares.by_salary_destination.find((row) => row.destination === 'PAYROLL_CARD')!;
     expect(destinations.getByRole('row', { name: /^بطاقة راتب/ })).toHaveTextContent(`1${formatSar(card.net)}`);
     // A foreign account without its number is read as missing.

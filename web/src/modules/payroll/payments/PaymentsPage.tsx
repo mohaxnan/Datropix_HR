@@ -22,7 +22,7 @@ import { Sar, moneyClasses, tdClasses, thClasses, useLegalEntities } from '../pa
 import { PickBox, SelectionBar } from '../RunSelection';
 import { factText } from '../runSelectionModel';
 import { FilterFields } from '../RunTableView';
-import { FILTER_FACTS, type FilterFact, type FilterOption, type Filters, filterOptions, passes, validFilters } from '../tableView';
+import { type FilterFact, type FilterOptions, type Filters, filterOptions, passes, validFilters } from '../tableView';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { Objections } from './Objections';
 import { DIALOGS, type PaymentStep } from './paymentSteps';
@@ -31,6 +31,9 @@ import {
 import { BankFileResult, PaymentBadge, PaymentFact, ReceiptFact, useBankFile, usePaidName } from './paymentsUi';
 
 const linkClasses = 'text-primary underline-offset-4 hover:underline';
+
+/** What the payments are filtered by, each by one value. */
+const PAYMENT_FACTS: readonly FilterFact[] = ['department', 'jobTitle', 'nationality', 'payment'];
 
 /** `/payroll/runs/<run>/payments` — who was paid from a locked run, who is still due and how much (T-0150). */
 export function PaymentsPage({ runId }: { runId: string }) {
@@ -114,7 +117,7 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
   const nameOf = usePaidName();
   const fact = (item: RunPaymentItem, which: FilterFact) => factText(item.employee, which, pick, t);
   const options = Object.fromEntries(
-    FILTER_FACTS.map((which) => [
+    PAYMENT_FACTS.map((which) => [
       which,
       filterOptions(
         items.map((item) => item.employee),
@@ -124,9 +127,9 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
         i18n.language,
       ),
     ]),
-  ) as Record<FilterFact, FilterOption[]>;
+  ) as FilterOptions;
   const filters = validFilters(wanted, options);
-  const active = FILTER_FACTS.filter((which) => filters[which]).length;
+  const active = PAYMENT_FACTS.filter((which) => filters[which]).length;
   const needle = query.trim().toLowerCase();
   const matching = items.filter(
     (item) =>
@@ -263,7 +266,7 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
           {t('view.filter')}
           {active > 0 ? ` (${active})` : null}
         </Button>
-        {filtering ? <FilterFields filters={filters} options={options} onFilters={setWanted} /> : null}
+        {filtering ? <FilterFields facts={PAYMENT_FACTS} filters={filters} options={options} onFilters={setWanted} /> : null}
       </div>
       {rows.length === 0 ? (
         <EmptyState

@@ -3,11 +3,10 @@ import { useRef } from 'react';
 import { navigate } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { PERMISSION, usePermissions } from '@/lib/permissions';
-import { isNobodyToPay } from '../payGroups/PayGroupUi';
+import { usePermissions } from '@/lib/permissions';
 import { PAYROLL_PATHS } from '../paths';
-import { actionsFor } from '../payrollModel';
 import type { PayrollRun } from '../payrollTypes';
+import { runFilesOf } from '../run/runFiles';
 import { SummaryPdfFailure, useSummaryPdf } from '../trial/SummaryPdfButton';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { IconHint } from './parts';
@@ -15,13 +14,10 @@ import { IconHint } from './parts';
 /** The files of one run, each under the rule of the run page; nothing at all where the run has none for this reader. */
 export function ExportMenu({ run, monthId, onBankFile }: { run: PayrollRun; /** The id of the month beside it, which tells the buttons of two rows apart. */ monthId: string; onBankFile: () => void }) {
   const { t } = usePayrollTranslation();
-  const { can } = usePermissions();
+  const permissions = usePermissions();
   const { busy, failure, languages, download } = useSummaryPdf(run);
   const next = useRef<(() => void) | null>(null);
-  const actions = isNobodyToPay(run) ? [] : actionsFor(run.status);
-  const summary = run.calculated_at !== null && run.status !== 'SKIPPED' && can(PERMISSION.payrollRunExport);
-  const handover = actions.includes('handover') && can(PERMISSION.payrollRunRead) && can(PERMISSION.payrollReportRead);
-  const bankFile = actions.includes('wps') && can(PERMISSION.payrollRunExport);
+  const { summary, handover, bankFile } = runFilesOf(run, permissions);
   if (!summary && !handover && !bankFile) return null;
   return (
     <>
