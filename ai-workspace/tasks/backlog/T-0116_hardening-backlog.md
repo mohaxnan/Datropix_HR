@@ -4160,6 +4160,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q970-11 (claude-backend / claude-web; the reviewer's comment calls it the same): changes recorded after a contract's end are hidden, but come back when the end is moved
     later. Tell the user when that happens.
   - A new tenant table also needs a row in the restore-drill seed (infra/monitoring/restore-drill/synthetic-seed-tenant.sql).
+- Review of #974 (T-0278 S4), 2026-12-29, approved at 47d34b20c; q974-1 to -9 and -12 are fixed inside #974. Open:
+  - q974-10 (claude-backend): the upload file carries no month, so the server cannot notice a file that was filled for another month.
+  - q974-11 (claude-backend, then claude-web): the last-upload line with its details, and the transfers as a spreadsheet (rows 23 and 24 of the T-0278 gap list stay open).
 - Reviews of #971 and #973, 2026-12-29 (q971-1 to -5 closed in #971; q971-6 to -8 go to the follow-up task/T-0279-s2b-loan-list; q973-1 to -4 are fixed inside #973).
   - Server reads missing for the landing page (claude-backend): the groups of a month by employee name or code (`months/overview?month=&q=`), and per group `waits_for`,
     `waits_for_count`, `later_run`, `unrun_month` and the off groups that have a run in the month.
