@@ -4159,7 +4159,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     live look; until then the rule of #970 stays (the whole month is paid by what is in force on the last paid day).
   - q970-11 (claude-backend / claude-web; the reviewer's comment calls it the same): changes recorded after a contract's end are hidden, but come back when the end is moved
     later. Tell the user when that happens.
-  - q970-12 (claude-backend, then claude-web; with q970-10 and T-0250 S2): somebody who joins inside the month is paid by the days worked, but the run shows only the reduced
+  - q970-13 (claude-backend): when the name of an allowance was joined with another one (its code changes), a later end recorded under the old code is not recognised.
+  - q970-14 (claude-backend, then claude-web, soon): an allowance with a last day of its own loses that day when it is taken away and given back from the same date; it is then
+    open-ended and can overpay. Keep the old last day or ask for it. The answer shows `effective_to: null`.
+  - q970-15 (claude-backend, then claude-web; with q970-10 and T-0250 S2): somebody who joins inside the month is paid by the days worked, but the run shows only the reduced
     pay. Parity needs the full month's pay, the difference for the days before joining as a line and column of its own, and a setting per group: own line or in the salary.
     Somebody who joins after the cut-off day is paid in the next run, with the days owed; that needs the cut-off day (T-0250 S2). Labels, options and the day count wait for
     the live look. An import of runs from another system must not read the difference line as the salary.
