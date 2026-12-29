@@ -29,7 +29,7 @@ use payroll::entry_names::EntryNameList;
 use payroll::mudad::{MudadFindingCode, MudadLevel};
 use payroll::name_join::{EntryNameJoinInput, EntryNameJoinPreview, EntryNamesJoined};
 use payroll::payslips::PaymentDestination;
-use payroll::payslips::{ComparisonChange, Payslip};
+use payroll::payslips::{ComparisonChange, Payslip, PayslipSourceKind};
 use payroll::runs::{
     EntryKind, PayrollRunInput, RunEntry, RunEntryInput, RunEntryUpdate, RunStatus,
 };
@@ -392,6 +392,7 @@ fn entry(
         note: Some("synthetic".to_owned()),
         idempotency_key: None,
         consent_on: None,
+        reason: None,
     }
 }
 
@@ -5507,6 +5508,7 @@ fn for_all(
         days: like.days,
         note: like.note,
         idempotency_key: key,
+        reason: None,
     }
 }
 
@@ -7413,5 +7415,224 @@ async fn only_changes_of_the_pay_hold_a_run_up() {
             .unwrap();
         assert_eq!(sent.status, RunStatus::Reviewed, "{action}");
     }
+    w.db.drop_database().await;
+}
+
+// --- T-0278 S0: the records behind an amount ------------------------------------------------------
+
+/// (line code, kind, record, amount) of the records behind a payslip, by code and amount.
+fn sources(payslip: &Payslip) -> Vec<(&str, PayslipSourceKind, Uuid, Option<i64>)> {
+    let mut found: Vec<_> = payslip
+        .facts
+        .sources
+        .iter()
+        .map(|s| (s.code.as_str(), s.record_kind, s.record_id, s.amount))
+        .collect();
+    found.sort_by_key(|&(code, _, id, amount)| (code.to_owned(), amount, id));
+    found
+}
+
+/// The only record of a table that the statement finds for the employee.
+async fn record_of(w: &World, statement: &'static str, employee: Uuid) -> Uuid {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let id = sqlx::query_scalar(statement)
+        .bind(employee)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    id
+}
+
+/// Each automatic amount names its record with its own part of the line. None of it is an entry: it is neither
+/// changed nor deleted nor added by hand. A penalty deducted in part keeps its source after the lock, when the
+/// violation itself no longer names the run.
+#[tokio::test]
+async fn an_automatic_amount_names_its_record_and_is_no_entry() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    loan_and_penalty(&w).await;
+    // A second penalty, far above five days' wage: this month takes a part of it.
+    elsewhere(
+        &w,
+        &[
+            "INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+             prior_count, occurrence, penalty_kind, deduction_bp, daily_wage, deduction_amount, investigation_notes) \
+             VALUES ($1, $2, 'LATE_30', DATE '2026-11-12', DATE '2026-11-12', 0, 1, 'DEDUCTION', 1000, 33333, 900000, \
+             'Synthetic investigation')",
+            "UPDATE discipline_violations SET status = 'APPROVED', decided_at = now(), \
+             deduct_month = DATE '2026-11-01' WHERE tenant_id = $1 AND employee_id = $2 AND violation_code = 'LATE_30'",
+        ],
+        w.saudi,
+    )
+    .await;
+    let of = async |statement| record_of(&w, statement, w.saudi).await;
+    let loan = of("SELECT id FROM loans WHERE employee_id = $1").await;
+    let small = of("SELECT id FROM discipline_violations WHERE employee_id = $1 AND violation_code = 'LATE_15'").await;
+    let big = of("SELECT id FROM discipline_violations WHERE employee_id = $1 AND violation_code = 'LATE_30'").await;
+    let leave =
+        of("SELECT id FROM leave_requests WHERE employee_id = $1 AND start_date = '2026-11-22'")
+            .await;
+
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let slip = payslip_of(&w, run, w.saudi).await;
+    let penalties = amount(&slip, "DISCIPLINARY_DEDUCTION").unwrap();
+    assert!(penalties > 3_333 && penalties < 903_333, "deducted in part");
+    let expected = [
+        (
+            "DISCIPLINARY_DEDUCTION",
+            PayslipSourceKind::Violation,
+            small,
+            Some(3_333),
+        ),
+        (
+            "DISCIPLINARY_DEDUCTION",
+            PayslipSourceKind::Violation,
+            big,
+            Some(penalties - 3_333),
+        ),
+        (
+            "LOAN_INSTALLMENT",
+            PayslipSourceKind::Loan,
+            loan,
+            amount(&slip, "LOAN_INSTALLMENT"),
+        ),
+        (
+            "UNPAID_LEAVE",
+            PayslipSourceKind::LeaveRequest,
+            leave,
+            amount(&slip, "UNPAID_LEAVE"),
+        ),
+    ];
+    assert_eq!(sources(&slip), expected);
+
+    // None of them is an entry of the run.
+    let entries = payroll::runs::list_entries(&w.module, &hr, run)
+        .await
+        .unwrap();
+    assert!(entries.items.is_empty());
+    for (code, _, record, _) in expected {
+        let update = RunEntryUpdate {
+            expected_version: 1,
+            amount: Some(Money::from_halalas(1)),
+            reason: Some("Synthetic reason".into()),
+            ..RunEntryUpdate::default()
+        };
+        let error = payroll::runs::update_entry(&w.module, &hr, &meta(), run, record, &update)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::NotFound, "{code}");
+        let error = payroll::runs::delete_entry(&w.module, &hr, &meta(), run, record, 1)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::NotFound, "{code}");
+        // Nor can a line of that code be typed beside it.
+        let typed = entry(w.saudi, EntryKind::Deduction, code, 1, 0);
+        let error = payroll::runs::add_entry(&w.module, &hr, &meta(), run, &typed)
+            .await
+            .unwrap_err();
+        assert_eq!(error.details[0].code, "RESERVED_CODE", "{code}");
+    }
+    assert_eq!(payslip_of(&w, run, w.saudi).await, slip);
+
+    approve(&w, run).await;
+    lock(&w, run).await;
+    let free =
+        "SELECT id FROM discipline_violations WHERE employee_id = $1 AND payroll_run_id IS NULL";
+    assert_eq!(of(free).await, big, "it waits for the next run");
+    assert_eq!(sources(&payslip_of(&w, run, w.saudi).await), expected);
+    w.db.drop_database().await;
+}
+
+/// Several leave requests in one line share its amount; a sick leave paid in full is behind no deduction.
+#[tokio::test]
+async fn leave_requests_behind_one_line_share_it() {
+    let w = world().await;
+    // Thirty sick days at full pay end on 2 November; the next one is at 75 %.
+    approved_leave(&w, w.saudi, "sick", "2026-10-04", "2026-11-02").await;
+    approved_leave(&w, w.saudi, "sick", "2026-11-09", "2026-11-09").await;
+    // Beside the unpaid 22 and 23 November he has.
+    approved_leave(&w, w.saudi, "unpaid", "2026-11-18", "2026-11-18").await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let slip = payslip_of(&w, run, w.saudi).await;
+    let found = sources(&slip);
+    let by_code = |code: &str| -> Vec<_> {
+        let of_code = found.iter().filter(|(other, ..)| *other == code);
+        of_code
+            .map(|&(_, kind, id, amount)| (kind, id, amount))
+            .collect()
+    };
+    let reduced = record_of(
+        &w,
+        "SELECT id FROM leave_requests WHERE employee_id = $1 AND start_date = '2026-11-09'",
+        w.saudi,
+    )
+    .await;
+    let kind = PayslipSourceKind::LeaveRequest;
+    let quarter = amount(&slip, "SICK_LEAVE_REDUCED");
+    assert!(quarter.is_some());
+    assert_eq!(by_code("SICK_LEAVE_REDUCED"), [(kind, reduced, quarter)]);
+    let unpaid = by_code("UNPAID_LEAVE");
+    assert_eq!(unpaid.len(), 2);
+    assert!(unpaid.iter().all(|(_, _, amount)| amount.is_none()));
+    w.db.drop_database().await;
+}
+
+/// A run that was calculated before the sources existed is sent and locked as it is: they are no pay.
+#[tokio::test]
+async fn a_run_calculated_without_sources_is_not_out_of_date() {
+    let w = world().await;
+    loan_and_penalty(&w).await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    assert!(!payslip_of(&w, run, w.saudi).await.facts.sources.is_empty());
+    elsewhere(
+        &w,
+        &["UPDATE payroll_payslips SET facts = facts - 'sources' WHERE tenant_id = $1 AND employee_id = $2"],
+        w.saudi,
+    )
+    .await;
+    approve(&w, run).await;
+    lock(&w, run).await;
+    assert!(payslip_of(&w, run, w.saudi).await.facts.sources.is_empty());
+    w.db.drop_database().await;
+}
+
+/// The people of the payroll table: join date, work location and kind of employment, null where nothing is recorded.
+#[tokio::test]
+async fn the_payroll_table_knows_join_date_location_and_kind_of_employment() {
+    let w = world().await;
+    elsewhere(
+        &w,
+        &[
+            "WITH place AS (INSERT INTO work_locations (tenant_id, code, name_ar, name_en) \
+             VALUES ($1, 'SYN1', 'موقع تجريبي', 'Synthetic site') RETURNING id) \
+             UPDATE employees SET work_location_id = place.id FROM place WHERE tenant_id = $1 AND employees.id = $2",
+            "UPDATE employees SET hire_date = DATE '2021-02-03' WHERE tenant_id = $1 AND id = $2",
+        ],
+        w.saudi,
+    )
+    .await;
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let page = PageRequest::new(None, None).unwrap();
+    let page = payroll::payslips::list(&w.module, &caller(&w.hr), run, &page)
+        .await
+        .unwrap();
+    let of = |id| page.employees.iter().find(|e| e.employee_id == id).unwrap();
+    let saudi = of(w.saudi);
+    assert_eq!(saudi.hire_date, CivilDate::from_ymd(2021, 2, 3).unwrap());
+    assert_eq!(saudi.work_location_name_ar.as_deref(), Some("موقع تجريبي"));
+    assert_eq!(
+        saudi.work_location_name_en.as_deref(),
+        Some("Synthetic site")
+    );
+    assert_eq!(
+        saudi.employment_kind,
+        Some(people::contracts::EmploymentKind::FullTime)
+    );
+    let without = of(w.no_contract);
+    assert_eq!(
+        (&without.work_location_name_ar, without.employment_kind),
+        (&None, None)
+    );
     w.db.drop_database().await;
 }

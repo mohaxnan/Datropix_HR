@@ -7,11 +7,12 @@
 //! (T-0253 S2). [`sick_reduced_days`] gives the sick days paid below the
 //! full wage (Art. 117 tiers, card T-0169). A type is read by exactly one of the two.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::AppError;
+use sqlx::Row;
 use uuid::Uuid;
 
 use crate::law::{DayCount, FULL_PAY_BP, PayTier, TieredLeave, tier_days_in};
@@ -176,6 +177,116 @@ pub async fn sick_reduced_in(
                 .collect()
         })
         .collect())
+}
+
+/// A leave that can cost pay in a month: of a type that pays nothing, or of one with pay tiers (T-0278).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PricedLeave {
+    pub id: Uuid,
+    pub employee_id: Uuid,
+    pub code: String,
+    pub start: NaiveDate,
+    pub end: NaiveDate,
+    /// The type pays nothing ([`unpaid_days_x100`]); else it has tiers ([`sick_reduced_days`]).
+    pub unpaid: bool,
+    /// It counts today; else it was taken back after its approval.
+    pub approved: bool,
+    pub decided_at: Option<DateTime<Utc>>,
+    pub cancelled_at: Option<DateTime<Utc>>,
+    /// The days with tiers that are paid below the full wage today; empty for an unpaid type.
+    pub reduced_on: BTreeSet<NaiveDate>,
+}
+
+impl PricedLeave {
+    pub fn covers(&self, date: NaiveDate) -> bool {
+        self.start <= date && date <= self.end
+    }
+
+    pub fn in_force(&self, at: DateTime<Utc>) -> bool {
+        self.decided_at.is_some_and(|decided| decided <= at)
+            && self.cancelled_at.is_none_or(|taken_back| taken_back > at)
+    }
+}
+
+/// The leaves of `employees` that touch `from..=to` and can cost pay, by employee and start: those that are approved
+/// and those that were taken back after it. Which of them a payslip deducted, the caller decides.
+pub async fn priced_leaves(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Vec<PricedLeave>, AppError> {
+    let rows = sqlx::query(
+        "SELECT r.id, r.employee_id, r.leave_type_code, r.start_date, r.end_date, t.pay_tiers IS NULL AS unpaid, \
+                r.status = 'APPROVED' AS approved, r.decided_at, r.cancelled_at \
+         FROM leave_requests r JOIN leave_types t ON t.tenant_id = r.tenant_id AND t.id = r.leave_type_id \
+         WHERE r.tenant_id = $1 AND r.employee_id = ANY($2) AND r.start_date <= $4 AND r.end_date >= $3 \
+           AND (r.status = 'APPROVED' OR (r.cancelled_at IS NOT NULL AND r.decided_at IS NOT NULL)) \
+           AND (t.pay_tiers IS NOT NULL OR t.pay_bp = 0) \
+         ORDER BY r.employee_id, r.start_date, r.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .bind(from)
+    .bind(to)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read leaves that cost pay"))?;
+    let mut found = rows
+        .iter()
+        .map(|row| {
+            Ok(PricedLeave {
+                id: row.try_get("id")?,
+                employee_id: row.try_get("employee_id")?,
+                code: row.try_get("leave_type_code")?,
+                start: row.try_get("start_date")?,
+                end: row.try_get("end_date")?,
+                unpaid: row.try_get("unpaid")?,
+                approved: row.try_get("approved")?,
+                decided_at: row.try_get("decided_at")?,
+                cancelled_at: row.try_get("cancelled_at")?,
+                reduced_on: BTreeSet::new(),
+            })
+        })
+        .collect::<Result<Vec<_>, sqlx::Error>>()
+        .map_err(query_failed("decode leaves that cost pay"))?;
+    let mut tiered: Vec<Uuid> = found
+        .iter()
+        .filter(|leave| !leave.unpaid && leave.approved)
+        .map(|leave| leave.employee_id)
+        .collect();
+    tiered.dedup();
+    if tiered.is_empty() {
+        return Ok(found);
+    }
+    // The tier of a day follows from all leaves of the sick year, not from its own (T-0228).
+    let stored = tiers::stored(tx, &tiered).await?;
+    let off = DaysOff::of(tx, &stored).await?;
+    let mut of_type: BTreeMap<(Uuid, &str), Vec<&StoredLeave>> = BTreeMap::new();
+    for one in stored
+        .iter()
+        .filter(|one| one.status == LeaveStatus::Approved)
+    {
+        let key = (one.employee_id, one.code.as_str());
+        of_type.entry(key).or_default().push(one);
+    }
+    let mut reduced: HashMap<Uuid, BTreeSet<NaiveDate>> = HashMap::new();
+    for of_type in of_type.values() {
+        let leaves: Vec<TieredLeave> = of_type.iter().map(|one| one.leave.clone()).collect();
+        for day in off.tier_days(&leaves) {
+            let paid = off.per_rate(&leaves, &[day]);
+            if from <= day.date && day.date <= to && paid.iter().any(|t| t.pay_bp < FULL_PAY_BP) {
+                reduced
+                    .entry(of_type[day.leave].id)
+                    .or_default()
+                    .insert(day.date);
+            }
+        }
+    }
+    for leave in &mut found {
+        leave.reduced_on = reduced.remove(&leave.id).unwrap_or_default();
+    }
+    Ok(found)
 }
 
 /// Does this leave count for the span (see [`SickSpan::closed_at`])?

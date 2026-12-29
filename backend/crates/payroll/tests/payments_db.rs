@@ -223,6 +223,7 @@ async fn calculated(w: &World, month: &str) -> Uuid {
         note: Some(REASON.into()),
         idempotency_key: None,
         consent_on: None,
+        reason: None,
     };
     payroll::runs::add_entry(&w.module, &hr, &meta(), run, &entry)
         .await

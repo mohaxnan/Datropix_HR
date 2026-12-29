@@ -52,6 +52,8 @@ pub struct Held {
     /// Not taken yet: he may still object up to and including that day; without a day he was not told of the
     /// charge yet. One per charge.
     pub waiting: Vec<(i64, Option<NaiveDate>)>,
+    /// The charges behind `taken`: (charge, amount) (T-0278).
+    pub charges: Vec<(Uuid, i64)>,
 }
 
 /// Splits one employee's due charges (oldest first) between this month and later (pure). Returns the
@@ -154,11 +156,12 @@ pub async fn hold_for_run(
     let (mut ids, mut amounts) = (Vec::new(), Vec::new());
     for (employee, list) in due {
         let (taken, held) = allocate(&list, limits.get(&employee).copied().unwrap_or_default());
+        let all = out.entry(employee).or_default();
         for (id, amount) in taken {
             ids.push(id);
             amounts.push(amount);
+            all.charges.push((id, amount));
         }
-        let all = out.entry(employee).or_default();
         all.taken = held.taken;
         all.over_cap = held.over_cap;
         all.over_budget = held.over_budget;

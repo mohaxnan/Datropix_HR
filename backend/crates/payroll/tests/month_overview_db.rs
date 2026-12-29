@@ -14,13 +14,16 @@ use attendance::sheet::{self, SheetConfirmInput};
 use audit::RequestMeta;
 use chrono::{TimeZone, Utc};
 use db::testing::TestDb;
-use kernel::{AppError, ErrorCode, FakeClock, PageRequest, TenantContext};
+use kernel::{AppError, CivilDate, ErrorCode, FakeClock, Money, PageRequest, TenantContext};
 use payroll::Payroll;
+use payroll::deduction_limit::CourtDecisionInput;
+use payroll::exclusions::PayrollExclusionReason;
+use payroll::holds::{SalaryHoldDebtKind, SalaryHoldInput, SalaryHoldReasonCode};
 use payroll::month::PayrollMonthStepCode;
 use payroll::month_order::{PayrollRunSkipInput, PayrollUnclosedMonth};
 use payroll::month_overview::{PayrollMonthGroup, PayrollMonthOverview};
 use payroll::pay_groups::{PayGroupInput, PayGroupMemberInput, PayGroupPatch, PayGroupRunInput};
-use payroll::runs::{PayrollRun, PayrollRunInput, RunFilter, RunStatus};
+use payroll::runs::{EntryKind, PayrollRun, PayrollRunInput, RunEntryInput, RunFilter, RunStatus};
 use uuid::Uuid;
 
 static ACCESS: RoleAccess = RoleAccess;
@@ -511,6 +514,108 @@ async fn left_out_is_what_the_exclusions_of_the_run_say() {
         shown.people_count, 4,
         "he is a person of the group all the same"
     );
+    w.db.drop_database().await;
+}
+
+/// q965-2: a salary held in whole, one held in part and a person who left during the month: all three are people of
+/// the month, before the calculation as in it; only the one who gets nothing is left out.
+#[tokio::test]
+async fn held_and_leaving_people_count_as_the_calculated_run_counts_them() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    // A court decision lets the holds take more than half of the wage.
+    for employee in [w.people[0], w.people[1]] {
+        let decision = CourtDecisionInput {
+            reference: "SYN-JUDGMENT-1".into(),
+            decided_on: CivilDate::from_ymd(2026, 9, 1).unwrap(),
+            month_amount: None,
+            share_bp: Some(10_000),
+        };
+        payroll::deduction_limit::create_court_decision(
+            &w.module,
+            &hr,
+            &meta(),
+            employee,
+            &decision,
+        )
+        .await
+        .unwrap();
+    }
+    for (employee, share_bp) in [(w.people[0], 10_000), (w.people[1], 3_000)] {
+        let input = SalaryHoldInput {
+            from_month: "2027-01".into(),
+            reason_code: SalaryHoldReasonCode::CourtOrder,
+            document_reference: "SYN-COURT-1".into(),
+            debt_kind: SalaryHoldDebtKind::Nafaqa,
+            share_bp: Some(share_bp),
+            month_amount: None,
+            reason: "Synthetic court order reason".into(),
+        };
+        payroll::holds::hold(&w.module, &hr, &meta(), employee, &input)
+            .await
+            .unwrap();
+    }
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE employees SET status = 'INACTIVE', end_date = DATE '2027-01-15' WHERE id = $1",
+    )
+    .bind(w.people[2])
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let run = default_run(&w, "2027-01").await.unwrap();
+    // The hold takes half of the wage at most; with what is typed here and his insurance nothing is left.
+    let rest = RunEntryInput {
+        employee_id: w.people[0],
+        kind: EntryKind::Deduction,
+        code: Some("OTHER_DEDUCTION".into()),
+        name_ar: None,
+        name_en: None,
+        amount: Some(Money::from_halalas(241_500)),
+        overtime_minutes: None,
+        days: None,
+        note: Some("Synthetic note".into()),
+        idempotency_key: None,
+        consent_on: None,
+        reason: None,
+    };
+    payroll::runs::add_entry(&w.module, &hr, &meta(), run.id, &rest)
+        .await
+        .unwrap();
+    let before = row(&w, run.pay_group_id, "2027-01").await;
+    assert_eq!((before.people_count, before.left_out), (3, None));
+    let calculated = calculate(&w, run.id).await;
+    let page = PageRequest::new(None, None).unwrap();
+    let slips = payroll::payslips::list(&w.module, &hr, run.id, &page)
+        .await
+        .unwrap()
+        .items;
+    let slip = |employee| slips.iter().find(|p| p.employee_id == employee).unwrap();
+    assert_eq!(slip(w.people[0]).net_amount.halalas(), 0, "held in whole");
+    let part = slip(w.people[1]);
+    assert!(part.net_amount.halalas() > 0 && part.net_amount < part.gross_amount);
+    assert_eq!(slip(w.people[2]).employed_days, 15);
+
+    let shown = row(&w, run.pay_group_id, "2027-01").await;
+    let exclusions = payroll::exclusions::of_run(&w.module, &hr, run.id)
+        .await
+        .unwrap();
+    assert_eq!(i64::from(calculated.employee_count), shown.people_count);
+    assert_eq!(shown.people_count, 3);
+    assert_eq!(shown.left_out, Some(exclusions.total));
+    assert_eq!(exclusions.total, 1);
+    assert_eq!(
+        exclusions.groups[0].reason,
+        PayrollExclusionReason::SalaryHeld
+    );
+    assert_eq!(
+        exclusions.groups[0].people[0].employee.employee_id,
+        w.people[0]
+    );
+    // He is no person of the next month.
+    assert_eq!(row(&w, run.pay_group_id, "2027-02").await.people_count, 2);
     w.db.drop_database().await;
 }
 

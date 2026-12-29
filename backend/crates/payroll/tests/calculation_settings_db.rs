@@ -525,6 +525,7 @@ async fn a_run_takes_the_settings_of_its_group_when_opened_and_keeps_them() {
             note: Some("synthetic".to_owned()),
             idempotency_key: None,
             consent_on: None,
+            reason: None,
         },
     )
     .await

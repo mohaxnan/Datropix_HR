@@ -862,6 +862,7 @@ async fn a_typed_deduction_a_charge_and_a_correction_fill_half_the_wage_and_no_m
         note: None,
         idempotency_key: None,
         consent_on: None,
+        reason: None,
     };
     payroll::runs::add_entry(&w.payroll, &hr, &meta(), january, &typed)
         .await

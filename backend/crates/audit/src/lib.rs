@@ -16,6 +16,7 @@
 mod access_log;
 pub mod actors;
 pub mod denial_limit;
+pub mod history;
 pub mod latest;
 pub mod pii;
 mod query;

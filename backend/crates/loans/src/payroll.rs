@@ -39,6 +39,8 @@ pub struct Held {
     pub lines: Vec<Deduction>,
     /// Due but left for a later run (Labour Law Art. 93 budget): one line per kind, summed.
     pub carried: Vec<Deduction>,
+    /// The loans behind `lines`: (loan, line code, amount), one per loan (T-0278).
+    pub loans: Vec<(Uuid, String, i64)>,
 }
 
 impl Held {
@@ -153,7 +155,16 @@ pub async fn hold_for_run(
     let mut carried_loans: Vec<(Uuid, Uuid)> = Vec::new();
     let mut out = HashMap::new();
     for (employee, list) in due {
-        let (taken, held) = allocate(&list, budgets.get(&employee).copied().unwrap_or(0));
+        let (taken, mut held) = allocate(&list, budgets.get(&employee).copied().unwrap_or(0));
+        for (id, code, amount) in list.iter().filter(|(id, ..)| taken.contains(id)) {
+            let Some(&(loan, _)) = loan_of.get(id) else {
+                continue;
+            };
+            match held.loans.iter_mut().find(|(known, ..)| *known == loan) {
+                Some((.., sum)) => *sum += amount,
+                None => held.loans.push((loan, (*code).to_owned(), *amount)),
+            }
+        }
         for (id, _, _) in &list {
             let carried = loan_of.get(id).filter(|_| !taken.contains(id));
             if let Some(pair) = carried.filter(|pair| !carried_loans.contains(pair)) {
