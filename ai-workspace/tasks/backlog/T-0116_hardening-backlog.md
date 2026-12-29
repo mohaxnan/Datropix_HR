@@ -4140,6 +4140,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q966-5 (claude-backend): joining two names writes no event for the entry; one unreadable deletion row makes the whole history answer 500.
 - Review of #967 and #968 (T-0278 S3), 2026-12-29. Blocking finding (decimal comma) and q967-1 to -4, q967-6, q968-1 go back into the two PRs. Left:
   - q967-5 (claude-backend, claude-web): amounts from an Excel file have no reason in the history. Take the note column, or ask for one reason for the file.
+  - q967-7 (claude-web, **next**): the general add form (the only one on a phone) does not show the amount that will be saved; the drawer of one item does.
+  - q967-8 (claude-web, claude-ux, **next**): on a phone the table has no row menu and opens other dialogs: history of an amount and "stop salary" cannot be reached.
+  - q967-9 (claude-web): the "not calculated yet" mark can stand partly under the fixed net column until the table is scrolled.
+  - Run on a real server (evidence outside the repo, 2026-12-29_s3-real): amounts typed and stored agree to the halala, both views, summary and database agree. Not
+    checked: saving an edit or a deletion on a phone, files, Excel, two people on one amount, giving held pay back.
   - Salary change from a date (claude-backend, issue 2026-12-29_salary-change-from-a-date-needs-a-route): server in work on `task/T-0278-s0-salary-change`; then the menu entry.
 - Review of #955 (T-0278 S2), 2026-12-29:
   - q955-2 (claude-web, with T-0278 server Step 1): rows of a new calculation can stand beside the totals of the old one, when somebody else calculates between
