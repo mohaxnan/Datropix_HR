@@ -276,8 +276,9 @@ describe('work days', () => {
     await api.calculate();
     const { user } = api.show();
     const row = await screen.findByRole('row', { name: new RegExp(api.name) });
-    expect(within(row).getAllByRole('listitem')[0]).toHaveTextContent('قد يُحسم اليوم نفسه مرتين');
-    expect(screen.getAllByText('قد يُحسم اليوم نفسه مرتين')).toHaveLength(1);
+    expect(await rowNote(user, row)).toHaveTextContent(/^قد يُحسم اليوم نفسه مرتين/);
+    expect(document.querySelectorAll('[data-row-note="money"]')).toHaveLength(1);
+    await user.keyboard('{Escape}');
 
     const rows = () => within(screen.getByRole('table')).getAllByRole('row').length;
     const before = rows();
