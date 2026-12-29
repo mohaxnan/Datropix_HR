@@ -279,7 +279,7 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
   };
   const withCheck = (loan: Loan): Loan => {
     const check = consentCheck(db, loan);
-    return check ? { ...loan, consent_check: check } : loan;
+    return { ...loan, ...fileCounts(db.files, 'loan_paper', loan.id), ...(check ? { consent_check: check } : {}) };
   };
   return [
     http.post('*/v1/loans/preview', async ({ request }) => {

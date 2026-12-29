@@ -659,7 +659,7 @@ export function EntryDialog({
             </Field>
           )}
           {/* What was understood, before it is saved. Always mounted, so a screen reader announces it. */}
-          {item && !overtime && !inDays ? (
+          {!overtime && !inDays ? (
             <p role="status" className="-mt-2 text-sm text-muted-foreground empty:hidden">
               {understood === null ? null : t('drawer.understood', { amount: understood })}
             </p>

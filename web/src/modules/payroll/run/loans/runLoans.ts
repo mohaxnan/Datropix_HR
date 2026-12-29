@@ -1,0 +1,44 @@
+import type { ApiClient } from '@datropix/api-client';
+import type { ClientResult } from '@/lib/apiResult';
+import type { Loan, LoanInstallment } from '@/modules/loans/loanTypes';
+import { loansApi } from '@/modules/loans/loansApi';
+import type { PayrollRun } from '../../payrollTypes';
+
+/** Every loan of one employee, however many pages they are. */
+export async function readLoans(client: ApiClient, employeeId: string): Promise<ClientResult<Loan[]>> {
+  const items: Loan[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await loansApi.list(client, { employee_id: employeeId, cursor });
+    if (!page.data) return { response: page.response, error: page.error };
+    items.push(...page.data.items);
+    if (!page.data.page.has_more || !page.data.page.next_cursor) return { data: items, response: page.response };
+    cursor = page.data.page.next_cursor;
+  }
+}
+
+/** The installments this run takes from the wage, or took. */
+export const inRun = (loan: Pick<Loan, 'installments'>, run: Pick<PayrollRun, 'id'>): LoanInstallment[] =>
+  loan.installments.filter((item) => item.payroll_run_id === run.id && (item.status === 'SCHEDULED' || item.status === 'DEDUCTED'));
+
+/** What one loan is in this run. */
+export function loanInRun(loan: Loan, run: Pick<PayrollRun, 'id' | 'month'>) {
+  const taken = inRun(loan, run);
+  const open = loan.installments.filter((item) => item.status === 'SCHEDULED');
+  const due = open.find((item) => item.due_month === run.month);
+  const skipped = (loan.skipped_months ?? []).find((skip) => skip.month === run.month) ?? null;
+  const monthly = taken.length > 0 ? taken.reduce((sum, item) => sum + item.amount, 0) : due ? due.amount : skipped ? 0 : (loan.next_installment?.amount ?? 0);
+  return {
+    monthsLeft: open.length,
+    monthly,
+    /** Months before this one that the run takes too. */
+    late: taken.filter((item) => item.due_month < run.month).map((item) => item.due_month),
+    /** The installment of this very month, while it can still be skipped. */
+    due: due && (due.payroll_run_id === null || due.payroll_run_id === run.id) ? due : null,
+    skipped,
+  };
+}
+
+/** Repaid in this run or being repaid; the others are over, or not paid out yet. */
+export const isRunning = (loan: Loan, run: Pick<PayrollRun, 'id'>) => loan.stage === 'REPAYING' || inRun(loan, run).length > 0;
+export const isOver = (loan: Loan) => loan.stage === 'REPAID';

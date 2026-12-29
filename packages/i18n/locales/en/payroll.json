@@ -3553,5 +3553,150 @@
       "FULL_TIME": "Full time",
       "PART_TIME": "Part time"
     }
+  },
+  "runLoans": {
+    "title": "Loans",
+    "drawer": "Loan deductions",
+    "total": "Loan deductions in this run",
+    "kind": "Type",
+    "monthsLeft": "Months left",
+    "months_one": "1 month",
+    "months_other": "{{count}} months",
+    "left": "Amount left",
+    "monthly": "Monthly installment",
+    "late": "Retroactive",
+    "lateFrom": "Yes, from {{months}}",
+    "no": "No",
+    "detailsOf": "Details: {{name}}",
+    "details": "Loan details",
+    "edit": "Edit loan",
+    "schedule": "Full loan schedule",
+    "skipThis": "Skip this month",
+    "undoThis": "Undo this skip",
+    "none": "No loans being repaid",
+    "noneHint": "This run deducts no loan from this employee.",
+    "over_one": "1 repaid loan",
+    "over_other": "{{count}} repaid loans",
+    "outdated": "Something changed after the last calculation. It enters the run when you calculate it again. Until then the total stays as calculated.",
+    "meFailed": "We couldn't check that this is not your own loan, so it cannot be edited now.",
+    "tabs": "Parts of the loan",
+    "tab": {
+      "info": "Basic information",
+      "schedule": "Schedule"
+    },
+    "info": {
+      "status": "Status",
+      "amount": "Loan amount",
+      "repaid": "Paid",
+      "next": "Next installment",
+      "first": "Deduction starts",
+      "last": "Last month",
+      "note": "Description"
+    },
+    "request": {
+      "title": "Original request and attachments",
+      "by": "Requested by",
+      "on": "Requested on",
+      "approvedBy": "Approved by",
+      "approvedOn": "Approved on",
+      "amount": "Requested amount",
+      "paidOn": "Paid out on",
+      "method": "Paid out by",
+      "reference": "Reference number",
+      "open": "Open the request",
+      "hidden": "You have no access to the request itself, so who sent and approved it is not shown.",
+      "failed": "The request couldn't be loaded."
+    },
+    "files": {
+      "title": "Attachments",
+      "none": "This loan has no attachments.",
+      "count_one": "1 attachment.",
+      "count_other": "{{count}} attachments.",
+      "loading": "Loading attachments…",
+      "failed": "The attachments couldn't be loaded.",
+      "checking": "being checked",
+      "blocked": "cannot be opened",
+      "openFailed": "\"{{name}}\" couldn't be opened. Try again."
+    },
+    "caption": "Installments of the loan",
+    "captionNew": "Installments of the loan with the unsaved changes",
+    "col": {
+      "amount": "Amount",
+      "month": "Month",
+      "year": "Year",
+      "state": "Status"
+    },
+    "state": {
+      "deducted": "Deducted",
+      "settled": "Paid early",
+      "settledEos": "End of service",
+      "skipped": "Skipped",
+      "waiting": "Waiting"
+    },
+    "note": {
+      "unsaved": "Not saved yet",
+      "added": "New month",
+      "was": "Was {{amount}}",
+      "inRun": "In this run",
+      "otherRun": "In another run",
+      "carried": "Its month has passed",
+      "forSkip": "In place of a skipped month"
+    },
+    "sum": "The total equals the loan amount",
+    "menu": {
+      "of": "Actions for {{month}}",
+      "skip": "Skip",
+      "undo": "Undo skip",
+      "amount": "Change amount"
+    },
+    "change": {
+      "skip": "Skip {{month}}",
+      "undo": "Undo the skip of {{month}}",
+      "amount": "{{month}} becomes {{amount}} SAR"
+    },
+    "remove": "Remove: {{change}}",
+    "builtOn": "Another unsaved change depends on this one. Remove that one first.",
+    "unsaved_one": "1 unsaved change",
+    "unsaved_other": "{{count}} unsaved changes",
+    "after": "After saving: the last month is {{month}} with {{last}} SAR, and the total is {{sum}} SAR.",
+    "reason": "Reason (optional)",
+    "reasonHint": "The employee sees it in the loan history.",
+    "reasonLong": "The reason is longer than 300 characters.",
+    "clear": "Discard changes",
+    "save_one": "Save change",
+    "save_other": "Save {{count}} changes",
+    "saved": "The loan schedule was saved. Calculate the run again to include the change.",
+    "savedList": "Saved:",
+    "notSavedList": "Not saved:",
+    "keptHint": "What was not saved is still in the schedule below. Remove what was refused, or save again.",
+    "closedMeanwhile": "The run was sent or locked in the meantime, so the loan schedule cannot be changed from here.",
+    "why": {
+      "stale": "The loan schedule changed after you opened it. You now see the latest version. Check it, then choose your changes again.",
+      "staleBy": "{{name}} changed the loan schedule after you opened it. You now see the latest version. Check it, then choose your changes again.",
+      "unknown": "No answer came for one of the changes, so we do not know whether it was saved. Load the loan again to see its schedule before you repeat it.",
+      "denied": "You are not allowed to edit this loan.",
+      "signedOut": "Your session ended. Sign in again.",
+      "failed": "The change couldn't be saved."
+    },
+    "history": "Who changed what, and when",
+    "historyFailed": "The loan history couldn't be loaded.",
+    "because": "Reason: {{reason}}",
+    "moved": "The {{month}} installment moved to {{to}}.",
+    "leave": {
+      "title": "Close without saving?",
+      "text_one": "You have 1 unsaved change. It is lost if you close.",
+      "text_other": "You have {{count}} unsaved changes. They are lost if you close.",
+      "stay": "Keep editing",
+      "go": "Close without saving"
+    },
+    "amount": {
+      "title": "Change amount",
+      "label": "Amount",
+      "take": "OK",
+      "now": "The installment becomes {{amount}} SAR.",
+      "after": "The last month ({{month}}) becomes {{amount}} SAR."
+    },
+    "doubtList": "Not known whether saved:",
+    "readAgain": "Load the loan again"
   }
 }

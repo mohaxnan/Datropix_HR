@@ -171,7 +171,7 @@ describe('HR loans list', () => {
     await within(dialog).findByRole('checkbox');
     await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
     expect(
-      await within(dialog).findByText("This month's payroll is already approved or locked, so no installment can be placed in it. Choose a later month."),
+      await within(dialog).findByText("This month's payroll was already sent, approved or locked, so no installment can be placed in it. Choose a later month."),
     ).toBeInTheDocument();
   });
 

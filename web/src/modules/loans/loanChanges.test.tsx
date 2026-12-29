@@ -171,7 +171,7 @@ describe('HR reschedules what is left', () => {
     const api = mockApi([], HR);
     api.db.lockedMonths.add(monthOf(api.db.today));
     const { dialog } = await fill(api);
-    expect(await dialog.findByText(/^This month's payroll is already approved or locked/)).toBeInTheDocument();
+    expect(await dialog.findByText(/^This month's payroll was already sent, approved or locked/)).toBeInTheDocument();
     expect(dialog.getByLabelText(/^First month of deduction/)).toBeInvalid();
   });
 });
