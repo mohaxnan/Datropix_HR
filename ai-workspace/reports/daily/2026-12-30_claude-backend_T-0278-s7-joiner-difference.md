@@ -15,7 +15,8 @@ not offered, the two differences as columns of the run table, summary and Excel,
 ## Test numbers (local, PostgreSQL 17)
 On the branch with main fb067ac77 merged: payroll, people, eos, loans, files, letters, leave, attendance, reports and db 1754 passed, 0 failed; api permission matrix 10;
 the isolation suite passed; clippy, fmt, contract check and the restore drill passed. A first run of the suites failed only because the throwaway database was full; run again whole.
-Not run: the rest of the api suite, other crates, the web suites and typecheck, e2e, a real server.
+Then main 04601ca51 was merged (web and texts only): web typecheck and the payroll web tests passed on it, with the new client.
+Not run: the rest of the api suite, other crates, the other web suites, e2e, a real server.
 
 ## Conflicts or Warnings
 CONFLICT: the order asks for DAYS_BEFORE_JOINING as a choice, ADR-0018 ("Part month") does not offer "÷ 30 alone" before the lawyer answers. Kept: the ADR. The value is
