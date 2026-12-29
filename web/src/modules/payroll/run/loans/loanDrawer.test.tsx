@@ -491,6 +491,34 @@ describe('what is not saved is never claimed', () => {
     expect(panel.getByRole('button', { name: 'حفظ التغيير' })).toBeEnabled();
   });
 
+  it.each([
+    ['a page of a gateway, also with a request id', () => new HttpResponse('<html>504</html>', { status: 504, headers: { 'content-type': 'text/html', 'x-request-id': 'gw-1' } })],
+    ['JSON of a gateway', () => HttpResponse.json({ message: 'upstream timed out' }, { status: 502, headers: { 'x-request-id': 'gw-2' } })],
+    ['a refusal of a gateway', () => new HttpResponse('Forbidden', { status: 403, headers: { 'x-request-id': 'gw-3' } })],
+  ])('%s is no answer of the server: not known is said', async (_case, answer) => {
+    const api = await setup({ extra: () => [http.post('*/v1/loans/:id/change-amount', answer)] });
+    const { user, panel } = await three(api);
+    await user.click(panel.getByRole('button', { name: 'حفظ 3 تغييرات' }));
+    const alert = await panel.findByRole('alert');
+    expect(lists(alert).map(([title]) => title)).toEqual(['حُفظ:', 'لا يُعرف هل حُفظ:']);
+  });
+
+  it('the lists name the month a change is seen in, also after an earlier one was taken away', async () => {
+    let calls = 0;
+    const api = await setup({ extra: () => [http.post('*/v1/loans/:id/skipped-months', () => (++calls === 2 ? refuse(409, 'CONFLICT', [{ field: 'month', code: 'PAYROLL_BUSY' }]) : undefined))] });
+    const { user } = api.show();
+    const panel = await openSchedule(api, user);
+    await choose(user, NOW, 'تخطّي');
+    await choose(user, at(2), 'تخطّي');
+    // The month added for the second skip; without the first one it stands a month earlier.
+    await choose(user, at(19), 'تخطّي');
+    await user.click(panel.getByRole('button', { name: `إزالة: تخطّي ${label(NOW)}` }));
+    expect(read(at(18))[0]).toBe('0.00');
+    expect(panel.getByRole('button', { name: `إزالة: تخطّي ${label(at(18))}` })).toBeInTheDocument();
+    await user.click(panel.getByRole('button', { name: 'حفظ التغييرين' }));
+    expect(lists(await panel.findByRole('alert'))).toEqual([['حُفظ:', `تخطّي ${label(at(2))}`], ['لم يُحفظ:', `تخطّي ${label(at(18))}`]]);
+  });
+
   it('the run is sent meanwhile: the buttons go, and what was chosen is said to be not saved', async () => {
     const api = await setup();
     const { user, panel } = await three(api);
