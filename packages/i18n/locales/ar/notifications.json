@@ -134,6 +134,8 @@
     "ATTENDANCE_OPEN_DAYS": "في حضورك لشهر {{period}} أيام تحتاج مراجعتك.",
     "ATTENDANCE_CONFIRMED": "أُكّد كشف حضورك لشهر {{period}}.",
     "ATTENDANCE_DIFFERENCE_ADDED": "دخل فرق في حضورك لشهر {{period}} في راتبك. تفاصيله في قسيمة راتبك.",
+    "ATTENDANCE_SHEET_REMINDER": "كشف الحضور لشهر {{period}} ينتظر تأكيدك، والرواتب تنتظره.",
+    "ATTENDANCE_SHEET_REMINDER_OF": "كشف حضور {{entity}} لشهر {{period}} ينتظر تأكيدك، والرواتب تنتظره.",
     "SCHEDULE_PUBLISHED": "نُشر جدول دوامك. راجع أيامك وأوقاتك.",
     "LOAN_DISBURSED": "صُرفت سلفتك.",
     "LOAN_SHIFTED": "تغيّر موعد أول قسط من سلفتك إلى {{period}}.",

@@ -117,6 +117,85 @@ describe('where the run takes attendance from', () => {
     expect(await (await openSheetState(user)).findByText('Somebody with access to the attendance sheets confirms it.')).toBeInTheDocument();
   });
 
+  describe('whom the open sheet waits for (T-0278)', () => {
+    const waiting = async (over: Partial<ReturnType<typeof createAttendanceMock>> = {}) => {
+      const api = await setup();
+      Object.assign(api.db.attendance, { waitsFor: [api.second], monthOver: () => true, ...over });
+      return api;
+    };
+
+    it('names them and reminds them once; the button is gone, and the focus is on what was said', async () => {
+      const api = await waiting();
+      const { user } = api.show();
+      const said = await openSheetState(user);
+      expect(within(said.getByRole('list', { name: 'Who can confirm the sheet' })).getAllByRole('listitem').map((one) => one.textContent)).toEqual([api.second.full_name_en]);
+      await user.click(said.getByRole('button', { name: 'Remind' }));
+      const done = await said.findByText('The reminder was sent to 1 person.');
+      await waitFor(() => expect(done).toHaveFocus());
+      expect(said.queryByRole('button', { name: 'Remind' })).toBeNull();
+    });
+
+    it('a reminder of today is said, and no second one is offered; an older one only says when', async () => {
+      const api = await waiting({ remindedAt: new Date().toISOString() });
+      const first = api.show();
+      const today = await openSheetState(first.user);
+      expect(today.getByText('A reminder was sent today. You can remind them again tomorrow.')).toBeInTheDocument();
+      expect(today.queryByRole('button', { name: 'Remind' })).toBeNull();
+      first.unmount();
+      api.db.attendance.remindedAt = '2026-01-05T08:00:00Z';
+      const older = await openSheetState(api.show().user);
+      expect(older.getByText(/^Last reminder: /)).toBeInTheDocument();
+      expect(older.getByRole('button', { name: 'Remind' })).toBeInTheDocument();
+    });
+
+    it('no button without the right, and none when the reader is the only one', async () => {
+      const api = await waiting();
+      const first = api.show(grantedPermissions(READ));
+      const said = await openSheetState(first.user);
+      expect(said.getByText(api.second.full_name_en!)).toBeInTheDocument();
+      expect(said.queryByRole('button', { name: 'Remind' })).toBeNull();
+      first.unmount();
+      api.db.attendance.waitsForYou = true;
+      const alone = await openSheetState(api.show().user);
+      expect(alone.getByText('You can confirm the sheet too.')).toBeInTheDocument();
+      expect(alone.queryByRole('button', { name: 'Remind' })).toBeNull();
+    });
+
+    it('people without an employee record are counted, not named', async () => {
+      const api = await waiting({ waitsFor: [] });
+      const show = http.get('*/v1/payroll/runs/:runId/attendance', () => HttpResponse.json({ source: 'CONFIRMED_SHEET', state: 'OPEN', sheets: [], overtime: [], left_out: [], differences: [], repeats_check: null, waits_for: [], waits_for_count: 3, waits_for_you: false, reminded_at: null }));
+      const other = await setup({ extra: [show] });
+      const said = await openSheetState(other.show().user);
+      expect(said.getByText('3 people can confirm it.')).toBeInTheDocument();
+      expect(api.db.attendance.waitsFor).toEqual([]);
+    });
+
+    it.each([
+      ['NOT_OVER', { monthOver: () => false }, /nobody can confirm the sheet yet/],
+      ['REMINDED_RECENTLY', {}, /was sent today/],
+    ] as const)('refused with %s: the reason, not an error', async (code, over, words) => {
+      const api = await waiting(over);
+      const { user } = api.show();
+      const said = await openSheetState(user);
+      const button = said.getByRole('button', { name: 'Remind' });
+      // Somebody else was faster.
+      if (code === 'REMINDED_RECENTLY') api.db.attendance.remindedAt = new Date().toISOString();
+      await user.click(button);
+      expect(await said.findByRole('status')).toHaveTextContent(words);
+    });
+
+    it('confirmed meanwhile: the popover says so', async () => {
+      const api = await waiting();
+      const { user } = api.show();
+      const said = await openSheetState(user);
+      api.confirm();
+      await user.click(said.getByRole('button', { name: 'Remind' }));
+      expect(await said.findByText(/^Confirmed by /)).toBeInTheDocument();
+      expect(said.queryByRole('button', { name: 'Remind' })).toBeNull();
+      expect(said.queryByRole('list', { name: 'Who can confirm the sheet' })).toBeNull();
+    });
+  });
+
   it('not readable: the rest of the page works, and it can be tried again', async () => {
     let fails = true;
     const api = await setup({

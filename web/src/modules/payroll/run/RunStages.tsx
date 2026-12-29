@@ -1,10 +1,13 @@
-import { CircleAlertIcon, CircleCheckBigIcon, CircleIcon, CircleXIcon, EyeIcon, InfoIcon, LockIcon, type LucideIcon, Undo2Icon } from 'lucide-react';
+import { BellIcon, CircleAlertIcon, CircleCheckBigIcon, CircleIcon, CircleXIcon, EyeIcon, InfoIcon, LockIcon, type LucideIcon, Undo2Icon, UserRoundIcon } from 'lucide-react';
+import { todayCivilDate } from '@datropix/date-utils';
 import { Popover } from 'radix-ui';
 import { type ReactNode, type RefObject, useRef, useState } from 'react';
 import { Link } from '@/app/router';
 import { type BadgeTone, badgeVariants } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { focusRingClasses } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
@@ -14,12 +17,13 @@ import { useMonthLabel } from '@/modules/time/timeUi';
 import { isOpenRun } from '../entryMonth';
 import type { PayGroup } from '../payGroups/payGroupsModel';
 import { PayGroupBadge } from '../payGroups/PayGroupUi';
+import { payrollApi } from '../payrollApi';
 import type { PayrollRun, RunAttendance } from '../payrollTypes';
 import { RunStatusBadge, useLegalEntities } from '../payrollUi';
 import { reopenedSinceSent } from '../reopen/reopenModel';
 import type { RunReturn } from '../ReturnedRun';
 import { Unread } from '../RunAttendanceBlock';
-import type { LoadedRunAttendance } from '../runAttendance';
+import { type LoadedRunAttendance, reminderRefusalOf } from '../runAttendance';
 import { TrialBadge } from '../trial/TrialUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { PayNotes, type PayNotesOfRun } from './payNotes';
@@ -166,6 +170,7 @@ function SheetChip({ run, attendance, notes, onDetails }: SheetProps) {
                     </p>
                   ) : null}
                 </div>
+                {waitsForSomebody(run, state.data) ? <SheetWaits run={run} data={state.data} onAgain={attendance.refresh} /> : null}
                 <SheetWay run={run} data={state.data} onDetails={details} />
               </>
             ) : (
@@ -208,6 +213,68 @@ function SheetSentence({ run, data: { state, source, sheets } }: { run: PayrollR
   );
 }
 
+/** The server knows who can confirm the open sheet: it is said in place of the general sentence. */
+const waitsForSomebody = (run: PayrollRun, { state, waits_for_count }: RunAttendance) => state === 'OPEN' && isOpenRun(run) && (waits_for_count ?? 0) > 0;
+
+/** Whom the sheet waits for, and a reminder to them: once a day, and never to the reader himself. */
+function SheetWaits({ run, data, onAgain }: { run: PayrollRun; data: RunAttendance; onAgain: () => Promise<unknown> }) {
+  const { t } = usePayrollTranslation();
+  const client = useApiClient();
+  const pick = usePick();
+  const dates = useDateFormatters();
+  const mayRemind = usePermissions().can(PERMISSION.payrollRunManage);
+  const [sending, setSending] = useState(false);
+  const [said, setSaid] = useState<{ tone: 'success' | 'warning'; text: string } | null>(null);
+  const message = useRef<HTMLParagraphElement>(null);
+  const { waits_for: named = [], waits_for_count: count = 0, waits_for_you: you = false, reminded_at: at = null } = data;
+  const today = at !== null && todayCivilDate(undefined, new Date(at)) === todayCivilDate();
+  const others = count - (you ? 1 : 0);
+
+  // Somebody told about two sheets counts twice: only for one sheet is it a number of people.
+  const sentTo = (people: number) => (data.sheets.length > 1 ? t('runPage.sheet.remindedAll') : t('runPage.sheet.reminded', { count: people }));
+  const refusal = (failure: ApiFailure) => t(`runPage.sheet.refused.${reminderRefusalOf(failure) ?? 'other'}`);
+  async function remind(popover: HTMLElement | null) {
+    setSending(true);
+    const outcome = await callApi(() => payrollApi.remindAttendance(client, run.id));
+    setSaid(outcome.ok ? { tone: 'success', text: sentTo(outcome.data.recipient_count) } : { tone: 'warning', text: refusal(outcome.failure) });
+    // Reminded today, or confirmed meanwhile: the server says what is true now.
+    await onAgain();
+    setSending(false);
+    // The button may be gone, and with a sheet confirmed meanwhile all of this: the focus stays in the popover.
+    requestAnimationFrame(() => (message.current ?? popover)?.focus());
+  }
+
+  return (
+    <div data-sheet-waits="" className="flex flex-col gap-2 border-t border-border pt-3">
+      <div className="flex items-start justify-between gap-2">
+        <ul aria-label={t('runPage.sheet.waitsFor')} className="flex min-w-0 flex-col gap-1.5">
+          {named.map((person) => (
+            <li key={person.id} className="flex items-center gap-2">
+              <UserRoundIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="wrap-anywhere">{pick(person.full_name_ar, person.full_name_en)}</span>
+            </li>
+          ))}
+          {count > named.length ? (
+            <li className="text-muted-foreground">{t(named.length > 0 ? 'runPage.sheet.moreWait' : 'runPage.sheet.someWait', { count: count - named.length })}</li>
+          ) : null}
+          {you ? <li className="text-muted-foreground">{t('runPage.sheet.you')}</li> : null}
+        </ul>
+        {mayRemind && others > 0 && !today ? (
+          <Button type="button" variant="outline" size="icon" className="size-9 shrink-0 max-md:size-11" aria-label={t('runPage.sheet.remind')} title={t('runPage.sheet.remind')} disabled={sending} onClick={({ currentTarget }) => void remind(currentTarget.closest<HTMLElement>('[role=dialog]'))}>
+            <BellIcon aria-hidden="true" />
+          </Button>
+        ) : null}
+      </div>
+      {said ? (
+        <p ref={message} tabIndex={-1} role="status" className={cn('outline-none', said.tone === 'success' ? 'text-success-fg' : 'text-warning-fg')}>
+          {said.text}
+        </p>
+      ) : null}
+      {at !== null && !said ? <p className="text-muted-foreground">{t(today ? 'runPage.sheet.remindedToday' : 'runPage.sheet.remindedAt', { date: dates.instant(at) })}</p> : null}
+    </div>
+  );
+}
+
 /** The one thing to do: open the sheet (each one, when somebody moved between legal entities), else see what the run took. */
 function SheetWay({ run, data, onDetails }: { run: PayrollRun; data: RunAttendance; onDetails: () => void }) {
   const { t } = usePayrollTranslation();
@@ -222,7 +289,7 @@ function SheetWay({ run, data, onDetails }: { run: PayrollRun; data: RunAttendan
       </Button>
     );
   }
-  if (!mayOpen) return state === 'OPEN' ? <p className="text-muted-foreground">{t('runAttendance.who')}</p> : null;
+  if (!mayOpen) return state === 'OPEN' && !waitsForSomebody(run, data) ? <p className="text-muted-foreground">{t('runAttendance.who')}</p> : null;
   const open = sheets.filter(({ status }) => status === 'OPEN');
   const known = (open.length > 0 ? open : sheets).map(({ legal_entity_id: entity }) => entity);
   const wanted = known.length > 0 ? known : [run.legal_entity_id];

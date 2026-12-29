@@ -3143,7 +3143,28 @@
         "USED": "The salaries were calculated from the confirmed sheet."
       },
       "view": "View attendance sheet",
-      "viewOf": "View the attendance sheet of {{entity}}"
+      "viewOf": "View the attendance sheet of {{entity}}",
+      "waitsFor": "Who can confirm the sheet",
+      "you": "You can confirm the sheet too.",
+      "moreWait_one": "and 1 other person",
+      "moreWait_other": "and {{count}} other people",
+      "someWait_one": "1 person can confirm it.",
+      "someWait_other": "{{count}} people can confirm it.",
+      "remind": "Remind",
+      "reminded_one": "The reminder was sent to 1 person.",
+      "reminded_other": "The reminder was sent to {{count}} people.",
+      "remindedAll": "The reminder was sent to those who can confirm the sheets.",
+      "remindedAt": "Last reminder: {{date}}",
+      "remindedToday": "A reminder was sent today. You can remind them again tomorrow.",
+      "refused": {
+        "REMINDED_RECENTLY": "A reminder about this sheet was sent today. You can remind them again tomorrow.",
+        "SHEET_CONFIRMED": "The sheet was confirmed a moment ago. No reminder is needed.",
+        "SHEET_NOT_USED": "Payroll no longer uses the confirmed attendance sheet. No reminder is needed.",
+        "NOT_OVER": "The days of the month aren't over, so nobody can confirm the sheet yet. Remind them when it ends.",
+        "NOBODY_TO_REMIND": "Nobody but you can confirm this sheet.",
+        "RUN_NOT_OPEN": "The run was sent for approval or locked. No reminder is needed.",
+        "other": "The reminder wasn't sent. Try again."
+      }
     },
     "figures": {
       "title": "Salary summary",
