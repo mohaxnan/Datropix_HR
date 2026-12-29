@@ -206,7 +206,7 @@ impl loans::PayrollMonths for LockedMonths {
         holders: &'a [Uuid],
     ) -> loans::MonthsFuture<'a, Vec<loans::PayRun>> {
         Box::pin(async move {
-            let rows: Vec<(Uuid, NaiveDate, String, bool)> = sqlx::query_as(RUNS_OF_LOAN)
+            let rows: Vec<(Uuid, NaiveDate, String, bool)> = sqlx::query_as(HOLD_RUNS_OF_PERSON)
                 .bind(tx.tenant().tenant_id.as_uuid())
                 .bind(employee)
                 .bind(from)
@@ -265,7 +265,9 @@ impl loans::PayrollMonths for LockedMonths {
 
 /// The runs `$4`, and the runs from the month `$3` on that pay the employee `$2`: of his legal entity and of his pay
 /// group in that month, or with his payslip. Trial runs only when they are in `$4`.
-const RUNS_OF_LOAN: &str = concat!(
+macro_rules! runs_of_person {
+    () => {
+        concat!(
     "SELECT r.id, r.period_start, r.status, r.is_trial FROM payroll_runs r WHERE r.tenant_id = $1 \
        AND (r.id = ANY($4) OR (r.period_start >= $3 AND NOT r.is_trial AND ( \
             EXISTS (SELECT 1 FROM payroll_payslips p WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id \
@@ -273,8 +275,49 @@ const RUNS_OF_LOAN: &str = concat!(
             OR (EXISTS (SELECT 1 FROM employees e WHERE e.tenant_id = r.tenant_id AND e.id = $2 \
                         AND e.legal_entity_id = r.legal_entity_id) AND",
     crate::pay_groups::run_pays!("r", "$2"),
-    ")))) ORDER BY r.id FOR UPDATE OF r NOWAIT"
-);
+    ")))) ORDER BY r.id"
+        )
+    };
+}
+
+const HOLD_RUNS_OF_PERSON: &str = concat!(runs_of_person!(), " FOR UPDATE OF r NOWAIT");
+const RUNS_OF_PERSON: &str = runs_of_person!();
+
+/// A run that pays a person: (id, first day of its month, status).
+pub(crate) type PersonRun = (Uuid, NaiveDate, String);
+
+/// The runs that pay `employee` in the month starting `from` and later, never a trial run; with `hold` locked until the
+/// transaction ends, as a loan change holds them (409 `month` PAYROLL_BUSY, never waits). T-0278.
+pub(crate) async fn runs_paying(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    from: NaiveDate,
+    hold: bool,
+) -> Result<Vec<PersonRun>, AppError> {
+    let read = if hold {
+        sqlx::query_as(HOLD_RUNS_OF_PERSON)
+    } else {
+        sqlx::query_as(RUNS_OF_PERSON)
+    };
+    let rows: Vec<(Uuid, NaiveDate, String, bool)> = read
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(employee)
+        .bind(from)
+        .bind(Vec::<Uuid>::new())
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|error| {
+            if is_lock_not_available(&error) {
+                busy()
+            } else {
+                query_failed("read the payroll runs of a person")(error)
+            }
+        })?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, month, status, _)| (id, month, status))
+        .collect())
+}
 
 /// The runs with a day of somebody's leave: those that hold a payslip of his, and those of the legal
 /// entities ($3) he belonged to on these days, also before they are calculated.

@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::common::{Check, query_failed, today, write_failed};
+use crate::common::{Check, conflict, query_failed, today, write_failed};
 use crate::employees::ensure_exists;
 use crate::events::{self, EmploymentEventType, FieldChange, change};
 use crate::{Ctx, EMPLOYEE_READ, EMPLOYEE_WRITE};
@@ -31,14 +31,44 @@ pub const DEFAULT_USUAL_DAILY_HOURS: i16 = 8;
 /// 400 code on `eos_applies`: a FULL_TIME contract always grants the end-of-service award (Labor Law Arts. 84, 8).
 pub const EOS_REQUIRED_FULL_TIME: &str = "EOS_REQUIRED_FULL_TIME";
 
+/// 409 code on a pay field: the pay of this contract changes from a date (T-0278), so an amount of the whole contract
+/// would rewrite what past months paid. Use the salary change (`payroll::salary`).
+pub const PAY_CHANGED_FROM_DATE: &str = "PAY_CHANGED_FROM_DATE";
+
+/// One amount of a row of `contracts` as it is paid today: before the start the one of the first day, after the end the
+/// one of the last day (the rule of [`crate::pay_changes`]).
+macro_rules! paid_today {
+    ($column:literal) => {
+        concat!(
+            "COALESCE((SELECT cpc.",
+            $column,
+            " FROM contract_pay_changes cpc WHERE cpc.tenant_id = contracts.tenant_id \
+                AND cpc.contract_id = contracts.id AND cpc.effective_from <= GREATEST(contracts.start_date, \
+                    LEAST((now() AT TIME ZONE 'Asia/Riyadh')::date, contracts.end_date)) \
+              ORDER BY cpc.effective_from DESC, cpc.change_no DESC LIMIT 1), contracts.",
+            $column,
+            ") AS ",
+            $column,
+            ", "
+        )
+    };
+}
+
 macro_rules! columns {
     () => {
-        "id, employee_id, contract_type, start_date, end_date, probation_end_date, weekly_hours, \
-         basic_salary, housing_allowance, other_allowances, employment_kind, work_days_per_week, eos_applies, \
+        concat!(
+        "id, employee_id, contract_type, start_date, end_date, probation_end_date, weekly_hours, ",
+        paid_today!("basic_salary"),
+        paid_today!("housing_allowance"),
+        paid_today!("other_allowances"),
+        "EXISTS (SELECT 1 FROM contract_pay_changes cpc WHERE cpc.tenant_id = contracts.tenant_id \
+                 AND cpc.contract_id = contracts.id) AS pay_is_dated, \
+         employment_kind, work_days_per_week, eos_applies, \
          (SELECT le.usual_daily_hours FROM employees e JOIN legal_entities le \
             ON le.tenant_id = e.tenant_id AND le.id = e.legal_entity_id \
           WHERE e.tenant_id = contracts.tenant_id AND e.id = contracts.employee_id) AS usual_daily_hours, \
          created_at, updated_at"
+        )
     };
 }
 
@@ -181,11 +211,17 @@ pub struct Contract {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub probation_end_date: Option<CivilDate>,
     pub weekly_hours: i32,
+    /// This and the two allowances: as paid today; before the contract starts the pay of its first day, after it ended
+    /// the one of its last day (T-0278).
     pub basic_salary: Money,
     pub housing_allowance: Money,
     pub other_allowances: Money,
     /// basic + housing + other.
     pub total_salary: Money,
+    /// T-0278: the pay changes from a date (also one still ahead), so the three amounts cannot be edited here: 409
+    /// PAY_CHANGED_FROM_DATE. Always sent (not required in the contract so that older mocks stay valid).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub pay_is_dated: bool,
     /// T-0244 S8. Always sent (not required in the contract so that older clients and mocks stay valid).
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub employment_kind: EmploymentKind,
@@ -358,6 +394,8 @@ pub(crate) async fn insert_with(
 /// Replaces every writable field. Needs `people.employee.write`. Audited when something changes.
 /// A new start or probation end forgets the probation periods the contract named (T-0211): they
 /// were counted from the old ones; HR names them again on the end terms.
+/// Once the pay changes from a date (T-0278), the amounts sent back unchanged keep the pay as it is recorded and another
+/// amount is 409 [`PAY_CHANGED_FROM_DATE`]: the row holds the pay of the first day, which past months were paid by.
 pub async fn update(
     ctx: &Ctx<'_>,
     meta: &RequestMeta,
@@ -371,9 +409,12 @@ pub async fn update(
         .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
     validate(input)?;
+    // First the person, as a salary change does: the pay read below is then the one that stands.
+    crate::employees::lock(&mut tx, employee_id).await?;
     let before = find(&mut tx, employee_id, id)
         .await?
         .ok_or_else(AppError::not_found)?;
+    refuse_other_pay(&before, input)?;
     refuse_open_ended_for_non_saudi(&mut tx, employee_id, input).await?;
     let kind = input.employment_kind.unwrap_or(before.employment_kind);
     if kind == EmploymentKind::PartTime && input.contract_type != ContractType::Fixed {
@@ -393,7 +434,9 @@ pub async fn update(
         .unwrap_or(before.work_days_per_week);
     let row = sqlx::query(concat!(
         "UPDATE contracts SET contract_type = $3, start_date = $4, end_date = $5, probation_end_date = $6, \
-           weekly_hours = $7, basic_salary = $8, housing_allowance = $9, other_allowances = $10, \
+           weekly_hours = $7, basic_salary = CASE WHEN $14 THEN basic_salary ELSE $8 END, \
+           housing_allowance = CASE WHEN $14 THEN housing_allowance ELSE $9 END, \
+           other_allowances = CASE WHEN $14 THEN other_allowances ELSE $10 END, \
            employment_kind = $11, work_days_per_week = $12, eos_applies = $13, \
            probation_periods = CASE WHEN start_date = $4 AND probation_end_date IS NOT DISTINCT FROM $6 \
                                     THEN probation_periods END \
@@ -413,6 +456,7 @@ pub async fn update(
     .bind(kind.db_value())
     .bind(work_days)
     .bind(eos_applies)
+    .bind(before.pay_is_dated)
     .fetch_one(&mut *tx)
     .await
     .map_err(write_failed("update contract", &[]))?;
@@ -443,6 +487,32 @@ pub async fn update(
     }
     tx.commit().await?;
     Ok(after)
+}
+
+/// See [`PAY_CHANGED_FROM_DATE`].
+fn refuse_other_pay(before: &Contract, input: &ContractInput) -> Result<(), AppError> {
+    if !before.pay_is_dated {
+        return Ok(());
+    }
+    let other = [
+        ("basic_salary", before.basic_salary != input.basic_salary),
+        (
+            "housing_allowance",
+            before.housing_allowance != input.housing_allowance,
+        ),
+        (
+            "other_allowances",
+            before.other_allowances != input.other_allowances,
+        ),
+    ];
+    match other.into_iter().find(|(_, differs)| *differs) {
+        None => Ok(()),
+        Some((field, _)) => Err(conflict(
+            field,
+            PAY_CHANGED_FROM_DATE,
+            "The pay of this contract changes from a date. Enter a salary change with its date instead.",
+        )),
+    }
 }
 
 async fn find(
@@ -676,6 +746,7 @@ fn to_contract(row: &sqlx::postgres::PgRow) -> Result<Contract, sqlx::Error> {
         other_allowances: other,
         total_salary: total(basic, housing, other)
             .ok_or_else(|| sqlx::Error::Decode("salary total overflows".into()))?,
+        pay_is_dated: row.try_get("pay_is_dated")?,
         employment_kind,
         work_days_per_week,
         eos_applies: row.try_get("eos_applies")?,

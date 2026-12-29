@@ -72,7 +72,7 @@ pub struct EmploymentEvent {
     pub event_type: EmploymentEventType,
     pub effective_date: CivilDate,
     pub changes: Vec<FieldChange>,
-    /// Why, when the line comes from a dated employment change; null otherwise.
+    /// Why, when the line comes from a dated employment change or a salary change from a date; null otherwise.
     pub reason: Option<String>,
     /// The dated employment change the line comes from. Left out when there is none.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -147,7 +147,35 @@ pub(crate) async fn append(
     effective_date: NaiveDate,
     changes: &[FieldChange],
 ) -> Result<Uuid, AppError> {
-    append_for(tx, employee_id, event_type, effective_date, changes, None).await
+    insert(
+        tx,
+        employee_id,
+        event_type,
+        effective_date,
+        changes,
+        (None, None),
+    )
+    .await
+}
+
+/// Like [`append`], with the reason HR wrote (a salary change, T-0278).
+pub(crate) async fn append_with_reason(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    event_type: EmploymentEventType,
+    effective_date: NaiveDate,
+    changes: &[FieldChange],
+    reason: &str,
+) -> Result<Uuid, AppError> {
+    insert(
+        tx,
+        employee_id,
+        event_type,
+        effective_date,
+        changes,
+        (Some(reason), None),
+    )
+    .await
 }
 
 /// Like [`append`], with the (reason, id) of the dated change behind the line.
@@ -158,6 +186,25 @@ pub(crate) async fn append_for(
     effective_date: NaiveDate,
     changes: &[FieldChange],
     cause: Option<(&str, Uuid)>,
+) -> Result<Uuid, AppError> {
+    insert(
+        tx,
+        employee_id,
+        event_type,
+        effective_date,
+        changes,
+        (cause.map(|(reason, _)| reason), cause.map(|(_, id)| id)),
+    )
+    .await
+}
+
+async fn insert(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    event_type: EmploymentEventType,
+    effective_date: NaiveDate,
+    changes: &[FieldChange],
+    (reason, employment_change_id): (Option<&str>, Option<Uuid>),
 ) -> Result<Uuid, AppError> {
     let changes = serde_json::to_value(changes).map_err(|_| AppError::internal())?;
     sqlx::query_scalar(
@@ -170,8 +217,8 @@ pub(crate) async fn append_for(
     .bind(event_type.db_value())
     .bind(effective_date)
     .bind(changes)
-    .bind(cause.map(|(reason, _)| reason))
-    .bind(cause.map(|(_, id)| id))
+    .bind(reason)
+    .bind(employment_change_id)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("append employment event"))

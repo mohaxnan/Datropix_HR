@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::common::query_failed;
 use crate::employees::full_name;
+use crate::pay_changes::{join_pay_on, pay_columns};
 use crate::payroll::ContractPay;
 
 /// One employee as an HR letter prints him.
@@ -43,20 +44,22 @@ pub async fn letter_facts(
     employee_id: Uuid,
     on: NaiveDate,
 ) -> Result<Option<LetterFacts>, AppError> {
-    let row = sqlx::query(
+    let row = sqlx::query(concat!(
         "SELECT e.id, e.employee_code, e.first_name_ar, e.second_name_ar, e.third_name_ar, e.family_name_ar, \
                 e.first_name_en, e.second_name_en, e.third_name_en, e.family_name_en, e.nationality, e.gender, \
                 e.status, e.hire_date, e.end_date, e.legal_entity_id, p.title_ar, p.title_en, \
-                c.id AS contract_id, c.contract_type, c.basic_salary, c.housing_allowance, c.other_allowances, \
-                c.weekly_hours \
+                c.id AS contract_id, c.contract_type, c.weekly_hours, ",
+        pay_columns!("c", "pay"),
+        " \
          FROM employees e \
          LEFT JOIN positions p ON p.tenant_id = e.tenant_id AND p.id = e.position_id \
          LEFT JOIN LATERAL ( \
              SELECT id, contract_type, basic_salary, housing_allowance, other_allowances, weekly_hours FROM contracts \
              WHERE tenant_id = e.tenant_id AND employee_id = e.id AND start_date <= $3 \
-             ORDER BY start_date DESC, created_at DESC LIMIT 1) c ON true \
-         WHERE e.tenant_id = $1 AND e.id = $2",
-    )
+             ORDER BY start_date DESC, created_at DESC LIMIT 1) c ON true ",
+        join_pay_on!("e.tenant_id", "c.id", "$3", "pay"),
+        " WHERE e.tenant_id = $1 AND e.id = $2"
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
     .bind(on)

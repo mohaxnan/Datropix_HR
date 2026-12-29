@@ -23,6 +23,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::common::{query_failed, write_failed};
+use crate::pay_changes::{join_pay_on, pay_total};
 use crate::{Ctx, EMPLOYEE_WRITE};
 
 pub const EMPLOYEE_LINK_USER: Action = Action::new("people.employee.link_user");
@@ -139,11 +140,15 @@ pub async fn contract_terms_on(
     employee_id: Uuid,
     on: NaiveDate,
 ) -> Result<Option<(i64, Option<NaiveDate>)>, AppError> {
-    let row: Option<(i64, Option<NaiveDate>)> = sqlx::query_as(
-        "SELECT basic_salary + housing_allowance + other_allowances, probation_end_date FROM contracts \
-         WHERE tenant_id = $1 AND employee_id = $2 AND start_date <= $3 AND (end_date IS NULL OR end_date >= $3) \
-         ORDER BY start_date DESC, created_at DESC LIMIT 1",
-    )
+    let row: Option<(i64, Option<NaiveDate>)> = sqlx::query_as(concat!(
+        "SELECT ",
+        pay_total!("c", "pay"),
+        ", c.probation_end_date FROM contracts c ",
+        join_pay_on!("c.tenant_id", "c.id", "$3", "pay"),
+        " WHERE c.tenant_id = $1 AND c.employee_id = $2 AND c.start_date <= $3 \
+           AND (c.end_date IS NULL OR c.end_date >= $3) \
+         ORDER BY c.start_date DESC, c.created_at DESC LIMIT 1"
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
     .bind(on)
@@ -160,11 +165,15 @@ pub async fn monthly_wages_on(
     employee_ids: &[Uuid],
     on: NaiveDate,
 ) -> Result<std::collections::HashMap<Uuid, i64>, AppError> {
-    let rows: Vec<(Uuid, i64)> = sqlx::query_as(
-        "SELECT DISTINCT ON (employee_id) employee_id, basic_salary + housing_allowance + other_allowances \
-         FROM contracts WHERE tenant_id = $1 AND employee_id = ANY($2) AND start_date <= $3 \
-           AND (end_date IS NULL OR end_date >= $3) ORDER BY employee_id, start_date DESC, created_at DESC",
-    )
+    let rows: Vec<(Uuid, i64)> = sqlx::query_as(concat!(
+        "SELECT DISTINCT ON (c.employee_id) c.employee_id, ",
+        pay_total!("c", "pay"),
+        " FROM contracts c ",
+        join_pay_on!("c.tenant_id", "c.id", "$3", "pay"),
+        " WHERE c.tenant_id = $1 AND c.employee_id = ANY($2) AND c.start_date <= $3 \
+           AND (c.end_date IS NULL OR c.end_date >= $3) \
+         ORDER BY c.employee_id, c.start_date DESC, c.created_at DESC"
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_ids)
     .bind(on)
