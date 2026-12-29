@@ -22,6 +22,8 @@ export interface Placed {
   why?: string;
   /** The group that paid him before the move, as the server says it. */
   from?: string;
+  /** The answer that named that group was lost. */
+  fromLost?: boolean;
 }
 
 /** What the page says when the panel closes. */
@@ -68,7 +70,7 @@ export function usePlacing(group: PayGroup, leaving?: { from: PayGroup; groups: 
       const refusal = placeRefusal(outcome.failure);
       // The answer of the try before was lost, and he is in the group: that try did it.
       if (refusal?.code === 'ALREADY_IN_GROUP' && wasLost.has(person.id)) {
-        all.set(person.id, { person, month, result: 'moved' });
+        all.set(person.id, { person, month, result: 'moved', fromLost: true });
         continue;
       }
       rest.push(person);
@@ -116,6 +118,8 @@ export function usePlacing(group: PayGroup, leaving?: { from: PayGroup; groups: 
         const other = leaving.groups.find((one) => one.id === id);
         lines.push(t('paySettings.people.cameFrom', { other: other ? groupName(other) : t('paySettings.people.unnamed'), group: groupName(leaving.from), names: names(others.filter((one) => one.from === id)) }));
       }
+      const lost = moved.filter(({ fromLost }) => fromLost);
+      if (lost.length > 0) lines.push(t('paySettings.people.cameFromLost', { group: groupName(leaving.from), names: names(lost) }));
     }
     if (unknown.length > 0) lines.push(t('paySettings.people.notKnown', { names: names(unknown) }));
     if (of('refused').length > 0) lines.push(t('paySettings.people.notMoved', { names: names(of('refused')) }));

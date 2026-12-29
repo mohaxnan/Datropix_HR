@@ -28,7 +28,7 @@ vi.mock('@/modules/auth/session', async (original) => ({
 const READ = [PERMISSION.employeeRead, PERMISSION.payrollRunRead];
 const HR = grantedPermissions([...READ, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 /** What stands in the ⋮ menu for every reader of a calculated run. */
-const OF_PAGE = ['الإضافات والحسميات والعمل الإضافي', 'اختيار موظفين', 'تفاصيل الحضور في المسير', 'فحص المسير قبل مُدد', 'ملاحظات المسير'];
+const OF_PAGE = ['الإضافات والاستقطاعات والعمل الإضافي', 'اختيار موظفين', 'تفاصيل الحضور في المسير', 'فحص المسير قبل مُدد', 'ملاحظات المسير'];
 const SWITCH = { name: 'جدول الرواتب الجديد' };
 
 function setWidth(wide: boolean) {

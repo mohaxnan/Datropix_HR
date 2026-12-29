@@ -55,7 +55,7 @@ async function loansFromRow(api: Api, user: User) {
   const details = await drawer(api.person.full_name_ar);
   await user.click(details.getByText('المزيد عن راتبه هذا الشهر'));
   await user.click(details.getByRole('button', { name: 'السلف' }));
-  const panel = await drawer('خصومات السلف');
+  const panel = await drawer('استقطاعات السلف');
   await panel.findAllByRole('region');
   return panel;
 }
@@ -121,7 +121,7 @@ describe('the loans after a tool was used', () => {
     await openLoans(api, user, withLoan[0]);
     const name = (id: string) => api.people.employees.find((one) => one.id === id)!.full_name_ar;
     for (const [index, id] of withLoan.entries()) {
-      const panel = await drawer('خصومات السلف');
+      const panel = await drawer('استقطاعات السلف');
       expect(await panel.findByText(name(id))).toBeInTheDocument();
       const next = panel.getByRole('button', { name: 'الموظف التالي' });
       expect(next).toHaveAttribute('aria-disabled', String(index === withLoan.length - 1));
@@ -203,10 +203,10 @@ describe('a sent run', () => {
     const { user } = api.show();
     await api.row();
     await toggleColumns(user, 'قسط سلفة');
-    await filterBy(user, 'لديهم إضافات أو خصومات هذا الشهر');
+    await filterBy(user, 'لديهم إضافات أو استقطاعات هذا الشهر');
     expect(shownPeople()).toContain(api.person.id);
     const choices = await exportChoices(user);
-    expect(choices).not.toContain('رفع إضافات وخصومات');
+    expect(choices).not.toContain('رفع إضافات واستقطاعات');
     expect(choices.some((name) => name.startsWith('ملف إكسل للظاهرين فقط'))).toBe(true);
     const panel = await loansFromRow(api, user);
     expect(panel.queryByRole('button', { name: /^تخطّي|^تعديل السلفة/ })).toBeNull();

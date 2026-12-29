@@ -48,7 +48,7 @@ describe('deleting a run that was never sent (T-0226)', () => {
     const { user, dialog } = await openDialog(api);
 
     expect(await dialog.findByText(`الرواتب المحسوبة: ${api.run.employee_count}`)).toBeInTheDocument();
-    expect(dialog.getByText('الإضافات والحسميات والعمل الإضافي المدخلة في المسير: 1')).toBeInTheDocument();
+    expect(dialog.getByText('الإضافات والاستقطاعات والعمل الإضافي المدخلة في المسير: 1')).toBeInTheDocument();
     expect(dialog.getByText('أقساط السلف واستردادها: 2')).toBeInTheDocument();
     expect(dialog.getByText('فروقات تصحيح قسائم سابقة: 1')).toBeInTheDocument();
     expect(dialog.queryByText(/^الجزاءات/)).toBeNull();
@@ -104,7 +104,7 @@ describe('deleting a run that was never sent (T-0226)', () => {
     await user.click(dialog.getByRole('checkbox', { name: SURE }));
     await user.click(dialog.getByRole('button', { name: CONFIRM }));
     expect(await dialog.findByText(/تغيّر المسير بعد عرض النتيجة/)).toBeInTheDocument();
-    expect(dialog.getByText('الإضافات والحسميات والعمل الإضافي المدخلة في المسير: 1')).toBeInTheDocument();
+    expect(dialog.getByText('الإضافات والاستقطاعات والعمل الإضافي المدخلة في المسير: 1')).toBeInTheDocument();
     expect(dialog.getByRole('checkbox', { name: SURE })).not.toBeChecked();
     expect(api.payroll.runs).toContain(api.run);
   });

@@ -67,7 +67,7 @@ describe("the page of the company's names", () => {
     expect(within(row(TILL)).getByRole('cell', { name: '1' })).toBeInTheDocument();
     expect(within(row(CASHIER)).getByText('بلا اسم إنجليزي')).toBeInTheDocument();
     expect(screen.queryByRole('rowheader', { name: new RegExp(UNIFORM) })).toBeNull();
-    expect(within(screen.getByRole('list', { name: 'الحسميات' })).getAllByRole('listitem')).toHaveLength(6);
+    expect(within(screen.getByRole('list', { name: 'الاستقطاعات' })).getAllByRole('listitem')).toHaveLength(6);
 
     await user.click(screen.getByRole('button', { name: 'موقوفة (1)' }));
     expect(within(row(UNIFORM)).getByRole('button', { name: `أعد استخدامه ${UNIFORM}` })).toBeInTheDocument();
@@ -86,7 +86,7 @@ describe("the page of the company's names", () => {
     await user.click(within(row(CASHIER)).getByRole('button', { name: /^عدّل الاسم/ }));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText(/المقفلة وقسائمها تبقى بالاسم القديم/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/نوع هذا الاسم: حسم/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/نوع هذا الاسم: استقطاع/)).toBeInTheDocument();
     await user.clear(nameField());
     await user.type(nameField(), 'فرق الكاشير');
     await user.type(within(dialog).getByLabelText(/الاسم بالإنجليزية/), 'Cashier difference');
@@ -219,7 +219,7 @@ describe('the entry form and the names', () => {
 
   async function openForm(api: Setup) {
     const view = renderScreen(<PayTab employee={api.employee} />, { client: api.client, permissions: ALL });
-    await view.user.click(await screen.findByRole('button', { name: 'إضافة حسم' }));
+    await view.user.click(await screen.findByRole('button', { name: 'إضافة استقطاع' }));
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByText(/ · مسودة$/);
     return { ...view, dialog, type: within(dialog).getByRole('combobox', { name: /^النوع/ }) };

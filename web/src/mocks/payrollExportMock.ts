@@ -223,6 +223,12 @@ export function createPayrollExportHandlers(db: PayrollDb, helpers: ExportHelper
   ];
 }
 
+/** Where his salary goes, as the payroll reads it (`PayslipEmployee.salary_destination`). */
+export function paidTo(db: PayrollDb, employeeId: string): Schemas['PaymentDestination'] {
+  const destination = storedDetails(db.people, employeeId).salary_destination;
+  return destination !== 'CASH' && !accountComplete(db.people, employeeId) ? 'MISSING_ACCOUNT' : destination;
+}
+
 const DESTINATIONS: ReadonlyArray<Schemas['PaymentDestination']> = ['BANK_ACCOUNT_KSA', 'PAYROLL_CARD', 'FOREIGN_BANK_ACCOUNT', 'CASH', 'MISSING_ACCOUNT'];
 const KINDS: ReadonlyArray<Schemas['EmploymentKind']> = ['FULL_TIME', 'PART_TIME'];
 
@@ -232,10 +238,7 @@ const KINDS: ReadonlyArray<Schemas['EmploymentKind']> = ['FULL_TIME', 'PART_TIME
  * Both add up to the people of the run.
  */
 export function peopleShares(db: PayrollDb, run: PayrollRun, slips: readonly Payslip[]) {
-  const destinationOf = (slip: Payslip): Schemas['PaymentDestination'] => {
-    const destination = storedDetails(db.people, slip.employee_id).salary_destination;
-    return destination !== 'CASH' && !accountComplete(db.people, slip.employee_id) ? 'MISSING_ACCOUNT' : destination;
-  };
+  const destinationOf = (slip: Payslip) => paidTo(db, slip.employee_id);
   const kindOf = (slip: Payslip): Schemas['EmploymentKind'] => {
     const paying = (db.people.contracts.get(slip.employee_id) ?? []).find(
       (contract) => contract.start_date <= run.period_end && (!contract.end_date || contract.end_date >= run.period_end),

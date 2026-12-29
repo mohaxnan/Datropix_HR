@@ -67,7 +67,7 @@ export function LoanDrawer({
   const running = loans.filter((loan) => isRunning(loan, run));
   const over = loans.filter((loan) => isOver(loan) && !running.includes(loan));
   const total = loanTotal(payslip);
-  const titleOf = useLoanTitle(loans);
+  const titleOf = useLoanTitle(running);
   // Until it is known whose loan it is, nothing is offered: nobody changes his own.
   const own = me.state.status === 'ready' && me.state.data.employee_id === person.id;
   const editable = month.loansOpen && can(PERMISSION.loansManage) && me.state.status === 'ready' && !own;
