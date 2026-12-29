@@ -60,8 +60,8 @@ describe('payroll calculation settings, as the server rules them (T-0251 S1)', (
   });
 
   it('keeps the pay group of the page in the address', () => {
-    expect(PAYROLL_PATHS.calculationSettings()).toBe('/payroll/calculation-settings');
-    expect(PAYROLL_PATHS.calculationSettings(GROUP)).toBe(`/payroll/calculation-settings?group=${GROUP}`);
+    expect(PAYROLL_PATHS.payGroup(GROUP)).toBe(`/payroll/pay-groups/${GROUP}`);
+    expect(PAYROLL_PATHS.payGroup(GROUP, 'people')).toBe(`/payroll/pay-groups/${GROUP}?part=people`);
     expect(readGroupQuery(`?group=${GROUP}`)).toBe(GROUP);
     expect(readGroupQuery('?group=x')).toBeNull();
     expect(PAYROLL_PATHS.newRun('e', '2026-11')).toBe('/payroll/runs?entity=e&new=2026-11');

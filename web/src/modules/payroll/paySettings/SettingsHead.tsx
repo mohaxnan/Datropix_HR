@@ -32,7 +32,7 @@ export function SettingsHead({
   const { t } = usePayrollTranslation();
   return (
     <header className="-mx-4 mb-6 border-b border-border bg-card px-4 md:-mx-8 md:-mt-5 md:px-8">
-      <div className={cn('flex flex-col gap-1.5 pb-5', first ? 'md:pt-7' : 'md:pt-5')}>
+      <div className={cn('flex flex-col gap-1.5 pt-3 pb-5', first ? 'md:pt-7' : 'md:pt-5')}>
         {first ? null : (
           <nav aria-label={t('paySettings.path')}>
             <ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
