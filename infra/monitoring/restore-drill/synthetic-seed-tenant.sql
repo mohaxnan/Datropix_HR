@@ -213,6 +213,13 @@ INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly
 SELECT tenant_id, id, 'INDEFINITE', DATE '2026-01-01', 48, 800000 FROM employees WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date)
 SELECT tenant_id, id, 'HIRE', DATE '2026-01-01' FROM employees WHERE tenant_id = :'tenant'::uuid;
+-- T-0278 S0 (migration 0125): a salary change per contract, after its first day (2026-01-01).
+INSERT INTO contract_pay_changes (tenant_id, contract_id, change_no, effective_from, basic_salary, housing_allowance, other_allowances,
+                                  reason, history_event_id, created_by_membership_id)
+SELECT c.tenant_id, c.id, 1, DATE '2026-06-01', 850000, 0, 0, 'Synthetic reason',
+       (SELECT e.id FROM employment_events AS e WHERE e.tenant_id = c.tenant_id AND e.employee_id = c.employee_id ORDER BY e.id LIMIT 1),
+       (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = c.tenant_id ORDER BY m.id LIMIT 1)
+FROM contracts AS c WHERE c.tenant_id = :'tenant'::uuid;
 -- T-0211 S1 (migration 0094): one probation end to decide per contract, with the opinion heard.
 INSERT INTO contract_reviews (tenant_id, employee_id, contract_id, subject, stage, due_date, opinion, opinion_at)
 SELECT tenant_id, employee_id, id, 'PROBATION_END', 0, DATE '2026-03-31', 'CONFIRM', now()
