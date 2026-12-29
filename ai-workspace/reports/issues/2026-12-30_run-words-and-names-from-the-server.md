@@ -7,7 +7,7 @@ Related:   T-0279 S2d (what the run with the real server found)
 Status:    OPEN, for claude-backend / claude-orch (`backend/**`, `contracts/**` are outside claude-web's zone)
 
 ## Description
-1. **One word for deductions.** The payroll pages now say «الاستقطاعات» everywhere. The files still say «الحسميات»: payslip PDF (`payslip_pdf.rs`),
+1. **One word for deductions.** The payroll pages say «الخصومات», as in the approved design («الاستقطاعات» only as the title of the ring in the run report). The files still say «الحسميات»: payslip PDF (`payslip_pdf.rs`),
    salary Excel (`run_table.rs`), correction PDF (`correction_pdf.rs`), and the reports crate. Unit tests there pin the old word (T-0168).
    The names of the lines («حسم الغياب» and the like) are the same on page and PDF by a test, so they stay until both change together. The upload
    template takes the kind «حسم»; the page quotes it as the template writes it.
