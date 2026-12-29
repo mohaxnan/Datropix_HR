@@ -47,6 +47,7 @@ pub mod letters;
 pub mod org_units;
 pub mod overview;
 pub mod papers;
+pub mod pay_changes;
 pub mod payroll;
 pub mod payroll_details;
 mod personal;

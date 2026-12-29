@@ -34,6 +34,7 @@ use crate::contracts::{self, Contract, ContractInput, ContractType, EmploymentKi
 use crate::employees::{full_name, lock};
 use crate::employment_changes::refuse_own_record;
 use crate::events::{self, EmploymentEventType, change};
+use crate::pay_changes::{join_pay_on, pay_columns};
 use crate::probation::{self, MovedDay, PauseDays, ProbationCalendar};
 use crate::{Ctx, EMPLOYEE_READ, EMPLOYEE_WRITE};
 
@@ -1159,21 +1160,24 @@ async fn open_due(
 }
 
 async fn candidates(tx: &mut TenantTx, employee: Option<Uuid>) -> Result<Vec<Candidate>, AppError> {
-    let rows = sqlx::query(
+    let rows = sqlx::query(concat!(
         "SELECT e.id AS employee_id, e.employee_code, e.first_name_ar, e.second_name_ar, e.third_name_ar, \
                 e.family_name_ar, e.first_name_en, e.second_name_en, e.third_name_en, e.family_name_en, \
                 e.nationality, c.id AS contract_id, c.contract_type, c.start_date, c.end_date, c.probation_end_date, \
                 c.probation_periods, c.renewal_clause_months, c.renewal_no, c.first_term_start_date, \
-                c.basic_salary, c.housing_allowance, c.other_allowances, c.weekly_hours, \
-                c.employment_kind, c.work_days_per_week, c.eos_applies \
+                c.weekly_hours, c.employment_kind, c.work_days_per_week, c.eos_applies, ",
+        pay_columns!("c", "pay"),
+        " \
          FROM employees e \
          JOIN LATERAL ( \
              SELECT * FROM contracts WHERE tenant_id = e.tenant_id AND employee_id = e.id \
-             ORDER BY start_date DESC, created_at DESC, id DESC LIMIT 1) c ON true \
-         WHERE e.tenant_id = $1 AND e.status = 'ACTIVE' AND ($2::uuid IS NULL OR e.id = $2) \
+             ORDER BY start_date DESC, created_at DESC, id DESC LIMIT 1) c ON true ",
+        // The pay a renewal goes on with: the one of the last day (T-0278), also when it starts after today.
+        join_pay_on!("e.tenant_id", "c.id", "COALESCE(c.end_date, 'infinity'::date)", "pay"),
+        " WHERE e.tenant_id = $1 AND e.status = 'ACTIVE' AND ($2::uuid IS NULL OR e.id = $2) \
            AND (c.probation_end_date IS NOT NULL OR c.end_date IS NOT NULL) \
-         ORDER BY e.employee_code, e.id",
-    )
+         ORDER BY e.employee_code, e.id"
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee)
     .fetch_all(&mut **tx)

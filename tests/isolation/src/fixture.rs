@@ -1241,6 +1241,20 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .execute(&mut *tx)
     .await
     .expect("contract review");
+    // T-0278 S0: his salary changed from a date.
+    sqlx::query(
+        "INSERT INTO contract_pay_changes (tenant_id, contract_id, change_no, effective_from, basic_salary, \
+         housing_allowance, other_allowances, reason, history_event_id, created_by_membership_id) \
+         VALUES ($1, $2, 1, DATE '2026-06-01', 110000, 0, 0, left($3, 300), $4, $5)",
+    )
+    .bind(id)
+    .bind(tenant.contract)
+    .bind(&tenant.marker)
+    .bind(tenant.employment_event)
+    .bind(tenant.owner_membership)
+    .execute(&mut *tx)
+    .await
+    .expect("salary change");
     // T-0244 S7: his salary held on a court order (the release probe closes it).
     tenant.salary_hold = sqlx::query_scalar(
         "INSERT INTO payroll_salary_holds (tenant_id, employee_id, from_month, reason_code, document_reference, share_bp, \

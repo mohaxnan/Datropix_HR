@@ -219,7 +219,7 @@ impl loans::PayrollMonths for LockedMonths {
 
 /// The runs `$4`, and the runs from the month `$3` on that pay the employee `$2`: of his legal entity and of his pay
 /// group in that month, or with his payslip. Trial runs only when they are in `$4`.
-macro_rules! runs_of_loan {
+macro_rules! runs_of_person {
     () => {
         concat!(
             "SELECT r.id, r.period_start, r.status, r.is_trial FROM payroll_runs r WHERE r.tenant_id = $1 \
@@ -234,9 +234,27 @@ macro_rules! runs_of_loan {
     };
 }
 
-const RUNS_OF_LOAN: &str = runs_of_loan!();
+const RUNS_OF_PERSON: &str = runs_of_person!();
 /// The same, held until the transaction ends.
-const HOLD_RUNS_OF_LOAN: &str = concat!(runs_of_loan!(), " FOR UPDATE OF r NOWAIT");
+const HOLD_RUNS_OF_PERSON: &str = concat!(runs_of_person!(), " FOR UPDATE OF r NOWAIT");
+
+/// A run that pays a person: (id, first day of its month, status).
+pub(crate) type PersonRun = (Uuid, NaiveDate, String);
+
+/// The runs that pay `employee` in the month starting `from` and later, never a trial run; with `hold` locked until the
+/// transaction ends, as a loan change holds them (409 `month` PAYROLL_BUSY, never waits). T-0278.
+pub(crate) async fn runs_paying(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    from: NaiveDate,
+    hold: bool,
+) -> Result<Vec<PersonRun>, AppError> {
+    let rows = runs_of_person(tx, hold, employee, from, &[]).await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, month, status, _)| (id, month, status))
+        .collect())
+}
 
 async fn runs_of_loan(
     tx: &mut TenantTx,
@@ -245,13 +263,27 @@ async fn runs_of_loan(
     from: NaiveDate,
     holders: &[Uuid],
 ) -> Result<Vec<loans::PayRun>, AppError> {
+    let rows = runs_of_person(tx, hold, employee, from, holders).await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, month, status, trial)| loan_run(id, month, &status, trial))
+        .collect())
+}
+
+/// (id, first day of the month, status, trial) of [`RUNS_OF_PERSON`].
+async fn runs_of_person(
+    tx: &mut TenantTx,
+    hold: bool,
+    employee: Uuid,
+    from: NaiveDate,
+    holders: &[Uuid],
+) -> Result<Vec<(Uuid, NaiveDate, String, bool)>, AppError> {
     let read = if hold {
-        sqlx::query_as(HOLD_RUNS_OF_LOAN)
+        sqlx::query_as(HOLD_RUNS_OF_PERSON)
     } else {
-        sqlx::query_as(RUNS_OF_LOAN)
+        sqlx::query_as(RUNS_OF_PERSON)
     };
-    let rows: Vec<(Uuid, NaiveDate, String, bool)> = read
-        .bind(tx.tenant().tenant_id.as_uuid())
+    read.bind(tx.tenant().tenant_id.as_uuid())
         .bind(employee)
         .bind(from)
         .bind(holders)
@@ -261,13 +293,9 @@ async fn runs_of_loan(
             if is_lock_not_available(&error) {
                 busy()
             } else {
-                query_failed("read the payroll runs of a loan")(error)
+                query_failed("read the payroll runs of a person")(error)
             }
-        })?;
-    let runs = rows.into_iter();
-    Ok(runs
-        .map(|(id, month, status, trial)| loan_run(id, month, &status, trial))
-        .collect())
+        })
 }
 
 /// A run as a loan sees it. A status this code does not know closes the month.

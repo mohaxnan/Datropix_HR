@@ -894,42 +894,38 @@ async fn the_migration_gives_the_award_back_to_full_time_contracts() {
     let person = employees::create(&ctx, &meta(), &employee("M1", a.legal_entity))
         .await
         .unwrap();
-    let full = contracts::create(
-        &ctx,
-        &meta(),
-        person.id,
-        &contract(Some(EmploymentKind::FullTime), 40, Some(5)),
-    )
-    .await
-    .unwrap();
-    let part = contracts::create(
-        &ctx,
-        &meta(),
-        person.id,
-        &ContractInput {
-            start_date: date(2027, 1, 1),
-            end_date: Some(date(2027, 12, 31)),
-            ..contract(Some(EmploymentKind::PartTime), 10, Some(5))
-        },
-    )
-    .await
-    .unwrap();
-    // A void clause saved before the rule existed (only raw SQL can write it now).
+    // Written by SQL: the service of today reads tables that are younger than 0105. The first one has the void clause saved
+    // before the rule existed.
     let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
-    sqlx::query("UPDATE contracts SET eos_applies = false WHERE tenant_id = $1 AND id = $2")
+    let mut ids = Vec::new();
+    for (kind, start, end, hours) in [
+        ("FULL_TIME", date(2026, 1, 1), date(2026, 12, 31), 40),
+        ("PART_TIME", date(2027, 1, 1), date(2027, 12, 31), 10),
+    ] {
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, end_date, weekly_hours, \
+               basic_salary, employment_kind, work_days_per_week, eos_applies) \
+             VALUES ($1, $2, 'FIXED', $3, $4, $5, 300000, $6, 5, false) RETURNING id",
+        )
         .bind(a.tenant.tenant_id.as_uuid())
-        .bind(full.id)
-        .execute(&mut *tx)
+        .bind(person.id)
+        .bind(start.as_naive())
+        .bind(end.as_naive())
+        .bind(hours)
+        .bind(kind)
+        .fetch_one(&mut *tx)
         .await
         .unwrap();
+        ids.push(id);
+    }
     tx.commit().await.unwrap();
 
     db::migrations::MIGRATOR.run(db.migrator()).await.unwrap();
 
     let after = contracts::list(&ctx, person.id).await.unwrap().items;
     let flag = |id| after.iter().find(|c| c.id == id).unwrap().eos_applies;
-    assert!(flag(full.id));
-    assert!(!flag(part.id));
+    assert!(flag(ids[0]));
+    assert!(!flag(ids[1]));
 }
 
 /// T-0116 s845-2: neither reveal of an identity number answers for another company's employee, nor for a

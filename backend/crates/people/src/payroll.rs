@@ -23,6 +23,7 @@ use crate::common::query_failed;
 use crate::contracts::EmploymentKind;
 use crate::crypto::{IBAN, IQAMA, NATIONAL_ID};
 use crate::insights::{name_columns, to_ref};
+use crate::pay_changes::{join_pay_on, pay_columns};
 use crate::payroll_details::{
     FOREIGN_ACCOUNT, PAYROLL_CARD_NUMBER, SalaryDestination, account_complete_sql,
 };
@@ -47,6 +48,8 @@ pub struct PayrollEmployee {
     pub hire_date: NaiveDate,
     pub end_date: Option<NaiveDate>,
     pub legal_entity_id: Uuid,
+    /// The last day of [`Self::contract`], when it has one: nothing dated after it is paid.
+    pub contract_end: Option<NaiveDate>,
     /// `None` = no contract covers the period.
     pub contract: Option<ContractPay>,
     /// GOSI contribution periods before 2024-07-03 anywhere (T-0244 S8); `None` = unknown.
@@ -97,14 +100,24 @@ pub async fn employees_for_period(
 ) -> Result<Vec<PayrollEmployee>, AppError> {
     let rows = sqlx::query(concat!(
         "SELECT e.id, e.employee_code, e.nationality, e.hire_date, e.end_date, e.legal_entity_id, \
-                e.gosi_prior_periods, c.id AS contract_id, c.basic_salary, c.housing_allowance, c.other_allowances, c.weekly_hours \
+                e.gosi_prior_periods, c.id AS contract_id, c.end_date AS contract_end, c.weekly_hours, ",
+        pay_columns!("c", "pay"),
+        " \
          FROM employees e \
          LEFT JOIN LATERAL ( \
-             SELECT id, basic_salary, housing_allowance, other_allowances, weekly_hours FROM contracts \
+             SELECT id, end_date, basic_salary, housing_allowance, other_allowances, weekly_hours FROM contracts \
              WHERE tenant_id = e.tenant_id AND employee_id = e.id AND start_date <= $4 \
                AND (end_date IS NULL OR end_date >= $3) \
-             ORDER BY start_date DESC, created_at DESC LIMIT 1) c ON true \
-         WHERE e.tenant_id = $1 AND e.legal_entity_id = $2 AND",
+             ORDER BY start_date DESC, created_at DESC LIMIT 1) c ON true ",
+        // T-0278: a change from a date counts for the month when it is in force on the last paid day, as a
+        // recurring component does (`payroll::components`); one after the last day of the contract never is (q970-4).
+        join_pay_on!(
+            "e.tenant_id",
+            "c.id",
+            "LEAST(e.end_date, c.end_date, $4)",
+            "pay"
+        ),
+        " WHERE e.tenant_id = $1 AND e.legal_entity_id = $2 AND",
         employed_in_period!(),
         "AND ($5::uuid IS NULL OR e.id = $5) \
          ORDER BY e.employee_code"
@@ -137,6 +150,7 @@ pub async fn employees_for_period(
                 hire_date: row.try_get("hire_date")?,
                 end_date: row.try_get("end_date")?,
                 legal_entity_id: row.try_get("legal_entity_id")?,
+                contract_end: row.try_get("contract_end")?,
                 contract,
                 gosi_prior_periods: row.try_get("gosi_prior_periods")?,
             })

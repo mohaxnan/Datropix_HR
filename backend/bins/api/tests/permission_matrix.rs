@@ -374,6 +374,12 @@ const MONTH_ORDER_ELSEWHERE: [(&str, &str); 4] = [
     ),
 ];
 
+/// T-0278 S0: a salary change needs the version read just before it, so one body fits one caller only. Every default role
+/// (owner, hr_admin and hr_officer allowed through `people.employee.write` + `payroll.run.read`; manager, employee 403)
+/// and another company (404) are in crates/payroll tests/salary_db.rs.
+const SALARY_CHANGE_ELSEWHERE: [(&str, &str); 1] =
+    [("POST", "/v1/payroll/employees/{employee_id}/salary-changes")];
+
 /// T-0262 S2: the two calls that carry a roster Excel file (raw bytes, not JSON): every default role, another
 /// company and a member without a role are in tests/roster_import_api.rs.
 const ROSTER_FILE_OWNED: [(&str, &str); 2] = [
@@ -2015,6 +2021,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "GET",
             "/v1/payroll/employees/{employee_id}/pay-history",
             format!("/v1/payroll/employees/{employee}/pay-history?year=2026"),
+            None,
+            HR,
+        ),
+        // T-0278 S0: the pay to fill the form of a salary change (`people.employee.write` + `payroll.run.read`).
+        case(
+            "GET",
+            "/v1/payroll/employees/{employee_id}/salary",
+            format!("/v1/payroll/employees/{employee}/salary"),
             None,
             HR,
         ),
@@ -6733,6 +6747,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(FILE_OWNED.iter())
         .chain(ENTRY_FILE_OWNED.iter())
         .chain(MONTH_ORDER_ELSEWHERE.iter())
+        .chain(SALARY_CHANGE_ELSEWHERE.iter())
         .chain(ROSTER_FILE_OWNED.iter())
         .chain(FILE_UPDATE_OWNED.iter())
         .chain(DRAFT_OWNED.iter())

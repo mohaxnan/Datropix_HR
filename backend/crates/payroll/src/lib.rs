@@ -104,6 +104,7 @@ pub mod run_delete;
 pub mod run_operations;
 pub mod run_table;
 pub mod runs;
+pub mod salary;
 pub mod sending;
 pub mod sick_review;
 pub mod skip_items;
