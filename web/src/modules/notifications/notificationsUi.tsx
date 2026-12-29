@@ -70,6 +70,7 @@ const KIND_ICONS: Record<string, LucideIcon> = {
   LOAN_CONSENT_ANSWERED: HandCoinsIcon,
   EMAIL_DELIVERY_FAILING: MailWarningIcon,
   PUNCH_REMINDER: FingerprintIcon,
+  ATTENDANCE_SHEET_REMINDER: BellRingIcon,
 };
 
 /** The kind's icon (a bell for a kind this build does not know). */
@@ -128,6 +129,7 @@ export function useNotificationText() {
       letter,
       date,
       period,
+      entity,
       // T-0148: tasks carry their number only (the title is read on the task page).
       task: p.task_number ?? '',
       within: phrase,

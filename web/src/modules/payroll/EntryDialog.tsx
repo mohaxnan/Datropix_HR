@@ -6,6 +6,7 @@ import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, NETWORK_FAILURE, callApi } from '@/lib/apiResult';
 import { useTodayCivilDate } from '@/lib/date';
+import { toLatinDigits } from '@/lib/digits';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { EmployeeSelect, useMonthLabel } from '@/modules/time/timeUi';
 import { sameName } from './entryName';
@@ -27,6 +28,8 @@ import {
   parseOvertime,
   PRIOR_OVERPAYMENT,
   parseSar,
+  reasonError,
+  sarInputValue,
   validateEntry,
 } from './payrollModel';
 import {
@@ -39,6 +42,7 @@ import {
   type RunEntryInput,
   type RunEntryUpdate,
 } from './payrollTypes';
+import { DrawerForm } from './run/SideDrawer';
 import { useEntryNames } from './useEntryNames';
 import { MAX_PEOPLE_AN_ENTRY, peopleAt } from './runSelectionModel';
 import { entryText, useLineLabel } from './payrollUi';
@@ -53,6 +57,9 @@ interface LostSave {
   /** The entries that were there before: an equal one among them is not this save. */
   before: ReadonlySet<string>;
 }
+
+/** The entries in work days have no name of their own, only these codes. */
+const isDaysCode = (code: string) => code === 'WORK_DAYS_ADDED' || code === 'WORK_DAYS_DEDUCTED';
 
 const NO_FILES: AttachmentsSummary = { loaded: false, pending: 0, notUploaded: 0, attached: 0, checkFailed: 0 };
 
@@ -73,8 +80,11 @@ function valuesOf(entry: RunEntry, label: string): EntryValues {
   };
 }
 
-/** Only what differs from the stored entry; null = nothing does. */
-function changesOf(entry: RunEntry, next: RunEntryInput): Omit<RunEntryUpdate, 'expected_version'> | null {
+/**
+ * Only what differs from the stored entry; null = nothing does. `valueOnly`: the form asks the amount and nothing else, so
+ * a name or a note that somebody changed meanwhile is not put back (q967-1).
+ */
+function changesOf(entry: RunEntry, next: RunEntryInput, valueOnly: boolean): Omit<RunEntryUpdate, 'expected_version'> | null {
   const out: Omit<RunEntryUpdate, 'expected_version'> = {};
   if (entry.kind === 'OVERTIME') {
     if (next.overtime_minutes !== entry.overtime_minutes) out.overtime_minutes = next.overtime_minutes;
@@ -82,12 +92,12 @@ function changesOf(entry: RunEntry, next: RunEntryInput): Omit<RunEntryUpdate, '
     if (next.days !== entry.days) out.days = next.days;
   } else {
     if (next.amount !== entry.amount) out.amount = next.amount;
-    if (!next.code) Object.assign(out, { name_ar: next.name_ar, name_en: next.name_en });
-    else if (next.code !== entry.code) out.code = next.code;
+    if (!valueOnly && !next.code) Object.assign(out, { name_ar: next.name_ar, name_en: next.name_en });
+    else if (!valueOnly && next.code !== entry.code) out.code = next.code;
   }
   // The stored date belongs to the stored amount: with another one it is sent again.
   if (next.consent_on && (next.consent_on !== entry.consent_on || 'amount' in out || 'code' in out)) out.consent_on = next.consent_on;
-  if ((next.note ?? '') !== (entry.note ?? '')) out.note = next.note ?? '';
+  if (!valueOnly && (next.note ?? '') !== (entry.note ?? '')) out.note = next.note ?? '';
   return Object.keys(out).length > 0 ? out : null;
 }
 
@@ -122,6 +132,8 @@ export function EntryDialog({
   onEdited,
   onStale,
   source,
+  drawer = false,
+  item,
 }: {
   /** The month the entry goes to; null while none is chosen (employee's file only). */
   run: PayrollRun | null;
@@ -154,6 +166,13 @@ export function EntryDialog({
   onStale?: () => void;
   /** Where it is typed, for the audit row (T-0244 S3); left out = the list of entries. */
   source?: EntrySource;
+  /** As a drawer beside the table instead of a dialog over it. */
+  drawer?: boolean;
+  /**
+   * The item is chosen already (T-0278 S3): only its amount and the reason are asked. `whose` stands at the top; what
+   * belongs to the entry besides (another name, days instead of an amount, files) is in the list of entries.
+   */
+  item?: { code: string; label: string; whose: ReactNode };
 }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
@@ -165,6 +184,7 @@ export function EntryDialog({
     // The form checks one employee; `submitMany` sends the whole group.
     employee_id: employeeId ?? people?.keys().next().value ?? '',
     kind: initialKind ?? EMPTY_ENTRY.kind,
+    ...(item && initialKind !== 'OVERTIME' ? (isDaysCode(item.code) ? { unit: 'DAYS' as const } : { code: item.code, name: item.label }) : {}),
   });
   const [errors, setErrors] = useState<EntryErrors>({});
   const [saving, setSaving] = useState(false);
@@ -195,8 +215,8 @@ export function EntryDialog({
   const set = <K extends keyof EntryValues>(key: K, value: EntryValues[K]) => setValues((prev) => ({ ...prev, [key]: value }));
   // Another kind has other fields (`name` comes with T-0180); only "other" needs the note.
   useClearedErrors(values, setErrors, {
-    kind: ['code', 'name', 'amount', 'days', 'hours', 'note'],
-    unit: ['code', 'name', 'amount', 'days', 'note'],
+    kind: ['code', 'name', 'amount', 'days', 'hours', 'note', 'reason'],
+    unit: ['code', 'name', 'amount', 'days', 'note', 'reason'],
     code: ['note'],
   });
   // "Not paid in this month" is about one month only: choosing another month clears it.
@@ -236,7 +256,7 @@ export function EntryDialog({
   }
 
   async function submitEdit(before: RunEntry, next: RunEntryInput, target: PayrollRun): Promise<boolean> {
-    const change = changesOf(before, next);
+    const change = changesOf(before, next, !!item);
     if (!change) {
       onClose(false);
       return false;
@@ -246,7 +266,7 @@ export function EntryDialog({
     setRefusal(null);
     setMeanwhile(null);
     // The same change sent again after a lost answer changes nothing more.
-    const body: RunEntryUpdate = { ...change, expected_version: before.version ?? 0 };
+    const body: RunEntryUpdate = { ...change, expected_version: before.version ?? 0, reason: values.reason.trim() };
     const outcome = await callApi(() => payrollApi.updateEntry(client, target.id, before.id, body, source));
     if (outcome.ok) {
       onEdited?.(before, { ...outcome.data, file_count: outcome.data.file_count ?? before.file_count, unusable_file_count: outcome.data.unusable_file_count ?? before.unusable_file_count });
@@ -269,7 +289,7 @@ export function EntryDialog({
     const shown = entryServerErrors(details);
     if (Object.keys(shown).length > 0) {
       setErrors(shown);
-      if (shown.name) set('code', '');
+      if (shown.name && !item) set('code', '');
       return true;
     }
     setFailure(outcome.failure);
@@ -349,14 +369,34 @@ export function EntryDialog({
     return false;
   }
 
+  /** The server wants a note that says what this item is; a form without a note field takes the reason, and says so. */
+  const reasonIsNote = !!item && !editing && !overtime && (inDays || isOtherEntryCode(code));
+
+  /** The form as it would be sent. */
+  function check() {
+    const reason = values.reason.trim();
+    // Of a named item only the reason is asked; where the entry must also say what it is, the reason says it.
+    const says = item && !values.note.trim() ? { note: reasonIsNote ? reason : '' } : {};
+    return validateEntry({ ...values, ...says, code, name_en: asksEnglish ? values.name_en : '' });
+  }
+  // The server keeps no reason of a change that changes nothing: then there is nothing to save (q966-6).
+  const wouldBe = editing ? check().body : undefined;
+  const unchanged = !!editing && !!wouldBe && !changesOf(editing, wouldBe, !!item);
+
   async function submit() {
     if (saved) {
       await leave(saved.entry, saved.run);
       return false;
     }
-    const checked = validateEntry({ ...values, code, name_en: asksEnglish ? values.name_en : '' });
-    setErrors(checked.errors);
-    if (!checked.body) return true;
+    const reason = values.reason.trim();
+    const checked = check();
+    if (unchanged) return false;
+    const unclear = reasonError(reason, editing ? 'edit' : 'add');
+    const wrong: EntryErrors = { ...checked.errors, ...(unclear ? { reason: unclear } : {}) };
+    if (item) delete wrong.note;
+    setErrors(wrong);
+    if (!checked.body || unclear) return true;
+    checked.body.reason = reason;
     if (!run) {
       onMissingRun?.();
       return false;
@@ -410,7 +450,7 @@ export function EntryDialog({
     if (Object.keys(shown).length > 0) {
       setErrors(shown);
       // The picked name is gone: what stands in the field is then a typed name.
-      if (shown.name) set('code', '');
+      if (shown.name && !item) set('code', '');
       return true;
     }
     setFailure(outcome.failure);
@@ -420,6 +460,8 @@ export function EntryDialog({
   const other = !overtime && !inDays && isOtherEntryCode(code);
   const shownName = known ? labelOf(known) : values.name.trim();
   const amount = inDays ? null : parseSar(values.amount);
+  const typed = toLatinDigits(values.amount.trim());
+  const understood = amount === null || typed === formatSar(amount) || typed === sarInputValue(amount) ? null : formatSar(amount);
   const days = inDays ? parseDays(values.days) : null;
   const minutes = parseOvertime(values.hours);
   const month = run ? monthLabel(run.month) : '';
@@ -447,8 +489,10 @@ export function EntryDialog({
   const alsoOnSheet = !fromSheet ? [] : (people ? group : [values.employee_id]).filter((id) => (fromSheet.get(id) ?? 0) > 0);
   const namesOf = (ids: readonly string[]) => ids.map((id) => people?.get(id) ?? '').join(t('common.comma'));
 
+  const Form = drawer ? DrawerForm : FormDialog;
+  const amountError = errors.amount ? t(item && !values.amount.trim() ? 'drawer.amountError' : errors.amount) : undefined;
   return (
-    <FormDialog
+    <Form
       title={title(values.kind)}
       description={saved ? undefined : description}
       saving={saving || uploading}
@@ -460,11 +504,18 @@ export function EntryDialog({
       onClose={() => (saved ? void leave(saved.entry, saved.run) : onClose(lost !== null || unsure))}
       hideCancel={saved !== null}
       onSubmit={submit}
+      submitDisabled={unchanged}
       submitLabel={saved ? t('files.done') : found ? t('lost.saveAnother') : submitLabel?.(values.kind)}
       stickyActions
     >
+      {item?.whose}
       {saved ? null : (
         <>
+          {item && errors.name ? (
+            <InlineMessage tone="danger" role="alert">
+              {t(errors.name)}
+            </InlineMessage>
+          ) : null}
           {lost && found ? (
             <InlineMessage tone="warning" role="alert">
               <p>
@@ -560,7 +611,7 @@ export function EntryDialog({
               )}
             </Field>
           )}
-          {!overtime && !inDays ? (
+          {!item && !overtime && !inDays ? (
             <>
               <Field
                 label={t('entries.typeLabel')}
@@ -603,10 +654,16 @@ export function EntryDialog({
               {(control) => <Input {...control} ref={valueRef} inputMode="numeric" dir="ltr" value={values.days} onChange={(event) => set('days', event.target.value)} />}
             </Field>
           ) : (
-            <Field label={t('entries.amountLabel')} hint={t('entries.amountHint')} required error={errors.amount ? t(errors.amount) : undefined}>
-              {(control) => <Input {...control} ref={valueRef} inputMode="decimal" dir="ltr" value={values.amount} onChange={(event) => setAmount(event.target.value)} />}
+            <Field label={t(item ? 'drawer.amount' : 'entries.amountLabel')} hint={item ? undefined : t('entries.amountHint')} required error={amountError}>
+              {(control) => <Input {...control} ref={valueRef} inputMode="decimal" dir="ltr" placeholder={item ? '0.00' : undefined} value={values.amount} onChange={(event) => setAmount(event.target.value)} />}
             </Field>
           )}
+          {/* What was understood, before it is saved. Always mounted, so a screen reader announces it. */}
+          {item && !overtime && !inDays ? (
+            <p role="status" className="-mt-2 text-sm text-muted-foreground empty:hidden">
+              {understood === null ? null : t('drawer.understood', { amount: understood })}
+            </p>
+          ) : null}
           {/*
             Beside the hours, before saving (walk 10, fault 5): at the end of the dialog it stood below the files and
             the preview, out of sight. Always mounted, so a screen reader announces it when the answer comes.
@@ -625,7 +682,7 @@ export function EntryDialog({
                 )
               ) : null}
             </div>
-          ) : (
+          ) : item ? null : (
             <Button type="button" variant="ghost" size="sm" className="-mt-2 self-start text-primary max-sm:h-11" onClick={switchUnit}>
               {t(inDays ? 'entries.useAmount' : 'entries.useDays')}
             </Button>
@@ -639,14 +696,22 @@ export function EntryDialog({
               </Field>
             )
           ) : null}
-          <Field
+          <Field label={t(editing ? 'reason.editLabel' : 'reason.label')} hint={t(reasonIsNote ? 'reason.hintNote' : 'reason.hint')} required error={errors.reason ? t(errors.reason) : undefined}>
+            {(control) => <Input {...control} value={values.reason} maxLength={reasonIsNote ? 200 : 300} onChange={(event) => set('reason', event.target.value)} />}
+          </Field>
+          {unchanged && values.reason.trim() ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {t('edit.nothing')}
+            </p>
+          ) : null}
+          {item ? null : <Field
             label={t('col.note')}
             hint={t(inDays ? 'entries.noteDaysHint' : other ? 'entries.noteOtherHint' : 'entries.noteHint')}
             required={other || inDays}
             error={errors.note ? t(errors.note) : undefined}
           >
             {(control) => <Input {...control} value={values.note} onChange={(event) => set('note', event.target.value)} />}
-          </Field>
+          </Field>}
           {/* It appears while the name is typed: after the other fields, so that Tab goes from the name to the amount. */}
           {asksEnglish ? (
             <Field label={t('entries.nameEnLabel')} hint={t('entries.nameEnHint')} error={errors.name_en ? t(errors.name_en) : undefined}>
@@ -655,7 +720,7 @@ export function EntryDialog({
               )}
             </Field>
           ) : null}
-          {overtime || inDays ? null : <EntryNamesLink />}
+          {item || overtime || inDays ? null : <EntryNamesLink />}
           {people ? (
             <details className="text-sm">
               <summary className="cursor-pointer rounded-input py-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -667,7 +732,7 @@ export function EntryDialog({
         </>
       )}
       {/* A file belongs to one entry: a group adds its files later; a stored entry has its own files button. */}
-      {people || editing ? null : (
+      {people || editing || item ? null : (
         <EntryFilesField
           entryId={saved?.entry.id ?? null}
           onSummaryChange={(summary) => {
@@ -682,7 +747,7 @@ export function EntryDialog({
           <InlineMessage tone={uploading || allArrived ? 'success' : 'warning'}>
             {t(uploading || allArrived ? 'files.savedUploading' : 'files.savedNotUploaded')}
           </InlineMessage>
-        ) : preview ? (
+        ) : preview && !item ? (
           <InlineMessage tone="info">
             <p className="font-semibold">{t('add.before')}</p>
             <p>{preview}</p>
@@ -698,7 +763,7 @@ export function EntryDialog({
           <InlineMessage tone="warning">{people ? t('many.dup', { names: namesOf(twice) }) : t('pre.dup')}</InlineMessage>
         ) : null}
       </div>
-    </FormDialog>
+    </Form>
   );
 }
 
@@ -777,6 +842,8 @@ export function DeleteEntryDialog({
   const monthLabel = useMonthLabel();
   const lineLabel = useLineLabel();
   const [saving, setSaving] = useState(false);
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const closed = !!failure && entryRefusalOf(failure.details) === 'closed';
   const trial = !!failure && entryRefusalOf(failure.details) === 'trial';
@@ -784,9 +851,12 @@ export function DeleteEntryDialog({
   const changed = !!failure && failure.details.some(({ code }) => code === 'STALE_VERSION');
 
   async function submit() {
+    const unclear = reasonError(reason, 'delete');
+    setError(unclear);
+    if (unclear) return true;
     setSaving(true);
     setFailure(null);
-    const outcome = await callDelete(() => payrollApi.deleteEntry(client, entry.run_id, entry.id, entry.version ?? 0, source));
+    const outcome = await callDelete(() => payrollApi.deleteEntry(client, entry.run_id, entry.id, entry.version ?? 0, reason.trim(), source));
     setSaving(false);
     // Already gone (another tab) = the wanted result.
     if (outcome.ok || outcome.failure.code === 'NOT_FOUND') {
@@ -828,6 +898,21 @@ export function DeleteEntryDialog({
           {t('trial.noEntries')}
         </InlineMessage>
       ) : null}
+      {changed ? null : (
+        <Field label={t('reason.deleteLabel')} hint={t('reason.hint')} required error={error ? t(error) : undefined}>
+          {(control) => (
+            <Input
+              {...control}
+              value={reason}
+              maxLength={300}
+              onChange={(event) => {
+                setReason(event.target.value);
+                setError(null);
+              }}
+            />
+          )}
+        </Field>
+      )}
     </FormDialog>
   );
 }

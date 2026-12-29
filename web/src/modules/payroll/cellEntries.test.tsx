@@ -13,6 +13,7 @@ import { PayrollRunPage } from './PayrollRunPage';
 import { formatSar } from './payrollModel';
 import { payrollApi } from './payrollApi';
 import type { RunEntryInput } from './payrollTypes';
+import { confirmWith } from './run/runPageTestKit';
 
 // The way back from the run's table (q444-1): a cell opens what was entered in it, and deletes it.
 vi.setConfig({ testTimeout: 30_000 });
@@ -65,7 +66,7 @@ describe('taking a wrong entry back from the table', () => {
     await user.click(list.getByRole('button', { name: /^حذف/ }));
     expect(api.db.entries).toHaveLength(1);
     const confirm = within(await screen.findByRole('dialog', { name: /^حذف/ }));
-    await user.click(confirm.getByRole('button', { name: 'حذف' }));
+    await confirmWith(user, confirm, 'حذف');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(api.db.entries).toEqual([]);
     expect(screen.queryByText('+5,000.00')).toBeNull();
@@ -79,16 +80,17 @@ describe('taking a wrong entry back from the table', () => {
     await api.add({ amount: 2_000 });
     await api.calculate();
     const { user } = api.show();
-    await user.click(await screen.findByRole('button', { name: `5,020.00 أُدخل هذا الشهر عدّل أو احذف (${api.name})` }));
+    await user.click(await screen.findByRole('button', { name: `5,020.00 (فاتورة هاتف، ${api.name})` }));
     const list = within(await screen.findByRole('dialog'));
-    expect(list.getAllByRole('listitem')).toHaveLength(2);
+    expect(list.getAllByRole('button', { name: /^تعديل/ })).toHaveLength(2);
     expect(list.queryByText('لم يُحسب بعد')).toBeNull();
     await user.click(list.getAllByRole('button', { name: /^حذف/ })[0]!);
-    await user.click(within(await screen.findByRole('dialog', { name: /^حذف/ })).getByRole('button', { name: 'حذف' }));
-    // The other one is still there, so the list stays.
-    await waitFor(() => expect(list.getAllByRole('listitem')).toHaveLength(1));
+    await confirmWith(user, within(await screen.findByRole('dialog', { name: /^حذف/ })), 'حذف');
+    // The amount stays what was calculated, and says that it is not up to date.
+    await waitFor(() => expect(list.getAllByRole('button', { name: /^تعديل/ })).toHaveLength(1));
+    expect(list.getByText(/تغيّر ما أُدخل بعد آخر حساب/)).toBeInTheDocument();
     await user.click(list.getByRole('button', { name: 'إغلاق' }));
-    expect(await screen.findByRole('button', { name: /^20\.00 أُدخل هذا الشهر/ })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('button', { name: `5,020.00 (فاتورة هاتف، ${api.name})` })).toHaveFocus());
     // What was deleted is still in the net: said, but there is nothing to open.
     expect(screen.getByText('-5,000.00')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^-5,000/ })).toBeNull();
@@ -107,8 +109,8 @@ describe('taking a wrong entry back from the table', () => {
     expect(list.getByText(/full hourly wage plus half the hourly basic salary/)).toBeInTheDocument();
     await user.click(list.getByRole('button', { name: 'Close' }));
     await user.click(screen.getByRole('button', { name: 'Recalculate' }));
-    // How the value came about: the hours in the row; behind the amount, what one of them was worth.
-    await screen.findByRole('button', { name: /^2:00 h entered this month/ });
+    // How the value came about: behind the amount, the hours and what one of them was worth.
+    await waitFor(() => expect(screen.queryByRole('button', { name: /not calculated yet/ })).toBeNull());
     const line = api.db.payslips.get(api.run.id)!.find((slip) => slip.employee_id === api.db.entries[0]!.employee_id)!.lines.find((one) => one.code === 'OVERTIME')!;
     await user.click(screen.getAllByRole('button', { name: new RegExp(`^${formatSar(line.amount)} \\(Overtime,`) })[0]!);
     const parts = await screen.findByRole('dialog');
@@ -127,10 +129,10 @@ describe('taking a wrong entry back from the table', () => {
     await api.add();
     await api.calculate();
     const { user } = api.show();
-    await user.click(await screen.findByRole('button', { name: /أُدخل هذا الشهر/ }));
+    await user.click(await screen.findByRole('button', { name: `5,000.00 (فاتورة هاتف، ${api.name})` }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^حذف/ }));
     const confirm = within(await screen.findByRole('dialog', { name: /^حذف/ }));
-    await user.click(confirm.getByRole('button', { name: 'حذف' }));
+    await confirmWith(user, confirm, 'حذف');
     expect(await confirm.findByRole('alert')).toBeInTheDocument();
     expect(api.db.entries).toHaveLength(1);
   });
@@ -140,12 +142,12 @@ describe('taking a wrong entry back from the table', () => {
     await api.add();
     await api.calculate();
     const { user } = api.show();
-    await user.click(await screen.findByRole('button', { name: /أُدخل هذا الشهر/ }));
+    await user.click(await screen.findByRole('button', { name: `5,000.00 (فاتورة هاتف، ${api.name})` }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^حذف/ }));
     const confirm = within(await screen.findByRole('dialog', { name: /^حذف/ }));
     // Changed in another tab while the confirmation was open.
     api.db.entries[0]!.version = 2;
-    await user.click(confirm.getByRole('button', { name: 'حذف' }));
+    await confirmWith(user, confirm, 'حذف');
     expect(await confirm.findByText('غيّر شخص آخر هذا البند بعد أن فتحته، فلم يُحذف. أغلق النافذة لترى البند كما هو الآن.')).toBeInTheDocument();
     expect(confirm.queryByRole('button', { name: 'حذف' })).toBeNull();
     expect(api.db.entries).toHaveLength(1);
@@ -163,7 +165,7 @@ describe('taking a wrong entry back from the table', () => {
         api.run.status = 'CALCULATED' as typeof api.run.status;
         api.show(READER);
       }
-      await user.click(await screen.findByRole('button', { name: /أُدخل هذا الشهر/ }));
+      await user.click(await screen.findByRole('button', { name: `5,000.00 (فاتورة هاتف، ${api.name})` }));
       const list = within(await screen.findByRole('dialog'));
       expect(list.getByText(/فاتورة أكتوبر/)).toBeInTheDocument();
       expect(list.queryByRole('button', { name: /^حذف/ })).toBeNull();

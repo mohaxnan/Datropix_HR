@@ -133,6 +133,7 @@ mod tests {
             over_budget: 0,
             objected: 20,
             waiting: vec![(30, NaiveDate::from_ymd_opt(2026, 12, 31)), (40, None)],
+            charges: Vec::new(),
         };
         assert_eq!(line(&held), Some(("CUSTODY_DAMAGE".to_owned(), 5)));
         assert_eq!(line(&Held::default()), None);

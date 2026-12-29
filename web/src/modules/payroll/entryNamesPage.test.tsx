@@ -15,6 +15,7 @@ import { EntryNamesLink } from './EntryNamesLink';
 import { EntryNamesPage } from './EntryNamesPage';
 import { PAYROLL_PATHS } from './paths';
 import { PayTab } from './PayTab';
+import { confirmWith } from './run/runPageTestKit';
 
 // The page of the company's own names, and the entry form that uses them (T-0170).
 vi.setConfig({ testTimeout: 30_000 });
@@ -242,14 +243,14 @@ describe('the entry form and the names', () => {
     const { user, dialog, type } = await openForm(api);
     await user.type(type, UNIFORM);
     await user.type(within(dialog).getByLabelText(/المبلغ بالريال/), '50');
-    await user.click(within(dialog).getByRole('button', { name: /^احفظ/ }));
+    await confirmWith(user, within(dialog), /^احفظ/);
     expect(await within(dialog).findByText(/أوقفت شركتك هذا الاسم/)).toBeInTheDocument();
     expect(type).toHaveValue(UNIFORM);
     expect(api.db.entries).toHaveLength(0);
     api.db.entryNames.find((name) => name.name_ar === UNIFORM)!.stopped_at = null;
     document.dispatchEvent(new Event('visibilitychange'));
     await waitFor(() => expect(within(dialog).queryByText(/^اسم جديد/)).toBeNull());
-    await user.click(within(dialog).getByRole('button', { name: /^احفظ/ }));
+    await confirmWith(user, within(dialog), /^احفظ/);
     await waitFor(() => expect(api.db.entries).toHaveLength(1));
     expect(api.db.entries[0]!.code).toBe('NAME_DEMO4');
   });

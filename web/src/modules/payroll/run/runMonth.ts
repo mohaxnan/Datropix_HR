@@ -21,6 +21,8 @@ export interface RunMonth {
   onFilesClosed: () => void;
   /** The run is no longer open: the page reads its status again. */
   onStale: () => void;
+  /** Stops the salary of somebody, or pays it again (T-0278 S3); null = the run is closed, or not for this reader. */
+  onSalary: ((person: { id: string; name: string }, held: boolean) => void) | null;
 }
 
 /** What the panel needs of the run and its entries. */
@@ -29,4 +31,6 @@ export const panelMonth = ({ run, items, isNew, editable, onEdited, onDeleted, o
 });
 
 export type ShowFor = (employeeId: string, name: string) => (kind: EntryKind) => void;
-export type AddFor = ShowFor | null;
+/** `item` = the column whose "+" was pressed: only its amount is asked then. */
+export type AddEntry = (kind: EntryKind, item?: { code: string; label: string }) => void;
+export type AddFor = ((employeeId: string, name: string) => AddEntry) | null;

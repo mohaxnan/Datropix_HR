@@ -1,0 +1,311 @@
+import { ChevronDownIcon, ChevronLeftIcon, ExternalLinkIcon, InfoIcon } from 'lucide-react';
+import { type ReactNode, useId, useState } from 'react';
+import { Link } from '@/app/router';
+import { Button } from '@/components/ui/button';
+import { InlineMessage, focusRingClasses } from '@/components/ui/field';
+import { useDateFormatters } from '@/lib/date';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { cn } from '@/lib/utils';
+import { usePick } from '@/modules/approvals/approvalsUi';
+import { PEOPLE_PATHS } from '@/modules/people/paths';
+import type { ItemGroups } from '../amountParts';
+import { PayDetails, PayLines, PayNotice, PayWarnings } from '../EmployeePayPanel';
+import { PAYROLL_PATHS } from '../paths';
+import { itemKey } from '../payrollModel';
+import type { EntryKind, PayLine, Payslip, PayslipEmployee, RunGroupTotals } from '../payrollTypes';
+import { Sar, useLegalEntities } from '../payrollUi';
+import { factText } from '../runSelectionModel';
+import type { UncalculatedChanges } from '../runEntries';
+import type { TableDesign } from '../tableView';
+import { usePayrollTranslation } from '../usePayrollTranslation';
+import type { DrawerPerson } from './AmountDrawer';
+import { type RunMonth, panelMonth } from './runMonth';
+import { PersonHead, SideDrawer } from './SideDrawer';
+
+/** An amount of one group; undefined = the server did not say how the earnings are split. */
+interface Sums {
+  pay: number | undefined;
+  additions: number | undefined;
+}
+
+/**
+ * One person of the run (T-0278 S3), as each look of the page shows him: the new one with his data, the old one with his
+ * items, each leading to its own drawer. Whatever else belongs to his month stands folded under it, in both.
+ */
+export function PersonDrawer({
+  month,
+  person,
+  payslip,
+  facts,
+  sums,
+  groups,
+  design,
+  leftOut,
+  changes,
+  lineLabel,
+  onAdd,
+  onItem,
+  onClose,
+}: {
+  month: RunMonth;
+  person: DrawerPerson;
+  payslip: Payslip;
+  /** His data as recorded today; undefined from a server that does not send it. */
+  facts: PayslipEmployee | undefined;
+  sums: RunGroupTotals | undefined;
+  groups: ItemGroups;
+  design: TableDesign;
+  /** Why the run does not pay him; null = it does. */
+  leftOut: string | null;
+  changes: UncalculatedChanges;
+  lineLabel: (line: PayLine) => string;
+  onAdd: ((kind: EntryKind) => void) | null;
+  onItem: (item: string, label: string) => void;
+  onClose: () => void;
+}) {
+  const { t } = usePayrollTranslation();
+  const { run } = month;
+  const old = design === 'old';
+  const pay = { ...panelMonth(month), employeeId: person.id, name: person.name, payslip, changes, onAdd };
+  const split: Sums = { pay: sums?.fixed_pay, additions: sums?.additions };
+  const code = <bdi dir="ltr">{person.code}</bdi>;
+  return (
+    <SideDrawer
+      title={person.name}
+      hideTitle={!old}
+      description={
+        old ? (
+          <>
+            {t('person.code')}: {code}
+          </>
+        ) : undefined
+      }
+      back={old}
+      onClose={onClose}
+    >
+      {old ? null : <PersonHead {...person} />}
+      {leftOut !== null ? (
+        <InlineMessage tone="warning">
+          {t('person.leftOut')} {leftOut}
+        </InlineMessage>
+      ) : null}
+      <PayNotice {...pay} />
+      {old ? (
+        <>
+          <Figures payslip={payslip} split={split} paid={leftOut === null} />
+          <ItemLists payslip={payslip} groups={groups} split={split} lineLabel={lineLabel} onItem={onItem} />
+        </>
+      ) : (
+        <>
+          <Total payslip={payslip} split={split} paid={leftOut === null} />
+          <EmployeeData facts={facts} code={person.code} legalEntityId={run.legal_entity_id} />
+          <FileButton employeeId={person.id} />
+        </>
+      )}
+      <PayWarnings payslip={payslip} />
+      <More>
+        <Link href={PAYROLL_PATHS.payslip(run.id, person.id)} className="w-fit text-sm text-primary underline-offset-4 hover:underline max-md:py-3">
+          {t('panel.payslip')}
+        </Link>
+        {old ? null : <PayLines {...pay} lineLabel={lineLabel} />}
+        <PayDetails {...pay} />
+      </More>
+    </SideDrawer>
+  );
+}
+
+/** The new look: what he gets, and on asking what it is made of. */
+function Total({ payslip, split, paid }: { payslip: Payslip; split: Sums; paid: boolean }) {
+  const { t } = usePayrollTranslation();
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const parts = [
+    ...(split.pay === undefined || split.additions === undefined
+      ? [{ label: t('payslip.earnings'), halalas: payslip.gross_amount }]
+      : [
+          { label: t('person.pay'), halalas: split.pay },
+          { label: t('person.additions'), halalas: split.additions },
+        ]),
+    { label: t('person.deductions'), halalas: payslip.deduction_amount },
+  ];
+  return (
+    <div className="rounded-card border border-border">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={id}
+        className={cn('flex w-full cursor-pointer items-center justify-between gap-3 rounded-card px-4 py-3.5 text-start hover:bg-accent', focusRingClasses)}
+        onClick={() => setOpen(!open)}
+      >
+        <span>
+          <span className="block text-sm text-muted-foreground">{t('person.total')}</span>{' '}
+          <span className="text-xl font-bold">
+            <Sar halalas={paid ? payslip.net_amount : 0} unit />
+          </span>
+        </span>
+        <ChevronDownIcon className={cn('size-4 shrink-0', open && 'rotate-180')} aria-hidden="true" />
+      </button>
+      <div id={id} hidden={!open} className="px-4 pb-4">
+        <dl className="flex flex-col gap-3 rounded-card border border-border px-3.5 py-3 text-sm">
+          {parts.map(({ label, halalas }) => (
+            <div key={label} className="flex justify-between gap-4">
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd>
+                <Sar halalas={halalas} unit />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </div>
+  );
+}
+
+/** Who he is, as recorded today: eight facts, the ones nobody recorded with a line. Never his identity number. */
+function EmployeeData({ facts, code, legalEntityId }: { facts: PayslipEmployee | undefined; code: string; legalEntityId: string }) {
+  const { t } = usePayrollTranslation();
+  const pick = usePick();
+  const dates = useDateFormatters();
+  const entities = useLegalEntities();
+  const heading = useId();
+  if (!facts) return null;
+  const place = pick(facts.work_location_name_ar ?? '', facts.work_location_name_en ?? '');
+  const rows: Array<[key: string, value: ReactNode]> = [
+    ['job', factText(facts, 'jobTitle', pick, t)],
+    ['hired', facts.hire_date ? dates.civil(facts.hire_date) : null],
+    ['code', <bdi key="code" dir="ltr">{code}</bdi>],
+    ['nationality', factText(facts, 'nationality', pick, t)],
+    ['department', factText(facts, 'department', pick, t)],
+    ['place', place || null],
+    ['entity', entities.name(legalEntityId)],
+    ['kind', facts.employment_kind ? t(`person.kind.${facts.employment_kind}`) : null],
+  ];
+  return (
+    <section aria-labelledby={heading} className="rounded-card border border-border bg-muted px-4 py-3.5">
+      <h3 id={heading} className="font-semibold">
+        {t('person.data')}
+      </h3>
+      <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+        {rows.map(([key, value]) => (
+          <div key={key} className="min-w-0">
+            <dt className="text-muted-foreground">{t(`person.fact.${key}`)}</dt>
+            <dd className="font-semibold wrap-anywhere">{value ?? '—'}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+/** To the pay of the employee in his file, for who may open it. */
+function FileButton({ employeeId }: { employeeId: string }) {
+  const { t } = usePayrollTranslation();
+  if (!usePermissions().can(PERMISSION.employeeRead)) return null;
+  return (
+    <Button asChild variant="outline" className="w-full max-md:h-11">
+      <Link href={PEOPLE_PATHS.employeePay(employeeId)}>
+        {t('rowMenu.file')}
+        <ExternalLinkIcon aria-hidden="true" />
+      </Link>
+    </Button>
+  );
+}
+
+/** The old look: the net and what it is made of, in one frame. */
+function Figures({ payslip, split, paid }: { payslip: Payslip; split: Sums; paid: boolean }) {
+  const { t } = usePayrollTranslation();
+  const known = split.pay !== undefined && split.additions !== undefined;
+  const figures = [
+    { key: 'net', label: t('payslip.net'), halalas: paid ? payslip.net_amount : 0, look: 'bg-muted' },
+    ...(known
+      ? [
+          { key: 'pay', label: t('person.pay'), halalas: split.pay!, look: '' },
+          { key: 'additions', label: t('person.additionsTotal'), halalas: split.additions!, look: 'text-success-fg' },
+        ]
+      : [{ key: 'gross', label: t('payslip.earnings'), halalas: payslip.gross_amount, look: '' }]),
+    { key: 'deductions', label: t('person.deductionsTotal'), halalas: payslip.deduction_amount, look: 'text-danger-fg' },
+  ];
+  return (
+    <dl className="grid grid-cols-2 overflow-hidden rounded-card border border-border">
+      {figures.map(({ key, label, halalas, look }) => (
+        <div key={key} data-figure={key} className={cn('px-4 py-3', key === 'net' && look)}>
+          <dt className="text-sm text-muted-foreground">{label}</dt>
+          <dd className={cn('text-base font-bold', key !== 'net' && look)}>
+            <Sar halalas={halalas} unit />
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** The old look: his items in three lists, or in two when the server sent no groups. */
+function ItemLists({ payslip, groups, split, lineLabel, onItem }: { payslip: Payslip; groups: ItemGroups; split: Sums; lineLabel: (line: PayLine) => string; onItem: (item: string, label: string) => void }) {
+  const { t } = usePayrollTranslation();
+  const earnings = payslip.lines.filter((line) => line.kind === 'EARNING');
+  const isAddition = (line: PayLine) => groups.get(itemKey(line)) === 'ADDITION';
+  const lists = [
+    ...(split.pay === undefined
+      ? [{ key: 'earnings', title: t('payslip.earnings'), lines: earnings }]
+      : [
+          { key: 'pay', title: t('person.pay'), lines: earnings.filter((line) => !isAddition(line)) },
+          { key: 'additions', title: t('person.additions'), lines: earnings.filter(isAddition) },
+        ]),
+    { key: 'deductions', title: t('person.deductionList'), lines: payslip.lines.filter((line) => line.kind === 'DEDUCTION') },
+  ];
+  return lists.map(({ key, title, lines }) => <ItemList key={key} title={title} lines={lines} lineLabel={lineLabel} onItem={onItem} />);
+}
+
+function ItemList({ title, lines, lineLabel, onItem }: { title: string; lines: readonly PayLine[]; lineLabel: (line: PayLine) => string; onItem: (item: string, label: string) => void }) {
+  const { t } = usePayrollTranslation();
+  const heading = useId();
+  // Two lines of one item are one row, as they are one cell of the table.
+  const items = new Map<string, { label: string; halalas: number }>();
+  for (const line of lines) items.set(itemKey(line), { label: lineLabel(line), halalas: (items.get(itemKey(line))?.halalas ?? 0) + line.amount });
+  return (
+    <section aria-labelledby={heading} className="rounded-card border border-border px-3.5 py-3.5">
+      <h3 id={heading} className="font-semibold">
+        {title}
+      </h3>
+      {items.size === 0 ? (
+        <p className="mt-2 text-sm text-muted-foreground">{t('person.nothing')}</p>
+      ) : (
+        <ul className="mt-2.5 flex flex-col gap-2">
+          {[...items].map(([key, { label, halalas }]) => (
+            <li key={key}>
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                className={cn('flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-input border border-border px-3.5 py-2 text-start text-sm hover:bg-accent', focusRingClasses)}
+                onClick={() => onItem(key, label)}
+              >
+                <span className="min-w-0 wrap-anywhere">{label}</span>{' '}
+                <span className="flex shrink-0 items-center gap-3 font-semibold">
+                  <Sar halalas={halalas} unit />
+                  <ChevronLeftIcon className="size-4 ltr:rotate-180" aria-hidden="true" />
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** Folded, so that the drawer opens as it was agreed: his entries with their files, days, attendance, how he is paid. */
+function More({ children }: { children: ReactNode }) {
+  const { t } = usePayrollTranslation();
+  return (
+    <details className="group/more rounded-card border border-border">
+      <summary className={cn('flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-card px-4 py-2 text-sm font-medium hover:bg-accent [&::-webkit-details-marker]:hidden', focusRingClasses)}>
+        <span className="flex items-center gap-2">
+          <InfoIcon className="size-4 text-muted-foreground" aria-hidden="true" />
+          {t('person.more')}
+        </span>
+        <ChevronDownIcon className="size-4 shrink-0 group-open/more:rotate-180" aria-hidden="true" />
+      </summary>
+      <div className="flex flex-col gap-6 px-4 pt-2 pb-4">{children}</div>
+    </details>
+  );
+}

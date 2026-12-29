@@ -13,6 +13,7 @@ import { lineSource } from './lineSource';
 import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
 import type { PayLine, RunEntry, RunEntryInput } from './payrollTypes';
+import { confirmWith } from './run/runPageTestKit';
 
 // The employee beside the run's table (T-0197): every item with its source, and what was entered.
 vi.setConfig({ testTimeout: 60_000 });
@@ -41,7 +42,10 @@ function setup() {
       const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions });
       const opener = await screen.findByRole('button', { name });
       await user.click(opener);
-      return { user, opener, panel: within(await screen.findByRole('dialog', { name })) };
+      const panel = within(await screen.findByRole('dialog', { name }));
+      const more = panel.queryByText('المزيد عن راتبه هذا الشهر');
+      if (more) await user.click(more);
+      return { user, opener, panel };
     },
   };
 }
@@ -69,10 +73,10 @@ describe("the employee's panel", () => {
     expect(panel.getByText(/قيمة ساعة العمل الإضافي: أجر الساعة كاملًا/)).toBeInTheDocument();
     const deductions = within(panel.getByRole('table', { name: 'الحسميات' }));
     expect(deductions.getByRole('row', { name: /أُدخل هذا الشهر ملاحظة: فاتورة نوفمبر 50\.00/ })).toBeInTheDocument();
-    expect(panel.getByText('صافي الراتب').parentElement).toHaveTextContent((api.slip().net_amount / 100).toLocaleString('en-US', { minimumFractionDigits: 2 }));
+    expect(panel.getByRole('button', { name: /^إجمالي الدفع/ })).toHaveTextContent((api.slip().net_amount / 100).toLocaleString('en-US', { minimumFractionDigits: 2 }));
     expect(panel.queryByText(/أعد الحساب|تعيد الحساب/)).toBeNull();
     expect(panel.getByRole('link', { name: 'قسيمة الراتب' })).toHaveAttribute('href', PAYROLL_PATHS.payslip(api.run.id, api.person.id));
-    expect(panel.getByRole('link', { name: 'ملف الموظف' })).toHaveAttribute('href', `/people/employees/${api.person.id}?tab=pay`);
+    expect(panel.getByRole('link', { name: 'عرض ملف الموظف' })).toHaveAttribute('href', `/people/employees/${api.person.id}?tab=pay`);
     await user.click(panel.getByRole('button', { name: 'إغلاق' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(opener).toHaveFocus();
@@ -87,7 +91,7 @@ describe("the employee's panel", () => {
     const form = within(await screen.findByRole('dialog', { name: `حسم من راتب ${api.name}` }));
     await user.type(form.getByRole('combobox', { name: /^النوع/ }), 'كسر جهاز');
     await user.type(form.getByLabelText(/المبلغ بالريال/), '75');
-    await user.click(form.getByRole('button', { name: 'احفظ الحسم' }));
+    await confirmWith(user, form, 'احفظ الحسم');
     const item = await panel.findByRole('listitem');
     expect(item).toHaveTextContent(/كسر جهاز \(حسم\)\s*75\.00 ر\.س\s*لم يُحسب بعد/);
     expect(panel.getByText(/الصافي هنا لا يشملها/)).toBeInTheDocument();
@@ -96,11 +100,11 @@ describe("the employee's panel", () => {
     const edit = within(await screen.findByRole('dialog', { name: /^تعديل «/ }));
     await user.clear(edit.getByLabelText(/المبلغ بالريال/));
     await user.type(edit.getByLabelText(/المبلغ بالريال/), '60');
-    await user.click(edit.getByRole('button', { name: 'احفظ التعديل' }));
+    await confirmWith(user, edit, 'احفظ التعديل');
     await waitFor(() => expect(panel.getByRole('listitem')).toHaveTextContent('60.00'));
 
     await user.click(panel.getByRole('button', { name: /^حذف/ }));
-    await user.click(within(await screen.findByRole('dialog', { name: /^حذف/ })).getByRole('button', { name: 'حذف' }));
+    await confirmWith(user, within(await screen.findByRole('dialog', { name: /^حذف/ })), 'حذف');
     expect(await panel.findByText('لم يُدخل شيء لهذا الموظف هذا الشهر.')).toBeInTheDocument();
     expect(api.db.entries).toEqual([]);
     // Not lost behind the panel.
@@ -124,7 +128,7 @@ describe("the employee's panel", () => {
     await api.calculate();
     const { panel } = await api.open(READER);
     expect(panel.getByRole('listitem')).toHaveTextContent('50.00');
-    expect(panel.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['إغلاق']);
+    expect(panel.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['إغلاق النافذة', expect.stringMatching(/^إجمالي الدفع/), 'إغلاق']);
   });
 
   it('knows where an item comes from', () => {

@@ -1,0 +1,233 @@
+import { PencilIcon, Trash2Icon } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { InlineMessage } from '@/components/ui/field';
+import { cn } from '@/lib/utils';
+import { DamageLineNote } from '../CarriedForward';
+import { DeleteEntryDialog, EntryDialog } from '../EntryDialog';
+import { EntryFilesButton, EntryFilesDialog } from '../EntryFiles';
+import type { UncalculatedChanges } from '../runEntries';
+import { entriesOfLine, lineSource } from '../lineSource';
+import { OvertimeSteps } from '../OvertimeExplanation';
+import { PRIOR_OVERPAYMENT, formatHours, itemKey } from '../payrollModel';
+import type { PayLine, Payslip, RunEntry } from '../payrollTypes';
+import { CorrectedNote, Sar, entryText } from '../payrollUi';
+import { usePayrollTranslation } from '../usePayrollTranslation';
+import { useDateFormatters } from '@/lib/date';
+import { EntryTrail } from './EntryTrail';
+import type { RunMonth } from './runMonth';
+import { type Fact, FactRows, PersonHead, SideDrawer, Steps } from './SideDrawer';
+import { SourceButtons } from './SourceDrawer';
+
+/** Somebody of the run as the drawers name him. */
+export interface DrawerPerson {
+  id: string;
+  name: string;
+  code: string;
+  job: string | null;
+}
+
+/** The salary itself: nobody adds it to the run. */
+const SALARY_SOURCES: readonly string[] = ['contract', 'component'];
+
+/**
+ * One item of one person (T-0278 S3): how much, where it comes from, who entered and changed it and why. What was entered
+ * in the run is changed and deleted here; what the calculation brought in leads to its record instead.
+ */
+export function AmountDrawer({
+  month,
+  person,
+  payslip,
+  item,
+  label,
+  lineLabel,
+  changes,
+  before,
+  after,
+  onPerson,
+  back = false,
+  onClose,
+}: {
+  month: RunMonth;
+  person: DrawerPerson;
+  payslip: Payslip;
+  /** The item's key, as the columns of the table have it. */
+  item: string;
+  label: string;
+  lineLabel: (line: Pick<PayLine, 'code' | 'name_ar' | 'name_en'>) => string;
+  changes: UncalculatedChanges;
+  /** The people beside him who have this item, in the order of the table. */
+  before: string | null;
+  after: string | null;
+  onPerson: (id: string) => void;
+  back?: boolean;
+  onClose: () => void;
+}) {
+  const { t } = usePayrollTranslation();
+  const dates = useDateFormatters();
+  const { run, items, editable, isNew } = month;
+  const [editing, setEditing] = useState<RunEntry | null>(null);
+  const [removing, setRemoving] = useState<RunEntry | null>(null);
+  const [filesOf, setFilesOf] = useState<RunEntry | null>(null);
+  const amountRef = useRef<HTMLDivElement>(null);
+  /** The button that deleted is gone: the amount takes the focus. */
+  const [removed, setRemoved] = useState(0);
+  useEffect(() => {
+    if (removed > 0) amountRef.current?.focus();
+  }, [removed]);
+
+  const lines = payslip.lines.filter((line) => itemKey(line) === item);
+  const at = item.indexOf(':');
+  const line: Pick<PayLine, 'code' | 'kind'> = { kind: item.slice(0, at) as PayLine['kind'], code: item.slice(at + 1) };
+  const amount = lines.reduce((sum, one) => sum + one.amount, 0);
+  const mine = items.filter((entry) => entry.employee_id === person.id);
+  const entries = entriesOfLine(line, mine);
+  const deduction = line.kind === 'DEDUCTION';
+  const source = lines[0] ? lineSource(lines[0], entries, payslip.facts) : 'entered';
+  /** The entries of the month could not be read. */
+  const unread = month.entries.state.status === 'failed';
+  const byHand = source === 'entered' || source === 'sheetAndEntered';
+  // What stands here is the last calculation; what was changed since is not in it.
+  const gone = entriesOfLine(line, changes.gone.filter((entry) => entry.employee_id === person.id)).length > 0;
+  const outdated = byHand && (entries.some(isNew) || gone || (entries.length === 0 && !unread && run.needs_recalculation));
+  const quantity = lines.length === 1 ? lines[0]! : null;
+  const facts: Fact[] = [
+    { label: t('drawer.amount'), value: <Sar halalas={amount} unit /> },
+    ...(quantity?.quantity != null && quantity.unit
+      ? [
+          {
+            label: t(quantity.unit === 'DAYS' ? 'drawer.days' : 'drawer.hours'),
+            value: quantity.unit === 'DAYS' ? t('payslip.days', { count: quantity.quantity }) : t('payslip.hours', { h: formatHours(quantity.quantity) }),
+          },
+        ]
+      : []),
+    ...(quantity?.rate_bp != null ? [{ label: t('drawer.rate'), value: <bdi dir="ltr">{(quantity.rate_bp / 100).toFixed(2)}%</bdi> }] : []),
+    { label: t('drawer.source'), value: t(source === 'entered' ? 'drawer.byHand' : `panel.source.${source}`) },
+  ];
+  const whose = <PersonHead name={person.name} code={person.code} job={person.job} />;
+  // Of several entries each says its own value; one alone says the calculated amount when it is another.
+  const named = entries.length > 1 || entries.some(isNew) || source === 'sheetAndEntered';
+
+  return (
+    <SideDrawer title={label} back={back} onClose={onClose}>
+      <PersonHead name={person.name} code={person.code} job={person.job}>
+        <Steps onPrevious={before ? () => onPerson(before) : null} onNext={after ? () => onPerson(after) : null} />
+      </PersonHead>
+      <div ref={amountRef} tabIndex={-1} className="rounded-card bg-muted px-4 py-5 text-center outline-none">
+        <p className="text-sm text-muted-foreground">{t('drawer.totalOf', { item: label })}</p>
+        <p className={cn('mt-1 text-xl font-bold', deduction && amount > 0 && 'text-danger-fg')}>
+          <Sar halalas={deduction ? -amount : amount} signed={deduction && amount > 0} unit />
+        </p>
+      </div>
+      {outdated ? <InlineMessage tone="warning">{t('drawer.outdated')}</InlineMessage> : null}
+      <FactRows facts={facts} />
+      <DamageLineNote code={line.code} />
+      {lines.map((one, index) => (one.overtime ? <OvertimeSteps key={index} line={one} basis={one.overtime} /> : null))}
+      {entries.map((entry) => (
+        <div key={entry.id} className="flex flex-col gap-2 text-sm" data-entry={entry.id}>
+          {named ? (
+            <p className="font-semibold">
+              {entry.amount === null ? entryText(entry, t) : <Sar halalas={entry.amount} unit />}
+              {isNew(entry) ? <span className="ms-2 font-normal text-warning-fg">{t('row.uncalculated')}</span> : null}
+            </p>
+          ) : null}
+          {entry.note ? (
+            <p className="wrap-anywhere text-muted-foreground">
+              {t('col.note')}: {entry.note}
+            </p>
+          ) : null}
+          {entry.code === PRIOR_OVERPAYMENT && deduction ? (
+            <p className={entry.consent_on ? 'text-muted-foreground' : 'text-warning-fg'}>
+              {entry.consent_on ? t('consent.given', { date: dates.civil(entry.consent_on) }) : t('consent.none')}
+            </p>
+          ) : null}
+          {isNew(entry) ? null : <CorrectedNote entry={entry} stale={run.needs_recalculation} />}
+          {editable ? (
+            <div className="grid grid-cols-2 gap-2">
+              {/* A server without versions cannot change an entry (EditEntryButton). */}
+              {entry.version === undefined ? null : (
+                <Button type="button" variant="outline" className="max-md:h-11" onClick={() => setEditing(entry)}>
+                  <PencilIcon aria-hidden="true" />
+                  {t('edit.open')} {named ? <span className="sr-only">{entryText(entry, t)}</span> : null}
+                </Button>
+              )}
+              <Button type="button" variant="outline" className="border-danger-border text-danger-fg hover:bg-danger-bg hover:text-danger-fg max-md:h-11" onClick={() => setRemoving(entry)}>
+                <Trash2Icon aria-hidden="true" />
+                {t('entries.remove')} {named ? <span className="sr-only">{entryText(entry, t)}</span> : null}
+              </Button>
+            </div>
+          ) : null}
+          <div className="empty:hidden">
+            <EntryFilesButton entry={entry} editable={editable} of={label} onOpen={() => setFilesOf(entry)} />
+          </div>
+        </div>
+      ))}
+      {/* Without the entries nothing can be changed or deleted here: that is said, not just missing. */}
+      {byHand && editable && unread ? (
+        <InlineMessage tone="warning">
+          <p>{t('drawer.entriesFailed')}</p>
+          <Button type="button" size="sm" variant="outline" className="mt-2 max-md:h-11" onClick={month.entries.reload}>
+            {t('approval.retry')}
+          </Button>
+        </InlineMessage>
+      ) : null}
+      <SourceButtons run={run} payslip={payslip} code={line.code} source={source} whose={whose} />
+      <EntryTrail
+        // The history of one person is never shown under the name of the next.
+        key={`${person.id} ${item}`}
+        runId={run.id}
+        employeeId={person.id}
+        line={line}
+        entryIds={entries.map(({ id }) => id)}
+        version={mine.map(({ id, version }) => `${id}:${version}`).join()}
+        calculated={!byHand && amount > 0 && !SALARY_SOURCES.includes(source) && run.calculated_at ? { at: run.calculated_at, amount } : null}
+        lineLabel={lineLabel}
+      />
+      {editing ? (
+        <EntryDialog
+          drawer
+          item={{ code: editing.code, label, whose }}
+          run={run}
+          employeeId={editing.employee_id}
+          existing={items.filter((entry) => entry.id !== editing.id)}
+          editing={items.find((entry) => entry.id === editing.id) ?? editing}
+          fixedKind
+          source="TABLE_CELL"
+          title={() => t('drawer.editTitle', { item: label })}
+          submitLabel={() => t('edit.save')}
+          onClose={() => setEditing(null)}
+          onRefused={(refusal) => (refusal === 'closed' ? month.onStale() : undefined)}
+          onStale={month.onEntryStale}
+          onEdited={(old, now) => {
+            setEditing(null);
+            month.onEdited(old, now);
+          }}
+        />
+      ) : null}
+      {removing ? (
+        <DeleteEntryDialog
+          entry={removing}
+          month={run.month}
+          source="TABLE_CELL"
+          onClose={() => setRemoving(null)}
+          onRefused={month.onStale}
+          onDeleted={() => {
+            setRemoving(null);
+            setRemoved((n) => n + 1);
+            month.onDeleted(removing);
+          }}
+        />
+      ) : null}
+      {filesOf ? (
+        <EntryFilesDialog
+          entry={filesOf}
+          readOnly={!editable}
+          onClose={() => {
+            setFilesOf(null);
+            month.onFilesClosed();
+          }}
+        />
+      ) : null}
+    </SideDrawer>
+  );
+}

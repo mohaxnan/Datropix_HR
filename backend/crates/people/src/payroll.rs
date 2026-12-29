@@ -395,6 +395,10 @@ pub struct PayrollRowFacts {
     /// ISO 3166-1 alpha-3.
     pub nationality: String,
     pub hire_date: NaiveDate,
+    /// (Arabic, English) name of the work location (T-0278).
+    pub work_location: Option<(String, String)>,
+    /// The kind of his latest contract that has started by today; `None` without one (T-0278).
+    pub employment_kind: Option<EmploymentKind>,
     /// An IBAN is on file. Never the number itself.
     pub has_iban: bool,
     /// Where his salary goes (T-0244 S8).
@@ -413,12 +417,19 @@ pub async fn row_facts(
         "SELECT ",
         name_columns!(),
         ", o.name_ar AS unit_ar, o.name_en AS unit_en, p.title_ar, p.title_en, \
+                l.name_ar AS location_ar, l.name_en AS location_en, c.employment_kind, \
                 e.nationality, e.hire_date, e.iban_enc IS NOT NULL AS has_iban, e.salary_destination, ",
         account_complete_sql!(),
         " AS account_complete \
          FROM employees e \
          LEFT JOIN org_units o ON o.tenant_id = e.tenant_id AND o.id = e.org_unit_id \
          LEFT JOIN positions p ON p.tenant_id = e.tenant_id AND p.id = e.position_id \
+         LEFT JOIN work_locations l ON l.tenant_id = e.tenant_id AND l.id = e.work_location_id \
+         LEFT JOIN LATERAL ( \
+             SELECT employment_kind FROM contracts \
+             WHERE tenant_id = e.tenant_id AND employee_id = e.id \
+               AND start_date <= (now() AT TIME ZONE 'Asia/Riyadh')::date \
+             ORDER BY start_date DESC, created_at DESC LIMIT 1) c ON true \
          WHERE e.tenant_id = $1 AND e.id = ANY($2) ORDER BY e.employee_code"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -434,6 +445,7 @@ pub async fn row_facts(
                 Ok(ar.zip(en))
             };
             let person = to_ref(row)?;
+            let kind: Option<String> = row.try_get("employment_kind")?;
             Ok(PayrollRowFacts {
                 employee_id: person.id,
                 employee_code: person.employee_code,
@@ -443,6 +455,8 @@ pub async fn row_facts(
                 job_title: pair("title_ar", "title_en")?,
                 nationality: row.try_get("nationality")?,
                 hire_date: row.try_get("hire_date")?,
+                work_location: pair("location_ar", "location_en")?,
+                employment_kind: kind.as_deref().map(EmploymentKind::from_db),
                 has_iban: row.try_get("has_iban")?,
                 salary_destination: SalaryDestination::parse(
                     &row.try_get::<String, _>("salary_destination")?,

@@ -14,7 +14,7 @@ import { PayrollRunPage } from './PayrollRunPage';
 import { PayslipPage } from './PayslipPage';
 import { PayTab } from './PayTab';
 import type { RunEntryInput } from './payrollTypes';
-import { customise, openEntries, openSheetState } from './run/runPageTestKit';
+import { confirmWith, customise, openEntries, openSheetState } from './run/runPageTestKit';
 
 // Free names of additions and deductions, the run's item columns, lost answers (T-0180, T-0182).
 vi.setConfig({ testTimeout: 30_000 });
@@ -63,7 +63,6 @@ async function openDialog(api: Setup, name = 'إضافة حسم', index = 0) {
 const offers = (dialog: HTMLElement) =>
   within(within(dialog).getByRole('listbox', { hidden: true })).queryAllByRole('option').map((option) => option.textContent);
 
-const saveButton = (dialog: HTMLElement) => within(dialog).getByRole('button', { name: /^احفظ/ });
 
 /** The run table opens its columns on wide screens only; jsdom has no width. */
 function setWidth(wide: boolean) {
@@ -90,7 +89,7 @@ describe('the name of an addition or a deduction', () => {
     expect(within(first.dialog).getByText('ملاحظة داخلية للموارد البشرية، لا تظهر للموظف ولا في قسيمته.')).toBeInTheDocument();
     expect(within(first.dialog).getByText(/سيُحسم 50.00/)).toHaveTextContent(`باسم «${TILL}»`);
     await first.user.type(within(first.dialog).getByLabelText(/الاسم بالإنجليزية/), 'Till shortage');
-    await first.user.click(saveButton(first.dialog));
+    await confirmWith(first.user, within(first.dialog), /^احفظ/);
     expect(await screen.findByRole('button', { name: `حذف ${TILL}` })).toBeInTheDocument();
     expect(api.db.entries[0]).toMatchObject({ kind: 'DEDUCTION', name_ar: TILL, name_en: 'Till shortage', amount: 5_000 });
     first.unmount();
@@ -110,7 +109,7 @@ describe('the name of an addition or a deduction', () => {
     await next.user.type(next.type, 'عَجز  الصندوق');
     await next.user.type(next.amount, '20');
     await waitFor(() => expect(within(next.dialog).getByText(/سيُحسم 20.00/)).toHaveTextContent(`باسم «${TILL}»`));
-    await next.user.click(saveButton(next.dialog));
+    await confirmWith(next.user, within(next.dialog), /^احفظ/);
     await waitFor(() => expect(api.db.entries).toHaveLength(2));
     expect(api.db.entries[1]!.code).toBe(api.db.entries[0]!.code);
     expect(api.db.entryNames).toHaveLength(1);
@@ -124,7 +123,7 @@ describe('the name of an addition or a deduction', () => {
     expect(await within(dialog).findByText(`«${TILL}» محفوظ عندكم كحسم. سيُحفظ هنا كإضافة، ويبقى كل منهما اسمًا مستقلًا.`)).toBeInTheDocument();
     expect(offers(dialog)).toEqual([]);
     await user.type(amount, '10');
-    await user.click(saveButton(dialog));
+    await confirmWith(user, within(dialog), /^احفظ/);
     await waitFor(() => expect(api.db.entryNames.map((item) => item.kind)).toEqual(['DEDUCTION', 'ADDITION']));
     expect(api.db.entryNames[0]!.code).not.toBe(api.db.entryNames[1]!.code);
   });
@@ -136,7 +135,7 @@ describe('the name of an addition or a deduction', () => {
     const refusedWith = async (text: string, message: RegExp) => {
       await user.clear(type);
       if (text) await user.type(type, text);
-      await user.click(saveButton(dialog));
+      await confirmWith(user, within(dialog), /^احفظ/);
       await waitFor(() => expect(type).toHaveAccessibleDescription(message));
       expect(type).toHaveValue(text);
       expect(type).toBeInvalid();
@@ -179,7 +178,7 @@ describe('a save without an answer (q406-1) and the message after a save (q406-2
     const { user, dialog, type, amount } = await openDialog(api);
     await user.type(type, TILL);
     await user.type(amount, '50');
-    await user.click(saveButton(dialog));
+    await confirmWith(user, within(dialog), /^احفظ/);
     expect(await within(dialog).findByText(/لم يصل رد النظام على الحفظ/)).toHaveTextContent(`${TILL} 50.00`);
     expect(within(dialog).getByRole('button', { name: 'احفظ بندًا آخر مثله' })).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'نعم، هذا هو البند' }));
@@ -202,10 +201,10 @@ describe('a save without an answer (q406-1) and the message after a save (q406-2
     const { user, dialog, type, amount } = await openDialog(api);
     await user.type(type, 'مخالفة مرورية');
     await user.type(amount, '50');
-    await user.click(saveButton(dialog));
+    await confirmWith(user, within(dialog), /^احفظ/);
     expect(await within(dialog).findByText(/لا نعرف هل حُفظ البند/)).toBeInTheDocument();
     down = false;
-    await user.click(saveButton(dialog));
+    await confirmWith(user, within(dialog), /^احفظ/);
     expect(await within(dialog).findByText(/لم يصل رد النظام على الحفظ/)).toBeInTheDocument();
     expect(posts).toHaveBeenCalledTimes(1);
   });
@@ -221,9 +220,9 @@ describe('a save without an answer (q406-1) and the message after a save (q406-2
     const first = await openDialog(api);
     await first.user.type(first.type, TILL);
     await first.user.type(first.amount, '50');
-    await first.user.click(saveButton(first.dialog));
+    await confirmWith(first.user, within(first.dialog), /^احفظ/);
     expect(await within(first.dialog).findByText(/لا نعرف هل حُفظ البند/)).toBeInTheDocument();
-    await first.user.click(saveButton(first.dialog));
+    await confirmWith(first.user, within(first.dialog), /^احفظ/);
     expect(await screen.findByText(/^حُفظ البند/)).toBeInTheDocument();
     expect(keys[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(keys[1]).toBe(keys[0]);
@@ -234,7 +233,7 @@ describe('a save without an answer (q406-1) and the message after a save (q406-2
     await within(again).findByText(/ · مسودة$/);
     await first.user.type(within(again).getByRole('combobox', { name: /^النوع/ }), TILL);
     await first.user.type(within(again).getByLabelText(/المبلغ بالريال/), '50');
-    await first.user.click(saveButton(again));
+    await confirmWith(first.user, within(again), /^احفظ/);
     await waitFor(() => expect(api.db.entries).toHaveLength(2));
     expect(keys[2]).not.toBe(keys[0]);
   });
@@ -267,11 +266,11 @@ describe('a save without an answer (q406-1) and the message after a save (q406-2
     const { user, dialog, type, amount } = await openDialog(api);
     await user.type(type, TILL);
     await user.type(amount, '50');
-    await user.click(saveButton(dialog));
+    await confirmWith(user, within(dialog), /^احفظ/);
     expect(await within(dialog).findByText(/لا نعرف هل حُفظ البند/)).toBeInTheDocument();
     await user.clear(amount);
     await user.type(amount, '60');
-    await user.click(saveButton(dialog));
+    await confirmWith(user, within(dialog), /^احفظ/);
     expect(await within(dialog).findByText(/لم يصل رد النظام على الحفظ/)).toHaveTextContent(`${TILL} 50.00`);
     expect(api.db.entries).toHaveLength(1);
   });
@@ -282,7 +281,7 @@ describe('a save without an answer (q406-1) and the message after a save (q406-2
     await user.type(type, TILL);
     await user.type(amount, '50');
     await api.calculate();
-    await user.click(saveButton(dialog));
+    await confirmWith(user, within(dialog), /^احفظ/);
     expect(await screen.findByText('حُفظ البند، لكنه لم يدخل الصافي بعد.')).toBeInTheDocument();
   });
 });

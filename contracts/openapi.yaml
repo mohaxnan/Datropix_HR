@@ -13942,6 +13942,40 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/employees/{employee_id}/entry-history:
+    get:
+      tags:
+        - payroll
+      operationId: getPayrollEntryHistory
+      description: |-
+        Who added, changed or deleted each amount entered for this person in this run: when, from what to what, where and why. Deleted entries are listed too. Amounts that the calculation writes itself are not entries: see `facts.sources` of the payslip.
+        Needs `payroll.run.read`. 404 unknown run or employee, also of another company.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "Every entry of this person with its events, oldest first."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollEntryHistory"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/entries:
     get:
       tags:
@@ -14225,9 +14259,16 @@ paths:
             enum:
               - TABLE_CELL
               - ENTRY_LIST
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: "null"
+                - $ref: "#/components/schemas/RunEntryDeletion"
       responses:
         "204":
-          description: "Deleted, with its files. Needs payroll.run.edit_amounts. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again). Audited with `source`."
+          description: "Deleted, with its files. The body may be left out. Needs payroll.run.edit_amounts. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again). Audited with `source` and the reason."
         default:
           description: Any error, in the standard error format.
           content:
@@ -41206,6 +41247,25 @@ components:
         - nationality
         - payment_method
       properties:
+        hire_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: |-
+            The first day of his employment (T-0278). Always sent, as the three below (not required in the contract, for
+            older mocks).
+        work_location_name_ar:
+          type:
+            - string
+            - "null"
+          description: His work location; null when none is set.
+        work_location_name_en:
+          type:
+            - string
+            - "null"
+        employment_kind:
+          oneOf:
+            - $ref: "#/components/schemas/EmploymentKind"
+              description: "Full time or part time, by his latest contract that has started; null without one."
+            - type: "null"
         salary_destination:
           $ref: "#/components/schemas/PaymentDestination"
         employee_code:
@@ -41265,6 +41325,35 @@ components:
             Days on which one half was unpaid leave and he was absent for the other half (50 of `absent` and 50 of
             `unpaid_leave` each). Such days never cost more than their wage: the halala two roundings may add comes
             off the ABSENCE line. Not sent when 0.
+    PayslipSourceKind:
+      type: string
+      description: |-
+        What kind of record an amount came from. VIOLATION = a disciplinary violation: its penalty, or money of it given
+        back · CUSTODY_CHARGE = a charge for a custody item.
+      enum: [ VIOLATION, LOAN, CUSTODY_CHARGE, LEAVE_REQUEST ]
+    PayslipSource:
+      type: object
+      description: One record behind a line of a payslip (T-0278).
+      required: [ code, record_kind, record_id, amount ]
+      properties:
+        code:
+          type: string
+          description: |-
+            The code of the line: DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID, DISCIPLINARY_REFUND, LOAN_INSTALLMENT,
+            SALARY_ADVANCE, CUSTODY_DAMAGE, UNPAID_LEAVE, SICK_LEAVE_REDUCED.
+        record_kind:
+          $ref: "#/components/schemas/PayslipSourceKind"
+        record_id:
+          type: string
+          format: uuid
+        amount:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: |-
+            Its part of the line (halalas). Null when several leave requests share one line: the month is priced in days,
+            not request by request.
     PayslipFacts:
       type: object
       description: What a payslip was calculated from.
@@ -41275,6 +41364,14 @@ components:
         - overtime_minutes
         - attendance_computed_to
       properties:
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayslipSource"
+          description: |-
+            The records behind the amounts that the calculation took from other modules (T-0278): written with the
+            payslip, so they stay when the record is closed later. For the page of a run only; no amount follows from them.
+            Not sent when there are none, and for payslips calculated before.
         deduction_limit:
           oneOf:
             - $ref: "#/components/schemas/PayslipDeductionLimit"
@@ -42812,6 +42909,11 @@ components:
         - employee_ids
         - kind
       properties:
+        reason:
+          type:
+            - string
+            - "null"
+          description: As in RunEntryInput; kept with each entry.
         amount:
           oneOf:
             - $ref: "#/components/schemas/Money"
@@ -42970,6 +43072,13 @@ components:
         - employee_id
         - kind
       properties:
+        reason:
+          type:
+            - string
+            - "null"
+          description: |-
+            Why it is added, 3–300 characters after trimming (else 400 `reason` LENGTH). For HR only: kept in the audit row and shown
+            in the history of the entry (T-0278). Optional here; the page asks for it.
         consent_on:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
@@ -43062,6 +43171,13 @@ components:
       required:
         - expected_version
       properties:
+        reason:
+          type:
+            - string
+            - "null"
+          description: |-
+            Why it changes, 3–300 characters after trimming (else 400 `reason` LENGTH). For HR only: kept in the audit row and shown
+            in the history of the entry (T-0278). Optional here; the page asks for it.
         consent_on:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
@@ -43122,6 +43238,136 @@ components:
           maximum: 20000
           minimum: 1
       additionalProperties: false
+    RunEntryDeletion:
+      type: object
+      description: What goes with the deletion of an entry.
+      properties:
+        reason:
+          type:
+            - string
+            - "null"
+          description: |-
+            Why it goes, 3–300 characters after trimming (else 400 `reason` LENGTH). For HR only: kept in the audit row and shown
+            in the history of the entry (T-0278). Optional here; the page asks for it.
+      additionalProperties: false
+    EntrySource:
+      type: string
+      description: |-
+        Where an entry was added, changed or deleted (T-0244 S3). TABLE_CELL = a cell of the run table · ENTRY_LIST = the
+        run's list of entries (also a client that names no place) · BULK = one entry for several employees · EXCEL = an Excel file.
+      enum: [ TABLE_CELL, ENTRY_LIST, BULK, EXCEL ]
+    PayrollEntryHistory:
+      type: object
+      description: The amounts entered for one person of a run, with everything that happened to them (T-0278).
+      required: [ run_id, employee_id, entries ]
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        employee_id:
+          type: string
+          format: uuid
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollEntryRecord"
+          description: By the time of their first event, also those that were deleted. Empty when nothing was entered for him.
+    PayrollEntryRecord:
+      type: object
+      description: One entry and its events.
+      required: [ entry_id, kind, deleted, events ]
+      properties:
+        entry_id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/EntryKind"
+        deleted:
+          type: boolean
+          description: It is no longer in the run.
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollEntryEvent"
+          description: Oldest first. Empty for an entry whose changes were not recorded (demo data).
+    PayrollEntryAction:
+      type: string
+      enum: [ ADDED, CHANGED, DELETED ]
+    PayrollEntryEvent:
+      type: object
+      description: One change of an entry.
+      required: [ at, action, actor_kind, by, source, before, after, note_changed, reason ]
+      properties:
+        at:
+          $ref: "#/components/schemas/Timestamp"
+        action:
+          $ref: "#/components/schemas/PayrollEntryAction"
+        actor_kind:
+          $ref: "#/components/schemas/ActorKind"
+          description: USER, or SYSTEM / PLATFORM when no member of the company did it.
+        by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+              description: Who did it, by his employee record today; null when the user has none.
+            - type: "null"
+        source:
+          oneOf:
+            - $ref: "#/components/schemas/EntrySource"
+              description: Where it was done; null when the record does not say.
+            - type: "null"
+        before:
+          oneOf:
+            - $ref: "#/components/schemas/EntryValues"
+              description: The entry before; null for ADDED.
+            - type: "null"
+        after:
+          oneOf:
+            - $ref: "#/components/schemas/EntryValues"
+              description: The entry after; null for DELETED.
+            - type: "null"
+        note_changed:
+          type: boolean
+          description: "CHANGED: the note is another one. Its text is not kept."
+        reason:
+          type:
+            - string
+            - "null"
+          description: As it was given; null when none was.
+    EntryValues:
+      type: object
+      description: "What an entry said at one time. `amount`, `overtime_minutes` and `days`: exactly one is set."
+      required: [ code, name_ar, name_en, amount, overtime_minutes, days, consent_on ]
+      properties:
+        code:
+          type: string
+        name_ar:
+          type:
+            - string
+            - "null"
+          description: The free name of `code` as the company has it today; null for a listed type and OVERTIME.
+        name_en:
+          type:
+            - string
+            - "null"
+        amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        overtime_minutes:
+          type:
+            - integer
+            - "null"
+          format: int32
+        days:
+          type:
+            - integer
+            - "null"
+          format: int32
+        consent_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: "PRIOR_OVERPAYMENT: the date of the written consent."
+            - type: "null"
     RunEntryList:
       type: object
       required:

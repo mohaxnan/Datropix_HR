@@ -21,6 +21,12 @@ export function twiceRefusalOf(failure: ApiFailure): 'FIRST' | 'CHANGED' | null 
   return has('run', 'MAY_PAY_TWICE') ? 'FIRST' : null;
 }
 
+/** Why nobody was reminded, as a text of the page; null = no answer of the server about the reminder itself. */
+export function reminderRefusalOf(failure: ApiFailure): string | null {
+  const known = ['REMINDED_RECENTLY', 'SHEET_CONFIRMED', 'SHEET_NOT_USED', 'NOT_OVER', 'NOBODY_TO_REMIND', 'RUN_NOT_OPEN'];
+  return known.find((code) => failure.details.some((detail) => detail.code === code)) ?? null;
+}
+
 /** What is paid beside each other in one salary. Every amount is a line of the payslip; nothing is calculated here. */
 export interface PaidBeside {
   code: string;

@@ -66,6 +66,8 @@ pub struct Held {
     pub carried: Vec<(String, i64, CapReason)>,
     /// Refunds of penalty money deducted above an objection decision: ADDITION lines (T-0142).
     pub refunds: Vec<Deduction>,
+    /// The violations behind `lines` and `refunds`: (violation, line code, amount) (T-0278).
+    pub violations: Vec<(Uuid, String, i64)>,
 }
 
 /// The payslip line code of a refunded penalty amount.
@@ -234,8 +236,12 @@ pub async fn hold_for_run(
     let (mut ids, mut amounts) = (Vec::new(), Vec::new());
     let mut out: HashMap<Uuid, Held> = HashMap::new();
     for (employee, list) in payable {
-        let (taken, held) = allocate(&list, limits.get(&employee).copied().unwrap_or_default());
+        let (taken, mut held) = allocate(&list, limits.get(&employee).copied().unwrap_or_default());
         for (id, amount) in taken {
+            if let Some(penalty) = list.iter().find(|penalty| penalty.id == id) {
+                let code = penalty.kind.line_code().to_owned();
+                held.violations.push((id, code, amount));
+            }
             ids.push(id);
             amounts.push(amount);
         }
@@ -257,12 +263,11 @@ pub async fn hold_for_run(
         .await
         .map_err(query_failed("hold penalties"))?;
     }
-    for (employee, refund) in hold_refunds(tx, run_id, &employees).await? {
-        add(
-            &mut out.entry(employee).or_default().refunds,
-            REFUND_LINE,
-            refund,
-        );
+    for (employee, violation, refund) in hold_refunds(tx, run_id, &employees).await? {
+        let held = out.entry(employee).or_default();
+        add(&mut held.refunds, REFUND_LINE, refund);
+        let source = (violation, REFUND_LINE.to_owned(), refund);
+        held.violations.push(source);
     }
     Ok(out)
 }
@@ -289,18 +294,18 @@ pub async fn release_refunds_of(
 
 /// Holds for `run_id` the refunds the employees are owed: money deducted above an ACCEPTED /
 /// AMENDED objection decision, not yet refunded and not held by another run (lazy: a run locked
-/// after the decision only raises what is owed). Returns (employee, amount) per objection.
+/// after the decision only raises what is owed). Returns (employee, violation, amount) per objection.
 async fn hold_refunds(
     tx: &mut TenantTx,
     run_id: Uuid,
     employees: &[Uuid],
-) -> Result<Vec<(Uuid, i64)>, AppError> {
+) -> Result<Vec<(Uuid, Uuid, i64)>, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     // A row deducted before migration 0024 took its whole amount at once (deducted_at set,
     // deducted_total 0); every later row counts deducted_total (a penalty fully deducted at an
     // AMENDED amount has deducted_at set with deducted_total below deduction_amount).
-    let owed: Vec<(Uuid, Uuid, i64)> = sqlx::query_as(
-        "SELECT o.id, o.employee_id, \
+    let owed: Vec<(Uuid, Uuid, Uuid, i64)> = sqlx::query_as(
+        "SELECT o.id, o.employee_id, o.violation_id, \
                 CASE WHEN v.deducted_at IS NOT NULL AND v.deducted_total = 0 THEN v.deduction_amount ELSE v.deducted_total END \
                 - o.outcome_amount - o.refunded_total \
          FROM discipline_objections o \
@@ -314,12 +319,12 @@ async fn hold_refunds(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read owed refunds"))?;
-    let owed: Vec<(Uuid, Uuid, i64)> = owed.into_iter().filter(|(_, _, a)| *a > 0).collect();
+    let owed: Vec<_> = owed.into_iter().filter(|(.., a)| *a > 0).collect();
     if owed.is_empty() {
         return Ok(Vec::new());
     }
-    let ids: Vec<Uuid> = owed.iter().map(|(id, _, _)| *id).collect();
-    let amounts: Vec<i64> = owed.iter().map(|(_, _, a)| *a).collect();
+    let ids: Vec<Uuid> = owed.iter().map(|(id, ..)| *id).collect();
+    let amounts: Vec<i64> = owed.iter().map(|(.., a)| *a).collect();
     sqlx::query(
         "UPDATE discipline_objections o SET refund_run_id = $2, refund_held = u.amount \
          FROM UNNEST($3::uuid[], $4::bigint[]) AS u(id, amount) WHERE o.tenant_id = $1 AND o.id = u.id",
@@ -331,7 +336,7 @@ async fn hold_refunds(
     .execute(&mut **tx)
     .await
     .map_err(query_failed("hold refunds"))?;
-    Ok(owed.into_iter().map(|(_, e, a)| (e, a)).collect())
+    Ok(owed.into_iter().map(|(_, e, v, a)| (e, v, a)).collect())
 }
 
 /// Adds the amounts held by `run_id` to what was deducted; a penalty whose whole (objection-

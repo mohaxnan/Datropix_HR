@@ -31,6 +31,16 @@ pub enum ActorKind {
     Platform,
 }
 
+impl ActorKind {
+    pub(crate) fn from_db(value: &str) -> Self {
+        match value {
+            "USER" => ActorKind::User,
+            "SYSTEM" => ActorKind::System,
+            _ => ActorKind::Platform,
+        }
+    }
+}
+
 /// One audit event as shown in the audit log viewer.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -156,11 +166,7 @@ type CursorKey = (DateTime<Utc>, Uuid);
 fn to_view(row: &sqlx::postgres::PgRow) -> Result<(AuditEventView, CursorKey), sqlx::Error> {
     let id: Uuid = row.try_get("id")?;
     let occurred_at: DateTime<Utc> = row.try_get("occurred_at")?;
-    let actor_kind = match row.try_get::<String, _>("actor_kind")?.as_str() {
-        "USER" => ActorKind::User,
-        "SYSTEM" => ActorKind::System,
-        _ => ActorKind::Platform,
-    };
+    let actor_kind = ActorKind::from_db(&row.try_get::<String, _>("actor_kind")?);
     let view = AuditEventView {
         id,
         occurred_at: Timestamp::from(occurred_at),

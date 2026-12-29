@@ -140,6 +140,8 @@ export interface RunEntryInput {
   consent_on?: string | null;
   /** One per opened form, sent again with every retry: the server stores the entry once (q406-1). */
   idempotency_key?: string | null;
+  /** Why: 3 to 300 characters, for HR only (T-0278 S3). Every form of the page asks for it. */
+  reason?: string | null;
 }
 
 /** A change of one entry: only what is sent changes; employee and kind stay (T-0198 item 3, PR #450). */
@@ -213,6 +215,15 @@ export type GosiRegime = 'SAUDI_LEGACY' | 'SAUDI_NEW' | 'NON_SAUDI';
 
 /** What a payslip was calculated from, incl. the amounts a legal cap carried to next month (T-0125). */
 export type PayslipFacts = Schemas['PayslipFacts'];
+/** A record behind an amount that the calculation took from another module (T-0278 S3). */
+export type PayslipSource = Schemas['PayslipSource'];
+
+/** Everything that happened to the amounts entered for one person of a run, and what an entry said at one time (T-0278 S3). */
+export type PayrollEntryHistory = Schemas['PayrollEntryHistory'];
+export type PayrollEntryRecord = Schemas['PayrollEntryRecord'];
+export type PayrollEntryEvent = Schemas['PayrollEntryEvent'];
+export type EntryValuesThen = Schemas['EntryValues'];
+
 /** Where the attendance of a run or of one payslip came from, and what of it counted (T-0149 part 3). */
 export type RunAttendance = Schemas['RunAttendance'];
 export type PayslipAttendance = Schemas['PayslipAttendance'];

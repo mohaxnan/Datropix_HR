@@ -33,7 +33,7 @@ import { RunDrawer } from './run/RunDrawer';
 import { RunFigures } from './run/RunFigures';
 import { DesignSwitch, LeftOutButton, RunHeader } from './run/RunHeader';
 import { LineButton, RunLine } from './run/RunLine';
-import type { RunMonth, ShowFor } from './run/runMonth';
+import type { AddEntry, AddFor, RunMonth, ShowFor } from './run/runMonth';
 import { RunNotes, SendNotes } from './run/RunNotes';
 import { RunStages, SkippedStages } from './run/RunStages';
 import { RunToast, type Said } from './run/RunToast';
@@ -51,6 +51,8 @@ import { usePayrollTranslation } from './usePayrollTranslation';
 
 /** Only for a reopened run, and only with its right (T-0244 S2): its own chunk. */
 const ReopenHistory = lazy(() => import('./reopen/ReopenHistory').then((module) => ({ default: module.ReopenHistory })));
+/** Only once somebody stops a salary or pays it again (T-0278 S3): its own chunk. */
+const SalaryStop = lazy(() => import('./run/SalaryStop').then((module) => ({ default: module.SalaryStop })));
 /** Only for a skipped run (T-0244 S5): its own chunk. */
 const SkippedRun = lazy(() => import('./skip/SkippedRun').then((module) => ({ default: module.SkippedRun })));
 /** Only for a calculated run and a holder of payroll.run.export (T-0244 S9): its own chunk. */
@@ -88,6 +90,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const [chosen, setChosen] = useState<Chosen>(new Map());
   /** Somebody is choosing people: the table has its boxes. */
   const [selecting, setSelecting] = useState(false);
+  const [salary, setSalary] = useState<{ person: { id: string; name: string }; held: boolean } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [calculating, setCalculating] = useState(false);
   const [calculateFailure, setCalculateFailure] = useState<ApiFailure | null>(null);
@@ -247,6 +250,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     isNew: changes.isNew,
     onFilesClosed: () => void refreshEntries(),
     onStale: () => void reread(null),
+    onSalary: open && mayManage && !isTrial(run) ? (person, held) => setSalary({ person, held }) : null,
   };
 
   const entityName = entities.name(run.legal_entity_id);
@@ -376,7 +380,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       <RunFigures
         run={run}
         columns={data.columns}
-        previous={summaryState.status === 'ready' ? (summaryState.data?.previous ?? null) : null}
+        summary={summaryState.status === 'ready' ? summaryState.data : null}
+        summaryLoading={summaryState.status === 'loading'}
         comparisonFailed={summary.problem === 'failed'}
         onCompareAgain={summary.reload}
         design={design}
@@ -481,6 +486,20 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           </Suspense>
         </RunDrawer>
       ) : null}
+      {salary ? (
+        <Suspense fallback={null}>
+          <SalaryStop
+            person={salary.person}
+            month={run.month}
+            resume={salary.held}
+            onClose={() => setSalary(null)}
+            onDone={(message) => {
+              setSalary(null);
+              void reread(message);
+            }}
+          />
+        </Suspense>
+      ) : null}
       {uploading ? (
         <EntryFileDialog
           run={run}
@@ -526,12 +545,14 @@ function EmployeesSection({
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const { run, entries, items, editable } = month;
-  const [adding, setAdding] = useState<{ kind: EntryKind; employeeId: string; name: string } | null>(null);
+  const [adding, setAdding] = useState<{ kind: EntryKind; employeeId: string; name: string; item?: Parameters<AddEntry>[1] } | null>(null);
   const [addingMany, setAddingMany] = useState<EntryKind | null>(null);
   const picking: Picking = { chosen, onChosen, onAddMany: editable ? setAddingMany : null, onEnd: onEndSelecting };
   const [showing, setShowing] = useState<{ kind: EntryKind; employeeId: string; name: string } | null>(null);
   const onShow: ShowFor = (employeeId, name) => (kind) => setShowing({ kind, employeeId, name });
-  const onAdd = editable ? (employeeId: string, name: string) => (kind: EntryKind) => setAdding({ kind, employeeId, name }) : null;
+  const { payslips } = data;
+  const codeOf = (id: string) => (payslips.status === 'ready' ? payslips.data.payslips.find((one) => one.employee_id === id)?.employee_code : undefined) ?? '';
+  const onAdd: AddFor = editable ? (employeeId, name) => (kind, item) => setAdding({ kind, employeeId, name, item }) : null;
   return (
     <>
       {entries.state.status === 'failed' ? (
@@ -567,9 +588,11 @@ function EmployeesSection({
           initialKind={adding.kind}
           fixedKind
           source="TABLE_CELL"
-          title={(kind) => t(`row.title.${kind}`, { name: adding.name })}
-          description={t(run.status === 'DRAFT' ? 'row.entersDraft' : 'row.entersCalculated', { month: monthLabel(run.month) })}
-          submitLabel={(kind) => t(`add.save.${kind}`)}
+          drawer
+          item={adding.item && { ...adding.item, whose: <Whose name={adding.name} code={codeOf(adding.employeeId)} /> }}
+          title={(kind) => (adding.item ? t('drawer.addTitle', { item: adding.item.label }) : t(`row.title.${kind}`, { name: adding.name }))}
+          description={adding.item ? undefined : t(run.status === 'DRAFT' ? 'row.entersDraft' : 'row.entersCalculated', { month: monthLabel(run.month) })}
+          submitLabel={(kind) => t(adding.item ? 'drawer.add' : `add.save.${kind}`)}
           onClose={(unsure) => {
             setAdding(null);
             if (unsure) {
@@ -612,6 +635,17 @@ function EmployeesSection({
   );
 }
 
+/** Whose amount is entered, over the form. */
+function Whose({ name, code }: { name: string; code: string }) {
+  return (
+    <div>
+      <p className="font-semibold wrap-anywhere">{name}</p>
+      <p className="text-sm text-muted-foreground">
+        <bdi dir="ltr">{code}</bdi>
+      </p>
+    </div>
+  );
+}
 
 // --- one-off entries ------------------------------------------------------------------------------
 

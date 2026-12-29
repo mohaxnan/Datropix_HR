@@ -15,7 +15,7 @@ import { ENTRY_OWNER_TYPE, EntryFilesField } from './EntryFiles';
 import { PayrollRunPage } from './PayrollRunPage';
 import { PayTab } from './PayTab';
 import type { RunStatus } from './payrollTypes';
-import { openEntries } from './run/runPageTestKit';
+import { confirmWith, openEntries } from './run/runPageTestKit';
 
 // A file beside an addition or a deduction (T-0111 F3). Invented files only.
 vi.setConfig({ testTimeout: 30_000 });
@@ -61,7 +61,7 @@ async function fillDeduction(api: Setup, names = ['fine.pdf']) {
   fireEvent.change(await within(dialog).findByTestId('attachments-file'), { target: { files: names.map((name) => pdf(name)) } });
   // Files are read one after the other.
   await waitFor(() => expect(within(dialog).getAllByText('Uploads after saving')).toHaveLength(names.length));
-  return { ...view, dialog, save: within(dialog).getByRole('button', { name: /^Save/ }) };
+  return { ...view, dialog };
 }
 
 /** Holds every upload until `release` is called. */
@@ -104,9 +104,9 @@ describe('a file on a new addition or deduction', () => {
   it('saves the entry, uploads, and closes by itself when the file has arrived', async () => {
     const upload = heldUpload();
     const api = await setup({ extra: [upload.handler] });
-    const { user, dialog, save } = await fillDeduction(api);
+    const { user, dialog } = await fillDeduction(api);
     expect(api.files.files).toHaveLength(0);
-    await user.click(save);
+    await confirmWith(user, within(dialog), /^Save/);
 
     // Stored; the dialog waits for the file, and nothing closes it.
     expect(await within(dialog).findByText(/The item is saved. Its files are uploading now/)).toBeInTheDocument();
@@ -132,7 +132,7 @@ describe('a file on a new addition or deduction', () => {
     await user.type(within(dialog).getByLabelText(/Amount in SAR/), '50');
     fireEvent.change(await within(dialog).findByTestId('attachments-file'), { target: { files: [pdf()] } });
     await within(dialog).findByText('Uploads after saving');
-    await user.click(within(dialog).getByRole('button', { name: /^Save/ }));
+    await confirmWith(user, within(dialog), /^Save/);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(api.db.entries).toHaveLength(1);
     expect(api.files.files[0]?.record).toMatchObject({ owner_type: ENTRY_OWNER_TYPE, owner_id: api.db.entries[0]!.id });
@@ -150,8 +150,8 @@ describe('a file on a new addition or deduction', () => {
     // The first file goes through at once, the second one is held.
     const second = http.put('*/v1/files/:id/content', async () => (++sent > 1 ? void (await upload.gate) : undefined));
     const api = await setup({ files: createFilesDb({ checks: 0 }), extra: [second] });
-    const { user, dialog, save } = await fillDeduction(api, ['harmful.pdf', 'fine.pdf']);
-    await user.click(save);
+    const { user, dialog } = await fillDeduction(api, ['harmful.pdf', 'fine.pdf']);
+    await confirmWith(user, within(dialog), /^Save/);
     expect(await within(dialog).findByText('Harmful file', {}, { timeout: 5000 })).toBeInTheDocument();
     upload.release();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -160,8 +160,8 @@ describe('a file on a new addition or deduction', () => {
 
   it('storage down: the entry is saved once, the dialog says so, and the file can be sent again', async () => {
     const api = await setup({ files: createFilesDb({ storageOff: true }) });
-    const { user, dialog, save } = await fillDeduction(api);
-    await user.click(save);
+    const { user, dialog } = await fillDeduction(api);
+    await confirmWith(user, within(dialog), /^Save/);
     expect(await within(dialog).findByText(/The item is saved, but not every file was uploaded/)).toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: 'Cancel' })).toBeNull();
 
@@ -174,8 +174,8 @@ describe('a file on a new addition or deduction', () => {
 
   it('finishing without the file keeps the entry', async () => {
     const api = await setup({ files: createFilesDb({ storageOff: true }) });
-    const { user, dialog, save } = await fillDeduction(api);
-    await user.click(save);
+    const { user, dialog } = await fillDeduction(api);
+    await confirmWith(user, within(dialog), /^Save/);
     await within(dialog).findByText(/not every file was uploaded/);
     await user.click(within(dialog).getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -185,9 +185,9 @@ describe('a file on a new addition or deduction', () => {
 
   it('a refused entry sends no file and keeps it chosen', async () => {
     const api = await setup();
-    const { user, dialog, save } = await fillDeduction(api);
+    const { user, dialog } = await fillDeduction(api);
     api.run.status = 'REVIEWED';
-    await user.click(save);
+    await confirmWith(user, within(dialog), /^Save/);
     expect(await within(dialog).findByText(/the item wasn't saved/)).toBeInTheDocument();
     expect(within(dialog).getByText('Uploads after saving')).toBeInTheDocument();
     expect(api.files.files).toHaveLength(0);
@@ -269,7 +269,7 @@ describe('the files of a saved entry', () => {
     await user.click(await screen.findByRole('button', { name: /^Delete (?!the run)/ }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/Its files are removed with it/)).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await confirmWith(user, within(dialog), 'Delete');
     await waitFor(() => expect(api.db.entries).toHaveLength(0));
     expect(file.status).toBe('REMOVED');
   });

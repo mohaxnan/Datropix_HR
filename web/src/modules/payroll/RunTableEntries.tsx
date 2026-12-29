@@ -15,10 +15,11 @@ import { trialRefusalOf } from './trial/trialModel';
 // Adding to a run from its table (T-0197): the buttons of a row, what is not calculated yet, the bar.
 
 /** "+ Deduction" in an employee's row. `compact` = the sign alone, inside a full table: the words are its name and its tooltip. */
-export function AddEntryButton({ kind, name, onAdd, compact = false }: { kind: EntryKind; name: string; onAdd: (kind: EntryKind) => void; compact?: boolean }) {
+export function AddEntryButton({ kind, name, onAdd, compact = false, item }: { kind: EntryKind; name: string; onAdd: (kind: EntryKind) => void; compact?: boolean; /** The one item it adds to, when it stands in its column. */ item?: string }) {
   const { t } = usePayrollTranslation();
   if (compact) {
-    const Icon = kind === 'OVERTIME' ? ClockPlusIcon : PlusIcon;
+    const Icon = kind === 'OVERTIME' && !item ? ClockPlusIcon : PlusIcon;
+    const what = item ?? t(`row.kind.${kind}`);
     return (
       <Button
         type="button"
@@ -26,12 +27,12 @@ export function AddEntryButton({ kind, name, onAdd, compact = false }: { kind: E
         variant="outline"
         size="icon"
         className="size-7 rounded-card border-border text-muted-foreground"
-        title={`${t('row.add')} ${t(`row.kind.${kind}`)}`}
+        title={`${t('row.add')} ${what}`}
         onClick={() => onAdd(kind)}
       >
         <Icon className="size-3.5" aria-hidden="true" />
         <span className="sr-only">
-          {t('row.add')} {t(`row.kind.${kind}`)} ({name})
+          {t('row.add')} {what} ({name})
         </span>
       </Button>
     );

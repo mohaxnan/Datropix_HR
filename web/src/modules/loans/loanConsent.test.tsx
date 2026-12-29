@@ -48,6 +48,27 @@ describe('the employee asks', () => {
     expect(db.consents.size).toBe(1);
   });
 
+  it.each([
+    ['1,250', 125_000],
+    ['12,500.50', 1_250_050],
+    ['١٢٫٥٠', 1_250],
+    ['١٬٢٥٠', 125_000],
+    ['12,50', null],
+    ['1,2500', null],
+    [',50', null],
+  ])('an amount typed as %s is read right, or refused with how to write it (S3 review, B1)', async (typed, halalas) => {
+    const { user, dialog, send, sent } = await ask(typed, '1');
+    if (halalas !== null) await user.click(await dialog.findByRole('checkbox', { name: TICK }));
+    await send();
+    if (halalas === null) {
+      expect(await dialog.findByText(/مثل 1,250\.50 أو 12\.50\.$/)).toBeInTheDocument();
+      expect(sent).toHaveLength(0);
+    } else {
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0]).toMatchObject({ principal: halalas });
+    }
+  });
+
   it('the consent belongs to the amounts he read: another amount starts without it', async () => {
     const { user, dialog, send, sent } = await ask('3000', '3');
     await user.click(await dialog.findByRole('checkbox', { name: TICK }));
