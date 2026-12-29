@@ -32,12 +32,15 @@ export interface SkippedRow {
 
 export interface Plan {
   open: OpenRow[];
+  /** The months that read 0. */
   skipped: SkippedRow[];
+  /** Every skip, the latest last: one is not shown while an installment stands in its month, and is again once that one goes. */
+  skips: SkippedRow[];
   /** The months with a deducted or settled installment, in order. */
   closed: string[];
 }
 
-/** One change that is not saved yet; `row` = the `key` of the installment. The added or returned one has the id of its change as key. */
+/** One change that is not saved yet; `month` = where it is seen with all unsaved changes made ([`named`]), `row` = the `key` of the installment. The added or returned one has the id of its change as key. */
 export type LoanChange =
   | { id: string; kind: 'skip'; month: string; row: string }
   | { id: string; kind: 'undo'; month: string; skipId: string }
@@ -75,12 +78,14 @@ export const isEarlyPayment = (item: LoanInstallment, all: readonly LoanInstallm
 
 export function planOf(loan: Pick<Loan, 'installments' | 'skipped_months'>): Plan {
   const closed = loan.installments.filter((item) => item.status === 'DEDUCTED' || (item.status === 'SETTLED' && !isEarlyPayment(item, loan.installments)));
+  const skipped = (loan.skipped_months ?? []).map((skip): SkippedRow => ({ id: skip.id, month: skip.month, amount: skip.skipped_amount, canUndo: skip.can_undo, stored: skip }));
   return {
     open: loan.installments
       .filter(isOpen)
       .map((item) => ({ key: keyOf(item), month: item.due_month, amount: item.amount, skip: item.added_by_skip_id ?? null, state: item.state, runId: item.payroll_run_id, seq: item.seq }))
       .sort((a, b) => byMonth(a, b) || a.seq - b.seq),
-    skipped: (loan.skipped_months ?? []).map((skip) => ({ id: skip.id, month: skip.month, amount: skip.skipped_amount, canUndo: skip.can_undo, stored: skip })).sort(byMonth),
+    skipped: [...skipped].sort(byMonth),
+    skips: skipped,
     closed: [...new Set(closed.map((item) => item.due_month))].sort(),
   };
 }
@@ -92,12 +97,13 @@ const written = (row: OpenRow, change: Partial<OpenRow>): OpenRow => ({ ...row, 
 export const lastMonth = ({ open, closed }: Pick<Plan, 'open' | 'closed'>) => [open.at(-1)?.month ?? '', closed.at(-1) ?? ''].sort().at(-1)!;
 
 /** As the next read gives it: in order, and no 0 beside an installment of the same month, open or closed, or after the last one. */
-function tidy({ open, skipped, closed }: Plan): Plan {
+function tidy({ open, skips, closed }: Omit<Plan, 'skipped'>): Plan {
   const rows = inOrder(open);
   const last = lastMonth({ open: rows, closed });
   return {
     open: rows,
-    skipped: skipped.filter((skip) => skip.month < last && !closed.includes(skip.month) && !rows.some((row) => row.month === skip.month)).sort(byMonth),
+    skipped: skips.filter((skip, index) => skip.month < last && !skips.some((other, at) => at > index && other.month === skip.month) && !closed.includes(skip.month) && !rows.some((row) => row.month === skip.month)).sort(byMonth),
+    skips,
     closed,
   };
 }
@@ -111,7 +117,7 @@ function skip(plan: Plan, change: Extract<LoanChange, { kind: 'skip' }>): Planne
     plan: tidy({
       ...plan,
       open: [...plan.open.filter((one) => one !== row), written(row, { key: change.id, month: shiftMonth(lastMonth(plan), 1), skip: change.id })],
-      skipped: [...plan.skipped, { id: change.id, month: row.month, amount: row.amount, canUndo: true, stored: null }],
+      skips: [...plan.skips, { id: change.id, month: row.month, amount: row.amount, canUndo: true, stored: null }],
     }),
   };
 }
@@ -140,7 +146,7 @@ function undo(plan: Plan, { id, skipId }: Extract<LoanChange, { kind: 'undo' }>)
     if (last.amount + difference < 1) return refuse('LAST_INSTALLMENT_TOO_SMALL');
     open[open.indexOf(last)] = written(last, { amount: last.amount + difference });
   }
-  return { ok: true, plan: tidy({ ...plan, open, skipped: plan.skipped.filter((one) => one !== gone) }) };
+  return { ok: true, plan: tidy({ ...plan, open, skips: plan.skips.filter((one) => one.id !== gone.id) }) };
 }
 
 /** Only the month and the last installment change: that one takes the difference. */
@@ -190,9 +196,25 @@ export function mostOf(plan: Plan, key: string): number | null {
 
 export type Staged = { ok: true; changes: LoanChange[] } | { ok: false; code: PlanRefusal | 'BUILT_ON' };
 
+/**
+ * The changes with the months they are seen in once all of them are made: an added month moves when an earlier change is added
+ * or taken away. Of an installment that a later change replaced, the month it had when it was changed.
+ */
+export function named(plan: Plan, changes: readonly LoanChange[]): LoanChange[] {
+  const then: string[] = [];
+  let now = plan;
+  for (const change of changes) {
+    then.push((change.kind === 'undo' ? undefined : now.open.find((row) => row.key === change.row)?.month) ?? change.month);
+    const result = applyChange(now, change);
+    if (!result.ok) return [...changes];
+    now = result.plan;
+  }
+  return changes.map((change, index) => ({ ...change, month: (change.kind === 'amount' ? now.open.find((row) => row.key === change.row)?.month : undefined) ?? then[index]! }));
+}
+
 const staged = (plan: Plan, changes: LoanChange[]): Staged => {
   const result = applyAll(plan, changes);
-  return result.ok ? { ok: true, changes } : result;
+  return result.ok ? { ok: true, changes: named(plan, changes) } : result;
 };
 
 /** Without one of the unsaved changes; refused when another one is built on it. */

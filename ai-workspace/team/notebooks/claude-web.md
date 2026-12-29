@@ -2153,6 +2153,8 @@
 ## 2026-12-29 — T-0279 S2: loans inside the run (branch `task/T-0279-s2-loans-in-run`)
 - `payroll/run/loans/loanPlan.ts` is the web copy of `loans/src/month_plan.rs`, for the preview only. A change of the server's rule changes its tests here too (same names).
 - A change names its installment by `row` (the `seq`, or the id of the change that wrote it), never by month: two can stand in one month. Every saved change gives new `seq`; `onNewRows` carries the waiting changes over.
+- `LoanChange.month` is only for words: `named` sets it from the installment after every adding and removing. Never look a change up by it.
+- Only an error body of our own server says that nothing was saved (`isOurs` in `saveLoan.ts`); a request id in a header does not.
 - A `SETTLED` row can be only the money of an early payment: `isEarlyPayment`.
 - `added_by_skip_id` and `can_undo` come from the server; trust them. Only months from the run's month on can change.
 - The drawer is a lazy chunk (bundle budget). Dark has no switch: for pictures add the class `dark` to `html`.
