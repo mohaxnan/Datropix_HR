@@ -259,7 +259,7 @@ describe('the run summary by salary destination and employment kind (T-0244 S8)'
     expect(destinations.getByRole('row', { name: /^لا رقم حساب مسجّل/ })).toHaveTextContent(/^لا رقم حساب مسجّل1/);
     expect(destinations.getByRole('row', { name: /^حساب بنكي في الخارج/ })).toHaveTextContent(/^حساب بنكي في الخارج0/);
 
-    const kinds = within(screen.getByRole('region', { name: 'الدوام الكامل والجزئي' }));
+    const kinds = within(screen.getByRole('region', { name: 'نوع التوظيف' }));
     expect(kinds.getByRole('row', { name: /^دوام كامل/ })).toHaveTextContent(`دوام كامل${slips.length}`);
     expect(kinds.getByRole('row', { name: /^دوام جزئي/ })).toHaveTextContent(/^دوام جزئي0/);
   });

@@ -1,5 +1,5 @@
 import { ArrowRightIcon, CalculatorIcon, CalendarDaysIcon, InfoIcon, LandmarkIcon, ListChecksIcon, ListIcon, PlusIcon, Trash2Icon, UploadIcon } from 'lucide-react';
-import { type RefObject, Suspense, lazy, useRef, useState } from 'react';
+import { type RefObject, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { navigate, useLocationSearch } from '@/app/router';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -102,6 +102,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const [uploading, setUploading] = useState(false);
   const [makingBankFile, setMakingBankFile] = useState(false);
   const report = useReportInUrl(run.id);
+  const [noReport, setNoReport] = useState<'notYet' | 'denied' | null>(null);
   const [calculating, setCalculating] = useState(false);
   const [calculateFailure, setCalculateFailure] = useState<ApiFailure | null>(null);
   const [lateChanges, setLate] = useState<LateChanges | null>(null);
@@ -271,6 +272,14 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const mayRead = permissions.can(PERMISSION.payrollRunRead);
   // Its reader has the right to the run, or is asked to approve it, which only the answer tells (q955-5).
   const hasSummary = !!run.calculated_at && summary.problem !== 'hidden' && (mayRead || (summaryState.status === 'ready' && summaryState.data !== null));
+  // The link of a report that is not there: said once, and the address no longer asks for it (q974-9).
+  const missingReport = !report.isOpen ? null : !run.calculated_at ? 'notYet' : summary.problem === 'hidden' || (!mayRead && summaryState.status === 'ready' && !summaryState.data) ? 'denied' : null;
+  useEffect(() => {
+    if (!missingReport) return;
+    setNoReport(missingReport);
+    report.drop();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each time it is asked for
+  }, [missingReport]);
   const editable = open && mayEditAmounts;
   const leftOutCount = exclusions.total;
   const readAgain = () => {
@@ -360,6 +369,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         pageItems={pageItems}
         lines={
           <>
+            {noReport === 'denied' || (noReport === 'notYet' && !run.calculated_at) ? <RunLine tone="info">{t(`tools.report.${noReport}`)}</RunLine> : null}
             <HalfMovesLine halves={halves} onOpen={() => setPanel({ kind: 'halves' })} />
             <SendingStopsLine stops={stops} run={run} onOpen={() => setPanel({ kind: 'stops' })} />
           </>
@@ -551,6 +561,11 @@ function useReportInUrl(runId: string) {
       if (opened.current) window.history.back();
       else navigate(PAYROLL_PATHS.run(runId), { replace: true });
       opened.current = false;
+    },
+    /** There is no report to open. */
+    drop: () => {
+      opened.current = false;
+      navigate(PAYROLL_PATHS.run(runId), { replace: true });
     },
   };
 }

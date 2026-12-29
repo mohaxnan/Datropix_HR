@@ -285,11 +285,11 @@ describe('the run summary PDF (T-0244 S9)', () => {
     const run = await calculatedRun(api);
     const { user } = await openRun(api, run, EXPORT);
     await openSummary(user);
-    await user.click(await screen.findByRole('button', { name: PDF_BUTTON }));
+    await user.click((await screen.findAllByRole('button', { name: PDF_BUTTON }))[0]!);
     expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['بالعربية', 'بالإنجليزية']);
     await user.click(screen.getByRole('menuitem', { name: 'بالعربية' }));
     await waitFor(() => expect(files).toEqual([`payroll-summary-${run.month}.pdf`]));
-    await user.click(screen.getByRole('button', { name: PDF_BUTTON }));
+    await user.click(screen.getAllByRole('button', { name: PDF_BUTTON })[0]!);
     await user.click(await screen.findByRole('menuitem', { name: 'بالإنجليزية' }));
     await waitFor(() => expect(files).toEqual([`payroll-summary-${run.month}.pdf`, `payroll-summary-${run.month}-en.pdf`]));
     expect(trialOf(api.payroll).summaryPdfs).toEqual([
@@ -303,7 +303,7 @@ describe('the run summary PDF (T-0244 S9)', () => {
     const run = await trialRun(api);
     const { user } = await openRun(api, run, EXPORT);
     await openSummary(user);
-    await user.click(await screen.findByRole('button', { name: PDF_BUTTON }));
+    await user.click((await screen.findAllByRole('button', { name: PDF_BUTTON }))[0]!);
     await user.click(await screen.findByRole('menuitem', { name: 'بالعربية' }));
     await waitFor(() => expect(files).toEqual([`payroll-summary-${run.month}-trial.pdf`]));
   });
@@ -327,14 +327,14 @@ describe('the run summary PDF (T-0244 S9)', () => {
     trialOf(api.payroll).exportAllowed = false;
     const { user } = await openRun(api, run, EXPORT);
     await openSummary(user);
-    await user.click(await screen.findByRole('button', { name: PDF_BUTTON }));
+    await user.click((await screen.findAllByRole('button', { name: PDF_BUTTON }))[0]!);
     await user.click(await screen.findByRole('menuitem', { name: 'بالعربية' }));
     expect(await screen.findByText('لم يُنزَّل الملخص: لا تملك صلاحية «تصدير ملف التحويل البنكي». اطلبها من مالك الحساب.')).toBeInTheDocument();
     expect(files).toEqual([]);
 
     trialOf(api.payroll).exportAllowed = true;
     Object.assign(run, { status: 'DRAFT', calculated_at: null });
-    await user.click(screen.getByRole('button', { name: PDF_BUTTON }));
+    await user.click(screen.getAllByRole('button', { name: PDF_BUTTON })[0]!);
     await user.click(await screen.findByRole('menuitem', { name: 'بالعربية' }));
     expect(await screen.findByText('احسب المسير أولًا: الملخص يُبنى من آخر حساب.')).toBeInTheDocument();
   });

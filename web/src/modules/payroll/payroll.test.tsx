@@ -1,7 +1,7 @@
 import { todayCivilDate } from '@datropix/date-utils';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { type PayrollDb, approveRun, createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
@@ -501,6 +501,7 @@ describe('Pay tab', () => {
     const nameAr = within(dialog).getByLabelText(/Name in Arabic/);
     const frames: FrameRequestCallback[] = [];
     const spy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((frame) => frames.push(frame));
+    onTestFinished(() => spy.mockRestore());
     const save = within(dialog).getByRole('button', { name: 'Save' });
     const runFrames = () => act(() => frames.splice(0).forEach((frame) => frame(0)));
 
@@ -518,7 +519,6 @@ describe('Pay tab', () => {
     await user.keyboard('دل');
     expect(nameAr).toHaveValue('بدل');
     expect(within(dialog).getByLabelText(/Name in English/)).toHaveValue('');
-    spy.mockRestore();
   });
 
   it('shows contract components and adds then removes a monthly allowance', async () => {

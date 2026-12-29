@@ -97,6 +97,8 @@ export interface FilterCheck {
   label: string;
   on: boolean;
   set: (on: boolean) => void;
+  /** Why it cannot be chosen now. */
+  off?: string;
 }
 
 /**

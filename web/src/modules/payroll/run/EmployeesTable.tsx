@@ -213,6 +213,9 @@ export function EmployeesTable({
   const inDoubt = all.filter((payslip) => moneyWarnings(payslip).length > 0);
   /** Whoever this month adds to or takes from, beside his social insurance; also what is entered and not calculated yet. */
   const withEntry = new Set(entered.map((entry) => entry.employee_id));
+  /** Without the group of every earning somebody with only an addition would be missed, so nobody is picked out by it. */
+  const knowsAdditions = grouping !== null && printed.every(({ kind, group }) => kind !== 'EARNING' || !!group);
+  const entriesNow = entriesOnly && knowsAdditions;
   const hasEntries = ({ employee_id: id, lines }: Payslip) =>
     withEntry.has(id) || lines.some((line) => (line.kind === 'EARNING' && (itemGroups.get(itemKey(line)) === 'ADDITION' || line.code === 'OVERTIME')) || (line.kind === 'DEDUCTION' && line.code !== 'GOSI_EMPLOYEE'));
   const needle = query.trim().toLowerCase();
@@ -248,7 +251,7 @@ export function EmployeesTable({
       if (changedOnly && !isChanged(diff)) return false;
       if (warningsOnly && ownWarnings(payslip).length === 0) return false;
       if (moneyOnly && moneyWarnings(payslip).length === 0) return false;
-      if (entriesOnly && !hasEntries(payslip)) return false;
+      if (entriesNow && !hasEntries(payslip)) return false;
       if (!passes(people.get(payslip.employee_id), filters)) return false;
       const texts = [name, payslip.employee_code, factOf(payslip.employee_id, 'department'), factOf(payslip.employee_id, 'jobTitle')];
       if (needle && !texts.some((text) => text?.toLowerCase().includes(needle)) && !byIdNumber?.has(payslip.employee_id)) return false;
@@ -290,7 +293,7 @@ export function EmployeesTable({
   const sort = view.sort && (view.sort.by === 'employee' || (wide ? visible : offeredIds).includes(view.sort.by)) ? view.sort : null;
   const rows = sort ? sorted(matching, sort.down, valueOf(sort.by), i18n.language) : matching;
   // Pages belong to the old view; the new one scrolls through everybody.
-  const list = JSON.stringify([tab, needle, filters, changedOnly, warningsOnly, moneyOnly, entriesOnly, sort, size]);
+  const list = JSON.stringify([tab, needle, filters, changedOnly, warningsOnly, moneyOnly, entriesNow, sort, size]);
   const pageSize: PageSize = old ? size : 'all';
   const pages = pageCount(rows.length, pageSize);
   const page = Math.min(turned?.list === list ? turned.page : pageOfRow(turned ? -1 : rows.findIndex(({ payslip }) => payslip.employee_id === returnTo), pageSize), pages);
@@ -313,6 +316,8 @@ export function EmployeesTable({
     clearAll();
     setTab('all');
     setMoneyOnly(true);
+    // Also those of the next pages.
+    setSize('all');
   };
   const shown = rows.map(({ payslip, name }) => ({ id: payslip.employee_id, name }));
   const onScreenPeople = onPage.map(({ payslip, name }) => ({ id: payslip.employee_id, name }));
@@ -459,7 +464,7 @@ export function EmployeesTable({
   const leftOutHere = all.filter((payslip) => isLeftOut(payslip.employee_id)).length;
   const joinedNow = (payslip: Payslip) => directory.byId.get(payslip.employee_id)?.hire_date?.slice(0, 7) === run.month;
   const checks: FilterCheck[] = [
-    { name: 'entries', label: t('tools.filter.entries'), on: entriesOnly, set: setEntriesOnly },
+    { name: 'entries', label: t('tools.filter.entries'), on: entriesNow, set: setEntriesOnly, off: knowsAdditions ? undefined : t('tools.filter.entriesOff') },
     { name: 'changed', label: t('table.changedOnly'), on: changedOnly, set: setChangedOnly },
     { name: 'warnings', label: t('table.warningsOnly'), on: warningsOnly, set: setWarningsOnly },
     ...(moneyOnly || inDoubt.length > 0 ? [{ name: 'money', label: t('money.only', { n: inDoubt.length }), on: moneyOnly, set: setMoneyOnly }] : []),
@@ -620,6 +625,11 @@ export function EmployeesTable({
       {unseen > 0 ? (
         <RunLine tone="warning" className="mb-3" actions={<LineButton onClick={showInDoubt}>{t('tools.unseen.show')}</LineButton>}>
           {t('tools.unseen.text', { count: unseen })}
+        </RunLine>
+      ) : null}
+      {entriesOnly && !knowsAdditions ? (
+        <RunLine tone="warning" className="mb-3">
+          {t('tools.filter.entriesOff')}
         </RunLine>
       ) : null}
       {hiddenItems > 0 ? <p className="mb-2 text-sm text-muted-foreground">{t('tools.hidden', { count: hiddenItems })}</p> : null}

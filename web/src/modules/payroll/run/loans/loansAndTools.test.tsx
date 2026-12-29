@@ -98,7 +98,7 @@ describe('loan changes that are not saved', () => {
     fail = false;
     await user.click(panel.getByRole('button', { name: 'حفظ التغيير' }));
     await waitFor(() => expect(api.long.skipped_months).toHaveLength(1));
-    expect(sumOf(api.long.installments.filter(({ status }) => status !== 'SKIPPED'))).toBe(api.long.principal);
+    expect(sumOf(api.long.installments.filter(({ status }) => status !== 'CANCELLED'))).toBe(api.long.principal);
   });
 });
 

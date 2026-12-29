@@ -207,6 +207,36 @@ describe('a pay that may be wrong is never out of sight unsaid (q955-7)', () => 
   });
 });
 
+describe('what a tool cannot reach is said', () => {
+  it('more people in doubt than a page holds: one press shows all of them (q974-5)', async () => {
+    const api = setup({ count: 120 });
+    storeView('member-1', { ...DEFAULT_VIEW, design: 'old' });
+    api.slips().forEach((slip, index) => (slip.warnings = index < 40 ? ['NET_NEGATIVE'] : []));
+    const { user } = api.show();
+    await table();
+    await user.click(screen.getByRole('button', { name: 'أظهرهم' }));
+    expect(shownPeople()).toHaveLength(40);
+    expect(screen.queryByText(/ولا يظهرون الآن/)).toBeNull();
+  });
+
+  it('without the groups of the items nobody is picked out by additions, and it is said (q974-7)', async () => {
+    const api = setup({
+      extra: () => [http.get('*/v1/payroll/runs/:runId/columns', () => HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: null, details: [] } }, { status: 500 }))],
+    });
+    api.slips().forEach((slip) => (slip.lines = slip.lines.filter(({ code }) => ['BASIC', 'GOSI_EMPLOYEE', 'GOSI_EMPLOYER'].includes(code))));
+    const him = api.slips()[2]!;
+    him.lines.push({ code: 'BONUS', kind: 'EARNING', amount: 100, quantity: null, unit: null, rate_bp: null });
+    const { user } = api.show();
+    await table();
+    const box = (await openFilters(user)).getByRole('checkbox', { name: /^لديهم إضافات أو خصومات هذا الشهر/ });
+    expect(box).toBeDisabled();
+    expect(box.closest('label')).toHaveTextContent('تعذّر تحميل أنواع البنود');
+    // The rest of the filter still works, on the same people.
+    await user.keyboard('{Escape}');
+    expect(shownPeople()).toContain(him.employee_id);
+  });
+});
+
 describe('the differences from the month before', () => {
   const open = async (user: ReturnType<ReturnType<typeof setup>['show']>['user']) => {
     await user.click(await screen.findByRole('button', { name: 'خيارات أخرى للجدول' }));
@@ -328,6 +358,44 @@ describe('upload and export', () => {
   });
 });
 
+describe('the refusals of a file', () => {
+  it('several files dropped at once: none is taken, and it is said (q974-12)', async () => {
+    let sent = 0;
+    const api = setup({ extra: () => [http.post('*/v1/payroll/runs/:runId/entries-excel*', () => { sent += 1; return undefined; })] });
+    const { user } = api.show();
+    await table();
+    await openUpload(user);
+    const place = within(await screen.findByRole('dialog')).getByRole('button', { name: /^اضغط لاختيار الملف أو اسحبه هنا/ });
+    fireEvent.drop(place, { dataTransfer: { files: [new File(['x'], 'a.xlsx'), new File(['x'], 'b.xlsx')] } });
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^يؤخذ ملف واحد في كل مرة/);
+    expect(sent).toBe(0);
+  });
+
+  it('the run was sent elsewhere: it is read again, and the upload goes (q974-8)', async () => {
+    const api = setup();
+    const { user } = api.show();
+    await table();
+    sendRun(api.db, api.run);
+    await exportTable(user, 'تنزيل قالب الإدخال');
+    expect(await screen.findByText(/^لم يعد المسير مفتوحًا/)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'تصدير' })).toBeInTheDocument();
+    expect(await exportChoices(user)).not.toContain('رفع إضافات وخصومات');
+    expect(files).toEqual([]);
+  });
+
+  it('with a filter on, every choice says whose it is (q974-6)', async () => {
+    const api = setup();
+    Object.assign(api.run, { status: 'LOCKED' });
+    const { user } = api.show();
+    await table();
+    await filterBy(user, 'تحويل بنكي');
+    const parts = ['تصدير جدول الرواتب', 'تصدير بيانات التحويلات'];
+    const choices = (await exportChoices(user)).filter((name) => !parts.includes(name));
+    expect(choices.length).toBeGreaterThan(5);
+    for (const name of choices) expect(name).toMatch(/للمسير كله|كل قسائم المسير|الظاهرين|للظاهرين فقط/);
+  });
+});
+
 describe('the report', () => {
   it('is an address of its own: Back closes it and the page is as it was; the focus returns', async () => {
     const api = setup();
@@ -362,7 +430,42 @@ describe('the report', () => {
     const report = await openSummary(user);
     expect(document.querySelector('[data-report-count="paid"]')).toHaveTextContent(String(api.slips().length - 1));
     expect(document.querySelector('[data-report-count="left_out"]')).toHaveTextContent('مستبعد واحد');
+    // The last rows of every table name both, each with the server's own sum; the second is the figure on top.
+    const { totals, in_run: paid, counts } = runSummaryOf(api.db, api.run, api.slips());
+    expect(paid!.net).not.toBe(totals.net);
+    for (const name of ['طريقة الدفع', 'نوع التوظيف', 'جهات صرف الرواتب']) {
+      const place = within(report.getByRole('region', { name }));
+      expect(place.getByRole('row', { name: /^المسير كله، ومعه المستبعدون/ })).toHaveTextContent(`${counts.included}${formatSar(totals.net)}`);
+      expect(place.getByRole('row', { name: /^منهم من يُصرف لهم/ })).toHaveTextContent(`${counts.included - 1}${formatSar(paid!.net)}`);
+      expect(place.queryByRole('row', { name: /^الإجمالي/ })).toBeNull();
+    }
+    expect(document.querySelector('[data-report-figure="net"]')).toHaveTextContent(formatSar(paid!.net));
+    expect(report.getByText(/^المقارنة للمسير كله/)).toBeInTheDocument();
     expect(report.getByText(/^هذه المبالغ للمسير كله، ومعها مبالغ موظف مستبعد واحد/)).toBeInTheDocument();
+  });
+
+  it('the file at the head and at the end, the approved titles, and the symbol of the riyal (q974-3, q974-4)', async () => {
+    const api = setup();
+    const { user } = api.show();
+    await table();
+    const report = await openSummary(user);
+    expect(await report.findAllByRole('button', { name: 'تحميل التقرير' })).toHaveLength(2);
+    expect(report.getByRole('region', { name: 'الاستقطاعات' })).toBeInTheDocument();
+    const head = within(report.getByRole('region', { name: 'طريقة الدفع' })).getByRole('columnheader', { name: /^صافي/ });
+    expect(head.querySelector('[data-slot="riyal"]')).toBeInTheDocument();
+  });
+
+  it('its link before the calculation says why there is none, and it does not open by itself later (q974-9)', async () => {
+    const api = setup();
+    Object.assign(api.run, { status: 'DRAFT', calculated_at: null });
+    window.history.replaceState(null, '', `/payroll/runs/${api.run.id}?report`);
+    const { user } = api.show();
+    expect(await screen.findByText(/^لا يوجد تقرير لهذا المسير بعد/)).toBeInTheDocument();
+    expect(window.location.search).toBe('');
+    await user.click(await screen.findByRole('button', { name: 'احسب المسير' }));
+    await table();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText(/^لا يوجد تقرير لهذا المسير بعد/)).toBeNull();
   });
 
   it('without the export right there is no file to download; in English it reads the same', async () => {

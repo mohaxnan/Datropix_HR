@@ -37,11 +37,13 @@ export function FilterDrawer({ filters, options, onFilters, checks, onClose }: {
       }
     >
       <div className="border-b border-border pb-3">
-        {checks.map(({ name, label }) => (
+        {checks.map(({ name, label, off }) => (
           <CheckRow
             key={name}
             name={name}
             label={label}
+            hint={off}
+            fixed={!!off}
             checked={on.has(name)}
             onChange={(ticked) => setOn((prev) => new Set(ticked ? [...prev, name] : [...prev].filter((one) => one !== name)))}
           />

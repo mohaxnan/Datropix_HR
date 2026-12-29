@@ -118,6 +118,15 @@ export function RunTableActions({
     setAnswer({ failure: outcome.failure });
   }
 
+  const { closed } = template;
+  // Refused, because the run was sent elsewhere: it is read again, and the upload goes with it (q974-8).
+  useEffect(() => {
+    if (closed) onStale();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when it was refused
+  }, [closed]);
+
+  /** With a filter on, what is always of the whole run says so. */
+  const ofWhole = (label: string) => (partial ? `${label} ${t('tools.export.ofWhole')}` : label);
   const working = busy || print.busy || template.busy !== null;
   const name = t(onUpload ? 'runPage.table.uploadExport' : 'runPage.table.export');
   const lacks = notInFile(columns).map(labelOf).join(t('common.comma'));
@@ -196,7 +205,7 @@ export function RunTableActions({
             </p>
             {onReport ? (
               <DropdownMenuItem className={inner} onSelect={afterMenu(onReport)}>
-                {t('tools.export.report')}
+                {ofWhole(t('tools.export.report'))}
               </DropdownMenuItem>
             ) : null}
           </>
@@ -206,12 +215,12 @@ export function RunTableActions({
           <>
             {files.bankFile ? (
               <DropdownMenuItem className={inner} onSelect={afterMenu(onBankFile)}>
-                {t('run.wps')}
+                {ofWhole(t('run.wps'))}
               </DropdownMenuItem>
             ) : null}
             {files.handover ? (
               <DropdownMenuItem className={inner} onSelect={() => navigate(PAYROLL_PATHS.handover(run.id))}>
-                {t('hs.title')}
+                {ofWhole(t('hs.title'))}
               </DropdownMenuItem>
             ) : null}
           </>

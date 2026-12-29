@@ -76,7 +76,7 @@ describe('the run summary on the run page (T-0244 S1)', () => {
     expect(card('DEDUCTION').querySelector('[data-summary-total]')).toHaveTextContent(sar(data.totals.deductions));
     expect(card('GOSI').querySelector('[data-summary-total]')).toHaveTextContent(sar(data.totals.employer));
 
-    const methods = within(report.getByRole('region', { name: 'طرق الدفع' }));
+    const methods = within(report.getByRole('region', { name: 'طريقة الدفع' }));
     for (const method of data.by_payment_method) {
       const label = method.method === 'BANK_TRANSFER' ? 'تحويل بنكي' : 'لا حساب بنكي مسجل';
       expect(methods.getByRole('row', { name: new RegExp(`^${label}`) })).toHaveTextContent(sar(method.net));
@@ -166,7 +166,7 @@ describe('the run summary states', () => {
     const { user } = renderScreen(<Panel run={api.run} outdated={false} />, { client: createMockApiClient([flaky]) });
     expect(await screen.findByRole('alert')).toHaveTextContent('تعذّر تحميل ملخص المسير.');
     await user.click(screen.getByRole('button', { name: 'حاول مرة أخرى' }));
-    expect(await screen.findByRole('region', { name: 'طرق الدفع' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'طريقة الدفع' })).toBeInTheDocument();
     expect(calls).toBe(2);
   });
 
@@ -184,7 +184,7 @@ describe('the run summary states', () => {
     expect(document.querySelector('[data-summary-group]')).toBeNull();
     expect(screen.getByText('التفاصيل تظهر لمن لديه صلاحية الرواتب فقط.')).toBeInTheDocument();
     // No item list, no payment methods, and no comparison block (not even "first run").
-    expect(screen.queryByRole('region', { name: 'طرق الدفع' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'طريقة الدفع' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'المقارنة بآخر مسير مقفل' })).toBeNull();
     expect(screen.queryByText(/هذا أول مسير/)).toBeNull();
   });
@@ -200,7 +200,7 @@ describe('the run summary states', () => {
     const api = setup();
     const client = createMockApiClient([http.get(`*${SUMMARY}`, () => HttpResponse.json(api.summary()))]);
     renderScreen(<Panel run={api.run} outdated={false} />, { client, locale: 'en' });
-    expect(await screen.findByRole('region', { name: 'Payment methods' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Payment method' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Compared with the last locked run' })).toBeInTheDocument();
     expect(document.documentElement.dir).toBe('ltr');
   });

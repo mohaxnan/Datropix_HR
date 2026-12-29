@@ -48,8 +48,8 @@ export function DrawerSection({ title, hint, count, startsOpen = false, children
   );
 }
 
-/** A box to tick, one under the other. A fixed one is always on. */
-export function CheckRow({ name, label, checked, fixed = false, onChange }: { name: string; label: string; checked: boolean; fixed?: boolean; onChange?: (on: boolean) => void }) {
+/** A box to tick, one under the other. A fixed one stays as it is; `hint` says why. */
+export function CheckRow({ name, label, hint, checked, fixed = false, onChange }: { name: string; label: string; hint?: string; checked: boolean; fixed?: boolean; onChange?: (on: boolean) => void }) {
   return (
     <label className={cn('flex min-h-8 items-center gap-3 text-sm max-md:min-h-11', fixed ? 'text-muted-foreground' : 'cursor-pointer')}>
       <input
@@ -60,7 +60,10 @@ export function CheckRow({ name, label, checked, fixed = false, onChange }: { na
         disabled={fixed}
         onChange={(event) => onChange?.(event.target.checked)}
       />
-      <span className="min-w-0 wrap-anywhere">{label}</span>
+      <span className="min-w-0 wrap-anywhere">
+        {label}
+        {hint ? <> <span className="block text-xs">{hint}</span></> : null}
+      </span>
     </label>
   );
 }

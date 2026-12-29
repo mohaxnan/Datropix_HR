@@ -113,4 +113,18 @@
     size: A4;
     margin: 12mm;
   }
+
+  /* The report of a payroll run lies over the page (T-0278 S4): it alone is printed, as long as it is. */
+  body:has(> [data-slot="run-report"]) > :not([data-slot="run-report"]) {
+    display: none !important;
+  }
+
+  html body:has(> [data-slot="run-report"]) {
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  [data-slot="run-report"] {
+    print-color-adjust: exact;
+  }
 }

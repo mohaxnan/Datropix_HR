@@ -995,8 +995,8 @@
     "pressSave": "Review the rows that are ready, then press the save button below.",
     "nothingReady": "No row in the file is ready to save.",
     "allSaved": "Every row of this file is already saved in the run, so there is nothing to save again.",
-    "sumAdditions": "Additions: SAR {{amount}}",
-    "sumDeductions": "Deductions: SAR {{amount}}",
+    "sumAdditions": "Additions",
+    "sumDeductions": "Deductions",
     "sumOvertime": "Overtime: {{amount}} hours",
     "refusedHint": "These rows won't be saved. Download them in their own file with the reason for each (in Arabic), correct them in Excel, then choose the corrected file here.",
     "refusedDownload": "Download the refused rows",
@@ -1031,7 +1031,8 @@
       "TOO_MANY_ROWS": "The file has more than {{max}} rows. Split it into two or more files.",
       "TOO_LARGE": "The file is larger than allowed (2 MB). Copy the items into the template, then choose it.",
       "UNREADABLE": "The file couldn't be read from your device. Close it in Excel, then choose it again.",
-      "NOTHING_REFUSED": "No row in the file is refused any more. Choose the file again to see how it stands now."
+      "NOTHING_REFUSED": "No row in the file is refused any more. Choose the file again to see how it stands now.",
+      "ONE_FILE": "One file is taken at a time, and none was taken now. Drop a single file."
     },
     "column": {
       "employee_code": "employee number",
@@ -2479,11 +2480,11 @@
       "EMPLOYER": "Employer share",
       "EARNING": "Earnings"
     },
-    "methods": "Payment methods",
-    "methodsCaption": "Employees and their net pay by payment method (SAR)",
+    "methods": "Payment method",
+    "methodsCaption": "Employees and their net pay by payment method in Saudi riyals",
     "method": "Payment method",
     "compare": "Compared with the last locked run",
-    "compareCaption": "This run compared with {{month}} (SAR)",
+    "compareCaption": "This run compared with {{month}} in Saudi riyals",
     "firstRun": "This is the first run of this legal entity: there is no locked run before it to compare with.",
     "figure": "Figure",
     "previous": "{{month}} run",
@@ -2499,7 +2500,7 @@
     "peopleChanged": "Pay changed",
     "withheld": "The details are shown only to readers with the payroll right.",
     "destinations": "Where the salaries go",
-    "destinationsCaption": "Employees and their net pay by where the salary goes (SAR)",
+    "destinationsCaption": "Employees and their net pay by where the salary goes in Saudi riyals",
     "destinationsColumn": "Salary goes to",
     "destination": {
       "BANK_ACCOUNT_KSA": "Bank account in the Kingdom",
@@ -2508,9 +2509,9 @@
       "CASH": "Cash",
       "MISSING_ACCOUNT": "No account number on file"
     },
-    "kinds": "Full and part time",
-    "kindsCaption": "Employees and their net pay by kind of employment (SAR)",
-    "kindsColumn": "Employment",
+    "kinds": "Employment type",
+    "kindsCaption": "Employees and their net pay by kind of employment in Saudi riyals",
+    "kindsColumn": "Employment type",
     "kind": {
       "FULL_TIME": "Full time",
       "PART_TIME": "Part time"
@@ -3560,7 +3561,8 @@
       "title": "Filter the run",
       "entries": "Has additions or deductions this month",
       "clear": "Clear all filters",
-      "apply": "Apply"
+      "apply": "Apply",
+      "entriesOff": "The kinds of items couldn't be loaded, so people with additions or deductions can't be picked out now. Refresh the page and try again."
     },
     "leftOut": {
       "reason": "Reason",
@@ -3584,7 +3586,8 @@
       "lacks": "The file cannot hold these columns: {{names}}.",
       "report": "Report for print or PDF",
       "doneWhole": "The file is of the whole run, not only of those shown.",
-      "doneShown": "The file is of those shown only, not of the whole run."
+      "doneShown": "The file is of those shown only, not of the whole run.",
+      "ofWhole": "(whole run)"
     },
     "upload": {
       "title": "Upload additions and deductions: {{month}}",
@@ -3613,11 +3616,17 @@
       "against": "compared with {{month}}",
       "gosi": "Social insurance",
       "gosiEmployee": "Employees share",
-      "netSar": "Net (SAR)",
       "inRun_one": "1 employee in the run",
       "inRun_other": "{{count}} employees in the run",
       "leftOut_one": "1 left out",
-      "leftOut_other": "{{count}} left out"
+      "leftOut_other": "{{count}} left out",
+      "deductions": "Deductions",
+      "whole": "Whole run, with those left out",
+      "paidOfThem": "Of these, paid",
+      "wholeShort": "Whole run",
+      "compareWhole": "Both months are compared as whole runs, with those left out.",
+      "notYet": "This run has no report yet. Calculate it first, then open the report.",
+      "denied": "You have no access to this run's report."
     }
   },
   "runLoans": {

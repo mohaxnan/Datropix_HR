@@ -7,8 +7,9 @@ import { InlineMessage, focusRingClasses } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
-import { formatHours, formatSar } from './payrollModel';
+import { formatHours } from './payrollModel';
 import type { PayrollRun } from './payrollTypes';
+import { Sar } from './payrollUi';
 import { type EntryFile, type EntryFileCheck, type EntryFileRow, MAX_ENTRY_ROWS, useEntryFile } from './useEntryFile';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { trialRefusalOf } from './trial/trialModel';
@@ -146,8 +147,10 @@ function DropPlace({ state }: { state: EntryFile }) {
         onDrop={(event) => {
           event.preventDefault();
           setOver(false);
-          const dropped = event.dataTransfer.files[0];
-          if (dropped && !state.busy) void state.choose(dropped);
+          const [dropped, ...more] = event.dataTransfer.files;
+          if (!dropped || state.busy) return;
+          if (more.length > 0) state.refuseMany();
+          else void state.choose(dropped);
         }}
         className={cn(
           'flex w-full cursor-pointer flex-col items-center justify-center gap-1.5 rounded-card border border-dashed border-input px-4 py-9 text-sm hover:bg-muted disabled:cursor-default disabled:opacity-50',
@@ -241,10 +244,14 @@ function CheckResult({ state, check }: { state: EntryFile; check: EntryFileCheck
   const ready = of('READY');
   const minutes = check.ready_overtime_minutes ?? 0;
   const sums = [
-    check.ready_additions > 0 ? t('excel.sumAdditions', { amount: formatSar(check.ready_additions) }) : null,
-    check.ready_deductions > 0 ? t('excel.sumDeductions', { amount: formatSar(check.ready_deductions) }) : null,
-    minutes > 0 ? t('excel.sumOvertime', { amount: formatHours(minutes) }) : null,
-  ].filter(Boolean);
+    ...(check.ready_additions > 0 ? [{ key: 'additions', label: t('excel.sumAdditions'), amount: check.ready_additions }] : []),
+    ...(check.ready_deductions > 0 ? [{ key: 'deductions', label: t('excel.sumDeductions'), amount: check.ready_deductions }] : []),
+  ].map(({ key, label, amount }) => (
+    <span key={key}>
+      {label}: <Sar halalas={amount} unit />
+    </span>
+  ));
+  if (minutes > 0) sums.push(<span key="overtime">{t('excel.sumOvertime', { amount: formatHours(minutes) })}</span>);
   const allSaved = check.ready === 0 && check.refused === 0 && check.already_saved > 0;
   return (
     <>
@@ -271,7 +278,7 @@ function CheckResult({ state, check }: { state: EntryFile; check: EntryFileCheck
           <RefusedActions state={state} />
         </RowGroup>
       ) : null}
-      {check.ready > 0 ? <RowGroup title={t('excel.ready', { count: check.ready })} text={sums.join(' · ')} rows={ready} /> : null}
+      {check.ready > 0 ? <RowGroup title={t('excel.ready', { count: check.ready })} text={sums.length > 0 ? sums.flatMap((sum, index) => (index > 0 ? [' · ', sum] : [sum])) : null} rows={ready} /> : null}
       {check.already_saved > 0 ? (
         <RowGroup title={t('excel.already', { count: check.already_saved })} text={t('excel.savedHint')} rows={of('ALREADY_SAVED')} />
       ) : null}
@@ -300,7 +307,7 @@ function RefusedActions({ state }: { state: EntryFile }) {
 /** Rows shown before "show all": the file may have a thousand. */
 const FIRST_ROWS = 20;
 
-function RowGroup({ title, text, rows, children }: { title: string; text: string; rows: readonly EntryFileRow[]; children?: ReactNode }) {
+function RowGroup({ title, text, rows, children }: { title: string; text: ReactNode; rows: readonly EntryFileRow[]; children?: ReactNode }) {
   const { t } = usePayrollTranslation();
   const heading = useId();
   const [all, setAll] = useState(false);
@@ -334,7 +341,7 @@ function FileRow({ row }: { row: EntryFileRow }) {
   const value =
     row.kind === 'OVERTIME'
       ? row.overtime_minutes !== null && `${formatHours(row.overtime_minutes)} ${t('cell.hours')}`
-      : row.amount !== null && `${formatSar(row.amount)} ${t('common.sar')}`;
+      : row.amount !== null && <Sar halalas={row.amount} unit />;
   const item = [row.kind ? t(`kind.${row.kind}`) : null, pick(row.name_ar, row.name_en ?? '')].filter(Boolean).join(' · ');
   return (
     <li className="flex flex-col gap-1 px-4 py-3">

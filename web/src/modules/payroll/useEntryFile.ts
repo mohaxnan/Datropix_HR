@@ -107,6 +107,13 @@ export function useEntryFile(run: PayrollRun) {
     await runCheck(chosen);
   }
 
+  /** Several files at once: none is taken, so that nobody thinks all of them were (q974-12). */
+  function refuseMany() {
+    begin('check');
+    setBusy(null);
+    setRefusal({ code: 'ONE_FILE', columns: [] });
+  }
+
   /** Checks the same file again, after a check that got no answer. */
   async function again() {
     if (!file) return;
@@ -149,7 +156,7 @@ export function useEntryFile(run: PayrollRun) {
     setDownloaded(what);
   }
 
-  return { file, check, saved, busy, downloaded, refusal, failure, changed, unsure, doubt, closed, total, choose, again, save, download };
+  return { file, check, saved, busy, downloaded, refusal, failure, changed, unsure, doubt, closed, total, choose, refuseMany, again, save, download };
 }
 
 export type EntryFile = ReturnType<typeof useEntryFile>;

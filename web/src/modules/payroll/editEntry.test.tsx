@@ -1,7 +1,7 @@
 import { todayCivilDate } from '@datropix/date-utils';
 import { act, configure, screen, waitFor, within } from '@testing-library/react';
 import { http, type RequestHandler } from 'msw';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { usePathname } from '@/app/router';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
@@ -300,7 +300,19 @@ describe('work days', () => {
     const { user } = api.show();
     const form = await openEdit(user, /^\+3 أيام/);
     // A slow frame: a focus that comes with it would take the keys from the next field.
-    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((frame) => Number(setTimeout(() => frame(0), 200)));
+    const waiting = new Set<number>();
+    const frames = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((frame) => {
+      const id = Number(setTimeout(() => (waiting.delete(id), frame(0)), 200));
+      waiting.add(id);
+      return id;
+    });
+    const cancels = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => clearTimeout(id));
+    // Passed or failed: a frame of the toast must not come when the page is gone.
+    onTestFinished(() => {
+      waiting.forEach((id) => clearTimeout(id));
+      frames.mockRestore();
+      cancels.mockRestore();
+    });
     expect(form.getByLabelText(/عدد أيام العمل/)).toHaveValue('3');
     await user.click(form.getByRole('button', { name: 'أو أدخل مبلغًا بدل الأيام' }));
     expect(form.getByLabelText(/المبلغ بالريال/)).toHaveFocus();
