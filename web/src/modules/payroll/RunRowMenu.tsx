@@ -33,7 +33,7 @@ export function RunRowMenu({
       {/* Name and number are the button's description, not its label: a screen reader tells the rows' menus apart (also
           for a reader who sees no names), and the name stays the label of one button only, the one that opens his pay. */}
       <DropdownMenuTrigger asChild>
-        <Button ref={trigger} type="button" variant="ghost" size="icon" className="size-8 shrink-0" aria-label={t('rowMenu.label')} aria-describedby={whoseIds}>
+        <Button ref={trigger} type="button" variant="ghost" size="icon" className="size-8 shrink-0 max-md:size-11" aria-label={t('rowMenu.label')} aria-describedby={whoseIds}>
           <EllipsisVerticalIcon aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>

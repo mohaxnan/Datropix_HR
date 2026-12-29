@@ -251,6 +251,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     onFilesClosed: () => void refreshEntries(),
     onStale: () => void reread(null),
     onSalary: open && mayManage && !isTrial(run) ? (person, held) => setSalary({ person, held }) : null,
+    loansOpen: open && !isTrial(run),
+    onLoanChanged: (message) => void reread(message),
   };
 
   const entityName = entities.name(run.legal_entity_id);

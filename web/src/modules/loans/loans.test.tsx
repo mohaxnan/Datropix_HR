@@ -171,7 +171,7 @@ describe('HR loans list', () => {
     await within(dialog).findByRole('checkbox');
     await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
     expect(
-      await within(dialog).findByText("This month's payroll is already approved or locked, so no installment can be placed in it. Choose a later month."),
+      await within(dialog).findByText("No installment can be placed in this month: its payroll, or that of a later month, was sent, approved, locked or skipped. Choose a later month."),
     ).toBeInTheDocument();
   });
 
@@ -250,7 +250,24 @@ describe('Loan detail', () => {
     expect(screen.queryByRole('button', { name: 'Early settlement' })).toBeNull();
   });
 
-  it('says in words when a payroll step of the month is running (PAYROLL_BUSY, T-0165)', async () => {
+  it.each([
+    ['ar', 'سداد مبكر', 'سداد مبكر للسلفة', /^تاريخ الدفع/, /^طريقة الدفع/, 'سجّل السداد', /^هذا المبلغ يشمل قسطًا تركه مسير أُرسل ولم يُقفل بعد، فلم يُحفظ شيء/],
+    ['en', 'Early settlement', 'Settle the loan early', /^Payment date/, /^Payment method/, 'Record payment', /^This amount includes an installment that was left over by a payroll run which was sent/],
+  ] as const)('says why a payment cannot take what a sent run left over (MONTH_CLOSED, %s)', async (locale, open, title, day, how, record, said) => {
+    const closed = http.post('*/v1/loans/:loanId/settle', () =>
+      HttpResponse.json({ error: { code: 'CONFLICT', message: 'closed', request_id: 'req-4', details: [{ field: 'month', code: 'MONTH_CLOSED' }] } }, { status: 409 }),
+    );
+    const { client, db } = mockApi([closed], HR);
+    const { user } = renderScreen(<LoanPage id={db.loans[0]!.id} />, { client, permissions: ALL, locale });
+    await user.click(await screen.findByRole('button', { name: open }));
+    const dialog = within(await screen.findByRole('dialog', { name: title }));
+    await user.type(dialog.getByLabelText(day), db.today);
+    await user.selectOptions(dialog.getByLabelText(how), 'CASH');
+    await user.click(dialog.getByRole('button', { name: record }));
+    expect(await dialog.findByText(said)).toBeInTheDocument();
+  });
+
+  it('says in words that another change is being saved (PAYROLL_BUSY, T-0165, q972-3)', async () => {
     const busy = http.post('*/v1/loans/:loanId/settle', () =>
       HttpResponse.json(
         { error: { code: 'CONFLICT', message: 'busy', request_id: 'req-3', details: [{ field: 'month', code: 'PAYROLL_BUSY' }] } },
@@ -265,7 +282,7 @@ describe('Loan detail', () => {
     await user.selectOptions(within(dialog).getByLabelText(/^طريقة الدفع/), 'CASH');
     await user.click(within(dialog).getByRole('button', { name: 'سجّل السداد' }));
     expect(
-      await within(dialog).findByText('يجري الآن تنفيذ خطوة على مسير رواتب هذا الشهر، فلم يُحفظ شيء. انتظر لحظة ثم حاول مرة أخرى.'),
+      await within(dialog).findByText('يُحفظ الآن تغيير آخر، فلم يُحفظ شيء من هذا. انتظر لحظة ثم حاول مرة أخرى.'),
     ).toBeInTheDocument();
     expect(db.loans[0]!.status).toBe('ACTIVE');
   });

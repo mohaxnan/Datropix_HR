@@ -1,0 +1,552 @@
+import { todayCivilDate } from '@datropix/date-utils';
+import { configure, screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { ThemeScopeProvider } from '@/lib/themeScope';
+import { createFilesDb, createFilesHandlers, seedFile } from '@/mocks/filesHandlers';
+import { type LoansDb, createLoansDb, createLoansHandlers, linkLoanPapers, seedRunLoans } from '@/mocks/loansHandlers';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { type PayrollDb, calculate, createPayrollDb, createPayrollHandlers, sendRun } from '@/mocks/payrollHandlers';
+import { createPeopleDb } from '@/mocks/peopleData';
+import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { linkRunLoans } from '@/mocks/runLoans';
+import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
+import { loansApi } from '@/modules/loans/loansApi';
+import { sumOf } from '@/mocks/loansRules';
+import { renderScreen } from '@/test/fakeApi';
+import { PayrollRunPage } from '../../PayrollRunPage';
+
+// The loans of a person inside the run (T-0279 S2), against the mock of the server's own rules.
+vi.setConfig({ testTimeout: 60_000 });
+configure({ asyncUtilTimeout: 10_000 });
+
+vi.mock('@/modules/auth/session', async (original) => ({
+  ...(await original<typeof import('@/modules/auth/session')>()),
+  useOptionalSession: () => ({ state: { status: 'signed-in', session: { membership_id: 'member-1' } } }),
+}));
+
+const READ = [PERMISSION.employeeRead, PERMISSION.payrollRunRead];
+const EVERY = [...READ, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts, PERMISSION.loansRead, PERMISSION.loansManage];
+const HR = grantedPermissions(EVERY);
+const NOW = monthOf(todayCivilDate());
+const at = (n: number) => shiftMonth(NOW, n);
+const label = (month: string) => new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));
+
+/** Person 3 repays 500.00 a month since six months, and an advance; person 1 is signed in and has a loan of his own. */
+async function setup({ extra, prepare }: { extra?: (dbs: { loans: LoansDb; payroll: PayrollDb }) => RequestHandler[]; prepare?: (dbs: { loans: LoansDb; payroll: PayrollDb }) => void } = {}) {
+  const people = createPeopleDb({ count: 8 });
+  const files = createFilesDb();
+  const payroll = createPayrollDb({ people });
+  const loans = createLoansDb({ people });
+  linkLoanPapers(loans, files);
+  const { long, advance } = seedRunLoans(loans);
+  linkRunLoans(payroll, loans);
+  seedFile(files, 'loan_paper', long.id, { name: 'agreement.pdf' });
+  const run = payroll.runs.find((one) => one.month === NOW)!;
+  calculate(payroll, run);
+  const dbs = { loans, payroll };
+  prepare?.(dbs);
+  const client = createMockApiClient([
+    ...(extra?.(dbs) ?? []),
+    http.get('*/v1/leave/me', () => HttpResponse.json({ employee_id: loans.meEmployeeId })),
+    ...createPeopleHandlers(people),
+    ...createFilesHandlers(files),
+    ...createLoansHandlers(loans),
+    ...createPayrollHandlers(payroll),
+  ]);
+  const person = people.employees[2]!;
+  const show = (permissions = HR, locale: 'ar' | 'en' = 'ar') =>
+    renderScreen(
+      <ThemeScopeProvider value="payroll">
+        <PayrollRunPage runId={run.id} />
+      </ThemeScopeProvider>,
+      { client, permissions, locale },
+    );
+  const row = async (id = person.id) => {
+    await screen.findByRole('table', { name: /رواتب الموظفين/ });
+    return within(document.querySelector<HTMLElement>(`tr[data-employee="${id}"]`)!);
+  };
+  return { ...dbs, client, run, long, advance, person, people, show, row };
+}
+type Api = Awaited<ReturnType<typeof setup>>;
+type User = ReturnType<Api['show']>['user'];
+
+const drawer = async (name: string) => within(await screen.findByRole('dialog', { name }));
+/** From the column of the table to the drawer of his loans. */
+async function openLoans(api: Api, user: User, id?: string) {
+  await user.click((await api.row(id)).getByRole('button', { name: /^.*\(قسط سلفة/ }));
+  const panel = await drawer('خصومات السلف');
+  await panel.findAllByRole('region');
+  return panel;
+}
+const card = (api: Api, id = api.long.id) => within(document.querySelector<HTMLElement>(`[data-loan="${id}"]`)!);
+async function openSchedule(api: Api, user: User) {
+  await openLoans(api, user);
+  await user.click(card(api).getByRole('button', { name: 'تعديل السلفة' }));
+  return drawer('تعديل السلفة');
+}
+/** A row of the schedule as it is read. */
+const rowOf = (month: string) => document.querySelector<HTMLTableRowElement>(`tr[data-month="${month}"]`)!;
+const read = (month: string) => [...rowOf(month).cells].slice(0, 4).map((cell) => cell.textContent!.trim());
+const choose = async (user: User, month: string, action: string) => {
+  await user.click(within(rowOf(month)).getByRole('button', { name: `إجراءات قسط ${label(month)}` }));
+  await user.click(await screen.findByRole('menuitem', { name: action }));
+};
+async function setAmount(user: User, month: string, text: string) {
+  await choose(user, month, 'تغيير مبلغ الخصم');
+  const dialog = await drawer('تغيير مبلغ الخصم');
+  await user.clear(dialog.getByRole('textbox'));
+  await user.type(dialog.getByRole('textbox'), text);
+  return dialog;
+}
+const openRows = (api: Api) => api.long.installments.filter((item) => item.status === 'SCHEDULED').map((item) => [item.due_month, item.amount]);
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/payroll/runs/x');
+  window.localStorage.clear();
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList);
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe('the loans of a person', () => {
+  it('the total, and a card for each loan with the figures of the server', async () => {
+    const api = await setup();
+    const { user } = api.show();
+    const panel = await openLoans(api, user);
+    expect(panel.getByText('قيمة خصومات السلف').parentElement).toHaveTextContent('-900.00');
+    expect(card(api).getByText('عدد الأشهر المتبقية').parentElement).toHaveTextContent('18 شهرًا');
+    expect(card(api).getByText('المبلغ المتبقي').parentElement).toHaveTextContent('9,000.00');
+    expect(card(api).getByText('القسط الشهري').parentElement).toHaveTextContent('500.00');
+    expect(card(api).getByText('أثر رجعي').parentElement).toHaveTextContent('لا');
+    expect(card(api, api.advance.id).getByText('القسط الشهري').parentElement).toHaveTextContent('400.00');
+    // The loan that is repaid opens for reading only.
+    await user.click(panel.getByRole('button', { name: 'سلفة مسددة' }));
+    await user.click(panel.getByRole('button', { name: /سلفة · مسددة/ }));
+    const closed = await drawer('تفاصيل السلفة');
+    await user.click(closed.getByRole('tab', { name: 'جدولة السلفة' }));
+    expect(closed.getAllByText('تم خصمها')).toHaveLength(3);
+    expect(closed.queryByRole('button', { name: /^إجراءات قسط/ })).toBeNull();
+  });
+
+  it('an earlier month that the run takes too is retroactive', async () => {
+    const api = await setup({
+      prepare: ({ loans, payroll }) => {
+        const loan = loans.loans.find((one) => one.note === 'تجهيز المنزل')!;
+        Object.assign(loan.installments.find((item) => item.due_month === at(-1))!, { status: 'SCHEDULED', payroll_run_id: null, closed_at: null });
+        calculate(payroll, payroll.runs.find((one) => one.month === NOW)!);
+      },
+    });
+    const { user } = api.show();
+    await openLoans(api, user);
+    expect(card(api).getByText('أثر رجعي').parentElement).toHaveTextContent(`نعم، من ${label(at(-1))}`);
+    expect(card(api).getByText('القسط الشهري').parentElement).toHaveTextContent('1,000.00');
+  });
+
+  it('who asked and the papers by name; a reader without their right sees only their number', async () => {
+    const api = await setup();
+    const { user, unmount } = api.show();
+    await openLoans(api, user);
+    await user.click(card(api).getByRole('button', { name: 'الطلب الأصلي والمرفقات' }));
+    // The mock has no approval request behind it: what is not known is said, never invented.
+    expect(await card(api).findByText(/لا تملك صلاحية الاطلاع على الطلب/)).toBeInTheDocument();
+    expect(await card(api).findByRole('button', { name: 'agreement.pdf' })).toBeEnabled();
+    unmount();
+    const reader = api.show(grantedPermissions([...READ, PERMISSION.loansRead]));
+    await openLoans(api, reader.user);
+    await reader.user.click(card(api).getByRole('button', { name: 'الطلب الأصلي والمرفقات' }));
+    expect(await card(api).findByText(/^مرفق واحد/)).toBeInTheDocument();
+    expect(card(api).queryByRole('button', { name: 'agreement.pdf' })).toBeNull();
+  });
+
+  it('without the right to loans the amount opens as it did before', async () => {
+    const api = await setup();
+    const { user } = api.show(grantedPermissions(READ));
+    await user.click((await api.row()).getByRole('button', { name: /\(قسط سلفة/ }));
+    const panel = await drawer('قسط سلفة');
+    expect(panel.queryByRole('button', { name: 'السلف' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'خصومات السلف' })).toBeNull();
+  });
+
+  it('a failed read is said, and tried again', async () => {
+    let fail = true;
+    const api = await setup({ extra: () => [http.get('*/v1/loans', () => (fail ? HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: 'r-1', details: [] } }, { status: 500 }) : undefined))] });
+    const { user } = api.show();
+    await user.click((await api.row()).getByRole('button', { name: /\(قسط سلفة/ }));
+    const panel = await drawer('خصومات السلف');
+    fail = false;
+    await user.click(await panel.findByRole('button', { name: /أعد المحاولة|حاول مرة أخرى|إعادة المحاولة/ }));
+    await waitFor(() => expect(card(api).getByText('المبلغ المتبقي')).toBeInTheDocument());
+  });
+
+  it('a skipped month is 0.00 after the calculation, and still leads to the loans', async () => {
+    const api = await setup();
+    await loansApi.skipMonth(api.client, api.long.id, { installment_seq: 7, schedule_version: 1, reason: null });
+    calculate(api.payroll, api.run);
+    const { user } = api.show();
+    await openLoans(api, user);
+    expect(card(api).getByText('تم تخطيها')).toBeInTheDocument();
+    await user.click(card(api).getByRole('button', { name: 'إلغاء تخطّي هذا الشهر' }));
+    const panel = await drawer('تعديل السلفة');
+    expect(read(NOW)[0]).toBe('500.00');
+    await user.click(panel.getByRole('button', { name: 'حفظ التغيير' }));
+    await waitFor(() => expect(api.long.skipped_months).toEqual([]));
+    expect(api.run.needs_recalculation).toBe(true);
+  });
+});
+
+describe('the schedule while the run is open', () => {
+  it('shows every month across the years, and the sum is the loan', async () => {
+    const api = await setup();
+    const { user } = api.show();
+    const panel = await openSchedule(api, user);
+    expect(document.querySelectorAll('tr[data-month]')).toHaveLength(24);
+    expect(read(at(-1))[3]).toBe('تم خصمها');
+    expect(read(NOW)[3]).toContain('قيد الانتظار');
+    expect(within(rowOf(at(-1))).queryByRole('button')).toBeNull();
+    expect(panel.getByRole('row', { name: /المجموع يساوي مبلغ السلفة/ })).toHaveTextContent('12,000.00');
+    // The last month has nothing after it to take a difference.
+    await user.click(within(rowOf(at(17))).getByRole('button'));
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['تخطّي']);
+  });
+
+  it('several skips and an amount are seen before they are saved, then saved together', async () => {
+    const api = await setup();
+    const { user } = api.show();
+    const panel = await openSchedule(api, user);
+    await choose(user, NOW, 'تخطّي');
+    await choose(user, at(1), 'تخطّي');
+    await choose(user, at(4), 'تخطّي');
+    const dialog = await setAmount(user, at(2), '350,5');
+    await user.click(dialog.getByRole('button', { name: 'موافق' }));
+    expect(await dialog.findByText(/اكتب مبلغًا صحيحًا/)).toBeInTheDocument();
+    await user.clear(dialog.getByRole('textbox'));
+    await user.type(dialog.getByRole('textbox'), '350.5');
+    expect(dialog.getByRole('status')).toHaveTextContent(`يصبح القسط 350.50 ر.س. ويصبح قسط آخر شهر (${label(at(20))}) 649.50 ر.س.`);
+    await user.click(dialog.getByRole('button', { name: 'موافق' }));
+    expect(read(NOW)[0]).toBe('0.00');
+    expect(read(at(1))[0]).toBe('0.00');
+    expect(read(at(2))).toEqual(['350.50', expect.any(String), at(2).slice(0, 4), 'قيد الانتظاركان 500.00']);
+    expect(read(at(20))[0]).toBe('649.50');
+    expect(panel.getByRole('row', { name: /المجموع/ })).toHaveTextContent('12,000.00');
+    // Nothing is saved yet.
+    expect(api.long.schedule_version).toBe(1);
+    const shown = [...document.querySelectorAll<HTMLTableRowElement>('tr[data-state="open"]')].map((row) => [row.dataset.month, row.cells[0]!.textContent!.replace(',', '').trim()]);
+    await user.type(panel.getByRole('textbox', { name: /السبب/ }), 'اتفقنا مع الموظف');
+    await user.click(panel.getByRole('button', { name: 'حفظ 4 تغييرات' }));
+    await waitFor(() => expect(panel.queryByText(/لم تُحفظ/)).toBeNull());
+    // What was shown is what the server has.
+    expect(openRows(api).map(([month, amount]) => [month, ((amount as number) / 100).toFixed(2)])).toEqual(shown);
+    expect(sumOf(api.long.installments.filter((item) => item.status !== 'CANCELLED'))).toBe(1_200_000);
+    expect(api.long.schedule_version).toBe(5);
+    expect(api.run.needs_recalculation).toBe(true);
+    expect(await panel.findByText(/يدخل في المسير حين تعيد حسابه/)).toBeInTheDocument();
+    expect(await panel.findByText(`تُخطّي ${label(NOW)}: انتقل قسطه 500.00 ر.س إلى ${label(at(18))}.`)).toBeInTheDocument();
+    expect(panel.getAllByText('السبب: اتفقنا مع الموظف')).toHaveLength(4);
+  });
+
+  it('one of the unsaved changes is taken away; one that another depends on stays', async () => {
+    const api = await setup();
+    const { user } = api.show();
+    const panel = await openSchedule(api, user);
+    await choose(user, NOW, 'تخطّي');
+    await choose(user, at(18), 'تخطّي');
+    await user.click(panel.getByRole('button', { name: `إزالة: تخطّي ${label(NOW)}` }));
+    expect(await panel.findByText(/أزل ذاك أولًا/)).toBeInTheDocument();
+    await choose(user, at(18), 'إلغاء التخطّي');
+    await choose(user, NOW, 'إلغاء التخطّي');
+    expect(panel.queryByRole('button', { name: /^حفظ/ })).toBeNull();
+    expect(document.querySelectorAll('tr[data-unsaved]')).toHaveLength(0);
+  });
+
+  it('an amount that cannot be is refused where it is typed', async () => {
+    const api = await setup();
+    const { user } = api.show();
+    await openSchedule(api, user);
+    const dialog = await setAmount(user, NOW, '0');
+    await user.click(dialog.getByRole('button', { name: 'موافق' }));
+    expect(await dialog.findByText(/تخطَّ الشهر بدلًا من ذلك/)).toBeInTheDocument();
+    await user.clear(dialog.getByRole('textbox'));
+    await user.type(dialog.getByRole('textbox'), '1000');
+    expect(await dialog.findByText(/لا يبقى للشهر الأخير شيء/)).toBeInTheDocument();
+    await user.clear(dialog.getByRole('textbox'));
+    await user.type(dialog.getByRole('textbox'), '9,000.01');
+    expect(await dialog.findByText('المبلغ أكبر من المتبقي على السلفة.')).toBeInTheDocument();
+  });
+
+  it('of two installments in one month, the menu changes the one it stands beside, also after other changes were saved', async () => {
+    const api = await setup({
+      prepare: ({ loans }) => {
+        const { installments } = loans.loans.find((one) => one.note === 'تجهيز المنزل')!;
+        const [last, before] = [installments.at(-1)!, installments.at(-2)!];
+        Object.assign(last, { due_month: at(3), amount: 20_000 });
+        before.amount += 30_000;
+      },
+    });
+    const { user } = api.show();
+    const panel = await openSchedule(api, user);
+    const both = () => [...document.querySelectorAll<HTMLTableRowElement>(`tr[data-month="${at(3)}"]`)];
+    expect(both().map((row) => row.cells[0]!.textContent!.trim())).toEqual(['500.00', '200.00']);
+    await choose(user, at(1), 'تخطّي');
+    await user.click(within(both()[1]!).getByRole('button'));
+    await user.click(await screen.findByRole('menuitem', { name: 'تغيير مبلغ الخصم' }));
+    const dialog = await drawer('تغيير مبلغ الخصم');
+    expect(dialog.getByRole('textbox')).toHaveValue('200.00');
+    await user.clear(dialog.getByRole('textbox'));
+    await user.type(dialog.getByRole('textbox'), '150');
+    await user.click(dialog.getByRole('button', { name: 'موافق' }));
+    await user.click(panel.getByRole('button', { name: 'حفظ التغييرين' }));
+    await waitFor(() => expect(panel.queryByText(/لم يُحفظا/)).toBeNull());
+    expect(panel.queryByRole('alert')).toBeNull();
+    expect(openRows(api).filter(([month]) => month === at(3)).map(([, amount]) => amount)).toEqual([50_000, 15_000]);
+  });
+
+  describe('a month before this one, which the run takes too', () => {
+    const late = (status: 'LOCKED' | 'CALCULATED') => ({ loans, payroll }: { loans: LoansDb; payroll: PayrollDb }) => {
+      const loan = loans.loans.find((one) => one.note === 'تجهيز المنزل')!;
+      Object.assign(loan.installments.find((item) => item.due_month === at(-1))!, { status: 'SCHEDULED', payroll_run_id: null, closed_at: null });
+      const run = payroll.runs.find((one) => one.month === NOW)!;
+      calculate(payroll, run);
+      const own = payroll.runs.find((one) => one.month === at(-1) && one.legal_entity_id === run.legal_entity_id);
+      if (own) own.status = status;
+      else payroll.runs.push({ ...run, id: '90000000-0000-4000-8000-0000000000aa', month: at(-1), status });
+    };
+
+    it('its own payroll is closed: no change is offered, and it says why', async () => {
+      const api = await setup({ prepare: late('LOCKED') });
+      const { user } = api.show();
+      await openSchedule(api, user);
+      await waitFor(() => expect(read(at(-1))[3]).toContain('ورواتب شهره مغلقة'));
+      expect(within(rowOf(at(-1))).queryByRole('button')).toBeNull();
+      expect(within(rowOf(NOW)).getByRole('button')).toBeEnabled();
+    });
+
+    it('its own payroll is open: it is changed like the others', async () => {
+      const api = await setup({ prepare: late('CALCULATED') });
+      const { user } = api.show();
+      await openSchedule(api, user);
+      await waitFor(() => expect(within(rowOf(at(-1))).getByRole('button')).toBeEnabled());
+    });
+
+    it('when that cannot be read, the refusal of the server is said', async () => {
+      const api = await setup({
+        prepare: late('LOCKED'),
+        extra: () => [http.get('*/v1/payroll/runs', ({ request }) => (new URL(request.url).searchParams.get('month') ? HttpResponse.error() : undefined))],
+      });
+      const { user } = api.show();
+      const panel = await openSchedule(api, user);
+      await waitFor(() => expect(within(rowOf(at(-1))).getByRole('button')).toBeEnabled());
+      await choose(user, at(-1), 'تخطّي');
+      await user.click(panel.getByRole('button', { name: 'حفظ التغيير' }));
+      expect(await panel.findByRole('alert')).toHaveTextContent('أُرسلت رواتب هذا الشهر أو اعتُمدت أو أُقفلت');
+    });
+  });
+
+  it('closing with unsaved changes asks first', async () => {
+    const api = await setup();
+    const { user } = api.show();
+    await openLoans(api, user);
+    await user.click(card(api).getByRole('button', { name: 'تخطّي قسط هذا الشهر' }));
+    const panel = await drawer('تعديل السلفة');
+    expect(read(NOW)[3]).toBe('تم تخطيهالم يُحفظ بعد');
+    await user.click(panel.getByRole('button', { name: 'عودة' }));
+    const ask = await drawer('إغلاق دون حفظ؟');
+    await user.click(ask.getByRole('button', { name: 'متابعة التعديل' }));
+    expect(panel.getByRole('button', { name: 'حفظ التغيير' })).toBeInTheDocument();
+    await user.click(panel.getByRole('button', { name: 'عودة' }));
+    await user.click((await drawer('إغلاق دون حفظ؟')).getByRole('button', { name: 'إغلاق دون حفظ' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'تعديل السلفة' })).toBeNull());
+    expect(api.long.schedule_version).toBe(1);
+  });
+});
+
+describe('what is not saved is never claimed', () => {
+  const refuse = (status: number, code: string, details: Array<{ field: string; code: string }>) => HttpResponse.json({ error: { code, message: 'x', request_id: null, details } }, { status });
+  /** Two skips and an amount, ready to be saved. */
+  async function three(api: Api) {
+    const { user } = api.show();
+    const panel = await openSchedule(api, user);
+    await choose(user, NOW, 'تخطّي');
+    await choose(user, at(2), 'تخطّي');
+    await user.click((await setAmount(user, at(1), '300')).getByRole('button', { name: 'موافق' }));
+    return { user, panel };
+  }
+  const lists = (alert: HTMLElement) => [...alert.querySelectorAll('ul')].map((list) => [list.previousElementSibling!.textContent, ...[...list.children].map((item) => item.textContent)]);
+
+  it('somebody else changed the loan: his name, the new schedule, and nothing of mine is sent on it', async () => {
+    const api = await setup();
+    const { user, panel } = await three(api);
+    const other = api.people.employees[3]!;
+    api.loans.meEmployeeId = other.id;
+    await loansApi.skipMonth(api.client, api.long.id, { installment_seq: 9, schedule_version: 1, reason: null });
+    await user.click(panel.getByRole('button', { name: 'حفظ 3 تغييرات' }));
+    const alert = await panel.findByRole('alert');
+    expect(alert).toHaveTextContent(`غيّر ${other.full_name_ar} جدول السلفة بعد أن فتحته`);
+    expect(lists(alert)).toEqual([['لم يُحفظ:', `تخطّي ${label(NOW)}`, `تخطّي ${label(at(2))}`, `قسط ${label(at(1))} يصبح 300.00 ر.س`]]);
+    expect(read(at(2))).toEqual(['0.00', expect.any(String), expect.any(String), 'تم تخطيها']);
+    expect(read(NOW)[0]).toBe('500.00');
+    expect(panel.queryByRole('button', { name: /^حفظ/ })).toBeNull();
+    expect(api.long.schedule_version).toBe(2);
+  });
+
+  it('one is refused in the middle: what was saved, what was not, and the rest can be saved again', async () => {
+    let calls = 0;
+    const api = await setup({ extra: () => [http.post('*/v1/loans/:id/skipped-months', () => (++calls === 2 ? refuse(409, 'CONFLICT', [{ field: 'month', code: 'PAYROLL_BUSY' }]) : undefined))] });
+    const { user, panel } = await three(api);
+    await user.click(panel.getByRole('button', { name: 'حفظ 3 تغييرات' }));
+    const alert = await panel.findByRole('alert');
+    expect(alert).toHaveTextContent('انتظر لحظة ثم حاول مرة أخرى');
+    expect(lists(alert)).toEqual([
+      ['حُفظ:', `تخطّي ${label(NOW)}`],
+      ['لم يُحفظ:', `تخطّي ${label(at(2))}`, `قسط ${label(at(1))} يصبح 300.00 ر.س`],
+    ]);
+    expect(api.long.skipped_months!.map(({ month }) => month)).toEqual([NOW]);
+    expect(rowOf(NOW).dataset.unsaved).toBeUndefined();
+    expect(rowOf(at(2)).dataset.unsaved).toBe('true');
+    await user.click(panel.getByRole('button', { name: 'حفظ التغييرين' }));
+    await waitFor(() => expect(panel.queryByRole('alert')).toBeNull());
+    expect(api.long.skipped_months!.map(({ month }) => month)).toEqual([NOW, at(2)]);
+    expect(api.long.schedule_version).toBe(4);
+  });
+
+  it('a lost answer is looked up in the loan: it was saved, and is not sent twice', async () => {
+    let lost = false;
+    const api = await setup({
+      extra: ({ loans }) => [
+        http.post('*/v1/loans/:id/change-amount', async ({ request }) => {
+          if (lost) return undefined;
+          lost = true;
+          const client = createMockApiClient(createLoansHandlers(loans));
+          await loansApi.changeAmount(client, new URL(request.url).pathname.split('/')[3]!, (await request.json()) as never);
+          return HttpResponse.error();
+        }),
+      ],
+    });
+    const { user, panel } = await three(api);
+    await user.click(panel.getByRole('button', { name: 'حفظ 3 تغييرات' }));
+    await waitFor(() => expect(panel.queryByText(/لم تُحفظ/)).toBeNull());
+    expect(panel.queryByRole('alert')).toBeNull();
+    expect(api.long.schedule_version).toBe(4);
+    expect(read(at(1))[0]).toBe('300.00');
+  });
+
+  it('no answer, and the loan cannot be read: not known is said, and nothing can be chosen until it is read again', async () => {
+    let dead = false;
+    const api = await setup({
+      extra: () => [
+        http.post('*/v1/loans/:id/change-amount', () => ((dead = true), HttpResponse.error())),
+        http.get('*/v1/loans/:id', () => (dead ? HttpResponse.error() : undefined)),
+      ],
+    });
+    const { user, panel } = await three(api);
+    await user.click(panel.getByRole('button', { name: 'حفظ 3 تغييرات' }));
+    const alert = await panel.findByRole('alert');
+    expect(lists(alert)).toEqual([
+      ['حُفظ:', `تخطّي ${label(NOW)}`, `تخطّي ${label(at(2))}`],
+      ['لا يُعرف هل حُفظ:', `قسط ${label(at(1))} يصبح 300.00 ر.س`],
+    ]);
+    expect(panel.queryByRole('button', { name: /^إجراءات قسط/ })).toBeNull();
+    dead = false;
+    await user.click(panel.getByRole('button', { name: 'تحميل السلفة من جديد' }));
+    await waitFor(() => expect(panel.queryByRole('alert')).toBeNull());
+    expect(read(at(1))[0]).toBe('500.00');
+    expect(within(rowOf(at(1))).getByRole('button')).toBeEnabled();
+  });
+
+  it('no answer, and the loan is still as it was: it may be saved later, so not known is said', async () => {
+    const api = await setup({ extra: () => [http.post('*/v1/loans/:id/change-amount', () => HttpResponse.error())] });
+    const { user, panel } = await three(api);
+    await user.click(panel.getByRole('button', { name: 'حفظ 3 تغييرات' }));
+    const alert = await panel.findByRole('alert');
+    expect(alert).toHaveTextContent('حمّل السلفة من جديد');
+    expect(lists(alert).at(-1)).toEqual(['لا يُعرف هل حُفظ:', `قسط ${label(at(1))} يصبح 300.00 ر.س`]);
+    expect(alert).not.toHaveTextContent('لم يُحفظ:');
+    expect(panel.queryByRole('button', { name: /^إجراءات قسط|^حفظ/ })).toBeNull();
+    await user.click(panel.getByRole('button', { name: 'تحميل السلفة من جديد' }));
+    await waitFor(() => expect(panel.queryByRole('alert')).toBeNull());
+    expect(panel.getAllByRole('button', { name: /^إجراءات قسط/ }).length).toBeGreaterThan(0);
+  });
+
+  it('no answer, and the loan has another schedule now: not known is said, never "not saved"', async () => {
+    const api = await setup({
+      extra: ({ loans }) => [
+        http.post('*/v1/loans/:id/change-amount', async ({ params }) => {
+          await loansApi.skipMonth(createMockApiClient(createLoansHandlers(loans)), String(params.id), { installment_seq: 12, schedule_version: 3, reason: null });
+          return HttpResponse.error();
+        }),
+      ],
+    });
+    const { user, panel } = await three(api);
+    await user.click(panel.getByRole('button', { name: 'حفظ 3 تغييرات' }));
+    const alert = await panel.findByRole('alert');
+    expect(lists(alert).map(([title]) => title)).toEqual(['حُفظ:', 'لا يُعرف هل حُفظ:']);
+    expect(alert).not.toHaveTextContent('لم يُحفظ:');
+  });
+
+  it('the server itself says that it failed: not saved, and it can be saved again', async () => {
+    const api = await setup({ extra: () => [http.post('*/v1/loans/:id/change-amount', () => HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: 'r-9', details: [] } }, { status: 500 }))] });
+    const { user, panel } = await three(api);
+    await user.click(panel.getByRole('button', { name: 'حفظ 3 تغييرات' }));
+    expect(lists(await panel.findByRole('alert')).at(-1)![0]).toBe('لم يُحفظ:');
+    expect(panel.getByRole('button', { name: 'حفظ التغيير' })).toBeEnabled();
+  });
+
+  it('the run is sent meanwhile: the buttons go, and what was chosen is said to be not saved', async () => {
+    const api = await setup();
+    const { user, panel } = await three(api);
+    sendRun(api.payroll, api.run);
+    await user.click(panel.getByRole('button', { name: 'حفظ 3 تغييرات' }));
+    const alert = await (await drawer('تفاصيل السلفة')).findByRole('alert');
+    expect(alert).toHaveTextContent('أُرسلت رواتب هذا الشهر');
+    expect(lists(alert)[0]).toHaveLength(4);
+    expect(screen.queryByRole('button', { name: /^إجراءات قسط/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^حفظ/ })).toBeNull();
+    expect(api.long.schedule_version).toBe(1);
+  });
+});
+
+describe('who may change it, and when', () => {
+  const nothingToPress = () => {
+    expect(screen.queryByRole('button', { name: 'تخطّي قسط هذا الشهر' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'تعديل السلفة' })).toBeNull();
+  };
+
+  it('once the run is sent the buttons are gone, and the schedule is read', async () => {
+    const api = await setup({ prepare: ({ payroll }) => sendRun(payroll, payroll.runs.find((one) => one.month === NOW)!) });
+    const { user } = api.show();
+    await openLoans(api, user);
+    nothingToPress();
+    await user.click(card(api).getByRole('button', { name: 'جدول السلفة كاملًا' }));
+    const panel = await drawer('تفاصيل السلفة');
+    expect(document.querySelectorAll('tr[data-month]')).toHaveLength(24);
+    expect(panel.queryByRole('button', { name: /^إجراءات قسط/ })).toBeNull();
+  });
+
+  it('who only reads loans has no buttons', async () => {
+    const api = await setup();
+    const { user } = api.show(grantedPermissions(EVERY.filter((code) => code !== PERMISSION.loansManage)));
+    await openLoans(api, user);
+    nothingToPress();
+  });
+
+  it('nobody changes his own loan', async () => {
+    const api = await setup();
+    const { user } = api.show();
+    const me = api.people.employees[0]!.id;
+    await user.click((await api.row(me)).getByRole('button', { name: /\(قسط سلفة/ }));
+    expect(await (await drawer('خصومات السلف')).findByText(/هذه سلفتك أنت/)).toBeInTheDocument();
+    nothingToPress();
+  });
+
+  it('from the details of a person, also when nothing is deducted from him', async () => {
+    const api = await setup();
+    const { user } = api.show();
+    const other = api.people.employees.find((one, index) => index > 2 && api.payroll.payslips.get(api.run.id)!.some((slip) => slip.employee_id === one.id && !slip.facts.sources))!;
+    await user.click((await api.row(other.id)).getByRole('button', { name: 'إجراءات أخرى' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'تفاصيل' }));
+    const details = await drawer(other.full_name_ar);
+    await user.click(details.getByText('المزيد عن راتبه هذا الشهر'));
+    await user.click(details.getByRole('button', { name: 'السلف' }));
+    expect(await (await drawer('خصومات السلف')).findByText('لا توجد سلف قيد السداد')).toBeInTheDocument();
+  });
+});
