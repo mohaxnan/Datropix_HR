@@ -133,7 +133,7 @@ export function PayLines({ items, isNew, employeeId, payslip, lineLabel }: Pick<
 }
 
 /** What stands beside the figures: how he is paid, what was entered (and the way to add), his days, attendance and what was carried. */
-export function PayDetails({ employeeId, name, payslip, changes: _, onAdd, items, ...list }: PersonPay) {
+export function PayDetails({ employeeId, name, payslip, onAdd, items, ...list }: Omit<PersonPay, 'changes'>) {
   const { t } = usePayrollTranslation();
   const entered = useRef<HTMLDivElement>(null);
   const { run } = list;

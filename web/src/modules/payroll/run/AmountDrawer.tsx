@@ -162,6 +162,8 @@ export function AmountDrawer({
       ))}
       <SourceButtons run={run} payslip={payslip} code={line.code} source={source} whose={whose} />
       <EntryTrail
+        // The history of one person is never shown under the name of the next.
+        key={`${person.id} ${item}`}
         runId={run.id}
         employeeId={person.id}
         line={line}

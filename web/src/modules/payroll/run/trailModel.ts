@@ -15,6 +15,8 @@ export interface TrailLine {
   before: EntryValuesThen | null;
   after: EntryValuesThen | null;
   reason: string | null;
+  /** Its place in the history of the entry: two changes may have the same moment. */
+  index: number;
 }
 
 const sameValue = (a: EntryValuesThen, b: EntryValuesThen) => a.amount === b.amount && a.overtime_minutes === b.overtime_minutes && a.days === b.days;
@@ -49,6 +51,5 @@ export function trailOf(history: PayrollEntryHistory, code: string, kind: 'EARNI
         index,
       })),
     )
-    .sort((a, b) => b.at.localeCompare(a.at) || b.index - a.index)
-    .map(({ index: _, ...line }) => line);
+    .sort((a, b) => b.at.localeCompare(a.at) || b.index - a.index);
 }

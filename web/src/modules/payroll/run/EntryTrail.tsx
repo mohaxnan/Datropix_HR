@@ -54,7 +54,7 @@ export function EntryTrail({
             : what === 'name'
               ? t('trail.renamed', { before: lineLabel(before!), after: lineLabel(after!) })
               : t(`trail.${what}`);
-    return reason ? t('trail.because', { text, reason }) : text;
+    return reason ? `${text}: ${reason}` : text;
   };
 
   const lines: Array<{ key: string; who: string; at: string; text: ReactNode }> =

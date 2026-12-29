@@ -3465,11 +3465,9 @@
     "renamed": "The name changed from “{{before}}” to “{{after}}”",
     "consent": "The date of the written consent changed",
     "note": "The note changed",
-    "calculated": "Calculated as {{value}}",
-    "because": "{{text}}: {{reason}}"
+    "calculated": "Calculated as {{value}}"
   },
   "record": {
-    "numbered": "{{label}} ({{n}})",
     "open": {
       "VIOLATION": "Violation details",
       "LEAVE_REQUEST": "Leave details",

@@ -3773,11 +3773,9 @@
     "renamed": "تغيّر الاسم من «{{before}}» إلى «{{after}}»",
     "consent": "تغيّر تاريخ الموافقة الخطية",
     "note": "تغيّرت الملاحظة",
-    "calculated": "حُسب بمبلغ {{value}}",
-    "because": "{{text}}: {{reason}}"
+    "calculated": "حُسب بمبلغ {{value}}"
   },
   "record": {
-    "numbered": "{{label}} ({{n}})",
     "open": {
       "VIOLATION": "تفاصيل المخالفة",
       "LEAVE_REQUEST": "تفاصيل الإجازة",

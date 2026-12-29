@@ -33,7 +33,7 @@ export function SourceButtons({ run, payslip, code, source, whose }: { run: Payr
       <Link href={href}>{label}</Link>
     </Button>
   );
-  const numbered = (label: string, index: number, count: number) => (count > 1 ? t('record.numbered', { label, n: index + 1 }) : label);
+  const numbered = (label: string, index: number, count: number) => (count > 1 ? `${label} (${index + 1})` : label);
   const buttons = records.flatMap((record, index) => {
     const same = records.filter((one) => one.record_kind === record.record_kind);
     const label = numbered(t(`record.open.${record.record_kind}`), same.indexOf(record), same.length);
