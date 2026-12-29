@@ -182,7 +182,7 @@ function AllRuns({ runs, tasks }: { runs: readonly PayrollRun[]; tasks: GroupTas
                   <td className={`${bodyCell} whitespace-nowrap`}>{run.calculated_at ? <Sar halalas={run.net_total} unit /> : '—'}</td>
                   <td className={bodyCell}>
                     {/* A mouse sees them on the row it is on; a finger and the keyboard always reach them. */}
-                    <span className="flex min-w-35 flex-wrap items-center justify-end gap-1 pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100 pointer-fine:has-data-[state=open]:opacity-100 pointer-fine:has-[[role=alert]]:opacity-100">
+                    <span className="flex min-w-35 flex-wrap items-center justify-end gap-1 pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100 pointer-fine:has-aria-expanded:opacity-100 pointer-fine:has-[[role=alert]]:opacity-100">
                       <IconHint text={t('landing.group.view')}>
                         <Button asChild variant="ghost" size="icon" className="max-md:size-11">
                           <Link href={PAYROLL_PATHS.run(run.id)} aria-label={t('landing.group.view')} aria-describedby={`run-month-${run.id}`}>

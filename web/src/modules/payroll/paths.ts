@@ -1,9 +1,9 @@
 /** Payroll screen paths (one place; the app routes and every link use these). */
 export const PAYROLL_PATHS = {
   runs: '/payroll/runs',
-  /** The groups of one month, of one legal entity or all; without a month this one. */
-  monthRuns: ({ entity, month, view }: { entity?: string | null; month?: string | null; view?: 'time' | 'list' }) => {
-    const query = new URLSearchParams({ ...(entity ? { entity } : {}), ...(month ? { month } : {}), ...(view === 'list' ? { view } : {}) }).toString();
+  /** The groups of one month, of one legal entity or all, in one state or any; without a month this one. */
+  monthRuns: ({ entity, month, view, state }: { entity?: string | null; month?: string | null; view?: 'time' | 'list'; state?: string | null }) => {
+    const query = new URLSearchParams({ ...(entity ? { entity } : {}), ...(month ? { month } : {}), ...(view === 'list' ? { view } : {}), ...(state ? { state } : {}) }).toString();
     return query ? `/payroll/runs?${query}` : '/payroll/runs';
   },
   /** All runs of one pay group (T-0278 S5). */
