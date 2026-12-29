@@ -184,6 +184,39 @@ describe('where the run takes attendance from', () => {
       expect(await said.findByRole('status')).toHaveTextContent(words);
     });
 
+    it.each([
+      ['it was sent all the same', true, false, /^A reminder was sent today\./],
+      ['no reminder is recorded', false, false, /no reminder of today is recorded so far/],
+      ['the state cannot be read either', false, true, /we don't know whether the reminder was sent/],
+    ] as const)('a lost answer to the reminder, %s: never "not sent" (q968-1)', async (_name, stored, unreadable, words) => {
+      let lost = false;
+      const api = await setup({
+        extra: [
+          http.post('*/v1/payroll/runs/:runId/attendance/remind*', () => {
+            lost = true;
+            if (stored) api.db.attendance.remindedAt = new Date().toISOString();
+            return HttpResponse.error();
+          }),
+          http.get('*/v1/payroll/runs/:runId/attendance', () => (lost && unreadable ? HttpResponse.error() : undefined)),
+        ],
+      });
+      Object.assign(api.db.attendance, { waitsFor: [api.second], monthOver: () => true });
+      const { user } = api.show();
+      const said = await openSheetState(user);
+      await user.click(said.getByRole('button', { name: 'Remind' }));
+      const answer = await said.findByText(words);
+      expect(answer).toHaveAttribute('role', 'status');
+      expect(said.queryByText(/wasn't sent/)).toBeNull();
+      await waitFor(() => expect(unreadable ? screen.getByRole('dialog', { name: 'Attendance sheet' }) : answer).toHaveFocus());
+      expect(said.queryAllByRole('button', { name: 'Remind' })).toHaveLength(stored || unreadable ? 0 : 1);
+      if (!unreadable) return;
+      lost = false;
+      api.db.attendance.remindedAt = new Date().toISOString();
+      await user.click(said.getByRole('button', { name: 'Try again' }));
+      expect(await said.findByText(/^A reminder was sent today\./)).toBeInTheDocument();
+      expect(said.queryByText(words)).toBeNull();
+    });
+
     it('confirmed meanwhile: the popover says so', async () => {
       const api = await waiting();
       const { user } = api.show();

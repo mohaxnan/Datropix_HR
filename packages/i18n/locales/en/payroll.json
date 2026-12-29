@@ -3170,6 +3170,7 @@
         "NOBODY_TO_REMIND": "Nobody but you can confirm this sheet.",
         "RUN_NOT_OPEN": "The run was sent for approval or locked. No reminder is needed.",
         "unknown": "The answer was lost, so we don't know whether the reminder was sent. You will see the last reminder here when the connection is back.",
+      "notSeen": "No answer came for the reminder, and no reminder of today is recorded so far. You can try again.",
       "other": "The reminder wasn't sent. Try again."
       }
     },

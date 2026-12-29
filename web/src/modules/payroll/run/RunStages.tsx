@@ -1,7 +1,7 @@
 import { BellIcon, CircleAlertIcon, CircleCheckBigIcon, CircleIcon, CircleXIcon, EyeIcon, InfoIcon, LockIcon, type LucideIcon, Undo2Icon, UserRoundIcon } from 'lucide-react';
 import { todayCivilDate } from '@datropix/date-utils';
 import { Popover } from 'radix-ui';
-import { type ReactNode, type RefObject, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import { Link } from '@/app/router';
 import { type BadgeTone, badgeVariants } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -125,6 +125,11 @@ function SheetChip({ run, attendance, notes, onDetails }: SheetProps) {
   const [open, setOpen] = useState(false);
   const chip = useRef<HTMLButtonElement>(null);
   const { state } = attendance;
+  /** A reminder without an answer, while the sheet cannot be read either. */
+  const [lost, setLost] = useState(false);
+  useEffect(() => {
+    if (state.status === 'ready') setLost(false);
+  }, [state]);
   const look = state.status === 'ready' ? sheetLookOf(state.data.state) : null;
   const usual = look ? LOOK[look] : { tone: state.status === 'failed' ? ('warning' as const) : ('muted' as const), icon: InfoIcon };
   const waiting = state.status === 'ready' ? (state.data.waiting_differences?.length ?? 0) : 0;
@@ -170,11 +175,18 @@ function SheetChip({ run, attendance, notes, onDetails }: SheetProps) {
                     </p>
                   ) : null}
                 </div>
-                {waitsForSomebody(run, state.data) ? <SheetWaits run={run} data={state.data} onAgain={attendance.refresh} /> : null}
+                {waitsForSomebody(run, state.data) ? <SheetWaits run={run} data={state.data} onAgain={attendance.refresh} onLost={() => setLost(true)} /> : null}
                 <SheetWay run={run} data={state.data} onDetails={details} />
               </>
             ) : (
-              <Unread attendance={attendance} />
+              <>
+                {lost ? (
+                  <p role="status" className="text-warning-fg">
+                    {t('runPage.sheet.refused.unknown')}
+                  </p>
+                ) : null}
+                <Unread attendance={attendance} />
+              </>
             )}
           </Popover.Content>
         </Popover.Portal>
@@ -217,7 +229,7 @@ function SheetSentence({ run, data: { state, source, sheets } }: { run: PayrollR
 const waitsForSomebody = (run: PayrollRun, { state, waits_for_count }: RunAttendance) => state === 'OPEN' && isOpenRun(run) && (waits_for_count ?? 0) > 0;
 
 /** Whom the sheet waits for, and a reminder to them: once a day, and never to the reader himself. */
-function SheetWaits({ run, data, onAgain }: { run: PayrollRun; data: RunAttendance; onAgain: () => Promise<unknown> }) {
+function SheetWaits({ run, data, onAgain, onLost }: { run: PayrollRun; data: RunAttendance; onAgain: () => Promise<RunAttendance | null>; /** No answer to the reminder, and none about the sheet: this part is gone then. */ onLost: () => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const pick = usePick();
@@ -227,7 +239,8 @@ function SheetWaits({ run, data, onAgain }: { run: PayrollRun; data: RunAttendan
   const [said, setSaid] = useState<{ tone: 'success' | 'warning'; text: string } | null>(null);
   const message = useRef<HTMLParagraphElement>(null);
   const { waits_for: named = [], waits_for_count: count = 0, waits_for_you: you = false, reminded_at: at = null } = data;
-  const today = at !== null && todayCivilDate(undefined, new Date(at)) === todayCivilDate();
+  const isToday = (instant: string) => todayCivilDate(undefined, new Date(instant)) === todayCivilDate();
+  const today = at !== null && isToday(at);
   const others = count - (you ? 1 : 0);
 
   // Somebody told about two sheets counts twice: only for one sheet is it a number of people.
@@ -236,9 +249,16 @@ function SheetWaits({ run, data, onAgain }: { run: PayrollRun; data: RunAttendan
   async function remind(popover: HTMLElement | null) {
     setSending(true);
     const outcome = await callApi(() => payrollApi.remindAttendance(client, run.id));
-    setSaid(outcome.ok ? { tone: 'success', text: sentTo(outcome.data.recipient_count) } : { tone: 'warning', text: refusal(outcome.failure) });
+    // No answer: the reminder may have been sent all the same (q968-1).
+    const lost = !outcome.ok && ['NETWORK', 'INTERNAL', 'SERVICE_UNAVAILABLE'].includes(outcome.failure.code);
+    if (!lost) setSaid(outcome.ok ? { tone: 'success', text: sentTo(outcome.data.recipient_count) } : { tone: 'warning', text: refusal(outcome.failure) });
     // Reminded today, or confirmed meanwhile: the server says what is true now.
-    await onAgain();
+    const now = await onAgain();
+    if (lost && !now) onLost();
+    else if (lost) {
+      const sent = now?.reminded_at != null && isToday(now.reminded_at);
+      setSaid(sent ? { tone: 'success', text: t('runPage.sheet.remindedToday') } : { tone: 'warning', text: t('runPage.sheet.refused.notSeen') });
+    }
     setSending(false);
     // The button may be gone, and with a sheet confirmed meanwhile all of this: the focus stays in the popover.
     requestAnimationFrame(() => (message.current ?? popover)?.focus());
