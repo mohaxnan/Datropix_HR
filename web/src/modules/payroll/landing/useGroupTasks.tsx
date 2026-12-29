@@ -15,7 +15,7 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 import type { LandingData } from './landingData';
 import { RunPeople } from './RunPeople';
 
-const PlaceMemberDialog = lazy(() => import('../payGroups/PlaceMemberDialog').then((module) => ({ default: module.PlaceMemberDialog })));
+const PeoplePicker = lazy(() => import('../payGroups/PeoplePicker').then((module) => ({ default: module.PeoplePicker })));
 const SkipRunDialog = lazy(() => import('../skip/SkipRunDialog').then((module) => ({ default: module.SkipRunDialog })));
 const BankFileDialog = lazy(() => import('../bankFile/BankFileDialog').then((module) => ({ default: module.BankFileDialog })));
 
@@ -117,7 +117,7 @@ export function useGroupTasks({ data, entities, first = null, onFirstDone, onCha
         ) : null}
         <Suspense fallback={null}>
           {task?.what === 'place' ? (
-            <PlaceMemberDialog
+            <PeoplePicker
               group={task.group}
               entity={entities.name(task.group.legal_entity_id)}
               onClose={close}
@@ -145,7 +145,7 @@ export function useGroupTasks({ data, entities, first = null, onFirstDone, onCha
             <BankFileDialog run={task.run} onClose={close} />
           ) : null}
         </Suspense>
-        {task?.what === 'people' ? <RunPeople run={task.run} group={task.name} settings={mayManage || hasOwnGroups(groups)} onClose={close} /> : null}
+        {task?.what === 'people' ? <RunPeople run={task.run} group={task.name} groupId={task.run.pay_group_id ?? null} settings={mayManage || hasOwnGroups(groups)} onClose={close} /> : null}
         {task?.what === 'leftOut' ? <LeftOut run={task.run} onClose={close} /> : null}
       </>
     ),

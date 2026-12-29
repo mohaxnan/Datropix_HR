@@ -13,6 +13,12 @@ import { SectionHeader, SectionLinks } from './settingsUi';
 type GosiRate = Schemas['GosiRate'];
 type EosRulesVersion = Schemas['EosRulesVersion'];
 
+interface ViewProps {
+  def: SectionDef;
+  /** Inside a page with a head of its own (the payroll settings, T-0280), whose menu has the links as well. */
+  framed?: boolean;
+}
+
 /** Basis points → "9.75 %" (Western digits, like every amount). */
 export function percentOf(basisPoints: number): string {
   return `${Number((basisPoints / 100).toFixed(2))} %`;
@@ -35,7 +41,7 @@ function VerifyBadge({ label }: { label: string }) {
  * `/admin/settings/pay-components` — GOSI rates per regime (versioned data, `GET /v1/payroll/gosi-rates`).
  * View only in this card: the contract has `POST` but the add-version form is a follow-up (card T-0146w).
  */
-export function GosiRatesPage({ def }: { def: SectionDef }) {
+export function GosiRatesPage({ def, framed = false }: ViewProps) {
   const { t } = useAdminTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
@@ -44,7 +50,7 @@ export function GosiRatesPage({ def }: { def: SectionDef }) {
 
   return (
     <>
-      <SectionHeader def={def} />
+      {framed ? null : <SectionHeader def={def} />}
       <h2 className="mb-2 text-lg font-semibold">{t('hub.gosi.title')}</h2>
       <p className="mb-4 text-sm text-muted-foreground">{t('hub.gosi.intro')}</p>
       {state.status === 'loading' ? <LoadingState lines={4} /> : null}
@@ -89,7 +95,7 @@ export function GosiRatesPage({ def }: { def: SectionDef }) {
         </ul>
       ) : null}
       <InlineMessage className="mt-4">{t('hub.gosi.edit_later')}</InlineMessage>
-      <SectionLinks def={def} />
+      {framed ? null : <SectionLinks def={def} />}
     </>
   );
 }
@@ -98,7 +104,7 @@ export function GosiRatesPage({ def }: { def: SectionDef }) {
  * `/admin/settings/eos` — end-of-service rules by version (`GET /v1/eos/rules`), newest first; the version
  * in force today is marked. View only in this card (adding a version is a follow-up, card T-0146w).
  */
-export function EosRulesPage({ def }: { def: SectionDef }) {
+export function EosRulesPage({ def, framed = false }: ViewProps) {
   const { t } = useAdminTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
@@ -113,7 +119,7 @@ export function EosRulesPage({ def }: { def: SectionDef }) {
 
   return (
     <>
-      <SectionHeader def={def} />
+      {framed ? null : <SectionHeader def={def} />}
       <h2 className="mb-2 text-lg font-semibold">{t('hub.eos.title')}</h2>
       <p className="mb-4 text-sm text-muted-foreground">{t('hub.eos.intro')}</p>
       {state.status === 'loading' ? <LoadingState lines={6} /> : null}
@@ -183,7 +189,7 @@ export function EosRulesPage({ def }: { def: SectionDef }) {
         ))}
       </ul>
       <InlineMessage className="mt-4">{t('hub.eos.edit_later')}</InlineMessage>
-      <SectionLinks def={def} />
+      {framed ? null : <SectionLinks def={def} />}
     </>
   );
 }
