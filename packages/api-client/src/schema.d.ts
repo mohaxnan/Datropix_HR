@@ -21838,12 +21838,6 @@ export interface components {
             gross: components["schemas"]["Money"];
             /** @description The payslip's `net_amount` (may be negative). */
             net: components["schemas"]["Money"];
-            /**
-             * @description The cost (T-0278): `fixed_pay` + `additions` − `deductions` + `employer`, that is `net` + `employer`. The
-             *     employee's own share of the social insurance is one of the deductions, so it is not in this figure although
-             *     the company pays it to the insurance. Left out only when the summary is `breakdown_withheld`.
-             */
-            net_plus_employer?: components["schemas"]["Money"];
         };
         /** @description The group a run belongs to, as shown on the run. */
         RunPayGroup: {
@@ -21961,7 +21955,7 @@ export interface components {
             /**
              * @description True when the caller reads the run only as a party to its approval request (no `payroll.run.read`): then
              *     `by_item` and `by_payment_method` are empty and `previous` and `change` null, as an item or a method held by
-             *     few people would show what one person is paid. `in_run` is null and `net_plus_employer` left out for the same
+             *     few people would show what one person is paid. `in_run` and `net_plus_employer` are null for the same
              *     reason. `totals` and `counts` are always sent.
              */
             breakdown_withheld: boolean;
@@ -21991,6 +21985,12 @@ export interface components {
             in_run?: components["schemas"]["RunGroupTotals"] | null;
             /** @description `YYYY-MM`. */
             month: string;
+            /**
+             * @description The cost of the people the run pays (T-0278), of `in_run`: `fixed_pay` + `additions` − `deductions` + `employer`,
+             *     that is `net` + `employer`. The employee's own share of the social insurance is one of the deductions, so it is
+             *     not in this figure although the company pays it to the insurance. Null when `breakdown_withheld`. Always sent.
+             */
+            net_plus_employer?: components["schemas"]["Money"] | null;
             previous: components["schemas"]["RunSummaryPrevious"] | null;
             /** Format: uuid */
             run_id: string;
@@ -22078,6 +22078,8 @@ export interface components {
             included: number;
             /** @description `YYYY-MM`. */
             month: string;
+            /** @description The cost of the people it paid (T-0278), as the summary's `net_plus_employer`. Always sent. */
+            net_plus_employer?: components["schemas"]["Money"];
             /** Format: uuid */
             run_id: string;
             /** @description Its totals by group, read as this run's. */

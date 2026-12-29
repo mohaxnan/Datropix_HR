@@ -272,8 +272,8 @@ async fn summary(w: &World, who: &Principal, run: Uuid) -> Result<RunSummary, Ap
     payroll::summary::summary(&w.module, &caller(who), run).await
 }
 
-/// fixed pay, additions, gross, deductions, net, employer, net + employer.
-fn figures(totals: &RunGroupTotals) -> [i64; 7] {
+/// fixed pay, additions, gross, deductions, net, employer.
+fn figures(totals: &RunGroupTotals) -> [i64; 6] {
     [
         totals.fixed_pay.halalas(),
         totals.additions.halalas(),
@@ -281,36 +281,26 @@ fn figures(totals: &RunGroupTotals) -> [i64; 7] {
         totals.deductions.halalas(),
         totals.net.halalas(),
         totals.employer.halalas(),
-        totals.net_plus_employer.expect("the cost").halalas(),
     ]
 }
 
-fn plus(a: [i64; 7], b: [i64; 7]) -> [i64; 7] {
+fn plus(a: [i64; 6], b: [i64; 6]) -> [i64; 6] {
     std::array::from_fn(|at| a[at] + b[at])
 }
 
-/// The rule of the page: the people in the run + the rows left out = the totals, and each cost is its own sum.
+/// The rule of the page: the people in the run + the rows left out = the totals.
 fn assert_adds_up(read: &RunColumns) {
     let sum = |left_out: bool| {
         read.rows
             .iter()
             .filter(|row| row.left_out.is_some() == left_out)
-            .fold([0; 7], |sum, row| plus(sum, figures(&row.totals)))
+            .fold([0; 6], |sum, row| plus(sum, figures(&row.totals)))
     };
     assert_eq!(figures(&read.totals_in_run), sum(false));
     assert_eq!(
         plus(figures(&read.totals_in_run), sum(true)),
         figures(&read.totals)
     );
-    for totals in read
-        .rows
-        .iter()
-        .map(|row| &row.totals)
-        .chain([&read.totals, &read.totals_in_run])
-    {
-        let [fixed, additions, _, deductions, _, employer, cost] = figures(totals);
-        assert_eq!(cost, fixed + additions - deductions + employer);
-    }
     // Who is left out has nothing to be paid, and the other way round: the rows and the reasons are of one calculation.
     for row in &read.rows {
         assert_eq!(row.left_out.is_some(), row.totals.net.halalas() <= 0);
@@ -328,7 +318,7 @@ async fn the_people_in_the_run_and_the_rows_left_out_are_the_totals_and_the_summ
     let empty = columns(&w, run).await;
     assert_eq!(empty.calculated_at, None);
     assert!(empty.rows.is_empty());
-    assert_eq!(figures(&empty.totals_in_run), [0; 7]);
+    assert_eq!(figures(&empty.totals_in_run), [0; 6]);
     let everything = PageRequest::new(None, None).unwrap();
     let page = payroll::payslips::list(&w.module, &caller(&w.hr), run, &everything)
         .await
@@ -360,15 +350,18 @@ async fn the_people_in_the_run_and_the_rows_left_out_are_the_totals_and_the_summ
     let paid = figures(&read.rows[PAID].totals);
     assert_eq!(paid[..5], [WAGE, 100_003, 700_003, 7_001, 693_002]);
     assert!(paid[5] > 0, "the employer pays insurance for him");
-    assert_eq!(paid[6], 693_002 + paid[5]);
     assert_eq!(figures(&read.totals_in_run), paid);
     assert_eq!(read.totals.gross.halalas(), 3 * WAGE + 100_003);
-    assert!(read.totals.net_plus_employer > read.totals_in_run.net_plus_employer);
 
     // The summary, the payslips and the run say the same.
     let found = summary(&w, &w.hr, run).await.unwrap();
     assert_eq!(found.totals, read.totals);
     assert_eq!(found.in_run, Some(read.totals_in_run));
+    // The cost is that of the paid person: 6,000.00 + 1,000.03 − 70.01 + the employer's share.
+    assert_eq!(
+        found.net_plus_employer.unwrap().halalas(),
+        WAGE + 100_003 - 7_001 + paid[5]
+    );
     assert_eq!((found.counts.included, found.counts.left_out), (3, 2));
     let stored = payroll::runs::get(&w.module, &caller(&w.hr), run)
         .await
@@ -443,7 +436,11 @@ async fn the_cost_before_is_that_of_the_latest_locked_run_of_the_same_pay_group(
     assert_eq!((before.totals, before.in_run), (first.totals, first.totals));
     let in_run = figures(&now.in_run.unwrap());
     assert_eq!(in_run[2], WAGE);
-    assert_eq!(in_run[6], in_run[4] + in_run[5]);
+    assert_eq!(
+        now.net_plus_employer.unwrap().halalas(),
+        in_run[4] + in_run[5]
+    );
+    assert_eq!(Some(before.net_plus_employer), first.net_plus_employer);
     lock(&w, january).await;
 
     // The group's own January has no run before it: December and January of the default group are not its "before".
@@ -473,6 +470,7 @@ async fn the_cost_before_is_that_of_the_latest_locked_run_of_the_same_pay_group(
     assert_eq!((before.run_id, before.month.as_str()), (january, "2027-01"));
     assert_eq!((before.totals, before.included), (now.totals, 2));
     assert_eq!(Some(before.in_run), now.in_run);
+    assert_eq!(Some(before.net_plus_employer), now.net_plus_employer);
     assert_ne!(before.in_run, before.totals);
     let own_february =
         payroll::pay_groups::create_run(&w.module, &caller(&w.hr), &meta(), group, &own("2027-02"))
@@ -550,14 +548,14 @@ async fn the_new_figures_stay_behind_the_payroll_right() {
     let party = summary(&w, &w.manager, run).await.unwrap();
     assert!(party.breakdown_withheld);
     assert_eq!((party.in_run, party.previous.as_ref()), (None, None));
-    assert_eq!(party.totals.net_plus_employer, None);
+    assert_eq!(party.net_plus_employer, None);
     let wire = serde_json::to_value(&party).unwrap();
     assert!(wire["in_run"].is_null());
-    assert!(wire["totals"].get("net_plus_employer").is_none());
+    assert!(wire["net_plus_employer"].is_null());
     assert!(wire["calculated_at"].is_string());
     // The one with the right sees them on the same run.
     let full = summary(&w, &w.hr, run).await.unwrap();
-    assert!(full.in_run.is_some() && full.totals.net_plus_employer.is_some());
+    assert!(full.in_run.is_some() && full.net_plus_employer.is_some());
     w.db.drop_database().await;
 }
 

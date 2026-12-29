@@ -81,12 +81,16 @@ pub struct RunGroupTotals {
     pub net: Money,
     /// The employer's share: the payslip's `employer_contribution`.
     pub employer: Money,
-    /// The cost (T-0278): `fixed_pay` + `additions` − `deductions` + `employer`, that is `net` + `employer`. The
-    /// employee's own share of the social insurance is one of the deductions, so it is not in this figure although
-    /// the company pays it to the insurance. Left out only when the summary is `breakdown_withheld`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub net_plus_employer: Option<Money>,
+}
+
+impl RunGroupTotals {
+    /// The cost (T-0278): earnings + additions − deductions + the employer's share. The one place it is calculated.
+    pub(crate) fn net_plus_employer(&self) -> Money {
+        Money::from_halalas(
+            self.fixed_pay.halalas() + self.additions.halalas() - self.deductions.halalas()
+                + self.employer.halalas(),
+        )
+    }
 }
 
 /// The sums of the groups of one payslip of the run.
@@ -274,7 +278,6 @@ impl Groups {
             deductions: slip.deduction_amount,
             net: slip.net_amount,
             employer: slip.employer_contribution,
-            net_plus_employer: Some(cost_of(slip.net_amount, slip.employer_contribution)),
         }
     }
 }
@@ -310,26 +313,19 @@ fn group_of(
     }
 }
 
-/// What a payslip costs: earnings + additions − deductions (= the net) + the employer's share.
-fn cost_of(net: Money, employer: Money) -> Money {
-    Money::from_halalas(net.halalas() + employer.halalas())
-}
-
 /// The sums of the groups over `rows`.
 fn sum_of_rows<'a>(rows: impl IntoIterator<Item = &'a RunRowTotals>) -> RunGroupTotals {
     let rows: Vec<&RunGroupTotals> = rows.into_iter().map(|row| &row.totals).collect();
     let sum = |pick: fn(&RunGroupTotals) -> Money| {
         Money::from_halalas(rows.iter().map(|totals| pick(totals).halalas()).sum())
     };
-    let (net, employer) = (sum(|t| t.net), sum(|t| t.employer));
     RunGroupTotals {
         fixed_pay: sum(|t| t.fixed_pay),
         additions: sum(|t| t.additions),
         gross: sum(|t| t.gross),
         deductions: sum(|t| t.deductions),
-        net,
-        employer,
-        net_plus_employer: Some(cost_of(net, employer)),
+        net: sum(|t| t.net),
+        employer: sum(|t| t.employer),
     }
 }
 
@@ -540,13 +536,7 @@ mod tests {
         assert_eq!(first.deductions.halalas(), 155_209);
         assert_eq!(first.employer.halalas(), 146_875);
         assert_eq!(rows[1].totals.net.halalas(), -9);
-        assert_eq!(
-            rows[2].totals,
-            RunGroupTotals {
-                net_plus_employer: Some(Money::from_halalas(0)),
-                ..RunGroupTotals::default()
-            }
-        );
+        assert_eq!(rows[2].totals, RunGroupTotals::default());
         for (row, slip) in rows.iter().zip(&slips) {
             let t = row.totals;
             assert_eq!(
@@ -556,11 +546,8 @@ mod tests {
             assert_eq!(t.gross, slip.gross_amount);
             assert_eq!(t.gross.halalas() - t.deductions.halalas(), t.net.halalas());
             assert_eq!(
-                t.net_plus_employer.map(|cost| cost.halalas()),
-                Some(
-                    t.fixed_pay.halalas() + t.additions.halalas() - t.deductions.halalas()
-                        + t.employer.halalas()
-                )
+                t.net_plus_employer().halalas(),
+                t.net.halalas() + t.employer.halalas()
             );
         }
         let run = sum_of_rows(&rows);
@@ -568,8 +555,8 @@ mod tests {
         assert_eq!(run.gross.halalas(), 1_317_953);
         assert_eq!(run.net.halalas(), 1_317_953 - 155_218);
         assert_eq!(
-            run.net_plus_employer.map(|cost| cost.halalas()),
-            Some(1_317_953 - 155_218 + 146_875)
+            run.net_plus_employer().halalas(),
+            1_317_953 - 155_218 + 146_875
         );
         // The columns of a group add up to the group.
         let columns = columns_of(&slips, &groups);

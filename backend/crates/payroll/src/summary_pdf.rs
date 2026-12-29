@@ -451,7 +451,6 @@ mod tests {
             deductions: halalas(deductions),
             net: halalas(gross - deductions),
             employer: halalas(120_000),
-            net_plus_employer: Some(halalas(gross - deductions + 120_000)),
         }
     }
 
@@ -472,6 +471,7 @@ mod tests {
             calculated_at: None,
             totals: totals(1_000_000, 100_000),
             in_run: Some(totals(1_000_000, 100_000)),
+            net_plus_employer: Some(halalas(1_020_000)),
             by_item: vec![
                 item(
                     "BASIC",
@@ -520,6 +520,7 @@ mod tests {
                 included: 2,
                 totals: totals(800_000, 80_000),
                 in_run: totals(800_000, 80_000),
+                net_plus_employer: halalas(840_000),
             }),
             change: previous.then_some(RunSummaryChange {
                 gross: halalas(200_000),

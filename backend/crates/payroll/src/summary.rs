@@ -89,6 +89,9 @@ pub struct RunSummaryPrevious {
     /// The totals of the people it paid (T-0278), as the summary's `in_run`. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub in_run: RunGroupTotals,
+    /// The cost of the people it paid (T-0278), as the summary's `net_plus_employer`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub net_plus_employer: Money,
 }
 
 /// This run minus the previous one.
@@ -127,6 +130,11 @@ pub struct RunSummary {
     /// people it leaves out: a held salary keeps its gross there. Null when `breakdown_withheld`. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub in_run: Option<RunGroupTotals>,
+    /// The cost of the people the run pays (T-0278), of `in_run`: `fixed_pay` + `additions` − `deductions` + `employer`,
+    /// that is `net` + `employer`. The employee's own share of the social insurance is one of the deductions, so it is
+    /// not in this figure although the company pays it to the insurance. Null when `breakdown_withheld`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub net_plus_employer: Option<Money>,
     /// One line per item (code and kind) of the run, as the run's columns: the amounts of a group add up to
     /// that group's total; `employee_count` = the people with the item.
     pub by_item: Vec<RunColumn>,
@@ -151,7 +159,7 @@ pub struct RunSummary {
     pub change: Option<RunSummaryChange>,
     /// True when the caller reads the run only as a party to its approval request (no `payroll.run.read`): then
     /// `by_item` and `by_payment_method` are empty and `previous` and `change` null, as an item or a method held by
-    /// few people would show what one person is paid. `in_run` is null and `net_plus_employer` left out for the same
+    /// few people would show what one person is paid. `in_run` and `net_plus_employer` are null for the same
     /// reason. `totals` and `counts` are always sent.
     pub breakdown_withheld: bool,
 }
@@ -267,6 +275,7 @@ pub(crate) async fn build(
                     included: then,
                     totals: previous_totals,
                     in_run: previous_in_run,
+                    net_plus_employer: previous_in_run.net_plus_employer(),
                 }),
                 Some(RunSummaryChange {
                     gross: minus(columns.totals.gross, previous_totals.gross),
@@ -280,17 +289,15 @@ pub(crate) async fn build(
             )
         }
     };
-    let mut totals = columns.totals;
-    if breakdown_withheld {
-        totals.net_plus_employer = None;
-    }
+    let in_run = (!breakdown_withheld).then_some(columns.totals_in_run);
     Ok(RunSummary {
         run_id,
         month: run.month.clone(),
         status: run.status,
         calculated_at: run.calculated_at,
-        totals,
-        in_run: (!breakdown_withheld).then_some(columns.totals_in_run),
+        totals: columns.totals,
+        in_run,
+        net_plus_employer: in_run.map(|paid| paid.net_plus_employer()),
         by_item: if breakdown_withheld {
             Vec::new()
         } else {
