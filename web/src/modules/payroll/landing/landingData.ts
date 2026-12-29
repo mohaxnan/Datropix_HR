@@ -13,7 +13,7 @@ import type { StepPeople } from './landingModel';
 // rows still come from all groups and all runs (q965-1).
 
 /** Every run: one that is not read would look like a group without a run, to be made twice. */
-export const readAllRuns = (client: ApiClient, query: { pay_group_id?: string } = {}): Promise<ClientResult<PayrollRun[]>> =>
+export const readAllRuns = (client: ApiClient, query: { pay_group_id?: string; legal_entity_id?: string } = {}): Promise<ClientResult<PayrollRun[]>> =>
   readAllPages((cursor) => payrollApi.listRuns(client, { ...query, limit: PAYROLL_MAX_PAGE, cursor }));
 
 export interface LandingData {

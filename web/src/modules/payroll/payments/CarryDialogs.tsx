@@ -8,6 +8,7 @@ import { useMonthLabel } from '@/modules/time/timeUi';
 import { PAYROLL_MAX_PAGE, payrollApi } from '../payrollApi';
 import { formatSar } from '../payrollModel';
 import { Sar } from '../payrollUi';
+import { RiyalText } from '../RiyalText';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type PaymentDialogProps, People, Refusals, usePaymentSave, useTitle } from './PaymentDialogs';
 import { MAX_PAYMENTS, nextSalaryOf, reasonProblem, sumOf, undoBody } from './paymentsModel';
@@ -83,7 +84,9 @@ export function CarryDialog({ run, items, nameOf, onClose, onSaved, onReread, on
           {t('payments.refused.NO_OPEN_RUN')}
         </InlineMessage>
       ) : (
-        <p className="text-sm">{later ? t('payments.carry.text', { amount, next: later }) : t(next?.kind === 'none' ? 'payments.carry.textWait' : 'payments.carry.textAny', { amount })}</p>
+        <p className="text-sm">
+          <RiyalText>{later ? t('payments.carry.text', { amount, next: later }) : t(next?.kind === 'none' ? 'payments.carry.textWait' : 'payments.carry.textAny', { amount })}</RiyalText>
+        </p>
       )}
       <People items={carriable} nameOf={nameOf} />
       {closed ? null : (

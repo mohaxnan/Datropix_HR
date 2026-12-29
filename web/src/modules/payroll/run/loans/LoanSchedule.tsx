@@ -15,6 +15,7 @@ import { useMonthLabel } from '@/modules/time/timeUi';
 import { formatSar, sarInputValue } from '../../payrollModel';
 import type { PayrollRun } from '../../payrollTypes';
 import { Sar } from '../../payrollUi';
+import { RiyalText } from '../../RiyalText';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { type LoanChange, type OpenRow, type Plan, type SkippedRow, type Staged, applyAll, planOf, sumOf } from './loanPlan';
 
@@ -195,14 +196,20 @@ export function LoanSchedule({
           <ul className="flex flex-col gap-1.5">
             {changes.map((change) => (
               <li key={change.id} className="flex items-center justify-between gap-2">
-                <span>{changeText(change)}</span>
+                <span>
+                  <RiyalText>{changeText(change)}</RiyalText>
+                </span>
                 <Button type="button" variant="ghost" size="icon" className="size-8 shrink-0 max-md:size-11" aria-label={t('runLoans.remove', { change: changeText(change) })} disabled={!editable} onClick={() => onRemove(change.id)}>
                   <XIcon aria-hidden="true" />
                 </Button>
               </li>
             ))}
           </ul>
-          {last ? <p className="text-muted-foreground">{t('runLoans.after', { month: monthLabel(last.month), last: formatSar(last.amount), sum: formatSar(sumOf(rows)) })}</p> : null}
+          {last ? (
+            <p className="text-muted-foreground">
+              <RiyalText>{t('runLoans.after', { month: monthLabel(last.month), last: formatSar(last.amount), sum: formatSar(sumOf(rows)) })}</RiyalText>
+            </p>
+          ) : null}
           <Field label={t('runLoans.reason')} hint={t('runLoans.reasonHint')} error={reasonError}>
             {(control) => <Input {...control} value={reason} disabled={!editable} onChange={(event) => onReason(event.target.value)} />}
           </Field>
@@ -303,7 +310,7 @@ function AmountDialog({ row, title, onTry, after, onTake, onClose }: { row: Open
         {(control) => <Input {...control} inputMode="decimal" dir="ltr" value={text} onChange={(event) => setText(event.target.value)} />}
       </Field>
       <p role="status" className="-mt-2 text-sm text-muted-foreground empty:hidden">
-        {result?.ok && halalas !== null ? `${t('runLoans.amount.now', { amount: formatSar(halalas) })} ${after(result) ?? ''}` : null}
+        {result?.ok && halalas !== null ? <RiyalText>{`${t('runLoans.amount.now', { amount: formatSar(halalas) })} ${after(result) ?? ''}`}</RiyalText> : null}
       </p>
     </FormDialog>
   );

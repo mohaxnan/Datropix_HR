@@ -50,7 +50,7 @@ export function GroupRunsPage({ groupId }: { groupId: string }) {
         actions={
           data && tasks.maySettings ? (
             <Button asChild variant="outline" className="max-md:h-11">
-              <Link href={PAYROLL_PATHS.payGroups}>{t('landing.menu.settings')}</Link>
+              <Link href={PAYROLL_PATHS.payGroup(groupId)}>{t('landing.menu.settings')}</Link>
             </Button>
           ) : null
         }

@@ -2890,17 +2890,9 @@
   },
   "groups": {
     "title": "Pay groups",
-    "subtitle": "Each legal entity has a main group that pays every employee not moved to another group. Add a group when some employees are paid by a run of their own: each group has its own run every month.",
     "new": "New group",
-    "backToRuns": "Payroll runs",
     "manage": "Pay groups",
     "badge": "Pay group",
-    "caption": "Pay groups of {{entity}}",
-    "col": {
-      "name": "Group",
-      "state": "State",
-      "actions": "Actions"
-    },
     "default": "Main",
     "defaultHint": "Pays everybody not moved to another group, and is always on.",
     "on": "On",
@@ -2911,12 +2903,7 @@
     "emptyTitle": "No legal entities",
     "empty": "Pay groups belong to legal entities. Add a legal entity in the company details first.",
     "rename": "Rename",
-    "turnOff": "Turn off",
-    "turnOn": "Turn on",
-    "placeOne": "Move an employee here",
     "form": {
-      "newTitle": "New pay group",
-      "newHint": "The group is created on, with no employees. Move its employees into it, then on the runs page create its run for the first month you moved them from. If you start with a later month, they get no salary for that month, and its run can no longer be created.",
       "renameTitle": "Rename \"{{name}}\"",
       "renameHint": "The new name shows on every run of the group, earlier and later.",
       "entity": "Legal entity",
@@ -2924,7 +2911,6 @@
       "nameAr": "Name in Arabic",
       "nameEn": "Name in English",
       "nameEnHint": "Optional. Shown to people who use the English interface.",
-      "create": "Create the group",
       "save": "Save the name"
     },
     "err": {
@@ -2959,22 +2945,11 @@
       "DEFAULT_GROUP": "The main group is never turned off: it pays everybody not moved to another group."
     },
     "place": {
-      "title": "Move an employee to \"{{name}}\"",
-      "hint": "This group pays him from the month you choose on, and his current group pays the months before it. Nobody is paid by two groups in one month. Create this group's run for that month, or he will not be paid for it.",
       "search": "Find the employee",
-      "searchHint": "By name or employee number, among the employees of {{entity}}.",
-      "employee": "Employee",
-      "pickEmployee": "Choose the employee",
-      "loading": "Loading the employees…",
       "none": "No employee of this legal entity matches the search.",
-      "more": "Only the first {{n}} results are shown. Type in the search to reach the others.",
-      "peopleFailed": "The employees could not be loaded. Close the window and try again.",
       "peopleDenied": "You don't have the right to read employee records, so you can't choose an employee.",
       "month": "From month",
-      "monthHint": "The first month this group pays him. Choose a month for which neither his current group nor this group has a run, nor for any later month.",
-      "submit": "Move the employee",
       "err": {
-        "employeeRequired": "Choose the employee.",
         "monthRequired": "Choose the month.",
         "MONTH_OPENED": "His current group or this group already has a run of {{month}} (even a draft or a trial run), and a month that has a run keeps its employees' groups. Choose a month after the latest run of the two groups.",
         "monthOpenedNoMonth": "His current group or this group already has a run for this month (even a draft or a trial run), and a month that has a run keeps its employees' groups. Choose a month after the latest run of the two groups.",
@@ -3020,12 +2995,7 @@
   "calc": {
     "title": "Payroll calculation settings",
     "subtitle": "How the wage of a day and the pay of a part month are worked out. What you see here applies to every pay group that has no setting of its own.",
-    "groupTitle": "Calculation settings of the pay group",
-    "groupSubtitle": "Whatever is not set for this group follows the company setting.",
-    "toCompany": "Company setting",
     "companyLink": "Payroll calculation settings",
-    "groupLink": "Calculation settings",
-    "col": "Payroll calculation",
     "goneTitle": "This pay group does not exist",
     "gone": "The link may be old. Choose the group from the pay groups page.",
     "effect": {
@@ -3778,7 +3748,8 @@
       "unknown": "No answer came for one of the changes, so we do not know whether it was saved. Load the loan again to see its schedule before you repeat it.",
       "denied": "You are not allowed to edit this loan.",
       "signedOut": "Your session ended. Sign in again.",
-      "failed": "The change couldn't be saved."
+      "failed": "The change couldn't be saved.",
+      "gone": "This loan is not available to you any more: it was deleted, or your permissions changed. What was left is not saved."
     },
     "history": "Who changed what, and when",
     "historyFailed": "The loan history couldn't be loaded.",
@@ -3799,6 +3770,199 @@
       "after": "The last month ({{month}}) becomes {{amount}} SAR."
     },
     "doubtList": "Not known whether saved:",
-    "readAgain": "Load the loan again"
+    "readAgain": "Load the loan again",
+    "readAgainFailed": "The loan could not be loaded again. Try once more.",
+    "readAgainGone": "This loan is not available to you any more: it was deleted, or your permissions changed."
+  },
+  "paySettings": {
+    "path": "The way to this page",
+    "tabs": "Sections of the page",
+    "cancel": "Cancel",
+    "menu": {
+      "title": "Settings",
+      "back": "Back",
+      "open": "Settings menu",
+      "search": "Search the settings",
+      "none": "No matching results.",
+      "quick": "Quick access",
+      "basics": "Basics",
+      "company": "Company",
+      "people": "Employees",
+      "requests": "Requests and tasks",
+      "access": "Access and security",
+      "hr": "Human resources",
+      "attendance": "Attendance",
+      "leave": "Leave",
+      "payroll": "Payroll and compensation",
+      "groups": "Pay group settings",
+      "components": "Pay components",
+      "eos": "Leave settlement and end of service",
+      "attendancePolicies": "Attendance-linked pay policies",
+      "words": {
+        "quick": "all settings, hub",
+        "company": "legal entities, logo, records, entity, establishment",
+        "people": "organisation, departments, job titles, employee, department, position",
+        "requests": "approvals, request types, request, approval, path",
+        "access": "roles, permissions, users, password, role, permission, user, login",
+        "attendance": "late, early leave, absence, attendance sheet, punch, lateness, time",
+        "leave": "balance, holidays, carry over, leaves, vacation, holiday, annual, sick",
+        "payroll": "salary, wage, payroll, pay",
+        "groups": "group members, day wage, 30 days, part month, calculation, rename, groups, salary",
+        "components": "additions, deductions, insurance, GOSI, variable pay, component, addition, deduction, allowance, bonus",
+        "eos": "settlement, article 84, article 85, final pay, EOS, gratuity, leave pay, vacation",
+        "attendancePolicies": "overtime, day hours, hour rate, cash payment, receipt, over time, hour, policy"
+      }
+    },
+    "cards": {
+      "people": "Employees",
+      "settings": "Settings",
+      "unread": "Could not be read",
+      "notCounted": "Not counted",
+      "company": "What holds for every group",
+      "companyAbout": "The day wage basis and the pay of a part month, for every group without a setting of its own.",
+      "main": "Main group"
+    },
+    "group": {
+      "title": "Payroll settings ({{group}})",
+      "untitled": "Payroll settings",
+      "parts": "Parts of the group settings"
+    },
+    "part": {
+      "data": "Details",
+      "people": "Payroll employees",
+      "roles": "People and roles",
+      "calc": "Calculation"
+    },
+    "data": {
+      "title": "Payroll details",
+      "name": "Payroll name",
+      "nameEffect": "A new name shows at once on every run of the group, sent and locked ones too. No amount changes.",
+      "state": "State of the group"
+    },
+    "sheet": {
+      "title": "Attendance sheet",
+      "source": "Where the run takes attendance from",
+      "value": {
+        "CONFIRMED_SHEET": "The confirmed sheet only",
+        "LIVE": "Attendance as it is when calculated",
+        "NONE": "Attendance does not affect the wage"
+      },
+      "about": "This is one setting for the whole company, not for this group alone.",
+      "link": "Open it in the attendance settings"
+    },
+    "effect": {
+      "first": "This group has no run yet, so a change counts from its first run.",
+      "after": "The latest run of this group is that of {{month}}, and it keeps what it was created with. A change counts from the run of {{next}}."
+    },
+    "people": {
+      "count": "Employees this group pays in {{month}}: {{n}}",
+      "fromRun": "The names come from the run of {{month}}, the latest calculated run of this group. Anyone moved from a later month shows in the run of that month.",
+      "noRun": "The names show here once the first run of this group is calculated.",
+      "defaultHint": "This is the main group: it pays everybody who is in no other group. To take an employee out of it, add him to the group that will pay him.",
+      "search": "Search by name or number",
+      "unit": "Department",
+      "allUnits": "All departments",
+      "name": "Employee",
+      "chooseAll": "Choose everybody in the list",
+      "noMatch": "Nobody matches the search.",
+      "remove": "Remove",
+      "removeTitle": "Remove employees from \"{{group}}\"",
+      "removeAbout": "The group \"{{home}}\" pays them from the month you choose on; nothing changes in the months before it.",
+      "removeList": "Who will be removed",
+      "pickTitle": "Choose the employees",
+      "pickAbout": "Choose among the employees of {{entity}} whom \"{{group}}\" pays. Their current group pays the months before the chosen one. Create this group's run for that month, or they will not be paid for it.",
+      "cannotTitle": "An employee cannot be added when:",
+      "cannot": {
+        "run": "His current group or this group has a run for that month or a later one, even a draft or a trial run",
+        "already": "This group already pays him in that month",
+        "entity": "He is not employed by the group's legal entity in that month or later"
+      },
+      "monthHint": "The first month the move counts for. If an employee is refused, the reason shows with the month that stands in the way, and he stays chosen.",
+      "failed": "The employees could not be loaded.",
+      "listLabel": "Employees to choose from",
+      "choose": "Choose employees",
+      "chosen": "Chosen: {{n}}",
+      "noneChosen": "Choose at least one employee.",
+      "placing": "Moving… {{at}} of {{of}}",
+      "placedMany": "The group \"{{group}}\" pays those you chose from {{month}} on. Number: {{n}}.",
+      "unknown": "No answer came from the server, so it is not known whether these were moved. Press the button again: nobody is moved twice.",
+      "refused": "These were not moved:",
+      "moved": "These were moved:",
+      "notKnown": "No answer came from the server for these, so it is not known whether they were moved: {{names}}. Do it again for them: nobody is moved twice.",
+      "notTried": "These were not tried: {{names}}.",
+      "notMoved": "These were not moved: {{names}}.",
+      "untried": "It stopped before these, so they were not moved:",
+      "cameFrom": "Before this move the group \"{{other}}\" paid these, not \"{{group}}\", so they left that one: {{names}}.",
+      "separator": ", ",
+      "showMore": "Show more",
+      "shown": "Employees shown: {{n}}.",
+      "loadingMore": "Loading…",
+      "moreFailed": "The rest could not be loaded.",
+      "unnamed": "another one",
+      "checking": "Checking which group pays them now…",
+      "checkFailed": "It could not be checked which group pays them now, so nobody is removed before that.",
+      "elsewhere": "These are not removed here. They moved to the group \"{{other}}\" and are in its run of {{month}}. To move them, use the page of that group: {{names}}.",
+      "nobodyLeft": "None of these is in this group now.",
+      "mayBeElsewhere": "These are the names of the run of {{month}}. If you moved somebody after it to another group whose run is not calculated yet, that does not show here, and removing takes him out of that group. After removing, the page names anyone who left a group other than this one."
+    },
+    "roles": {
+      "title": "Approval of the run",
+      "about": "One path serves the runs of every group, and a run is not locked before it is complete.",
+      "missing": "The approval request of the run is not among the request types you can see.",
+      "none": "There is no active approval path for the run.",
+      "link": "See and change the approval path",
+      "aboutSeveral": "The run has more than one approval path, and the conditions of each decide which runs it takes. The conditions are on the page of the paths. A run is not locked before its path is complete."
+    },
+    "calc": {
+      "open": "Go to the settings",
+      "additions": "Variable pay",
+      "deductions": "Deductions",
+      "leave": "Leave settlement",
+      "eos": "End-of-service settlement"
+    },
+    "items": {
+      "tab": {
+        "additions": "Variable pay",
+        "deductions": "Deductions",
+        "insurance": "Social insurance"
+      },
+      "ADDITION": "Variable additions",
+      "DEDUCTION": "Variable deductions",
+      "about": "The names your company wrote. They hold for every group."
+    },
+    "policies": {
+      "hours": "How an hour is counted",
+      "hoursAbout": "The hours of a day that the day wage is divided by, for the rate of an overtime hour. A change counts at once: an open run with overtime asks to be calculated again, a sent run is not locked if its amount would change, and a locked run stays as it is.",
+      "paying": "Paying the wage",
+      "payingAbout": "Confirming that a wage was received, and the exemption for paying in cash.",
+      "rules": "Deductions from attendance",
+      "rulesAbout": "Late arrival, early leave, short hours and missing punches, and where the run takes attendance from.",
+      "rulesLink": "Open the attendance settings"
+    }
+  },
+  "unread": {
+    "done": "I have read this",
+    "loan": {
+      "title": "Loan of {{name}}: not every change was saved",
+      "stale": "The loan schedule changed after you opened it.",
+      "staleBy": "{{name}} changed the loan schedule after you opened it.",
+      "unknown": "No answer came for one of the changes, so we do not know whether it was saved.",
+      "moved": "The loan closed before you saved, because the run changed or could not be read.",
+      "next": "Open the page of the loan to see its schedule now, then repeat what was not saved if it is still needed.",
+      "open": "Open the page of the loan",
+      "doubt": "Loan of {{name}}: we do not know whether every change was saved",
+      "nextGone": "Ask whoever manages the loans before you repeat anything."
+    },
+    "entry": {
+      "add": "“{{item}}” was not added for {{name}}",
+      "edit": "The change of “{{item}}” for {{name}} was not saved",
+      "delete": "“{{item}}” of {{name}} was not deleted",
+      "doubt": "We do not know whether the change of “{{item}}” for {{name}} was saved",
+      "changed": "Somebody else changed this item after you opened it.",
+      "gone": "Somebody else deleted this item.",
+      "unknown": "No answer came to the save.",
+      "failed": "The change couldn't be saved.",
+      "next": "Check the items of the run as they are now, then repeat what was not saved if it is still needed."
+    }
   }
 }

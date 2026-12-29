@@ -56,7 +56,7 @@ function DifferentRules({ rules, payGroupId, canReopen }: { rules: DayRules; pay
       </ul>
       <p className="mt-1">
         {t(canReopen ? 'calc.run.whyOpen' : 'calc.run.whyKept')}{' '}
-        <Link href={PAYROLL_PATHS.calculationSettings(payGroupId)} className="underline underline-offset-4">
+        <Link href={PAYROLL_PATHS.payGroup(payGroupId)} className="underline underline-offset-4">
           {t('calc.run.open')}
         </Link>
       </p>

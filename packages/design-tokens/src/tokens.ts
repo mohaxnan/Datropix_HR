@@ -124,6 +124,8 @@ export const scopeColorTokenNames = [
   // Table header rows of lists.
   'table-head',
   'table-head-foreground',
+  // The ground under the white cards of some settings pages (T-0280).
+  'backdrop',
 ] as const;
 
 export type ColorTokenName = (typeof colorTokenNames)[number];
@@ -265,6 +267,7 @@ export const payrollScope = {
       'chip-info': status.info.chip,
       'chip-neutral': ink[200],
       'table-head': ink[50],
+      backdrop: slate[100],
       'table-head-foreground': ink[900],
     },
     dark: {
@@ -305,6 +308,7 @@ export const payrollScope = {
       'chip-info': blue[950],
       'chip-neutral': slate[800],
       'table-head': slate[800],
+      backdrop: slate[950],
       'table-head-foreground': slate[300],
     },
   } satisfies Record<ThemeName, Record<ScopeColorName, string>>,
