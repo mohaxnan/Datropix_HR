@@ -22,7 +22,7 @@ export interface SaveResult {
 
 const wasStale = (failure: ApiFailure) => failure.details.some(({ field, code }) => field === 'schedule_version' && code === 'STALE');
 /** An error in the words of our own server. Anything else, also a page of a gateway with a request id, does not know what the server did. */
-function isOurs(body: unknown): boolean {
+export function isOurs(body: unknown): boolean {
   const error = (body as { error?: { code?: unknown; request_id?: unknown; details?: unknown } } | null | undefined)?.error;
   return typeof error?.code === 'string' && 'request_id' in error && Array.isArray(error.details);
 }

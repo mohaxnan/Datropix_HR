@@ -453,6 +453,14 @@ describe('no answer', () => {
     expect(salariesOf(api.db.people).rows.get(salaryOn(api.db, api.him.id, api.run.period_start).contract_id)).toHaveLength(1);
   });
 
+  it('a page of a gateway, also with a request id, is no answer of the server', async () => {
+    const api = setup({ extra: () => [http.post(CHANGE, () => new HttpResponse('<html></html>', { status: 502, headers: { 'x-request-id': 'edge-1', 'content-type': 'text/html' } }))] });
+    const { user, form } = await open(api);
+    await raise(user, form);
+    await save(user, form);
+    expect(await form.findByText(/^لم يصل رد، فلا يُعرف هل حُفظ التعديل\. لا يظهر في راتبه حتى الآن/)).toBeInTheDocument();
+  });
+
   it('his pay cannot be read either: said, and found on the next look', async () => {
     let dead = false;
     const api = setup({

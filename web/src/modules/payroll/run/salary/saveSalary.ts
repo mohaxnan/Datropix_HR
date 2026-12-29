@@ -1,6 +1,7 @@
 import type { ApiClient } from '@datropix/api-client';
 import { type ApiFailure, type CallOutcome, callApi } from '@/lib/apiResult';
 import type { PayrollRun } from '../../payrollTypes';
+import { isOurs } from '../loans/saveLoan';
 import { type Salary, type SalaryChange, type SalaryChangeInput, salaryApi } from './salaryApi';
 import { paysWhatWasSent, refusalOf } from './salaryModel';
 
@@ -19,10 +20,8 @@ export type SaveResult =
   | { kind: 'unknown'; now: Salary | null }
   | { kind: 'refused'; failure: ApiFailure };
 
-/** Nothing refused it, so it may have been saved before the answer was lost. */
-const isDoubtful = ({ kind, code, details }: ApiFailure) => kind === 'error' && details.length === 0 && ['NETWORK', 'INTERNAL', 'SERVICE_UNAVAILABLE'].includes(code);
-/** The server itself said that it failed: it saved nothing. A gateway or a broken connection cannot know that. */
-const wasAnswered = ({ code, requestId }: ApiFailure) => code !== 'NETWORK' && requestId !== null;
+/** Our server failed on its own: nothing refused it, so his pay is looked at. */
+const hasFailed = ({ kind, code, details }: ApiFailure) => kind === 'error' && details.length === 0 && ['INTERNAL', 'SERVICE_UNAVAILABLE'].includes(code);
 
 /** Looks in his pay for a change whose answer was lost. */
 export async function lookFor(client: ApiClient, employeeId: string, { before, sent }: Lost): Promise<SaveResult> {
@@ -38,12 +37,18 @@ export async function lookFor(client: ApiClient, employeeId: string, { before, s
  * and that version is gone with the first one that was saved. `lost` = an earlier try whose answer never came.
  */
 export async function saveSalary(client: ApiClient, employeeId: string, before: Salary, sent: SalaryChangeInput, lost: boolean): Promise<SaveResult> {
-  const outcome = await callApi(() => salaryApi.change(client, employeeId, sent));
+  /** By our own server; a gateway, also one with a request id, does not know what the server did. */
+  let answered = false;
+  const outcome = await callApi(async () => {
+    const result = await salaryApi.change(client, employeeId, sent);
+    answered = isOurs(result.error);
+    return result;
+  });
   if (outcome.ok) return { kind: 'saved', change: outcome.data, now: outcome.data.salary };
   const { failure } = outcome;
-  if (isDoubtful(failure)) {
+  if (!answered || hasFailed(failure)) {
     const seen = await lookFor(client, employeeId, { before, sent });
-    return seen.kind === 'unknown' && seen.now && wasAnswered(failure) ? { kind: 'refused', failure } : seen;
+    return seen.kind === 'unknown' && seen.now && answered ? { kind: 'refused', failure } : seen;
   }
   if (!refusalOf(failure)?.reread) return { kind: 'refused', failure };
   const fresh = await callApi(() => salaryApi.on(client, employeeId, sent.effective_from));

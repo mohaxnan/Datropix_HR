@@ -2168,3 +2168,9 @@
 - Something that lies over the page prints its first screen on every page: hide the rest of `body` in print and give body its natural height. Check with `page.pdf()`.
 - A test that mocks `requestAnimationFrame` clears its timers and restores it in `onTestFinished`, or a toast frame fires after the page is gone.
 - Unit tests render without the theme scope, so they show "ر.س" where the page shows the riyal symbol: check the symbol in the browser.
+
+## 2026-12-30 — T-0278 S6: edit salary (branch `task/T-0278-s6-edit-salary`, stacked on #970)
+- `run/salary/`: `salaryModel.ts` (typed amounts, effects, refusals), `saveSalary.ts` (saving and lost answers), `EditSalary.tsx` (drawer). Allowances are keyed by code: a change gives them a new id.
+- `src/mocks/salaryChangeMock.ts` holds the rules of the server; `changeSalary` there is "somebody else saves meanwhile" in a test.
+- The contract shows today's pay. For another day ask `GET /v1/payroll/employees/{id}/salary?on=`; a renewal uses the contract's last day.
+- The scratchpad is shared by sessions that run at once: keep pid files, logs and pictures in a folder of your own, and check port and folder of a process before stopping it.
