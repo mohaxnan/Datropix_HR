@@ -102,6 +102,8 @@ export function uncalculatedChanges(entries: readonly RunEntry[], changed: reado
     added: entries.filter((entry) => isUncalculated(entry, calculatedAt)).length,
     edited: before.size,
     removed: deleted.length,
+    /** Deleted after the calculation, which still has them. */
+    gone: deleted.map(({ entry }) => entry),
     of: (employeeId: string, kind: EntryKind) => cells.get(cellKey(employeeId, kind)) ?? null,
     /** Edited entries of this cell: what the calculation had, and what the next one will have. */
     correction: (employeeId: string, kind: EntryKind) => corrections.get(cellKey(employeeId, kind)) ?? null,

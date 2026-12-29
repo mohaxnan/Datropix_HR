@@ -16,12 +16,12 @@ import { DEBT_KINDS, type HoldErrors, type HoldValues, REASON, REFERENCE_MAX, ty
 import { ReleaseHoldDialog, textareaClasses } from './ReleaseHoldDialog';
 
 /** Holds a part of his salary from a month on, as a court document orders. The company never does it by itself. */
-function HoldDialog({ employeeId, name, onClose, onSaved }: { employeeId: string; name: string; onClose: () => void; onSaved: () => void }) {
+export function HoldDialog({ employeeId, name, month, onClose, onSaved }: { employeeId: string; name: string; /** The month to start with (`YYYY-MM`), of the run it is opened from; this month without it. */ month?: string; onClose: () => void; onSaved: () => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const today = useTodayCivilDate();
   const debtError = useId();
-  const [values, setValues] = useState<HoldValues>(() => emptyHold(today.slice(0, 7)));
+  const [values, setValues] = useState<HoldValues>(() => emptyHold(month ?? today.slice(0, 7)));
   const [errors, setErrors] = useState<HoldErrors>({});
   const [whole, setWhole] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);

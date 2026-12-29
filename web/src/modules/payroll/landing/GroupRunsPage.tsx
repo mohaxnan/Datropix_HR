@@ -63,7 +63,7 @@ export function GroupRunsPage({ groupId }: { groupId: string }) {
           <ApiFailureState failure={state.failure} onRetry={reload} />
         ) : group ? (
           <>
-            <CurrentRun row={rowOf(group, state.data.runs, month, unrun.months.find(({ pay_group_id: id }) => id === group.id)?.month ?? null, unrun.failed.length > 0)} month={month} name={name} tasks={tasks} />
+            <CurrentRun row={rowOf(group, state.data.runs, month, unrun.months.find(({ pay_group_id: id }) => id === group.id)?.month ?? null, unrun.failed.length > 0)} checking={unrun.loading} month={month} name={name} tasks={tasks} />
             <AllRuns runs={state.data.runs} tasks={tasks} />
           </>
         ) : null}
@@ -73,7 +73,7 @@ export function GroupRunsPage({ groupId }: { groupId: string }) {
   );
 }
 
-function CurrentRun({ row, month, name, tasks }: { row: GroupRow; month: string; name: string; tasks: GroupTasks }) {
+function CurrentRun({ row, checking, month, name, tasks }: { row: GroupRow; /** Whether an earlier month comes first is still being asked. */ checking: boolean; month: string; name: string; tasks: GroupTasks }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const today = useTodayCivilDate();
@@ -95,11 +95,11 @@ function CurrentRun({ row, month, name, tasks }: { row: GroupRow; month: string;
                 <Link href={PAYROLL_PATHS.run(run.id)}>{t('landing.group.go')}</Link>
               </Button>
             ) : tasks.mayRun(group) && start === 'open' ? (
-              <Button type="button" className="max-md:h-11" aria-haspopup="dialog" onClick={() => tasks.open({ what: 'start', group, month })}>
+              <Button type="button" className="max-md:h-11" aria-haspopup="dialog" disabled={checking} onClick={() => tasks.open({ what: 'start', group, month })}>
                 {t('landing.start')}
               </Button>
             ) : null}
-            <GroupMenu group={group} name={name} month={month} tasks={tasks} trial={start === 'open'} ownPage />
+            <GroupMenu group={group} name={name} month={month} tasks={tasks} trial={start === 'open' && !checking} ownPage />
           </span>
         </div>
         {run ? (

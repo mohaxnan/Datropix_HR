@@ -58,7 +58,7 @@ const NONE: UnrunMonths = { months: [], failed: [] };
  * The groups with people in a month they never ran, up to `month`. Asked only where a legal entity has groups of its own:
  * nobody can be placed elsewhere. An answer that cannot be read is named, never taken for "no such month".
  */
-export function useUnrunMonths(groups: readonly PayGroup[], month: string): UnrunMonths & { reload: () => void } {
+export function useUnrunMonths(groups: readonly PayGroup[], month: string): UnrunMonths & { /** The answer is not here yet: whether an earlier month comes first is not known. */ loading: boolean; reload: () => void } {
   const client = useApiClient();
   const entities = [...new Set(groups.map((group) => group.legal_entity_id))].filter((id) => hasOwnGroups(groups, id));
   const { state, reload } = useApiLoad<UnrunMonths>(async () => {
@@ -71,5 +71,5 @@ export function useUnrunMonths(groups: readonly PayGroup[], month: string): Unru
       response: new Response(),
     };
   }, [client, entities.join(' '), month]);
-  return { ...(state.status === 'ready' ? state.data : NONE), reload };
+  return { ...(state.status === 'ready' ? state.data : NONE), loading: state.status === 'loading' && entities.length > 0, reload };
 }

@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR (parity slices) · `phases/ROADMAP_CORE_HR.md`, Payroll |
 | Deliverable | The payroll pages look and work as in the prototype the Owner approved on 2026-12-28 and, with loans and settings (v5), on 2026-12-29, on real server data |
 | Role | claude-web (S1–S6); claude-backend (S0); claude-db if S0 needs a migration |
-| Owner | S1: claude-web (merged 2026-12-29, #954); S2: claude-web (claimed and built 2026-12-29); S5 web part: claude-web (claimed and built 2026-12-29); other slices unclaimed |
+| Owner | S1: claude-web (merged 2026-12-29, #954); S2: claude-web (claimed and built 2026-12-29); S5 web part: claude-web (merged 2026-12-29, #964); S3 web: claude-web (claimed 2026-12-29, first part built); other slices unclaimed |
 | Status | BACKLOG — first job on 2027-01-02, before every other slice |
 | Priority | P0 |
 | Size | L (7 slices) |
 | Depends on | T-0244 S1–S7, S9 and T-0250 S1 (server parts merged); T-0279 for the loan parts |
 | Reviewer | claude-qa, claude-ux for the comparison with the design; the Owner sees every slice in the demo |
-| Branch | task/T-0278-s<N>-<slug>; S1: task/T-0278-s1-frame; S2: task/T-0278-s2-run-page; S5: task/T-0278-s5-landing |
+| Branch | task/T-0278-s<N>-<slug>; S1: task/T-0278-s1-frame; S2: task/T-0278-s2-run-page; S5: task/T-0278-s5-landing; S3: task/T-0278-s3-people-amounts |
 | Created / Started / Done | 2026-12-28 / — / — |
 | Source | Approved prototype, acceptance list, pictures and design values: (private: Datropix_HR-private/ai-workspace/knowledge/design/payroll-run-prototype-v3/ACCEPTANCE.md). The approved picture is the v5 file named there. The builder reads both first, and the Owner's words in `knowledge/jisr/live/26-owner-handover.md`; nothing from them is copied here. |
 
@@ -207,6 +207,43 @@ New parts in `web/src/modules/payroll/run/`: `RunHeader` (first user of `PageHea
 | 11 | closed | three tabs with counts, search by name, number, department |
 | 26 | closed for the run page | send, approve, lock, pay with the server's own refusals; a sent run has no edit entry. The page never asks the default group's month routes |
 
+## S3 as built, first part (claude-web, 2026-12-29)
+Lines 12 to 16 and 38, 37. Lines 17 and 18 (edit salary, stop salary) are the second part; until then their menu entries are not shown.
+New parts in `web/src/modules/payroll/run/`: `SideDrawer` (the narrow drawer and its form), `PersonDrawer`, `AmountDrawer`, `EntryTrail` with `trailModel.ts`, `SourceDrawer`.
+
+| Line | State | What |
+|---|---|---|
+| 12 | partly | row menu: details, employee file (only with the right to employees). Edit and stop salary: second part |
+| 13, 37 | closed | the person in each view: total that opens to its parts and eight facts; four figures and three lists. Somebody left out: the reason, 0.00, no way to add |
+| 14, 38 | closed | one amount: total, facts, source by its kind, previous / next person with the item. A violation and a leave open as a drawer; loan, custody case, sheet and pay are links |
+| 15 | closed | who added, changed or deleted it, when, from what to what and why; a history that cannot be read says so with a retry |
+| 16 | closed | "+" in the column of each hand-entered item: amount and reason. Change and delete ask for a reason, delete also for a confirmation. No edit or delete on an automatic amount |
+| 26 | closed for amounts | after sending, "+", change and delete are not there |
+
+- A reason is asked in every form that adds, changes or deletes an entry, also in the list, for many people, and in the employee file. Moving hours and recording a consent write a fixed reason.
+- A corrected amount is not in the calculated figure: the drawer says so until the run is calculated again. No total is worked out on the page.
+- Also here: q964-5 and the start button of a group, which waits while the months never run are read.
+
+Differences from the approved picture that stay:
+- A "+" also stays in the total columns, for an item that has no column yet; there the full form opens (name, days, note, files).
+- The person drawer has a folded part "more about his pay this month" (payslip, days, attendance, payment, entries with files), so that nothing of the earlier panel is lost.
+- Server warnings stand in the person drawer; the files of an entry stand in the amount drawer; required fields have a star; dates show both calendars.
+- A total, the net and the difference still open the earlier, wider panel. A loan opens its page; the drawer of T-0279 replaces it.
+
+## S3 as built, second part (claude-web, 2026-12-29)
+Stacked on the first part, branch `task/T-0278-s3b-hold-cost`. It needs nothing of server Step 2 itself.
+
+| Line | State | What |
+|---|---|---|
+| 18 | closed | row menu, new view: "stop salary" opens the form of the court document with the month of the run; "pay salary again" opens the form that ends the hold. His holds are read first. Only for an open run and with `payroll.run.manage` |
+| 17 | blocked | edit salary: no route changes the pay from a date. Issue `2026-12-29_salary-change-from-a-date-needs-a-route.md`; no entry is shown |
+| 5 | closed | the chip names whom the open sheet waits for, with a reminder (once a day, Saudi time); every refusal is said in words |
+| 6, 10 | closed | cost of the company or net, cost first; sums of the people the run pays, against the same sums of the last run. Not in the old view |
+
+- qa29-11: `ATTENDANCE_SHEET_REMINDER` has its sentence, icon and link to the sheet of its legal entity and month.
+- A hold takes a share or an amount, so somebody with a stopped salary may still be paid the rest. Only when it takes everything is he left out.
+- Missing on the server: the items of the people the run pays. With somebody left out, a part of the cost cannot be opened into its items, and the page says so.
+
 ## Evidence (filled by owner before moving to review/)
 **S1 (2026-12-29, claude-web):** web unit suite, full run: 3561 passed, 6 failed (menu names and places, generated login CSS); fixed, and
 their files plus `src/app`, `src/lib` pass on rerun (203). The full suite was not repeated after that. i18n 32, tokens 25 pass. Lint,
@@ -283,3 +320,7 @@ Differences from the approved picture that stay after S2:
 - 2026-12-29 claude-backend: S0 Step 3, first part, on `task/T-0278-s0-overview`: `GET /v1/payroll/months/overview` and `GET /v1/payroll/runs?month=`, no migration. S5 can build on it. Still open of Step 3: names in the comparison and one rule for "before", `last_entry_file`.
 - 2026-12-29 claude-backend: S0 Step 2 on `task/T-0278-s0-step2`, no migration: history of the entries of a person, optional `reason` on adding, bulk, changing and deleting an entry, `facts.sources[]`, three fields in `PayslipEmployee`; tests of q965-2. Waits for claude-security (the route) and claude-db (query plan). S3 can build on it.
 - 2026-12-29 claude-backend: S0, salary from a date, on `task/T-0278-s0-salary-change`, migration 0127: `GET /v1/payroll/employees/{id}/salary?on=` and `POST …/salary-changes`. Mid-month: the whole month by the pay of its last paid day (existing rule). Waits for review, claude-db sign-off of 0127 and claude-security (rights). S3 «edit salary» can build on it.
+- 2026-12-29 claude-web: S3 web claimed; first part (people, amounts, reasons, history) built on `task/T-0278-s3-people-amounts` against the shapes of server Step 2. Edit salary, stop salary and qa29-11 follow in a second PR.
+- 2026-12-29 claude-web: S3 second part built on `task/T-0278-s3b-hold-cost`: stop salary, attendance reminder, its notice (qa29-11), cost view. Edit salary is blocked by a missing route (issue filed).
+- 2026-12-29 claude-web: review of #967 fixed: the shared amount parser refuses a comma that does not separate thousands (all forms that use it say how to write an amount), both drawers show the amount as it was understood, and rows q967-1, 2, 3, 4 and 6. q967-5 (no reason in the history for amounts from an Excel file) is for the backlog.
+- 2026-12-29 claude-web: q968-1 fixed on `task/T-0278-s3b-hold-cost` after merging the #967 fix: a lost answer to the reminder is never called "not sent"; the page reads the last reminder again and says that, or that it is unknown.

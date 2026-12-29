@@ -13,7 +13,7 @@ import { PayrollRunPage } from './PayrollRunPage';
 import { payrollApi } from './payrollApi';
 import type { RunEntry, RunEntryInput } from './payrollTypes';
 import { uncalculatedChanges } from './runEntries';
-import { closePanel, openEmployees, openEntries, openNotes } from './run/runPageTestKit';
+import { confirmWith, closePanel, openEmployees, openEntries, openNotes } from './run/runPageTestKit';
 
 // The run's table as the place to work (T-0197): add from a row, see it at once, one bar to recalculate.
 vi.setConfig({ testTimeout: 30_000 });
@@ -78,7 +78,7 @@ describe('adding from the row of an employee', () => {
     await user.type(within(dialog).getByRole('combobox', { name: /^النوع/ }), 'كسر جهاز');
     await user.type(within(dialog).getByLabelText(/المبلغ بالريال/), '75');
     await user.type(within(dialog).getByLabelText(/^ملاحظة/), 'باتفاق مكتوب');
-    await user.click(within(dialog).getByRole('button', { name: 'احفظ الحسم' }));
+    await confirmWith(user, within(dialog), 'احفظ الحسم');
 
     expect((await within(row).findByText('لم يُحسب بعد')).parentElement).toHaveTextContent('+75.00 لم يُحسب بعد');
     expect(api.db.entries[0]).toMatchObject({ employee_id: api.person.id, kind: 'DEDUCTION', name_ar: 'كسر جهاز', amount: 7_500, note: 'باتفاق مكتوب' });
@@ -95,8 +95,8 @@ describe('adding from the row of an employee', () => {
     await waitFor(() => expect(within(row).queryByText('لم يُحسب بعد')).toBeNull());
     // The same table: nothing the user typed in the search or scrolled to is lost.
     expect(row).toBeInTheDocument();
-    // In the sum of the column, and as what was entered.
-    expect(within(row).getAllByText('75.00')).toHaveLength(2);
+    // In the column that the item has now.
+    expect(await within(row).findByRole('button', { name: `75.00 (كسر جهاز، ${api.name})` })).toBeInTheDocument();
     expect(bar()).toBeNull();
     expect(screen.getByRole('button', { name: 'إرسال المسير للموافقة' })).toBeInTheDocument();
   });
@@ -110,13 +110,13 @@ describe('adding from the row of an employee', () => {
     let dialog = await screen.findByRole('dialog', { name: `Overtime hours: ${person}` });
     expect(within(dialog).queryByRole('combobox')).toBeNull();
     await user.type(within(dialog).getByLabelText(/Overtime hours/), '2:30');
-    await user.click(within(dialog).getByRole('button', { name: 'Save hours' }));
+    await confirmWith(user, within(dialog), 'Save hours');
     expect(await screen.findByText('+2:30')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: `Add: Addition (${person})` }));
     dialog = await screen.findByRole('dialog', { name: `Add to the pay of ${person}` });
     await user.type(within(dialog).getByRole('combobox', { name: /^Type/ }), 'Bonus');
     await user.type(within(dialog).getByLabelText(/Amount in SAR/), '250');
-    await user.click(within(dialog).getByRole('button', { name: 'Save addition' }));
+    await confirmWith(user, within(dialog), 'Save addition');
     expect(await screen.findByText('+250.00')).toBeInTheDocument();
     expect(await screen.findByText('Not calculated yet: 2 new items')).toBeInTheDocument();
   });
@@ -135,7 +135,7 @@ describe('adding from the row of an employee', () => {
     await user.click(within(await rowOf(api)).getByRole('button', { name: /^أضف: ساعات/ }));
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText(/ساعات العمل الإضافي/), '2');
-    await user.click(within(dialog).getByRole('button', { name: 'احفظ الساعات' }));
+    await confirmWith(user, within(dialog), 'احفظ الساعات');
     expect(await within(dialog).findByText(/هذا الموظف ليس ضمن رواتب/)).toBeInTheDocument();
   });
 
@@ -162,7 +162,7 @@ describe('the bar', () => {
     await rowOf(api);
     await openEntries(user);
     await user.click(await screen.findByRole('button', { name: /^حذف (?!المسير)/ }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'حذف' }));
+    await confirmWith(user, within(await screen.findByRole('dialog')), 'حذف');
     expect(await screen.findByText('لم يُحسب بعد: بند محذوف واحد')).toBeInTheDocument();
     await openEmployees(user);
     const row = await rowOf(api);
@@ -226,7 +226,7 @@ describe('a run that was never calculated', () => {
     const dialog = await screen.findByRole('dialog', { name: `إضافة إلى راتب ${api.name}` });
     await user.type(within(dialog).getByRole('combobox', { name: /^النوع/ }), 'مكافأة');
     await user.type(within(dialog).getByLabelText(/المبلغ بالريال/), '300');
-    await user.click(within(dialog).getByRole('button', { name: 'احفظ الإضافة' }));
+    await confirmWith(user, within(dialog), 'احفظ الإضافة');
     expect(await within(table).findByText('+300.00')).toBeInTheDocument();
     const buttons = await waitFor(() => {
       expect(bar()).not.toBeNull();

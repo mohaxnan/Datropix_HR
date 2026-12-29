@@ -232,6 +232,23 @@ describe('the groups of a month', () => {
 });
 
 describe('a reader without the right to prepare runs', () => {
+  it('a group of a legal entity he cannot see: nobody is added to it from its menu (q964-5)', async () => {
+    let hidden = false;
+    const api = setup([http.get('*/v1/tenancy/legal-entities', () => (hidden ? HttpResponse.json({ items: [], page: { has_more: false, next_cursor: null } }) : undefined))]);
+    factoryOf(api);
+    const offered = async () => {
+      const view = show(api);
+      await rowOf(FACTORY);
+      await view.user.click(screen.getByRole('button', { name: `إجراءات مجموعة ${FACTORY}` }));
+      const names = (await screen.findAllByRole('menuitem')).map((item) => item.textContent);
+      view.unmount();
+      return names;
+    };
+    expect(await offered()).toContain('موظفين');
+    hidden = true;
+    expect(await offered()).not.toContain('موظفين');
+  });
+
   it('sees how the months stand and nothing to create or change', async () => {
     const api = setup();
     const factory = factoryOf(api);
@@ -379,6 +396,26 @@ describe('what the page cannot tell, it says', () => {
 });
 
 describe('the page of a group', () => {
+  it('while the months never run are read the start waits, and no trial run is offered', async () => {
+    let answer: () => void = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    const api = setup([http.get('*/v1/payroll/months/state', async () => { await held; })]);
+    const factory = factoryOf(api);
+    const { user } = show(api, HR, PAYROLL_PATHS.groupRuns(factory.id));
+    const start = await screen.findByRole('button', { name: /^بدء إعداد كشف الرواتب/ });
+    expect(start).toBeDisabled();
+    const offered = async () => {
+      await user.click(screen.getByRole('button', { name: `إجراءات مجموعة ${FACTORY}` }));
+      const names = (await screen.findAllByRole('menuitem')).map((item) => item.textContent);
+      await user.keyboard('{Escape}');
+      return names.filter((name) => name?.includes('تجريبي'));
+    };
+    expect(await offered()).toEqual([]);
+    answer();
+    await waitFor(() => expect(start).toBeEnabled());
+    expect(await offered()).toHaveLength(1);
+  });
+
   it('the month to work on and every run, with view, pay period and the files of each', async () => {
     const api = setup();
     const main = defaultGroupOf(api.payroll, LIVE.id);

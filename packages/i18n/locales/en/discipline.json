@@ -365,7 +365,7 @@
       "self": "You can't answer an objection about yourself.",
       "recorder": "The person who recorded the case can't answer its objection. Another officer must.",
       "decided": "This objection was already answered.",
-      "amount": "Enter a valid amount in SAR, up to 2 decimals.",
+      "amount": "Enter a valid amount in SAR, up to 2 decimals, such as 1,250.50 or 12.50.",
       "notReduced": "The new amount must be less than {{amount}}.",
       "amendNeedsMoney": "Only money penalties can be reduced."
     }

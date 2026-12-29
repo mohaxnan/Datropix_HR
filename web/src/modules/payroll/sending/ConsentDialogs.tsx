@@ -129,7 +129,7 @@ export function EntryConsentDialog({
     <ConsentForm
       title={t('consent.title', { name })}
       amount={entry.amount ?? 0}
-      save={(consent_on) => callApi(() => payrollApi.updateEntry(client, run.id, entry.id, { consent_on, expected_version: entry.version ?? 0 }))}
+      save={(consent_on) => callApi(() => payrollApi.updateEntry(client, run.id, entry.id, { consent_on, expected_version: entry.version ?? 0, reason: t('consent.reason') }))}
       onSaved={(after) => onSaved(entry, { ...after, file_count: after.file_count ?? entry.file_count })}
       onRefused={onRefused}
       onClose={onClose}

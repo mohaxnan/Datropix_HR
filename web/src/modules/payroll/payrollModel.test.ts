@@ -28,6 +28,7 @@ import {
   parseSar,
   payslipColumns,
   readableCode,
+  reasonError,
   sarInputValue,
   serverErrors,
   validateComponent,
@@ -62,11 +63,18 @@ describe('money', () => {
     ['1,250.50', 125050],
     ['١٢٥٠٫٧٥', 125075],
     ['0.01', 1],
+    ['1,250', 125000],
+    ['12,500.50', 1250050],
+    ['1,250,000', 125000000],
+    ['١٢٫٥٠', 1250],
+    ['١٬٢٥٠', 125000],
+    ['١،٢٥٠٫٥', 125050],
+    [' 1 250.50 ', 125050],
   ])('parses %s as %i halalas', (input, halalas) => {
     expect(parseSar(input)).toBe(halalas);
   });
 
-  it.each(['', '0', '-5', '1.234', 'abc', '12.3.4', '100000000'])('refuses %s', (input) => {
+  it.each(['', '0', '-5', '1.234', 'abc', '12.3.4', '100000000', '12,50', '12،50', '١٢٬٥٠', '1,2500', '1250,000', ',50', '0,250', '1,250,00', '1,250 000', '12 50', '1,250,'])('refuses %s', (input) => {
     expect(parseSar(input)).toBeNull();
   });
 
@@ -416,4 +424,14 @@ it('compares with last month only when that month has payslips', () => {
   // A run that was never calculated: the server marks everybody as new.
   expect(comparedItems({ previous_run_id: 'p', items: [item('NEW'), item('NEW')] })).toBeUndefined();
   expect(comparedItems({ previous_run_id: 'p', items: [item('NEW'), item('SAME')] })).toHaveLength(2);
+});
+
+describe('the reason of a change', () => {
+  it('is asked in the words of the change, and has 3 to 300 characters without the spaces around it', () => {
+    expect((['add', 'edit', 'delete'] as const).map((of) => reasonError('  ', of))).toEqual(['reason.error.add', 'reason.error.edit', 'reason.error.delete']);
+    expect(reasonError(' لا ', 'edit')).toBe('reason.error.length');
+    expect(reasonError('خطأ', 'edit')).toBeNull();
+    expect(reasonError('س'.repeat(300), 'add')).toBeNull();
+    expect(reasonError('س'.repeat(301), 'add')).toBe('reason.error.length');
+  });
 });

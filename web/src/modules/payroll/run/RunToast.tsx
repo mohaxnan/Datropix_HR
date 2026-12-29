@@ -11,6 +11,18 @@ export interface Said {
   text: string;
 }
 
+/**
+ * The message lies over an open drawer, dialog or menu, so it would take the first Escape for itself. That press is meant
+ * for what the person works in: the message goes, and the same press reaches the layer under it (q967-6).
+ */
+function passOn(event: KeyboardEvent) {
+  const { target, key } = event;
+  if (!(target instanceof HTMLElement) || target.closest('[data-run-toast]')) return;
+  if (!document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
+  // After the message is gone: until then the layer under it does not listen.
+  setTimeout(() => (target.isConnected ? target : document.body).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
+}
+
 /** "Calculated", "Saved": said once, on the screen and to a screen reader, without moving the page. */
 export function RunToast({ said }: { said: Said | null }) {
   const { t } = usePayrollTranslation();
@@ -23,6 +35,7 @@ export function RunToast({ said }: { said: Said | null }) {
           key={said.id}
           open={open}
           onOpenChange={setOpen}
+          onEscapeKeyDown={passOn}
           data-run-toast=""
           className="flex items-center gap-2.5 rounded-input bg-primary py-2 ps-4 pe-2 text-sm text-primary-foreground shadow-lg"
         >
