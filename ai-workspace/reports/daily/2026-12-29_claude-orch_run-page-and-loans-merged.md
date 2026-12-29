@@ -9,6 +9,7 @@ by a calculation of his own and compared them with the server: no difference. Th
 **Not proved yet:** row qa29-8 in T-0116 (buttons in the other states of a run, filter, phone, confirmed sheet).
 
 **HANDOFF**
-- In work: #957 (polish of the run page), `task/T-0278-s0-step1` (cost, reminder, totals of the people in the run).
-- From 2027-01-02: small loan fix, q953-2 with corrections, rest of the button check, T-0278 S3.
-- The demo still runs the older build. Update it after #957, then tell the Owner.
+- #957 (polish of the run page) is merged: main 3270fc5ef. #956 (cost, reminder, totals of the people in the run) is open: read its CI, then review.
+- Orderly stop at 69 % weekly usage, 12:26.
+- From 2027-01-02: CI split (qa29-10), small loan fix, q953-2 with corrections, #956 and its web part, rest of the button check, T-0278 S3.
+- The demo is being updated to main 3270fc5ef; a backup of its data was taken before.
