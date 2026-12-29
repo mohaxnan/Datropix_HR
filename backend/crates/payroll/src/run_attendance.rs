@@ -1,22 +1,35 @@
 //! The attendance block of a run page (card T-0149 part 3, spec ux/15 §9): where the run takes attendance
 //! from, whether its sheet is confirmed and still the one it used, and what the sheet pays by itself.
-//! Reads only: the last calculation and the sheets.
+//! [`of_run`] reads only: the last calculation and the sheets.
+//!
+//! T-0278 S0: while a sheet is open the block says who can confirm it, from the rights in the system
+//! ([`attendance::sheet::waits_for`]), and [`remind`] tells them, at most once a Saudi day for a sheet.
 
 use std::collections::{BTreeSet, HashMap};
 
 use access::Caller;
-use attendance::sheet::SheetStatus;
+use attendance::sheet::{SheetReminder, SheetStatus, SheetsWaitFor};
+use audit::{Action, Actor, AuditEvent, RequestMeta};
+use chrono::{DateTime, Utc};
 use kernel::{AppError, CivilDate, EmployeeRef, Timestamp};
 use serde::Serialize;
+use serde_json::json;
 use tenancy::settings::SheetAttendanceSource;
 use uuid::Uuid;
 
 use crate::attendance_month::{
     PayslipAttendance, SheetKey, Used, chosen, repeats_check, used_by_run,
 };
+use crate::one_calculation::{Attempts, stands};
 use crate::payslips::{CarryReason, Payslip, payslips_of};
-use crate::runs::load;
-use crate::{Payroll, RUN_READ};
+use crate::runs::{load, not_open};
+use crate::{Payroll, RUN_MANAGE, RUN_READ, conflict};
+
+/// Somebody reminded those who can confirm the attendance sheet of a run.
+pub const RUN_ATTENDANCE_REMINDED: Action = Action::new("payroll.run.remind_attendance");
+
+/// The most people `waits_for` names; `waits_for_count` counts all of them.
+const MAX_NAMED: usize = 10;
 
 /// How a run and the attendance of its month stand to each other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -119,6 +132,33 @@ pub struct RunAttendance {
     /// `accept_repeats` when HR finds this list right. Null when nobody is.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub repeats_check: Option<String>,
+    /// While `state` is OPEN and the run can still be calculated: who can confirm the open sheets (T-0278), as the
+    /// rights say: those who hold `time.sheet.confirm` for the legal entity, or, for a sheet its approval chain
+    /// reviews, those who decide the request now. By employee code, at most 10, without users who have no employee
+    /// record. Empty otherwise, and when nobody can. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub waits_for: Vec<EmployeeRef>,
+    /// All of them, also those not named in `waits_for` (T-0278). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub waits_for_count: i64,
+    /// The caller is one of them (T-0278). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub waits_for_you: bool,
+    /// When they were last reminded (remindPayrollRunAttendance, or the reminder of the review's request); null when
+    /// `waits_for_count` is 0, when nobody was, or when one of several open sheets had no reminder yet (T-0278).
+    /// Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub reminded_at: Option<Timestamp>,
+}
+
+/// The reminder to confirm the attendance sheet of a run (T-0278).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RunAttendanceReminder {
+    pub run_id: Uuid,
+    pub reminded_at: Timestamp,
+    /// How many people were told; somebody told about two sheets counts twice.
+    pub recipient_count: i64,
 }
 
 /// Needs `payroll.run.read`. 404 unknown run.
@@ -132,10 +172,15 @@ pub async fn of_run(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RUN_READ).await?;
-    let run = load(&mut tx, run_id)
-        .await?
-        .ok_or_else(AppError::not_found)?;
-    let used = used_by_run(&mut tx, run_id).await?;
+    let mut attempts = Attempts::new();
+    let (run, used, payslips) = loop {
+        let run = attempts.run(&mut tx, run_id).await?;
+        let used = used_by_run(&mut tx, run_id).await?;
+        let payslips = payslips_of(&mut tx, run_id, None).await?;
+        if stands(&mut tx, &run).await? {
+            break (run, used, payslips);
+        }
+    };
     let open = run.status.is_open();
     let source = match used.sources.first() {
         Some(source) if !open => *source,
@@ -143,8 +188,16 @@ pub async fn of_run(
     };
     let mut wanted: BTreeSet<SheetKey> = used.sheets.keys().copied().collect();
     wanted.insert((run.legal_entity_id, run.period_start.as_naive()));
+    // One read says which sheets pay may use and whom the others wait for.
+    let sheets_now = if open {
+        attendance::sheet::for_pay(&mut tx, &wanted).await?
+    } else {
+        HashMap::new()
+    };
     let in_force: HashMap<SheetKey, Uuid> = if open {
-        attendance::sheet::versions_in_force(&mut tx, &wanted).await?
+        let now = sheets_now.iter();
+        now.filter_map(|(sheet, now)| Some((*sheet, now.in_force?)))
+            .collect()
     } else {
         // What it used stays what it shows.
         let used = used.sheets.iter();
@@ -152,8 +205,12 @@ pub async fn of_run(
             .collect()
     };
     let state = state_of(source, &used, &wanted, &in_force);
+    let waits = if open && state == RunAttendanceState::Open {
+        attendance::sheet::waits_for(&module.attendance, &mut tx, &sheets_now).await?
+    } else {
+        SheetsWaitFor::default()
+    };
 
-    let payslips = payslips_of(&mut tx, run_id, None).await?;
     let kept: Vec<(&Payslip, &PayslipAttendance)> = payslips
         .iter()
         .filter_map(|payslip| Some((payslip, payslip.facts.attendance.as_ref()?)))
@@ -170,6 +227,7 @@ pub async fn of_run(
         .iter()
         .map(|(payslip, _)| payslip.employee_id)
         .chain(confirmations.values().map(|version| version.confirmed_by))
+        .chain(waits.members.iter().copied())
         .collect();
     let org = module.attendance.approvals.org.clone();
     let names = org.names(&mut tx, &people).await?;
@@ -193,6 +251,13 @@ pub async fn of_run(
             without_effect: version.is_some_and(|version| version.without_effect),
         }
     });
+    let mut waits_for: Vec<EmployeeRef> = waits
+        .members
+        .iter()
+        .filter_map(|member| names.get(member).cloned())
+        .collect();
+    waits_for.sort_by(|a, b| a.employee_code.cmp(&b.employee_code));
+    waits_for.truncate(MAX_NAMED);
     let mut out = RunAttendance {
         source,
         state,
@@ -202,6 +267,10 @@ pub async fn of_run(
         differences: Vec::new(),
         waiting_differences: Vec::new(),
         repeats_check: repeats_check(&payslips)?,
+        waits_for,
+        waits_for_count: i64::try_from(waits.members.len()).unwrap_or(i64::MAX),
+        waits_for_you: waits.members.contains(&caller.principal.membership_id),
+        reminded_at: waits.reminded_at.map(Timestamp::from_datetime),
     };
     for (payslip, kept) in kept {
         let employee = names
@@ -235,6 +304,127 @@ pub async fn of_run(
         }
     }
     Ok(out)
+}
+
+/// Tells whoever the open sheets of a run wait for, except the caller (T-0278). Needs `payroll.run.manage`. 404
+/// unknown run; 409 `status` RUN_NOT_OPEN; `sheet` SHEET_NOT_USED (the company does not pay from the confirmed
+/// sheet) or SHEET_CONFIRMED; `reminder` REMINDED_RECENTLY (once a Saudi day for a sheet, whoever presses and from
+/// whichever run); `month` NOT_OVER; `reminder` NOBODY_TO_REMIND. Audited; it changes nothing on the run.
+pub async fn remind(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+) -> Result<RunAttendanceReminder, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_MANAGE).await?;
+    let run = load(&mut tx, run_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    if !run.status.is_open() {
+        return Err(not_open());
+    }
+    if chosen(&mut tx).await? != SheetAttendanceSource::ConfirmedSheet {
+        return Err(conflict(
+            "This company does not pay from the confirmed attendance sheet, so there is nothing to confirm.",
+            "sheet",
+            "SHEET_NOT_USED",
+        ));
+    }
+    let used = used_by_run(&mut tx, run_id).await?;
+    let mut wanted: BTreeSet<SheetKey> = used.sheets.keys().copied().collect();
+    wanted.insert((run.legal_entity_id, run.period_start.as_naive()));
+
+    let member = caller.principal.membership_id;
+    let mut sent: Option<(DateTime<Utc>, u64)> = None;
+    let mut refused = BTreeSet::new();
+    // In the order of the keys: two presses never lock two sheets the other way round.
+    for sheet in wanted {
+        match attendance::sheet::remind(&module.attendance, &mut tx, member, sheet).await? {
+            SheetReminder::Sent { at, recipients } => {
+                let (first, told) = sent.unwrap_or((at, 0));
+                sent = Some((first, told + recipients));
+            }
+            SheetReminder::Confirmed => {}
+            SheetReminder::AlreadyToday => {
+                refused.insert(Refused::RemindedRecently);
+            }
+            SheetReminder::NotOver => {
+                refused.insert(Refused::NotOver);
+            }
+            SheetReminder::Nobody => {
+                refused.insert(Refused::Nobody);
+            }
+        }
+    }
+    // Nothing was sent: what the transaction wrote (the row of a sheet nobody touched) goes with the error.
+    let Some((at, recipients)) = sent else {
+        return Err(refused
+            .first()
+            .copied()
+            .unwrap_or(Refused::Confirmed)
+            .error());
+    };
+    let recipient_count = i64::try_from(recipients).unwrap_or(i64::MAX);
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: RUN_ATTENDANCE_REMINDED,
+            entity_type: "payroll_run",
+            entity_id: Some(run_id),
+            before: None,
+            after: Some(json!({ "month": run.month, "recipient_count": recipient_count })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(RunAttendanceReminder {
+        run_id,
+        reminded_at: Timestamp::from_datetime(at),
+        recipient_count,
+    })
+}
+
+/// Why nobody was told; the first one that applies is answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Refused {
+    RemindedRecently,
+    NotOver,
+    Nobody,
+    Confirmed,
+}
+
+impl Refused {
+    fn error(self) -> AppError {
+        let (message, field, code) = match self {
+            Refused::RemindedRecently => (
+                "A reminder about this attendance sheet was already sent today.",
+                "reminder",
+                "REMINDED_RECENTLY",
+            ),
+            Refused::NotOver => (
+                "The days of this attendance sheet are not over, so nobody can confirm it yet.",
+                "month",
+                "NOT_OVER",
+            ),
+            Refused::Nobody => (
+                "There is nobody else who can confirm this attendance sheet.",
+                "reminder",
+                "NOBODY_TO_REMIND",
+            ),
+            Refused::Confirmed => (
+                "The attendance sheet of this run is already confirmed.",
+                "sheet",
+                "SHEET_CONFIRMED",
+            ),
+        };
+        conflict(message, field, code)
+    }
 }
 
 fn state_of(

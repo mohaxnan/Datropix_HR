@@ -331,6 +331,12 @@ const REMIND_ONCE: [(&str, &str); 3] = [
     ("POST", "/v1/approvals/requests/{request_id}/decide-for"),
 ];
 
+/// T-0278: the reminder needs a company that pays from the confirmed sheet (the fixture pays from the live days: 409).
+/// Every default role: `only_the_payroll_manager_reminds_about_the_attendance_sheet` below; the rest of its rules in
+/// crates/payroll tests/attendance_reminder_db.rs.
+const SHEET_REMINDER_ELSEWHERE: [(&str, &str); 1] =
+    [("POST", "/v1/payroll/runs/{run_id}/attendance/remind")];
+
 /// T-0111: a file belongs to a record of another module, and that module decides (`FileOwner`), so
 /// there is no permission code to put in a row. Tested per relation, for another person and for
 /// another company in crates/files tests/files_db.rs.
@@ -6704,6 +6710,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(EXIT_PLAN_OWNED.iter())
         .chain(SHEET_ONCE.iter())
         .chain(REMIND_ONCE.iter())
+        .chain(SHEET_REMINDER_ELSEWHERE.iter())
         .chain(EMAIL_TEST_NEEDS_SERVER.iter())
         .chain(EMAIL_NEEDS_ROW.iter())
         .chain(FILE_OWNED.iter())
@@ -6825,6 +6832,46 @@ async fn every_default_role_against_every_endpoint() {
                 check(db.app_user(), role.code(), principal, &case, allowed).await;
             }
         }
+    }
+    db.drop_database().await;
+}
+
+/// T-0278: `payroll.run.manage` reminds whoever can confirm the sheet, every other role is refused, and to another
+/// company the run does not exist.
+#[tokio::test]
+async fn only_the_payroll_manager_reminds_about_the_attendance_sheet() {
+    let db = TestDb::create().await;
+    let [(method, template)] = SHEET_REMINDER_ELSEWHERE;
+    for role in DefaultRole::ALL {
+        let (tenant, fixture) = make_fixture(&db).await;
+        let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+        sqlx::query(
+            "UPDATE tenant_settings SET value = '\"CONFIRMED_SHEET\"' \
+             WHERE tenant_id = $1 AND key = 'payroll.attendance_source'",
+        )
+        .bind(tenant.tenant_id.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        let case = Case {
+            method,
+            template,
+            uri: format!(
+                "/v1/payroll/runs/{}/attendance/remind",
+                fixture.payroll.calculated
+            ),
+            body: None,
+            allowed: ADMINS,
+        };
+        let (elsewhere, _) = make_fixture(&db).await;
+        let stranger =
+            member_with_role(db.migrator(), db.app_user(), elsewhere, DefaultRole::Owner).await;
+        check_hidden(db.app_user(), "another company", stranger, &case).await;
+        // The fixture's own owner can confirm the sheet too: there is somebody to remind.
+        let principal = member_with_role(db.migrator(), db.app_user(), tenant, role).await;
+        let allowed = case.allowed.contains(&role.code());
+        check(db.app_user(), role.code(), principal, &case, allowed).await;
     }
     db.drop_database().await;
 }

@@ -11,16 +11,17 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use access::Caller;
 use db::TenantTx;
-use kernel::{AppError, Money};
+use kernel::{AppError, Money, Timestamp};
 use serde::Serialize;
 use uuid::Uuid;
 
 use crate::calc::{LineKind, LineUnit, PayLine};
 use crate::entry_names::{is_remembered, is_reserved_code};
+use crate::exclusions::PayrollExclusionReason;
+use crate::one_calculation::Calculation;
 use crate::payslip_pdf::SYSTEM_LABELS;
-use crate::payslips::{PayComponentName, Payslip, free_names, payslips_of};
+use crate::payslips::{PayComponentName, Payslip, free_names};
 use crate::reporting::printed_names;
-use crate::runs::load;
 use crate::{Payroll, RUN_READ};
 
 /// Where an item of a run stands on the run page and in its Excel file (T-0235).
@@ -82,11 +83,24 @@ pub struct RunGroupTotals {
     pub employer: Money,
 }
 
+impl RunGroupTotals {
+    /// The cost (T-0278): earnings + additions − deductions + the employer's share. The one place it is calculated.
+    pub(crate) fn net_plus_employer(&self) -> Money {
+        Money::from_halalas(
+            self.fixed_pay.halalas() + self.additions.halalas() - self.deductions.halalas()
+                + self.employer.halalas(),
+        )
+    }
+}
+
 /// The sums of the groups of one payslip of the run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct RunRowTotals {
     pub employee_id: Uuid,
+    /// Why the run does not pay him (T-0278), as in listPayrollRunExclusions; null for somebody it pays. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub left_out: Option<PayrollExclusionReason>,
     pub totals: RunGroupTotals,
 }
 
@@ -96,12 +110,21 @@ pub struct RunRowTotals {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct RunColumns {
     pub run_id: Uuid,
+    /// When the figures were calculated (T-0278); null before the first calculation. The whole answer is of this one
+    /// calculation. An answer of listPayslips or getPayrollRunSummary with another value (compare for equality) is of
+    /// another calculation: read both again. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub calculated_at: Option<Timestamp>,
     /// Earnings (FIXED_PAY before ADDITION), then deductions, then the employer's share; in each the system's
     /// own lines first, the others in payslip order.
     pub columns: Vec<RunColumn>,
     /// The sums of the groups over the run (T-0235): equal to the run's totals. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub totals: RunGroupTotals,
+    /// The sums of the groups over the people the run pays (T-0278): the `rows` without `left_out`. With the rows that
+    /// have it they add up to `totals`; equal to the summary's `in_run`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub totals_in_run: RunGroupTotals,
     /// The sums of the groups of each payslip, by employee code (T-0235); match them to a payslip by
     /// `employee_id`. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
@@ -119,22 +142,19 @@ pub async fn run_columns(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RUN_READ).await?;
-    load(&mut tx, run_id)
-        .await?
-        .ok_or_else(AppError::not_found)?;
-    let payslips = payslips_of(&mut tx, run_id, None).await?;
-    let columns = columns_in(&mut tx, run_id, &payslips).await?;
+    let calculation = Calculation::read(&mut tx, run_id).await?;
+    let columns = columns_in(&mut tx, &calculation).await?;
     tx.commit().await?;
     Ok(columns)
 }
 
-/// The columns of `payslips`, the stored payslips of the run `run_id`, in the caller's transaction (no
-/// permission check): what [`run_columns`] answers and the run summary reads (T-0244).
+/// The columns of one calculation of a run, in the caller's transaction (no permission check): what [`run_columns`]
+/// answers and the run summary reads (T-0244).
 pub(crate) async fn columns_in(
     tx: &mut TenantTx,
-    run_id: Uuid,
-    payslips: &[Payslip],
+    calculation: &Calculation,
 ) -> Result<RunColumns, AppError> {
+    let payslips = calculation.payslips.as_slice();
     let groups = Groups::read(tx, payslips).await?;
     let mut columns = columns_of(payslips, &groups);
     let codes: BTreeSet<String> = columns.iter().map(|c| c.code.clone()).collect();
@@ -150,36 +170,42 @@ pub(crate) async fn columns_in(
             column.name_en.clone_from(&name.name_en);
         }
     }
-    let rows: Vec<RunRowTotals> = payslips
-        .iter()
-        .map(|slip| RunRowTotals {
-            employee_id: slip.employee_id,
-            totals: groups.totals_of(slip),
-        })
-        .collect();
-    let totals = sum_of_rows(&rows);
+    let rows = rows_of(calculation, &groups);
     Ok(RunColumns {
-        run_id,
+        run_id: calculation.run.id,
+        calculated_at: calculation.run.calculated_at,
         columns,
-        totals,
+        totals: sum_of_rows(&rows),
+        totals_in_run: sum_of_rows(rows.iter().filter(|row| calculation.pays(row))),
         rows,
     })
 }
 
-/// The sums of the groups over `payslips` (of one run), in the caller's transaction: the run's totals.
+/// The sums of the groups over everybody of a calculation, and over the people it pays: the `totals` and
+/// `totals_in_run` of [`columns_in`].
 pub(crate) async fn totals_in(
     tx: &mut TenantTx,
-    payslips: &[Payslip],
-) -> Result<RunGroupTotals, AppError> {
-    let groups = Groups::read(tx, payslips).await?;
-    let rows: Vec<RunRowTotals> = payslips
+    calculation: &Calculation,
+) -> Result<(RunGroupTotals, RunGroupTotals), AppError> {
+    let groups = Groups::read(tx, &calculation.payslips).await?;
+    let rows = rows_of(calculation, &groups);
+    Ok((
+        sum_of_rows(&rows),
+        sum_of_rows(rows.iter().filter(|row| calculation.pays(row))),
+    ))
+}
+
+/// The sums of the groups of each payslip.
+fn rows_of(calculation: &Calculation, groups: &Groups) -> Vec<RunRowTotals> {
+    calculation
+        .payslips
         .iter()
         .map(|slip| RunRowTotals {
             employee_id: slip.employee_id,
+            left_out: calculation.left_out.get(&slip.employee_id).copied(),
             totals: groups.totals_of(slip),
         })
-        .collect();
-    Ok(sum_of_rows(&rows))
+        .collect()
 }
 
 /// The group of every item (code and kind) of some payslips.
@@ -288,9 +314,10 @@ fn group_of(
 }
 
 /// The sums of the groups over `rows`.
-fn sum_of_rows(rows: &[RunRowTotals]) -> RunGroupTotals {
+fn sum_of_rows<'a>(rows: impl IntoIterator<Item = &'a RunRowTotals>) -> RunGroupTotals {
+    let rows: Vec<&RunGroupTotals> = rows.into_iter().map(|row| &row.totals).collect();
     let sum = |pick: fn(&RunGroupTotals) -> Money| {
-        Money::from_halalas(rows.iter().map(|row| pick(&row.totals).halalas()).sum())
+        Money::from_halalas(rows.iter().map(|totals| pick(totals).halalas()).sum())
     };
     RunGroupTotals {
         fixed_pay: sum(|t| t.fixed_pay),
@@ -499,6 +526,7 @@ mod tests {
             .iter()
             .map(|slip| RunRowTotals {
                 employee_id: slip.employee_id,
+                left_out: None,
                 totals: groups.totals_of(slip),
             })
             .collect();
@@ -517,11 +545,19 @@ mod tests {
             );
             assert_eq!(t.gross, slip.gross_amount);
             assert_eq!(t.gross.halalas() - t.deductions.halalas(), t.net.halalas());
+            assert_eq!(
+                t.net_plus_employer().halalas(),
+                t.net.halalas() + t.employer.halalas()
+            );
         }
         let run = sum_of_rows(&rows);
         assert_eq!(run.fixed_pay.halalas(), 1_310_004);
         assert_eq!(run.gross.halalas(), 1_317_953);
         assert_eq!(run.net.halalas(), 1_317_953 - 155_218);
+        assert_eq!(
+            run.net_plus_employer().halalas(),
+            1_317_953 - 155_218 + 146_875
+        );
         // The columns of a group add up to the group.
         let columns = columns_of(&slips, &groups);
         let of = |group: RunColumnGroup| -> i64 {

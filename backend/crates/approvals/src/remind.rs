@@ -67,41 +67,25 @@ pub async fn remind(
     if !grants.covers(&caller.principal, &target) {
         return Err(AppError::not_found());
     }
-    let now = engine.now();
-    let Some(assignee) = waiting_for(&request) else {
-        return Err(refused(
-            "status",
-            "NOT_WAITING",
-            "This request waits for nobody.",
-        ));
+    let sent = match press_on(engine, &mut tx, caller.principal.membership_id, &request).await? {
+        Pressed::Sent(sent) => sent,
+        Pressed::AlreadyToday => return Err(already_sent()),
+        Pressed::NotWaiting => {
+            return Err(refused(
+                "status",
+                "NOT_WAITING",
+                "This request waits for nobody.",
+            ));
+        }
+        Pressed::Nobody => {
+            return Err(refused(
+                "assignee",
+                "NOBODY_TO_REMIND",
+                "There is nobody else to remind about this request.",
+            ));
+        }
     };
-    if last_sent(&mut tx, &[id])
-        .await?
-        .get(&id)
-        .is_some_and(|at| saudi_date(*at) == saudi_date(now))
-    {
-        return Err(already_sent());
-    }
-    let mut recipients = deciders(&mut tx, engine.org.as_ref(), &request, assignee, now).await?;
-    recipients.retain(|member| *member != caller.principal.membership_id);
-    if recipients.is_empty() {
-        return Err(refused(
-            "assignee",
-            "NOBODY_TO_REMIND",
-            "There is nobody else to remind about this request.",
-        ));
-    }
-    let key = saudi_date(now).to_string();
-    let sent = tell(&mut tx, &request, now, key, &recipients).await?;
-    if sent == 0 {
-        return Err(already_sent());
-    }
     let recipient_count = i64::try_from(sent).unwrap_or(i64::MAX);
-    engine::insert_history(
-        &mut tx,
-        line(&request, Some(caller.principal.membership_id)),
-    )
-    .await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -120,9 +104,85 @@ pub async fn remind(
     tx.commit().await?;
     Ok(RequestReminder {
         request_id: id,
-        sent_at: Timestamp::from(now),
+        sent_at: Timestamp::from(engine.now()),
         recipient_count,
     })
+}
+
+/// What a press did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pressed {
+    /// So many people were told.
+    Sent(u64),
+    /// Somebody, or the scan, reminded about it today (Saudi time).
+    AlreadyToday,
+    /// Nobody decides it, or only the one who presses.
+    Nobody,
+    /// It is decided, returned or unknown.
+    NotWaiting,
+}
+
+/// The press of `member` on request `id` in the transaction of the module that owns its record, which checked his
+/// right, writes the audit row and commits (T-0278: payroll, for the attendance sheet a chain reviews). The rules,
+/// the notice and the history line are those of [`remind`].
+pub async fn press(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    member: Uuid,
+    id: Uuid,
+) -> Result<Pressed, AppError> {
+    match engine::load(tx, id, true).await? {
+        Some(request) => press_on(engine, tx, member, &request).await,
+        None => Ok(Pressed::NotWaiting),
+    }
+}
+
+/// `request` is locked by the caller.
+async fn press_on(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    member: Uuid,
+    request: &RequestRow,
+) -> Result<Pressed, AppError> {
+    let now = engine.now();
+    let Some(assignee) = waiting_for(request) else {
+        return Ok(Pressed::NotWaiting);
+    };
+    let last = last_sent(tx, &[request.id]).await?;
+    if last
+        .get(&request.id)
+        .is_some_and(|at| saudi_date(*at) == saudi_date(now))
+    {
+        return Ok(Pressed::AlreadyToday);
+    }
+    let mut recipients = deciders(tx, engine.org.as_ref(), request, assignee, now).await?;
+    recipients.retain(|recipient| *recipient != member);
+    if recipients.is_empty() {
+        return Ok(Pressed::Nobody);
+    }
+    let key = saudi_date(now).to_string();
+    let sent = tell(tx, request, now, key, &recipients).await?;
+    if sent == 0 {
+        return Ok(Pressed::AlreadyToday);
+    }
+    engine::insert_history(tx, line(request, Some(member))).await?;
+    Ok(Pressed::Sent(sent))
+}
+
+/// Who may decide request `id` now (whom [`press`] tells, the one who presses included), by id; none when it is
+/// decided, returned or unknown. No permission check.
+pub async fn who_decides(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    id: Uuid,
+) -> Result<Vec<Uuid>, AppError> {
+    let Some(request) = engine::load(tx, id, false).await? else {
+        return Ok(Vec::new());
+    };
+    match waiting_for(&request) {
+        Some(assignee) => deciders(tx, engine.org.as_ref(), &request, assignee, engine.now()).await,
+        None => Ok(Vec::new()),
+    }
 }
 
 /// What [`before_limit`] did.

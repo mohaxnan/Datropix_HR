@@ -4,12 +4,12 @@
 
 use axum::extract::State;
 use payroll::month::{PayrollMonthCheck, PayrollMonthState};
-use payroll::run_attendance::RunAttendance;
+use payroll::run_attendance::{RunAttendance, RunAttendanceReminder};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
 
-use crate::auth::Authenticated;
+use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
 use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
@@ -100,5 +100,32 @@ pub async fn get_payroll_run_attendance(
     let module = module(&state);
     Ok(ApiJson(
         payroll::run_attendance::of_run(&module, &caller, path.run_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/runs/{run_id}/attendance/remind",
+    tag = "payroll",
+    operation_id = "remindPayrollRunAttendance",
+    params(PayrollRunPath),
+    responses(
+        (status = 200, description = "Whoever can confirm the open attendance sheet of the run (`waits_for` of getPayrollRunAttendance) was told, except the caller (T-0278): ATTENDANCE_SHEET_REMINDER, or APPROVAL_REMINDER for a sheet its approval chain reviews. One notice each for a sheet. Needs payroll.run.manage. At most once a day (Saudi time) for a sheet, whoever presses and from whichever run: 409 `reminder` REMINDED_RECENTLY. 409 `sheet` SHEET_CONFIRMED; `sheet` SHEET_NOT_USED (the company does not pay from the confirmed sheet); `month` NOT_OVER (its days are not over, so nobody can confirm it yet); `reminder` NOBODY_TO_REMIND (nobody, or only the caller); `status` RUN_NOT_OPEN. 404 unknown run. Audited.", body = RunAttendanceReminder),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn remind_payroll_run_attendance(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+) -> Result<ApiJson<RunAttendanceReminder>, ApiError> {
+    let caller = access::Caller {
+        principal,
+        access: state.access.as_ref(),
+    };
+    let module = module(&state);
+    Ok(ApiJson(
+        payroll::run_attendance::remind(&module, &caller, &meta, path.run_id).await?,
     ))
 }

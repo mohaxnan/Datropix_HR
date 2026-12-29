@@ -149,10 +149,13 @@ pub enum NotificationKind {
     /// starts soon), BEFORE_LATE (the late grace ends soon and you have not checked in), BEFORE_END (the shift ends
     /// soon) or AFTER_END (the shift ended and you have not checked out). In-app only.
     PunchReminder,
+    /// Payroll waits for the monthly attendance sheet of `legal_entity_id` and `period` (T-0278): to whoever can
+    /// confirm it, at most once per Saudi day. A sheet its approval chain reviews: APPROVAL_REMINDER instead.
+    AttendanceSheetReminder,
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 60] = [
+    pub const ALL: [NotificationKind; 61] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -213,6 +216,7 @@ impl NotificationKind {
         NotificationKind::SalaryCarryFailed,
         NotificationKind::EmailDeliveryFailing,
         NotificationKind::PunchReminder,
+        NotificationKind::AttendanceSheetReminder,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -277,6 +281,7 @@ impl NotificationKind {
             NotificationKind::SalaryCarryFailed => "SALARY_CARRY_FAILED",
             NotificationKind::EmailDeliveryFailing => "EMAIL_DELIVERY_FAILING",
             NotificationKind::PunchReminder => "PUNCH_REMINDER",
+            NotificationKind::AttendanceSheetReminder => "ATTENDANCE_SHEET_REMINDER",
         }
     }
 
@@ -405,7 +410,7 @@ pub struct NotificationParams {
     /// TASK_*: the task number `TSK-YYYY-NNNNNN` (the title is read live, never stored here).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_number: Option<String>,
-    /// The approval kinds of a `payroll_run` (T-0191): the legal entity of the run; its name is the
+    /// The approval kinds of a `payroll_run` (T-0191): the legal entity of the run; ATTENDANCE_SHEET_REMINDER: of the sheet; its name is the
     /// notification's `legal_entity`, read live.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legal_entity_id: Option<Uuid>,
