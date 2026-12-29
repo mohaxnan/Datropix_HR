@@ -48,14 +48,13 @@ import { TrialRefusalMessage } from '../trial/TrialUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { readPayslips } from './payslips';
 import type { RunData } from './runData';
+import { runFilesOf } from './runFiles';
 import { LineButton, RunLine } from './RunLine';
 
 /** Only for a locked run and its right (T-0244 S2): its own chunk. */
 const ReopenRunDialog = lazy(() => import('../reopen/ReopenRunDialog').then((module) => ({ default: module.ReopenRunDialog })));
 /** Only for an open run never sent (T-0244 S5): its own chunk. */
 const SkipRunDialog = lazy(() => import('../skip/SkipRunDialog').then((module) => ({ default: module.SkipRunDialog })));
-/** The bank file (WPS, T-0244 S9a): its own chunk, loaded when somebody asks. */
-const BankFileDialog = lazy(() => import('../bankFile/BankFileDialog').then((module) => ({ default: module.BankFileDialog })));
 
 /** Another place or panel of the page, offered in the ⋮ menu. */
 export interface PageItem {
@@ -93,6 +92,7 @@ export function RunActions({
   calculateFailure,
   onCalculate,
   onChanged,
+  onBankFile,
 }: {
   /** The head of the page around the buttons made here. */
   header: (actions: { main: ReactNode; menu: ReactNode }) => ReactNode;
@@ -126,6 +126,8 @@ export function RunActions({
   calculateFailure: ApiFailure | null;
   onCalculate: () => void;
   onChanged: (next: PayrollRun, message: string | null) => void;
+  /** Asks for the bank file (WPS). */
+  onBankFile: () => void;
 }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
@@ -135,7 +137,6 @@ export function RunActions({
   const actions: ReturnType<typeof actionsFor> = stuck ? ['calculate'] : actionsFor(run.status);
   const [waiting, setBusy] = useState<string | null>(null);
   const busy = calculating ? 'calculate' : waiting;
-  const [makingBankFile, setMakingBankFile] = useState(false);
   const [confirmLock, setConfirmLock] = useState(false);
   const [lockFailure, setLockFailure] = useState<ApiFailure | null>(null);
   const [confirmSend, setConfirmSend] = useState(false);
@@ -287,6 +288,7 @@ export function RunActions({
     if (fresh.ok) onChanged(fresh.data, null);
   }
 
+  const files = runFilesOf(run, permissions);
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
   /** Never sent, skipped or locked (T-0244 S9): those buttons are not offered. */
   const trial = isTrial(run);
@@ -352,8 +354,7 @@ export function RunActions({
         {t('run.recalculate')}
       </DropdownMenuItem>
     ) : null,
-    // Nobody to hand a salary to, and a bank file would hold no employee (u866-7).
-    actions.includes('handover') && !isNobodyToPay(run) && permissions.can(PERMISSION.payrollRunRead) && permissions.can(PERMISSION.payrollReportRead) ? (
+    files.handover ? (
       <DropdownMenuItem key="handover" asChild>
         <Link href={PAYROLL_PATHS.handover(run.id)}>
           <ClipboardListIcon aria-hidden="true" />
@@ -361,8 +362,8 @@ export function RunActions({
         </Link>
       </DropdownMenuItem>
     ) : null,
-    actions.includes('wps') && !isNobodyToPay(run) && permissions.can(PERMISSION.payrollRunExport) ? (
-      <DropdownMenuItem key="wps" onSelect={() => afterMenu(() => setMakingBankFile(true))}>
+    files.bankFile ? (
+      <DropdownMenuItem key="wps" onSelect={() => afterMenu(() => onBankFile())}>
         <DownloadIcon aria-hidden="true" />
         {t('run.wps')}
       </DropdownMenuItem>
@@ -460,11 +461,6 @@ export function RunActions({
         ) : null}
         {lines}
         <CalculateFailure failure={calculateFailure} />
-        {makingBankFile ? (
-          <Suspense fallback={null}>
-            <BankFileDialog run={run} onClose={() => setMakingBankFile(false)} />
-          </Suspense>
-        ) : null}
         {reopening ? (
           <Suspense fallback={null}>
             <ReopenRunDialog

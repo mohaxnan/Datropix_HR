@@ -1,5 +1,6 @@
 import { ArrowRightIcon, CalculatorIcon, CalendarDaysIcon, InfoIcon, LandmarkIcon, ListChecksIcon, ListIcon, PlusIcon, Trash2Icon, UploadIcon } from 'lucide-react';
-import { type RefObject, Suspense, lazy, useRef, useState } from 'react';
+import { type RefObject, Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { navigate, useLocationSearch } from '@/app/router';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { useApiClient } from '@/lib/api';
@@ -18,6 +19,7 @@ import { type LateChanges, lateDifferences, lateNow } from './lateChanges';
 import { LateChangesPanel } from './LateChangesPanel';
 import { LegalHint, LegalHintsProvider } from './LegalHints';
 import { usePayGroups } from './payGroups/PayGroupUi';
+import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
 import type { EntryKind, PayrollRun, RunEntry } from './payrollTypes';
 import { CorrectedNote, EntryValue, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities, useLineLabel } from './payrollUi';
@@ -34,14 +36,16 @@ import { RunFigures } from './run/RunFigures';
 import { DesignSwitch, LeftOutButton, RunHeader } from './run/RunHeader';
 import { LineButton, RunLine } from './run/RunLine';
 import type { AddEntry, AddFor, RunMonth, ShowFor } from './run/runMonth';
+import { runFilesOf } from './run/runFiles';
 import { RunNotes, SendNotes } from './run/RunNotes';
 import { RunStages, SkippedStages } from './run/RunStages';
 import { RunToast, type Said } from './run/RunToast';
+import { SideDrawer } from './run/SideDrawer';
 import { RunAttendanceDetails, SheetOvertime } from './RunAttendanceBlock';
 import { useRunAttendance } from './runAttendance';
 import { type ChangedEntry, uncalculatedChanges, withDeleted, withEdited } from './runEntries';
 import type { Chosen } from './RunSelection';
-import { RunSummary, useRunSummary } from './RunSummary';
+import { useRunSummary } from './RunSummary';
 import { UncalculatedBar } from './RunTableEntries';
 import { useTableView } from './RunTableView';
 import { HalfMoves, HalfMovesLine, useHalfMoves } from './sending/HalfMoves';
@@ -57,12 +61,16 @@ const SalaryStop = lazy(() => import('./run/SalaryStop').then((module) => ({ def
 const SkippedRun = lazy(() => import('./skip/SkippedRun').then((module) => ({ default: module.SkippedRun })));
 /** Only for a calculated run and a holder of payroll.run.export (T-0244 S9): its own chunk. */
 const SummaryPdfButton = lazy(() => import('./trial/SummaryPdfButton').then((module) => ({ default: module.SummaryPdfButton })));
+/** The report of the run (T-0278 S4): its own chunk, loaded when somebody opens it. */
+const RunReport = lazy(() => import('./run/RunReport').then((module) => ({ default: module.RunReport })));
+/** The bank file (WPS, T-0244 S9a): its own chunk, loaded when somebody asks. */
+const BankFileDialog = lazy(() => import('./bankFile/BankFileDialog').then((module) => ({ default: module.BankFileDialog })));
 /** The Mudad pre-check (T-0244 S9a): its own chunk. */
 const MudadCheckPanel = lazy(() => import('./bankFile/MudadCheck').then((module) => ({ default: module.MudadCheckPanel })));
 
 /** The table per employee, or every entry of the month in one list. */
 type Tab = 'employees' | 'entries';
-type Panel = { kind: 'summary' | 'leftOut' | 'notes' | 'stops' | 'halves' | 'late' | 'returned' | 'mudad' } | { kind: 'attendance'; returnTo?: RefObject<HTMLElement | null> };
+type Panel = { kind: 'leftOut' | 'notes' | 'stops' | 'halves' | 'late' | 'returned' | 'mudad' } | { kind: 'attendance'; returnTo?: RefObject<HTMLElement | null> };
 
 /** `/payroll/runs/<id>` — one run: its stage, its figures, its next step, the table per employee, one-off entries. */
 export function PayrollRunPage({ runId }: { runId: string }) {
@@ -92,6 +100,9 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const [selecting, setSelecting] = useState(false);
   const [salary, setSalary] = useState<{ person: { id: string; name: string }; held: boolean } | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [makingBankFile, setMakingBankFile] = useState(false);
+  const report = useReportInUrl(run.id);
+  const [noReport, setNoReport] = useState<'notYet' | 'denied' | null>(null);
   const [calculating, setCalculating] = useState(false);
   const [calculateFailure, setCalculateFailure] = useState<ApiFailure | null>(null);
   const [lateChanges, setLate] = useState<LateChanges | null>(null);
@@ -257,10 +268,18 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
 
   const entityName = entities.name(run.legal_entity_id);
   const outdated = open && changed;
-  const mayExport = permissions.can(PERMISSION.payrollRunExport);
+  const files = runFilesOf(run, permissions);
   const mayRead = permissions.can(PERMISSION.payrollRunRead);
   // Its reader has the right to the run, or is asked to approve it, which only the answer tells (q955-5).
   const hasSummary = !!run.calculated_at && summary.problem !== 'hidden' && (mayRead || (summaryState.status === 'ready' && summaryState.data !== null));
+  // The link of a report that is not there: said once, and the address no longer asks for it (q974-9).
+  const missingReport = !report.isOpen ? null : !run.calculated_at ? 'notYet' : summary.problem === 'hidden' || (!mayRead && summaryState.status === 'ready' && !summaryState.data) ? 'denied' : null;
+  useEffect(() => {
+    if (!missingReport) return;
+    setNoReport(missingReport);
+    report.drop();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each time it is asked for
+  }, [missingReport]);
   const editable = open && mayEditAmounts;
   const leftOutCount = exclusions.total;
   const readAgain = () => {
@@ -269,12 +288,10 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   };
 
   const summaryPdf =
-    mayExport && run.calculated_at ? (
-      <div className="flex flex-wrap gap-2">
-        <Suspense fallback={null}>
-          <SummaryPdfButton run={run} />
-        </Suspense>
-      </div>
+    files.summary ? (
+      <Suspense fallback={null}>
+        <SummaryPdfButton run={run} label={hasSummary ? t('tools.report.download') : undefined} />
+      </Suspense>
     ) : null;
   const pageItems: PageItem[] = [
     { key: 'entries', icon: ListIcon, label: t('run.tab.entries'), onSelect: () => showTab('entries') },
@@ -336,7 +353,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
                 <>
                   {run.calculated_at ? <DesignSwitch design={design} onDesign={(next) => tableView.change({ ...tableView.view, design: next })} /> : null}
                   {design === 'new' && hasSummary ? (
-                    <Button type="button" variant="outline" className="max-md:h-11" aria-haspopup="dialog" onClick={() => setPanel({ kind: 'summary' })}>
+                    <Button type="button" variant="outline" className="max-md:h-11" aria-haspopup="dialog" onClick={report.open}>
                       {t('runPage.report')}
                     </Button>
                   ) : null}
@@ -352,6 +369,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         pageItems={pageItems}
         lines={
           <>
+            {noReport === 'denied' || (noReport === 'notYet' && !run.calculated_at) ? <RunLine tone="info">{t(`tools.report.${noReport}`)}</RunLine> : null}
             <HalfMovesLine halves={halves} onOpen={() => setPanel({ kind: 'halves' })} />
             <SendingStopsLine stops={stops} run={run} onOpen={() => setPanel({ kind: 'stops' })} />
           </>
@@ -378,6 +396,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           onRun(next);
           if (message) say(message);
         }}
+        onBankFile={() => setMakingBankFile(true)}
       />
       <RunFigures
         run={run}
@@ -390,7 +409,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         outdated={outdated}
         refreshing={data.refreshing}
         leftOut={data.leftOutTotal ?? 0}
-        onSummary={hasSummary ? () => setPanel({ kind: 'summary' }) : null}
+        onSummary={hasSummary ? report.open : null}
         onNewer={() => void reread(null)}
       />
       <div ref={sectionsRef} tabIndex={-1} className="mb-4 flex scroll-mt-24 flex-wrap items-center justify-between gap-x-4 gap-y-2 outline-none">
@@ -414,6 +433,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           onChosen={setChosen}
           onEndSelecting={selecting ? endSelecting : null}
           onUpload={() => setUploading(true)}
+          onReport={hasSummary && files.summary ? report.open : null}
+          onBankFile={() => setMakingBankFile(true)}
         />
       ) : (
         <>
@@ -437,16 +458,15 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           onCalculate={() => void calculate()}
         />
       ) : null}
-      {panel?.kind === 'summary' ? (
-        <RunDrawer title={t('runSummary.title')} description={t('runSummary.hint')} onClose={() => setPanel(null)}>
-          {summaryPdf}
-          <RunSummary summary={summary} outdated={outdated} />
-        </RunDrawer>
+      {report.isOpen && hasSummary ? (
+        <Suspense fallback={null}>
+          <RunReport run={run} entityName={entityName} summary={summary} outdated={outdated} download={summaryPdf} onClose={report.close} />
+        </Suspense>
       ) : null}
       {panel?.kind === 'leftOut' ? (
-        <RunDrawer title={leftOutCount ? t('exclusions.title', { count: leftOutCount }) : t('exclusions.titleBare')} description={leftOutCount === 0 ? undefined : t('exclusions.lead')} onClose={() => setPanel(null)}>
-          <RunExclusions run={run} exclusions={exclusions} outdated={outdated} />
-        </RunDrawer>
+        <SideDrawer title={t('runPage.leftOut')} description={leftOutCount === 0 ? undefined : t('exclusions.lead')} onClose={() => setPanel(null)}>
+          <RunExclusions run={run} exclusions={exclusions} outdated={outdated} onPayAgain={month.onSalary && ((person) => month.onSalary?.(person, true))} />
+        </SideDrawer>
       ) : null}
       {panel?.kind === 'attendance' ? (
         <RunDrawer title={t('runAttendance.title')} returnTo={panel.returnTo} onClose={() => setPanel(null)}>
@@ -457,7 +477,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         <RunDrawer title={t('runPage.notes.title')} onClose={() => setPanel(null)}>
           <RunNotes run={run} request={request} returned={returned} notes={notes} stops={stops} entries={items} mayManage={mayManage} mayEdit={mayEditAmounts} onEntries={() => showTab('entries')} onWarned={showWarned}>
             {/* The summary has the same button; somebody who may only export has no summary. */}
-            {hasSummary ? null : summaryPdf}
+            {hasSummary || !summaryPdf ? null : <div className="flex flex-wrap gap-2">{summaryPdf}</div>}
           </RunNotes>
         </RunDrawer>
       ) : null}
@@ -497,9 +517,16 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
             onClose={() => setSalary(null)}
             onDone={(message) => {
               setSalary(null);
+              // Paid again from the list of the left-out people: the list is of the last calculation, the message is not.
+              setPanel(null);
               void reread(message);
             }}
           />
+        </Suspense>
+      ) : null}
+      {makingBankFile ? (
+        <Suspense fallback={null}>
+          <BankFileDialog run={run} onClose={() => setMakingBankFile(false)} />
         </Suspense>
       ) : null}
       {uploading ? (
@@ -519,6 +546,30 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   );
 }
 
+/** The report is a place of its own (`?report`): it can be sent as a link, and Back closes it with the page as it was. */
+function useReportInUrl(runId: string) {
+  const isOpen = new URLSearchParams(useLocationSearch()).has('report');
+  const opened = useRef(false);
+  return {
+    isOpen,
+    open: () => {
+      opened.current = true;
+      navigate(`${PAYROLL_PATHS.run(runId)}?report`);
+    },
+    close: () => {
+      // Opened from this page: its own step in the history goes. By a link: there is no page before it to go back to.
+      if (opened.current) window.history.back();
+      else navigate(PAYROLL_PATHS.run(runId), { replace: true });
+      opened.current = false;
+    },
+    /** There is no report to open. */
+    drop: () => {
+      opened.current = false;
+      navigate(PAYROLL_PATHS.run(runId), { replace: true });
+    },
+  };
+}
+
 /** The employees of the run and, from their rows, the dialog that adds to one of them (T-0197). */
 function EmployeesSection({
   month,
@@ -531,6 +582,8 @@ function EmployeesSection({
   onChosen,
   onEndSelecting,
   onUpload,
+  onReport,
+  onBankFile,
 }: {
   month: RunMonth;
   data: RunData;
@@ -543,6 +596,8 @@ function EmployeesSection({
   /** Null = nobody is choosing people. */
   onEndSelecting: (() => void) | null;
   onUpload: () => void;
+  onReport: (() => void) | null;
+  onBankFile: () => void;
 }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
@@ -563,7 +618,7 @@ function EmployeesSection({
         </RunLine>
       ) : null}
       {run.calculated_at ? (
-        <EmployeesTable key={warned.turn} warningsOnly={warned.on} onWarningsOnly={onWarnedOnly} month={month} data={data} tableView={tableView} changedEntries={changedEntries} onShow={onShow} onAdd={onAdd} onUpload={editable ? onUpload : null} picking={picking} />
+        <EmployeesTable key={warned.turn} warningsOnly={warned.on} onWarningsOnly={onWarnedOnly} month={month} data={data} tableView={tableView} changedEntries={changedEntries} onShow={onShow} onAdd={onAdd} onUpload={editable ? onUpload : null} onReport={onReport} onBankFile={onBankFile} picking={picking} />
       ) : (
         <DraftTable month={month} onShow={onShow} onAdd={onAdd} onUpload={onUpload} picking={picking} />
       )}

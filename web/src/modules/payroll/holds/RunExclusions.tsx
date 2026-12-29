@@ -1,5 +1,5 @@
 import { InfoIcon, Undo2Icon } from 'lucide-react';
-import { useId, useMemo } from 'react';
+import { useMemo } from 'react';
 import { Link } from '@/app/router';
 import { LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -36,8 +36,23 @@ export function useRunExclusions({ id, calculated_at: calculatedAt }: Pick<Payro
 
 export type LoadedExclusions = ReturnType<typeof useRunExclusions>;
 
-/** The left-out people (T-0244 S7), grouped by the reason the calculation stored, each with the place to put it right. */
-export function RunExclusions({ run, exclusions, outdated }: { run: Pick<PayrollRun, 'id'>; exclusions: LoadedExclusions; /** Changed after the calculation. */ outdated: boolean }) {
+/**
+ * The left-out people (T-0244 S7), in the server's order of the reasons the calculation stored: each with his reason, what
+ * to do about it, and the place to do it. A held salary is paid again from here by who may do it (T-0278 S4).
+ */
+export function RunExclusions({
+  run,
+  exclusions,
+  outdated,
+  onPayAgain,
+}: {
+  run: Pick<PayrollRun, 'id'>;
+  exclusions: LoadedExclusions;
+  /** Changed after the calculation. */
+  outdated: boolean;
+  /** Ends the hold of a salary; null = not in this run, or not this reader. */
+  onPayAgain: ((person: { id: string; name: string }) => void) | null;
+}) {
   const { t } = usePayrollTranslation();
   const { state, reload } = exclusions;
   if (state.status === 'loading') return <LoadingState lines={2} label={t('exclusions.loading')} />;
@@ -51,79 +66,99 @@ export function RunExclusions({ run, exclusions, outdated }: { run: Pick<Payroll
       </div>
     );
   }
+  const groups = state.data?.groups ?? [];
   return (
-    <div className="flex flex-col gap-4" data-run-exclusions="">
+    <>
       {outdated ? (
         <InlineMessage tone="warning" role="status">
           {t('exclusions.outdated')}
         </InlineMessage>
       ) : null}
       {state.data?.total === 0 ? <p className="text-sm text-muted-foreground">{t('runPage.nobodyLeftOut')}</p> : null}
-      {(state.data?.groups ?? []).map((group) => (
-        <ReasonGroup key={group.reason} reason={group.reason} count={group.count} people={group.people} runId={run.id} />
-      ))}
-    </div>
+      {groups.length > 0 ? (
+        <table data-own-rows="" data-run-exclusions="" className="w-full text-sm">
+          <caption className="sr-only">{t('exclusions.titleBare')}</caption>
+          <thead>
+            <tr className="border-b border-border text-muted-foreground">
+              <th scope="col" className="py-2 pe-3 text-start font-medium">
+                {t('runPage.table.name')}
+              </th>
+              <th scope="col" className="py-2 text-start font-medium">
+                {t('tools.leftOut.reason')}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {groups.flatMap(({ reason, people }) =>
+              people.map((person) => <PersonRow key={person.employee.employee_id} reason={reason} person={person} runId={run.id} onPayAgain={reason === 'SALARY_HELD' ? onPayAgain : null} />),
+            )}
+          </tbody>
+        </table>
+      ) : null}
+    </>
   );
 }
 
-function ReasonGroup({ reason, count, people, runId }: { reason: ExclusionReason; count: number; people: readonly ExcludedPerson[]; runId: string }) {
+function PersonRow({ reason, person, runId, onPayAgain }: { reason: ExclusionReason; person: ExcludedPerson; runId: string; onPayAgain: ((person: { id: string; name: string }) => void) | null }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const permissions = usePermissions();
-  const heading = useId();
+  const { employee_id: id, employee_code: code } = person.employee;
+  const name = pick(person.employee.full_name_ar ?? '', person.employee.full_name_en ?? '') || code;
+  const fix = exclusionFixOf(reason, id, runId, permissions);
+  const muted = 'mt-1 text-xs text-muted-foreground';
   return (
-    <section aria-labelledby={heading} data-exclusion-reason={reason}>
-      <h3 id={heading} className="text-sm font-semibold">
-        {t(`exclusions.reason.${reason}`, { defaultValue: reason })} <span className="font-normal text-muted-foreground">({count})</span>
-      </h3>
-      <p className="mb-2 text-sm text-muted-foreground">{t(`exclusions.explain.${reason}`, { defaultValue: '' })}</p>
-      <ul className="divide-y divide-border rounded-card border border-border">
-        {people.map((person) => {
-          const name = pick(person.employee.full_name_ar ?? '', person.employee.full_name_en ?? '') || person.employee.employee_code;
-          const fix = exclusionFixOf(reason, person.employee.employee_id, runId, permissions);
-          return (
-            <li key={person.employee.employee_id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 p-3 text-sm">
-              <p className="min-w-0">
-                <span className="font-semibold">{name}</span>{' '}
-                <bdi dir="ltr" className="font-mono text-xs text-muted-foreground">
-                  {person.employee.employee_code}
-                </bdi>
-                <span className="block text-xs text-muted-foreground">
-                  {/* The net of his payslip in this run, for every reason; beside it what a hold kept back, when one did (u811-17). */}
-                  {t('exclusions.net')} <Sar halalas={person.net_amount} unit />
-                  {/* A held row always names the kept part; `held_amount` null there means nothing was kept (u859-1). */}
-                  {person.held_amount || reason === 'SALARY_HELD' ? (
-                    <span className="ms-3 inline-block" data-held-amount="">
-                      {t('exclusions.held')} {person.held_amount ? <Sar halalas={person.held_amount} unit /> : t('exclusions.heldNothing')}
-                    </span>
-                  ) : null}
-                </span>
-                {person.given_back ? (
-                  // A cancelled order's release gave the kept part back as a correction of this month (#842).
-                  <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1" data-given-back="">
-                    <Badge tone="success" icon={Undo2Icon}>
-                      {t('exclusions.givenBack')}
-                    </Badge>
-                    <span className="text-xs text-muted-foreground">{t('exclusions.givenBackHint')}</span>
-                  </span>
-                ) : null}
-              </p>
-              {fix ? (
-                <Button asChild variant="outline" size="sm" className="max-md:h-11">
-                  <Link href={fix.href}>
-                    {t(`exclusions.fix.${fix.label}`)} <span className="sr-only">({name})</span>
-                  </Link>
-                </Button>
-              ) : (
-                <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <InfoIcon className="size-3.5 shrink-0" aria-hidden="true" />
-                  {t('exclusions.noWayIn')}
-                </p>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+    <tr data-exclusion-reason={reason} className="border-b border-border">
+      <th scope="row" className="w-2/5 py-3 pe-3 text-start align-top font-semibold wrap-anywhere">
+        {name}
+        {name === code ? null : (
+          <bdi dir="ltr" className="block text-start font-normal text-muted-foreground rtl:text-end">
+            {code}
+          </bdi>
+        )}
+      </th>
+      <td className="py-3 align-top">
+        <div className="flex items-start justify-between gap-2">
+          <p className="min-w-0">{t(`exclusions.reason.${reason}`, { defaultValue: reason })}</p>
+          {onPayAgain ? (
+            <Button type="button" variant="ghost" size="sm" className="-my-1.5 max-md:h-11" onClick={() => onPayAgain({ id, name })}>
+              {t('tools.leftOut.payAgain')} <span className="sr-only">({name})</span>
+            </Button>
+          ) : null}
+        </div>
+        <p className={muted}>{t(`exclusions.explain.${reason}`, { defaultValue: '' })}</p>
+        <p className={muted}>
+          {/* The net of his payslip in this run, for every reason; beside it what a hold kept back, when one did (u811-17). */}
+          {t('exclusions.net')} <Sar halalas={person.net_amount} unit />
+        </p>
+        {/* A held row always names the kept part; `held_amount` null there means nothing was kept (u859-1). */}
+        {person.held_amount || reason === 'SALARY_HELD' ? (
+          <p className={muted} data-held-amount="">
+            {t('exclusions.held')} {person.held_amount ? <Sar halalas={person.held_amount} unit /> : t('exclusions.heldNothing')}
+          </p>
+        ) : null}
+        {person.given_back ? (
+          // A cancelled order's release gave the kept part back as a correction of this month (#842).
+          <div className="mt-2" data-given-back="">
+            <Badge tone="success" icon={Undo2Icon}>
+              {t('exclusions.givenBack')}
+            </Badge>
+            <p className={muted}>{t('exclusions.givenBackHint')}</p>
+          </div>
+        ) : null}
+        {fix ? (
+          <Button asChild variant="outline" size="sm" className="mt-2 max-md:h-11">
+            <Link href={fix.href}>
+              {t(`exclusions.fix.${fix.label}`)} <span className="sr-only">({name})</span>
+            </Link>
+          </Button>
+        ) : (
+          <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
+            <InfoIcon className="size-3.5 shrink-0" aria-hidden="true" />
+            {t('exclusions.noWayIn')}
+          </p>
+        )}
+      </td>
+    </tr>
   );
 }

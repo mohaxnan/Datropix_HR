@@ -17,6 +17,7 @@ export function linesOf(lines: readonly PayLine[], column: string, groups?: Item
     if (column === 'fixedPay') return line.kind === 'EARNING' && groups?.get(itemKey(line)) === 'FIXED_PAY';
     if (column === 'additionTotal') return line.kind === 'EARNING' && groups?.get(itemKey(line)) === 'ADDITION';
     if (column === 'allowances' || column === 'deductions') return itemGroupOf(line) === column;
+    if (column === 'employer') return line.kind === 'EMPLOYER';
     if (column === 'gross') return line.kind === 'EARNING';
     if (column === 'deductionTotal') return line.kind === 'DEDUCTION';
     if (column === 'gosi') return line.kind === 'DEDUCTION' && itemGroupOf(line) === null;
@@ -49,7 +50,8 @@ export function itemSums(payslips: ReadonlyArray<Pick<Payslip, 'lines'>>, pick: 
   return [...sums.values()];
 }
 
-const API_COLUMNS: Record<Exclude<ColumnId, `${string}:${string}`>, TableColumnName> = {
+/** `employer` and three facts have no column in the server's file; the employee number always stands first in it. */
+const API_COLUMNS: Partial<Record<Exclude<ColumnId, `${string}:${string}`>, TableColumnName>> = {
   fixedPay: 'FIXED_PAY_TOTAL',
   additionTotal: 'ADDITIONS_TOTAL',
   gross: 'GROSS',
@@ -74,7 +76,10 @@ const API_COLUMNS: Record<Exclude<ColumnId, `${string}:${string}`>, TableColumnN
  */
 export const fileColumns = (shown: readonly ColumnId[]): RunTableColumn[] =>
   shown.flatMap((id): RunTableColumn[] => {
-    if (!isItemColumn(id)) return [{ column: API_COLUMNS[id] }];
+    if (!isItemColumn(id)) return API_COLUMNS[id] ? [{ column: API_COLUMNS[id] }] : [];
     const at = id.indexOf(':');
     return [{ column: 'ITEM', code: id.slice(at + 1), kind: id.slice(0, at) as 'EARNING' | 'DEDUCTION' }];
   });
+
+/** The columns on screen that the file cannot have. */
+export const notInFile = (shown: readonly ColumnId[]): ColumnId[] => shown.filter((id) => !isItemColumn(id) && id !== 'code' && !API_COLUMNS[id]);
