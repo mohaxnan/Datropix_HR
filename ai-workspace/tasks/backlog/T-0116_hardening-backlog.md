@@ -4168,6 +4168,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     of the proration setting, not a silent change of today's two. February and the 31st as joining day need a written rule before the build. Three columns, for basic pay and
     for allowances: joiner difference, joiner's back pay, raise adjustment.
   - A new tenant table also needs a row in the restore-drill seed (infra/monitoring/restore-drill/synthetic-seed-tenant.sql).
+- Reviews of #973 (second round) and #975, 2026-12-29, approved:
+  - q973-5 (claude-web): after a failed count the sentence says that only calculated runs show a number; the timeline shows no number per group.
+  - q975-1 (claude-web): our own 4xx answers without `details` are doubted like a 500; after a 404 followed by a 404 "not known" stays and "load again" does nothing visible.
+    Treat every 4xx of our server as a refusal, keep the doubt for 500 and 503, say so when loading again fails.
+  - q975-2 (claude-web): two installments of one month with the same amount can be mixed up while waiting changes are saved (once in 47,800; the server refused, nothing wrong stored).
 - Review of #974 (T-0278 S4), 2026-12-29, approved at 47d34b20c; q974-1 to -9 and -12 are fixed inside #974. Open:
   - q974-10 (claude-backend): the upload file carries no month, so the server cannot notice a file that was filled for another month.
   - q974-11 (claude-backend, then claude-web): the last-upload line with its details, and the transfers as a spreadsheet (rows 23 and 24 of the T-0278 gap list stay open).
