@@ -102,7 +102,7 @@ macro_rules! run_columns {
          gross_total, deduction_total, net_total, employer_contribution_total, warning_count, \
          needs_recalculation, calculated_at, \
          reviewed_at, approved_at, locked_at, created_at, reopen_count, reopened_at, wps_exported_at, is_trial, pay_group_id, \
-         day_basis, proration"
+         day_basis, proration, joiner_difference"
     };
 }
 
@@ -782,6 +782,7 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
     let status: String = row.try_get("status")?;
     let day_basis: String = row.try_get("day_basis")?;
     let proration: String = row.try_get("proration")?;
+    let joiner_difference: String = row.try_get("joiner_difference")?;
     let start: NaiveDate = row.try_get("period_start")?;
     let end: NaiveDate = row.try_get("period_end")?;
     let at = |column: &str| -> Result<Option<Timestamp>, sqlx::Error> {
@@ -829,6 +830,8 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
                 .ok_or_else(|| sqlx::Error::Decode("unknown day basis".into()))?,
             proration: crate::calc::Proration::from_db(&proration)
                 .ok_or_else(|| sqlx::Error::Decode("unknown proration".into()))?,
+            joiner_difference: crate::calc::JoinerDifference::from_db(&joiner_difference)
+                .ok_or_else(|| sqlx::Error::Decode("unknown joiner difference".into()))?,
         },
     })
 }
@@ -2008,6 +2011,12 @@ pub(crate) async fn months_of(
         } else {
             0
         };
+        // `first` is his hire date when he joined inside the month, else the first day of the month.
+        let days_before_joining = if employed_days > 0 {
+            (first - from).num_days()
+        } else {
+            0
+        };
         let regime = GosiRegime::of(
             &employee.nationality,
             employee.hire_date,
@@ -2069,6 +2078,7 @@ pub(crate) async fn months_of(
         let month = employee.contract.map(|contract| EmployeeMonth {
             days_in_period,
             employed_days,
+            days_before_joining,
             basic: contract.basic_salary,
             housing: contract.housing_allowance,
             other: contract.other_allowances,
@@ -2107,6 +2117,7 @@ pub(crate) async fn months_of(
             first_day: CivilDate::from_naive(first),
             last_day: CivilDate::from_naive(last),
             monthly_wage: month.as_ref().map_or(0, EmployeeMonth::monthly_wage),
+            days_of_thirty: month.as_ref().and_then(EmployeeMonth::days_of_thirty),
         });
         let entered = Entered {
             overtime_minutes,

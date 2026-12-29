@@ -213,10 +213,10 @@ INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly
 SELECT tenant_id, id, 'INDEFINITE', DATE '2026-01-01', 48, 800000 FROM employees WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date)
 SELECT tenant_id, id, 'HIRE', DATE '2026-01-01' FROM employees WHERE tenant_id = :'tenant'::uuid;
--- T-0278 S0 (migration 0125): a salary change per contract, after its first day (2026-01-01).
+-- T-0278 S0 (migrations 0125, 0126): a salary change per contract, after its first day (2026-01-01); it took an allowance away.
 INSERT INTO contract_pay_changes (tenant_id, contract_id, change_no, effective_from, basic_salary, housing_allowance, other_allowances,
-                                  reason, history_event_id, created_by_membership_id)
-SELECT c.tenant_id, c.id, 1, DATE '2026-06-01', 850000, 0, 0, 'Synthetic reason',
+                                  reason, ended_allowances, history_event_id, created_by_membership_id)
+SELECT c.tenant_id, c.id, 1, DATE '2026-06-01', 850000, 0, 0, 'Synthetic reason', '{"TRANSPORT": "2026-12-31"}',
        (SELECT e.id FROM employment_events AS e WHERE e.tenant_id = c.tenant_id AND e.employee_id = c.employee_id ORDER BY e.id LIMIT 1),
        (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = c.tenant_id ORDER BY m.id LIMIT 1)
 FROM contracts AS c WHERE c.tenant_id = :'tenant'::uuid;
@@ -731,9 +731,10 @@ INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, 
 SELECT e.tenant_id, e.id, g.legal_entity_id, g.id, DATE '2030-01-01'
 FROM employees AS e JOIN payroll_pay_groups AS g ON g.tenant_id = e.tenant_id AND g.legal_entity_id = e.legal_entity_id
 WHERE e.tenant_id = :'tenant'::uuid AND NOT g.is_default;
--- T-0251 S1 (migration 0114): the company states its payroll day basis (the built-in value), and the second pay group
--- its proration. The runs below take them when they are inserted.
-INSERT INTO payroll_calculation_settings (tenant_id, day_basis) VALUES (:'tenant'::uuid, 'DAYS_30');
+-- T-0251 S1 (migrations 0114, 0126): the company states its payroll day basis (the built-in value) and lines of their own for
+-- the days before joining, and the second pay group its proration. The runs below take them when they are inserted.
+INSERT INTO payroll_calculation_settings (tenant_id, day_basis, joiner_difference)
+VALUES (:'tenant'::uuid, 'DAYS_30', 'OWN_LINES');
 INSERT INTO payroll_calculation_settings (tenant_id, pay_group_id, proration)
 SELECT tenant_id, id, 'CALENDAR_DAYS' FROM payroll_pay_groups WHERE tenant_id = :'tenant'::uuid AND NOT is_default;
 -- T-0150 (migration 0056): a locked month; every payment is recorded, then the first one is undone.

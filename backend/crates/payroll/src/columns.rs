@@ -15,7 +15,7 @@ use kernel::{AppError, Money, Timestamp};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::calc::{LineKind, LineUnit, PayLine};
+use crate::calc::{LineKind, LineUnit, PayLine, is_joiner_difference};
 use crate::entry_names::{is_remembered, is_reserved_code};
 use crate::exclusions::PayrollExclusionReason;
 use crate::one_calculation::Calculation;
@@ -29,7 +29,9 @@ use crate::{Payroll, RUN_READ};
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum RunColumnGroup {
-    /// An earning of the contract (BASIC, HOUSING, OTHER) or of a recurring pay component of the employee.
+    /// An earning of the contract (BASIC, HOUSING, OTHER) or of a recurring pay component of the employee, and what a
+    /// joiner is not paid of them for the days before (JOINER_DIFFERENCE_BASIC, JOINER_DIFFERENCE_ALLOWANCE, below zero;
+    /// T-0278 S7): the total is what is paid.
     FixedPay,
     /// Any other earning: overtime, entries of the month, days added, differences of earlier months,
     /// corrections, refunds.
@@ -59,7 +61,7 @@ pub struct RunColumn {
     pub name_ar: String,
     /// As `name_ar`, in English (the Arabic name when there is no English one).
     pub name_en: String,
-    /// The sum over the run.
+    /// The sum over the run; below zero for JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE.
     pub amount: Money,
     /// Payslips with this item.
     pub employee_count: i64,
@@ -301,7 +303,9 @@ fn group_of(
     match kind {
         LineKind::Employer => RunColumnGroup::Employer,
         LineKind::Deduction => RunColumnGroup::Deduction,
-        LineKind::Earning if CONTRACT_CODES.contains(&code) => RunColumnGroup::FixedPay,
+        LineKind::Earning if CONTRACT_CODES.contains(&code) || is_joiner_difference(code) => {
+            RunColumnGroup::FixedPay
+        }
         LineKind::Earning
             if !is_reserved_code(code)
                 && !is_remembered(code)
@@ -363,8 +367,15 @@ fn columns_of(payslips: &[Payslip], groups: &Groups) -> Vec<RunColumn> {
             .position(|(c, _, _)| *c == code)
             .unwrap_or(usize::MAX)
     };
-    // Stable: what has no place of its own keeps the payslip order.
-    columns.sort_by_key(|c| (c.kind, c.group, system(&c.code)));
+    // Stable: what has no place of its own keeps the payslip order. The days before joining close the fixed pay.
+    columns.sort_by_key(|c| {
+        (
+            c.kind,
+            c.group,
+            is_joiner_difference(&c.code),
+            system(&c.code),
+        )
+    });
     columns
 }
 
@@ -402,6 +413,7 @@ mod tests {
                     name_en: None,
                     overtime: None,
                     correction: None,
+                    of_code: None,
                 })
                 .collect(),
             facts: PayslipFacts {
@@ -628,5 +640,53 @@ mod tests {
             ]
         );
         assert!(columns_of(&[], &Groups::default()).is_empty());
+    }
+
+    /// T-0278 S7: two columns for the days before joining, at the end of the fixed pay, whose total is what is paid.
+    #[test]
+    fn the_days_before_joining_are_two_columns_of_the_fixed_pay() {
+        use crate::calc::{JoinerDifference, joiner_lines};
+        let slip = |difference| {
+            let mut slip = stored(&[("BASIC", LineKind::Earning, 696_129 - 10_000)], &[]);
+            slip.lines = joiner_lines(difference);
+            slip
+        };
+        let slips = [
+            slip(JoinerDifference::OwnLines),
+            stored(&[("BASIC", LineKind::Earning, 500_000)], &["BASIC"]),
+        ];
+        let groups = Groups::of(&slips, &HashSet::new());
+        let found: Vec<_> = columns_of(&slips, &groups)
+            .into_iter()
+            .map(|c| (c.code, c.group, c.amount.halalas(), c.employee_count))
+            .collect();
+        let of = |code: &str, group, amount, people| (code.to_owned(), group, amount, people);
+        assert_eq!(
+            found,
+            [
+                of("BASIC", RunColumnGroup::FixedPay, 1_500_000, 2),
+                of("HOUSING", RunColumnGroup::FixedPay, 250_000, 1),
+                of("TRANSPORT", RunColumnGroup::FixedPay, 60_000, 1),
+                of(
+                    "JOINER_DIFFERENCE_BASIC",
+                    RunColumnGroup::FixedPay,
+                    -483_871,
+                    1
+                ),
+                of(
+                    "JOINER_DIFFERENCE_ALLOWANCE",
+                    RunColumnGroup::FixedPay,
+                    -120_968 - 29_032,
+                    1
+                ),
+                of("BONUS", RunColumnGroup::Addition, 10_000, 1),
+            ]
+        );
+        let own = groups.totals_of(&slips[0]);
+        assert_eq!(own.fixed_pay.halalas(), 516_129 + 129_032 + 30_968);
+        assert_eq!(own.additions.halalas(), 10_000);
+        let in_pay = [slip(JoinerDifference::InPay)];
+        let groups = Groups::of(&in_pay, &HashSet::new());
+        assert_eq!(groups.totals_of(&in_pay[0]), own);
     }
 }

@@ -15,7 +15,7 @@ use chrono::{TimeZone, Utc};
 use db::testing::TestDb;
 use kernel::{AppError, ErrorCode, FakeClock, TenantContext};
 use payroll::Payroll;
-use payroll::calc::{DayBasis, DayRules, Proration};
+use payroll::calc::{DayBasis, DayRules, DaysOfThirty, JoinerDifference, Proration};
 use payroll::calculation_settings::{self, CalculationSettings, CalculationSettingsInput};
 use payroll::pay_groups::{PayGroupInput, PayGroupMemberInput, PayGroupRunInput};
 use payroll::runs::{EntryKind, PayrollRun, PayrollRunInput, RunEntryInput, RunStatus};
@@ -297,6 +297,7 @@ async fn set(
         &CalculationSettingsInput {
             day_basis,
             proration,
+            ..CalculationSettingsInput::default()
         },
     )
     .await
@@ -342,6 +343,7 @@ fn refused(error: &AppError, code: ErrorCode, field: &str, detail: &str) {
 const BUILT_IN: DayRules = DayRules {
     day_basis: DayBasis::Days30,
     proration: Proration::CalendarDays,
+    joiner_difference: JoinerDifference::InPay,
 };
 
 #[tokio::test]
@@ -458,6 +460,7 @@ async fn a_run_takes_the_settings_of_its_group_when_opened_and_keeps_them() {
     let by_the_day = DayRules {
         day_basis: DayBasis::Days30,
         proration: Proration::DayBasis,
+        ..BUILT_IN
     };
 
     // January 2027 (31 days), both joined on the 16th: 16 employed days.
@@ -500,6 +503,7 @@ async fn a_run_takes_the_settings_of_its_group_when_opened_and_keeps_them() {
     let by_calendar = DayRules {
         day_basis: DayBasis::CalendarDays,
         proration: Proration::CalendarDays,
+        ..BUILT_IN
     };
     let february = default_run(&w, "2027-02").await;
     assert_eq!(february.day_rules, by_calendar);
@@ -564,6 +568,7 @@ async fn the_database_keeps_the_settings_of_a_run_and_one_row_per_scope() {
     for statement in [
         "UPDATE payroll_runs SET day_basis = 'CALENDAR_DAYS' WHERE id = $1",
         "UPDATE payroll_runs SET proration = 'DAY_BASIS' WHERE id = $1",
+        "UPDATE payroll_runs SET joiner_difference = 'OWN_LINES' WHERE id = $1",
     ] {
         let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
             .await
@@ -581,17 +586,19 @@ async fn the_database_keeps_the_settings_of_a_run_and_one_row_per_scope() {
     let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
         .await
         .unwrap();
-    let taken: (String, String) = sqlx::query_as(
-        "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, day_basis, proration) \
-         VALUES ($1, $2, DATE '2031-01-01', DATE '2031-01-31', 'CALENDAR_DAYS', 'DAY_BASIS') \
-         RETURNING day_basis, proration",
+    let taken: (String, String, String) = sqlx::query_as(
+        "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, day_basis, proration, \
+           joiner_difference) \
+         VALUES ($1, $2, DATE '2031-01-01', DATE '2031-01-31', 'CALENDAR_DAYS', 'DAY_BASIS', 'OWN_LINES') \
+         RETURNING day_basis, proration, joiner_difference",
     )
     .bind(w.tenant.tenant_id.as_uuid())
     .bind(w.entity)
     .fetch_one(&mut *tx)
     .await
     .unwrap();
-    assert_eq!(taken, ("DAYS_30".to_owned(), "CALENDAR_DAYS".to_owned()));
+    let built_in = ("DAYS_30", "CALENDAR_DAYS", "IN_PAY");
+    assert_eq!((&*taken.0, &*taken.1, &*taken.2), built_in);
     tx.rollback().await.unwrap();
 
     // One row per scope, the company's too; only known values.
@@ -609,6 +616,10 @@ async fn the_database_keeps_the_settings_of_a_run_and_one_row_per_scope() {
             "UPDATE payroll_calculation_settings SET proration = 'DAYS_30' WHERE tenant_id = $1",
             "23514",
         ),
+        (
+            "UPDATE payroll_calculation_settings SET joiner_difference = 'HIDDEN' WHERE tenant_id = $1",
+            "23514",
+        ),
     ] {
         let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
         let refused = sqlx::query(statement)
@@ -619,5 +630,388 @@ async fn the_database_keeps_the_settings_of_a_run_and_one_row_per_scope() {
         assert_eq!(code(refused).as_deref(), Some(sqlstate), "{statement}");
         tx.rollback().await.unwrap();
     }
+    w.db.drop_database().await;
+}
+
+/// 6 000.00 basic, 1 500.00 housing and 400.00 transport for one of the joiners.
+async fn full_pay(w: &World, employee: Uuid) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE contracts SET housing_allowance = 150000 WHERE employee_id = $1")
+        .bind(employee)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    payroll::components::create(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        employee,
+        &payroll::components::PayComponentInput {
+            code: None,
+            name_ar: "بدل نقل".to_owned(),
+            name_en: None,
+            amount: kernel::Money::from_halalas(40_000),
+            effective_from: "2027-01-16".parse().unwrap(),
+            effective_to: None,
+        },
+    )
+    .await
+    .unwrap();
+}
+
+async fn payslip(w: &World, run: Uuid, employee: Uuid) -> payroll::payslips::Payslip {
+    payroll::payslips::get(&w.module, &caller(&w.hr), run, employee)
+        .await
+        .unwrap()
+}
+
+/// (code, of_code, amount, quantity) of the lines of a payslip, in their order.
+fn lines(slip: &payroll::payslips::Payslip) -> Vec<(&str, Option<&str>, i64, Option<i64>)> {
+    slip.lines
+        .iter()
+        .map(|l| (l.code.as_str(), l.of_code.as_deref(), l.amount, l.quantity))
+        .collect()
+}
+
+async fn show_joiners(
+    w: &World,
+    pay_group: Option<Uuid>,
+    joiner_difference: Option<JoinerDifference>,
+) -> CalculationSettings {
+    calculation_settings::set(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        pay_group,
+        &CalculationSettingsInput {
+            joiner_difference,
+            ..CalculationSettingsInput::default()
+        },
+    )
+    .await
+    .unwrap()
+}
+
+/// T-0278 S7, two people with the same pay and the same first day: the company shows the days before joining on lines of
+/// their own, the branch in the pay. What is paid is the same, and a run keeps its way when closed, reopened and
+/// calculated again.
+#[tokio::test]
+async fn the_days_before_joining_are_shown_as_the_run_was_opened_and_change_no_net() {
+    let w = world().await;
+    let [j1, j2] = w.joiners;
+    full_pay(&w, j1).await;
+    full_pay(&w, j2).await;
+    let branch = group(&w, "مجموعة الفرع").await;
+    place(&w, branch, j2, "2027-01").await;
+
+    // Built in: in the pay. The company chooses its own lines, the branch states the old way.
+    let company = settings(&w, None).await;
+    assert_eq!(company.joiner_difference, JoinerDifference::InPay);
+    assert!(company.joiner_difference_inherited);
+    assert_eq!(
+        company.offered_joiner_differences,
+        [JoinerDifference::InPay, JoinerDifference::OwnLines]
+    );
+    let company = show_joiners(&w, None, Some(JoinerDifference::OwnLines)).await;
+    assert_eq!(company.joiner_difference, JoinerDifference::OwnLines);
+    assert!(!company.joiner_difference_inherited && company.proration_inherited);
+    let of_branch = settings(&w, Some(branch)).await;
+    assert_eq!(of_branch.joiner_difference, JoinerDifference::OwnLines);
+    assert!(of_branch.joiner_difference_inherited);
+    show_joiners(&w, Some(branch), Some(JoinerDifference::InPay)).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let audits: Vec<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT before_data->>'joiner_difference', after_data->>'joiner_difference' FROM audit_events \
+         WHERE action = 'payroll.calculation_setting.update' ORDER BY occurred_at",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(
+        audits,
+        [
+            (None, Some("OWN_LINES".to_owned())),
+            (None, Some("IN_PAY".to_owned()))
+        ]
+    );
+    // The third proration is known and explained, and cannot be chosen (ADR-0018).
+    assert!(
+        company
+            .proration_choices
+            .iter()
+            .any(|c| c.proration == Proration::DaysBeforeJoining && !c.offered)
+    );
+    let error = set(&w, &w.hr, None, None, Some(Proration::DaysBeforeJoining))
+        .await
+        .unwrap_err();
+    refused(
+        &error,
+        ErrorCode::ValidationFailed,
+        "proration",
+        "NOT_OFFERED",
+    );
+
+    let main = default_run(&w, "2027-01").await;
+    let other = group_run(&w, branch, "2027-01").await;
+    assert_eq!(main.day_rules.joiner_difference, JoinerDifference::OwnLines);
+    assert_eq!(other.day_rules, BUILT_IN);
+    calculate(&w, main.id).await;
+    calculate(&w, other.id).await;
+
+    // 16 of 31 days: 3 096.77, 774.19 and 206.45.
+    let (own, in_pay) = (
+        payslip(&w, main.id, j1).await,
+        payslip(&w, other.id, j2).await,
+    );
+    let fixed = |slip: &payroll::payslips::Payslip| -> Vec<_> {
+        lines(slip)
+            .into_iter()
+            .take_while(|l| l.0 != "GOSI_EMPLOYEE")
+            .map(|(code, of, amount, days)| (code.to_owned(), of.map(str::to_owned), amount, days))
+            .collect()
+    };
+    let is = |code: &str, of: Option<&str>, amount: i64, days: Option<i64>| {
+        (code.to_owned(), of.map(str::to_owned), amount, days)
+    };
+    let (basic, allowance) = ("JOINER_DIFFERENCE_BASIC", "JOINER_DIFFERENCE_ALLOWANCE");
+    assert_eq!(
+        fixed(&in_pay)[..3],
+        [
+            is("BASIC", None, 309_677, Some(16)),
+            is("HOUSING", None, 77_419, Some(16)),
+            is("TRANSPORT", None, 20_645, Some(16)),
+        ]
+    );
+    let shown = fixed(&own);
+    let amounts: Vec<_> = shown[..6]
+        .iter()
+        .map(|l| (&*l.0, l.1.as_deref(), l.2))
+        .collect();
+    assert_eq!(
+        amounts,
+        [
+            ("BASIC", None, 600_000),
+            ("HOUSING", None, 150_000),
+            ("TRANSPORT", None, 40_000),
+            (basic, Some("BASIC"), 309_677 - 600_000),
+            (allowance, Some("HOUSING"), 77_419 - 150_000),
+            (allowance, Some("TRANSPORT"), 20_645 - 40_000),
+        ]
+    );
+    assert!(shown[3..6].iter().all(|l| l.3 == Some(15)));
+    assert_eq!(own.gross_amount.halalas(), 309_677 + 77_419 + 20_645);
+    let money = |slip: &payroll::payslips::Payslip| {
+        (
+            slip.gross_amount.halalas(),
+            slip.deduction_amount.halalas(),
+            slip.net_amount.halalas(),
+            slip.employer_contribution.halalas(),
+        )
+    };
+    assert_eq!(money(&own), money(&in_pay));
+    assert_eq!(own.work_days, in_pay.work_days);
+    assert_eq!(
+        (own.work_days.days_paid, own.work_days.month_counted_as),
+        (16, None)
+    );
+
+    // The columns, the summary and the file: two columns, and the totals of what is paid.
+    let columns = payroll::columns::run_columns(&w.module, &caller(&w.hr), main.id)
+        .await
+        .unwrap();
+    let of = |code: &str| {
+        let found: Vec<_> = columns.columns.iter().filter(|c| c.code == code).collect();
+        assert_eq!(found.len(), 1, "{code}");
+        (found[0].amount.halalas(), found[0].employee_count)
+    };
+    assert_eq!(of("BASIC"), (600_000 * 2, 2));
+    assert_eq!(of(basic), (309_677 - 600_000, 1));
+    assert_eq!(of(allowance), (77_419 + 20_645 - 190_000, 1));
+    let named = columns.columns.iter().find(|c| c.code == basic).unwrap();
+    assert_eq!(named.name_ar, "فرق الأيام قبل المباشرة: الراتب الأساسي");
+    assert_eq!(named.name_en, "Days before joining: basic salary");
+    let paid = 600_000 + own.gross_amount.halalas();
+    assert_eq!(columns.totals.fixed_pay.halalas(), paid);
+    assert_eq!(columns.totals.gross.halalas(), paid);
+    let summary = payroll::summary::summary(&w.module, &caller(&w.hr), main.id)
+        .await
+        .unwrap();
+    assert_eq!(summary.totals, columns.totals);
+    let item = summary
+        .by_item
+        .iter()
+        .find(|c| c.code == allowance)
+        .unwrap();
+    assert_eq!(item.amount.halalas(), 77_419 + 20_645 - 190_000);
+    let table = table_of_joiner(&w, main.id, j1).await;
+    assert_eq!(
+        table,
+        [6_000.0, 1_900.0, -2_903.23, -919.36, 4_077.41, 4_077.41]
+    );
+
+    // The company goes back; the run does not: calculated again, closed, corrected, reopened.
+    show_joiners(&w, None, Some(JoinerDifference::InPay)).await;
+    let rules = calculate(&w, main.id).await.day_rules;
+    assert_eq!(rules.joiner_difference, JoinerDifference::OwnLines);
+    assert_eq!(payslip(&w, main.id, j1).await.lines, own.lines);
+    close(&w, main.id).await;
+    assert_eq!(payslip(&w, main.id, j1).await.lines, own.lines);
+    // The month calculated again for a correction reads the same: nothing to correct.
+    let nothing = payroll::corrections::PayslipCorrectionDraft {
+        start_from: None,
+        keep: None,
+        lines: None,
+    };
+    let check = payroll::corrections::preview(&w.module, &caller(&w.hr), main.id, j1, &nothing)
+        .await
+        .unwrap();
+    assert!(!check.changed);
+    let owner = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        DefaultRole::Owner,
+    )
+    .await;
+    payroll::reopen::reopen(
+        &w.module,
+        &caller(&owner),
+        &meta(),
+        main.id,
+        &payroll::reopen::PayrollRunReopenInput {
+            reason: "Synthetic reopen reason".into(),
+            expected_reopen_count: 0,
+            acknowledge_bank_file: false,
+        },
+    )
+    .await
+    .unwrap();
+    calculate(&w, main.id).await;
+    assert_eq!(payslip(&w, main.id, j1).await.lines, own.lines);
+    w.db.drop_database().await;
+}
+
+/// Basic, allowances, the two differences, gross and fixed pay of one person, as the Excel file has them.
+async fn table_of_joiner(w: &World, run: Uuid, employee: Uuid) -> Vec<f64> {
+    use calamine::{Data, Reader};
+    use payroll::run_table::{RunTableColumn, RunTableColumnName as Name, RunTableInput};
+    let calculated = payroll::runs::get(&w.module, &caller(&w.hr), run)
+        .await
+        .unwrap();
+    let column = |column| RunTableColumn {
+        column,
+        code: None,
+        kind: None,
+    };
+    let item = |code: &str| RunTableColumn {
+        column: Name::Item,
+        code: Some(code.to_owned()),
+        kind: Some(payroll::calc::LineKind::Earning),
+    };
+    let file = payroll::run_table::xlsx(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        run,
+        &RunTableInput {
+            calculated_at: calculated.calculated_at.unwrap(),
+            employee_ids: vec![employee],
+            columns: vec![
+                column(Name::Basic),
+                column(Name::Allowances),
+                item("JOINER_DIFFERENCE_BASIC"),
+                item("JOINER_DIFFERENCE_ALLOWANCE"),
+                column(Name::Gross),
+                column(Name::FixedPayTotal),
+            ],
+            language: Some(payroll::payslip_pdf::PayslipLanguage::En),
+        },
+    )
+    .await
+    .unwrap();
+    let mut book: calamine::Xlsx<_> =
+        calamine::Xlsx::new(std::io::Cursor::new(file.bytes)).unwrap();
+    let sheet = book.worksheet_range_at(0).unwrap().unwrap();
+    let rows: Vec<Vec<Data>> = sheet.rows().map(<[Data]>::to_vec).collect();
+    let texts: Vec<String> = rows.iter().flatten().map(ToString::to_string).collect();
+    for name in [
+        "Days before joining: basic salary",
+        "Days before joining: allowances",
+    ] {
+        assert!(texts.iter().any(|t| t == name), "{name} in {texts:?}");
+    }
+    let row = rows
+        .iter()
+        .find(|row| {
+            row.first()
+                .is_some_and(|cell| *cell == Data::String("J1".to_owned()))
+        })
+        .unwrap();
+    row[2..]
+        .iter()
+        .map(|cell| match cell {
+            Data::Float(value) => *value,
+            Data::Int(value) => *value as f64,
+            other => panic!("no amount: {other:?}"),
+        })
+        .collect()
+}
+
+/// T-0278 S7, the third proration as a run carries it (stated by SQL, it is not offered): January has 31 days and he is paid
+/// 15 of 30, whichever way it is shown.
+#[tokio::test]
+async fn the_days_before_joining_are_taken_off_thirty_when_a_run_carries_it() {
+    let w = world().await;
+    let [j1, _] = w.joiners;
+    full_pay(&w, j1).await;
+    show_joiners(&w, None, Some(JoinerDifference::OwnLines)).await;
+    state(&w, None, None, Some(Proration::DaysBeforeJoining)).await;
+    let run = default_run(&w, "2027-01").await;
+    assert_eq!(run.day_rules.proration, Proration::DaysBeforeJoining);
+    calculate(&w, run.id).await;
+    let slip = payslip(&w, run.id, j1).await;
+    assert_eq!(
+        lines(&slip)[..6],
+        [
+            ("BASIC", None, 600_000, Some(30)),
+            ("HOUSING", None, 150_000, Some(30)),
+            ("TRANSPORT", None, 40_000, Some(30)),
+            ("JOINER_DIFFERENCE_BASIC", Some("BASIC"), -300_000, Some(15)),
+            (
+                "JOINER_DIFFERENCE_ALLOWANCE",
+                Some("HOUSING"),
+                -75_000,
+                Some(15)
+            ),
+            (
+                "JOINER_DIFFERENCE_ALLOWANCE",
+                Some("TRANSPORT"),
+                -20_000,
+                Some(15)
+            ),
+        ]
+    );
+    assert_eq!(slip.gross_amount.halalas(), 395_000);
+    assert_eq!(
+        slip.facts.employment.as_ref().unwrap().days_of_thirty,
+        Some(DaysOfThirty {
+            paid: 15,
+            before_joining: 15,
+            after_leaving: 0
+        })
+    );
+    assert_eq!(
+        (slip.work_days.days_paid, slip.work_days.month_counted_as),
+        (15, Some(30))
+    );
+    // Somebody employed the whole month is paid in full, 31 days of 31.
+    let whole = payslip(&w, run.id, w.old_hand).await;
+    assert_eq!(whole.gross_amount.halalas(), 600_000);
+    assert_eq!(
+        (whole.work_days.days_paid, whole.work_days.month_counted_as),
+        (31, None)
+    );
     w.db.drop_database().await;
 }

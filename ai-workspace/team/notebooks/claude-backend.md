@@ -2187,3 +2187,9 @@
   (3) A count beside a run (left out) is read in the same statement as the run, else it can be of another calculation. (4) `next_step` of
   the month state is ATTENDANCE until the sheet is confirmed, also when the company does not pay from it. (5) `cargo … -p payroll` needs
   `-p files --features files/test-util`, else `entry_files_db` does not compile. NEXT: comparison names, `last_entry_file` (Step 3), Step 2.
+- 2026-12-30 T-0278 S7 joiner difference (branch `task/T-0278-s7-joiner-difference`, migration 0126, stacked on #970). Lessons: (1) A line below zero is an
+  EARNING when the money was never due, so everything measured on the gross stays the same; as a deduction it would raise the gross and move the half-wage
+  limit. (2) A line that belongs to another one names it (`of_code`); readers by meaning use `PayLine::component()`, never `code == "BASIC"`. (3) "No net
+  changes" is proven with the old formula written out in the test, against 20 000 generated months. (4) A money rule the ADR does not allow yet is
+  calculated and explained (`proration_choices`) but not in the OFFERED list: one constant opens it. (5) The CI-like images are `postgres:17.6-alpine`;
+  `postgres:17` is pulled anew. NEXT: evidence for months of 28 and 30 days changes `calc::days_of_thirty` and its test table only.

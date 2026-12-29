@@ -160,6 +160,9 @@ pub struct LaterPay {
     pub contracts: Vec<DatedPay>,
     /// (first day without it, code) of the recurring allowances that a change of any contract of the person ends.
     pub ended_allowances: Vec<(NaiveDate, String)>,
+    /// Code → the last day of its own that a recurring allowance had when a change from exactly this day took it away: given
+    /// back from the same day, it ends there again (q970-14). The last such change counts.
+    pub taken_away: BTreeMap<String, NaiveDate>,
 }
 
 /// Holds the person and his contracts until the transaction ends, so that a contract, a decision on it and a salary
@@ -294,7 +297,34 @@ pub async fn later_pay(
         changes,
         contracts: rows.into_iter().map(dated).collect(),
         ended_allowances,
+        taken_away: taken_away_on(tx, employee_id, day).await?,
     })
+}
+
+/// See [`LaterPay::taken_away`].
+async fn taken_away_on(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    day: NaiveDate,
+) -> Result<BTreeMap<String, NaiveDate>, AppError> {
+    let rows: Vec<(String, Option<NaiveDate>)> = sqlx::query_as(
+        "SELECT DISTINCT ON (ended.key) ended.key, ended.value::date \
+         FROM contract_pay_changes p \
+         JOIN contracts c ON c.tenant_id = p.tenant_id AND c.id = p.contract_id \
+         CROSS JOIN LATERAL jsonb_each_text(p.ended_allowances) AS ended \
+         WHERE p.tenant_id = $1 AND c.employee_id = $2 AND p.effective_from = $3 \
+         ORDER BY ended.key, p.created_at DESC, p.change_no DESC",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .bind(day)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the allowances taken away on a day"))?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(code, last)| last.map(|last| (code, last)))
+        .collect())
 }
 
 fn dated(
@@ -487,6 +517,8 @@ pub struct NewPay<'a> {
     pub reason: &'a str,
     /// (code, monthly amount before, after) of the recurring allowances that change with it; `None` = not paid.
     pub allowances: &'a [(String, Option<i64>, Option<i64>)],
+    /// Code → the last day of its own (`None` = open-ended) of each recurring allowance the change takes away.
+    pub ended: &'a BTreeMap<String, Option<NaiveDate>>,
 }
 
 /// What [`record`] wrote.
@@ -537,13 +569,14 @@ pub async fn record(
         from: new.effective_from,
         pay: new.pay,
     };
-    let id = insert(tx, principal, new, own, line).await?;
+    let id = insert(tx, principal, new, own, line, new.ended).await?;
     for change in &carried {
         let row = DatedPay {
             from: change.from,
             pay: change.pay,
         };
-        insert(tx, principal, new, row, line).await?;
+        // A carried row takes no allowance away.
+        insert(tx, principal, new, row, line, &BTreeMap::new()).await?;
     }
     let paid = |moved: &MovedPay| new.contract.runs_on(moved.from);
     Ok(Recorded {
@@ -560,11 +593,16 @@ async fn insert(
     new: &NewPay<'_>,
     change: DatedPay,
     line: Uuid,
+    ended: &BTreeMap<String, Option<NaiveDate>>,
 ) -> Result<Uuid, AppError> {
+    let ended = (!ended.is_empty())
+        .then(|| serde_json::to_value(ended))
+        .transpose()
+        .map_err(|_| AppError::internal())?;
     sqlx::query_scalar(
         "INSERT INTO contract_pay_changes (tenant_id, contract_id, change_no, effective_from, basic_salary, \
-           housing_allowance, other_allowances, reason, history_event_id, created_by_membership_id) \
-         SELECT $1, $2, COALESCE(max(change_no), 0) + 1, $3, $4, $5, $6, $7, $8, $9 \
+           housing_allowance, other_allowances, reason, history_event_id, created_by_membership_id, ended_allowances) \
+         SELECT $1, $2, COALESCE(max(change_no), 0) + 1, $3, $4, $5, $6, $7, $8, $9, $10 \
          FROM contract_pay_changes WHERE tenant_id = $1 AND contract_id = $2 RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -576,6 +614,7 @@ async fn insert(
     .bind(new.reason)
     .bind(line)
     .bind(principal.membership_id)
+    .bind(ended)
     .fetch_one(&mut **tx)
     .await
     .map_err(write_failed("record a salary change", &[]))

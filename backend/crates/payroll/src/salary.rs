@@ -12,6 +12,8 @@
 //! - **What is recorded for later** (another change, a renewal, an allowance that starts) stays and wins from its own day:
 //!   409 [`LATER_PAY_EXISTS`] names the dates and the amounts they move until the caller says `keep_later_changes`. An amount of
 //!   the contract that was not entered on the later date follows the new one (`people::pay_changes`); a renewal keeps its own.
+//! - **An allowance with a last day of its own** keeps it: with a new amount, and when it is taken away and given back from
+//!   the same day (q970-14). [`EmployeeSalary::allowances`] shows it.
 //! - **Runs.** Every calculated run from that month on that pays him asks for a new calculation; the answer names the
 //!   open runs. The runs are held as a loan change holds them, so sending or locking one never passes this change.
 //! - **Two people at once.** `expected_version` is the version of the pay on the SAME date ([`salary_on`]); anything
@@ -357,6 +359,8 @@ pub async fn change(
     for step in &moves {
         noted.push(step.apply(&mut tx, employee_id, from, &state).await?);
     }
+    let ended: BTreeMap<String, Option<NaiveDate>> =
+        moves.iter().filter_map(AllowanceMove::taken_away).collect();
     let recorded = pay_changes::record(
         &mut tx,
         &caller.principal,
@@ -367,6 +371,7 @@ pub async fn change(
             pay,
             reason,
             allowances: &noted,
+            ended: &ended,
         },
     )
     .await?;
@@ -494,6 +499,8 @@ struct State {
     later: Vec<LaterSalary>,
     /// See [`LaterPay::ended_allowances`].
     ended_allowances: Vec<(NaiveDate, String)>,
+    /// See [`LaterPay::taken_away`].
+    taken_away: BTreeMap<String, NaiveDate>,
     fingerprint: String,
 }
 
@@ -517,6 +524,7 @@ impl State {
             components,
             later,
             ended_allowances: recorded.ended_allowances,
+            taken_away: recorded.taken_away,
             fingerprint: pay_changes::fingerprint(tx, employee_id).await?,
         })
     }
@@ -847,6 +855,17 @@ enum AllowanceMove {
 }
 
 impl AllowanceMove {
+    /// Code and last day of an allowance that is no longer paid from the day of the change.
+    fn taken_away(&self) -> Option<(String, Option<NaiveDate>)> {
+        match self {
+            AllowanceMove::Change { from: old, amount } if *amount == 0 => Some((
+                old.code.clone(),
+                old.effective_to.map(|last| last.as_naive()),
+            )),
+            _ => None,
+        }
+    }
+
     /// Writes it; (code, amount before, after) for the history.
     async fn apply(
         &self,
@@ -875,7 +894,8 @@ impl AllowanceMove {
             }
             AllowanceMove::Add { named, amount } => {
                 // The same allowance recorded for later takes over on its day: never paid twice. One that a later change ends
-                // ends there too, also when an earlier change took it away in between.
+                // ends there too, also when an earlier change took it away in between. One that was taken away from this
+                // same day keeps the last day it had (q970-14).
                 let starts = state
                     .components
                     .iter()
@@ -887,7 +907,10 @@ impl AllowanceMove {
                     .chain(ends.map(|(day, _)| *day))
                     .filter(|day| *day > from)
                     .min()
-                    .and_then(|start| start.pred_opt());
+                    .and_then(|start| start.pred_opt())
+                    .into_iter()
+                    .chain(state.taken_away.get(&named.code).copied())
+                    .min();
                 components::insert(tx, employee_id, named, *amount, from, to).await?;
                 Ok((named.code.clone(), None, Some(*amount)))
             }
