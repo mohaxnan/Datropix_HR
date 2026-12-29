@@ -48,7 +48,7 @@ import { TrialRefusalMessage } from '../trial/TrialUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { readPayslips } from './payslips';
 import type { RunData } from './runData';
-import { RunLine } from './RunLine';
+import { LineButton, RunLine } from './RunLine';
 
 /** Only for a locked run and its right (T-0244 S2): its own chunk. */
 const ReopenRunDialog = lazy(() => import('../reopen/ReopenRunDialog').then((module) => ({ default: module.ReopenRunDialog })));
@@ -79,6 +79,7 @@ export function RunActions({
   lines,
   sendNotes,
   payslips,
+  onPayslipsAgain,
   late,
   onLateDetails,
   onReturnDetails,
@@ -103,7 +104,9 @@ export function RunActions({
   lines: ReactNode;
   /** What to know before sending, for the dialog that asks. */
   sendNotes: ReactNode;
-  payslips: RunData['payslips'];
+  /** Of the calculation the run has now. */
+  payslips: RunData['payslipsNow'];
+  onPayslipsAgain: () => void;
   /** The pay changed after the calculation: who, why and, once calculated again, by how much. */
   late: LateChanges | null;
   onLateDetails: () => void;
@@ -500,6 +503,8 @@ export function RunActions({
             onClose={() => setConfirmSend(false)}
             onSubmit={() => send()}
             submitLabel={t('send.confirm')}
+            // Not before the warnings of this very calculation are on screen (q955-6).
+            submitDisabled={payslips.status !== 'ready'}
           >
             {isRunBusy(sendFailure) ? <RunBusy at="send" /> : null}
             <TrialRefusalMessage failure={sendFailure} run={run} />
@@ -516,7 +521,7 @@ export function RunActions({
                 </div>
               ))}
             </dl>
-            {run.warning_count > 0 ? <InDoubt state={payslips} /> : null}
+            <InDoubt state={payslips} onRetry={onPayslipsAgain} />
             {sendNotes}
           </FormDialog>
         ) : null}
@@ -573,12 +578,19 @@ export function RunActions({
 }
 
 /** Before sending: by name, whose amount may be wrong. The other warnings are only counted. */
-function InDoubt({ state }: { state: RunData['payslips'] }) {
+function InDoubt({ state, onRetry }: { state: RunData['payslipsNow']; onRetry: () => void }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const directory = useEmployeeDirectory();
   if (state.status === 'loading') return <p role="status" className="text-sm text-muted-foreground">{t('money.checking')}</p>;
-  if (state.status === 'failed') return <InlineMessage tone="warning" role="alert">{t('money.unknown')}</InlineMessage>;
+  if (state.status === 'failed') {
+    return (
+      <InlineMessage tone="warning" role="alert" className="flex flex-wrap items-center justify-between gap-2">
+        <p>{t('runPage.sendUnread')}</p>
+        <LineButton onClick={onRetry}>{t('approval.retry')}</LineButton>
+      </InlineMessage>
+    );
+  }
   const people = state.data.payslips.filter((payslip) => moneyWarnings(payslip).length > 0);
   if (people.length === 0) return null;
   return (

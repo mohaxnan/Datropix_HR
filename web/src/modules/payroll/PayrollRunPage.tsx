@@ -342,8 +342,9 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
             <SendingStopsLine stops={stops} run={run} onOpen={() => setPanel({ kind: 'stops' })} />
           </>
         }
-        sendNotes={<SendNotes run={run} notes={notes} attendance={attendance} stops={stops} entries={items} />}
-        payslips={data.payslips}
+        sendNotes={<SendNotes run={run} notes={payNotesOf(data.payslipsNow)} attendance={attendance} stops={stops} entries={items} />}
+        payslips={data.payslipsNow}
+        onPayslipsAgain={data.reloadPayslips}
         stops={stops}
         run={run}
         returned={returned}

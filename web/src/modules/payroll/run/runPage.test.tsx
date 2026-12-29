@@ -253,6 +253,65 @@ describe('what the page says, and where (T-0278 S2)', () => {
   });
 });
 
+describe('sending right after a new calculation (q955-6)', () => {
+  /** The payslips of the next readings are held back or refused, as the test says. */
+  function slowly() {
+    const next: { hold: boolean; fail: boolean; release: () => void } = { hold: false, fail: false, release: () => {} };
+    const api = setup({
+      extra: () => [
+        http.get('*/v1/payroll/runs/:runId/payslips', async () => {
+          if (next.hold) await new Promise<void>((resolve) => { const before = next.release; next.release = () => { before(); resolve(); }; });
+          return next.fail ? HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: 'r', details: [] } }, { status: 500 }) : undefined;
+        }),
+        // A new calculation that finds a day which may be deducted twice.
+        http.post('*/v1/payroll/runs/:runId/calculate', () => {
+          calculate(api.db, api.run);
+          api.run.calculated_at = '2099-01-01T00:00:00Z';
+          api.slips()[1]!.warnings.push('DEDUCTED_DAYS_MAY_REPEAT');
+          api.run.warning_count = 1;
+          return HttpResponse.json(api.run);
+        }),
+      ],
+    });
+    return { api, next };
+  }
+  const CONFIRM = { name: 'نعم، أرسل للاعتماد' };
+
+  it('waits for the warnings of that calculation before it can be confirmed', async () => {
+    const { api, next } = slowly();
+    const { user } = api.show();
+    await table();
+    next.hold = true;
+    await runAction(user, 'أعد الحساب');
+    await screen.findByText('حُسب المسير. راجع الأرقام.');
+    await user.click(await screen.findByRole('button', { name: 'إرسال المسير للموافقة' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(/^نتحقق من التنبيهات/)).toBeVisible();
+    expect(dialog.getByRole('button', CONFIRM)).toBeDisabled();
+    next.hold = false;
+    next.release();
+    expect(await dialog.findByText(/قد يُحسم اليوم نفسه مرتين/)).toBeVisible();
+    expect(dialog.getByRole('button', CONFIRM)).toBeEnabled();
+  });
+
+  it('that cannot be read: says so, offers to try again, and cannot be confirmed meanwhile', async () => {
+    const { api, next } = slowly();
+    const { user } = api.show();
+    await table();
+    next.fail = true;
+    await runAction(user, 'أعد الحساب');
+    await screen.findByText('حُسب المسير. راجع الأرقام.');
+    await user.click(await screen.findByRole('button', { name: 'إرسال المسير للموافقة' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByRole('alert')).toHaveTextContent(/^تعذّر التحقق من التنبيهات/);
+    expect(dialog.getByRole('button', CONFIRM)).toBeDisabled();
+    next.fail = false;
+    await user.click(within(dialog.getByRole('alert')).getByRole('button', { name: 'حاول مرة أخرى' }));
+    expect(await dialog.findByText(/قد يُحسم اليوم نفسه مرتين/)).toBeVisible();
+    expect(dialog.getByRole('button', CONFIRM)).toBeEnabled();
+  });
+});
+
 describe('the rows (T-0278 S2)', () => {
   it('one sign beside the name says everything about the pay: at the focus, at a tap, and in the panel', async () => {
     const api = setup();

@@ -3259,6 +3259,7 @@
       "hidden_one": "1 of them isn't in the table on screen, and is included in what you do here.",
       "hidden_other": "{{count}} of them aren't in the table on screen, and are included in what you do here."
     },
+    "sendUnread": "The warnings that may mean wrong pay couldn't be checked. The run can't be sent before they are.",
     "nobodyLeftOut": "Nobody is left out of this run."
   }
 }

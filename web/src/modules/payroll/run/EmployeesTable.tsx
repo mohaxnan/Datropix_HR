@@ -565,7 +565,7 @@ export function EmployeesTable({
                     ))}
                   </tr>
                   <tr>
-                    <th scope="col" aria-sort={ariaSort(sort, 'employee')} className={cn(gridHead, headSize, 'min-w-60 border-b text-start lg:min-w-72', pinnedStart, headTint())}>
+                    <th scope="col" aria-sort={ariaSort(sort, 'employee')} className={cn(gridHead, headSize, 'border-b text-start', picking.onEnd ? 'min-w-72 lg:min-w-84' : 'min-w-60 lg:min-w-72', pinnedStart, headTint())}>
                       <PickAll shown={onScreenPeople} picking={picking}>
                         {sortable('employee', t('runPage.table.name'))}
                       </PickAll>

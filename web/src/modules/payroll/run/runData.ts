@@ -44,8 +44,12 @@ export function useRunData(run: PayrollRun) {
   if (settled && !isKept) setKept(now);
   const refreshing = !settled && kept !== null;
   const shown = refreshing ? kept : now;
+  const { state } = payslips;
+  /** Only those of the calculation the run has now: what is decided on, as before sending, never rests on the kept ones (q955-6). */
+  const payslipsNow: typeof state = state.status === 'ready' && state.data.calculatedAt !== calculatedAt ? { status: 'loading' } : state;
   return {
     ...shown,
+    payslipsNow,
     /** The table waits for all three: its bands and tabs stand from the start. The figures need only the columns. */
     complete: settled || refreshing,
     refreshing,
