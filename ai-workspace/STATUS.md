@@ -3,7 +3,7 @@
 > Only claude-orch edits this file (after every phase change, assignment change, or Owner decision).
 > Every other file links here instead of repeating the current phase.
 
-**Last updated:** 2026-12-29 by claude-orch (merged: T-0278 S1 page frame #954 and S2 run page #955, T-0279 S1 loan skips on the server #951, migration 0124)
+**Last updated:** 2026-12-29 by claude-orch (merged: T-0278 S1 page frame #954 and S2 run page #955, T-0279 S1 loan skips on the server #951, migration 0124; #960 and #961 put the menu, colours and pages outside payroll back)
 **Project location:** `~/dev/Datropix_HR` on the Owner's Mac since 2026-12-27 (before: `C:\dev\Datropix_HR`) (outside any cloud-synced folder). Private companion repo: see PRIVATE-REPO.md.
 
 ---
@@ -89,7 +89,9 @@ First of all, check item 1 (CI on main).
 
 0. **T-0278 (payroll run screen) and T-0279 (loan schedule), before everything below.** The Owner approved the run on 2026-12-28, loans and
    payroll settings on 2026-12-29, and asked to go on up to 70 % of the weekly usage. Merged on 2026-12-29: T-0278 S1 (#954), S2 (#955),
-   T-0279 S1 (#951). S2 polish (#957). Open: T-0278 S0 Step 1 (#956, code
+   T-0279 S1 (#951). S2 polish (#957). **Owner, 2026-12-29: the new design belongs only to the payroll screens agreed with him.** #954 had changed the
+   whole program; #961 put everything outside `/payroll/**` back to 600c95a40, and payroll keeps the new look through its own theme scope. Next page
+   for the Owner: the payroll landing page (T-0278 S5), before S3 and S4. Open: T-0278 S0 Step 1 (#956, code
    complete, not reviewed; its payroll, isolation and api suites count only when CI is green). From 2027-01-02, in this order: the small loan fix
    (rows qa29-1, qa29-2, l951-1), q953-2 with its corrections (`task/T-0116-unpaid-days-cap`), the rest of the button check (row qa29-8), T-0278 S3. **T-0280 (payroll settings)** comes next: its law check and ADR beside T-0278, its pages after T-0278 S1. Scope = the acceptance list named in the cards, line by line; the Owner sees
    each slice in the demo. Items 1–8 follow, or run beside it only where they do not touch the payroll or loan files.
