@@ -25,7 +25,8 @@ export const inRun = (loan: Pick<Loan, 'installments'>, run: Pick<PayrollRun, 'i
 export function loanInRun(loan: Loan, run: Pick<PayrollRun, 'id' | 'month'>) {
   const taken = inRun(loan, run);
   const open = loan.installments.filter((item) => item.status === 'SCHEDULED');
-  const due = open.find((item) => item.due_month === run.month);
+  const ofMonth = open.filter((item) => item.due_month === run.month);
+  const due = ofMonth.find((item) => item.payroll_run_id === run.id) ?? ofMonth[0];
   const skipped = (loan.skipped_months ?? []).find((skip) => skip.month === run.month) ?? null;
   const monthly = taken.length > 0 ? taken.reduce((sum, item) => sum + item.amount, 0) : due ? due.amount : skipped ? 0 : (loan.next_installment?.amount ?? 0);
   return {

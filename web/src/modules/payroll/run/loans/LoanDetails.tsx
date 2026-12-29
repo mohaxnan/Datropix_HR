@@ -20,13 +20,13 @@ import type { PayrollRun } from '../../payrollTypes';
 import { Sar } from '../../payrollUi';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { type Fact, FactRows, SideDrawer } from '../SideDrawer';
-import { type LoanChange, type Staged, applyAll, planOf, withChange, withoutChange } from './loanPlan';
+import { type LoanChange, type Staged, applyAll, lastMonth, planOf, withChange, withoutChange } from './loanPlan';
 import { LoanSchedule, useChangeText, useRefusalText } from './LoanSchedule';
 import { OriginalRequest } from './OriginalRequest';
 import { type SaveResult, saveChanges } from './saveLoan';
 
 /** A change without its own id yet. */
-export type FirstChange = { kind: 'skip'; month: string } | { kind: 'undo'; month: string; skipId: string };
+export type FirstChange = { kind: 'skip'; month: string; row: string } | { kind: 'undo'; month: string; skipId: string };
 
 /** What came out of the last try to save, as long as it is not everything. */
 interface Partly {
@@ -292,7 +292,7 @@ function Info({ loan, own }: { loan: Loan; own: boolean }) {
   const monthLabel = useMonthLabel();
   const heading = useId();
   const next = loan.next_installment;
-  const last = loan.installments.filter((item) => item.status !== 'CANCELLED').map((item) => item.due_month).sort().at(-1);
+  const last = lastMonth(planOf(loan));
   const facts: Fact[] = [
     { label: t('runLoans.kind'), value: tLoans(`kind.${loan.kind}`) },
     { label: t('runLoans.info.status'), value: tLoans(`stage.${loan.stage}`) },

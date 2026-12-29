@@ -968,8 +968,9 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       const entity = url.searchParams.get('legal_entity_id');
       const status = url.searchParams.get('status');
       const group = url.searchParams.get('pay_group_id');
+      const month = url.searchParams.get('month');
       const items = db.runs
-        .filter((run) => (!entity || run.legal_entity_id === entity) && (!status || run.status === status) && (!group || groupIdOfRun(db, run) === group))
+        .filter((run) => (!month || run.month === month) && (!entity || run.legal_entity_id === entity) && (!status || run.status === status) && (!group || groupIdOfRun(db, run) === group))
         .sort((a, b) => b.month.localeCompare(a.month));
       return HttpResponse.json(paged(items, url, (run) => run.id));
     }),

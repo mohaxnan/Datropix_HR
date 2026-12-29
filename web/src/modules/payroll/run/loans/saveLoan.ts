@@ -2,11 +2,11 @@ import type { ApiClient } from '@datropix/api-client';
 import { type ApiFailure, type CallOutcome, callApi } from '@/lib/apiResult';
 import type { Loan } from '@/modules/loans/loanTypes';
 import { loansApi } from '@/modules/loans/loansApi';
-import { type LoanChange, applyChange, planOf, sameSchedule } from './loanPlan';
+import { type LoanChange, applyChange, onNewRows, planOf, sameSchedule } from './loanPlan';
 
 /**
  * Why the rest was not saved. `stale` = the schedule is another one now (somebody else changed it, or the server planned
- * something else than was shown); `unknown` = no answer came and the loan could not be read again.
+ * something else than was shown); `unknown` = no answer came, and the loan does not show that this change was saved.
  */
 export type StopReason = 'refused' | 'stale' | 'failed' | 'unknown';
 
@@ -23,6 +23,8 @@ export interface SaveResult {
 const wasStale = (failure: ApiFailure) => failure.details.some(({ field, code }) => field === 'schedule_version' && code === 'STALE');
 /** Nothing refused it, so it may have been saved before the answer was lost. */
 const isDoubtful = (failure: ApiFailure) => failure.kind === 'error' && failure.details.length === 0;
+/** The server itself said that it failed: it saved nothing. A gateway or a broken connection cannot know that. */
+const wasAnswered = (failure: ApiFailure) => failure.code !== 'NETWORK' && failure.requestId !== null;
 
 /**
  * Saves the changes one after the other: the server takes one at a time, each on the version the one before gave. It stops at
@@ -31,28 +33,34 @@ const isDoubtful = (failure: ApiFailure) => failure.kind === 'error' && failure.
 export async function saveChanges(client: ApiClient, from: Loan, changes: readonly LoanChange[], typed: string): Promise<SaveResult> {
   const reason = typed.trim() || null;
   let loan = from;
-  for (const [index, change] of changes.entries()) {
-    const at = { saved: changes.slice(0, index), rest: changes.slice(index) };
+  let rest = [...changes];
+  const saved: LoanChange[] = [];
+  while (rest.length > 0) {
+    const change = rest[0]!;
     const plan = planOf(loan);
     const expected = applyChange(plan, change);
-    const seq = plan.open.find((row) => row.month === change.month)?.seq;
-    if (change.kind !== 'undo' && seq == null) return { loan, ...at, stop: { reason: 'stale', failure: NOT_THERE } };
-    const outcome = await send(client, loan, change, seq ?? 0, reason);
-    if (outcome.ok) {
-      loan = outcome.data;
-      continue;
+    const seq = change.kind === 'undo' ? 0 : plan.open.find((row) => row.key === change.row)?.seq;
+    if (seq == null) return { loan, saved, rest, stop: { reason: 'stale', failure: NOT_THERE } };
+    const outcome = await send(client, loan, change, seq, reason);
+    let next = outcome.ok ? outcome.data : null;
+    if (!outcome.ok) {
+      const { failure } = outcome;
+      const doubtful = isDoubtful(failure);
+      const fresh = await callApi(() => loansApi.get(client, loan.id));
+      if (!fresh.ok) return { loan, saved, rest, stop: { reason: doubtful ? 'unknown' : wasStale(failure) ? 'stale' : 'refused', failure } };
+      const moved = fresh.data.schedule_version !== loan.schedule_version;
+      if (doubtful && fresh.data.schedule_version === loan.schedule_version + 1 && expected.ok && sameSchedule(planOf(fresh.data), expected.plan)) next = fresh.data;
+      else {
+        // Without an answer it may still be saved after this look, so an unchanged loan does not say that it was not.
+        const why: StopReason = doubtful ? (moved || !wasAnswered(failure) ? 'unknown' : 'failed') : moved || wasStale(failure) ? 'stale' : 'refused';
+        return { loan: fresh.data, saved, rest, stop: { reason: why, failure } };
+      }
     }
-    const { failure } = outcome;
-    const fresh = await callApi(() => loansApi.get(client, loan.id));
-    if (!fresh.ok) return { loan, ...at, stop: { reason: isDoubtful(failure) ? 'unknown' : wasStale(failure) ? 'stale' : 'refused', failure } };
-    const moved = fresh.data.schedule_version !== loan.schedule_version;
-    if (isDoubtful(failure) && fresh.data.schedule_version === loan.schedule_version + 1 && expected.ok && sameSchedule(planOf(fresh.data), expected.plan)) {
-      loan = fresh.data;
-      continue;
-    }
-    return { loan: fresh.data, ...at, stop: { reason: moved || wasStale(failure) ? 'stale' : isDoubtful(failure) ? 'failed' : 'refused', failure } };
+    saved.push(change);
+    loan = next!;
+    rest = onNewRows(rest.slice(1), expected.ok ? expected.plan : plan, planOf(loan));
   }
-  return { loan, saved: [...changes], rest: [], stop: null };
+  return { loan, saved, rest, stop: null };
 }
 
 const NOT_THERE: ApiFailure = { kind: 'error', code: 'CONFLICT', requestId: null, details: [{ field: 'schedule_version', code: 'STALE' }] };

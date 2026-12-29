@@ -18,3 +18,8 @@ What the loan drawer of the run needs and the server does not have (read on main
 4. **Who asked and who approved, on the loan.** They are only on the approval request, which a payroll officer who is no party to it cannot read (403 / 404).
    The drawer then says so.
 5. **An early payment row.** The response does not tell the money of an early payment from an installment of the same month, so the schedule shows it as "settled" like one.
+   For the preview the page recognises it as the first row of its schedule version, in the month of that version's first installment (review of #971, B1).
+   A field would be safer.
+6. **May this installment change?** (q971-5) A month before the run, which the run takes too, is refused when its own payroll was sent, approved, locked or skipped.
+   The loan does not say so. The page reads the runs of that month in the same entity and pay group; for a person who changed his pay group that can be the
+   wrong run. A `can_change` per installment, like `can_undo` of a skip, would settle it.

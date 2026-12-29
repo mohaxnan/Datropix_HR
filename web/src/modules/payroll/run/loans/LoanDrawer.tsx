@@ -19,6 +19,7 @@ import { PersonHead, SideDrawer, Steps } from '../SideDrawer';
 import { type FirstChange, LoanDetails } from './LoanDetails';
 import { OriginalRequest } from './OriginalRequest';
 import { loanTotal } from './loanItems';
+import { keyOf } from './loanPlan';
 import { isOver, isRunning, loanInRun, readLoans } from './runLoans';
 
 /** How one loan is opened: its first tab, and a change of this month that was asked for on its card. */
@@ -180,7 +181,7 @@ function LoanCard({ loan, month, own, editable, onOpen }: { loan: Loan; month: R
       {editable ? (
         <div className="mt-3.5 grid grid-cols-2 gap-2">
           {due ? (
-            <Button type="button" variant="outline" className="h-11 px-2" aria-haspopup="dialog" onClick={() => onOpen('schedule', { kind: 'skip', month: due.due_month })}>
+            <Button type="button" variant="outline" className="h-11 px-2" aria-haspopup="dialog" onClick={() => onOpen('schedule', { kind: 'skip', month: due.due_month, row: keyOf(due) })}>
               {t('runLoans.skipThis')}
             </Button>
           ) : skipped?.can_undo ? (

@@ -72,10 +72,11 @@ export function changeMonth(db: LoansDb, loan: Loan, kind: LoanChange['kind'], i
   } else {
     if (row?.status !== 'SCHEDULED') throw conflict('installment_seq', 'NOT_OPEN');
     if (row.payroll_run_id && db.runs?.closed(row.payroll_run_id)) throw conflict('installment_seq', 'IN_PAYROLL');
+    if (db.runs?.closedIn(loan.employee_id, row.due_month)) throw conflict('month', 'MONTH_CLOSED');
   }
   const id = loanUuid('a5000000', ++db.seq);
   const month = undone?.month ?? row!.due_month;
-  const change: LoanChange = kind === 'skip' ? { id, kind, month } : kind === 'undo' ? { id, kind, month, skipId } : { id, kind, month, amount: 'amount' in input ? input.amount : 0 };
+  const change: LoanChange = kind === 'skip' ? { id, kind, month, row: String(seq) } : kind === 'undo' ? { id, kind, month, skipId } : { id, kind, month, row: String(seq), amount: 'amount' in input ? input.amount : 0 };
   const result = applyChange(plan, change);
   if (!result.ok) throw WRONG.includes(result.code) ? invalid('amount', result.code) : conflict(FIELD[result.code] ?? 'installment_seq', result.code);
   const written = result.plan.open.filter((one) => one.seq === null);

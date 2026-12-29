@@ -144,6 +144,9 @@ S2 (web, in the run), claude-web, branch `task/T-0279-s2-loans-in-run`. Code in 
 - Sent run, read-only right, own loan: no buttons (three tests under `who may change it, and when`). No settlement in the run.
 - One call per change on the server: a refusal in the middle, a lost answer, a loan changed by somebody else and a run sent meanwhile each say what was saved
   (`what is not saved is never claimed`).
+- Review of #971, fixed with tests: B1 (the money of an early payment is no closed month; the case of `closed_months.rs` stands in `loanPlan.test.ts`), q971-1
+  (after a lost answer "not known", never "not saved"), q971-2 (the look-up leaves the 0.00 rows out), q971-3 (such an undo is refused before saving), q971-4 (a
+  change names its installment, not its month), q971-5 (no change offered in an earlier month whose own payroll is closed).
 - Not built, no server field or route: guarantors (S3). Another monthly amount or start month from this drawer: not built, `reschedule` stays on the loan's page.
   See `reports/issues/2026-12-29_loan-changes-in-one-call.md`.
 

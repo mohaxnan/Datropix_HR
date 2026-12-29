@@ -3638,6 +3638,7 @@
       "added": "New month",
       "was": "Was {{amount}}",
       "inRun": "In this run",
+      "monthClosed": "In this run; its own month is closed",
       "otherRun": "In another run",
       "carried": "Its month has passed",
       "forSkip": "In place of a skipped month"

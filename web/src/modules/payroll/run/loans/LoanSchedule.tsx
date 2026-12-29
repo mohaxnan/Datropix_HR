@@ -9,6 +9,7 @@ import { readUnits } from '@/lib/numbers';
 import { cn } from '@/lib/utils';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import type { Loan } from '@/modules/loans/loanTypes';
+import { useClosedMonths } from './closedMonths';
 import { useLoansTranslation } from '@/modules/loans/useLoansTranslation';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { formatSar, sarInputValue } from '../../payrollModel';
@@ -18,7 +19,7 @@ import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { type LoanChange, type OpenRow, type Plan, type SkippedRow, type Staged, applyAll, planOf, sumOf } from './loanPlan';
 
 /** A change before the page gives it an id. */
-export type NewChange = { kind: 'skip'; month: string } | { kind: 'undo'; month: string; skipId: string } | { kind: 'amount'; month: string; amount: number };
+export type NewChange = { kind: 'skip'; month: string; row: string } | { kind: 'undo'; month: string; skipId: string } | { kind: 'amount'; month: string; row: string; amount: number };
 
 /** The codes of the plan as the loans module says them; another name where the server's field tells them apart. */
 const SAID: Readonly<Record<string, string>> = { NOT_OPEN: 'MONTH_NOT_OPEN', NOTHING_CHANGED: 'SAME_AMOUNT', OUT_OF_RANGE: 'AMOUNT_RANGE' };
@@ -62,7 +63,7 @@ export function LoanSchedule({
   onClear,
 }: {
   loan: Loan;
-  run: Pick<PayrollRun, 'id' | 'month'>;
+  run: PayrollRun;
   /** With the unsaved changes. */
   plan: Plan;
   changes: readonly LoanChange[];
@@ -85,25 +86,32 @@ export function LoanSchedule({
   const heading = useId();
   const [asking, setAsking] = useState<OpenRow | null>(null);
   const stored = planOf(loan);
-  const before = new Map(stored.open.map((row) => [row.month, row.amount]));
+  /** What stands there now: this very installment, else the one of the same month. */
+  const before = (row: OpenRow) => stored.open.find((one) => one.key === row.key && one.month === row.month) ?? stored.open.find((one) => one.month === row.month);
+  /** Months before the run whose own payroll is closed: the server changes nothing in them. */
+  const closedMonths = useClosedMonths(run, editable ? stored.open.filter((row) => row.month < run.month && row.runId === run.id).map((row) => row.month) : []);
   const closed = loan.installments.filter((item) => item.status === 'DEDUCTED' || item.status === 'SETTLED');
   const isNew = (id: string) => changes.some((change) => change.id === id);
   const rows: Row[] = [
     ...closed.map((item): Row => ({ kind: 'closed', month: item.due_month, amount: item.amount, state: item.state })),
     ...plan.open.map((open): Row => {
-      const was = before.get(open.month);
+      const was = before(open)?.amount;
       return { kind: 'open', month: open.month, amount: open.amount, open, was: was === undefined || was === open.amount ? null : was, added: was === undefined };
     }),
     ...plan.skipped.map((skip): Row => ({ kind: 'skipped', month: skip.month, amount: 0, skip, fresh: isNew(skip.id) })),
   ].sort((a, b) => a.month.localeCompare(b.month));
   const last = plan.open.at(-1);
   /** This month and the coming ones, and what this very run takes too; never what another run holds. */
-  const mayChange = (row: OpenRow) => editable && (row.runId === null ? row.month >= run.month : row.runId === run.id);
+  const mayChange = (row: OpenRow) => {
+    const holder = stored.open.find((one) => one.key === row.key)?.runId ?? null;
+    if (!editable || (holder !== null && holder !== run.id)) return false;
+    return row.month >= run.month || (holder === run.id && closedMonths !== null && !closedMonths.includes(row.month));
+  };
   const statusOf = (row: Row): { text: string; note: string | null; unsaved: boolean } => {
     if (row.kind === 'closed') return { text: t(`runLoans.state.${row.state === 'DEDUCTED' ? 'deducted' : row.state === 'SETTLED_EOS' ? 'settledEos' : 'settled'}`), note: null, unsaved: false };
     if (row.kind === 'skipped') return { text: t('runLoans.state.skipped'), note: row.fresh ? t('runLoans.note.unsaved') : null, unsaved: row.fresh };
     const { open, was, added } = row;
-    const note = added ? t('runLoans.note.added') : was !== null ? t('runLoans.note.was', { amount: formatSar(was) }) : open.runId === run.id ? t('runLoans.note.inRun') : open.runId !== null ? t('runLoans.note.otherRun') : open.state === 'CARRIED' ? t('runLoans.note.carried') : open.skip !== null ? t('runLoans.note.forSkip') : null;
+    const note = added ? t('runLoans.note.added') : was !== null ? t('runLoans.note.was', { amount: formatSar(was) }) : open.runId === run.id ? t(closedMonths?.includes(open.month) ? 'runLoans.note.monthClosed' : 'runLoans.note.inRun') : open.runId !== null ? t('runLoans.note.otherRun') : open.state === 'CARRIED' ? t('runLoans.note.carried') : open.skip !== null ? t('runLoans.note.forSkip') : null;
     return { text: t('runLoans.state.waiting'), note, unsaved: added || was !== null };
   };
   return (
@@ -152,9 +160,9 @@ export function LoanSchedule({
                         <RowMenu
                           month={monthLabel(row.month)}
                           items={[
-                            { label: t('runLoans.menu.skip'), onSelect: () => onChange({ kind: 'skip', month: open.month }) },
+                            { label: t('runLoans.menu.skip'), onSelect: () => onChange({ kind: 'skip', month: open.month, row: open.key }) },
                             // Nothing comes after the last month to take the difference.
-                            ...(open === last ? [] : [{ label: t('runLoans.menu.amount'), onSelect: () => setAsking(open) }]),
+                            ...(open.key === last?.key ? [] : [{ label: t('runLoans.menu.amount'), onSelect: () => setAsking(open) }]),
                           ]}
                         />
                       ) : null}
@@ -205,10 +213,10 @@ export function LoanSchedule({
       ) : null}
       {asking ? (
         <AmountDialog
-          key={asking.month}
+          key={asking.key}
           row={asking}
           title={monthLabel(asking.month)}
-          onTry={(halalas) => onTry({ kind: 'amount', month: asking.month, amount: halalas })}
+          onTry={(halalas) => onTry({ kind: 'amount', month: asking.month, row: asking.key, amount: halalas })}
           after={(result) => {
             const now = result.ok ? applyAll(stored, result.changes) : null;
             const end = now?.ok ? now.plan.open.at(-1) : undefined;
@@ -216,7 +224,7 @@ export function LoanSchedule({
           }}
           onClose={() => setAsking(null)}
           onTake={(halalas) => {
-            onChange({ kind: 'amount', month: asking.month, amount: halalas });
+            onChange({ kind: 'amount', month: asking.month, row: asking.key, amount: halalas });
             setAsking(null);
           }}
         />

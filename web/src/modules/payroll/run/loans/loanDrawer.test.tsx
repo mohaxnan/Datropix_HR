@@ -274,6 +274,74 @@ describe('the schedule while the run is open', () => {
     expect(await dialog.findByText('المبلغ أكبر من المتبقي على السلفة.')).toBeInTheDocument();
   });
 
+  it('of two installments in one month, the menu changes the one it stands beside, also after other changes were saved', async () => {
+    const api = await setup({
+      prepare: ({ loans }) => {
+        const { installments } = loans.loans.find((one) => one.note === 'تجهيز المنزل')!;
+        const [last, before] = [installments.at(-1)!, installments.at(-2)!];
+        Object.assign(last, { due_month: at(3), amount: 20_000 });
+        before.amount += 30_000;
+      },
+    });
+    const { user } = api.show();
+    const panel = await openSchedule(api, user);
+    const both = () => [...document.querySelectorAll<HTMLTableRowElement>(`tr[data-month="${at(3)}"]`)];
+    expect(both().map((row) => row.cells[0]!.textContent!.trim())).toEqual(['500.00', '200.00']);
+    await choose(user, at(1), 'تخطّي');
+    await user.click(within(both()[1]!).getByRole('button'));
+    await user.click(await screen.findByRole('menuitem', { name: 'تغيير مبلغ الخصم' }));
+    const dialog = await drawer('تغيير مبلغ الخصم');
+    expect(dialog.getByRole('textbox')).toHaveValue('200.00');
+    await user.clear(dialog.getByRole('textbox'));
+    await user.type(dialog.getByRole('textbox'), '150');
+    await user.click(dialog.getByRole('button', { name: 'موافق' }));
+    await user.click(panel.getByRole('button', { name: 'حفظ التغييرين' }));
+    await waitFor(() => expect(panel.queryByText(/لم يُحفظا/)).toBeNull());
+    expect(panel.queryByRole('alert')).toBeNull();
+    expect(openRows(api).filter(([month]) => month === at(3)).map(([, amount]) => amount)).toEqual([50_000, 15_000]);
+  });
+
+  describe('a month before this one, which the run takes too', () => {
+    const late = (status: 'LOCKED' | 'CALCULATED') => ({ loans, payroll }: { loans: LoansDb; payroll: PayrollDb }) => {
+      const loan = loans.loans.find((one) => one.note === 'تجهيز المنزل')!;
+      Object.assign(loan.installments.find((item) => item.due_month === at(-1))!, { status: 'SCHEDULED', payroll_run_id: null, closed_at: null });
+      const run = payroll.runs.find((one) => one.month === NOW)!;
+      calculate(payroll, run);
+      const own = payroll.runs.find((one) => one.month === at(-1) && one.legal_entity_id === run.legal_entity_id);
+      if (own) own.status = status;
+      else payroll.runs.push({ ...run, id: '90000000-0000-4000-8000-0000000000aa', month: at(-1), status });
+    };
+
+    it('its own payroll is closed: no change is offered, and it says why', async () => {
+      const api = await setup({ prepare: late('LOCKED') });
+      const { user } = api.show();
+      await openSchedule(api, user);
+      await waitFor(() => expect(read(at(-1))[3]).toContain('ورواتب شهره مغلقة'));
+      expect(within(rowOf(at(-1))).queryByRole('button')).toBeNull();
+      expect(within(rowOf(NOW)).getByRole('button')).toBeEnabled();
+    });
+
+    it('its own payroll is open: it is changed like the others', async () => {
+      const api = await setup({ prepare: late('CALCULATED') });
+      const { user } = api.show();
+      await openSchedule(api, user);
+      await waitFor(() => expect(within(rowOf(at(-1))).getByRole('button')).toBeEnabled());
+    });
+
+    it('when that cannot be read, the refusal of the server is said', async () => {
+      const api = await setup({
+        prepare: late('LOCKED'),
+        extra: () => [http.get('*/v1/payroll/runs', ({ request }) => (new URL(request.url).searchParams.get('month') ? HttpResponse.error() : undefined))],
+      });
+      const { user } = api.show();
+      const panel = await openSchedule(api, user);
+      await waitFor(() => expect(within(rowOf(at(-1))).getByRole('button')).toBeEnabled());
+      await choose(user, at(-1), 'تخطّي');
+      await user.click(panel.getByRole('button', { name: 'حفظ التغيير' }));
+      expect(await panel.findByRole('alert')).toHaveTextContent('أُرسلت رواتب هذا الشهر أو اعتُمدت أو أُقفلت');
+    });
+  });
+
   it('closing with unsaved changes asks first', async () => {
     const api = await setup();
     const { user } = api.show();
@@ -383,6 +451,44 @@ describe('what is not saved is never claimed', () => {
     await waitFor(() => expect(panel.queryByRole('alert')).toBeNull());
     expect(read(at(1))[0]).toBe('500.00');
     expect(within(rowOf(at(1))).getByRole('button')).toBeEnabled();
+  });
+
+  it('no answer, and the loan is still as it was: it may be saved later, so not known is said', async () => {
+    const api = await setup({ extra: () => [http.post('*/v1/loans/:id/change-amount', () => HttpResponse.error())] });
+    const { user, panel } = await three(api);
+    await user.click(panel.getByRole('button', { name: 'حفظ 3 تغييرات' }));
+    const alert = await panel.findByRole('alert');
+    expect(alert).toHaveTextContent('حمّل السلفة من جديد');
+    expect(lists(alert).at(-1)).toEqual(['لا يُعرف هل حُفظ:', `قسط ${label(at(1))} يصبح 300.00 ر.س`]);
+    expect(alert).not.toHaveTextContent('لم يُحفظ:');
+    expect(panel.queryByRole('button', { name: /^إجراءات قسط|^حفظ/ })).toBeNull();
+    await user.click(panel.getByRole('button', { name: 'تحميل السلفة من جديد' }));
+    await waitFor(() => expect(panel.queryByRole('alert')).toBeNull());
+    expect(panel.getAllByRole('button', { name: /^إجراءات قسط/ }).length).toBeGreaterThan(0);
+  });
+
+  it('no answer, and the loan has another schedule now: not known is said, never "not saved"', async () => {
+    const api = await setup({
+      extra: ({ loans }) => [
+        http.post('*/v1/loans/:id/change-amount', async ({ params }) => {
+          await loansApi.skipMonth(createMockApiClient(createLoansHandlers(loans)), String(params.id), { installment_seq: 12, schedule_version: 3, reason: null });
+          return HttpResponse.error();
+        }),
+      ],
+    });
+    const { user, panel } = await three(api);
+    await user.click(panel.getByRole('button', { name: 'حفظ 3 تغييرات' }));
+    const alert = await panel.findByRole('alert');
+    expect(lists(alert).map(([title]) => title)).toEqual(['حُفظ:', 'لا يُعرف هل حُفظ:']);
+    expect(alert).not.toHaveTextContent('لم يُحفظ:');
+  });
+
+  it('the server itself says that it failed: not saved, and it can be saved again', async () => {
+    const api = await setup({ extra: () => [http.post('*/v1/loans/:id/change-amount', () => HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: 'r-9', details: [] } }, { status: 500 }))] });
+    const { user, panel } = await three(api);
+    await user.click(panel.getByRole('button', { name: 'حفظ 3 تغييرات' }));
+    expect(lists(await panel.findByRole('alert')).at(-1)![0]).toBe('لم يُحفظ:');
+    expect(panel.getByRole('button', { name: 'حفظ التغيير' })).toBeEnabled();
   });
 
   it('the run is sent meanwhile: the buttons go, and what was chosen is said to be not saved', async () => {
