@@ -237,6 +237,19 @@ describe('what is with employees', () => {
     expect(await screen.findByRole('button', { name: 'Return overdue (1)' })).toBeVisible();
   });
 
+  it('offers the legal entities of every page of the list', async () => {
+    const api = setup([
+      http.get('*/v1/tenancy/legal-entities', ({ request }) => {
+        const at = Number(new URL(request.url).searchParams.get('cursor') ?? 0);
+        const page = { has_more: at < 2, next_cursor: at < 2 ? String(at + 1) : null };
+        return HttpResponse.json({ items: [{ id: `e${at}`, name_ar: `منشأة ${at}`, name_en: `Entity ${at}` }], page });
+      }),
+    ]);
+    api.show(<AssignmentsPage />);
+    const choice = await screen.findByLabelText('Legal entity');
+    expect(within(choice).getAllByRole('option').slice(1).map((option) => option.textContent)).toEqual(['Entity 0', 'Entity 1', 'Entity 2']);
+  });
+
   it('moves the expected return, never into the past, and takes it away', async () => {
     const api = setup();
     api.carWith.expected_return_on = addDays(today, 30);

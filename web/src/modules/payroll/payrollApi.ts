@@ -250,6 +250,8 @@ export const payrollApi = {
   /** Costs the server a whole calculation: only when somebody looks (T-0202). */
   monthCheck: (client: ApiClient, query: { legal_entity_id: string; month: string }) =>
     client.GET('/v1/payroll/months/check', { params: { query } }),
+  /** Every pay group that is on in one month, on one page (T-0278). */
+  monthOverview: (client: ApiClient, query: { month: string }) => client.GET('/v1/payroll/months/overview', { params: { query } }),
   monthState: (client: ApiClient, query: { legal_entity_id: string; month: string }) =>
     client.GET('/v1/payroll/months/state', { params: { query } }),
   underpaidSickLeave: (client: ApiClient) => client.GET('/v1/payroll/underpaid-sick-leave'),

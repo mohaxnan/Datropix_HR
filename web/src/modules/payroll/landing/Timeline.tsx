@@ -10,8 +10,8 @@ import type { PayrollRun } from '../payrollTypes';
 import { Sar } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { GroupMenu } from './GroupMenu';
-import { type GroupRow, alertOf, barOf, byEntity, daysOf, isWeekend, periodOf, startOf, statusOf } from './landingModel';
-import { MonthAlert, RunFacts, StartButton, StatusChips, textLinkClasses, usePeriod } from './parts';
+import { type GroupRow, type StepPeople, alertOf, barOf, byEntity, daysOf, isWeekend, periodOf, startOf, statusOf, stepPeopleOf } from './landingModel';
+import { MonthAlert, RunFacts, StartButton, StatusChips, StepAvatar, textLinkClasses, usePeriod } from './parts';
 import type { GroupTasks } from './useGroupTasks';
 
 declare module 'react' {
@@ -25,7 +25,7 @@ declare module 'react' {
 type RowName = { name: string; beside: string | null };
 
 /** The groups of a month over four weeks: how each stands, the days it pays, and what comes next. On a phone the days are left out. */
-export function Timeline({ rows, month, today, nameOf, entityName, tasks }: { rows: readonly GroupRow[]; month: string; today: string; nameOf: (row: GroupRow) => RowName; entityName: (id: string) => string; tasks: GroupTasks }) {
+export function Timeline({ rows, month, today, nameOf, entityName, stepPeople, tasks }: { rows: readonly GroupRow[]; month: string; today: string; nameOf: (row: GroupRow) => RowName; entityName: (id: string) => string; stepPeople: ReadonlyMap<string, StepPeople>; tasks: GroupTasks }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const period = usePeriod();
@@ -50,7 +50,7 @@ export function Timeline({ rows, month, today, nameOf, entityName, tasks }: { ro
             {entityName(entity) === '—' ? null : <h3 className="border-b border-border bg-muted px-3.5 py-2 text-control font-semibold">{entityName(entity)}</h3>}
             <ul className="divide-y divide-border">
               {own.map((row) => (
-                <TimelineRow key={row.group.id} row={row} name={nameOf(row).name} beside={row.group.is_default ? nameOf(row).beside : null} month={month} today={today} days={days} tasks={tasks} />
+                <TimelineRow key={row.group.id} row={row} name={nameOf(row).name} beside={row.group.is_default ? nameOf(row).beside : null} month={month} today={today} days={days} step={stepPeopleOf(row, month, today, stepPeople)} tasks={tasks} />
               ))}
             </ul>
           </section>
@@ -60,13 +60,19 @@ export function Timeline({ rows, month, today, nameOf, entityName, tasks }: { ro
   );
 }
 
-function TimelineRow({ row, name, beside, month, today, days, tasks }: { row: GroupRow; month: string; today: string; days: readonly string[]; tasks: GroupTasks } & RowName) {
+function TimelineRow({ row, name, beside, month, today, days, step, tasks }: { row: GroupRow; month: string; today: string; days: readonly string[]; /** Whom the step waits for. */ step: StepPeople | null; tasks: GroupTasks } & RowName) {
   const { t } = usePayrollTranslation();
   const alertId = useId();
   const { group, run } = row;
   const alert = alertOf(row, month);
   const start = startOf(row, month, today);
   const status = statusOf(run, row.later);
+  const stepName =
+    run?.status === 'APPROVED'
+      ? t('runPage.state.approved')
+      : status === 'none' || status === 'preparing' || status === 'review' || status === 'toPay' || status === 'confirmed'
+        ? t(`landing.step.${status}`)
+        : null;
   return (
     <li className="relative flex max-md:flex-col md:min-h-40" data-group-row={group.id}>
       <div className="flex w-50 shrink-0 flex-col items-start gap-2 border-border px-3.5 py-3.5 max-md:w-full max-md:pe-14 md:border-e">
@@ -89,8 +95,15 @@ function TimelineRow({ row, name, beside, month, today, days, tasks }: { row: Gr
       </div>
       <div className="flex w-45 shrink-0 flex-col items-center gap-2 border-border px-3 py-3.5 text-center max-md:w-full max-md:items-stretch md:border-s">
         <GroupMenu group={group} name={name} month={month} tasks={tasks} trial={start === 'open'} className="absolute end-2 top-2.5 border border-border" />
-        {/* The name keeps clear of the menu in the corner. */}
-        <p className="text-sm font-medium max-md:hidden md:mt-9">{stepName()}</p>
+        {stepName ? (
+          <div className="flex flex-col items-center gap-1.5 max-md:hidden">
+            <StepAvatar step={step} group={name} />
+            <p className="text-sm font-medium">{stepName}</p>
+          </div>
+        ) : (
+          // The rest keeps clear of the menu in the corner.
+          <div className="h-9 max-md:hidden" />
+        )}
         {run ? <RunFacts run={run} className="md:items-center" /> : null}
         {run ? (
           <Button asChild className="max-md:h-11">
@@ -106,11 +119,6 @@ function TimelineRow({ row, name, beside, month, today, days, tasks }: { row: Gr
       </div>
     </li>
   );
-
-  function stepName() {
-    if (run?.status === 'APPROVED') return t('runPage.state.approved');
-    return status === 'none' || status === 'preparing' || status === 'review' || status === 'toPay' || status === 'confirmed' ? t(`landing.step.${status}`) : null;
-  }
 }
 
 /** Who a calculated run pays and who it leaves out; before the calculation neither is known. */

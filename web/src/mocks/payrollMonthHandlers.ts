@@ -1,11 +1,12 @@
+import type { Schemas } from '@datropix/api-client';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { shiftMonth } from '@/modules/leave/leaveModel';
 import type { CheckPerson, CheckReason, MonthCheck, MonthState, MonthStep } from '@/modules/payroll/monthModel';
 import type { PayrollRun, Payslip } from '@/modules/payroll/payrollTypes';
 import type { OpenDifference, OpenDifferenceSum } from '@/modules/payroll/waiting/waitingModel';
-import { unrunMonthsOf } from './payGroupsMock';
+import { defaultGroupOf, groupIdOfRun, payGroupsOf, unrunMonthsOf } from './payGroupsMock';
 import { type PayrollDb, calculate, contractOf, paidIn } from './payrollHandlers';
-import type { PeopleDb } from './peopleData';
+import { MOCK_LEGAL_ENTITIES, type PeopleDb } from './peopleData';
 
 type MockEmployee = PeopleDb['employees'][number];
 
@@ -46,9 +47,9 @@ const ref = ({ id, employee_code, full_name_ar, full_name_en }: MockEmployee) =>
 const isOpen = (run: PayrollRun | null) => !run || run.status === 'DRAFT' || run.status === 'CALCULATED';
 const ABOUT_THE_MONTH = new Set(['ATTENDANCE_PARTIAL', 'NO_ATTENDANCE_RECORDED', 'ATTENDANCE_NOT_CONFIRMED', 'ATTENDANCE_SOURCE_CHANGED']);
 
-/** The run of the month, or one that exists only for this answer. */
+/** The run of the default pay group in the month, or one that exists only for this answer. */
 function runFor(db: PayrollDb, entity: string, month: string): { run: PayrollRun | null; calculated: PayrollRun } {
-  const run = db.runs.find((one) => one.legal_entity_id === entity && one.month === month) ?? null;
+  const run = db.runs.find((one) => one.legal_entity_id === entity && one.month === month && groupIdOfRun(db, one) === defaultGroupOf(db, entity).id) ?? null;
   const next = shiftMonth(month, 1);
   const last = new Date(Date.parse(`${next}-01T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
   const blank = { id: 'check-only', legal_entity_id: entity, month, period_start: `${month}-01`, period_end: last } as PayrollRun;
@@ -144,6 +145,34 @@ function openDifferences(db: PayrollDb, url: URL) {
   return HttpResponse.json({ sum: sumOf(rows), ...pageOf(rows, url) });
 }
 
+/** As `month_overview.rs`: the groups that are on, their people and their run. `left_out` and `next_step` are not worked out here: no page reads them. */
+function overview(db: PayrollDb, month: string, only: string | null): Schemas['PayrollMonthOverview'] {
+  for (const entity of MOCK_LEGAL_ENTITIES) defaultGroupOf(db, entity.id);
+  const groups = payGroupsOf(db)
+    .groups.filter((group) => group.active && (!only || group.legal_entity_id === only))
+    .sort((a, b) => a.legal_entity_id.localeCompare(b.legal_entity_id) || Number(b.is_default) - Number(a.is_default) || a.name_ar.localeCompare(b.name_ar, 'ar'));
+  return {
+    month,
+    month_over: db.today >= `${shiftMonth(month, 1)}-01`,
+    items: groups.map((group) => {
+      const own = db.runs.filter((run) => groupIdOfRun(db, run) === group.id);
+      const unclosed = own.filter((run) => run.month < month && !run.is_trial && run.status !== 'LOCKED' && run.status !== 'SKIPPED').sort((a, b) => a.month.localeCompare(b.month))[0];
+      return {
+        pay_group_id: group.id,
+        legal_entity_id: group.legal_entity_id,
+        name_ar: group.name_ar,
+        name_en: group.name_en,
+        is_default: group.is_default,
+        people_count: paidIn(db, { legal_entity_id: group.legal_entity_id, pay_group_id: group.id, month } as PayrollRun).length,
+        run: own.find((run) => run.month === month) ?? null,
+        left_out: null,
+        next_step: null,
+        blocked_by: unclosed ? { run_id: unclosed.id, month: unclosed.month, status: unclosed.status } : null,
+      };
+    }),
+  };
+}
+
 function state(db: PayrollDb, entity: string, month: string): MonthState {
   const { run, calculated } = runFor(db, entity, month);
   const waiting = [...(db.month?.reasons?.values() ?? [])].flat().filter(({ code }) => /^(LEAVE|CORRECTION|LOAN_CHANGE)_WAITING$/.test(code)).length;
@@ -197,6 +226,11 @@ export function createPayrollMonthHandlers(db: PayrollDb): RequestHandler[] {
   };
   return [
     http.get('*/v1/payroll/months/check', ({ request }) => (db.month?.busy ? refuse(409, 'CONFLICT', 'month', 'PAYROLL_BUSY') : read(request.url, check))),
+    http.get('*/v1/payroll/months/overview', ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      const month = query.get('month') ?? '';
+      return /^\d{4}-\d{2}$/.test(month) ? HttpResponse.json(overview(db, month, query.get('legal_entity_id'))) : refuse(400, 'VALIDATION_FAILED', 'month', 'INVALID_FORMAT');
+    }),
     http.get('*/v1/payroll/months/state', ({ request }) => read(request.url, state)),
     http.get('*/v1/payroll/open-differences', ({ request }) => openDifferences(db, new URL(request.url))),
   ];

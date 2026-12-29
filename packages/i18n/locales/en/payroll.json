@@ -3370,7 +3370,9 @@
       "title": "No groups in this month",
       "text": "There is no active payroll group and no run in this month.",
       "searchTitle": "No group has this name",
-      "search": "Try another name or clear the search."
+      "search": "Try another name or clear the search.",
+      "stateTitle": "No groups in this state",
+      "state": "No group of this month has the chosen status."
     },
     "health": {
       "title": "Payroll status",
@@ -3430,8 +3432,30 @@
     },
     "filter": {
       "button": "Filter",
-      "on": "Filter on: {{name}}"
+      "on": "Filter on: {{name}}",
+      "anyState": "All states",
+      "clear": "Clear the status filter",
+      "states": {
+        "late": "Earlier month not closed",
+        "none": "Not started",
+        "preparing": "In preparation",
+        "review": "In review",
+        "confirmed": "Confirmed",
+        "skipped": "Skipped",
+        "missing": "No run"
+      }
     },
+    "employees": "Number of employees",
+    "employeesFailed": "The number of employees in the groups could not be read. Only calculated runs show one.",
+    "waitsFor": "Waiting for",
+    "lateUnknown": "For some of the groups shown it could not be checked whether an earlier month is open, so not all of them may be late.",
+    "count": {
+      "missing": "The number leaves out: {{names}}. How many people they pay is not known before the run is calculated.",
+      "skipped": "The people of a skipped month are not counted.",
+      "old": "Groups with the number of an old calculation that has to be repeated: {{n}}.",
+      "oldRow": "From an old calculation"
+    },
+    "waitsForMore": "and {{n}} more",
     "retry": "Try again",
     "lostGroup": "The group in the link does not exist or is turned off, so no new run was opened. Start the run from the row of the group you want.",
     "entities": {
