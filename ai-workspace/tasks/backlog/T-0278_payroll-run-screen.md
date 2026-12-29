@@ -290,6 +290,8 @@ Branch `task/T-0278-s6-edit-salary`, on main with #970. Closes line 17. The row 
   dated pay is changed.
 - q970-14, until the server keeps the last day of an allowance: every allowance says when it ends or that it has no end; stopping one with a last day says that the
   day is lost when it is given back; an end that changed meanwhile is named.
+- Build: with #976 and #977 the payroll strings of both languages passed the 500 kB limit of one file (507.0). They are one file per language now
+  (`vite.config.ts`); both are still downloaded. Next step, not done: load only the chosen language.
 - Sentences with amounts use `RiyalText`; names that people typed are marked with `typed`.
 - Code: `web/src/modules/payroll/run/salary/`; mock with the rules of the server: `web/src/mocks/salaryChangeMock.ts`.
 
