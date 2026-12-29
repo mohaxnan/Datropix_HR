@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { PayGroup } from '../payGroups/payGroupsModel';
 import type { PayrollRun } from '../payrollTypes';
-import { GROUP_STATES, type StepPeople, alertOf, barOf, currentMonthOf, daysOf, employeesIn, employeesOf, filterRuns, hasState, isPutOff, isWeekend, monthSteps, putOff, readGroupState, rowOf, rowsOf, startOf, statusOf, stepPeopleOf } from './landingModel';
+import { GROUP_STATES, type StepPeople, alertOf, barOf, currentMonthOf, daysOf, employeesIn, employeesOf, filterRuns, hasState, isPutOff, mayBeLate, isWeekend, monthSteps, putOff, readGroupState, rowOf, rowsOf, startOf, statusOf, stepPeopleOf } from './landingModel';
 
 const TODAY = '2026-12-29';
 const group = (id: string, active = true) => ({ id, legal_entity_id: 'e', name_ar: id, name_en: null, is_default: false, active }) as PayGroup;
@@ -121,15 +121,31 @@ describe('the filter by state', () => {
   });
 });
 
-it('the people of a group: the calculation, else the count of the month; a sum only when every part is known', () => {
+it('late or not is unsure only without a run, without an earlier open month, and where the answer is missing', () => {
+  expect(mayBeLate(row([]), '2026-12', ['e'])).toBe(true);
+  expect(mayBeLate(row([]), '2026-12', [])).toBe(false);
+  expect(mayBeLate(row([run('2026-12')]), '2026-12', ['e'])).toBe(false);
+  expect(mayBeLate(row([run('2026-11', { status: 'DRAFT' })]), '2026-12', ['e'])).toBe(false);
+  expect(mayBeLate(row([run('2027-01')]), '2026-12', ['e'])).toBe(true);
+});
+
+it('the people of a group: the calculation, else the count of the month; a sum says what is not in it', () => {
   const people = new Map([['g', 7]]);
   expect(employeesOf(row([]), people)).toBe(7);
   expect(employeesOf(row([run('2026-12', { status: 'DRAFT', calculated_at: null, employee_count: 0 })]), people)).toBe(7);
   expect(employeesOf(row([run('2026-12', { employee_count: 5 })]), people)).toBe(5);
   expect(employeesOf(row([]), null)).toBeNull();
-  expect(employeesIn([row([]), row([run('2026-12', { employee_count: 5 })])], people)).toBe(12);
-  expect(employeesIn([row([]), rowOf(group('off', false), [], '2026-12')], people)).toBeNull();
-  expect(employeesIn([], null)).toBe(0);
+  expect(employeesIn([row([]), row([run('2026-12', { employee_count: 5 })])], people)).toEqual({ count: 12, missing: [], old: 0, skipped: 0 });
+  expect(employeesIn([], null).count).toBe(0);
+  // What is not known is left out by name, and is never a zero.
+  const off = rowOf(group('off', false), [], '2026-12');
+  expect(employeesIn([row([]), off], people)).toEqual({ count: 7, missing: [off], old: 0, skipped: 0 });
+  expect(employeesIn([off], people).count).toBeNull();
+  // A skipped month pays nobody, whatever was calculated before.
+  const skipped = row([run('2026-12', { status: 'SKIPPED', employee_count: 5 })]);
+  expect(employeesOf(skipped, people)).toBeNull();
+  expect(employeesIn([row([]), skipped], people)).toEqual({ count: 7, missing: [], old: 0, skipped: 1 });
+  expect(employeesIn([row([run('2026-12', { status: 'CALCULATED', employee_count: 5, needs_recalculation: true })])], people)).toMatchObject({ count: 5, old: 1 });
 });
 
 it('the person of a step is named only for the run the server speaks of, and where something can be done', () => {

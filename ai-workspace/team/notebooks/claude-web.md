@@ -2149,3 +2149,4 @@
 - `months/overview` gives figures only; rows come from all groups and all runs. `months/state` speaks of the default pay group only (the mock too, now).
 - A `Tooltip.Trigger asChild` around a menu or popover trigger overwrites its `data-state`: style by `aria-expanded`.
 - Sample groups for pictures: a temporary seed in `createDemoApiClient`, never committed; the mock data has default groups only.
+- A filter on something read later needs a third answer: yes, no, not known yet. `useApiLoad` shows the old answer for one render after its question changes: keep the question with the answer.

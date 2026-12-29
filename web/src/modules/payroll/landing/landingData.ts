@@ -32,32 +32,36 @@ export function useLandingData(groupId?: string) {
   }, [client, groupId]);
 }
 
-/** How many people each group pays in the month, by group; known without a run. Only groups that are on. */
+/** How many people each group pays in the month, by group; known without a run. Only groups that are on. `people` is never of another month. */
 export function useGroupPeople(month: string) {
   const client = useApiClient();
-  return useApiLoad<ReadonlyMap<string, number>>(async () => {
+  const { state, reload } = useApiLoad<{ month: string; people: ReadonlyMap<string, number> }>(async () => {
     const answer = await payrollApi.monthOverview(client, { month });
     if (!answer.response.ok || !answer.data) return { error: answer.error, response: answer.response };
-    return { data: new Map(answer.data.items.map((item) => [item.pay_group_id, item.people_count])), response: answer.response };
+    return { data: { month, people: new Map(answer.data.items.map((item) => [item.pay_group_id, item.people_count])) }, response: answer.response };
   }, [client, month]);
+  return { people: state.status === 'ready' && state.data.month === month ? state.data.people : null, failed: state.status === 'failed', reload };
 }
 
 type MonthState = Schemas['PayrollMonthState'];
 
 /** `failed`: the legal entities whose answer could not be read. */
 interface MonthStates {
+  /** The question answered: an answer to another one is not shown. */
+  key: string;
   states: MonthState[];
   failed: string[];
 }
 
-const NONE: MonthStates = { states: [], failed: [] };
+const NONE: Omit<MonthStates, 'key'> = { states: [], failed: [] };
 const AT_ONCE = 6;
 
 /** Where the month stands in each legal entity; a few are asked at a time. */
 function useMonthStates(entities: readonly string[], month: string) {
   const client = useApiClient();
+  const key = `${month} ${entities.join(' ')}`;
   const { state, reload } = useApiLoad<MonthStates>(async () => {
-    const found: MonthStates = { states: [], failed: [] };
+    const found: MonthStates = { key, states: [], failed: [] };
     for (let from = 0; from < entities.length; from += AT_ONCE) {
       const asked = entities.slice(from, from + AT_ONCE);
       const answers = await Promise.all(asked.map((id) => callApi(() => payrollApi.monthState(client, { legal_entity_id: id, month }))));
@@ -67,8 +71,9 @@ function useMonthStates(entities: readonly string[], month: string) {
       });
     }
     return { data: found, response: new Response() };
-  }, [client, entities.join(' '), month]);
-  return { ...(state.status === 'ready' ? state.data : NONE), loading: state.status === 'loading' && entities.length > 0, reload };
+  }, [client, key]);
+  const answer = state.status === 'ready' && state.data.key === key ? state.data : null;
+  return { states: (answer ?? NONE).states, failed: (answer ?? NONE).failed, loading: !answer && entities.length > 0, reload };
 }
 
 const entitiesOf = (groups: readonly PayGroup[]) => [...new Set(groups.map((group) => group.legal_entity_id))];
@@ -76,6 +81,8 @@ const entitiesOf = (groups: readonly PayGroup[]) => [...new Set(groups.map((grou
 interface UnrunMonths {
   months: PayGroupUnrunMonth[];
   failed: string[];
+  /** The legal entities whose answer is not here, not yet or not at all. */
+  unread: string[];
   /** The answer is not here yet: whether an earlier month comes first is not known. */
   loading: boolean;
   /** The month of the legal entities asked. */
@@ -88,8 +95,9 @@ interface UnrunMonths {
  * nobody can be placed elsewhere. An answer that cannot be read is named, never taken for "no such month".
  */
 export function useUnrunMonths(groups: readonly PayGroup[], month: string): UnrunMonths {
-  const read = useMonthStates(entitiesOf(groups).filter((id) => hasOwnGroups(groups, id)), month);
-  return { ...read, months: read.states.flatMap(unrunGroupsOf) };
+  const asked = entitiesOf(groups).filter((id) => hasOwnGroups(groups, id));
+  const read = useMonthStates(asked, month);
+  return { ...read, unread: read.loading ? asked : read.failed, months: read.states.flatMap(unrunGroupsOf) };
 }
 
 /**

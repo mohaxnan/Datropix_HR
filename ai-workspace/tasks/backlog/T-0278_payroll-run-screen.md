@@ -298,7 +298,8 @@ Not checked: a real run with more than 30 people (paging past page 1 was checked
 
 **S5b, landing page closer to the reference (2026-12-29, claude-web, branch `task/T-0278-s5b-landing-parity`).**
 - Avatar above the step name (desktop): whom the step waits for, names at a press, from `months/state`. The server says it for the default group only; any other row, or a step without a name, shows a neutral figure.
-- "Number of employees" over the groups shown and in the list: the calculated run, else `people_count` of `months/overview`. "—" and a retry when a part is not known.
+- "Number of employees" over the groups shown and in the list: the calculated run, else `people_count` of `months/overview`. "—" and a retry when the overview cannot be read; a group nobody can count is left out by name, a skipped month adds nobody, a number of an old calculation is called so (q973-2, q973-3).
+- Asked for late groups, the page waits for `months/state`; after a failure it keeps the groups in question with a retry (q973-1).
 - Filter button: legal entity (as before) and state (`?state=`: words of the chip, and "earlier month not closed"). The choice of filters is ours.
 - The alert, the row buttons by state and the hover words were there since S5; now each has a test. In the list a group and its alert are one table body. The row actions stay in sight while their panel is open.
 - All legal entities are read, page after page (`useLegalEntities`, q964-6). Rows still come from all groups and all runs, the overview gives figures only (q965-1).

@@ -14,7 +14,7 @@ import { useMonthLabel } from '@/modules/time/timeUi';
 import { useDeletedRun } from './DeleteRun';
 import { GroupList } from './landing/GroupList';
 import { useGroupPeople, useLandingData, useStepPeople, useUnrunMonths } from './landing/landingData';
-import { GROUP_STATES, type GroupRow, type GroupState, employeesIn, hasState, readGroupState, rowsOf } from './landing/landingModel';
+import { GROUP_STATES, type GroupRow, type GroupState, employeesIn, hasState, mayBeLate, readGroupState, rowsOf } from './landing/landingModel';
 import { EntitiesFailure, FormSwitch, GroupFilter, MonthSwitch, useRowName } from './landing/parts';
 import { Timeline } from './landing/Timeline';
 import { useGroupTasks } from './landing/useGroupTasks';
@@ -84,9 +84,21 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view }, only
         return normalize(`${name} ${beside ?? ''} ${item.name_ar} ${item.name_en ?? ''}`).includes(words);
       })
     : rows;
-  const shown = only ? named.filter((row) => hasState(row, month, only)) : named;
-  const counted = people.state.status === 'ready' ? people.state.data : null;
-  const employees = employeesIn(shown, counted);
+  const unsure = (row: GroupRow) => mayBeLate(row, month, unrun.unread);
+  // Asked for the late ones, a group nobody can tell about yet is not "none": it is waited for, or shown as not known.
+  const shown = only ? named.filter((row) => hasState(row, month, only) || (only === 'late' && unsure(row))) : named;
+  const someUnsure = only === 'late' && shown.some(unsure);
+  const reading = state.status === 'loading' || entities.load.state.status === 'loading' || (someUnsure && unrun.loading);
+  const employees = employeesIn(shown, people.people);
+  /** The month overview is not here, and some group has no other number. */
+  const uncounted = people.people === null && employees.missing.length > 0;
+  const notes = uncounted
+    ? []
+    : [
+        ...(employees.missing.length > 0 ? [t('landing.count.missing', { names: employees.missing.map(({ group: item }) => nameOf(item).name).join(t('landing.health.join')) })] : []),
+        ...(employees.skipped > 0 ? [t('landing.count.skipped')] : []),
+        ...(employees.old > 0 ? [t('landing.count.old', { n: employees.old })] : []),
+      ];
   const show = (next: Parameters<typeof PAYROLL_PATHS.monthRuns>[0]) => navigate(PAYROLL_PATHS.monthRuns({ entity, month, view, state: only, ...next }), { replace: true });
 
   return (
@@ -125,11 +137,11 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view }, only
           ) : null}
           {data && rows.length > 0 ? (
             <p className="text-control text-muted-foreground" aria-live="polite">
-              {t('landing.employees')}: <span className="font-semibold text-foreground tabular-nums">{employees ?? '—'}</span>
+              {t('landing.employees')}: <span className="font-semibold text-foreground tabular-nums">{reading || uncounted ? '—' : (employees.count ?? '—')}</span>
             </p>
           ) : null}
           {entities.list.length > 1 || entity || rows.length > 1 || only ? (
-            <GroupFilter entity={entity} entities={entities} state={only} states={GROUP_STATES.filter((state) => rows.some((row) => hasState(row, month, state)))} onChange={show} />
+            <GroupFilter entity={entity} entities={entities} state={only} states={GROUP_STATES.filter((item) => rows.some((row) => hasState(row, month, item) || (item === 'late' && unsure(row))))} onChange={show} />
           ) : null}
         </div>
         <FormSwitch
@@ -142,7 +154,16 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view }, only
           onChange={(next) => show({ view: next })}
         />
       </div>
-      {data && employees === null && people.state.status === 'failed' ? (
+      {data && !reading && notes.length > 0 ? <p className="mb-3.5 text-xs text-muted-foreground">{notes.join(' ')}</p> : null}
+      {someUnsure && !reading ? (
+        <InlineMessage tone="warning" role="alert" className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
+          <p className="min-w-0 flex-1 basis-60">{t('landing.lateUnknown')}</p>
+          <Button type="button" variant="outline" className="max-md:h-11" onClick={unrun.reload}>
+            {t('landing.retry')}
+          </Button>
+        </InlineMessage>
+      ) : null}
+      {data && uncounted && people.failed ? (
         <InlineMessage tone="warning" role="alert" className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
           <p className="min-w-0 flex-1 basis-60">{t('landing.employeesFailed')}</p>
           <Button type="button" variant="outline" className="max-md:h-11" onClick={people.reload}>
@@ -151,11 +172,11 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view }, only
         </InlineMessage>
       ) : null}
       <h2 className="sr-only">{t('landing.groups', { month: monthLabel(month) })}</h2>
-      {state.status === 'loading' || entities.load.state.status === 'loading' ? (
-        <LoadingState lines={6} />
-      ) : state.status === 'failed' ? (
+      {state.status === 'failed' ? (
         <ApiFailureState failure={state.failure} onRetry={reload} />
-      ) : state.data.groups.length === 0 ? (
+      ) : reading || !data ? (
+        <LoadingState lines={6} />
+      ) : data.groups.length === 0 ? (
         <EmptyState icon={BanknoteIcon} title={t('groups.emptyTitle')} description={t('groups.empty')} />
       ) : only && named.length > 0 && shown.length === 0 ? (
         <div role="status">
@@ -175,7 +196,7 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view }, only
           <EmptyState icon={BanknoteIcon} title={t(typed ? 'landing.empty.searchTitle' : 'landing.empty.title')} description={t(typed ? 'landing.empty.search' : 'landing.empty.text')} />
         </div>
       ) : view === 'list' ? (
-        <GroupList rows={shown} month={month} today={today} nameOf={rowName} people={counted} tasks={tasks} />
+        <GroupList rows={shown} month={month} today={today} nameOf={rowName} people={people.people} tasks={tasks} />
       ) : (
         <Timeline rows={shown} month={month} today={today} nameOf={rowName} entityName={entities.name} stepPeople={steps.of} tasks={tasks} />
       )}

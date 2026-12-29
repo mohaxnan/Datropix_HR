@@ -106,16 +106,34 @@ export function hasState(row: GroupRow, month: string, state: GroupState): boole
 export const readGroupState = (search: string): GroupState | null => GROUP_STATES.find((state) => state === new URLSearchParams(search).get('state')) ?? null;
 
 /**
+ * Whether the row is late is not known: the months never run of its legal entity are still read, or could not be. Every
+ * other state comes from the runs alone, and those are all here or the page shows no rows.
+ */
+export const mayBeLate = (row: GroupRow, month: string, unread: readonly string[]): boolean =>
+  !row.run && unread.includes(row.group.legal_entity_id) && !hasState(row, month, 'late');
+
+/**
  * The people of a group in the month: those the calculated run covers, else those it pays as the month overview counts
- * them. Null = the server does not say (a group that is off has no count without a calculation).
+ * them. Null = nobody can say (a group that is off has no count without a calculation), or the month was skipped and
+ * pays nobody.
  */
 export const employeesOf = ({ group, run }: Pick<GroupRow, 'group' | 'run'>, people: ReadonlyMap<string, number> | null): number | null =>
-  run?.calculated_at ? run.employee_count : (people?.get(group.id) ?? null);
+  run?.status === 'SKIPPED' ? null : run?.calculated_at ? run.employee_count : (people?.get(group.id) ?? null);
 
-/** The same over several groups; null when one of them is not known: a part would pass for the whole. */
-export function employeesIn(rows: readonly GroupRow[], people: ReadonlyMap<string, number> | null): number | null {
-  const counts = rows.map((row) => employeesOf(row, people));
-  return counts.reduce<number | null>((sum, count) => (sum === null || count === null ? null : sum + count), 0);
+/** The number is that of a calculation that is out of date. */
+export const isOldCount = ({ run }: Pick<GroupRow, 'run'>): boolean => !!run?.calculated_at && run.status !== 'SKIPPED' && run.needs_recalculation;
+
+/** The people of several groups, and what the number leaves out or takes from an old calculation. */
+export function employeesIn(rows: readonly GroupRow[], people: ReadonlyMap<string, number> | null) {
+  const paying = rows.filter(({ run }) => run?.status !== 'SKIPPED');
+  const missing = paying.filter((row) => employeesOf(row, people) === null);
+  return {
+    /** Null when no group has a known number. */
+    count: paying.length > 0 && missing.length === paying.length ? null : paying.reduce((sum, row) => sum + (employeesOf(row, people) ?? 0), 0),
+    missing,
+    old: paying.filter(isOldCount).length,
+    skipped: rows.length - paying.length,
+  };
 }
 
 /** Whom the step to do now waits for: at most ten by name, `count` of them all. */

@@ -6,7 +6,7 @@ import { useMonthLabel } from '@/modules/time/timeUi';
 import { PAYROLL_PATHS } from '../paths';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { GroupMenu } from './GroupMenu';
-import { type GroupRow, alertOf, employeesOf, startOf, statusOf } from './landingModel';
+import { type GroupRow, alertOf, employeesOf, isOldCount, startOf, statusOf } from './landingModel';
 import { MonthAlert, RunFacts, StartButton, StatusChips } from './parts';
 import type { GroupTasks } from './useGroupTasks';
 
@@ -55,7 +55,10 @@ function ListRow({ row, name, beside, month, today, employees, tasks }: { row: G
           <StatusChips run={run} later={row.later} />
           {run ? <RunFacts run={run} className="mt-1" /> : null}
         </td>
-        <td className={`${bodyCell} tabular-nums`}>{employees ?? '—'}</td>
+        <td className={`${bodyCell} tabular-nums`}>
+          {employees ?? '—'}{' '}
+          {isOldCount(row) ? <span className="block text-xs text-muted-foreground">{t('landing.count.oldRow')}</span> : null}
+        </td>
         <td className={bodyCell}>
           <span className="flex items-center justify-end gap-2">
             {!run ? (
