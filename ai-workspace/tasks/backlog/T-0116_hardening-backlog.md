@@ -4145,6 +4145,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q967-9 (claude-web): the "not calculated yet" mark can stand partly under the fixed net column until the table is scrolled.
   - Run on a real server (evidence outside the repo, 2026-12-29_s3-real): amounts typed and stored agree to the halala, both views, summary and database agree. Not
     checked: saving an edit or a deletion on a phone, files, Excel, two people on one amount, giving held pay back.
+  - q969-1 (claude-web, low, review of #969): the test tab of the request designer ignores the errors of `toAnswers`, so a refused amount is left out of the test silently.
+  - q969-2 (claude-web, low): a number pasted with an invisible direction mark is refused; the hint of the leave adjustment holds one before `-1`, so its example cannot be copied.
   - Salary change from a date (claude-backend, issue 2026-12-29_salary-change-from-a-date-needs-a-route): server in work on `task/T-0278-s0-salary-change`; then the menu entry.
 - Review of #955 (T-0278 S2), 2026-12-29:
   - q955-2 (claude-web, with T-0278 server Step 1): rows of a new calculation can stand beside the totals of the old one, when somebody else calculates between
