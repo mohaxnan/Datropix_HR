@@ -3,6 +3,7 @@
 //! - [`employees_for_period`]: the employees of one legal entity employed in a period, with the
 //!   contract that pays them (the latest contract started on or before the period end and not ended
 //!   before its start) — no names, no identity numbers;
+//! - [`employed_in_period`]: the same people of every legal entity at once, only who and where (T-0278);
 //! - [`bank_details`]: where the salary goes (IBAN, payroll card or foreign account by the employee's salary
 //!   destination, T-0244 S8) + national id / iqama of employees, decrypted for the WPS bank file ONLY. The caller
 //!   must hold the export permission and must never log the values;
@@ -52,6 +53,39 @@ pub struct PayrollEmployee {
     pub gosi_prior_periods: Option<bool>,
 }
 
+/// SQL condition: the employee `e` is one payroll counts as employed at some point in `$3..=$4`. The one rule of
+/// [`employees_for_period`] and [`employed_in_period`]. Only literals are joined.
+macro_rules! employed_in_period {
+    () => {
+        " e.hire_date <= $4 AND (e.end_date IS NULL OR e.end_date >= $3) \
+           AND (e.status = 'ACTIVE' OR e.end_date IS NOT NULL) "
+    };
+}
+
+/// (employee, his legal entity) of everybody [`employees_for_period`] gives for `from..=to`, for one legal entity or
+/// for all of them in one query.
+pub async fn employed_in_period(
+    tx: &mut TenantTx,
+    legal_entity_id: Option<Uuid>,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Vec<(Uuid, Uuid)>, AppError> {
+    sqlx::query_as(concat!(
+        "SELECT e.id, e.legal_entity_id FROM employees e \
+         WHERE e.tenant_id = $1 AND e.legal_entity_id IS NOT NULL \
+           AND ($2::uuid IS NULL OR e.legal_entity_id = $2) AND",
+        employed_in_period!(),
+        "ORDER BY e.id"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(legal_entity_id)
+    .bind(from)
+    .bind(to)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list who is employed in a period"))
+}
+
 /// Every employee of `legal_entity_id` employed at some point in `from..=to` (only `employee_id`
 /// when given), by employee code.
 pub async fn employees_for_period(
@@ -61,7 +95,7 @@ pub async fn employees_for_period(
     to: NaiveDate,
     employee_id: Option<Uuid>,
 ) -> Result<Vec<PayrollEmployee>, AppError> {
-    let rows = sqlx::query(
+    let rows = sqlx::query(concat!(
         "SELECT e.id, e.employee_code, e.nationality, e.hire_date, e.end_date, e.legal_entity_id, \
                 e.gosi_prior_periods, c.id AS contract_id, c.basic_salary, c.housing_allowance, c.other_allowances, c.weekly_hours \
          FROM employees e \
@@ -70,11 +104,11 @@ pub async fn employees_for_period(
              WHERE tenant_id = e.tenant_id AND employee_id = e.id AND start_date <= $4 \
                AND (end_date IS NULL OR end_date >= $3) \
              ORDER BY start_date DESC, created_at DESC LIMIT 1) c ON true \
-         WHERE e.tenant_id = $1 AND e.legal_entity_id = $2 AND e.hire_date <= $4 \
-           AND (e.end_date IS NULL OR e.end_date >= $3) AND (e.status = 'ACTIVE' OR e.end_date IS NOT NULL) \
-           AND ($5::uuid IS NULL OR e.id = $5) \
-         ORDER BY e.employee_code",
-    )
+         WHERE e.tenant_id = $1 AND e.legal_entity_id = $2 AND",
+        employed_in_period!(),
+        "AND ($5::uuid IS NULL OR e.id = $5) \
+         ORDER BY e.employee_code"
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(legal_entity_id)
     .bind(from)

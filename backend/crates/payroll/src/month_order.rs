@@ -28,12 +28,14 @@
 //! `payroll_runs_check_skip`, migration 0101). Both writes need `payroll.run.manage` and are audited; the
 //! reason stays under RLS and is never logged.
 
+use std::collections::HashMap;
+
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{Datelike, NaiveDate};
 use db::TenantTx;
 use kernel::AppError;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -93,6 +95,53 @@ fn month_of(start: NaiveDate) -> String {
     format!("{:04}-{:02}", start.year(), start.month())
 }
 
+/// The oldest earlier month of a pay group that is neither LOCKED nor SKIPPED: a new run waits for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayrollUnclosedMonth {
+    /// `YYYY-MM`.
+    #[cfg_attr(feature = "openapi", schema(pattern = r"^\d{4}-\d{2}$"))]
+    pub month: String,
+    pub run_id: Uuid,
+    pub status: RunStatus,
+}
+
+/// For each of `pay_groups`, its oldest live run before the month starting `month_start` that is neither LOCKED nor
+/// SKIPPED; a group without one is not in the map. THE rule behind [`PREVIOUS_UNCLOSED`]: [`refuse_unclosed`] refuses
+/// with it and the month overview shows it ([`crate::month_overview`]). A trial run never counts.
+pub(crate) async fn oldest_unclosed(
+    tx: &mut TenantTx,
+    pay_groups: &[Uuid],
+    month_start: NaiveDate,
+) -> Result<HashMap<Uuid, PayrollUnclosedMonth>, AppError> {
+    let rows: Vec<(Uuid, Uuid, NaiveDate, String)> = sqlx::query_as(
+        "SELECT DISTINCT ON (pay_group_id) pay_group_id, id, period_start, status FROM payroll_runs \
+         WHERE tenant_id = $1 AND pay_group_id = ANY($2) AND period_start < $3 \
+           AND status NOT IN ('LOCKED', 'SKIPPED') AND NOT is_trial \
+         ORDER BY pay_group_id, period_start",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(pay_groups)
+    .bind(month_start)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find the earlier open payroll months"))?;
+    rows.into_iter()
+        .map(|(group, run_id, start, status)| {
+            let status = RunStatus::from_db(&status).ok_or_else(AppError::internal)?;
+            let month = month_of(start);
+            Ok((
+                group,
+                PayrollUnclosedMonth {
+                    month,
+                    run_id,
+                    status,
+                },
+            ))
+        })
+        .collect()
+}
+
 /// Per pay group (T-0250 S1): only the runs of `pay_group_id` count.
 /// 409 `month` [`EARLIER_THAN_LATEST`] when `legal_entity_id` has a run after the month starting `month_start`,
 /// and 409 `month` PREVIOUS_UNCLOSED while a run of it before that month is neither LOCKED nor SKIPPED. Called by [`crate::runs::create`] in its transaction; the lock it takes
@@ -129,30 +178,20 @@ pub(crate) async fn refuse_unclosed(
         ));
         return Err(error);
     }
-    let open: Option<(NaiveDate, String)> = sqlx::query_as(
-        "SELECT period_start, status FROM payroll_runs \
-         WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start < $3 \
-           AND status NOT IN ('LOCKED', 'SKIPPED') AND NOT is_trial AND pay_group_id = $4 \
-         ORDER BY period_start LIMIT 1",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(legal_entity_id)
-    .bind(month_start)
-    .bind(pay_group_id)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(query_failed("find an earlier open payroll month"))?;
+    let open = oldest_unclosed(tx, &[pay_group_id], month_start)
+        .await?
+        .remove(&pay_group_id);
     match open {
         None => Ok(()),
-        Some((start, status)) => {
+        Some(open) => {
             let mut error = conflict(
                 "An earlier payroll month of this legal entity is not locked or skipped yet; close it first.",
                 "month",
                 PREVIOUS_UNCLOSED,
             );
             error.details.push(field_error(
-                format!("previous_month:{}", month_of(start)),
-                &status,
+                format!("previous_month:{}", open.month),
+                open.status.db_value(),
             ));
             Err(error)
         }
