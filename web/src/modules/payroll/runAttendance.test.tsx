@@ -17,7 +17,7 @@ import { payrollApi } from './payrollApi';
 import { notPricedOf } from './payrollModel';
 import { readRepeats } from './runAttendance';
 import type { PayLine, Payslip } from './payrollTypes';
-import { closePanel, openAttendance, openNotes, openSheetState, sheetChip } from './run/runPageTestKit';
+import { closePanel, openAttendance, openNotes, openSheetState, runAction, sheetChip } from './run/runPageTestKit';
 
 // Payroll takes attendance from the confirmed sheet (T-0149 part 4b).
 vi.setConfig({ testTimeout: 30_000 });
@@ -160,6 +160,22 @@ describe('sending', () => {
     expect(within(alert).getByRole('link', { name: 'Open the attendance sheet' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(api.sent).toEqual([]);
+  });
+
+  it('refused for an open sheet, confirmed, then opened again: nothing was refused for it this time (q957-2)', async () => {
+    const api = await setup();
+    const { user } = api.show();
+    await sheetSays('Waiting');
+    await user.click(screen.getByRole('button', { name: 'Send run for approval' }));
+    await screen.findByText('The run was not sent for approval.');
+    api.confirm();
+    await runAction(user, 'Recalculate');
+    await sheetSays('Confirmed');
+    expect(screen.queryByText('The run was not sent for approval.')).toBeNull();
+    api.reopen();
+    await runAction(user, 'Recalculate');
+    await sheetSays('Waiting');
+    expect(screen.queryByText('The run was not sent for approval.')).toBeNull();
   });
 
   it('confirmed meanwhile: calculate again right there, see what changed, then it is sent', async () => {

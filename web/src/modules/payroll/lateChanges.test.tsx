@@ -11,9 +11,9 @@ import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
 import { PayrollRunPage } from './PayrollRunPage';
-import { lateDifferences, latePeopleOf, lockRefusalOf } from './lateChanges';
+import { type LateChanges, lateDifferences, lateNow, latePeopleOf, lockRefusalOf } from './lateChanges';
 import { payrollApi } from './payrollApi';
-import type { Payslip } from './payrollTypes';
+import type { PayrollRun, Payslip } from './payrollTypes';
 import { closePanel, openLine } from './run/runPageTestKit';
 
 // The pay changed after the calculation: sending (T-0217) and locking (T-0219) are refused with who and why.
@@ -107,6 +107,24 @@ describe('sending a run whose pay changed', () => {
     expect(api.run.status).toBe('REVIEWED');
   });
 
+  it('calculated elsewhere, then the pay changes again: nothing was refused for that yet (q957-2)', async () => {
+    const closed = { error: { code: 'CONFLICT', message: 'x', request_id: null, details: [{ field: 'status', code: 'RUN_NOT_OPEN' }] } };
+    let elsewhere = false;
+    const api = await setup([http.post('*/v1/payroll/runs/:runId/calculate', () => (elsewhere ? HttpResponse.json(closed, { status: 409 }) : undefined))]);
+    const { user } = api.show();
+    await screen.findByRole('button', { name: 'إرسال المسير للموافقة' });
+    await api.raise();
+    await send(user);
+    const alert = await screen.findByText(/^لم يُرسل المسير للاعتماد/);
+    // The page learns of the newer calculation, and of a change after it, from its next answer.
+    elsewhere = true;
+    api.run.calculated_at = '2099-01-01T00:00:00Z';
+    api.run.needs_recalculation = true;
+    await user.click(screen.getByRole('button', { name: 'أعد الحساب' }));
+    await waitFor(() => expect(alert).not.toBeInTheDocument());
+    expect(screen.queryByText(/^لم يُرسل المسير للاعتماد/)).toBeNull();
+  });
+
   it('the payslips cannot be read: the calculation still counts, and the words say what is missing', async () => {
     const changed = { field: 'employee:EMP-0001', code: 'LOAN_CHANGED' };
     let refused = false;
@@ -162,6 +180,19 @@ describe('locking a run whose pay changed', () => {
     expect((await openLine(user, 'Details')).getByText(/^Net was/)).toHaveTextContent('(+300.00 SAR)');
     await closePanel(user);
     expect(screen.getByRole('button', { name: 'Send run for approval' })).toBeEnabled();
+  });
+
+  it('refused on a page that shows an older calculation: the reason stays (q957-2)', async () => {
+    const api = await setup();
+    approveRun(api.db, api.run.id);
+    const { user } = api.show(ALL, 'en');
+    await screen.findByRole('button', { name: 'Lock run' });
+    // Opened, calculated and approved again elsewhere, then his pay changed.
+    api.run.calculated_at = '2099-01-01T00:00:00Z';
+    await api.raise();
+    await lock(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent('The run was not locked and went back to Calculated.');
+    expect((await openLine(user, 'Details')).getByRole('listitem')).toHaveTextContent(`(${api.person.employee_code})`);
   });
 
   it('who may lock but not calculate reads who does it', async () => {
@@ -240,6 +271,15 @@ describe('reading the refusal', () => {
     expect(lockRefusalOf(entries)).toEqual([]);
     expect(lockRefusalOf(failure([{ field: 'status', code: 'NOT_APPROVED' }]))).toBeNull();
     expect(lockRefusalOf(failure([changed]))).toEqual([]);
+  });
+
+  it('belongs to one calculation: a later change does not bring it back after a newer one', () => {
+    const run = (calculated_at: string, needs_recalculation: boolean) => ({ status: 'CALCULATED', calculated_at, needs_recalculation }) as PayrollRun;
+    const late: LateChanges = { step: 'refused', at: 'send', people: [], count: 1, calculatedAt: '2026-12-02T08:00:00Z' };
+    expect(lateNow(late, run('2026-12-02T08:00:00Z', true))).toBe(late);
+    expect(lateNow(late, run('2026-12-02T08:00:00.000000Z', true))).toBe(late);
+    expect(lateNow(late, run('2026-12-02T09:00:00Z', false))).toBeNull();
+    expect(lateNow(late, run('2026-12-02T09:00:00Z', true))).toBeNull();
   });
 
   it('before and after: who came, who left, and who moved without being named', () => {

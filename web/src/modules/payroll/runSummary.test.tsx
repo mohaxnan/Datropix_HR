@@ -225,6 +225,11 @@ describe('run summary model', () => {
     ]);
   });
 
+  it('the salary items stand in the order of the table (T-0278)', () => {
+    const came = ['OTHER', 'PHONE', 'X1', 'TRANSPORT', 'HOUSING', 'BASIC'].map((code) => item({ group: 'FIXED_PAY', code }));
+    expect(itemsByGroup(came)[0]!.items.map(({ code }) => code)).toEqual(['BASIC', 'HOUSING', 'TRANSPORT', 'PHONE', 'X1', 'OTHER']);
+  });
+
   it('maps failures to what the panel shows', () => {
     const failure = (kind: 'denied' | 'error', code: string, details: Array<{ field: string; code: string }> = []) => ({ kind, code, requestId: null, details });
     expect(summaryProblemOf(failure('denied', 'FORBIDDEN'))).toBe('hidden');

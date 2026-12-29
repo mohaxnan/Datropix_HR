@@ -11,6 +11,7 @@ import { usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { Sar, moneyClasses, tdClasses, thClasses } from './payrollUi';
 import type { PayrollRun } from './payrollTypes';
+import { inPayOrder } from './run/runPageModel';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 // The run summary (T-0244 S1): what an approver reads at a glance. Every figure is the server's
@@ -31,9 +32,10 @@ export function summaryGroupOf(item: Pick<Item, 'group' | 'kind'>): SummaryGroup
   return item.kind === 'DEDUCTION' ? 'DEDUCTION' : item.kind === 'EMPLOYER' ? 'EMPLOYER' : 'EARNING';
 }
 
-/** The items under their groups, in the server's order inside each group; empty groups are left out. */
+/** The items under their groups, the salary items in the order of the table (`inPayOrder`), the others as the server sent them; empty groups are left out. */
 export function itemsByGroup(items: readonly Item[]): Array<{ group: SummaryGroup; items: Item[] }> {
-  return SUMMARY_GROUPS.map((group) => ({ group, items: items.filter((item) => summaryGroupOf(item) === group) })).filter(
+  const ordered = inPayOrder(items);
+  return SUMMARY_GROUPS.map((group) => ({ group, items: ordered.filter((item) => summaryGroupOf(item) === group) })).filter(
     (entry) => entry.items.length > 0,
   );
 }
