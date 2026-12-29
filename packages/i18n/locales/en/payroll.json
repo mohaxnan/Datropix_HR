@@ -3867,7 +3867,7 @@
       "noMatch": "Nobody matches the search.",
       "remove": "Remove",
       "removeTitle": "Remove employees from \"{{group}}\"",
-      "removeAbout": "The group \"{{home}}\" pays them from the month you choose on; the months before it stay with this group.",
+      "removeAbout": "The group \"{{home}}\" pays them from the month you choose on; nothing changes in the months before it.",
       "removeList": "Who will be removed",
       "pickTitle": "Choose the employees",
       "pickAbout": "Choose among the employees of {{entity}} whom \"{{group}}\" pays. Their current group pays the months before the chosen one. Create this group's run for that month, or they will not be paid for it.",
