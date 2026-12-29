@@ -1,6 +1,7 @@
 import { daysBetween } from '@datropix/date-utils';
 import { type UnsentFiles, noUnsentFiles, unsentIds, unsentProblem } from '@/components/attachments';
 import { toLatinDigits } from '@/lib/digits';
+import { readUnits } from '@/lib/numbers';
 import type { Chain, FieldType, FormField, PublishIssue, ShowIf } from '../approvalsTypes';
 
 /**
@@ -34,15 +35,11 @@ const CHOICE_TYPES: ReadonlySet<FieldType> = new Set(['SINGLE_CHOICE', 'MULTI_CH
 // Numbers: NUMBER answers are integers in units of 10^-decimals, AMOUNT answers integers in halalas.
 
 /** "1,250.5" / "١٢٥٠٫٥" → 125050 with 2 decimals; null when it is not a number with at most `decimals` places. */
-export function parseDecimal(text: string, decimals: number): number | null {
-  const latin = toLatinDigits(text.trim()).replace(/[,،\s]/g, '').replace('٫', '.');
-  const match = /^(-?)(\d{1,13})(?:\.(\d+))?$/.exec(latin);
-  if (!match) return null;
-  const fraction = match[3] ?? '';
-  if (fraction.length > decimals) return null;
-  const units = Number(match[2]) * 10 ** decimals + Number(fraction.padEnd(decimals, '0') || '0');
-  return match[1] ? -units : units;
-}
+export const parseDecimal = (text: string, decimals: number): number | null => readUnits(text, { decimals, digits: 13, signed: true });
+
+/** How such a number is written, for a value that cannot be read (i18n key). */
+export const numberProblem = (type: FieldType, decimals: number) =>
+  type === 'AMOUNT' ? 'approvals:rd.answer.amount' : decimals > 0 ? 'approvals:rd.answer.number' : 'approvals:rd.answer.whole';
 
 /** 125050 with 2 decimals → "1250.50" (for an input); `grouped` → "1,250.50". */
 export function formatUnits(units: number, decimals: number, grouped = false): string {
@@ -246,8 +243,8 @@ export function validateFieldDraft(
       if (type === 'NUMBER') field.decimals = decimals;
       const min = draft.min.trim() ? parseDecimal(draft.min, decimals) : null;
       const max = draft.max.trim() ? parseDecimal(draft.max, decimals) : null;
-      if (draft.min.trim() && min === null) set('min', 'approvals:rd.field.err.number');
-      if (draft.max.trim() && max === null) set('max', 'approvals:rd.field.err.number');
+      if (draft.min.trim() && min === null) set('min', numberProblem(type, decimals));
+      if (draft.max.trim() && max === null) set('max', numberProblem(type, decimals));
       if (min !== null && max !== null && max < min) set('max', 'approvals:rd.field.err.max_below_min');
       field.min = min;
       field.max = max;
@@ -506,7 +503,7 @@ export function toAnswers(
       case 'NUMBER':
       case 'AMOUNT': {
         const units = parseDecimal(String(value), unitDecimals(field));
-        if (units === null) errors[key] = field.field_type === 'AMOUNT' ? 'approvals:rd.answer.amount' : 'approvals:rd.answer.number';
+        if (units === null) errors[key] = numberProblem(field.field_type, unitDecimals(field));
         else if ((field.min !== null && field.min !== undefined && units < field.min) || (field.max !== null && field.max !== undefined && units > field.max)) {
           errors[key] = 'approvals:rd.answer.range';
         } else answers[key] = units;

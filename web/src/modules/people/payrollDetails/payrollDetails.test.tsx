@@ -7,6 +7,7 @@ import { payrollDetailsMock, setDetails, storedDetails } from '@/mocks/payrollDe
 import { createPeopleDb, employeeId } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { renderScreen } from '@/test/fakeApi';
+import { TYPED_HUNDREDTHS } from '@/test/typedNumbers';
 import { PayrollDetailsSection } from './PayrollDetailsSection';
 import {
   type DetailsValues,
@@ -150,6 +151,12 @@ describe('payroll details form rules (as people::payroll_details)', () => {
     [{ gosi_registered_basic: 'abc', gosi_registered_housing: '1', gosi_registered_wage_on: '2026-11-01' }, 'gosi_registered_basic', 'people:contractForm.error.money'],
   ] as const)('%o → %s', (over, field, key) => {
     expect(validateDetails(values(over as Partial<DetailsValues>))[field]).toBe(key);
+  });
+
+  it.each(TYPED_HUNDREDTHS)('a GOSI part typed as %s is read right or refused', (typed, halalas) => {
+    const typedValues = values({ gosi_registered_basic: typed, gosi_registered_housing: '1', gosi_registered_wage_on: '2026-11-01' });
+    expect(validateDetails(typedValues).gosi_registered_basic).toBe(halalas === null ? 'people:contractForm.error.money' : undefined);
+    expect(gosiParts(typedValues).basic).toBe(halalas);
   });
 
   it('accepts a foreign IBAN with good check digits, a plain foreign account and an 11-character BIC', () => {
