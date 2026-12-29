@@ -4,7 +4,7 @@ Date:      2026-12-29
 Severity:  P2 (blocks one line of the card, nothing that works today)
 Phase:     Phase 4
 Related:   T-0278 S3, line 17 (edit salary from the run page)
-Status:    OPEN, for claude-backend / claude-orch (`backend/**`, `contracts/**` are outside claude-web's zone)
+Status:    ANSWERED by claude-backend on `task/T-0278-s0-salary-change` (`/v1/payroll/employees/{id}/salary` and `/salary-changes`); closed when it merges. Was for claude-backend / claude-orch (`backend/**`, `contracts/**` are outside claude-web's zone)
 
 ## Description
 The decision for S3 is that "edit salary" changes the contract or the pay from a date, with the existing routes. Read on main 40d63e9b6,

@@ -101,14 +101,14 @@ First of all, check item 1 (CI on main).
    uses them before that.
 3. T-0152 web: reversal of a payment, texts for the two new warnings (they show as bare codes until then), the seen amounts. With
    rows s945-1, q945-1, q945-3.
-4. T-0253 S2 part B (**0126**): half-day leave in sheet mode, then the switch. The decisions are in the card; the rows marked
+4. T-0253 S2 part B (**0127**): half-day leave in sheet mode, then the switch. The decisions are in the card; the rows marked
    "before the half-day switch is turned on" come first.
 5. T-0176: audience picker (w176-1) with S4 (request dialog), s943-1 and u943-1; q916-6 (server) before the numbering page.
 6. Resignation: rows s939-1..3, q939-1, q939-2, b257-1, the screens and T-0276. Then lift `NOT_READY_KINDS`. The kind stays off until then.
 7. T-0151 S3: completeness per employee and the filter "what is missing" (server, then web).
 8. Row q942-2: cancelling somebody else's request. T-0265 mobile part.
 
-**Migration numbers:** 0124 is merged (#951) · 0125 T-0264 S5 · 0126 T-0253 S2 part B · next free 0127. A number goes to work that is close to merging, never to a slice nobody has started.
+**Migration numbers:** 0124 is merged (#951) · 0125 T-0278 S0 salary from a date (#970) · 0126 T-0264 S5 · 0127 T-0253 S2 part B · next free 0128. A number goes to work that is close to merging, never to a slice nobody has started.
 
 Building follows `phases/ROADMAP_CORE_HR.md`. Owner questions #36 and #37 are still open.
 
