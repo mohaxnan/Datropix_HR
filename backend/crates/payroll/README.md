@@ -269,7 +269,8 @@ waived_at`, 0105, never held again; custody WAIVED, the employee told). Refused 
 it gives it up and is marked for recalculation. A loan installment is found through its skip (`loans::lifecycle::moved_by_skip`),
 also after later changes of the loan, and only the skipped amount is settled; its refusals: INSTALLMENT_DEDUCTED,
 INSTALLMENT_SETTLED, INSTALLMENT_CHANGED, LOAN_REPLANNED, LOAN_NOT_ACTIVE, SKIP_UNDONE. A month opened and skipped again lists
-once more what its earlier skip moved and what still waits; nothing moves twice. Attendance differences are settled outside on their sheet (0065 move),
+once more what its earlier skip moved and what still waits (or a new plan replaced: LOAN_REPLANNED); nothing moves twice. The run
+is not deleted while such an installment waits (409 `run` SKIP_MOVED_LOANS). Attendance differences are settled outside on their sheet (0065 move),
 moved installments on their loan (409 `kind` NO_ACTION). A difference added to a skipped month's salary goes to the next
 run, as one of a locked month does (`attendance_difference::locked_months`). Each run shows `previous_month_skipped`.
 

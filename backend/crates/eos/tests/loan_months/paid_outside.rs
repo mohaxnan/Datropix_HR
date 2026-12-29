@@ -352,7 +352,10 @@ async fn two_installments_of_one_loan_in_one_month_are_both_recorded() {
         "UPDATE loan_installments SET due_month = DATE '2027-01-01' WHERE loan_id = $1 AND seq = 2";
     as_admin(&w, plan, &[both]).await;
     let (january, items) = company_skips(&w, "2027-01").await;
-    let items = loan_items(&items);
+    assert_eq!(loan_items(&items).len(), 2);
+    // Opened and skipped again: both are listed once more, and each settles its own.
+    open_again(&w, january).await;
+    let items = loan_items(&skip_run(&w, january).await);
     assert_eq!(items.len(), 2);
     for item in items {
         record(&w, january, item).await.unwrap();
@@ -561,22 +564,6 @@ async fn a_month_skipped_again_lists_nothing_that_does_not_wait() {
     w.db.drop_database().await;
 }
 
-/// A paid-out loan of the other employee: three times 200 SAR from January.
-async fn other_loan(w: &World) -> Uuid {
-    let wanted = input(None, 60_000, 3, "2027-01");
-    let loan = approved(w, &w.hr, &wanted).await.id;
-    let paid = DisburseInput {
-        paid_on: civil(2026, 12, 11),
-        method: PayoutMethod::Cash,
-        reference: None,
-        note: None,
-    };
-    loans::lifecycle::disburse(&w.loans, &caller(&w.owner), &meta(), loan, &paid)
-        .await
-        .unwrap();
-    loan
-}
-
 /// The officer skipped the month on one loan himself: this run never moved that installment, so it is not listed. The
 /// other loan's is, and each item settles its own.
 #[tokio::test]
@@ -614,5 +601,212 @@ async fn a_month_skipped_again_mixes_no_loans() {
         assert_eq!(number(&w, DEDUCTED, loan).await, taken);
         assert_eq!(loan_of(&w, loan).await.outstanding.halalas(), 0);
     }
+    w.db.drop_database().await;
+}
+
+async fn delete(w: &World, run: Uuid) -> Result<(), AppError> {
+    payroll::run_delete::delete(&w.payroll, &caller(&w.hr), &meta(), run).await
+}
+
+/// The run that skipped the month and was opened is kept while what it moved waits: nothing else would list it. Both
+/// ways out work.
+#[tokio::test]
+async fn a_run_whose_skip_moved_installments_is_not_deleted_while_they_wait() {
+    let w = world().await;
+    let plan = loan(&w, 3, "2027-01").await.id;
+    let (run, _) = skipped(&w, "2027-01").await;
+    open_again(&w, run).await;
+    refused(delete(&w, run).await, "run", "SKIP_MOVED_LOANS");
+    let preview = payroll::run_delete::preview(&w.payroll, &caller(&w.hr), run).await;
+    refused(preview, "run", "SKIP_MOVED_LOANS");
+    // (a) The month is skipped again, and the installment recorded.
+    let again = loan_items(&skip_run(&w, run).await);
+    record(&w, run, again[0]).await.unwrap();
+    let runs = [("2027-02", 500), ("2027-03", 500), ("2027-04", 0)];
+    ends(&w, plan, "01:0 02:500 03:500 04:500", 1000, &runs).await;
+    w.db.drop_database().await;
+
+    // (b) The loan's skip is undone; a new run of the month deducts the installment.
+    let w = world().await;
+    let plan = loan(&w, 3, "2027-01").await.id;
+    let (run, _) = skipped(&w, "2027-01").await;
+    open_again(&w, run).await;
+    let now = loan_of(&w, plan).await;
+    undo(&w, &now, "2027-01").await.unwrap();
+    delete(&w, run).await.unwrap();
+    let runs = [("2027-01", 500), ("2027-02", 500), ("2027-03", 500)];
+    ends(&w, plan, "01:500 02:500 03:500", 1500, &runs).await;
+    lock_month(&w, "2027-04").await;
+    w.db.drop_database().await;
+}
+
+/// The undo and the delete at the same moment: the run goes only when nothing waits any more.
+#[tokio::test]
+async fn an_undo_and_a_delete_at_the_same_moment_never_lose_an_installment() {
+    let w = world().await;
+    let plan = loan(&w, 3, "2027-01").await.id;
+    for _ in 0..8 {
+        let (run, _) = skipped(&w, "2027-01").await;
+        open_again(&w, run).await;
+        let now = loan_of(&w, plan).await;
+        let (undone, deleted) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            tokio::join!(undo(&w, &now, "2027-01"), delete(&w, run))
+        })
+        .await
+        .unwrap();
+        if let Err(error) = &undone {
+            assert_eq!(code(error), "PAYROLL_BUSY");
+            refused(deleted, "run", "SKIP_MOVED_LOANS");
+            undo(&w, &now, "2027-01").await.unwrap();
+            delete(&w, run).await.unwrap();
+        } else if let Err(error) = deleted {
+            assert_eq!(code(&error), "SKIP_MOVED_LOANS");
+            delete(&w, run).await.unwrap();
+        }
+        let schedule = "01:500 02:500 03:500";
+        assert_eq!(show(&loan_of(&w, plan).await), schedule);
+    }
+    w.db.drop_database().await;
+}
+
+/// 500 SAR taken outside, recorded on the loan's page as an early payment.
+async fn paid_early(w: &World, loan: Uuid) {
+    let now = loan_of(w, loan).await;
+    let paid = payment(&now, 50_000, None);
+    settle(&w.loans, &caller(&w.hr), &meta(), loan, Some(&paid))
+        .await
+        .unwrap();
+}
+
+/// What the runs from `from` on deduct, SAR, until the loan is repaid.
+async fn deducted(w: &World, loan: Uuid, from: &[&str]) -> Vec<i64> {
+    let mut taken = Vec::new();
+    for month in from {
+        let run = lock_month(w, month).await;
+        let line = payslip_line(w, run, w.senior, LINE).await.unwrap_or(0);
+        taken.push(line / 100);
+    }
+    let done = loan_of(w, loan).await;
+    assert_balanced(&done);
+    assert_eq!(done.stage, LoanStage::Repaid);
+    taken
+}
+
+/// The loan got a new plan while the month was open. Skipped again, the month still lists the installment and says so
+/// with the next step, as it does when the month was never opened.
+#[tokio::test]
+async fn a_month_skipped_again_after_a_new_plan_still_lists_the_installment() {
+    let w = world().await;
+    let plan = loan(&w, 3, "2027-01").await.id;
+    let (run, _) = skipped(&w, "2027-01").await;
+    open_again(&w, run).await;
+    let now = loan_of(&w, plan).await;
+    reschedule_from(&w, &now, "2027-02").await.unwrap();
+    let again = loan_items(&skip_run(&w, run).await);
+    assert_eq!(again.len(), 1);
+    refuses(&w, plan, run, again[0], "LOAN_REPLANNED").await;
+    paid_early(&w, plan).await;
+    assert_eq!(loan_of(&w, plan).await.outstanding.halalas(), 100_000);
+    let months = ["2027-02", "2027-03", "2027-04", "2027-05"];
+    assert_eq!(deducted(&w, plan, &months).await, [500, 500, 0, 0]);
+    w.db.drop_database().await;
+}
+
+/// A new plan put an installment into the month that was skipped, and the month was skipped again: the loan shows only
+/// the later skip. The smaller amount of the first one can still be recorded as an early payment.
+#[tokio::test]
+async fn the_amount_of_a_skip_that_a_new_plan_covers_can_be_paid_early() {
+    let w = world().await;
+    let plan = loan(&w, 3, "2027-01").await;
+    amount(&w, &plan, "2027-01", 10_000).await.unwrap();
+    let plan = plan.id;
+    let (run, _) = skipped(&w, "2027-01").await;
+    open_again(&w, run).await;
+    let now = loan_of(&w, plan).await;
+    reschedule_from(&w, &now, "2027-01").await.unwrap();
+    let again = loan_items(&skip_run(&w, run).await);
+    assert_eq!(again.len(), 2);
+    let now = loan_of(&w, plan).await;
+    let less = payment(&now, 9_999, None);
+    let less = settle(&w.loans, &caller(&w.hr), &meta(), plan, Some(&less)).await;
+    refused(less, "amount", "BELOW_ONE_INSTALLMENT");
+    let paid = payment(&now, 10_000, None);
+    settle(&w.loans, &caller(&w.hr), &meta(), plan, Some(&paid))
+        .await
+        .unwrap();
+    let now = loan_of(&w, plan).await;
+    assert_balanced(&now);
+    assert_eq!(now.outstanding.halalas(), 140_000);
+    w.db.drop_database().await;
+}
+
+/// The one path that lists nothing (T-0116, l951-6): a new plan, then the run deleted, made and skipped again. HR
+/// records the early payment on the loan himself; the balance and the later runs are right.
+#[tokio::test]
+async fn after_a_new_plan_and_a_deleted_run_the_early_payment_keeps_the_loan_right() {
+    let w = world().await;
+    let plan = loan(&w, 3, "2027-01").await.id;
+    let (run, _) = skipped(&w, "2027-01").await;
+    open_again(&w, run).await;
+    let now = loan_of(&w, plan).await;
+    reschedule_from(&w, &now, "2027-02").await.unwrap();
+    delete(&w, run).await.unwrap();
+    let (_, items) = company_skips(&w, "2027-01").await;
+    assert!(loan_items(&items).is_empty());
+    paid_early(&w, plan).await;
+    assert_eq!(loan_of(&w, plan).await.outstanding.halalas(), 100_000);
+    let months = ["2027-02", "2027-03", "2027-04", "2027-05"];
+    assert_eq!(deducted(&w, plan, &months).await, [500, 500, 0, 0]);
+    w.db.drop_database().await;
+}
+
+/// The employee belongs to another legal entity by the time the month is skipped again: what this run moved of his
+/// loan is listed on it all the same.
+#[tokio::test]
+async fn an_employee_who_left_the_legal_entity_keeps_his_moved_installment_listed() {
+    let w = world().await;
+    let plan = loan(&w, 3, "2027-01").await.id;
+    let (run, _) = skipped(&w, "2027-01").await;
+    open_again(&w, run).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "WITH other AS (INSERT INTO legal_entities (tenant_id, name_ar, name_en) \
+         SELECT tenant_id, 'منشأة أخرى', 'Second Synthetic Co' FROM employees WHERE id = $1 RETURNING id) \
+         UPDATE employees SET legal_entity_id = (SELECT id FROM other) WHERE id = $1",
+    )
+    .bind(w.senior)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    refused(delete(&w, run).await, "run", "SKIP_MOVED_LOANS");
+    let again = loan_items(&skip_run(&w, run).await);
+    assert_eq!(again.len(), 1);
+    record(&w, run, again[0]).await.unwrap();
+    assert_eq!(loan_of(&w, plan).await.outstanding.halalas(), 100_000);
+    w.db.drop_database().await;
+}
+
+/// A run that is open again still covers its month: nobody is placed in another pay group from that month.
+#[tokio::test]
+async fn an_opened_month_still_keeps_its_people_in_their_pay_group() {
+    let w = world().await;
+    loan(&w, 3, "2027-01").await;
+    let (run, _) = skipped(&w, "2027-01").await;
+    open_again(&w, run).await;
+    let input = PayGroupInput {
+        legal_entity_id: w.entity,
+        name_ar: "فرع تجريبي".to_owned(),
+        name_en: None,
+    };
+    let group = payroll::pay_groups::create(&w.payroll, &caller(&w.hr), &meta(), &input).await;
+    let group = group.unwrap().id;
+    let member = PayGroupMemberInput {
+        employee_id: w.senior,
+        from_month: "2027-01".to_owned(),
+    };
+    let placed =
+        payroll::pay_groups::place(&w.payroll, &caller(&w.hr), &meta(), group, &member).await;
+    refused(placed, "from_month", "MONTH_OPENED");
     w.db.drop_database().await;
 }

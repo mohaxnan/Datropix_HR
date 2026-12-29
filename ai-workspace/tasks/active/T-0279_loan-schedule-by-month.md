@@ -131,8 +131,8 @@ unless another file is named; numbers of each suite are in the PR text and in `r
 - Calculated run: `a_calculated_run_lets_the_installment_go_and_asks_for_a_new_calculation`, `a_calculation_and_a_skip_at_the_same_moment`.
 - Sent run: `what_a_sent_run_holds_is_refused_and_later_months_are_free`, `an_undo_that_would_move_what_a_sent_run_holds_is_refused`.
 - Company skip (K11): `a_payroll_month_the_company_skips_moves_one_installment`, `a_month_that_is_zero_already_moves_nothing_when_the_company_skips_it`;
-  paid outside (q952-2) `an_installment_paid_outside_is_never_deducted_again`; q948-8 (new rule) the 13 tests of
-  `backend/crates/eos/tests/loan_months/paid_outside.rs`;
+  paid outside (q952-2) `an_installment_paid_outside_is_never_deducted_again`; q948-8 (new rule) the tests of
+  `backend/crates/eos/tests/loan_months/paid_outside.rs` and the generated sequences in `sequences.rs`;
   q952-4 `a_month_added_after_the_end_of_service_is_in_the_final_settlement`.
 - Amounts: `one_amount_changes_and_the_last_installment_takes_the_difference`. Rights, own loan, STALE, consent, who and when (K10), closed loan, audit:
   `the_rules_of_every_action`. Yearly count: `an_undone_postponement_gives_its_count_back`.
@@ -145,3 +145,4 @@ unless another file is named; numbers of each suite are in the PR text and in `r
 - 2026-12-29 claude-backend: S1 built (step 2): server, contract and client, texts of the payroll skip pages. PR #951 stays a draft until migration 0124 is checked again.
 - 2026-12-29 claude-backend: review of #951, B1 fixed: paid outside is recorded after any later change of the loan; q948-8 changed to the new rule.
 - 2026-12-29 claude-backend: a payroll month opened and skipped again lists the installment its earlier skip moved, so it can still be recorded as paid outside.
+- 2026-12-29 claude-backend: a run whose skip moved installments that still wait is not deleted (409 SKIP_MOVED_LOANS); generated sequences test this and every other mix of skip, open, delete and record.

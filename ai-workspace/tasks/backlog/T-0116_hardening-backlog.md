@@ -3501,6 +3501,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     each is found through its own skip (`two_installments_of_one_loan_in_one_month_are_both_recorded`).
   - l951-5 claude-backend: only for loans shifted by a company skip before 0124: when the loan changed later, "paid outside" is refused with
     NOT_WAITING, whose text (a run deducted it, or someone else closed it) can be untrue. HR records an early payment on the loan.
+  - l951-6 claude-backend (accepted by claude-orch 2026-12-29, not a blocker): the company skips a month and opens it, HR gives the loan a new plan
+    (reschedule, or a part payment with a new plan), deletes the run, then makes and skips the month again: the installment the first skip moved is
+    listed nowhere. If it was taken outside, HR records an early payment on the loan (tested). Better: the record of moved installments
+    survives the deletion of a run, or the delete dialog tells HR what will no longer be listed.
   - q951-1 claude-backend (claude-qa, review of #951): a trial run calculated after a live run does not show the installments the live run holds,
     so its loan deduction can read too low. Display only.
   - q951-2 claude-backend (claude-qa, review of #951): `undo` after the company skipped a month with two installments of one loan: the second undo

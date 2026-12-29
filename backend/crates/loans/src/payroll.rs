@@ -303,15 +303,24 @@ pub async fn due_in_month(
         .collect())
 }
 
-/// What the skipped month had of installment `id` (halalas), when a skip of the payroll month at one of `skipped_at` moved
-/// it, that skip stands and no run deducted it yet: the month skipped again lists it again, nothing moves twice.
+/// An installment that a skip of a payroll month moved, when the month is opened and skipped again ([`still_moved`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StillMoved {
+    /// What the skipped month had, halalas.
+    pub amount: i64,
+    /// It is still to be deducted. False: a new plan of the loan replaced it.
+    pub waits: bool,
+}
+
+/// What a skip of the payroll month at one of `skipped_at` moved of installment `id`, while that skip stands: the month
+/// skipped again lists it again, nothing moves twice. None once it was deducted or settled, or its skip undone.
 pub async fn still_moved(
     tx: &mut TenantTx,
     id: Uuid,
     skipped_at: &[DateTime<Utc>],
-) -> Result<Option<i64>, AppError> {
+) -> Result<Option<StillMoved>, AppError> {
     let moved = crate::lifecycle::moved_by_skip(tx, id, skipped_at).await?;
-    Ok(moved.and_then(|moved| moved.waits()))
+    Ok(moved.and_then(|moved| moved.listed_again()))
 }
 
 /// The run that holds now what the payroll month skipped at one of `skipped_at` moved as installment `id`, if any: the same

@@ -24,7 +24,9 @@ Not run: the whole api and web suites, the restore drill, e2e.
 with a true reason and a next step. An early payment may be as small as a skipped month's amount. l951-3 is closed, q951-1 and q951-2 added.
 Twelve of the thirteen new tests in `eos/tests/loan_months/paid_outside.rs` fail on the code before it; the other holds the old rule for loans shifted before 0124.
 A payroll month opened and skipped again also lists what its earlier skip moved (`moved_before` in `payroll/src/skip_items.rs`): before, it could not be
-recorded and was deducted again.
+recorded and was deducted again. The same run is not deleted while such an installment waits (409 SKIP_MOVED_LOANS), for the same reason.
+`eos/tests/loan_months/sequences.rs` plays generated sequences of all these steps against a model of the money; it finds each of the three faults when its
+fix is switched off. One accepted gap: T-0116 l951-6.
 
 ## Issues Encountered
 Rows l951-1 and l951-2 in T-0116 (postpone / reschedule and a sent run; new plans and skipped months).

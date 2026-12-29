@@ -15,6 +15,7 @@ use payroll::skip_items::{
 };
 
 mod paid_outside;
+mod sequences;
 
 const LINE: &str = "LOAN_INSTALLMENT";
 
@@ -26,6 +27,22 @@ async fn loan(w: &World, count: i32, first: &str) -> Loan {
 async fn paid(w: &World, principal: i64, count: i32, first: &str) -> Loan {
     let loan = approved(w, &w.staff, &input(None, principal, count, first)).await;
     pay(w, loan.id).await.unwrap()
+}
+
+/// A paid-out loan of the other employee: three times 200 SAR from January.
+async fn other_loan(w: &World) -> Uuid {
+    let wanted = input(None, 60_000, 3, "2027-01");
+    let loan = approved(w, &w.hr, &wanted).await.id;
+    let paid = DisburseInput {
+        paid_on: civil(2026, 12, 11),
+        method: PayoutMethod::Cash,
+        reference: None,
+        note: None,
+    };
+    loans::lifecycle::disburse(&w.loans, &caller(&w.owner), &meta(), loan, &paid)
+        .await
+        .unwrap();
+    loan
 }
 
 /// The open installment of `month`.
