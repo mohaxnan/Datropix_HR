@@ -262,6 +262,8 @@ pub struct RunFilter {
     pub status: Option<RunStatus>,
     /// The runs of one pay group (T-0250 S1).
     pub pay_group_id: Option<Uuid>,
+    /// The runs of the month that starts on this day ([`month_start`], T-0278).
+    pub month_start: Option<NaiveDate>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -527,6 +529,57 @@ pub(crate) async fn run_of_month(
     }
 }
 
+/// The first day of `month` (`YYYY-MM`); 400 `month` INVALID_FORMAT.
+pub fn month_start(month: &str) -> Result<NaiveDate, AppError> {
+    attendance::report::parse_month(month)
+        .map(|(from, _)| from)
+        .ok_or_else(|| invalid("month", "INVALID_FORMAT"))
+}
+
+/// The runs of the month starting `month_start`, of every pay group (or of those of one legal entity): at most one
+/// for each group, live or trial. As the list shows them, each with the number of people its calculation left out; the row
+/// and that number are read in one statement, so they are of one calculation ([`crate::one_calculation`]).
+pub(crate) async fn runs_in_month(
+    tx: &mut TenantTx,
+    legal_entity_id: Option<Uuid>,
+    month_start: NaiveDate,
+) -> Result<Vec<(PayrollRun, i64)>, AppError> {
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        run_columns!(),
+        ", (SELECT count(*) FROM payroll_run_exclusions x WHERE x.tenant_id = payroll_runs.tenant_id \
+              AND x.run_id = payroll_runs.id) AS left_out \
+          FROM payroll_runs WHERE tenant_id = $1 AND ($2::uuid IS NULL OR legal_entity_id = $2) \
+           AND period_start = $3"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(legal_entity_id)
+    .bind(month_start)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list the runs of a month"))?;
+    let mut runs = rows
+        .iter()
+        .map(to_run)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode payroll run"))?;
+    let left_out = rows
+        .iter()
+        .map(|row| row.try_get("left_out"))
+        .collect::<Result<Vec<i64>, _>>()
+        .map_err(query_failed("decode the people left out"))?;
+    complete(tx, &mut runs).await?;
+    Ok(runs.into_iter().zip(left_out).collect())
+}
+
+/// What a run shows beside its own row. A fixed number of queries for any number of runs of one month.
+async fn complete(tx: &mut TenantTx, runs: &mut [PayrollRun]) -> Result<(), AppError> {
+    flag_outdated(tx, runs).await?;
+    crate::payments::fill_summaries(tx, runs).await?;
+    crate::skip_items::fill_previous_skipped(tx, runs).await?;
+    crate::pay_groups::fill(tx, runs).await
+}
+
 /// Needs `payroll.run.read`. Newest month first.
 pub async fn list(
     module: &Payroll,
@@ -547,7 +600,7 @@ pub async fn list(
         " FROM payroll_runs WHERE tenant_id = $1 \
            AND ($2::uuid IS NULL OR legal_entity_id = $2) AND ($3::text IS NULL OR status = $3) \
            AND ($4::date IS NULL OR (period_start, id) < ($4, $5)) \
-           AND ($7::uuid IS NULL OR pay_group_id = $7) \
+           AND ($7::uuid IS NULL OR pay_group_id = $7) AND ($8::date IS NULL OR period_start = $8) \
          ORDER BY period_start DESC, id DESC LIMIT $6"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -557,6 +610,7 @@ pub async fn list(
     .bind(after_id)
     .bind(i64::from(page.limit) + 1)
     .bind(filter.pay_group_id)
+    .bind(filter.month_start)
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list payroll runs"))?;
@@ -565,10 +619,7 @@ pub async fn list(
         .map(to_run)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("decode payroll run"))?;
-    flag_outdated(&mut tx, &mut items).await?;
-    crate::payments::fill_summaries(&mut tx, &mut items).await?;
-    crate::skip_items::fill_previous_skipped(&mut tx, &mut items).await?;
-    crate::pay_groups::fill(&mut tx, &mut items).await?;
+    complete(&mut tx, &mut items).await?;
     tx.commit().await?;
     let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
     let page = if items.len() > limit {
@@ -625,10 +676,7 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayrollRu
         .map(to_run)
         .transpose()
         .map_err(query_failed("decode payroll run"))?;
-    flag_outdated(tx, run.as_mut_slice()).await?;
-    crate::payments::fill_summaries(tx, run.as_mut_slice()).await?;
-    crate::skip_items::fill_previous_skipped(tx, run.as_mut_slice()).await?;
-    crate::pay_groups::fill(tx, run.as_mut_slice()).await?;
+    complete(tx, run.as_mut_slice()).await?;
     Ok(run)
 }
 

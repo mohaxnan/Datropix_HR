@@ -2169,3 +2169,10 @@
   role: give the case its own fixture and one key for all roles. (4) `Settlement.warnings` is stored, so it can remember a
   state between recalculations; a warning about the payment is added on read, because a CONFIRMED row never changes.
   (5) New request fields under `deny_unknown_fields`: the client may send them only after the server is live.
+- 2026-12-29 T-0278 S0 step 3, month overview (branch `task/T-0278-s0-overview`, no migration). Lessons: (1) A rule that refuses and is also
+  shown is one function for many keys (`month_order::oldest_unclosed`); the refusal calls it with one. (2) "Fixed number of queries" is
+  testable: a small `tracing::Subscriber` that counts events of target `sqlx::query`, installed with `set_global_default` and counting in a
+  thread-local (`set_default` on one thread was flaky: another test's thread switched the log point off).
+  (3) A count beside a run (left out) is read in the same statement as the run, else it can be of another calculation. (4) `next_step` of
+  the month state is ATTENDANCE until the sheet is confirmed, also when the company does not pay from it. (5) `cargo … -p payroll` needs
+  `-p files --features files/test-util`, else `entry_files_db` does not compile. NEXT: comparison names, `last_entry_file` (Step 3), Step 2.

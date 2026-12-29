@@ -465,13 +465,13 @@ fn changes(code: &str, place: PayrollCheckPlace) -> PayrollCheckReason {
 }
 
 /// A request whose decision can change the pay of the month.
-struct WaitingRequest {
-    employee_id: Uuid,
+pub(crate) struct WaitingRequest {
+    pub(crate) employee_id: Uuid,
     reason: PayrollCheckReason,
 }
 
 /// Leave, attendance corrections and loan changes of `employees` that wait and touch the month.
-async fn waiting_requests(
+pub(crate) async fn waiting_requests(
     module: &Payroll,
     tx: &mut TenantTx,
     employees: &[Uuid],
@@ -711,7 +711,7 @@ pub async fn state(
 }
 
 /// The six steps, without the people.
-fn steps_of(
+pub(crate) fn steps_of(
     run: Option<&PayrollRun>,
     sheet_required: bool,
     attendance_confirmed: Option<DateTime<Utc>>,

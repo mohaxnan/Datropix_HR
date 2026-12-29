@@ -29,6 +29,7 @@
 //!   open run as a line that names its month (T-0203);
 //! - [`sick_review`] — locked payslips that took too much for sick leave, a list for HR (T-0228);
 //! - [`month`] — before the run: who will not be paid, or not rightly, and the next step (T-0202);
+//! - [`month_overview`] — every pay group of a month on one page: people, run, step, what blocks it (T-0278);
 //! - [`month_order`] — months close in order: skip a month, an open earlier month blocks a new run (T-0244 S5);
 //! - [`skip_items`] — what a skipped month gives back to waiting, and how HR closes it (T-0244 S5, 0105);
 //! - [`history`] — one employee's payroll months of a year, entries + payslip totals (T-0168);
@@ -81,6 +82,7 @@ mod inputs;
 mod legal_limits;
 pub mod month;
 pub mod month_order;
+pub mod month_overview;
 pub mod mudad;
 pub mod name_join;
 mod one_calculation;
