@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mayListRoute } from '@/app/routePermissions';
+import { useMenuPlace } from '@/lib/menuPlace';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { holdInRun } from '@/mocks/loansHandlers';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
@@ -20,6 +21,28 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+/** What the menu would mark instead of the address. */
+const MenuPlace = () => <output data-testid="menu-place">{useMenuPlace()}</output>;
+
+describe('the place of a loan in the menu (q981-2)', () => {
+  it.each([
+    ["the reader's own, though he manages loans too", 0, LOANS_PATHS.mine],
+    ["somebody else's", 1, ''],
+  ])('%s', async (_whose, meIndex, place) => {
+    const { client, db } = mockApi([], { meIndex });
+    renderScreen(
+      <>
+        <LoanPage id={db.loans[0]!.id} />
+        <MenuPlace />
+      </>,
+      { client, permissions: ALL },
+    );
+    // The way back is to the same list.
+    await waitFor(() => expect(screen.getByRole('link', { name: place ? /سلفي/ : /السلف/ })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('menu-place').textContent).toBe(place));
+  });
 });
 
 describe('My loans', () => {

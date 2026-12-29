@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/app/App';
@@ -476,7 +477,8 @@ describe('self-service navigation', () => {
     const { client } = mockApi([], { roles: ['hr_admin', 'employee'] });
     renderScreen(<App />, { client });
     const nav = (await screen.findAllByRole('navigation', { name: 'القائمة الرئيسية' }))[0]!;
-    expect(within(nav).getByRole('link', { name: 'اليوم' })).toHaveAttribute('href', '/');
+    expect(within(nav).getByRole('link', { name: 'الرئيسية' })).toHaveAttribute('href', '/');
+    await userEvent.setup().click(within(nav).getByRole('button', { name: 'صفحات الرئيسية' }));
     expect(within(nav).getByRole('link', { name: 'صفحتي' })).toHaveAttribute('href', '/me');
     expect(within(nav).getByRole('link', { name: 'الموظفون' })).toBeInTheDocument();
   });

@@ -26,6 +26,13 @@
   --sidebar-accent: #EFF8F8;
   --sidebar-accent-foreground: #0F4C53;
   --sidebar-border: #E2E8F0;
+  --nav-foreground: #101014;
+  --nav-muted-foreground: #6B6B75;
+  --nav-accent: #F3F3F8;
+  --nav-active: #101014;
+  --nav-active-foreground: #FFFFFF;
+  --nav-line: #DDDDE7;
+  --nav-border: #E8E8F0;
   --success-bg: #F0FDF4;
   --success-fg: #166534;
   --success-border: #BBF7D0;

@@ -7,11 +7,11 @@ import { SessionProvider, useSession } from '@/modules/auth/session';
 import { MyPermissionsProvider } from '@/lib/myPermissions';
 import { isPublicPath } from '@/modules/letters/paths';
 import { PREHIRE_PATHS, isSpacePath } from '@/modules/prehire/paths';
-import { TIME_PATHS, readSheetQuery } from '@/modules/time/paths';
 import { AppShell } from './layout/AppShell';
 import { navigate, usePathname } from './router';
 
 // Each module page is its own chunk (with its heavy deps, e.g. Motion), keeping the shell bundle small.
+const SummaryAlias = lazy(() => import('@/modules/time/SummaryAlias').then((module) => ({ default: module.SummaryAlias })));
 const TodayPage = lazy(() => import('@/modules/today/TodayPage').then((module) => ({ default: module.TodayPage })));
 const CompanyPage = lazy(() =>
   import('@/modules/company/CompanyPage').then((module) => ({ default: module.CompanyPage })),
@@ -290,12 +290,6 @@ function HomePage() {
 /** `/settings` (a guessable short address) → the settings hub. */
 function SettingsAlias() {
   useEffect(() => navigate('/admin/settings', { replace: true }), []);
-  return <LoadingState />;
-}
-
-/** `/time/summary?month=` (the old monthly summary) → the monthly attendance sheet (T-0149). */
-function SummaryAlias() {
-  useEffect(() => navigate(TIME_PATHS.sheet(null, readSheetQuery(window.location.search).month), { replace: true }), []);
   return <LoadingState />;
 }
 

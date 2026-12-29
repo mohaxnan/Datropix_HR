@@ -27,14 +27,18 @@
     "label": "Main navigation",
     "openMenu": "Menu",
     "close": "Close",
+    "fullMenu": "Full menu",
+    "expand": "Expand the menu",
+    "collapse": "Collapse the menu",
+    "poweredBy": "Powered by",
+    "maker": "Datropix",
     "path": "Page path",
     "sectionPages": "{{section}} pages",
-    "home": "Today",
+    "home": "Home",
     "tasks": "Tasks",
     "tasksBadge": "({{n}} overdue or due today)",
-    "reports": "Reports",
+    "reports": "Analytics",
     "me": {
-      "group": "My self-service",
       "home": "My page",
       "schedule": "My schedule",
       "payslips": "My payslips",
@@ -44,7 +48,7 @@
     },
     "people": {
       "group": "People",
-      "employees": "Employees",
+      "employees": "Employee list",
       "org": "Organization chart",
       "structure": "Structure overview",
       "chart": "People chart",
@@ -62,49 +66,39 @@
       "mine": "My requests",
       "inbox": "Approvals",
       "all": "All requests",
-      "types": "Request types",
       "loans": "My loans",
       "custody": "My custody",
       "letters": "My letters"
     },
     "leave": {
-      "group": "Leave",
       "mine": "My leave",
       "calendar": "Team calendar",
-      "balances": "Leave balances",
-      "admin": "Leave types and holidays"
+      "balances": "Leave balances"
     },
     "time": {
-      "group": "Attendance",
+      "group": "Attendance and leave",
       "mine": "My attendance",
       "board": "Daily attendance",
       "punches": "Punches",
       "sheet": "Monthly attendance sheet",
       "issues": "Daily attendance decisions",
-      "shifts": "Work patterns",
       "roster": "Roster",
-      "special": "Special cases",
       "short": "Short absence",
       "overtime": "Overtime requests"
     },
     "payroll": {
       "group": "Payroll",
+      "section": "Payroll",
+      "run": "Payroll runs",
       "month": "Payroll month",
       "runs": "Payroll runs",
       "corrections": "Payslip corrections",
       "names": "Addition and deduction names",
       "loans": "Loans",
-      "eos": "End of service"
+      "eos": "Final settlement"
     },
     "admin": {
-      "group": "Company admin",
-      "company": "Company profile",
-      "settings": "Settings",
-      "audit": "Audit log",
-      "violations": "Penalties table",
-      "letterTemplates": "Letter templates",
-      "alerts": "Alert settings",
-      "roles": "Roles and permissions"
+      "settings": "Settings"
     }
   },
   "notifications": {

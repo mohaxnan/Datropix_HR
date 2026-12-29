@@ -10,9 +10,9 @@ const CAP = 99;
 /**
  * The «المهام» menu badge (spec 11 §9.1): my overdue + due today (`nav_badge` of `GET /v1/tasks/summary`),
  * «99+» at most. Polled every minute while the tab is visible; stops on 401/403; shows nothing when 0 or
- * unknown. Lives in the shell, so it imports nothing from the tasks module (bundle budget).
+ * unknown. `dot`: beside an icon alone, the number is for screen readers only. Lives in the shell, so it imports nothing from the tasks module (bundle budget).
  */
-export function TaskNavBadge() {
+export function TaskNavBadge({ dot = false }: { dot?: boolean }) {
   const { t } = useTranslation();
   const client = useApiClient();
   const [count, setCount] = useState<number | null>(null);
@@ -55,8 +55,14 @@ export function TaskNavBadge() {
   if (!count) return null;
   const shown = count > CAP ? `${CAP}+` : String(count);
   return (
-    <span className="ms-auto inline-flex min-w-6 items-center justify-center rounded-badge bg-danger-bg px-1.5 text-xs font-semibold tabular-nums text-danger-fg">
-      <span aria-hidden="true">{shown}</span>
+    <span
+      className={
+        dot
+          ? 'absolute end-1 top-1 size-2 rounded-badge bg-destructive'
+          : 'ms-auto inline-flex min-w-6 items-center justify-center rounded-badge bg-danger-bg px-1.5 text-xs font-semibold tabular-nums text-danger-fg'
+      }
+    >
+      {dot ? null : <span aria-hidden="true">{shown}</span>}
       <span className="sr-only">{t('nav.tasksBadge', { n: shown })}</span>
     </span>
   );
