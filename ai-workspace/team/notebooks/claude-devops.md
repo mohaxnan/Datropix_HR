@@ -1,6 +1,11 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-27 (CI throughput, branch devops/ci-throughput, PR #795)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-29 (`node` job split, T-0116 qa29-10)
+
+- 2026-12-29: T-0116 qa29-10 (branch `task/T-0116-ci-node-split`). CI job `node` = lint, typecheck, build; new `node-test (1..2)` =
+  Vitest `--shard` on web, shard 1 also the other workspaces (Vitest refuses more shards than test files, so `packages/*` cannot be
+  sharded). Both use the `changes` output `node`. Gate check without a throwaway PR: take the `run` of `ci-gate` out of ci.yml
+  (ruby yaml) and feed it a made-up `RESULTS`. `docker run rhysd/actionlint` works on the Mac.
 
 - 2026-12-27: CI throughput (orch ask, no card; branch `devops/ci-throughput`, PR #795, head 6ddb766c). Cause of the
   30–60 min queue: the free plan's 20-job cap, so runner-minutes per PR = wait. New `.github/scripts/ci-scope.mjs`
