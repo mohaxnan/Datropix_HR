@@ -2122,3 +2122,10 @@
 - In a flex button write `{text}{' '}<span className="sr-only">(…)</span>`: a space inside the span is lost in the accessible name.
 - A dialog opened from a menu item opens in `onCloseAutoFocus`, so that the focus comes back to the menu button.
 - A new worktree needs `npm run tokens` in `web/` before `vite`, and `npm ci` in `tests/e2e`.
+
+## 2026-12-29 — T-0278 S3 part 1: people and amounts (branch `task/T-0278-s3-people-amounts`)
+- `run/SideDrawer.tsx` is the narrow drawer; `DrawerForm` takes the props of `FormDialog`, so one form serves both. One drawer inside another gets "back".
+- Entry forms ask for a reason. In tests use `confirmWith(user, area, button)` of `run/runPageTestKit.ts`: it gives one and presses.
+- A list that shows data of one person needs a `key` with his id when it keeps the last answer (`useKept`), or the next person shows it.
+- The i18n test refuses an Arabic text without an Arabic letter: join `a: b` in code, not in a key.
+- A child of a scrolling flex column with `overflow-hidden` shrinks to nothing: `*:shrink-0` on the column.
