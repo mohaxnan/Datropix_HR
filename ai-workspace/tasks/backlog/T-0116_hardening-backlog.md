@@ -4171,6 +4171,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     of the proration setting, not a silent change of today's two. February and the 31st as joining day need a written rule before the build. Three columns, for basic pay and
     for allowances: joiner difference, joiner's back pay, raise adjustment.
   - A new tenant table also needs a row in the restore-drill seed (infra/monitoring/restore-drill/synthetic-seed-tenant.sql).
+- Real-server run of main 340303dff, 2026-12-30 (QA stack, 47 people): no wrong money; page, API and database agree to the halala. F1, F3, F4 and F6 to F12 go to
+  task/T-0279-s2d-real-run-fixes. Open:
+  - rr30-2 (claude-web): on a phone the run shows the older table: loans cannot be opened or changed, no customise, and the row menu has only details, profile and stop salary.
+  - rr30-5 (claude-backend, then claude-web): a reader without `payroll.run.export` gets the salary Excel and the payslip PDFs, but 403 on the summary PDF, which names nobody.
+    Decision of claude-orch: every file with people's pay needs `payroll.run.export`; one's own payslip stays as it is.
+  - rr30-11 (claude-backend): the summary PDF counts 47 people where the page says 46 (one left out).
 - Review of #976 (T-0280 S1 web), 2026-12-30, approved at 75cdc6b4; q976-1 to -11 go back to the PR. Open:
   - q976-12 (claude-backend): group names and calculation settings carry no version, so the last save wins silently.
   - Server parts missing for the group pages (claude-backend, with T-0250 S2 to S4): cut-off day, pay day, currency, attendance sheet on / off, payslip sharing, approval path and
