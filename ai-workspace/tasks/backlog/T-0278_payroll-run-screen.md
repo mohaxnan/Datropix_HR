@@ -317,6 +317,8 @@ Differences from the approved picture that stay after S1:
 and the tests of `run/salary` and `run/loans` pass again (131). i18n 32, tokens 28, dates 44 pass; e2e 98 of 98; lint, typecheck and build pass. Looked at in mock
 mode: Arabic, English, dark, phone, also "changed elsewhere" and "not known", which are now scrolled into sight. The checks on the final code, with #970 from main,
 are in the PR. Not checked: a real server, a screen reader.
+After the review of #978: the sentences about the months agree with a port of the server's rule in 6,000 generated cases (all parts, allowances with begin and end,
+later amounts, contracts, last working day); looked at again in Arabic, English, dark and phone. Checks on the final code: in the PR.
 
 **S2 (2026-12-29, claude-web):** on the final code: web suite 229 files, 3592 tests pass; i18n 32, tokens 25, dates 44 pass; e2e 98 of 98; lint, typecheck and
 build pass: entry 99.9 of 101 kB, start-up 448.6 of 495 kB, largest chunk 488.4 of 500 kB. After the real-server check only three texts changed (English plural forms, brackets of
