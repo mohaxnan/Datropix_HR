@@ -26,7 +26,7 @@ export const DEFAULT_WEEKLY_HOURS = '48';
 const MONEY_FIELDS = ['basic_salary', 'housing_allowance', 'other_allowances'] as const;
 
 /** Riyals with up to 2 decimals → halalas (integer, no floating point): `8,000.5` → 800050. Null when not an amount. */
-export const parseRiyals = (raw: string): number | null => readUnits(raw, { decimals: 2, digits: 10 });
+export const parseRiyals = (raw: string): number | null => readUnits(raw, { decimals: 2, digits: 10, money: true });
 
 /** Halalas → the riyal text the form shows (`800050` → `8000.50`, `800000` → `8000`). */
 export function halalasToRiyals(halalas: number): string {

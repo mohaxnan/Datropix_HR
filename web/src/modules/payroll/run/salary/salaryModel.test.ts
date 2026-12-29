@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiFailure } from '@/lib/apiResult';
 import type { Salary } from './salaryApi';
-import { effectOf, isChanged, laterShown, movedParts, newParts, newTotal, partsOf, paysWhatWasSent, readAmount, refusalOf, toInput } from './salaryModel';
+import { type Terms, type Typed, countsInRun, effectsOf, isChanged, movedParts, newParts, newTotal, partsOf, paysWhatWasSent, readAmount, refusalOf, toInput } from './salaryModel';
 
 const transport = { id: 'a-1', code: 'TRANSPORT', name_ar: 'بدل النقل', name_en: 'Transport allowance', amount: 50_000, effective_from: '2026-01-01', effective_to: null };
 const phone = { ...transport, id: 'a-2', code: 'PHONE', name_ar: 'بدل الاتصال', name_en: 'Phone allowance', amount: 30_000 };
@@ -81,17 +81,59 @@ describe('what was sent, against what is paid', () => {
   });
 });
 
-describe('the first month of the new pay', () => {
-  const later = (effective_from: string, amounts = [{ part: 'BASIC_SALARY' as const, code: null, name_ar: null, name_en: null, amount: 1 }]) => ({ effective_from, kind: 'SALARY_CHANGE' as const, amounts });
-  it('stands to the run', () => {
-    expect(effectOf(salary, { month: '2027-03' })).toEqual({ month: '2027-03', run: 'same', overriddenOn: null });
-    expect(effectOf(salary, { month: '2027-02' }).run).toBe('after');
-    expect(effectOf(salary, { month: '2027-04' }).run).toBe('before');
+describe('which months the new amounts reach', () => {
+  const run = { month: '2026-12', status: 'CALCULATED' } as const;
+  const on = (day: string, over: Partial<Salary> = {}): Salary => ({ ...salary, on: day, ...over });
+  const terms = (over: Partial<Terms> = {}): Terms => ({ lastDay: null, contracts: [{ id: 'c-1', start_date: '2020-01-05', end_date: null, created_at: '2020-01-01T00:00:00Z' }], ...over });
+  const amount = (part: 'BASIC_SALARY' | 'HOUSING_ALLOWANCE', halalas: number) => ({ part, code: null, name_ar: null, name_en: null, amount: halalas });
+  const later = (effective_from: string, ...amounts: Salary['later'][number]['amounts']) => ({ effective_from, kind: 'SALARY_CHANGE' as const, amounts });
+  const lines = (now: Salary, typed: Typed, known: Terms | null = terms()) => effectsOf(now, newParts(now, typed), run, known);
+
+  it('housing entered for the 10th does not stop a raise of the basic from the 1st', () => {
+    const now = on('2026-12-01', { later: [later('2026-12-10', amount('HOUSING_ALLOWANCE', 300_000))] });
+    expect(lines(now, { basic_salary: '9000' })).toEqual([{ key: 'same', month: '2026-12' }, { key: 'calculate' }]);
+    expect(lines(now, { basic_salary: '9000', housing_allowance: '2500' })).toEqual([
+      { key: 'firstFor', parts: ['basic_salary'], month: '2026-12' },
+      { key: 'never.entered', parts: ['housing_allowance'], date: '2026-12-10' },
+      { key: 'inRun', parts: ['basic_salary'] },
+      { key: 'calculate' },
+    ]);
   });
-  it('a later date in the same month pays it', () => {
-    expect(effectOf({ ...salary, later: [later('2027-03-20'), later('2027-03-25'), later('2027-04-01')] }, { month: '2027-03' }).overriddenOn).toBe('2027-03-25');
-    expect(effectOf({ ...salary, later: [later('2027-04-01')] }, { month: '2027-03' }).overriddenOn).toBeNull();
-    expect(laterShown([later('2027-03-20', [])])).toEqual([]);
+
+  it('nor does an allowance that starts on the 15th', () => {
+    const now = on('2026-12-01', { later: [{ effective_from: '2026-12-15', kind: 'ALLOWANCE', amounts: [{ part: 'ALLOWANCE', code: 'MEAL', name_ar: 'x', name_en: 'x', amount: 1 }] }] });
+    expect(lines(now, { basic_salary: '9000' })[0]).toEqual({ key: 'same', month: '2026-12' });
+  });
+
+  it('a raise from November does not enter December, for which the basic was entered', () => {
+    const now = on('2026-11-11', { later: [later('2026-12-01', amount('BASIC_SALARY', 850_000))] });
+    expect(lines(now, { basic_salary: '9000' })).toEqual([
+      { key: 'after', month: '2026-11' },
+      { key: 'notInRun.entered', parts: ['basic_salary'], date: '2026-12-01' },
+      { key: 'runSame' },
+      { key: 'calculateAnyway' },
+    ]);
+    expect(countsInRun(now, newParts(now, { basic_salary: '9000' }), run, terms())).toBe(false);
+    expect(lines(on('2026-11-11'), { basic_salary: '9000' })).toEqual([{ key: 'before', month: '2026-11' }, { key: 'calculate' }]);
+  });
+
+  it('an allowance that ends inside the month never pays its new amount (q978-2)', () => {
+    const now = on('2026-12-01', { allowances: [{ ...transport, effective_to: '2026-12-15' }] });
+    expect(lines(now, { 'allowance:TRANSPORT': '700' })).toEqual([{ key: 'never.ended', parts: ['allowance:TRANSPORT'], date: '2026-12-15' }, { key: 'runSame' }, { key: 'calculateAnyway' }]);
+    // He leaves on the 10th: that is his last paid day, and the allowance is still paid on it.
+    expect(lines(now, { 'allowance:TRANSPORT': '700' }, terms({ lastDay: '2026-12-10' }))[0]).toEqual({ key: 'same', month: '2026-12' });
+  });
+
+  it('a renewal inside the month pays the month, and a later month changes nothing here', () => {
+    const renewed = terms({ contracts: [{ id: 'c-2', start_date: '2026-12-20', end_date: null, created_at: '2026-01-01T00:00:00Z' }, { id: 'c-1', start_date: '2025-12-20', end_date: '2026-12-19', created_at: '2025-01-01T00:00:00Z' }] });
+    expect(lines(on('2026-12-01'), { basic_salary: '9000' }, renewed)[0]).toEqual({ key: 'never.contract', parts: ['basic_salary'], date: '2026-12-20' });
+    expect(lines(on('2027-01-01'), { basic_salary: '9000' })).toEqual([{ key: 'after', month: '2027-01' }, { key: 'notThis' }]);
+  });
+
+  it('claims nothing without a change, or while his contracts cannot be read', () => {
+    expect(lines(on('2026-12-01'), {})).toEqual([{ key: 'nothing' }]);
+    expect(lines(on('2026-12-01'), { basic_salary: '9000' }, null)).toEqual([{ key: 'unsure' }, { key: 'calculateAnyway' }]);
+    expect(lines(on('2027-01-01'), { basic_salary: '9000' }, null)).toEqual([{ key: 'unsure' }, { key: 'notThis' }]);
   });
 });
 

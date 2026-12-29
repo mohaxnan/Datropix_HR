@@ -279,7 +279,7 @@ function AmountDialog({ row, title, onTry, after, onTake, onClose }: { row: Open
   const refusalText = useRefusalText();
   const [text, setText] = useState(sarInputValue(row.amount));
   const [asked, setAsked] = useState(false);
-  const halalas = readUnits(text, { decimals: 2, digits: 8 });
+  const halalas = readUnits(text, { decimals: 2, digits: 8, money: true });
   const result = halalas === null || halalas === row.amount ? null : onTry(halalas);
   const error = !text.trim() ? t('form.required') : halalas === null ? tLoans('error.AMOUNT') : result && !result.ok ? refusalText(result.code) : undefined;
   return (

@@ -3508,8 +3508,26 @@
       "title": "What happens after saving?",
       "same": "The first month paid with the new salary is {{month}}, the month of this run.",
       "after": "The first month paid with the new salary is {{month}}.",
-      "before": "The new salary counts from {{month}}. It enters every run from that month on that was not sent yet, this {{run}} run among them.",
-      "overridden": "Pay is already recorded for this employee from {{date}}, which is also in {{month}}. So {{month}} is paid with the amounts recorded for that date, not with the new ones.",
+      "before": "The first month paid with the new salary is {{month}}. It also enters this {{run}} run.",
+      "nothing": "Enter a new amount to see the first month paid with it.",
+      "reading": "Checking the first month paid with it…",
+      "unsure": "The contracts and the last working day couldn't be loaded, so the first month paid with the new salary is not known here.",
+      "firstFor": "{{items}}: the first month paid with the new amount is {{month}}.",
+      "never": {
+        "entered": "{{items}}: no month changes, because another amount is recorded from {{date}}.",
+        "ended": "{{items}}: no month changes, because the allowance ends on {{date}}, before the last paid day of its month.",
+        "contract": "{{items}}: no month changes, because the month is paid by another contract from {{date}}.",
+        "gone": "{{items}}: no month changes, because the contract or the employment ends on {{date}}."
+      },
+      "inRun": "Enters this {{run}} run: {{items}}.",
+      "notInRun": {
+        "entered": "{{items}}: does not enter this {{run}} run, because another amount is recorded from {{date}}.",
+        "ended": "{{items}}: does not enter this {{run}} run, because the allowance ends on {{date}}.",
+        "contract": "{{items}}: does not enter this {{run}} run, because it is paid by another contract from {{date}}.",
+        "gone": "{{items}}: does not enter this {{run}} run, because the contract or the employment ends on {{date}}."
+      },
+      "runSame": "The amounts of this {{run}} run do not change.",
+      "calculateAnyway": "The system will ask for a new calculation of the run before it is sent.",
       "whole": "A month is paid in full with the salary in force on the employee's last paid day in it. It is not split between two salaries.",
       "notThis": "This {{run}} run does not change.",
       "draft": "The new salary enters when the run is calculated.",
@@ -3579,12 +3597,20 @@
     "done": {
       "calculate": "The new salary was saved, from {{date}}. Recalculate the run to include it.",
       "draft": "The new salary was saved, from {{date}}. It enters the run when it is calculated.",
+      "same": "The new salary was saved, from {{date}}. The amounts of this run do not change, but it has to be calculated again.",
+      "sameDraft": "The new salary was saved, from {{date}}. The amounts of this run do not change.",
       "notHere": "The new salary was saved, from {{date}}. This run does not change."
     }
   },
   "drawer": {
     "close": "Close",
     "back": "Back",
+    "leave": {
+      "title": "Close without saving?",
+      "text": "What you entered is not saved. It is lost if you close.",
+      "stay": "Keep editing",
+      "go": "Close without saving"
+    },
     "dismiss": "Close window",
     "saving": "Saving…",
     "previous": "Previous employee",

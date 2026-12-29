@@ -3,12 +3,14 @@ import { type ApiFailure, type CallOutcome, callApi } from '@/lib/apiResult';
 import type { PayrollRun } from '../../payrollTypes';
 import { isOurs } from '../loans/saveLoan';
 import { type Salary, type SalaryChange, type SalaryChangeInput, salaryApi } from './salaryApi';
-import { paysWhatWasSent, refusalOf } from './salaryModel';
+import { type Terms, paysWhatWasSent, refusalOf } from './salaryModel';
 
 /** What was sent, for which nobody knows yet whether it was saved. */
 export interface Lost {
   before: Salary;
   sent: SalaryChangeInput;
+  /** The run the form was opened from pays something of it. */
+  counts: boolean;
 }
 
 export type SaveResult =
@@ -24,7 +26,7 @@ export type SaveResult =
 const hasFailed = ({ kind, code, details }: ApiFailure) => kind === 'error' && details.length === 0 && ['INTERNAL', 'SERVICE_UNAVAILABLE'].includes(code);
 
 /** Looks in his pay for a change whose answer was lost. */
-export async function lookFor(client: ApiClient, employeeId: string, { before, sent }: Lost): Promise<SaveResult> {
+export async function lookFor(client: ApiClient, employeeId: string, { before, sent }: Pick<Lost, 'before' | 'sent'>): Promise<SaveResult> {
   const fresh = await callApi(() => salaryApi.on(client, employeeId, sent.effective_from));
   if (!fresh.ok) return { kind: 'unknown', now: null };
   if (paysWhatWasSent(before, sent, fresh.data)) return { kind: 'saved', change: null, now: fresh.data };
@@ -72,4 +74,10 @@ export async function readFirst(client: ApiClient, employeeId: string, run: Pick
   if (!found.ok || found.data.earliest_change <= run.period_start) return start;
   const day = found.data.earliest_change;
   return { day, outcome: day === found.data.on ? found : await read(day) };
+}
+
+/** Null = not known: then nothing is said about the months. */
+export async function readTerms(client: ApiClient, employeeId: string): Promise<Terms | null> {
+  const [employee, contracts] = await Promise.all([callApi(() => salaryApi.employee(client, employeeId)), callApi(() => salaryApi.contracts(client, employeeId))]);
+  return employee.ok && contracts.ok ? { lastDay: employee.data.end_date ?? null, contracts: contracts.data.items } : null;
 }

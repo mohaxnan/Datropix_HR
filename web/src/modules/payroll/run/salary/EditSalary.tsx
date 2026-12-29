@@ -22,7 +22,9 @@ import {
   type Part,
   type PartKey,
   type Said,
+  type Terms,
   type Typed,
+  countsInRun,
   isChanged,
   laterShown,
   movedEnds,
@@ -33,7 +35,7 @@ import {
   sameLater,
   toInput,
 } from './salaryModel';
-import { type Lost, type SaveResult, lookFor, readFirst, saveSalary } from './saveSalary';
+import { type Lost, type SaveResult, lookFor, readFirst, readTerms, saveSalary } from './saveSalary';
 
 /** The answer to the last press on "save", when it was not saved. */
 type Problem =
@@ -57,7 +59,7 @@ export function EditSalary({
   run: PayrollRun;
   /** `unsure`: a save got no answer, so the run must be read again. */
   onClose: (unsure: boolean) => void;
-  /** It is recorded; the text says so. `inRun`: this run has to be calculated with it. */
+  /** It is recorded; the text says so. `inRun`: his row of this run changes with it. */
   onSaved: (message: string, inRun: boolean) => void;
   /** The server closed a month meanwhile, perhaps this one. */
   onStale: () => void;
@@ -81,7 +83,8 @@ export function EditSalary({
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [lost, setLost] = useState<Lost | null>(null);
-  const [done, setDone] = useState<{ change: SalaryChange | null; now: Salary } | null>(null);
+  const [done, setDone] = useState<{ change: SalaryChange | null; now: Salary; counts: boolean } | null>(null);
+  const [terms, setTerms] = useState<Terms | null | undefined>(undefined);
   /** An answer for a date that was left meanwhile is dropped. */
   const turn = useRef(0);
   /** A second press before the first one is on the screen. */
@@ -130,10 +133,21 @@ export function EditSalary({
     return () => void turns.current++;
   }, []);
 
+  // With every reading of his pay: a contract may have changed as well.
+  const version = salary?.version;
+  useEffect(() => {
+    if (version === undefined) return;
+    let left = false;
+    setTerms(undefined);
+    void readTerms(client, person.id).then((read) => (left ? undefined : setTerms(read)));
+    return () => void (left = true);
+  }, [client, person.id, version]);
+
   function chooseDay(next: string) {
     setDay(next);
     clear('effective_from');
-    setProblem(null);
+    // Whether the first try was saved stays an open question on every date.
+    setProblem((prev) => (prev?.kind === 'unknown' ? prev : null));
     // A year that is still being typed is no question for the server.
     if (isCivilDate(next) && next >= '2000') void read(next);
     else {
@@ -150,18 +164,24 @@ export function EditSalary({
   const notPaidThen = salary && !reading ? (Object.keys(typed) as PartKey[]).filter((key) => typed[key] !== undefined && !parts.some((part) => part.key === key)) : [];
   const own = me.state.status === 'ready' && me.state.data.employee_id === person.id;
 
+  /** The form shows the pay of the date in its field, never of another one: after a lost answer the date may have been changed. */
+  function refresh(now: Salary) {
+    if (now.on === day) show(now);
+    else void read(day);
+  }
+
   function settle(result: SaveResult, sent: Lost) {
     if (result.kind === 'saved') {
       setLost(null);
       const { change, now } = result;
       const elsewhere = change?.runs.some(({ run_id }) => run_id !== run.id) ?? true;
-      if (change && change.moved_later.length === 0 && !elsewhere) finish(change, now);
-      else setDone({ change, now });
+      if (change && change.moved_later.length === 0 && !elsewhere) finish(change, now, sent.counts);
+      else setDone({ change, now, counts: sent.counts });
       return;
     }
     if (result.kind === 'unknown') {
       setLost(sent);
-      if (result.now) show(result.now);
+      if (result.now) refresh(result.now);
       setProblem({ kind: 'unknown', seen: result.now !== null });
       return;
     }
@@ -170,7 +190,7 @@ export function EditSalary({
     if (result.kind === 'stale') {
       setLost(null);
       const { now } = result;
-      if (now) show(now);
+      if (now) refresh(now);
       else readFailed(result.failure.kind === 'error' ? { ...result.failure, details: [] } : result.failure);
       setProblem(now ? { kind: 'stale', moved: movedParts(sent.before, now), ends: movedEnds(sent.before, now), on: now.on, laterMoved: !sameLater(sent.before, now), afterLost: result.afterLost } : null);
       return;
@@ -186,6 +206,11 @@ export function EditSalary({
 
   async function submit(): Promise<boolean> {
     if (!salary || reading || busy.current) return !!errors.effective_from;
+    // The pay on the screen is of another date: it is read for the one in the field, and nothing is sent.
+    if (salary.on !== day) {
+      void read(day);
+      return false;
+    }
     const wrong: Partial<Record<FieldKey, Said>> = {};
     if (day < salary.earliest_change) wrong.effective_from = { key: 'date.early' };
     for (const { key, next } of parts) if (next === null) wrong[key] = { key: 'amount' };
@@ -196,7 +221,7 @@ export function EditSalary({
     setErrors(wrong);
     setProblem(nothing ? { kind: 'said', said: { key: 'unchanged' } } : null);
     if (nothing || Object.keys(wrong).length > 0) return !nothing;
-    const sent: Lost = { before: salary, sent: toInput(salary, parts, reason, keep) };
+    const sent: Lost = { before: salary, sent: toInput(salary, parts, reason, keep), counts: countsInRun(salary, parts, run, terms) };
     busy.current = true;
     setSaving(true);
     const result = await saveSalary(client, person.id, salary, sent.sent, lost !== null);
@@ -217,20 +242,21 @@ export function EditSalary({
   }
 
   /** Closed after it was saved: the page says it, and reads the run again. */
-  function finish(change: SalaryChange | null, now: Salary) {
+  function finish(change: SalaryChange | null, now: Salary, counts: boolean) {
     const mine = change?.runs.find(({ run_id }) => run_id === run.id);
     // Without the answer only the date says it: this run pays him from it on, or ended before.
     const inRun = change ? mine !== undefined : now.on <= run.period_end;
     const draft = (mine?.status ?? run.status) === 'DRAFT';
-    onSaved(t(`editSalary.done.${!inRun ? 'notHere' : draft ? 'draft' : 'calculate'}`, { date: dates.civil(now.on) }), inRun);
+    const what = !inRun ? 'notHere' : counts ? (draft ? 'draft' : 'calculate') : draft ? 'sameDraft' : 'same';
+    onSaved(t(`editSalary.done.${what}`, { date: dates.civil(now.on) }), inRun && counts);
   }
 
   const whose = <PersonHead name={person.name} code={person.code} job={person.job} />;
   if (done) {
     return (
-      <SideDrawer title={t('editSalary.title')} onClose={() => finish(done.change, done.now)}>
+      <SideDrawer title={t('editSalary.title')} onClose={() => finish(done.change, done.now, done.counts)}>
         {whose}
-        <Saved {...done} />
+        <Saved change={done.change} now={done.now} />
       </SideDrawer>
     );
   }
@@ -259,135 +285,141 @@ export function EditSalary({
       onSubmit={submit}
       submitLabel={t('edit.save')}
       submitDisabled={!salary || reading}
+      unsaved={!!reason.trim() || Object.values(typed).some((text) => text !== undefined)}
     >
       {whose}
-      <Field
-        label={t('editSalary.from')}
-        required
-        hint={salary ? t('editSalary.fromHint', { date: dates.civil(salary.earliest_change) }) : undefined}
-        error={errorOf('effective_from')}
-      >
-        {(control) => <Input {...control} type="date" value={day} onChange={(event) => chooseDay(event.target.value)} />}
-      </Field>
-      {unread ? <ApiFailureState failure={unread} onRetry={() => void read(day)} headingLevel={3} /> : null}
-      {reading && !salary ? <LoadingState lines={5} label={t('editSalary.reading')} /> : null}
-      {salary ? (
-        <>
-          <p role="status" className="text-sm text-muted-foreground">
-            {reading ? t('editSalary.reading') : t('editSalary.onDay', { date: dates.civil(salary.on) })}
-          </p>
-          {parts.map(({ key, amount, allowance, next }) =>
-            allowance && !salary.can_change_allowances ? null : (
-              <Field
-                key={key}
-                label={partName({ key, allowance })}
-                required
-                hint={allowance ? endOf(allowance, next) : undefined}
-                error={errorOf(key)}
-              >
-                {(control) => (
-                  <Input
-                    {...control}
-                    inputMode="decimal"
-                    dir="ltr"
-                    autoComplete="off"
-                    value={typed[key] ?? formatSar(amount)}
-                    onChange={(event) => {
-                      setTyped((prev) => ({ ...prev, [key]: event.target.value }));
-                      clear(key);
-                    }}
-                    onBlur={() => {
-                      const text = typed[key];
-                      if (text === undefined) return;
-                      if (readAmount(text) === null) setErrors((prev) => ({ ...prev, [key]: { key: 'amount' } }));
-                      // Back to what it was: it follows the pay of the date again.
-                      else if (readAmount(text) === amount) setTyped((prev) => ({ ...prev, [key]: undefined }));
-                    }}
-                  />
-                )}
-              </Field>
-            ),
-          )}
-          {salary.can_change_allowances ? (
-            <p className="-mt-1 text-xs text-muted-foreground">{t('editSalary.newAllowance')}</p>
-          ) : salary.allowances.length > 0 ? (
-            <InlineMessage>{t('editSalary.noAllowances')}</InlineMessage>
-          ) : null}
-          {notPaidThen.length > 0 ? (
-            <InlineMessage tone="warning" role="status">
-              {t('editSalary.notPaidThen', { names: notPaidThen.map((key) => names.current.get(key) ?? '').join(t('common.comma')), date: dates.civil(salary.on) })}
-            </InlineMessage>
-          ) : null}
-          <Field label={t('reason.editLabel')} required hint={t('editSalary.reasonHint')} error={errorOf('reason')}>
-            {(control) => (
-              <Input
-                {...control}
-                autoComplete="off"
-                value={reason}
-                onChange={(event) => {
-                  setReason(event.target.value);
-                  clear('reason');
-                }}
-              />
+      {/* What is being saved stays what it is until the answer is here. */}
+      <fieldset disabled={saving} className="contents">
+        <Field
+          label={t('editSalary.from')}
+          required
+          hint={salary ? t('editSalary.fromHint', { date: dates.civil(salary.earliest_change) }) : undefined}
+          error={errorOf('effective_from')}
+        >
+          {(control) => <Input {...control} type="date" value={day} onChange={(event) => chooseDay(event.target.value)} />}
+        </Field>
+        {unread ? <ApiFailureState failure={unread} onRetry={() => void read(day)} headingLevel={3} /> : null}
+        {reading && !salary ? <LoadingState lines={5} label={t('editSalary.reading')} /> : null}
+        {salary ? (
+          <>
+            <p role="status" className="text-sm text-muted-foreground">
+              {reading ? t('editSalary.reading') : t('editSalary.onDay', { date: dates.civil(salary.on) })}
+            </p>
+            {parts.map(({ key, amount, allowance, next }) =>
+              allowance && !salary.can_change_allowances ? null : (
+                <Field
+                  key={key}
+                  label={partName({ key, allowance })}
+                  required
+                  hint={allowance ? endOf(allowance, next) : undefined}
+                  error={errorOf(key)}
+                >
+                  {(control) => (
+                    <Input
+                      {...control}
+                      inputMode="decimal"
+                      dir="ltr"
+                      autoComplete="off"
+                      value={typed[key] ?? formatSar(amount)}
+                      onChange={(event) => {
+                        setTyped((prev) => ({ ...prev, [key]: event.target.value }));
+                        clear(key);
+                      }}
+                      onBlur={() => {
+                        const text = typed[key];
+                        if (text === undefined) return;
+                        if (readAmount(text) === null) setErrors((prev) => ({ ...prev, [key]: { key: 'amount' } }));
+                        // Back to what it was: it follows the pay of the date again.
+                        else if (readAmount(text) === amount) setTyped((prev) => ({ ...prev, [key]: undefined }));
+                      }}
+                    />
+                  )}
+                </Field>
+              ),
             )}
-          </Field>
-          {reading ? null : (
-            <>
-              <BeforeAfter parts={parts} was={salary.monthly_total} on={salary.on} />
-              <Effects salary={salary} run={run} />
-              {mustKeep ? (
-                <LaterPay
-                  later={later}
-                  checked={keep}
-                  error={errorOf('keep_later_changes')}
-                  onChange={(on) => {
-                    setKeep(on);
-                    clear('keep_later_changes');
+            {salary.can_change_allowances ? (
+              <p className="-mt-1 text-xs text-muted-foreground">{t('editSalary.newAllowance')}</p>
+            ) : salary.allowances.length > 0 ? (
+              <InlineMessage>{t('editSalary.noAllowances')}</InlineMessage>
+            ) : null}
+            {notPaidThen.length > 0 ? (
+              <InlineMessage tone="warning" role="status">
+                {t('editSalary.notPaidThen', { names: notPaidThen.map((key) => names.current.get(key) ?? '').join(t('common.comma')), date: dates.civil(salary.on) })}
+              </InlineMessage>
+            ) : null}
+            <Field label={t('reason.editLabel')} required hint={t('editSalary.reasonHint')} error={errorOf('reason')}>
+              {(control) => (
+                <Input
+                  {...control}
+                  autoComplete="off"
+                  value={reason}
+                  onChange={(event) => {
+                    setReason(event.target.value);
+                    clear('reason');
                   }}
                 />
-              ) : null}
-            </>
-          )}
-        </>
+              )}
+            </Field>
+            {reading ? null : (
+              <>
+                <BeforeAfter parts={parts} was={salary.monthly_total} on={salary.on} />
+                <Effects salary={salary} parts={parts} run={run} terms={terms} />
+                {mustKeep ? (
+                  <LaterPay
+                    later={later}
+                    checked={keep}
+                    error={errorOf('keep_later_changes')}
+                    onChange={(on) => {
+                      setKeep(on);
+                      clear('keep_later_changes');
+                    }}
+                  />
+                ) : null}
+              </>
+            )}
+          </>
+        ) : null}
+      </fieldset>
+      {problem ? (
+        <div ref={answer}>
+          {problem?.kind === 'failed' ? <SaveFailureMessage failure={problem.failure} denied={t('editSalary.denied')} /> : null}
+          {problem?.kind === 'said' ? (
+            <InlineMessage tone="danger" role="alert">
+              {say(problem.said)}
+            </InlineMessage>
+          ) : null}
+          {problem?.kind === 'stale' ? (
+            <InlineMessage tone="warning" role="alert">
+              <p>{t(problem.afterLost ? 'editSalary.stale.afterLost' : 'editSalary.stale.text')}</p>
+              <ul className="mt-1 list-disc ps-5">
+                {problem.moved.map(({ part, was, now }) => (
+                  <li key={part.key}>
+                    <RiyalText>{t(was === null ? 'editSalary.stale.added' : now === null ? 'editSalary.stale.gone' : 'editSalary.stale.moved', {
+                      item: partName(part),
+                      was: formatSar(was ?? 0),
+                      now: formatSar(now ?? 0),
+                    })}</RiyalText>
+                  </li>
+                ))}
+                {problem.ends.map((part) => (
+                  <li key={`end ${part.key}`}>
+                    {t(part.allowance?.effective_to ? 'editSalary.stale.endsOn' : 'editSalary.stale.noEnd', { item: partName(part), date: dates.civil(part.allowance?.effective_to ?? problem.on) })}
+                  </li>
+                ))}
+                {problem.moved.length + problem.ends.length === 0 || problem.laterMoved ? <li>{t(problem.laterMoved ? 'editSalary.stale.later' : 'editSalary.stale.other', { date: dates.civil(problem.on) })}</li> : null}
+              </ul>
+            </InlineMessage>
+          ) : null}
+          {problem?.kind === 'unknown' ? (
+            <InlineMessage tone="warning" role="alert">
+              <p>{t(problem.seen ? 'editSalary.unknown.notSeen' : 'editSalary.unknown.unread')}</p>
+              <Button type="button" size="sm" variant="outline" className="mt-2 max-md:h-11" disabled={saving} onClick={() => void lookAgain()}>
+                {t('editSalary.unknown.look')}
+              </Button>
+            </InlineMessage>
+          ) : null}
+        </div>
       ) : null}
-      {problem ? <div ref={answer}>
-      {problem?.kind === 'failed' ? <SaveFailureMessage failure={problem.failure} denied={t('editSalary.denied')} /> : null}
-      {problem?.kind === 'said' ? (
-        <InlineMessage tone="danger" role="alert">
-          {say(problem.said)}
-        </InlineMessage>
-      ) : null}
-      {problem?.kind === 'stale' ? (
-        <InlineMessage tone="warning" role="alert">
-          <p>{t(problem.afterLost ? 'editSalary.stale.afterLost' : 'editSalary.stale.text')}</p>
-          <ul className="mt-1 list-disc ps-5">
-            {problem.moved.map(({ part, was, now }) => (
-              <li key={part.key}>
-                <RiyalText>{t(was === null ? 'editSalary.stale.added' : now === null ? 'editSalary.stale.gone' : 'editSalary.stale.moved', {
-                  item: partName(part),
-                  was: formatSar(was ?? 0),
-                  now: formatSar(now ?? 0),
-                })}</RiyalText>
-              </li>
-            ))}
-            {problem.ends.map((part) => (
-              <li key={`end ${part.key}`}>
-                {t(part.allowance?.effective_to ? 'editSalary.stale.endsOn' : 'editSalary.stale.noEnd', { item: partName(part), date: dates.civil(part.allowance?.effective_to ?? problem.on) })}
-              </li>
-            ))}
-            {problem.moved.length + problem.ends.length === 0 || problem.laterMoved ? <li>{t(problem.laterMoved ? 'editSalary.stale.later' : 'editSalary.stale.other', { date: dates.civil(problem.on) })}</li> : null}
-          </ul>
-        </InlineMessage>
-      ) : null}
-      {problem?.kind === 'unknown' ? (
-        <InlineMessage tone="warning" role="alert">
-          <p>{t(problem.seen ? 'editSalary.unknown.notSeen' : 'editSalary.unknown.unread')}</p>
-          <Button type="button" size="sm" variant="outline" className="mt-2 max-md:h-11" disabled={saving} onClick={() => void lookAgain()}>
-            {t('editSalary.unknown.look')}
-          </Button>
-        </InlineMessage>
-      ) : null}
-      </div> : null}
     </DrawerForm>
   );
 }

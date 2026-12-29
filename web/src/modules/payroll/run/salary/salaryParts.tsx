@@ -10,7 +10,7 @@ import { Sar } from '../../payrollUi';
 import { RiyalText } from '../../RiyalText';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import type { LaterSalary, Salary, SalaryChange } from './salaryApi';
-import { type NewPart, type Part, effectOf, newTotal } from './salaryModel';
+import { type NewPart, type Part, type Terms, effectsOf, newTotal } from './salaryModel';
 
 // What stands around the fields of "edit salary": before and after, what it does to the months, what is recorded for later.
 
@@ -84,19 +84,31 @@ export function BeforeAfter({ parts, was, on }: { parts: readonly NewPart[]; was
   );
 }
 
-/** Which months the new pay reaches, by the rules of the server. */
-export function Effects({ salary, run }: { salary: Salary; run: PayrollRun }) {
+/** Which months the new amounts reach, by the rules of the server. `terms` undefined = still being read. */
+export function Effects({ salary, parts, run, terms }: { salary: Salary; parts: readonly NewPart[]; run: PayrollRun; terms: Terms | null | undefined }) {
   const { t } = usePayrollTranslation();
   const dates = useDateFormatters();
   const monthLabel = useMonthLabel();
-  const { month, run: place, overriddenOn } = effectOf(salary, run);
-  const names = { month: monthLabel(month), run: monthLabel(run.month) };
+  const partName = usePartName();
+  const nameOf = (key: string) => parts.filter((part) => part.key === key).map(partName).join('');
   return (
     <InlineMessage className="flex flex-col gap-1.5">
       <p className="font-semibold">{t('editSalary.effect.title')}</p>
-      <p>{overriddenOn ? t('editSalary.effect.overridden', { ...names, date: dates.civil(overriddenOn) }) : t(`editSalary.effect.${place}`, names)}</p>
+      {terms === undefined ? (
+        <p>{t('editSalary.effect.reading')}</p>
+      ) : (
+        effectsOf(salary, parts, run, terms).map(({ key, parts: keys = [], month, date }) => (
+          <p key={`${key} ${keys.join(' ')}`} data-effect={key}>
+            {t(`editSalary.effect.${key}`, {
+              items: keys.map(nameOf).join(t('common.comma')),
+              month: month ? monthLabel(month) : '',
+              date: date ? dates.civil(date) : '',
+              run: monthLabel(run.month),
+            })}
+          </p>
+        ))
+      )}
       <p>{t('editSalary.effect.whole')}</p>
-      <p>{t(place === 'after' ? 'editSalary.effect.notThis' : run.status === 'DRAFT' ? 'editSalary.effect.draft' : 'editSalary.effect.calculate', names)}</p>
     </InlineMessage>
   );
 }

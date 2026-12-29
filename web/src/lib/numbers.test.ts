@@ -8,6 +8,22 @@ describe('typed numbers', () => {
   it.each(TYPED_NUMBERS)('%s as text', (typed, value) => expect(readDecimal(typed, MONEY)).toBe(value));
   it.each(TYPED_HUNDREDTHS)('%s in hundredths', (typed, value) => expect(readUnits(typed, MONEY)).toBe(value));
 
+  it('reads full-width digits, and drops hidden marks around a number', () => {
+    for (const typed of ['１，２５０．５０', '\u200f1,250.50\u200e', '\u202b1,250.50\u202c', '\u2067 1,250.50 \u2069', '\ufeff1250.5', '\u061c١٬٢٥٠٫٥']) expect(readUnits(typed, MONEY)).toBe(125_050);
+  });
+
+  it.each(['12\u200e50', '1\u200f,250', '\u202e05', '\u202d1250\u202c', '１２，５０', '１,2５'])('in doubt it refuses %j', (typed) => expect(readUnits(typed, MONEY)).toBeNull());
+
+  it('an amount of money may carry the riyal once, on one side', () => {
+    const money = { ...MONEY, money: true };
+    for (const typed of ['1,250.50 ر.س', '1,250.50 ر.س.', 'ر.س 1,250.50', '1,250.50 ريال', '١٬٢٥٠٫٥٠ ريال سعودي', 'SAR 1,250.50', '1,250.50SAR', 'sr 1250.5', '1,250.50 ﷼', '\u20c11,250.50', '\u200f1,250.50\u200f \u200fر.س\u200f']) {
+      expect(readUnits(typed, money), typed).toBe(125_050);
+    }
+    for (const typed of ['$1,250', '1,250 USD', '1250 هللة', 'SAR', 'ر.س', 'SAR 1250 SAR', '1250 SAR SAR', '12 SAR 50', '12,50 SAR', 'SARS 12', '1250 ريالان', '1250. ر.س']) expect(readUnits(typed, money), typed).toBeNull();
+    // Elsewhere a number is no amount.
+    expect(readUnits('5 SAR', MONEY)).toBeNull();
+  });
+
   it('keeps the limits of the form', () => {
     expect(readDecimal('1.250', { decimals: 3, digits: 12 })).toBe('1.250');
     expect(readDecimal('1.250', MONEY)).toBeNull();

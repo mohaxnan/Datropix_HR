@@ -177,6 +177,8 @@ describe('before it is saved', () => {
     expect(form.getAllByRole('textbox').map((box) => (box as HTMLInputElement).value)).toEqual(['8,000.00', '2,000.00', '500.00', '500.00', '']);
     expect(form.getByLabelText(/^يبدأ من/)).toHaveValue(api.run.period_start);
     expect(cells('total')).toEqual(['11,000.00', '11,000.00']);
+    expect(await form.findByText('اكتب مبلغًا جديدًا ليظهر هنا أول شهر يُصرف به.')).toBeInTheDocument();
+    expect(form.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['البند', 'قبل', 'بعد']);
     await type(user, form, /^الراتب الأساسي/, '9,000.50');
     await type(user, form, /^بدل النقل/, '0');
     expect(cells('basic_salary')).toEqual(['8,000.00', '9,000.50']);
@@ -349,9 +351,48 @@ describe('saving', () => {
   it('a later date in the same month: that month is paid by it', async () => {
     const api = setup();
     api.other(addDays(api.run.period_start, 9), { basic_salary: 850_000 });
-    const { form } = await open(api);
-    expect(form.getByText(/^سُجّل لهذا الموظف راتب من .+ لا بالجديدة\.$/)).toBeInTheDocument();
+    const { user, form } = await open(api);
+    await raise(user, form);
+    expect(await form.findByText(/^الراتب الأساسي: لا يتغير به أي شهر، لأن مبلغًا آخر سُجّل من .+\.$/)).toBeInTheDocument();
     expect(form.queryByText(/^أول شهر يُصرف بالراتب الجديد/)).toBeNull();
+    // Another part is paid by the month: each is said by itself.
+    await type(user, form, /^بدل السكن/, '2500');
+    expect(form.getByText(/^بدل السكن: أول شهر يُصرف بالمبلغ الجديد/)).toBeInTheDocument();
+    expect(form.getByText(/^يدخل في مسير .+ هذا: بدل السكن\.$/)).toBeInTheDocument();
+  });
+
+  it('housing recorded for later in the month: the raise is paid this month, as said', async () => {
+    const api = setup();
+    api.other(addDays(api.run.period_start, 9), { housing_allowance: 300_000 });
+    const { user, form } = await open(api);
+    await raise(user, form);
+    expect(await form.findByText(/^أول شهر يُصرف بالراتب الجديد: .+، وهو شهر هذا المسير\.$/)).toBeInTheDocument();
+    await user.click(form.getByRole('checkbox', { name: /^أبقِ المسجَّل/ }));
+    await save(user, form);
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'إغلاق' }));
+    calculate(api.db, api.run);
+    expect(api.db.payslips.get(api.run.id)!.find((slip) => slip.employee_id === api.him.id)!.lines.find((line) => line.code === 'BASIC')!.amount).toBe(900_000);
+  });
+
+  it('his contracts cannot be read: no month is claimed', async () => {
+    const api = setup({ extra: () => [http.get('*/v1/people/employees/:id/contracts', () => refusal(403, 'FORBIDDEN'))] });
+    const { user, form } = await open(api);
+    await raise(user, form);
+    expect(await form.findByText(/^تعذّر تحميل عقوده وآخر يوم عمل له/)).toBeInTheDocument();
+    expect(form.queryByText(/^أول شهر يُصرف/)).toBeNull();
+  });
+
+  it('nothing of this run changes: said before and after, and his row has no sign', async () => {
+    const api = setup();
+    api.other(addDays(api.run.period_start, 9), { basic_salary: 850_000 });
+    const { user, form } = await open(api);
+    await raise(user, form);
+    expect(await form.findByText(/^مبالغ مسير .+ هذا لا تتغير بهذا التعديل\.$/)).toBeInTheDocument();
+    await user.click(form.getByRole('checkbox', { name: /^أبقِ المسجَّل/ }));
+    await save(user, form);
+    await gone();
+    expect(await screen.findByText(/مبالغ هذا المسير لا تتغير به، لكن يلزم حسابه من جديد\.$/)).toBeInTheDocument();
+    expect(document.querySelector(`tr[data-employee="${api.him.id}"] [data-row-note="general"]`)).toBeNull();
   });
 });
 
@@ -429,6 +470,97 @@ describe('the server refuses', () => {
     await save(user, form);
     expect(await form.findByText(/^تغيّر المسجَّل من تاريخ لاحق أيضًا/)).toBeInTheDocument();
     expect(form.getByRole('checkbox', { name: /^أبقِ المسجَّل/ })).not.toBeChecked();
+  });
+});
+
+describe('closing with something typed', () => {
+  it('asks first, on Escape, beside the drawer and by its buttons; what was typed stays', async () => {
+    const api = setup();
+    const { user, form } = await open(api);
+    await raise(user, form);
+    await user.keyboard('{Escape}');
+    const question = within(await screen.findByRole('dialog', { name: 'إغلاق دون حفظ؟' }));
+    await user.click(question.getByRole('button', { name: 'متابعة الكتابة' }));
+    expect(form.getByLabelText(/^الراتب الأساسي/)).toHaveValue('9000');
+    await user.click(form.getByRole('button', { name: 'إغلاق' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'إغلاق دون حفظ؟' })).getByRole('button', { name: 'إغلاق دون حفظ' }));
+    await gone();
+    expect(api.sent()).toEqual([]);
+  });
+
+  it('does not ask when nothing was typed, or an amount was put back', async () => {
+    const api = setup();
+    const { user, form } = await open(api);
+    await type(user, form, /^الراتب الأساسي/, '9000');
+    await type(user, form, /^الراتب الأساسي/, '8000');
+    await user.tab();
+    await user.keyboard('{Escape}');
+    await gone();
+  });
+});
+
+describe('the date while a save is running (B2)', () => {
+  /** The answer comes when the test says so. */
+  function held(answer: (db: PayrollDb) => Response | undefined) {
+    let release = () => {};
+    const wait = new Promise<void>((resolve) => (release = resolve));
+    let first = true;
+    return {
+      release: () => release(),
+      extra: (db: PayrollDb) => [
+        http.post(CHANGE, async () => {
+          if (!first) return undefined;
+          first = false;
+          await wait;
+          return answer(db);
+        }),
+      ],
+    };
+  }
+
+  it.each<[string, () => Response]>([
+    ['lost', () => HttpResponse.error()],
+    ['stale', () => refusal(409, 'CONFLICT', [{ field: 'expected_version', code: 'STALE_VERSION' }])],
+  ])('a %s answer: every field is locked, and the next save is of the date in the field', async (what, answer) => {
+    const post = held(answer);
+    const api = setup({ extra: post.extra });
+    const { user, form } = await open(api);
+    await raise(user, form);
+    // Sent with the Enter key: the focus is in a field that is locked now.
+    await user.click(form.getByLabelText(/^سبب التعديل/));
+    await user.keyboard('{Enter}');
+    for (const box of [/^يبدأ من/, /^الراتب الأساسي/, /^سبب التعديل/]) expect(form.getByLabelText(box)).toBeDisabled();
+    post.release();
+    await form.findByRole('alert');
+    expect(form.getByLabelText(/^يبدأ من/)).toBeEnabled();
+    expect(form.getByLabelText(/^يبدأ من/)).toHaveValue(api.run.period_start);
+    if (what === 'lost') await waitFor(() => expect(form.getByLabelText(/^سبب التعديل/)).toHaveFocus());
+    at(form, api.next);
+    await waitFor(() => expect(form.getByRole('button', { name: SAVE })).toBeEnabled());
+    await save(user, form);
+    await gone();
+    expect(api.sent().map(({ effective_from }) => effective_from)).toEqual([api.next]);
+  });
+
+  it('"check again" after another date was chosen keeps that date, and the form shows its pay', async () => {
+    const post = held(() => HttpResponse.error());
+    const api = setup({ extra: post.extra });
+    api.other(api.next, { housing_allowance: 300_000 });
+    const { user, form } = await open(api);
+    await raise(user, form);
+    await user.click(form.getByRole('checkbox', { name: /^أبقِ المسجَّل/ }));
+    post.release();
+    await save(user, form);
+    await form.findByRole('button', { name: 'تحقق مرة أخرى' });
+    at(form, api.next);
+    await waitFor(() => expect(form.getByLabelText(/^بدل السكن/)).toHaveValue('3,000.00'));
+    await user.click(form.getByRole('button', { name: 'تحقق مرة أخرى' }));
+    await waitFor(() => expect(form.getByRole('button', { name: SAVE })).toBeEnabled());
+    expect(form.getByLabelText(/^يبدأ من/)).toHaveValue(api.next);
+    expect(form.getByLabelText(/^بدل السكن/)).toHaveValue('3,000.00');
+    await save(user, form);
+    await gone();
+    expect(api.sent().map(({ effective_from, housing_allowance }) => [effective_from, housing_allowance])).toEqual([[api.next, 300_000]]);
   });
 });
 
