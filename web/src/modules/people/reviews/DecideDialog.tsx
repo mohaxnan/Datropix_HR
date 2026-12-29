@@ -1,9 +1,11 @@
+import type { ApiClient } from '@datropix/api-client';
 import { useState } from 'react';
 import { LoadingState } from '@/components/states';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
+import { type ApiFailure, type ClientResult, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useMoney } from '../ContractDialog';
 import { FormDialog } from '../FormDialog';
 import { peopleApi } from '../peopleApi';
@@ -14,6 +16,7 @@ import { ReasonField } from './ReasonField';
 import { type ContractDecision, type ContractEndTerms, type ReviewDecision, type ReviewRow, reviewsApi } from './reviewsApi';
 import { useSubjectLabel } from './reviewsUi';
 import {
+  type ContractPay,
   type DecisionErrors,
   type DecisionValues,
   OPENS_EXIT_CASE,
@@ -43,6 +46,23 @@ interface Props {
   onDecided: (decision: ContractDecision) => void;
 }
 
+/** The contract to decide on, and the pay a renewal goes on with: the one of its last day (T-0278); null = not known here. */
+interface Renewed {
+  contract: Contract | null;
+  pay: ContractPay | null;
+}
+
+/** The contract shows today's pay. One whose pay changes from a date is asked for its last day, by a reader who may. */
+async function readRenewed(client: ApiClient, row: ReviewRow, mayReadPay: boolean): Promise<ClientResult<Renewed>> {
+  const { data, response, error } = await peopleApi.listContracts(client, row.employee_id);
+  if (!data) return { response, error };
+  const contract = data.items.find((one) => one.id === row.contract_id) ?? null;
+  if (!contract?.pay_is_dated) return { response, data: { contract, pay: contract } };
+  const day = contract.end_date;
+  const last = day && mayReadPay ? await callApi(() => reviewsApi.payOn(client, row.employee_id, day)) : null;
+  return { response, data: { contract, pay: last?.ok && last.data.contract_id === contract.id ? last.data : null } };
+}
+
 /**
  * Record one decision on a probation end or a contract end. The contract (for the pay a renewal keeps) and its end
  * terms (named periods, renewal clause) are read first; the form works without them, it only says less.
@@ -51,7 +71,9 @@ export function DecideDialog(props: Props) {
   const { t } = usePeopleTranslation();
   const client = useApiClient();
   const { row } = props;
-  const contracts = useApiLoad(() => peopleApi.listContracts(client, row.employee_id), [client, row.employee_id]);
+  const { can } = usePermissions();
+  const mayReadPay = can(PERMISSION.employeeWrite) && can(PERMISSION.payrollRunRead);
+  const contracts = useApiLoad(() => readRenewed(client, row, mayReadPay), [client, row.employee_id, row.contract_id, mayReadPay]);
   const terms = useApiLoad(() => reviewsApi.endTerms(client, row.employee_id, row.contract_id), [client, row.employee_id, row.contract_id]);
   if (contracts.state.status === 'loading' || terms.state.status === 'loading') {
     return (
@@ -60,8 +82,8 @@ export function DecideDialog(props: Props) {
       </FormDialog>
     );
   }
-  const contract = contracts.state.status === 'ready' ? (contracts.state.data.items.find((one) => one.id === row.contract_id) ?? null) : null;
-  return <DecideForm {...props} contract={contract} terms={terms.state.status === 'ready' ? terms.state.data : null} />;
+  const { contract, pay } = contracts.state.status === 'ready' ? contracts.state.data : { contract: null, pay: null };
+  return <DecideForm {...props} contract={contract} pay={pay} terms={terms.state.status === 'ready' ? terms.state.data : null} />;
 }
 
 function DecideForm({
@@ -72,15 +94,16 @@ function DecideForm({
   onStale,
   onDecided,
   contract,
+  pay,
   terms,
-}: Props & { contract: Contract | null; terms: ContractEndTerms | null }) {
+}: Props & Renewed & { terms: ContractEndTerms | null }) {
   const { t } = usePeopleTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
   const { pick } = useBilingual();
   const subject = useSubjectLabel();
   const choices = decisionsFor(row, { mayOpenExitCase });
-  const [values, setValues] = useState<DecisionValues>(() => emptyDecision(contract, choices.length === 1 ? (choices[0] ?? '') : ''));
+  const [values, setValues] = useState<DecisionValues>(() => emptyDecision(contract, choices.length === 1 ? (choices[0] ?? '') : '', pay));
   const [errors, setErrors] = useState<DecisionErrors>({});
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
@@ -196,6 +219,7 @@ function DecideForm({
         <RenewalFields
           row={row}
           contract={contract}
+          pay={pay}
           clauseMonths={terms?.renewal_clause_months ?? null}
           values={values}
           errors={errors}
@@ -282,6 +306,7 @@ function Meaning({
 function RenewalFields({
   row,
   contract,
+  pay,
   clauseMonths,
   values,
   errors,
@@ -289,6 +314,7 @@ function RenewalFields({
 }: {
   row: ReviewRow;
   contract: Contract | null;
+  pay: ContractPay | null;
   clauseMonths: number | null;
   values: DecisionValues;
   errors: DecisionErrors;
@@ -317,6 +343,11 @@ function RenewalFields({
       )}
     </Field>
   );
+  const payHint = (name: 'basic_salary' | 'housing_allowance' | 'other_allowances') => {
+    if (!contract) return undefined;
+    if (!contract.pay_is_dated) return t('review.renewal.now', { value: money(contract[name]) });
+    return pay ? t('review.renewal.onLastDay', { value: money(pay[name]) }) : t('review.renewal.lastDayUnknown');
+  };
   return (
     <fieldset className="flex flex-col gap-4">
       <legend className="mb-1 text-sm font-medium">{t('review.renewal.legend', { date: dates.civil(renewalStart(row)) })}</legend>
@@ -343,9 +374,9 @@ function RenewalFields({
             })
           : null}
         {field('weekly_hours', { hint: contract ? t('review.renewal.now', { value: contract.weekly_hours }) : undefined })}
-        {field('basic_salary', { isMoney: true, hint: contract ? t('review.renewal.now', { value: money(contract.basic_salary) }) : undefined })}
-        {field('housing_allowance', { isMoney: true, hint: contract ? t('review.renewal.now', { value: money(contract.housing_allowance) }) : undefined })}
-        {field('other_allowances', { isMoney: true, hint: contract ? t('review.renewal.now', { value: money(contract.other_allowances) }) : undefined })}
+        {field('basic_salary', { isMoney: true, hint: payHint('basic_salary') })}
+        {field('housing_allowance', { isMoney: true, hint: payHint('housing_allowance') })}
+        {field('other_allowances', { isMoney: true, hint: payHint('other_allowances') })}
       </div>
     </fieldset>
   );

@@ -4,6 +4,8 @@ import { http, HttpResponse, type RequestHandler } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
+import { setDetails } from '@/mocks/payrollDetailsMock';
+import { peopleShares } from '@/mocks/payrollExportMock';
 import { calculate, createPayrollDb, createPayrollHandlers, runSummaryOf } from '@/mocks/payrollHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
@@ -46,7 +48,9 @@ beforeEach(() => window.history.replaceState(null, '', '/payroll/runs/x'));
 describe('the run summary on the run page (T-0244 S1)', () => {
   it('shows the totals, the items by group, the payment methods and the change since the last locked run', async () => {
     const api = setup();
-    const data = api.summary();
+    const slips = api.payroll.payslips.get(api.run.id)!;
+    setDetails(api.payroll.people, slips[0]!.employee_id, { salary_destination: 'CASH' });
+    const data = { ...api.summary(), ...peopleShares(api.payroll, api.run, slips) };
     expect(data.previous).not.toBeNull();
     const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: HR });
     const report = await openSummary(user);
@@ -77,10 +81,12 @@ describe('the run summary on the run page (T-0244 S1)', () => {
     expect(card('GOSI').querySelector('[data-summary-total]')).toHaveTextContent(sar(data.totals.employer));
 
     const methods = within(report.getByRole('region', { name: 'طريقة الدفع' }));
-    for (const method of data.by_payment_method) {
-      const label = method.method === 'BANK_TRANSFER' ? 'تحويل بنكي' : 'لا حساب بنكي مسجل';
-      expect(methods.getByRole('row', { name: new RegExp(`^${label}`) })).toHaveTextContent(sar(method.net));
-    }
+    // Whoever is paid in cash is not called "no bank account" (F8); the two together are the server's row.
+    const cash = data.by_salary_destination.find(({ destination }) => destination === 'CASH')!;
+    const [transfer, none] = ['BANK_TRANSFER', 'NO_BANK_ACCOUNT'].map((method) => data.by_payment_method.find((one) => one.method === method)!);
+    expect(cash.people).toBeGreaterThan(0);
+    for (const [label, net] of [['تحويل بنكي', transfer!.net], ['نقدًا', cash.net], ['لا حساب بنكي مسجل', none!.net - cash.net]] as const)
+      expect(methods.getByRole('row', { name: new RegExp(`^${label}`) })).toHaveTextContent(sar(net));
     expect(methods.getByRole('row', { name: /^الإجمالي/ })).toHaveTextContent(sar(data.totals.net));
 
     const compare = within(screen.getByRole('region', { name: 'المقارنة بآخر مسير مقفل' }));
@@ -177,7 +183,7 @@ describe('the run summary states', () => {
     const client = createMockApiClient([http.get(`*${SUMMARY}`, () => HttpResponse.json(withheld))]);
     renderScreen(<Panel run={api.run} outdated={false} />, { client });
     const totals = within(await screen.findByRole('region', { name: 'الإجماليات' }));
-    expect(totals.getByText('إجمالي الحسميات').nextSibling).toHaveTextContent(sar(data.totals.deductions));
+    expect(totals.getByText('إجمالي الخصومات').nextSibling).toHaveTextContent(sar(data.totals.deductions));
     expect(document.querySelector('[data-report-figure="net"]')).toHaveTextContent(sar(data.totals.net));
     // The cost is a figure of the payroll right: the server left it out.
     expect(document.querySelector('[data-report-figure="cost"]')).toBeNull();

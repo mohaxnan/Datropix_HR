@@ -24,6 +24,7 @@ import { payrollApi } from './payrollApi';
 import type { EntryKind, PayrollRun, RunEntry } from './payrollTypes';
 import { CorrectedNote, EntryValue, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities, useLineLabel } from './payrollUi';
 import { ReturnNotice, runReturnOf, useRunRequest } from './ReturnedRun';
+import type { DrawerPerson } from './run/AmountDrawer';
 import { EmployeesTable } from './run/EmployeesTable';
 import { DraftTable } from './run/DraftTable';
 import { payNotesOf } from './run/payNotes';
@@ -58,6 +59,8 @@ import { usePayrollTranslation } from './usePayrollTranslation';
 const ReopenHistory = lazy(() => import('./reopen/ReopenHistory').then((module) => ({ default: module.ReopenHistory })));
 /** Only once somebody stops a salary or pays it again (T-0278 S3): its own chunk. */
 const SalaryStop = lazy(() => import('./run/SalaryStop').then((module) => ({ default: module.SalaryStop })));
+/** Only once somebody edits a salary (T-0278 S6): its own chunk. */
+const EditSalary = lazy(() => import('./run/salary/EditSalary').then((module) => ({ default: module.EditSalary })));
 /** Only for a skipped run (T-0244 S5): its own chunk. */
 const SkippedRun = lazy(() => import('./skip/SkippedRun').then((module) => ({ default: module.SkippedRun })));
 /** Only for a calculated run and a holder of payroll.run.export (T-0244 S9): its own chunk. */
@@ -72,6 +75,8 @@ const MudadCheckPanel = lazy(() => import('./bankFile/MudadCheck').then((module)
 /** The table per employee, or every entry of the month in one list. */
 type Tab = 'employees' | 'entries';
 type Panel = { kind: 'leftOut' | 'notes' | 'stops' | 'halves' | 'late' | 'returned' | 'mudad' } | { kind: 'attendance'; returnTo?: RefObject<HTMLElement | null> };
+
+const NOBODY: ReadonlySet<string> = new Set();
 
 /** `/payroll/runs/<id>` — one run: its stage, its figures, its next step, the table per employee, one-off entries. */
 export function PayrollRunPage({ runId }: { runId: string }) {
@@ -108,6 +113,9 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   /** Somebody is choosing people: the table has its boxes. */
   const [selecting, setSelecting] = useState(false);
   const [salary, setSalary] = useState<{ person: { id: string; name: string }; held: boolean } | null>(null);
+  const [editingSalary, setEditingSalary] = useState<DrawerPerson | null>(null);
+  /** Whose salary was changed here, and after which calculation: the server says only that the run is out of date. */
+  const [newSalaries, setNewSalaries] = useState<{ after: string | null; ids: ReadonlySet<string> }>({ after: null, ids: new Set() });
   const [uploading, setUploading] = useState(false);
   const [makingBankFile, setMakingBankFile] = useState(false);
   const report = useReportInUrl(run.id);
@@ -272,6 +280,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     onFilesClosed: () => void refreshEntries(),
     onStale: () => void reread(null),
     onSalary: open && mayManage && !isTrial(run) ? (person, held) => setSalary({ person, held }) : null,
+    onEditSalary: open && !isTrial(run) && permissions.can(PERMISSION.employeeWrite) && permissions.can(PERMISSION.payrollRunRead) ? setEditingSalary : null,
+    newSalaries: run.needs_recalculation && newSalaries.after === run.calculated_at ? newSalaries.ids : NOBODY,
     loansOpen: open && !isTrial(run),
     onLoanChanged: (message) => void reread(message),
   };
@@ -533,6 +543,24 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
               if (panel) saidNow(message);
               void reread(message);
             }}
+          />
+        </Suspense>
+      ) : null}
+      {editingSalary ? (
+        <Suspense fallback={null}>
+          <EditSalary
+            person={editingSalary}
+            run={run}
+            onClose={(unsure) => {
+              setEditingSalary(null);
+              if (unsure) void reread(null);
+            }}
+            onSaved={(message, inRun) => {
+              if (inRun) setNewSalaries((prev) => ({ after: run.calculated_at, ids: new Set([...(prev.after === run.calculated_at ? prev.ids : []), editingSalary.id]) }));
+              setEditingSalary(null);
+              void reread(message);
+            }}
+            onStale={() => void reread(null)}
           />
         </Suspense>
       ) : null}

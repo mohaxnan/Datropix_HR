@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
 import { sectionDef } from '@/modules/settings/settingsSections';
 import { type LandingData, useLandingData } from '../landing/landingData';
+import { useRowName } from '../landing/parts';
 import { SettingsHead } from '../paySettings/SettingsHead';
 import { PAYROLL_PATHS, PAY_GROUP_PARTS, type PayGroupPart, readPayGroupPart, readPayGroupPath } from '../paths';
 import { useLegalEntities } from '../payrollUi';
@@ -18,7 +19,6 @@ import { GroupCalc, calcLinks } from './GroupCalc';
 import { GroupData } from './GroupData';
 import { GroupPeople } from './GroupPeople';
 import { GroupRoles } from './GroupRoles';
-import { useGroupName } from './PayGroupUi';
 import type { PayGroup } from './payGroupsModel';
 
 /** `/payroll/pay-groups/<id>` — the settings of one pay group in parts (`?part=`), as the approved design has them (T-0280 S1). */
@@ -33,6 +33,8 @@ interface Said {
   complete: boolean;
 }
 
+const NO_GROUPS: PayGroup[] = [];
+
 function Group({ id }: { id: string }) {
   const { t } = usePayrollTranslation();
   const { can } = usePermissions();
@@ -40,7 +42,7 @@ function Group({ id }: { id: string }) {
   const { state, reload, setData } = useLandingData(id);
   const data = state.status === 'ready' ? state.data : null;
   const group = data?.groups.find((one) => one.id === id) ?? null;
-  const groupName = useGroupName();
+  const nameOf = useRowName(entities, data?.groups ?? NO_GROUPS);
   const [done, setDone] = useState<Said | null>(null);
   const doneRef = useRef<HTMLDivElement>(null);
 
@@ -59,8 +61,9 @@ function Group({ id }: { id: string }) {
   const wanted = readPayGroupPart(useLocationSearch());
   const part = shown[wanted] ? wanted : 'data';
   const strip = useCurrentInView<HTMLElement>(part);
-  // The name of the group itself, as the first part shows and changes it (q976-4).
-  const named = group ? groupName(group) : null;
+  // As the list of runs names it, and whose it is: every legal entity has a main group (q976-13).
+  const { name, beside } = group && entities.load.state.status !== 'loading' ? nameOf(group) : { name: null, beside: null };
+  const named = beside ? `${name} — ${beside}` : name;
 
   function changed(after: PayGroup, message: string) {
     if (data) setData({ ...data, groups: data.groups.map((one) => (one.id === after.id ? after : one)) } satisfies LandingData);

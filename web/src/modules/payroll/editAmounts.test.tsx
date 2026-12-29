@@ -81,11 +81,11 @@ describe('where an entry was written goes to its audit row', () => {
     const api = setup(watch.handlers);
     await api.calculate();
     const { user } = api.show(BOTH, 'ar');
-    await user.click(await screen.findByRole('button', { name: `أضف: حسم (${api.nameAr})` }));
-    const dialog = within(await screen.findByRole('dialog', { name: `حسم من راتب ${api.nameAr}` }));
+    await user.click(await screen.findByRole('button', { name: `أضف: خصم (${api.nameAr})` }));
+    const dialog = within(await screen.findByRole('dialog', { name: `خصم من راتب ${api.nameAr}` }));
     await user.type(dialog.getByRole('combobox', { name: /^النوع/ }), 'كسر جهاز');
     await user.type(dialog.getByLabelText(/المبلغ بالريال/), '75');
-    await confirmWith(user, dialog, 'احفظ الحسم');
+    await confirmWith(user, dialog, 'احفظ الخصم');
     await waitFor(() => expect(api.db.entries).toHaveLength(1));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await user.click(await screen.findByRole('button', { name: /لم يُحسب بعد عدّل أو احذف/ }));
