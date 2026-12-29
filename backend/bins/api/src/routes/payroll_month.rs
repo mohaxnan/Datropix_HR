@@ -1,9 +1,10 @@
 //! `/v1/payroll/months/*` (T-0202): what stops or spoils a salary before the run, and the step the month
-//! is at; and where a run takes attendance from (T-0149). Thin HTTP layer over `payroll::month` and
+//! is at; every pay group of a month (T-0278); and where a run takes attendance from (T-0149). Thin HTTP layer over `payroll::month` and
 //! `payroll::run_attendance`.
 
 use axum::extract::State;
 use payroll::month::{PayrollMonthCheck, PayrollMonthState};
+use payroll::month_overview::PayrollMonthOverview;
 use payroll::run_attendance::{RunAttendance, RunAttendanceReminder};
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -48,6 +49,44 @@ pub async fn get_payroll_month_check(
     let module = module(&state);
     Ok(ApiJson(
         payroll::month::check(&module, &caller, query.legal_entity_id, &query.month).await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct PayrollMonthOverviewQuery {
+    /// `YYYY-MM`.
+    #[param(pattern = r"^\d{4}-\d{2}$")]
+    pub month: String,
+    /// Only the pay groups of this legal entity.
+    pub legal_entity_id: Option<Uuid>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/months/overview",
+    tag = "payroll",
+    operation_id = "getPayrollMonthOverview",
+    params(PayrollMonthOverviewQuery),
+    responses(
+        (status = 200, description = "Every active pay group in one month, on one page (T-0278): its people, its run, how many people the last calculation left out, the step to do now and the earlier open month a new run would be refused with. Of every legal entity, or of one; an unknown legal entity has no groups. Calculates nothing. 400 `month` INVALID_FORMAT. Needs payroll.run.read.", body = PayrollMonthOverview),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_payroll_month_overview(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<PayrollMonthOverviewQuery>,
+) -> Result<ApiJson<PayrollMonthOverview>, ApiError> {
+    let caller = access::Caller {
+        principal,
+        access: state.access.as_ref(),
+    };
+    let module = module(&state);
+    Ok(ApiJson(
+        payroll::month_overview::overview(&module, &caller, query.legal_entity_id, &query.month)
+            .await?,
     ))
 }
 

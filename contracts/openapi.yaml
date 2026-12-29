@@ -12775,6 +12775,40 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/months/overview:
+    get:
+      tags:
+        - payroll
+      operationId: getPayrollMonthOverview
+      parameters:
+        - name: month
+          in: query
+          description: "`YYYY-MM`."
+          required: true
+          schema:
+            type: string
+            pattern: ^\d{4}-\d{2}$
+        - name: legal_entity_id
+          in: query
+          description: Only the pay groups of this legal entity.
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: >-
+            Every active pay group in one month, on one page (T-0278): its people, its run, how many people the last calculation left out, the step to do now and the earlier open month a new run would be refused with. Of every legal entity, or of one; an unknown legal entity has no groups. Calculates nothing. 400 `month` INVALID_FORMAT. Needs payroll.run.read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollMonthOverview"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/months/state:
     get:
       tags:
@@ -13141,6 +13175,13 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: month
+          in: query
+          description: "`YYYY-MM`: only the runs of this month (T-0278). 400 `month` INVALID_FORMAT."
+          required: false
+          schema:
+            type: string
+            pattern: ^\d{4}-\d{2}$
         - name: status
           in: query
           required: false
@@ -39811,6 +39852,89 @@ components:
             $ref: "#/components/schemas/PayGroupUnrunMonth"
           description: >-
             `run_id` is the run of the default pay group only. These are the pay groups of the legal entity that have somebody placed for a month up to this one and never ran it (T-0250, q852-6): nobody pays those people for it until the group runs or skips that month. Empty for a legal entity without placed people.
+    PayrollMonthGroup:
+      type: object
+      description: >-
+        A payroll month of one pay group.
+      required:
+        - pay_group_id
+        - legal_entity_id
+        - name_ar
+        - name_en
+        - is_default
+        - people_count
+        - run
+        - left_out
+        - next_step
+        - blocked_by
+      properties:
+        pay_group_id:
+          type: string
+          format: uuid
+        legal_entity_id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type:
+            - string
+            - "null"
+        is_default:
+          type: boolean
+        people_count:
+          type: integer
+          format: int64
+          description: >-
+            The people employed in the month whom the group pays in it, as they stand now: whom a calculation would make a payslip for. Known without a run. `run.employee_count` is the number of the last calculation; the two differ when somebody joined or left since.
+        run:
+          oneOf:
+            - $ref: "#/components/schemas/PayrollRun"
+            - type: "null"
+          description: >-
+            The run of the month as the run list shows it; null when there is none. `is_trial` tells a trial run from a live one: a group has at most one run a month, live or trial.
+        left_out:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: >-
+            How many people the last calculation does not pay (`total` of the run's exclusions). Null when nothing was calculated (no run, DRAFT, SKIPPED): only a calculation knows it. While `run.needs_recalculation` is true it is the number of the calculation that is out of date.
+        next_step:
+          oneOf:
+            - $ref: "#/components/schemas/PayrollMonthStepCode"
+            - type: "null"
+          description: >-
+            The step to do now, by the rule of `next_step` in the month state, judged for the people and the run of this group. As there, it can be ATTENDANCE or REQUESTS although the server lets the run go on without them. Null when nothing is left to do: the run is LOCKED or SKIPPED, or it is a calculated trial run, which is never sent.
+        blocked_by:
+          oneOf:
+            - $ref: "#/components/schemas/PayrollUnclosedMonth"
+            - type: "null"
+          description: >-
+            The oldest earlier month of the group that is neither LOCKED nor SKIPPED: the month a new run is refused with (409 `month` PREVIOUS_UNCLOSED). Null when there is none; trial runs do not count. A new run can be refused for another reason too (EARLIER_THAN_LATEST, MEMBER_MONTH_UNRUN).
+    PayrollMonthOverview:
+      type: object
+      description: >-
+        Every active pay group in one month.
+      required:
+        - month
+        - month_over
+        - items
+      properties:
+        month:
+          type: string
+          description: >-
+            `YYYY-MM`.
+        month_over:
+          type: boolean
+          description: >-
+            The last day of the month is over.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollMonthGroup"
+          description: >-
+            By legal entity, the default group first, then by Arabic name. A group that is turned off is not here; its runs are in the run list.
     PayrollMonthState:
       type: object
       description: >-
@@ -40078,6 +40202,25 @@ components:
           description: |-
             The last export of the bank (WPS) file of this run; null when none. Reopening after it needs
             `acknowledge_bank_file` (T-0244 S2). Always sent.
+    PayrollUnclosedMonth:
+      type: object
+      description: >-
+        The oldest earlier month of a pay group that is neither LOCKED nor SKIPPED: a new run waits for it.
+      required:
+        - month
+        - run_id
+        - status
+      properties:
+        month:
+          type: string
+          pattern: ^\d{4}-\d{2}$
+          description: >-
+            `YYYY-MM`.
+        run_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/RunStatus"
     PayrollRunDeletion:
       type: object
       description: What deleting a run takes away and sets free.

@@ -85,6 +85,22 @@ one entry per person with all reasons, what each does (`STOPS` / `CHANGES`) and 
 locked, each with the people it waits for. Reads only. REQUESTS does not hold the run (`required` false); ATTENDANCE does, unless the
 company takes attendance from elsewhere (T-0149).
 
+## All pay groups of a month (src/month_overview.rs, T-0278 S0 step 3)
+`GET /v1/payroll/months/overview?month=&legal_entity_id=` (`payroll.run.read`, company-wide like the run list; the legal entity is only a filter):
+one row for each pay group that is on, for the landing page. `GET /v1/payroll/runs?month=` is the list with the same `month`.
+- **It calculates nothing and has a fixed number of queries**, whatever the number of groups, legal entities and people (tested by counting them).
+  A new field is read for all groups in one statement, or it does not belong here.
+- `people_count`: whom a calculation would make a payslip for now (`people::payroll::employed_in_period` +
+  `pay_groups::groups_of_people`, the rules of `crew`). Not the stored `run.employee_count`, which is 0 before a calculation.
+- `run`: the run as the list shows it, null without one. A group has at most one run a month, so a trial run stands in the same place: `run.is_trial`.
+- `left_out`: rows of `payroll_run_exclusions`, read in one statement with the run. Null = not known (no run, DRAFT, SKIPPED), never 0: only a
+  calculation knows it.
+- `next_step`: `month::steps_of`, with the waiting requests of the group's own people (the month state counts those of the whole legal entity).
+  Null when LOCKED or SKIPPED, and for a trial run that is calculated.
+- `blocked_by`: `month_order::oldest_unclosed`, the function that refuses a new run with PREVIOUS_UNCLOSED. It does not say
+  that a new run would be accepted: EARLIER_THAN_LATEST and MEMBER_MONTH_UNRUN are refusals of their own.
+- A group that is turned off is not listed, also for a month in which it had a run; that run is in the run list.
+
 ## Attendance of a run (src/attendance_month.rs, attendance_difference.rs, run_attendance.rs, T-0149 part 3)
 `payroll.attendance_source`: `CONFIRMED_SHEET` (default), `LIVE` (as before; this is how a company turns the rule off) or `NONE`.
 - **Read once, stored with the payslip.** `facts.attendance` keeps the source, the versions of the sheets, what counted, the wages used and
@@ -463,7 +479,8 @@ numbers and is never logged (the audit row holds counts only).
 - ONE rule says which group pays an employee in a month: his latest membership row up to that month when it is of the
   run's legal entity, else the default group. It is judged at the RUN's month, never at today's date. In Rust:
   `pay_groups::employee_groups_at` (`employee_group_at` for one, `crew` for a run's people). In SQL, for a `payroll_runs`
-  alias: the macro `pay_groups::run_pays!("<run alias>", "<employee expression>")`. A new reader uses one of the two and
+  alias: the macro `pay_groups::run_pays!("<run alias>", "<employee expression>")`; for several legal entities at once
+  `groups_of_people`, which the others go through. A new reader uses one of them and
   never compares `legal_entity_id` alone.
 - Per group today: the month order, skip and trial (`month_order`, `trial`), who a run pays (`crew`), a hold's last sent
   month and next open run in release (`holds`, #852 B1), an untied carried salary (`carry::going_with`, payments

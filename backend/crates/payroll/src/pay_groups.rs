@@ -298,7 +298,18 @@ pub async fn list(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RUN_READ).await?;
-    ensure_defaults(&mut tx).await?;
+    let items = all(&mut tx, legal_entity_id).await?;
+    tx.commit().await?;
+    Ok(PayGroupList { items })
+}
+
+/// The groups of every legal entity (or of one) in the order of [`PayGroupList`], also those turned off; a missing
+/// default group is made.
+pub(crate) async fn all(
+    tx: &mut TenantTx,
+    legal_entity_id: Option<Uuid>,
+) -> Result<Vec<PayGroup>, AppError> {
+    ensure_defaults(tx).await?;
     let rows = sqlx::query(concat!(
         "SELECT ",
         group_columns!(),
@@ -308,16 +319,13 @@ pub async fn list(
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(legal_entity_id)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list pay groups"))?;
-    let items = rows
-        .iter()
+    rows.iter()
         .map(to_group)
         .collect::<Result<Vec<_>, _>>()
-        .map_err(query_failed("decode pay group"))?;
-    tx.commit().await?;
-    Ok(PayGroupList { items })
+        .map_err(query_failed("decode pay group"))
 }
 
 async fn name_taken(
@@ -881,6 +889,26 @@ async fn groups_at(
     employees: &[Uuid],
     default: Uuid,
 ) -> Result<HashMap<Uuid, Uuid>, AppError> {
+    let people: Vec<(Uuid, Uuid)> = employees.iter().map(|id| (*id, legal_entity_id)).collect();
+    groups_of_people(
+        tx,
+        month,
+        &people,
+        &HashMap::from([(legal_entity_id, default)]),
+    )
+    .await
+}
+
+/// The group that pays each of `people` (employee, his legal entity) in the month starting `month`, for any number of
+/// legal entities in one query; `defaults` = the default group of each legal entity. Every reader above goes through
+/// here. An employee whose legal entity has no entry in `defaults` and who is placed nowhere is not in the map.
+pub(crate) async fn groups_of_people(
+    tx: &mut TenantTx,
+    month: NaiveDate,
+    people: &[(Uuid, Uuid)],
+    defaults: &HashMap<Uuid, Uuid>,
+) -> Result<HashMap<Uuid, Uuid>, AppError> {
+    let employees: Vec<Uuid> = people.iter().map(|(employee, _)| *employee).collect();
     let rows: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
         "SELECT DISTINCT ON (employee_id) employee_id, legal_entity_id, pay_group_id FROM payroll_pay_group_members \
          WHERE tenant_id = $1 AND employee_id = ANY($2) AND from_month <= $3 \
@@ -892,13 +920,20 @@ async fn groups_at(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("find the pay groups of employees"))?;
-    let mut found: HashMap<Uuid, Uuid> = employees.iter().map(|id| (*id, default)).collect();
-    for (employee, entity, group) in rows {
-        if entity == legal_entity_id {
-            found.insert(employee, group);
-        }
-    }
-    Ok(found)
+    let placed: HashMap<Uuid, (Uuid, Uuid)> = rows
+        .into_iter()
+        .map(|(employee, entity, group)| (employee, (entity, group)))
+        .collect();
+    Ok(people
+        .iter()
+        .filter_map(|(employee, entity)| {
+            let group = match placed.get(employee) {
+                Some((of, group)) if of == entity => *group,
+                _ => *defaults.get(entity)?,
+            };
+            Some((*employee, group))
+        })
+        .collect())
 }
 
 /// Who a run makes a payslip for: the employees of its legal entity employed in its month (only `only` when given)

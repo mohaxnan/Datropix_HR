@@ -119,6 +119,9 @@ pub struct PayrollRunQuery {
     pub legal_entity_id: Option<Uuid>,
     /// Only the runs of this pay group (T-0250 S1).
     pub pay_group_id: Option<Uuid>,
+    /// `YYYY-MM`: only the runs of this month (T-0278). 400 `month` INVALID_FORMAT.
+    #[param(pattern = r"^\d{4}-\d{2}$")]
+    pub month: Option<String>,
     #[param(inline)]
     pub status: Option<RunStatus>,
     /// Page size, 1–200 (default 50).
@@ -337,6 +340,11 @@ pub async fn list_payroll_runs(
         legal_entity_id: query.legal_entity_id,
         status: query.status,
         pay_group_id: query.pay_group_id,
+        month_start: query
+            .month
+            .as_deref()
+            .map(payroll::runs::month_start)
+            .transpose()?,
     };
     let caller = caller(&state, principal);
     Ok(ApiJson(

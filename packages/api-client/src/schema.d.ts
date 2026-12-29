@@ -4095,6 +4095,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/months/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayrollMonthOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/months/state": {
         parameters: {
             query?: never;
@@ -18721,6 +18737,41 @@ export interface components {
             /** @description `run_id` is the run of the default pay group only. These are the pay groups of the legal entity that have somebody placed for a month up to this one and never ran it (T-0250, q852-6): nobody pays those people for it until the group runs or skips that month. Empty for a legal entity without placed people. */
             unrun_pay_group_months?: components["schemas"]["PayGroupUnrunMonth"][];
         };
+        /** @description A payroll month of one pay group. */
+        PayrollMonthGroup: {
+            /** @description The oldest earlier month of the group that is neither LOCKED nor SKIPPED: the month a new run is refused with (409 `month` PREVIOUS_UNCLOSED). Null when there is none; trial runs do not count. A new run can be refused for another reason too (EARLIER_THAN_LATEST, MEMBER_MONTH_UNRUN). */
+            blocked_by: components["schemas"]["PayrollUnclosedMonth"] | null;
+            is_default: boolean;
+            /**
+             * Format: int64
+             * @description How many people the last calculation does not pay (`total` of the run's exclusions). Null when nothing was calculated (no run, DRAFT, SKIPPED): only a calculation knows it. While `run.needs_recalculation` is true it is the number of the calculation that is out of date.
+             */
+            left_out: number | null;
+            /** Format: uuid */
+            legal_entity_id: string;
+            name_ar: string;
+            name_en: string | null;
+            /** @description The step to do now, by the rule of `next_step` in the month state, judged for the people and the run of this group. As there, it can be ATTENDANCE or REQUESTS although the server lets the run go on without them. Null when nothing is left to do: the run is LOCKED or SKIPPED, or it is a calculated trial run, which is never sent. */
+            next_step: components["schemas"]["PayrollMonthStepCode"] | null;
+            /** Format: uuid */
+            pay_group_id: string;
+            /**
+             * Format: int64
+             * @description The people employed in the month whom the group pays in it, as they stand now: whom a calculation would make a payslip for. Known without a run. `run.employee_count` is the number of the last calculation; the two differ when somebody joined or left since.
+             */
+            people_count: number;
+            /** @description The run of the month as the run list shows it; null when there is none. `is_trial` tells a trial run from a live one: a group has at most one run a month, live or trial. */
+            run: components["schemas"]["PayrollRun"] | null;
+        };
+        /** @description Every active pay group in one month. */
+        PayrollMonthOverview: {
+            /** @description By legal entity, the default group first, then by Arabic name. A group that is turned off is not here; its runs are in the run list. */
+            items: components["schemas"]["PayrollMonthGroup"][];
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** @description The last day of the month is over. */
+            month_over: boolean;
+        };
         /** @description Where the payroll month of one legal entity stands. */
         PayrollMonthState: {
             /** Format: uuid */
@@ -19147,6 +19198,14 @@ export interface components {
             /** @description The free name. Not sent for a listed type. */
             name_ar?: string | null;
             name_en?: string | null;
+        };
+        /** @description The oldest earlier month of a pay group that is neither LOCKED nor SKIPPED: a new run waits for it. */
+        PayrollUnclosedMonth: {
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            run_id: string;
+            status: components["schemas"]["RunStatus"];
         };
         /** @description One employee's payslip in a run. */
         Payslip: {
@@ -35800,6 +35859,40 @@ export interface operations {
             };
         };
     };
+    getPayrollMonthOverview: {
+        parameters: {
+            query: {
+                /** @description Only the pay groups of this legal entity. */
+                legal_entity_id?: string;
+                /** @description `YYYY-MM`. */
+                month: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every active pay group in one month, on one page (T-0278): its people, its run, how many people the last calculation left out, the step to do now and the earlier open month a new run would be refused with. Of every legal entity, or of one; an unknown legal entity has no groups. Calculates nothing. 400 `month` INVALID_FORMAT. Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollMonthOverview"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getPayrollMonthState: {
         parameters: {
             query: {
@@ -36321,6 +36414,8 @@ export interface operations {
                 legal_entity_id?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
+                /** @description `YYYY-MM`: only the runs of this month (T-0278). 400 `month` INVALID_FORMAT. */
+                month?: string;
                 /** @description Only the runs of this pay group (T-0250 S1). */
                 pay_group_id?: string;
                 status?: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED" | "SKIPPED";

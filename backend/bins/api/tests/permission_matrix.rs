@@ -2230,6 +2230,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
+        // T-0278: every pay group of the month.
+        case(
+            "GET",
+            "/v1/payroll/months/overview",
+            "/v1/payroll/months/overview?month=2026-03".into(),
+            None,
+            HR,
+        ),
         case(
             "GET",
             "/v1/payroll/months/state",
