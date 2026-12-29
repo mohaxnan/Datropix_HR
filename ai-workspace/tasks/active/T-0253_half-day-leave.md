@@ -250,7 +250,7 @@ confirmation = one difference worth half a day; a shift changed after the approv
 with `pay_bp` 0 may allow halves; existing sheet, payroll and leave tests green with no expected value edited. Then `cargo test -p
 attendance -p leave -p payroll -p tenancy -p reports`, the db crate, the isolation suite, the permission matrix, the contract check.
 
-**Locks to ask claude-orch for**: `backend/migrations/0124_*.sql`, `backend/crates/attendance/src/{report.rs,sheet/**}`,
+**Locks to ask claude-orch for**: `backend/migrations/0126_*.sql`, `backend/crates/attendance/src/{report.rs,sheet/**}`,
 `backend/crates/payroll/src/{attendance_month,attendance_difference,corrections}.rs`, `backend/crates/leave/src/{payroll,half_day,
 types}.rs`, `backend/crates/tenancy/src/settings.rs`, `backend/crates/reports/src/attendance.rs`, `contracts/openapi.yaml`,
 `packages/api-client/src/**`; the restore-drill seed if a seeded sheet day gets a half.
