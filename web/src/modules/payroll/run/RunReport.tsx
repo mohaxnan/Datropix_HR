@@ -1,6 +1,7 @@
-import { ArrowDownIcon, ArrowUpIcon, MinusIcon, SaudiRiyalIcon, XIcon } from 'lucide-react';
+import { ArrowDownIcon, ArrowUpIcon, MinusIcon, XIcon } from 'lucide-react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { type ReactNode, useId, useState } from 'react';
+import { RiyalSign } from '@/components/common/Riyal';
 import { LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage, focusRingClasses } from '@/components/ui/field';
@@ -403,10 +404,9 @@ function PeopleTable({ name, title, column, rows, whole, paid }: { name: 'method
           {
             key: 'net',
             label: (
-              <span className="inline-flex items-center gap-1">
-                {t('totals.net')} <SaudiRiyalIcon data-slot="riyal" size="1em" className="shrink-0" aria-hidden="true" />
-                <span className="sr-only">{t('common.sar')}</span>
-              </span>
+              <>
+                {t('totals.net')} <RiyalSign unit={t('common.sar')} />
+              </>
             ),
           },
         ]}>

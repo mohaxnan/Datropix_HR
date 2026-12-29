@@ -10,7 +10,7 @@ import { usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel, useMyEmployee } from '@/modules/time/timeUi';
 import { formatSar, reasonError } from '../../payrollModel';
 import type { PayrollRun } from '../../payrollTypes';
-import { RiyalText } from '../../RiyalText';
+import { RiyalText, typed as asTyped } from '../../RiyalText';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import type { DrawerPerson } from '../AmountDrawer';
 import { DrawerForm, PersonHead, SideDrawer } from '../SideDrawer';
@@ -395,7 +395,7 @@ export function EditSalary({
                 {problem.moved.map(({ part, was, now }) => (
                   <li key={part.key}>
                     <RiyalText>{t(was === null ? 'editSalary.stale.added' : now === null ? 'editSalary.stale.gone' : 'editSalary.stale.moved', {
-                      item: partName(part),
+                      item: part.allowance ? asTyped(partName(part)) : partName(part),
                       was: formatSar(was ?? 0),
                       now: formatSar(now ?? 0),
                     })}</RiyalText>

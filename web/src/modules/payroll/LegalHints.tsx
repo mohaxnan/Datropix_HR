@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { PAYROLL_PATHS } from './paths';
 import { formatSar } from './payrollModel';
 import type { EntryLegalWarning, RunEntry } from './payrollTypes';
+import { RiyalText } from './RiyalText';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 // What to check for the lawfulness of a deduction that HR typed (T-0170, D19 to D23). Always a hint in quiet
@@ -39,7 +40,7 @@ export function LegalHint({ entry }: { entry: RunEntry }) {
     <p className="mt-1 flex min-w-52 items-start gap-1.5 text-xs text-muted-foreground">
       <InfoIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
       <span>
-        {t(`legal.gap.${hint.gap}`, sums)}
+        <RiyalText>{t(`legal.gap.${hint.gap}`, sums)}</RiyalText>
         {hint.gap === 'BASIS_MISSING' ? (
           <>
             {' '}

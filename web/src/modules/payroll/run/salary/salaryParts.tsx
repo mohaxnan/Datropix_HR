@@ -7,7 +7,7 @@ import { useMonthLabel } from '@/modules/time/timeUi';
 import { formatSar } from '../../payrollModel';
 import type { PayrollRun } from '../../payrollTypes';
 import { Sar } from '../../payrollUi';
-import { RiyalText } from '../../RiyalText';
+import { RiyalText, typed } from '../../RiyalText';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import type { LaterSalary, Salary, SalaryChange } from './salaryApi';
 import { type NewPart, type Part, type Terms, effectsOf, newTotal } from './salaryModel';
@@ -120,7 +120,7 @@ export function LaterPay({ later, checked, error, onChange }: { later: readonly 
   const pick = usePick();
   const id = useId();
   const nameOf = ({ part, name_ar, name_en }: LaterSalary['amounts'][number]) =>
-    part === 'ALLOWANCE' ? (name_ar ? pick(name_ar, name_en ?? name_ar) : t('editSalary.later.allowance')) : t(LATER_LINE[part]);
+    part === 'ALLOWANCE' ? (name_ar ? typed(pick(name_ar, name_en ?? name_ar)) : t('editSalary.later.allowance')) : t(LATER_LINE[part]);
   return (
     <InlineMessage tone="warning" className="flex flex-col gap-2">
       <p className="font-semibold">{t('editSalary.later.title')}</p>

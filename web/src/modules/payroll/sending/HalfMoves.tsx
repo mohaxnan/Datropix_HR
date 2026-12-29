@@ -11,6 +11,7 @@ import { formatSar } from '../payrollModel';
 import type { PayrollRun, RunEntry } from '../payrollTypes';
 import { useLineLabel } from '../payrollUi';
 import { LineButton, RunLine } from '../run/RunLine';
+import { RiyalText, typed } from '../RiyalText';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type HalfMove, finishPlan, halfMoves, loweredNote, pointsTo, wholeOf } from './sendingModel';
 
@@ -151,7 +152,7 @@ export function FinishPanel({ entry, pending, finish }: { entry: RunEntry; pendi
   if (finish.finished) {
     return (
       <InlineMessage tone="success" role="status">
-        {t('move.alreadyDone', { month, amount: say(wholeOf(entry)) })}
+        <RiyalText>{t('move.alreadyDone', { month, amount: say(wholeOf(entry)) })}</RiyalText>
       </InlineMessage>
     );
   }
@@ -159,15 +160,19 @@ export function FinishPanel({ entry, pending, finish }: { entry: RunEntry; pendi
     <>
       {changed || stale ? (
         <InlineMessage tone="warning" role="alert">
-          {changed ? t('move.changed', { amount: say(wholeOf(entry)) }) : t('move.changedReading')}
+          <RiyalText>{changed ? t('move.changed', { amount: say(wholeOf(entry)) }) : t('move.changedReading')}</RiyalText>
         </InlineMessage>
       ) : null}
       <InlineMessage tone="danger" role="alert">
         <p className="font-semibold">{t('move.halfTitle')}</p>
         {plan ? (
-          <p>{t(plan.stays === null ? 'move.halfAll' : 'move.halfPart', { month, amount: say(plan.stays ?? 0) })}</p>
+          <p>
+            <RiyalText>{t(plan.stays === null ? 'move.halfAll' : 'move.halfPart', { month, amount: say(plan.stays ?? 0) })}</RiyalText>
+          </p>
         ) : (
-          <p>{t('move.cannotFinish', { amount: say(wholeOf(entry)), month, rest: sayLater })}</p>
+          <p>
+            <RiyalText>{t('move.cannotFinish', { amount: say(wholeOf(entry)), month, rest: sayLater })}</RiyalText>
+          </p>
         )}
       </InlineMessage>
       {canUndo ? (
@@ -191,7 +196,9 @@ function ChoiceRow({ checked, onChange, children }: { checked: boolean; onChange
   return (
     <label className="flex min-h-(--control-height) items-center gap-2 text-sm">
       <input type="radio" name="move-finish" className="size-4 shrink-0 accent-primary" checked={checked} onChange={onChange} />
-      {children}
+      <span>
+        <RiyalText>{children}</RiyalText>
+      </span>
     </label>
   );
 }
@@ -346,7 +353,7 @@ function Found({ halves, onOpen }: { halves: LoadedHalves; onOpen: (laterId: str
         {halves.found.map(({ entry, later, laterRun }) => (
           <li key={later.id} className="flex flex-col gap-2">
             <p className="wrap-anywhere">
-              {t('move.block.item', { name: lineLabel(entry), person: nameOf(entry.employee_id), rest: say(later), month: monthLabel(laterRun.month), amount: say(entry) })}
+              <RiyalText>{t('move.block.item', { name: typed(lineLabel(entry)), person: typed(nameOf(entry.employee_id)), rest: say(later), month: monthLabel(laterRun.month), amount: say(entry) })}</RiyalText>
             </p>
             <div>
               <Button type="button" size="sm" variant="outline" className="max-md:h-11" onClick={() => onOpen(later.id)}>

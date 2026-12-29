@@ -23,6 +23,7 @@ import { PickBox, SelectionBar } from '../RunSelection';
 import { factText } from '../runSelectionModel';
 import { FilterFields } from '../RunTableView';
 import { type FilterFact, type FilterOptions, type Filters, filterOptions, passes, validFilters } from '../tableView';
+import { RiyalText } from '../RiyalText';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { Objections } from './Objections';
 import { DIALOGS, type PaymentStep } from './paymentSteps';
@@ -199,7 +200,7 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
     if (!owed) return null;
     return (
       <span className="mt-1 block max-w-80 text-xs whitespace-normal text-warning-fg">
-        {t(owed.gone ? 'payments.against.gone' : 'payments.against.next', { amount: formatSar(owed.amount) })}
+        <RiyalText>{t(owed.gone ? 'payments.against.gone' : 'payments.against.next', { amount: formatSar(owed.amount) })}</RiyalText>
       </span>
     );
   };

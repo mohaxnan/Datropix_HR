@@ -275,8 +275,14 @@ Branch `task/T-0278-s6-edit-salary`, on main with #970. Closes line 17. The row 
 - Offered on an open run that is no trial, with `people.employee.write` and `payroll.run.read`. Without `payroll.component.manage` the allowances are shown and
   stay. His own salary: the drawer says who can, without a form.
 - Form: start date (the first day of the run, or the earliest open day), basic, housing, each allowance he is paid, other, reason. A part nobody touched
-  follows the pay of the chosen date; what is typed stays when the date changes. Before saving: old and new per part and in total, the first month paid by it,
-  the rule of the last paid day, whether this run changes, and the later changes that stay, which have to be agreed to.
+  follows the pay of the chosen date; what is typed stays when the date changes. Before saving: old and new per part and in total, the months it reaches,
+  the rule of the last paid day, and the later changes that stay, which have to be agreed to.
+- The months are said for the changed parts only, each part by itself when they differ (B1 and q978-2 of the review of #978): an amount recorded for later
+  holds back only its own part; an allowance counts until its last day; the last paid day follows the end of the contract and of the employment, which need two
+  more reads. When those cannot be read, no month is claimed. `salaryMonths.test.ts` compares 6,000 generated cases with a port of the server's rule.
+- While it is being saved every field is locked; nothing is sent when the pay on the screen is not of the date in the field (B2).
+- Every payroll form in the side drawer asks before typed values are dropped by Escape, a press outside or its buttons (q978-1). The centred dialogs do not ask.
+- Pasted amounts: full-width digits, hidden marks around the number and the riyal on one side are read; anything doubtful is refused (q978-3, `lib/numbers.ts`).
 - After saving: his row has a sign, and the run asks for a calculation. Later dates that moved and other runs to calculate are listed.
 - A lost answer: his pay is read again. Seen there = saved; not seen or not readable = "not known", with "check again". Saving again never records twice, because
   the version of the first try is gone.
@@ -284,7 +290,7 @@ Branch `task/T-0278-s6-edit-salary`, on main with #970. Closes line 17. The row 
   dated pay is changed.
 - q970-14, until the server keeps the last day of an allowance: every allowance says when it ends or that it has no end; stopping one with a last day says that the
   day is lost when it is given back; an end that changed meanwhile is named.
-- Sentences with amounts use `RiyalText`, the same file as in #977.
+- Sentences with amounts use `RiyalText`; names that people typed are marked with `typed`.
 - Code: `web/src/modules/payroll/run/salary/`; mock with the rules of the server: `web/src/mocks/salaryChangeMock.ts`.
 
 Differences from the approved picture that stay: the start date, the before-and-after table, the effects and the later changes are added; an allowance he is not
@@ -399,3 +405,4 @@ file of the server was not made. Not run on a real server.
 - 2026-12-29 claude-web: S5b built on `task/T-0278-s5b-landing-parity` (landing page closer to the reference; q964-6 closed, q965-1 as far as today's reads allow). Not reviewed yet.
 - 2026-12-30 claude-web: S4 review rows fixed after merging main (#971, #973) and #975, see "S4 as built".
 - 2026-12-30 claude-web: S6 (edit salary, line 17, q970-8) built on `task/T-0278-s6-edit-salary`. Not reviewed yet.
+- 2026-12-30 claude-web: review of #978: B1, B2, q978-1, q978-2, q978-3 fixed, see "S6 as built"; main with #976 and #977 merged. Second look needed.

@@ -1,0 +1,167 @@
+import { SUPPORTED_LOCALES } from '@datropix/i18n';
+import { ArrowRightIcon, LayoutGridIcon, MenuIcon, SearchIcon } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link } from '@/app/router';
+import { lastPlace } from '@/app/layout/cameFrom';
+import { Button } from '@/components/ui/button';
+import { Input, focusRingClasses } from '@/components/ui/field';
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { useApiClient } from '@/lib/api';
+import { useApiLoad } from '@/lib/apiResult';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { cn } from '@/lib/utils';
+import { PAYROLL_PATHS } from '../paths';
+import { usePayrollTranslation } from '../usePayrollTranslation';
+import { type MenuItem, matches, otherItems, partOf, payItems } from './menuModel';
+
+const HUB = '/admin/settings';
+
+/** From `md` up, in the place of the side nav while the payroll settings are open (T-0280 S1). */
+export function SettingsMenu({ currentPath }: { currentPath: string }) {
+  const { t } = useTranslation();
+  return (
+    <aside data-testid="pay-settings-menu" className="hidden w-68 shrink-0 border-e border-sidebar-border bg-sidebar md:block">
+      <div className="sticky top-0 flex max-h-dvh flex-col">
+        <div className="flex h-(--topbar-height) shrink-0 items-center border-b border-sidebar-border px-4 text-base font-semibold text-primary">{t('app.productName')}</div>
+        <div data-theme-scope="payroll" className="min-h-0 overflow-y-auto px-3 pt-4.5 pb-8 text-foreground">
+          <Back className="mb-4" />
+          <Entries currentPath={currentPath} heading={(text) => <p className="mb-2 text-base font-semibold">{text}</p>} />
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+/** Below `md`, above the page: the way back, and the same menu in a drawer. */
+export function SettingsMenuBar({ currentPath }: { currentPath: string }) {
+  const { t } = usePayrollTranslation();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mb-4 flex items-center justify-between gap-2 md:hidden">
+      <Back className="h-11" />
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetTrigger asChild>
+          <Button variant="outline" className="h-11">
+            <MenuIcon aria-hidden="true" />
+            {t('paySettings.menu.open')}
+          </Button>
+        </SheetTrigger>
+        <SheetContent closeLabel={t('common.close')} aria-describedby={undefined} data-theme-scope="payroll" className="bg-card text-foreground">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-4 pb-8">
+            <Entries currentPath={currentPath} heading={(text) => <SheetTitle className="mb-4 px-3 text-base font-semibold">{text}</SheetTitle>} onNavigate={() => setOpen(false)} />
+          </div>
+        </SheetContent>
+      </Sheet>
+    </div>
+  );
+}
+
+/** To the page the reader came from; after a reload that is not known, and it leads to the runs. */
+function Back({ className }: { className?: string }) {
+  const { t } = usePayrollTranslation();
+  const { can } = usePermissions();
+  return (
+    <Button asChild variant="outline" className={className}>
+      <Link href={lastPlace() ?? (can(PERMISSION.payrollRunRead) ? PAYROLL_PATHS.runs : HUB)}>
+        <ArrowRightIcon className="ltr:rotate-180" aria-hidden="true" />
+        {t('paySettings.menu.back')}
+      </Link>
+    </Button>
+  );
+}
+
+const itemClasses = 'flex min-h-9 items-center gap-2.5 rounded-input px-3 py-1.5 text-sm max-md:min-h-11';
+
+function Entries({ currentPath, heading, onNavigate }: { currentPath: string; heading: (text: string) => ReactNode; onNavigate?: () => void }) {
+  const { t, i18n } = usePayrollTranslation();
+  const client = useApiClient();
+  const { can } = usePermissions();
+  const [query, setQuery] = useState('');
+  // Until it is read, or when it cannot be, the menu has the payroll entries and the way to all settings.
+  const { state } = useApiLoad(() => client.GET('/v1/settings/hub'), [client]);
+  const others = otherItems(new Set(state.status === 'ready' ? state.data.sections.map(({ section }) => section) : []));
+
+  const label = (key: string) => t(`paySettings.menu.${key}`);
+  const searching = query.trim() !== '';
+  // The words of both languages, whichever the screen is in: many write "overtime" in an Arabic screen.
+  const inBoth = SUPPORTED_LOCALES.map((locale) => i18n.getFixedT(locale, 'payroll'));
+  const found = (item: MenuItem) => !searching || matches(query, ...inBoth.flatMap((tt) => [tt(`paySettings.menu.${item.key}`), tt(`paySettings.menu.words.${item.key}`)]));
+  const current = partOf(currentPath);
+  const quick = found({ key: 'quick', href: HUB });
+  const basics = others.basics.filter(found);
+  const hr = others.hr.filter(found);
+  const allPay = payItems(can);
+  const pay = allPay.filter(found);
+  // The name of the section alone is searched for: all of it.
+  const subs = pay.length === 0 && found({ key: 'payroll', href: '' }) ? allPay : pay;
+
+  const link = (item: MenuItem) => (
+    <li key={item.key}>
+      <Link href={item.href} onClick={onNavigate} className={cn(itemClasses, 'hover:bg-accent', focusRingClasses)}>
+        {label(item.key)}
+      </Link>
+    </li>
+  );
+
+  return (
+    <nav aria-label={t('paySettings.menu.title')}>
+      {heading(t('paySettings.menu.title'))}
+      <div className="relative mb-3">
+        <SearchIcon className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4.5" aria-hidden="true" />
+        <Input type="search" className="ps-10 max-md:h-11" aria-label={t('paySettings.menu.search')} placeholder={t('paySettings.menu.search')} value={query} onChange={(event) => setQuery(event.target.value)} />
+      </div>
+      {quick ? (
+        <Link href={HUB} onClick={onNavigate} className={cn(itemClasses, 'hover:bg-accent', focusRingClasses)}>
+          <LayoutGridIcon className="size-4.5" aria-hidden="true" />
+          {label('quick')}
+        </Link>
+      ) : null}
+      {basics.length > 0 ? (
+        <Group title={label('basics')}>{basics.map(link)}</Group>
+      ) : null}
+      {hr.length > 0 || subs.length > 0 ? (
+        <Group title={label('hr')}>
+          {hr.map(link)}
+          {subs.length > 0 ? (
+            <li>
+              <Link href={allPay[0]!.href} onClick={onNavigate} className={cn(itemClasses, 'border border-foreground', focusRingClasses)}>
+                {label('payroll')}
+              </Link>
+              <ul className="ms-5 mt-1 flex flex-col border-s border-border ps-3">
+                {subs.map((item) => (
+                  <li key={item.key}>
+                    <Link
+                      href={item.href}
+                      onClick={onNavigate}
+                      aria-current={item.part === current ? 'page' : undefined}
+                      className={cn(
+                        'flex min-h-8.5 items-center rounded-input px-2 py-1 text-control max-md:min-h-11',
+                        item.part === current ? 'bg-primary font-medium text-primary-foreground' : 'hover:bg-accent',
+                        focusRingClasses,
+                      )}
+                    >
+                      {label(item.key)}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ) : null}
+        </Group>
+      ) : null}
+      <p role="status" className="px-3 text-sm text-muted-foreground">
+        {searching && !quick && basics.length + hr.length + subs.length === 0 ? t('paySettings.menu.none') : null}
+      </p>
+    </nav>
+  );
+}
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="mt-4">
+      <h2 className="mb-1 px-3 text-control font-medium text-muted-foreground">{title}</h2>
+      <ul>{children}</ul>
+    </section>
+  );
+}

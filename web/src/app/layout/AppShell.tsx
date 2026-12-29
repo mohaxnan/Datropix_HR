@@ -1,12 +1,18 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ThemeScopeProvider, themeScopeOf } from '@/lib/themeScope';
+import { ThemeScopeProvider, isPaySettingsPath, themeScopeOf } from '@/lib/themeScope';
 import { cn } from '@/lib/utils';
+import { useLocationSearch } from '../router';
+import { rememberPlace } from './cameFrom';
 import { PayrollTabs } from './PayrollTabs';
+import { PaySettingsBar, PaySettingsMenu } from './paySettingsMenu';
 import { SideNav } from './SideNav';
 import { TopBar } from './TopBar';
 
 export const MAIN_CONTENT_ID = 'main-content';
+
+/** Payroll settings pages of white cards on a tinted ground, as in the approved design. */
+const TINTED = /^\/admin\/settings\/(pay-components|eos)(\/|$)/;
 
 type AppShellProps = {
   children: ReactNode;
@@ -18,6 +24,12 @@ type AppShellProps = {
 export function AppShell({ children, currentPath = window.location.pathname }: AppShellProps) {
   const { t } = useTranslation();
   const scope = themeScopeOf(currentPath);
+  // The payroll settings have a menu of their own in the place of the side nav, with the way back (T-0280 S1).
+  const paySettings = isPaySettingsPath(currentPath);
+  const search = useLocationSearch();
+  useEffect(() => {
+    if (!paySettings) rememberPlace(`${currentPath}${search}`);
+  }, [paySettings, currentPath, search]);
   return (
     <div className="flex min-h-dvh bg-background text-foreground">
       <a
@@ -28,7 +40,7 @@ export function AppShell({ children, currentPath = window.location.pathname }: A
       </a>
       {/* Not printed: a printed page (payslip) is the content only. */}
       <div className="contents print:hidden">
-        <SideNav currentPath={currentPath} />
+        {paySettings ? <PaySettingsMenu currentPath={currentPath} /> : <SideNav currentPath={currentPath} />}
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="contents print:hidden">
@@ -39,9 +51,14 @@ export function AppShell({ children, currentPath = window.location.pathname }: A
             id={MAIN_CONTENT_ID}
             tabIndex={-1}
             data-theme-scope={scope}
-            className={cn('flex-1 p-4 outline-none', scope ? 'bg-background md:px-8 md:pt-5 md:pb-12' : 'md:p-6')}
+            className={cn('flex-1 p-4 outline-none', scope ? 'md:px-8 md:pt-5 md:pb-12' : 'md:p-6', scope && (TINTED.test(currentPath) ? 'bg-backdrop' : 'bg-background'))}
           >
             <div className="mx-auto w-full max-w-(--content-max-width)">
+              {paySettings ? (
+                <div className="contents print:hidden">
+                  <PaySettingsBar currentPath={currentPath} />
+                </div>
+              ) : null}
               {scope ? (
                 <div className="contents print:hidden">
                   <PayrollTabs currentPath={currentPath} />

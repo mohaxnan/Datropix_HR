@@ -282,7 +282,7 @@ describe('Loan detail', () => {
     await user.selectOptions(within(dialog).getByLabelText(/^طريقة الدفع/), 'CASH');
     await user.click(within(dialog).getByRole('button', { name: 'سجّل السداد' }));
     expect(
-      await within(dialog).findByText('يُحفظ الآن تغيير آخر، فلم يُحفظ شيء من هذا. انتظر لحظة ثم حاول مرة أخرى.'),
+      await within(dialog).findByText('يُحفظ الآن تغيير آخر، فلم يُحفظ هذا التغيير. انتظر لحظة ثم حاول مرة أخرى.'),
     ).toBeInTheDocument();
     expect(db.loans[0]!.status).toBe('ACTIVE');
   });

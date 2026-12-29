@@ -11,7 +11,7 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 import { bodyCell, headCell } from './GroupList';
 
 /** The people the calculated run pays: name, number and pay group. */
-export function RunPeople({ run, group, settings, onClose }: { run: PayrollRun; group: string; /** The settings are worth opening for this reader. */ settings: boolean; onClose: () => void }) {
+export function RunPeople({ run, group, groupId, settings, onClose }: { run: PayrollRun; group: string; groupId: string | null; /** The settings are worth opening for this reader. */ settings: boolean; onClose: () => void }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const directory = useEmployeeDirectory();
@@ -20,7 +20,7 @@ export function RunPeople({ run, group, settings, onClose }: { run: PayrollRun; 
     <RunDrawer title={t('landing.peopleList.title')} onClose={onClose}>
       {settings ? (
         <Button asChild variant="outline" className="self-start max-md:h-11">
-          <Link href={PAYROLL_PATHS.payGroups}>{t('landing.peopleList.settings')}</Link>
+          <Link href={groupId ? PAYROLL_PATHS.payGroup(groupId, 'people') : PAYROLL_PATHS.payGroups}>{t('landing.peopleList.settings')}</Link>
         </Button>
       ) : null}
       {state.status === 'loading' ? (

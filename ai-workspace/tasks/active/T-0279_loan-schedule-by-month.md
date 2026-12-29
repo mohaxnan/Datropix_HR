@@ -162,3 +162,5 @@ S2 (web, in the run), claude-web, branch `task/T-0279-s2-loans-in-run`. Code in 
 - 2026-12-29 claude-web: S2 built: the loans of a person inside the run, and the schedule changed there with a preview; ready for review.
 - 2026-12-29 claude-web: S2 on main with #972: texts for its refusals (MONTH_CLOSED for a part payment and a postponement, PAYROLL_BUSY, LOCKED_MONTH), each tested; can_undo is taken from the server.
 - 2026-12-29 claude-web: S2 follow-up (branch `task/T-0279-s2b-loan-list`): q971-6, q971-8 fixed; q971-7 for skips made on the page, a skip the server hides needs a field (issue, point 7).
+- 2026-12-30 claude-web: S2 follow-up (branch `task/T-0279-s2c-loan-messages`): q974-13 (loans, and amounts changed or deleted), q975-1, q975-2; the riyal symbol in the sentences and headings of payroll; paying somebody again from the left-out list now says so.
+- 2026-12-30 claude-web: review of #977 fixed: q977-1 to q977-7, and the text of PAYROLL_BUSY for a loan speaks of the one change.

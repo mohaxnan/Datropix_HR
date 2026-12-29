@@ -261,7 +261,11 @@ export function onNewRows(changes: readonly LoanChange[], shown: Plan, stored: P
     }
   };
   match((a, b) => a.seq !== null && a.seq === b.seq);
-  match((a, b) => a.month === b.month && a.amount === b.amount);
+  const alike = (a: OpenRow, b: OpenRow) => a.month === b.month && a.amount === b.amount;
+  // Of two alike in one month, the one that stands for a skipped month is told by that (q975-2).
+  match((a, b) => alike(a, b) && a.skip === b.skip);
+  match((a, b) => alike(a, b) && (a.skip === null) === (b.skip === null));
+  match(alike);
   match((a, b) => a.month === b.month);
   return changes.map((change) => (change.kind === 'undo' ? change : { ...change, row: names.get(change.row) ?? change.row }));
 }

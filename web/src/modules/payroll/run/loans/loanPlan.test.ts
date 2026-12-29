@@ -187,6 +187,15 @@ describe('a month with more than one installment', () => {
     expect(onNewRows([skip(3, 'x', '3'), skip(3, 'y', '9'), amount(4, 100, '10'), skip(5, 'z', 'x')], shown, stored).map((change) => (change.kind === 'undo' ? '' : change.row))).toEqual(['11', '9', '12', 'x']);
   });
 
+  it('two of one month with the same amount: the one that stands for a skipped month is told by that (q975-2)', () => {
+    const shown: Plan = { open: [row('late', 4, 500, { seq: null }), row('added', 4, 500, { seq: null, skip: 'march' })], skipped: [], skips: [], closed: [] };
+    const stored = (skip: string): Plan => ({ ...shown, open: [row('20', 4, 500, { skip }), row('21', 4, 500)] });
+    const names = (plan: Plan) => onNewRows([amount(4, 400, 'late'), skip(4, 'x', 'added')], shown, plan).map((change) => (change.kind === 'undo' ? '' : change.row));
+    expect(names(stored('march'))).toEqual(['21', '20']);
+    // A skip that was saved just now has another id on the server.
+    expect(names(stored('march-on-the-server'))).toEqual(['21', '20']);
+  });
+
   it('an undo that would put a second installment into a month is refused', () => {
     // June was added for March and August follows; July was settled as a whole.
     const march = { id: 'march', month: m(3), amount: 500, canUndo: true, stored: null };

@@ -12,6 +12,7 @@ import { payrollApi } from '../payrollApi';
 import type { PayrollSkipItem, PayrollSkipItemOutcome, PayrollSkipItems } from '../payrollTypes';
 import { Sar, moneyClasses, tdClasses, thClasses } from '../payrollUi';
 import { reasonLength } from '../reopen/reopenModel';
+import { RiyalText } from '../RiyalText';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type CloseRefusal, SKIP_REASON, closeRefusal, refusalClasses, skipItemState, skipReasonProblem, skipReasonRefused } from './skipModel';
 
@@ -68,7 +69,7 @@ export function SkipItemsList({
                 <tr>
                   <th scope="col" className={thClasses}>{t('skip.items.employee')}</th>
                   <th scope="col" className={thClasses}>{t('skip.items.what')}</th>
-                  <th scope="col" className={moneyClasses}>{t('skip.items.amount')}</th>
+                  <th scope="col" className={moneyClasses}><RiyalText>{t('skip.items.amount')}</RiyalText></th>
                   <th scope="col" className={thClasses}>{t('skip.items.next')}</th>
                 </tr>
               </thead>

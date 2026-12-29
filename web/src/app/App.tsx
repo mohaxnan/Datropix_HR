@@ -158,6 +158,9 @@ const EntryNamesPage = lazy(() =>
 const PayGroupsPage = lazy(() =>
   import('@/modules/payroll/payGroups/PayGroupsPage').then((module) => ({ default: module.PayGroupsPage })),
 );
+const GroupSettingsPage = lazy(() =>
+  import('@/modules/payroll/payGroups/GroupSettingsPage').then((module) => ({ default: module.GroupSettingsPage })),
+);
 const PayCalculationSettingsPage = lazy(() =>
   import('@/modules/payroll/calcSettings/CalculationSettingsPage').then((module) => ({ default: module.CalculationSettingsPage })),
 );
@@ -406,6 +409,7 @@ const PREFIX_ROUTES: ReadonlyArray<{ prefix: string; page: ComponentType }> = [
   { prefix: '/requests/', page: RequestRoutePage },
   { prefix: '/admin/request-types/', page: RequestTypeRoutePage },
   { prefix: '/payroll/runs/', page: PayrollRoutePage },
+  { prefix: '/payroll/pay-groups/', page: GroupSettingsPage },
   { prefix: '/eos/settlements/', page: EosRoutePage },
   { prefix: '/reports/', page: ReportsRoutePage },
   { prefix: '/loans/', page: LoanRoutePage },

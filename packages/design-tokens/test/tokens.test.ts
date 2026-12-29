@@ -217,6 +217,8 @@ describe('payrollScope (T-0278: the look of the payroll pages only)', () => {
       ['info-fg', 'chip-info'],
       ['foreground', 'chip-neutral'],
       ['table-head-foreground', 'table-head'],
+      ['foreground', 'backdrop'],
+      ['muted-foreground', 'backdrop'],
     ] as const;
     for (const [fg, bg] of pairs) expect(contrastRatio(theme[fg], theme[bg]), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
     for (const bg of ['background', 'card', 'popover'] as const) {

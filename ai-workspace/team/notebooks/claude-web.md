@@ -1,6 +1,5 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-28 (T-0237 web review follow-ups, branch `task/T-0237-policy-web-followups`, PR open)
 > Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-28 (T-0254 S5 web 2: the team calendar reads `GET /v1/leave/calendar`, stacked on #901)
 
 ## 1. My area (what I own, what I must not touch)
@@ -2174,3 +2173,17 @@
 - `src/mocks/salaryChangeMock.ts` holds the rules of the server; `changeSalary` there is "somebody else saves meanwhile" in a test.
 - The contract shows today's pay. For another day ask `GET /v1/payroll/employees/{id}/salary?on=`; a renewal uses the contract's last day.
 - The scratchpad is shared by sessions that run at once: keep pid files, logs and pictures in a folder of your own, and check port and folder of a process before stopping it.
+## 2026-12-30 — T-0280 S1: payroll settings menu and pay group pages (branch `task/T-0280-s1-settings-menu`)
+- `isPaySettingsPath` decides both the look and the menu; a new payroll settings page goes there and in `menuModel.partOf`.
+- `/v1/payroll/months/overview` counts only groups that are on: an off group has no number, say so. The names of a group come from its latest calculated run.
+- Placing is one call per person: NETWORK / INTERNAL = not known; after that, ALREADY_IN_GROUP counts as moved.
+- The scratchpad is shared between sessions: a pid file there can be overwritten. Before a kill, check the process by its working directory; keep own files in an own folder.
+- zsh does not split a command kept in a variable: use a script.
+- The people list of a group is history (its latest calculated run). Anything done from it checks later runs of other groups first, and reads `previous_pay_group_id` of the answer.
+- Python started in the shared scratchpad imports files lying there (`nt.py`): use `python3 -I` from another folder.
+
+## 2026-12-30 — T-0279 S2: messages that outlive their drawer (branch `task/T-0279-s2c-loan-messages`)
+- A drawer inside the table can close by itself: after a reread the person is gone or the payslips fail. What says "not saved" calls `useUnread` (`payroll/unread.tsx`); the page then shows it until it is read. Its own text there: nothing may refer to the closed form.
+- Money inside a translated sentence: `<RiyalText>{t(...)}</RiyalText>`; an aria-label keeps the letters. A test then reads such a sentence with `toHaveTextContent`, not `getByText`.
+- `Riyal` is plain inline text (no flex: copying a sentence then breaks its line). Typed text inside a `RiyalText` sentence goes through `typed(...)`.
+- The mock API runs in the page: for pictures of a failure, change the served `loansApi.ts` with a Playwright route (add a line break first, the file ends in a comment).
