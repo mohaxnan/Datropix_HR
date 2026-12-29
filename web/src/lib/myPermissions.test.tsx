@@ -71,8 +71,9 @@ describe('menu shows a page only to those who may open it (own effective permiss
       </SessionProvider>,
       { client },
     );
-    expect(await screen.findByRole('link', { name: 'أرصدة الإجازات' })).toHaveAttribute('href', '/leave/balances');
-    expect(screen.getByRole('link', { name: 'الحضور اليومي' })).toHaveAttribute('href', '/time/board');
+    // In the menu and as a tab.
+    for (const link of await screen.findAllByRole('link', { name: 'أرصدة الإجازات' })) expect(link).toHaveAttribute('href', '/leave/balances');
+    for (const link of screen.getAllByRole('link', { name: 'الحضور اليومي' })) expect(link).toHaveAttribute('href', '/time/board');
     expect(screen.queryByRole('link', { name: 'البصمات' })).not.toBeInTheDocument();
     // Company pages and the whole admin group are gone (an empty group disappears with its label).
     expect(screen.queryByRole('link', { name: 'الموظفون' })).not.toBeInTheDocument();
@@ -89,10 +90,14 @@ describe('menu shows a page only to those who may open it (own effective permiss
   it('lists «كل الطلبات» for who may read requests, beside the inbox and never marked with it (T-0206)', async () => {
     renderNav(() => jsonResponse(200, effective(['approvals.type.read', 'approvals.request.read'])), '/approvals');
     await waitFor(() => expect(screen.queryByRole('link', { name: 'الموظفون' })).not.toBeInTheDocument());
-    const all = screen.getByRole('link', { name: 'كل الطلبات' });
-    expect(all).toHaveAttribute('href', '/all-requests');
-    expect(all).not.toHaveAttribute('aria-current');
-    expect(screen.getByRole('link', { name: 'الموافقات' })).toHaveAttribute('aria-current', 'page');
+    // In the menu, then as a tab.
+    const named = (name: string) => screen.getAllByRole('link', { name });
+    expect(named('كل الطلبات')).toHaveLength(2);
+    for (const all of named('كل الطلبات')) {
+      expect(all).toHaveAttribute('href', '/all-requests');
+      expect(all).not.toHaveAttribute('aria-current');
+    }
+    for (const inbox of named('الموافقات')) expect(inbox).toHaveAttribute('aria-current', 'page');
   });
 
   it('keeps every item when the permissions cannot be read (the server still decides)', async () => {

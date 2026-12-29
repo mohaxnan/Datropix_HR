@@ -1,29 +1,21 @@
 import { ChevronLeftIcon } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { focusRingClasses } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
+import { keepChoice, readChoice } from './deviceChoice';
 import { NavLinks } from './NavLinks';
 
 export const NAV_STORAGE_KEY = 'datropix.nav';
 
-/** Open or closed, as the reader left it on this device. Storage that is off or full only means it is not kept. */
+/** Open or closed, as the reader left it on this device. */
 function useNavOpen(): [boolean, () => void] {
-  const [open, setOpen] = useState(() => {
-    try {
-      return window.localStorage.getItem(NAV_STORAGE_KEY) !== 'closed';
-    } catch {
-      return true;
-    }
-  });
+  const [open, setOpen] = useState(() => readChoice(NAV_STORAGE_KEY) !== 'closed');
   return [
     open,
     () => {
       setOpen(!open);
-      try {
-        window.localStorage.setItem(NAV_STORAGE_KEY, open ? 'closed' : 'open');
-      } catch {
-        // Not kept for the next visit.
-      }
+      keepChoice(NAV_STORAGE_KEY, open ? 'closed' : 'open');
     },
   ];
 }
@@ -53,7 +45,10 @@ export function SideNav({ currentPath }: { currentPath: string }) {
         aria-controls={linksId}
         aria-label={open ? t('nav.collapse') : t('nav.expand')}
         onClick={toggle}
-        className="absolute -end-4 top-4 z-10 inline-flex size-8 items-center justify-center rounded-badge border border-sidebar-border bg-sidebar outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        className={cn(
+          'absolute -end-4 top-4 z-10 inline-flex size-8 items-center justify-center rounded-badge border border-sidebar-border bg-sidebar hover:bg-sidebar-accent',
+          focusRingClasses,
+        )}
       >
         {/* Points to where the edge will move. */}
         <ChevronLeftIcon className={cn('size-4', open ? 'rtl:rotate-180' : 'ltr:rotate-180')} aria-hidden="true" />

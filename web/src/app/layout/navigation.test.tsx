@@ -5,10 +5,11 @@ import { PermissionsProvider } from '@/lib/permissions';
 import { healthyApiClient } from '@/test/apiStub';
 import { createI18n } from '../i18n';
 import { AppProviders } from '../providers';
-import { ROUTE_PERMISSIONS } from '../routePermissions';
+import { ROUTE_PERMISSIONS, mayListRoute } from '../routePermissions';
 import { AppShell } from './AppShell';
 import { COMPANY_NAV, COMPANY_NAV_FOOT, SELF_SERVICE_NAV, positionOf } from './navModel';
 import { NAV_STORAGE_KEY } from './SideNav';
+import { FOLDED_STORAGE_KEY } from './useFoldedSections';
 
 const MENU = 'القائمة الرئيسية';
 
@@ -27,21 +28,71 @@ function open(path: string, codes?: readonly string[]) {
 afterEach(() => window.localStorage.clear());
 
 describe('side navigation (T-0278 S1)', () => {
-  it('lists the sections in the approved order, the payroll pages always open under theirs', () => {
-    const { links } = open('/');
-    expect(links().map((link) => link.textContent.trim())).toEqual([
+  it('lists the sections in the approved order, with the approved payroll entries first under theirs', () => {
+    const { rail } = open('/');
+    const names = (links: HTMLElement[]) => links.map((link) => link.textContent.trim());
+    const sections = within(rail).getAllByRole('link').filter((link) => link.querySelector('svg'));
+    expect(names(sections)).toEqual([
       'الرئيسية',
       'الطلبات',
       'الموظفون',
       'الحضور والإجازات',
       'مسير الرواتب',
-      'مسير الرواتب',
-      'المخالصة النهائية',
       'مركز التحليلات',
-      'المهام',
       'خدماتي',
+      'المهام',
       'الإعدادات',
     ]);
+    expect(names(within(within(rail).getByRole('list', { name: 'مسير الرواتب' })).getAllByRole('link'))).toEqual([
+      'مسير الرواتب',
+      'المخالصة النهائية',
+      'شهر الرواتب',
+      'تصحيحات القسائم',
+      'أسماء الإضافات والحسميات',
+      'السلف',
+    ]);
+  });
+
+  it('folds a section by its button, from the keyboard too, and remembers it on this device', async () => {
+    const { user, rail, view } = open('/people/chart');
+    const fold = (within_: HTMLElement, name: string) => within(within_).getByRole('button', { name });
+    const time = fold(rail, 'صفحات الحضور والإجازات');
+    expect(time).toHaveAttribute('aria-expanded', 'true');
+    time.focus();
+    await user.keyboard('{Enter}');
+    expect(time).toHaveAttribute('aria-expanded', 'false');
+    expect(within(rail).queryByRole('link', { name: 'البصمات' })).not.toBeInTheDocument();
+    expect(within(rail).getByRole('link', { name: 'الحضور والإجازات' })).toBeInTheDocument();
+    // The section of the current page does not fold.
+    const people = fold(rail, 'صفحات الموظفون');
+    expect(people).toHaveAttribute('aria-disabled', 'true');
+    await user.click(people);
+    expect(people).toHaveAttribute('aria-expanded', 'true');
+    expect(within(rail).getByRole('link', { current: 'page' })).toHaveTextContent('مخطط الموظفين');
+    view.unmount();
+
+    const again = open('/');
+    expect(fold(again.rail, 'صفحات الحضور والإجازات')).toHaveAttribute('aria-expanded', 'false');
+    expect(fold(again.rail, 'صفحات الموظفون')).toHaveAttribute('aria-expanded', 'true');
+    again.view.unmount();
+
+    const inside = open('/time/punches');
+    expect(within(inside.rail).getByRole('link', { current: 'page' })).toHaveTextContent('البصمات');
+    inside.view.unmount();
+
+    const last = open('/');
+    await last.user.click(fold(last.rail, 'صفحات الحضور والإجازات'));
+    expect(within(last.rail).getByRole('link', { name: 'البصمات' })).toBeInTheDocument();
+    expect(window.localStorage.getItem(FOLDED_STORAGE_KEY)).toBe('');
+  });
+
+  it('marks the page itself, not a shorter address and not a shortcut to it', () => {
+    const { rail, view } = open('/me/payslips');
+    expect(within(rail).getByRole('link', { current: 'page' })).toHaveTextContent('قسائم راتبي');
+    view.unmount();
+    const loans = open('/loans/manage');
+    expect(within(within(loans.rail).getByRole('list', { name: 'الموظفون' })).getByRole('link', { current: 'page' })).toHaveTextContent('السلف');
+    expect(within(loans.rail).getAllByRole('link', { current: 'page' })).toHaveLength(1);
   });
 
   it('closes and opens by its button only, keeps the names when closed, and remembers the choice', async () => {
@@ -144,6 +195,21 @@ describe('the addresses of the old menu (q954-1)', () => {
     expect(OLD_MENU.filter((href) => !pages.includes(href))).toEqual([]);
     expect(new Set(pages).size).toBe(pages.length);
     expect(OLD_SELF_SERVICE_MENU.filter((href) => !pagesOf(SELF_SERVICE_NAV).includes(href))).toEqual([]);
+  });
+
+  const shown = (codes?: readonly string[]) => new Set(open('/', codes).links().map((link) => link.getAttribute('href')));
+
+  it('each is a link in sight for a reader with every right', () => {
+    const hrefs = shown();
+    expect(OLD_MENU.filter((href) => !hrefs.has(href))).toEqual([]);
+  });
+
+  it('a payroll officer sees all of his, and nothing he may not open', () => {
+    const codes = ['payroll.run.read', 'payroll.run.manage', 'loans.loan.manage', 'eos.settlement.read'];
+    const can = (code: string) => codes.includes(code);
+    const his = OLD_MENU.filter((href) => mayListRoute(href, can));
+    expect(his).toEqual(expect.arrayContaining(['/payroll/month', '/payroll/runs', '/payroll/corrections', '/payroll/names', '/loans/manage', '/eos/settlements']));
+    expect([...shown(codes)].sort()).toEqual([...his].sort());
   });
 
   it('the settings pages still mark the settings', () => {

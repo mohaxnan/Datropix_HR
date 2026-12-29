@@ -24,7 +24,7 @@ import {
   WalletIcon,
 } from 'lucide-react';
 
-/** One page of a section: a tab above the page (`SectionTabs`). */
+/** One page of a section: a link under it in the menu and a tab above the page (`SectionTabs`). */
 export type NavPage = { href: string; labelKey: string };
 
 /** A place in the navigation: the pages it opens, and the other addresses that belong to it. */
@@ -38,20 +38,25 @@ type NavPlace = {
 
 export type NavEntry = NavPlace & {
   icon: LucideIcon;
-  /** How the current entry looks: `leaf` = filled, `section` = outlined (a section with pages of its own). */
-  look: 'leaf' | 'section';
-  /** Always shown under the entry while the navigation is open. */
+  /** The current entry is outlined, not filled: a section with pages of its own. */
+  section?: boolean;
+  /** Places of their own inside the section: they lead its list, their other pages follow. */
   sub?: readonly NavPlace[];
+  /** Pages of another section that people also look for here: links at the end of the list, nothing else. */
+  shortcuts?: readonly NavPage[];
   /** A live count after the label (the tasks badge, T-0148). */
   badge?: 'tasks';
 };
 
 export type NavGroup = { labelKey?: string; entries: readonly NavEntry[] };
 
+/** Address -> name, in the order of the list. */
+const pagesAt = (names: Readonly<Record<string, string>>): NavPage[] =>
+  Object.entries(names).map(([href, labelKey]) => ({ href, labelKey }));
+
 const single = (href: string, labelKey: string, icon: LucideIcon): NavEntry => ({
   labelKey,
   icon,
-  look: 'leaf',
   pages: [{ href, labelKey }],
 });
 
@@ -72,98 +77,104 @@ export const COMPANY_NAV: readonly NavGroup[] = [
       {
         labelKey: 'nav.approvals.group',
         icon: InboxIcon,
-        look: 'leaf',
-        pages: [
-          { href: '/requests', labelKey: 'nav.approvals.mine' },
-          { href: '/approvals', labelKey: 'nav.approvals.inbox' },
-          { href: '/all-requests', labelKey: 'nav.approvals.all' },
-        ],
+        pages: pagesAt({
+          '/requests': 'nav.approvals.mine',
+          '/approvals': 'nav.approvals.inbox',
+          '/all-requests': 'nav.approvals.all',
+        }),
       },
       {
         labelKey: 'nav.people.group',
         icon: UsersIcon,
-        look: 'section',
-        pages: [
-          { href: '/people/employees', labelKey: 'nav.people.list' },
-          { href: '/people/org', labelKey: 'nav.people.org' },
-          { href: '/people/structure', labelKey: 'nav.people.structure' },
-          { href: '/people/chart', labelKey: 'nav.people.chart' },
-          { href: '/people/positions', labelKey: 'nav.people.positions' },
-          { href: '/people/job-changes', labelKey: 'nav.people.jobChanges' },
-          { href: '/people/expiring-documents', labelKey: 'nav.people.expiring' },
-          { href: '/people/contract-reviews', labelKey: 'nav.people.contractReviews' },
-          { href: '/loans/manage', labelKey: 'nav.people.loans' },
-          { href: '/custody/assets', labelKey: 'nav.people.custody' },
-          { href: '/custody/requests', labelKey: 'nav.people.custodyRequests' },
-          { href: '/discipline/violations', labelKey: 'nav.people.discipline' },
-          { href: '/letters/manage', labelKey: 'nav.people.letters' },
-        ],
+        section: true,
+        pages: pagesAt({
+          '/people/employees': 'nav.people.list',
+          '/people/org': 'nav.people.org',
+          '/people/structure': 'nav.people.structure',
+          '/people/chart': 'nav.people.chart',
+          '/people/positions': 'nav.people.positions',
+          '/people/job-changes': 'nav.people.jobChanges',
+          '/people/expiring-documents': 'nav.people.expiring',
+          '/people/contract-reviews': 'nav.people.contractReviews',
+          '/loans/manage': 'nav.people.loans',
+          '/custody/assets': 'nav.people.custody',
+          '/custody/requests': 'nav.people.custodyRequests',
+          '/discipline/violations': 'nav.people.discipline',
+          '/letters/manage': 'nav.people.letters',
+        }),
         also: ['/people', '/loans', '/custody', '/discipline', '/letters'],
       },
       {
         labelKey: 'nav.time.group',
         icon: CalendarDaysIcon,
-        look: 'section',
-        pages: [
-          { href: '/time/board', labelKey: 'nav.time.board' },
-          { href: '/time/issues', labelKey: 'nav.time.issues' },
-          { href: '/time/sheet', labelKey: 'nav.time.sheet' },
-          { href: '/time/roster', labelKey: 'nav.time.roster' },
-          { href: '/time/punches', labelKey: 'nav.time.punches' },
-          { href: '/leave/calendar', labelKey: 'nav.leave.calendar' },
-          { href: '/leave/balances', labelKey: 'nav.leave.balances' },
-        ],
+        section: true,
+        pages: pagesAt({
+          '/time/board': 'nav.time.board',
+          '/time/issues': 'nav.time.issues',
+          '/time/sheet': 'nav.time.sheet',
+          '/time/roster': 'nav.time.roster',
+          '/time/punches': 'nav.time.punches',
+          '/leave/calendar': 'nav.leave.calendar',
+          '/leave/balances': 'nav.leave.balances',
+        }),
       },
       {
         labelKey: 'nav.payroll.group',
         icon: BanknoteIcon,
-        look: 'section',
+        section: true,
         pages: [],
         sub: [
           {
             labelKey: 'nav.payroll.group',
-            pages: [
-              { href: '/payroll/runs', labelKey: 'nav.payroll.runs' },
-              { href: '/payroll/month', labelKey: 'nav.payroll.month' },
-              { href: '/payroll/corrections', labelKey: 'nav.payroll.corrections' },
-              { href: '/payroll/names', labelKey: 'nav.payroll.names' },
-            ],
+            pages: pagesAt({
+              '/payroll/runs': 'nav.payroll.runs',
+              '/payroll/month': 'nav.payroll.month',
+              '/payroll/corrections': 'nav.payroll.corrections',
+              '/payroll/names': 'nav.payroll.names',
+            }),
             also: ['/payroll'],
           },
-          { labelKey: 'nav.payroll.eos', pages: [{ href: '/eos/settlements', labelKey: 'nav.payroll.eos' }], also: ['/eos'] },
+          { labelKey: 'nav.payroll.eos', pages: pagesAt({ '/eos/settlements': 'nav.payroll.eos' }), also: ['/eos'] },
         ],
+        // A loan belongs to the employee's file; the old menu had it here.
+        shortcuts: pagesAt({ '/loans/manage': 'nav.people.loans' }),
       },
-      { ...single('/reports', 'nav.reports', ChartColumnIcon), look: 'section' },
+      { ...single('/reports', 'nav.reports', ChartColumnIcon), section: true },
+    ],
+  },
+  // What is about the reader himself: too long a list for the foot.
+  {
+    entries: [
+      {
+        labelKey: 'nav.me.group',
+        icon: UserRoundIcon,
+        section: true,
+        pages: pagesAt({
+          '/me': 'nav.me.home',
+          '/me/payslips': 'nav.me.payslips',
+          '/leave/mine': 'nav.leave.mine',
+          '/me/schedule': 'nav.me.schedule',
+          '/time/attendance': 'nav.time.mine',
+          '/time/short-absences': 'nav.time.short',
+          '/time/overtime-requests': 'nav.time.overtime',
+          '/letters/mine': 'nav.approvals.letters',
+          '/custody/mine': 'nav.approvals.custody',
+          '/loans/mine': 'nav.approvals.loans',
+          '/me/violations': 'nav.me.violations',
+          '/me/access': 'nav.me.access',
+          '/me/email': 'nav.me.email',
+        }),
+        // The short addresses of his own pages.
+        also: ['/leave', '/time'],
+      },
     ],
   },
 ];
 
-/** The foot of the company menu: what is about the reader himself, then the settings. */
+/** The foot of the company menu, always in sight. */
 export const COMPANY_NAV_FOOT: NavGroup = {
   entries: [
     TASKS,
-    {
-      labelKey: 'nav.me.group',
-      icon: UserRoundIcon,
-      look: 'section',
-      pages: [
-        { href: '/me', labelKey: 'nav.me.home' },
-        { href: '/me/payslips', labelKey: 'nav.me.payslips' },
-        { href: '/leave/mine', labelKey: 'nav.leave.mine' },
-        { href: '/me/schedule', labelKey: 'nav.me.schedule' },
-        { href: '/time/attendance', labelKey: 'nav.time.mine' },
-        { href: '/time/short-absences', labelKey: 'nav.time.short' },
-        { href: '/time/overtime-requests', labelKey: 'nav.time.overtime' },
-        { href: '/letters/mine', labelKey: 'nav.approvals.letters' },
-        { href: '/custody/mine', labelKey: 'nav.approvals.custody' },
-        { href: '/loans/mine', labelKey: 'nav.approvals.loans' },
-        { href: '/me/violations', labelKey: 'nav.me.violations' },
-        { href: '/me/access', labelKey: 'nav.me.access' },
-        { href: '/me/email', labelKey: 'nav.me.email' },
-      ],
-      // The short addresses of his own pages.
-      also: ['/leave', '/time'],
-    },
     {
       // One entry for every company setting (T-0146, spec 08 §4 D3): the settings pages are reached from the hub
       // and keep their own addresses.
@@ -228,7 +239,11 @@ export function visibleGroups(groups: readonly NavGroup[], may: May): NavGroup[]
     .map((group) => ({
       ...group,
       entries: group.entries
-        .map((entry) => ({ ...pagesOf(entry), ...(entry.sub ? { sub: entry.sub.map(pagesOf).filter((sub) => sub.pages.length > 0) } : {}) }))
+        .map((entry) => ({
+          ...pagesOf(entry),
+          ...(entry.sub ? { sub: entry.sub.map(pagesOf).filter((sub) => sub.pages.length > 0) } : {}),
+          ...(entry.shortcuts ? { shortcuts: entry.shortcuts.filter((page) => may(page.href)) } : {}),
+        }))
         .filter((entry) => entry.pages.length > 0 || (entry.sub?.length ?? 0) > 0),
     }))
     .filter((group) => group.entries.length > 0);
@@ -237,9 +252,17 @@ export function visibleGroups(groups: readonly NavGroup[], may: May): NavGroup[]
 /** Where an entry leads: its first page, or the first page of its first sub-entry. */
 export const hrefOf = (entry: NavEntry): string => entry.pages[0]?.href ?? entry.sub?.[0]?.pages[0]?.href ?? '/';
 
+/** The links under an entry: its pages, or its sub-entries and then their other pages. None for an entry that is one page. */
+export function linksOf({ pages, sub, shortcuts = [] }: NavEntry): NavPage[] {
+  if (!sub) return pages.length > 1 ? [...pages] : [];
+  const leading = sub.flatMap(({ labelKey, pages: [first] }) => (first ? [{ href: first.href, labelKey }] : []));
+  return [...leading, ...sub.flatMap((place) => place.pages.slice(1)), ...shortcuts];
+}
+
 export const trimPath = (path: string): string => path.replace(/\/+$/, '') || '/';
 
-export type NavPosition = { entry: NavEntry; sub?: NavPlace };
+/** `page`: the address in the menu that covers the page, when it is one of the place's own pages. */
+export type NavPosition = { entry: NavEntry; sub?: NavPlace; page?: string };
 
 /** The place a page belongs to: the longest address that covers it wins (`/people/grades` is a setting, not a list). */
 export function positionOf(groups: readonly NavGroup[], path: string): NavPosition | null {
@@ -247,9 +270,10 @@ export function positionOf(groups: readonly NavGroup[], path: string): NavPositi
   let best: NavPosition | null = null;
   let length = 0;
   const look = (place: NavPlace, position: NavPosition) => {
-    for (const href of [...place.pages.map((page) => page.href), ...(place.also ?? [])]) {
+    const pages = place.pages.map((page) => page.href);
+    for (const href of [...pages, ...(place.also ?? [])]) {
       if ((at === href || (href !== '/' && at.startsWith(`${href}/`))) && href.length > length) {
-        best = position;
+        best = { ...position, page: pages.includes(href) ? href : undefined };
         length = href.length;
       }
     }
