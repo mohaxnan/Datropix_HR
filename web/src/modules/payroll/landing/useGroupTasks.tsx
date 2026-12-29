@@ -8,7 +8,7 @@ import { type PayGroup, hasGroupChoice, hasOwnGroups } from '../payGroups/payGro
 import { PAYROLL_PATHS } from '../paths';
 import type { PayrollRun } from '../payrollTypes';
 import type { useLegalEntities } from '../payrollUi';
-import { RunDrawer } from '../run/RunDrawer';
+import { SideDrawer } from '../run/SideDrawer';
 import { RunToast, type Said } from '../run/RunToast';
 import { wasLocked } from '../trial/trialModel';
 import { usePayrollTranslation } from '../usePayrollTranslation';
@@ -157,8 +157,9 @@ function LeftOut({ run, onClose }: { run: PayrollRun; onClose: () => void }) {
   const { t } = usePayrollTranslation();
   const exclusions = useRunExclusions(run);
   return (
-    <RunDrawer title={exclusions.total ? t('exclusions.title', { count: exclusions.total }) : t('exclusions.titleBare')} description={exclusions.total ? t('exclusions.lead') : undefined} onClose={onClose}>
-      <RunExclusions run={run} exclusions={exclusions} outdated={run.needs_recalculation} />
-    </RunDrawer>
+    <SideDrawer title={t('runPage.leftOut')} description={exclusions.total ? t('exclusions.lead') : undefined} onClose={onClose}>
+      {/* A held salary is paid again on the page of the run, where its figures are. */}
+      <RunExclusions run={run} exclusions={exclusions} outdated={run.needs_recalculation} onPayAgain={null} />
+    </SideDrawer>
   );
 }

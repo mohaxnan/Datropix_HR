@@ -15,7 +15,7 @@ import { todayCivilDate } from '@datropix/date-utils';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { formatSar } from '../payrollModel';
 import { inPayOrder } from './runPageModel';
-import { openFilters, openNotes, openSheetState, openSummary, pickPeople, rowNote, runAction, runActions, showNet } from './runPageTestKit';
+import { closePanel, filterBy, openFilters, openNotes, openSheetState, openSummary, pickPeople, rowNote, runAction, runActions, showNet } from './runPageTestKit';
 
 // The run page as approved for T-0278 S2: head, stages, figures, both looks of the table, tabs and pages.
 vi.setConfig({ testTimeout: 40_000 });
@@ -375,14 +375,14 @@ describe('the rows (T-0278 S2)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(shownPeople()).toEqual([quiet.employee_id]));
     // The filter that did it is the usual one, and can be turned off there.
-    await openFilters(user);
-    const only = screen.getByRole('checkbox', { name: 'مَن لديهم تنبيهات فقط' });
-    expect(only).toBeChecked();
+    const filters = await openFilters(user);
+    expect(filters.getByRole('checkbox', { name: 'مَن لديهم تنبيهات فقط' })).toBeChecked();
+    await user.keyboard('{Escape}');
     const row = document.querySelector<HTMLElement>(`tr[data-employee="${quiet.employee_id}"]`)!;
     await user.click(within(row).getAllByRole('button')[0]!);
     expect(await within(await screen.findByRole('dialog')).findByText(/في الحضور ما لم يغيّر الراتب.*45/)).toBeVisible();
     await user.keyboard('{Escape}');
-    await user.click(only);
+    await filterBy(user, 'مَن لديهم تنبيهات فقط');
     await waitFor(() => expect(shownPeople()).toHaveLength(api.slips().length));
   });
 
@@ -576,7 +576,7 @@ describe('the two looks of the page', () => {
     const people = shownPeople();
     expect(await screen.findByRole('switch', SWITCH)).toBeChecked();
     await openSummary(user);
-    await user.keyboard('{Escape}');
+    await closePanel(user);
 
     await user.click(screen.getByRole('switch', SWITCH));
     expect(await tile('net')).toHaveTextContent(total);
@@ -585,7 +585,8 @@ describe('the two looks of the page', () => {
     expect(shownPeople()).toEqual(people);
     expect(await footer()).toHaveTextContent(total);
     await user.click(screen.getByRole('button', { name: 'ملخص المسير' }));
-    expect(await screen.findByRole('dialog', { name: 'ملخص المسير' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: / — / })).toBeInTheDocument();
+    await closePanel(user);
     unmount();
 
     api.show();

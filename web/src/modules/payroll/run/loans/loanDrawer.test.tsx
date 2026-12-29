@@ -1,21 +1,13 @@
-import { todayCivilDate } from '@datropix/date-utils';
 import { configure, screen, waitFor, within } from '@testing-library/react';
-import { http, HttpResponse, type RequestHandler } from 'msw';
+import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
-import { ThemeScopeProvider } from '@/lib/themeScope';
-import { createFilesDb, createFilesHandlers, seedFile } from '@/mocks/filesHandlers';
-import { type LoansDb, createLoansDb, createLoansHandlers, linkLoanPapers, seedRunLoans } from '@/mocks/loansHandlers';
+import { type LoansDb, createLoansHandlers } from '@/mocks/loansHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
-import { type PayrollDb, calculate, createPayrollDb, createPayrollHandlers, sendRun } from '@/mocks/payrollHandlers';
-import { createPeopleDb } from '@/mocks/peopleData';
-import { createPeopleHandlers } from '@/mocks/peopleHandlers';
-import { linkRunLoans } from '@/mocks/runLoans';
-import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
+import { type PayrollDb, calculate, sendRun } from '@/mocks/payrollHandlers';
 import { loansApi } from '@/modules/loans/loansApi';
 import { sumOf } from '@/mocks/loansRules';
-import { renderScreen } from '@/test/fakeApi';
-import { PayrollRunPage } from '../../PayrollRunPage';
+import { READ, EVERY, NOW, at, label, setup, type Api, drawer, openLoans, card, openSchedule, rowOf, read, choose, setAmount, openRows } from './loanTestKit';
 
 // The loans of a person inside the run (T-0279 S2), against the mock of the server's own rules.
 vi.setConfig({ testTimeout: 60_000 });
@@ -25,82 +17,6 @@ vi.mock('@/modules/auth/session', async (original) => ({
   ...(await original<typeof import('@/modules/auth/session')>()),
   useOptionalSession: () => ({ state: { status: 'signed-in', session: { membership_id: 'member-1' } } }),
 }));
-
-const READ = [PERMISSION.employeeRead, PERMISSION.payrollRunRead];
-const EVERY = [...READ, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts, PERMISSION.loansRead, PERMISSION.loansManage];
-const HR = grantedPermissions(EVERY);
-const NOW = monthOf(todayCivilDate());
-const at = (n: number) => shiftMonth(NOW, n);
-const label = (month: string) => new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));
-
-/** Person 3 repays 500.00 a month since six months, and an advance; person 1 is signed in and has a loan of his own. */
-async function setup({ extra, prepare }: { extra?: (dbs: { loans: LoansDb; payroll: PayrollDb }) => RequestHandler[]; prepare?: (dbs: { loans: LoansDb; payroll: PayrollDb }) => void } = {}) {
-  const people = createPeopleDb({ count: 8 });
-  const files = createFilesDb();
-  const payroll = createPayrollDb({ people });
-  const loans = createLoansDb({ people });
-  linkLoanPapers(loans, files);
-  const { long, advance } = seedRunLoans(loans);
-  linkRunLoans(payroll, loans);
-  seedFile(files, 'loan_paper', long.id, { name: 'agreement.pdf' });
-  const run = payroll.runs.find((one) => one.month === NOW)!;
-  calculate(payroll, run);
-  const dbs = { loans, payroll };
-  prepare?.(dbs);
-  const client = createMockApiClient([
-    ...(extra?.(dbs) ?? []),
-    http.get('*/v1/leave/me', () => HttpResponse.json({ employee_id: loans.meEmployeeId })),
-    ...createPeopleHandlers(people),
-    ...createFilesHandlers(files),
-    ...createLoansHandlers(loans),
-    ...createPayrollHandlers(payroll),
-  ]);
-  const person = people.employees[2]!;
-  const show = (permissions = HR, locale: 'ar' | 'en' = 'ar') =>
-    renderScreen(
-      <ThemeScopeProvider value="payroll">
-        <PayrollRunPage runId={run.id} />
-      </ThemeScopeProvider>,
-      { client, permissions, locale },
-    );
-  const row = async (id = person.id) => {
-    await screen.findByRole('table', { name: /رواتب الموظفين/ });
-    return within(document.querySelector<HTMLElement>(`tr[data-employee="${id}"]`)!);
-  };
-  return { ...dbs, client, run, long, advance, person, people, show, row };
-}
-type Api = Awaited<ReturnType<typeof setup>>;
-type User = ReturnType<Api['show']>['user'];
-
-const drawer = async (name: string) => within(await screen.findByRole('dialog', { name }));
-/** From the column of the table to the drawer of his loans. */
-async function openLoans(api: Api, user: User, id?: string) {
-  await user.click((await api.row(id)).getByRole('button', { name: /^.*\(قسط سلفة/ }));
-  const panel = await drawer('خصومات السلف');
-  await panel.findAllByRole('region');
-  return panel;
-}
-const card = (api: Api, id = api.long.id) => within(document.querySelector<HTMLElement>(`[data-loan="${id}"]`)!);
-async function openSchedule(api: Api, user: User) {
-  await openLoans(api, user);
-  await user.click(card(api).getByRole('button', { name: 'تعديل السلفة' }));
-  return drawer('تعديل السلفة');
-}
-/** A row of the schedule as it is read. */
-const rowOf = (month: string) => document.querySelector<HTMLTableRowElement>(`tr[data-month="${month}"]`)!;
-const read = (month: string) => [...rowOf(month).cells].slice(0, 4).map((cell) => cell.textContent!.trim());
-const choose = async (user: User, month: string, action: string) => {
-  await user.click(within(rowOf(month)).getByRole('button', { name: `إجراءات قسط ${label(month)}` }));
-  await user.click(await screen.findByRole('menuitem', { name: action }));
-};
-async function setAmount(user: User, month: string, text: string) {
-  await choose(user, month, 'تغيير مبلغ الخصم');
-  const dialog = await drawer('تغيير مبلغ الخصم');
-  await user.clear(dialog.getByRole('textbox'));
-  await user.type(dialog.getByRole('textbox'), text);
-  return dialog;
-}
-const openRows = (api: Api) => api.long.installments.filter((item) => item.status === 'SCHEDULED').map((item) => [item.due_month, item.amount]);
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/payroll/runs/x');
@@ -489,6 +405,34 @@ describe('what is not saved is never claimed', () => {
     await user.click(panel.getByRole('button', { name: 'حفظ 3 تغييرات' }));
     expect(lists(await panel.findByRole('alert')).at(-1)![0]).toBe('لم يُحفظ:');
     expect(panel.getByRole('button', { name: 'حفظ التغيير' })).toBeEnabled();
+  });
+
+  it.each([
+    ['a page of a gateway, also with a request id', () => new HttpResponse('<html>504</html>', { status: 504, headers: { 'content-type': 'text/html', 'x-request-id': 'gw-1' } })],
+    ['JSON of a gateway', () => HttpResponse.json({ message: 'upstream timed out' }, { status: 502, headers: { 'x-request-id': 'gw-2' } })],
+    ['a refusal of a gateway', () => new HttpResponse('Forbidden', { status: 403, headers: { 'x-request-id': 'gw-3' } })],
+  ])('%s is no answer of the server: not known is said', async (_case, answer) => {
+    const api = await setup({ extra: () => [http.post('*/v1/loans/:id/change-amount', answer)] });
+    const { user, panel } = await three(api);
+    await user.click(panel.getByRole('button', { name: 'حفظ 3 تغييرات' }));
+    const alert = await panel.findByRole('alert');
+    expect(lists(alert).map(([title]) => title)).toEqual(['حُفظ:', 'لا يُعرف هل حُفظ:']);
+  });
+
+  it('the lists name the month a change is seen in, also after an earlier one was taken away', async () => {
+    let calls = 0;
+    const api = await setup({ extra: () => [http.post('*/v1/loans/:id/skipped-months', () => (++calls === 2 ? refuse(409, 'CONFLICT', [{ field: 'month', code: 'PAYROLL_BUSY' }]) : undefined))] });
+    const { user } = api.show();
+    const panel = await openSchedule(api, user);
+    await choose(user, NOW, 'تخطّي');
+    await choose(user, at(2), 'تخطّي');
+    // The month added for the second skip; without the first one it stands a month earlier.
+    await choose(user, at(19), 'تخطّي');
+    await user.click(panel.getByRole('button', { name: `إزالة: تخطّي ${label(NOW)}` }));
+    expect(read(at(18))[0]).toBe('0.00');
+    expect(panel.getByRole('button', { name: `إزالة: تخطّي ${label(at(18))}` })).toBeInTheDocument();
+    await user.click(panel.getByRole('button', { name: 'حفظ التغييرين' }));
+    expect(lists(await panel.findByRole('alert'))).toEqual([['حُفظ:', `تخطّي ${label(at(2))}`], ['لم يُحفظ:', `تخطّي ${label(at(18))}`]]);
   });
 
   it('the run is sent meanwhile: the buttons go, and what was chosen is said to be not saved', async () => {

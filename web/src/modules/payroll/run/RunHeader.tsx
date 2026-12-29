@@ -17,25 +17,35 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 export function RunHeader({ run, entityName, actions }: { run: PayrollRun; entityName: string; actions?: ReactNode }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
-  const { i18n } = useTranslation();
-  const locale = currentLocale(i18n) === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB-u-ca-gregory';
-  // The days of the run without the year, which the title says.
-  const day = (date: string) => new Intl.DateTimeFormat(locale, { day: '2-digit', month: 'long', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
-  const groupName = useGroupName();
-  // The default group carries the name of its legal entity.
-  const own = run.pay_group && !run.pay_group.is_default ? run.pay_group : null;
+  const period = useRunPeriod(run);
+  const name = useRunName(run, entityName);
   return (
     <PageHeader
       path={[
         { label: t('runPage.path'), href: PAYROLL_PATHS.monthRuns({ month: run.month }) },
-        { label: own ? groupName(own) : entityName, href: run.pay_group_id ? PAYROLL_PATHS.groupRuns(run.pay_group_id) : PAYROLL_PATHS.monthRuns({ entity: run.legal_entity_id, month: run.month }) },
+        { label: name, href: run.pay_group_id ? PAYROLL_PATHS.groupRuns(run.pay_group_id) : PAYROLL_PATHS.monthRuns({ entity: run.legal_entity_id, month: run.month }) },
         { label: monthLabel(run.month) },
       ]}
       title={t('run.title', { month: monthLabel(run.month) })}
-      subtitle={t('runPage.period', { from: day(run.period_start), to: day(run.period_end) })}
+      subtitle={period}
       actions={actions}
     />
   );
+}
+
+/** "From 01 May to 31 May": the days of the run without the year, which the title says. */
+export function useRunPeriod(run: PayrollRun): string {
+  const { t } = usePayrollTranslation();
+  const { i18n } = useTranslation();
+  const locale = currentLocale(i18n) === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB-u-ca-gregory';
+  const day = (date: string) => new Intl.DateTimeFormat(locale, { day: '2-digit', month: 'long', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
+  return t('runPage.period', { from: day(run.period_start), to: day(run.period_end) });
+}
+
+/** Whose run it is: its pay group, and for the default one the legal entity whose name it carries. */
+export function useRunName(run: PayrollRun, entityName: string): string {
+  const groupName = useGroupName();
+  return run.pay_group && !run.pay_group.is_default ? groupName(run.pay_group) : entityName;
 }
 
 /** Between the two looks of the page; the choice is remembered with the rest of the reader's view. */

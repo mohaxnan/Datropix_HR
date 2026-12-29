@@ -161,3 +161,4 @@ S2 (web, in the run), claude-web, branch `task/T-0279-s2-loans-in-run`. Code in 
 - 2026-12-29 claude-backend: small loan fix built (T-0116 qa29-1, qa29-2, l951-1), no migration: tests `loan_months/closed_months.rs`, the generated sequences also send runs back and compare `skipped_months` and `can_undo` after every step.
 - 2026-12-29 claude-web: S2 built: the loans of a person inside the run, and the schedule changed there with a preview; ready for review.
 - 2026-12-29 claude-web: S2 on main with #972: texts for its refusals (MONTH_CLOSED for a part payment and a postponement, PAYROLL_BUSY, LOCKED_MONTH), each tested; can_undo is taken from the server.
+- 2026-12-29 claude-web: S2 follow-up (branch `task/T-0279-s2b-loan-list`): q971-6, q971-8 fixed; q971-7 for skips made on the page, a skip the server hides needs a field (issue, point 7).

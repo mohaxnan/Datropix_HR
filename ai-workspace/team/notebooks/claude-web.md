@@ -2153,7 +2153,18 @@
 ## 2026-12-29 — T-0279 S2: loans inside the run (branch `task/T-0279-s2-loans-in-run`)
 - `payroll/run/loans/loanPlan.ts` is the web copy of `loans/src/month_plan.rs`, for the preview only. A change of the server's rule changes its tests here too (same names).
 - A change names its installment by `row` (the `seq`, or the id of the change that wrote it), never by month: two can stand in one month. Every saved change gives new `seq`; `onNewRows` carries the waiting changes over.
+- `LoanChange.month` is only for words: `named` sets it from the installment after every adding and removing. Never look a change up by it.
+- Only an error body of our own server says that nothing was saved (`isOurs` in `saveLoan.ts`); a request id in a header does not.
 - A `SETTLED` row can be only the money of an early payment: `isEarlyPayment`.
 - `added_by_skip_id` and `can_undo` come from the server; trust them. Only months from the run's month on can change.
 - The drawer is a lazy chunk (bundle budget). Dark has no switch: for pictures add the class `dark` to `html`.
 - The e2e server and a second `vite` in the same worktree refuse each other: stop your own first. The whole vitest run needs the background.
+
+## 2026-12-29 — T-0278 S4: tools of the run page (branch `task/T-0278-s4-tools`)
+- `run/runPageTestKit.ts` also opens customise, filter, export and report (`toggleColumns`, `filterBy`, `exportTable`, `exportChoices`); no test names those buttons itself.
+- The report lives in the address (`?report`): a test that unmounts with it open finds it open again. Close it first.
+- Our lint reads a prop named `color` as an SVG colour: name it `tone`.
+- Mock mode answers in the page, not over the network: to photograph rare data, patch the mock module with Playwright `page.route`.
+- Something that lies over the page prints its first screen on every page: hide the rest of `body` in print and give body its natural height. Check with `page.pdf()`.
+- A test that mocks `requestAnimationFrame` clears its timers and restores it in `onTestFinished`, or a toast frame fires after the page is gone.
+- Unit tests render without the theme scope, so they show "ر.س" where the page shows the riyal symbol: check the symbol in the browser.

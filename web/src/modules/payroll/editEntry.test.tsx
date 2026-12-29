@@ -1,7 +1,7 @@
 import { todayCivilDate } from '@datropix/date-utils';
 import { act, configure, screen, waitFor, within } from '@testing-library/react';
 import { http, type RequestHandler } from 'msw';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { usePathname } from '@/app/router';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
@@ -17,7 +17,7 @@ import { payrollApi } from './payrollApi';
 import type { RunEntry, RunEntryInput } from './payrollTypes';
 import { uncalculatedChanges, withDeleted, withEdited } from './runEntries';
 import { DEFAULT_VIEW, saveView } from './tableView';
-import { confirmWith, customise, openFilters, rowNote } from './run/runPageTestKit';
+import { confirmWith, filterBy, rowNote, toggleColumns } from './run/runPageTestKit';
 
 // Correcting an entry and entering work days from the run's table (T-0197 part 3).
 vi.setConfig({ testTimeout: 60_000 });
@@ -212,8 +212,7 @@ describe('work days', () => {
     const row = within(screen.getByRole('row', { name: new RegExp(api.name) }));
     expect(await rowNote(user, screen.getByRole('row', { name: new RegExp(api.name) }))).toHaveTextContent(`الأيام المدفوعة: ${of - 2} من ${of}`);
     await user.keyboard('{Escape}');
-    await customise(user);
-    await user.click(screen.getByRole('checkbox', { name: 'الأيام المدفوعة' }));
+    await toggleColumns(user, 'الأيام المدفوعة');
     expect(row.getByRole('cell', { name: `${of - 2} من ${of} يومًا` })).toBeInTheDocument();
     unmount();
 
@@ -284,8 +283,7 @@ describe('work days', () => {
 
     const rows = () => within(screen.getByRole('table')).getAllByRole('row').length;
     const before = rows();
-    await openFilters(user);
-    await user.click(screen.getByRole('checkbox', { name: 'مَن قد يكون راتبه خطأ فقط (1)' }));
+    await filterBy(user, 'مَن قد يكون راتبه خطأ فقط (1)');
     expect(before).toBeGreaterThan(3);
     // The head, him, the total.
     expect(rows()).toBe(3);
@@ -302,7 +300,19 @@ describe('work days', () => {
     const { user } = api.show();
     const form = await openEdit(user, /^\+3 أيام/);
     // A slow frame: a focus that comes with it would take the keys from the next field.
-    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((frame) => Number(setTimeout(() => frame(0), 200)));
+    const waiting = new Set<number>();
+    const frames = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((frame) => {
+      const id = Number(setTimeout(() => (waiting.delete(id), frame(0)), 200));
+      waiting.add(id);
+      return id;
+    });
+    const cancels = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => clearTimeout(id));
+    // Passed or failed: a frame of the toast must not come when the page is gone.
+    onTestFinished(() => {
+      waiting.forEach((id) => clearTimeout(id));
+      frames.mockRestore();
+      cancels.mockRestore();
+    });
     expect(form.getByLabelText(/عدد أيام العمل/)).toHaveValue('3');
     await user.click(form.getByRole('button', { name: 'أو أدخل مبلغًا بدل الأيام' }));
     expect(form.getByLabelText(/المبلغ بالريال/)).toHaveFocus();
