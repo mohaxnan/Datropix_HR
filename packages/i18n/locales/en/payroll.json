@@ -1663,14 +1663,8 @@
   },
   "rowMenu": {
     "label": "More actions",
-    "open": "Open this month's pay",
-    "payslip": "Payslip",
-    "file": "Employee file: pay",
-    "add": {
-      "ADDITION": "Add an addition",
-      "DEDUCTION": "Add a deduction",
-      "OVERTIME": "Add overtime"
-    }
+    "open": "Details",
+    "file": "View employee file"
   },
   "approvalProgress": {
     "count": "Approved by {{approved}} of {{total}}",
@@ -2058,7 +2052,8 @@
       "item": "“{{name}}” of {{person}}: {{rest}} was entered in {{month}}, and the entry here is still {{amount}}. Left like this, the amount is deducted twice.",
       "open": "Finish or take back",
       "failed": "Could not check that every split or move was finished: the runs of later months could not be read."
-    }
+    },
+    "reasonUndo": "The rest was put back into {{month}}"
   },
   "consent": {
     "open": "Record the consent date",
@@ -2077,7 +2072,8 @@
     "future": "The date cannot be after today.",
     "own": "This is your own salary. Somebody else records the consent.",
     "changed": "This amount changed a moment ago, so the date was not saved. Close this window to see the amount now.",
-    "closed": "The status of the run changed, so the date was not saved."
+    "closed": "The status of the run changed, so the date was not saved.",
+    "reason": "The date of the written consent was recorded"
   },
   "waiting": {
     "title_one": "1 attendance difference against an employee is not taken in this run",
@@ -3419,6 +3415,105 @@
     "entities": {
       "failed": "The legal entities could not be read, so their names and the payroll status are not shown. No run can be started, no month skipped and no group created until they are.",
       "denied": "You may not see the legal entities, so their names and the payroll status are not shown. Without them no run can be started, no month skipped and no group created."
+    }
+  },
+  "reason": {
+    "label": "Reason",
+    "editLabel": "Reason for the change",
+    "deleteLabel": "Reason for deleting",
+    "hint": "For HR only. It stays in the history of the amount.",
+    "error": {
+      "add": "Write the reason.",
+      "edit": "Write the reason for the change.",
+      "delete": "Write the reason for deleting.",
+      "length": "Write a reason of 3 to 300 characters."
+    }
+  },
+  "drawer": {
+    "close": "Close",
+    "back": "Back",
+    "dismiss": "Close window",
+    "saving": "Saving…",
+    "previous": "Previous employee",
+    "next": "Next employee",
+    "totalOf": "Total of {{item}}",
+    "amount": "Amount",
+    "amountError": "Enter an amount above zero.",
+    "source": "Source",
+    "byHand": "Entered by hand in the run",
+    "days": "Days",
+    "hours": "Hours",
+    "rate": "Rate",
+    "outdated": "What was entered changed after the last calculation. The amount here is as it was calculated; it changes with the net when you recalculate.",
+    "addTitle": "Add: {{item}}",
+    "add": "Add to the run",
+    "editTitle": "Edit: {{item}}"
+  },
+  "trail": {
+    "title": "Who added and changed it",
+    "loading": "Loading the history…",
+    "failed": "The history of this amount couldn't be loaded.",
+    "retry": "Try again",
+    "none": "No change of this amount is recorded in this run.",
+    "system": "System",
+    "someone": "A user without an employee file",
+    "added": "Added: {{value}}",
+    "addedAmount": "Added with the amount {{value}}",
+    "deleted": "Deleted: {{value}}",
+    "deletedAmount": "Deleted the amount {{value}}",
+    "changed": "Changed from {{before}} to {{after}}",
+    "renamed": "The name changed from “{{before}}” to “{{after}}”",
+    "consent": "The date of the written consent changed",
+    "note": "The note changed",
+    "calculated": "Calculated as {{value}}",
+    "because": "{{text}}: {{reason}}"
+  },
+  "record": {
+    "numbered": "{{label}} ({{n}})",
+    "open": {
+      "VIOLATION": "Violation details",
+      "LEAVE_REQUEST": "Leave details",
+      "LOAN": "Loan details",
+      "CUSTODY_CHARGE": "Custody case details",
+      "sheet": "Attendance sheet",
+      "pay": "Pay in the employee's file"
+    },
+    "page": "Open the full page",
+    "violation": "Violation",
+    "date": "Date",
+    "penalty": "Penalty",
+    "status": "Status",
+    "leave": "Leave",
+    "from": "From",
+    "to": "To",
+    "days": "Days"
+  },
+  "person": {
+    "code": "Employee number",
+    "leftOut": "This employee is left out of the run and is not paid.",
+    "total": "Total pay",
+    "pay": "Salary and allowances",
+    "additions": "Additions",
+    "additionsTotal": "Total additions",
+    "deductions": "Deductions",
+    "deductionsTotal": "Total deductions",
+    "deductionList": "Deductions",
+    "nothing": "None",
+    "data": "Employee data",
+    "more": "More about this month’s pay",
+    "fact": {
+      "job": "Job title",
+      "hired": "Joining date",
+      "code": "Employee number",
+      "nationality": "Nationality",
+      "department": "Department",
+      "place": "Location",
+      "entity": "Legal entity",
+      "kind": "Employment type"
+    },
+    "kind": {
+      "FULL_TIME": "Full time",
+      "PART_TIME": "Part time"
     }
   }
 }

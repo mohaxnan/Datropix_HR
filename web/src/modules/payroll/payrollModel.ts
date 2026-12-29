@@ -377,6 +377,8 @@ export interface EntryValues {
   days: string;
   hours: string;
   note: string;
+  /** Why it is entered or changed, for HR only (T-0278 S3). */
+  reason: string;
   /** Only asked for money overpaid in an earlier month (T-0229); '' = not recorded yet. */
   consent_on: string;
 }
@@ -384,7 +386,14 @@ export interface EntryValues {
 /** "Overpaid in an earlier month": taking it back needs the employee's written consent. */
 export const PRIOR_OVERPAYMENT = 'PRIOR_OVERPAYMENT';
 
-export const EMPTY_ENTRY: EntryValues = { employee_id: '', kind: 'ADDITION', code: '', name: '', name_en: '', unit: 'AMOUNT', amount: '', days: '', hours: '', note: '', consent_on: '' };
+export const EMPTY_ENTRY: EntryValues = { employee_id: '', kind: 'ADDITION', code: '', name: '', name_en: '', unit: 'AMOUNT', amount: '', days: '', hours: '', note: '', reason: '', consent_on: '' };
+
+/** 3 to 300 characters say why an amount is added, changed or deleted; the server asks the same. An i18n key, or null. */
+export function reasonError(reason: string, of: 'add' | 'edit' | 'delete'): string | null {
+  const length = [...reason.trim()].length;
+  if (length === 0) return `reason.error.${of}`;
+  return length < 3 || length > 300 ? 'reason.error.length' : null;
+}
 
 export type EntryErrors = Partial<Record<keyof EntryValues, string>>;
 
@@ -521,6 +530,7 @@ export function entryServerErrors(details: ReadonlyArray<{ field: string; code: 
   if (details.some((detail) => detail.field === 'note' && detail.code === 'REQUIRED')) out.note = 'entries.error.otherNote';
   if (overtime_minutes) out.hours = 'entries.error.hours';
   if (days) out.days = 'entries.error.days';
+  if (details.some((detail) => detail.field === 'reason')) out.reason = 'reason.error.length';
   if (details.some((detail) => detail.field === 'consent_on' && detail.code === 'IN_THE_FUTURE')) out.consent_on = 'consent.future';
   return out;
 }

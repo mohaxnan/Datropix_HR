@@ -1,0 +1,54 @@
+import type { EntryKind, EntryValuesThen, PayrollEntryEvent, PayrollEntryHistory } from '../payrollTypes';
+
+// What happened to the entries behind one item of one person (T-0278 S3): plain rules, no screen.
+
+/** One change, as the drawer tells it. */
+export interface TrailLine {
+  key: string;
+  at: string;
+  who: PayrollEntryEvent['by'];
+  /** Not done by a person of the company. */
+  bySystem: boolean;
+  /** What changed most: the value, else the name, else the consent, else only the note. */
+  what: 'added' | 'deleted' | 'value' | 'name' | 'consent' | 'note';
+  kind: EntryKind;
+  before: EntryValuesThen | null;
+  after: EntryValuesThen | null;
+  reason: string | null;
+}
+
+const sameValue = (a: EntryValuesThen, b: EntryValuesThen) => a.amount === b.amount && a.overtime_minutes === b.overtime_minutes && a.days === b.days;
+
+function whatOf({ action, before, after }: PayrollEntryEvent): TrailLine['what'] {
+  if (action === 'ADDED' || !before) return 'added';
+  if (action === 'DELETED' || !after) return 'deleted';
+  if (!sameValue(before, after)) return 'value';
+  if (before.code !== after.code) return 'name';
+  return before.consent_on === after.consent_on ? 'note' : 'consent';
+}
+
+/**
+ * The changes of every entry that has, or once had, this item, the newest first: also of an entry that was deleted, or
+ * that has another name now.
+ */
+export function trailOf(history: PayrollEntryHistory, code: string, kind: 'EARNING' | 'DEDUCTION'): TrailLine[] {
+  return history.entries
+    .filter((entry) => (entry.kind === 'DEDUCTION' ? 'DEDUCTION' : 'EARNING') === kind)
+    .filter((entry) => entry.events.some(({ before, after }) => before?.code === code || after?.code === code))
+    .flatMap((entry) =>
+      entry.events.map((event, index) => ({
+        key: `${entry.entry_id}-${index}`,
+        at: event.at,
+        who: event.by,
+        bySystem: event.actor_kind !== 'USER',
+        what: whatOf(event),
+        kind: entry.kind,
+        before: event.before,
+        after: event.after,
+        reason: event.reason,
+        index,
+      })),
+    )
+    .sort((a, b) => b.at.localeCompare(a.at) || b.index - a.index)
+    .map(({ index: _, ...line }) => line);
+}

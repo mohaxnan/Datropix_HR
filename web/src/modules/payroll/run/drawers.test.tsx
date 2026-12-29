@@ -1,0 +1,367 @@
+import { todayCivilDate } from '@datropix/date-utils';
+import { configure, screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { ThemeScopeProvider } from '@/lib/themeScope';
+import { createDisciplineDb, createDisciplineHandlers } from '@/mocks/disciplineHandlers';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { type PayrollDb, calculate, createPayrollDb, createPayrollHandlers, sendRun } from '@/mocks/payrollHandlers';
+import { createPeopleDb } from '@/mocks/peopleData';
+import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { leaveOut } from '@/mocks/salaryHoldsMock';
+import { monthOf } from '@/modules/leave/leaveModel';
+import { renderScreen } from '@/test/fakeApi';
+import { PayrollRunPage } from '../PayrollRunPage';
+import { payrollApi } from '../payrollApi';
+import { formatSar } from '../payrollModel';
+import type { RunEntryInput } from '../payrollTypes';
+import { DEFAULT_VIEW, saveView } from '../tableView';
+import { trailOf } from './trailModel';
+
+// The drawers of the run page (T-0278 S3): a person, one amount, and the forms that add, change and delete it.
+vi.setConfig({ testTimeout: 60_000 });
+configure({ asyncUtilTimeout: 10_000 });
+
+vi.mock('@/modules/auth/session', async (original) => ({
+  ...(await original<typeof import('@/modules/auth/session')>()),
+  useOptionalSession: () => ({ state: { status: 'signed-in', session: { membership_id: 'member-1' } } }),
+}));
+
+const READ = [PERMISSION.employeeRead, PERMISSION.payrollRunRead];
+const HR_RIGHTS = [...READ, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts, PERMISSION.disciplineRead];
+const HR = grantedPermissions(HR_RIGHTS);
+
+async function setup({ entries = [], extra, prepare }: { entries?: Array<Partial<RunEntryInput> & { who: number }>; extra?: (db: PayrollDb) => RequestHandler[]; prepare?: (db: PayrollDb, runId: string) => void } = {}) {
+  const people = createPeopleDb({ count: 8 });
+  const db = createPayrollDb({ people });
+  const discipline = createDisciplineDb({ people });
+  const run = db.runs.find((one) => one.month === monthOf(todayCivilDate()))!;
+  const paid = people.employees.filter((one) => one.legal_entity_id === run.legal_entity_id && one.status === 'ACTIVE');
+  const penalty = discipline.violations.find((one) => one.deduction_status === 'DEDUCTED')!;
+  db.history.sources.set(paid[0]!.id, [{ code: 'DISCIPLINARY_DEDUCTION', record_kind: 'VIOLATION', record_id: penalty.id, amount: 7_500 }]);
+  prepare?.(db, run.id);
+  const client = createMockApiClient([...(extra?.(db) ?? []), ...createPeopleHandlers(people), ...createDisciplineHandlers(discipline), ...createPayrollHandlers(db)]);
+  for (const { who, ...body } of entries) {
+    await payrollApi.addEntry(client, run.id, { employee_id: paid[who]!.id, kind: 'DEDUCTION', code: 'PHONE_BILL', amount: 5_000, reason: 'فاتورة الشهر', ...body });
+  }
+  calculate(db, run);
+  const slip = (who: number) => db.payslips.get(run.id)!.find((one) => one.employee_id === paid[who]!.id)!;
+  const row = async (who: number) => {
+    await screen.findByRole('table', { name: /رواتب الموظفين/ });
+    return within(document.querySelector<HTMLElement>(`tr[data-employee="${paid[who]!.id}"]`)!);
+  };
+  return {
+    db,
+    run,
+    paid,
+    slip,
+    row,
+    name: (who: number) => paid[who]!.full_name_ar,
+    show: (permissions = HR, locale: 'ar' | 'en' = 'ar') =>
+      renderScreen(
+        <ThemeScopeProvider value="payroll">
+          <PayrollRunPage runId={run.id} />
+        </ThemeScopeProvider>,
+        { client, permissions, locale },
+      ),
+  };
+}
+
+const old = () => saveView('member-1', { ...DEFAULT_VIEW, design: 'old' });
+const drawer = async (name: string | RegExp) => within(await screen.findByRole('dialog', { name }));
+const openMenu = async (user: Awaited<ReturnType<typeof setup>>['show'] extends (...args: never[]) => { user: infer U } ? U : never, row: ReturnType<typeof within>) => {
+  await user.click(row.getByRole('button', { name: 'إجراءات أخرى' }));
+  return within(await screen.findByRole('menu'));
+};
+/** The lines of "who added and changed", as they are read. */
+const trail = (panel: ReturnType<typeof within>) => panel.queryAllByRole('listitem').map((line) => line.textContent!.replace(/[\u2066\u2069]/g, ''));
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/payroll/runs/x');
+  window.localStorage.clear();
+  vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+  );
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe('the menu of a row', () => {
+  it('his details and his file; the details give the focus back to the menu', async () => {
+    const api = await setup();
+    const { user } = api.show();
+    const menu = await openMenu(user, await api.row(0));
+    expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['تفاصيل', 'عرض ملف الموظف']);
+    await user.click(menu.getByRole('menuitem', { name: 'تفاصيل' }));
+    const panel = await drawer(api.name(0));
+    await user.click(panel.getByRole('button', { name: 'إغلاق' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect((await api.row(0)).getByRole('button', { name: 'إجراءات أخرى' })).toHaveFocus();
+  });
+
+  it('without the right to the employees there is no way to the file', async () => {
+    const api = await setup();
+    const { user } = api.show(grantedPermissions([PERMISSION.payrollRunRead]));
+    const menu = await openMenu(user, await api.row(0));
+    expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['تفاصيل']);
+    await user.click(menu.getByRole('menuitem', { name: 'تفاصيل' }));
+    expect(within(await screen.findByRole('dialog')).queryByRole('link', { name: 'عرض ملف الموظف' })).toBeNull();
+  });
+});
+
+describe('one person', () => {
+  it('the new look: his pay opens to its three parts, and his data without the identity number', async () => {
+    const api = await setup({ entries: [{ who: 0 }] });
+    const { user } = api.show();
+    await user.click((await api.row(0)).getByRole('button', { name: api.name(0) }));
+    const panel = await drawer(api.name(0));
+    const total = panel.getByRole('button', { name: /^إجمالي الدفع/ });
+    expect(total).toHaveTextContent(formatSar(api.slip(0).net_amount));
+    expect(total).toHaveAttribute('aria-expanded', 'false');
+    await user.click(total);
+    expect(total).toHaveAttribute('aria-expanded', 'true');
+    const parts = panel.getByText('الأجور والبدلات').closest('dl')!;
+    expect([...parts.querySelectorAll('dt')].map((one) => one.textContent)).toEqual(['الأجور والبدلات', 'الإضافات', 'الخصومات']);
+    expect(parts).toHaveTextContent(formatSar(api.slip(0).deduction_amount));
+
+    const data = panel.getByRole('region', { name: 'بيانات الموظف' });
+    expect([...data.querySelectorAll('dt')].map((one) => one.textContent)).toEqual(['المسمى الوظيفي', 'تاريخ الانضمام', 'الرقم الوظيفي', 'الجنسية', 'القسم', 'الموقع', 'وحدة العمل', 'نوع الوظيفة']);
+    expect(data).toHaveTextContent('دوام كامل');
+    expect(panel.getByRole('link', { name: 'عرض ملف الموظف' })).toHaveAttribute('href', `/people/employees/${api.paid[0]!.id}?tab=pay`);
+  });
+
+  it('the old look: four figures and three lists; an item opens over them, and "back" returns', async () => {
+    old();
+    const api = await setup({ entries: [{ who: 0 }] });
+    const { user } = api.show();
+    await user.click((await api.row(0)).getByRole('button', { name: api.name(0) }));
+    const panel = await drawer(api.name(0));
+    expect([...screen.getByRole('dialog').querySelectorAll('[data-figure]')].map((one) => one.getAttribute('data-figure'))).toEqual(['net', 'pay', 'additions', 'deductions']);
+    expect(panel.getByRole('region', { name: 'الإضافات' })).toHaveTextContent('لا يوجد');
+    const deductions = within(panel.getByRole('region', { name: 'المستقطعات' }));
+    const phone = deductions.getByRole('button', { name: /^فاتورة هاتف/ });
+    await user.click(phone);
+    const amount = await drawer('فاتورة هاتف');
+    await user.click(amount.getByRole('button', { name: 'عودة' }));
+    await waitFor(() => expect(phone).toHaveFocus());
+    // His salary leads to its source, and nothing of it is changed here.
+    await user.click(within(panel.getByRole('region', { name: 'الأجور والبدلات' })).getByRole('button', { name: /^الراتب الأساسي/ }));
+    const basic = await drawer('الراتب الأساسي');
+    expect(basic.getByText('من العقد')).toBeInTheDocument();
+    expect(basic.queryByRole('button', { name: /^(تعديل|حذف)/ })).toBeNull();
+    expect(basic.getByRole('link', { name: 'راتب الموظف في ملفه' })).toBeInTheDocument();
+    expect(await basic.findByText('لم يُسجَّل تغيير لهذا المبلغ في هذا المسير.')).toBeInTheDocument();
+  });
+
+  it('somebody left out: why, nothing paid, and no way to add', async () => {
+    const api = await setup({ prepare: (db, runId) => leaveOut(db, runId, db.people.employees[0]!.id, 'NO_BANK_ACCOUNT') });
+    const { user } = api.show();
+    const row = await api.row(0);
+    expect(row.queryAllByRole('button', { name: /^أضف:/ })).toEqual([]);
+    expect((await api.row(1)).getAllByRole('button', { name: /^أضف:/ }).length).toBeGreaterThan(0);
+    await user.click(row.getByRole('button', { name: api.name(0) }));
+    const panel = await drawer(api.name(0));
+    expect(panel.getByText(/هذا الموظف مستبعد من المسير/)).toBeInTheDocument();
+    expect(panel.getByRole('button', { name: /^إجمالي الدفع/ })).toHaveTextContent('0.00');
+    expect(panel.queryAllByRole('button', { name: /^أضف:/, hidden: true })).toEqual([]);
+  });
+});
+
+describe('one amount', () => {
+  it('entered by hand: its total, source and history, and the next person with the same item', async () => {
+    const api = await setup({ entries: [{ who: 0 }, { who: 2, amount: 9_000, reason: 'فاتورتان' }] });
+    const { user } = api.show();
+    await user.click((await api.row(0)).getByRole('button', { name: /^50\.00 .*\(فاتورة هاتف، / }));
+    const panel = await drawer('فاتورة هاتف');
+    expect(panel.getByText('إجمالي فاتورة هاتف').parentElement).toHaveTextContent('-50.00');
+    expect(panel.getByText('أُدخل يدويًا في المسير')).toBeInTheDocument();
+    await waitFor(() => expect(trail(panel)).toEqual([expect.stringMatching(/أُضيف بمبلغ 50\.00: فاتورة الشهر$/)]));
+    expect(panel.getByRole('button', { name: 'الموظف السابق' })).toHaveAttribute('aria-disabled', 'true');
+    await user.click(panel.getByRole('button', { name: 'الموظف التالي' }));
+    expect(panel.getByText(api.name(2))).toBeInTheDocument();
+    expect(panel.getByRole('button', { name: 'الموظف التالي' })).toHaveAttribute('aria-disabled', 'true');
+    await waitFor(() => expect(trail(panel)).toEqual([expect.stringMatching(/أُضيف بمبلغ 90\.00: فاتورتان$/)]));
+  });
+
+  it('a change needs an amount and a reason, and comes back to the drawer with one line more', async () => {
+    const api = await setup({ entries: [{ who: 0 }] });
+    const { user } = api.show();
+    await user.click((await api.row(0)).getByRole('button', { name: /^50\.00 .*\(فاتورة هاتف، / }));
+    const panel = await drawer('فاتورة هاتف');
+    await user.click(panel.getByRole('button', { name: 'تعديل' }));
+    const form = await drawer('تعديل: فاتورة هاتف');
+    const amount = form.getByLabelText(/^المبلغ/);
+    expect(amount).toHaveValue('50.00');
+    await user.clear(amount);
+    await user.type(amount, '0');
+    await user.click(form.getByRole('button', { name: 'احفظ التعديل' }));
+    expect(form.getByText('اكتب مبلغًا أكبر من صفر.')).toBeInTheDocument();
+    expect(form.getByText('اكتب سبب التعديل.')).toBeInTheDocument();
+    await waitFor(() => expect(amount).toHaveFocus());
+    await user.clear(amount);
+    await user.type(amount, '80');
+    await user.type(form.getByLabelText(/^سبب التعديل/), 'لا');
+    await user.click(form.getByRole('button', { name: 'احفظ التعديل' }));
+    expect(await form.findByText('اكتب السبب من 3 أحرف إلى 300 حرف.')).toBeInTheDocument();
+    expect(api.db.entries[0]!.amount).toBe(5_000);
+    await user.type(form.getByLabelText(/^سبب التعديل/), ' تطابق الفاتورة');
+    await user.click(form.getByRole('button', { name: 'احفظ التعديل' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'تعديل: فاتورة هاتف' })).toBeNull());
+    await waitFor(() =>
+      expect(trail(panel)).toEqual([expect.stringMatching(/تغيّر من 50\.00 إلى 80\.00: لا تطابق الفاتورة$/), expect.stringMatching(/أُضيف بمبلغ 50\.00/)]),
+    );
+    // The calculated figure stays what it is, and says so.
+    expect(panel.getByText('إجمالي فاتورة هاتف').parentElement).toHaveTextContent('-50.00');
+    expect(panel.getByText(/تغيّر ما أُدخل بعد آخر حساب/)).toBeInTheDocument();
+  });
+
+  it('deleting asks why; the drawer stays with the history and without the buttons', async () => {
+    const api = await setup({ entries: [{ who: 0 }] });
+    const { user } = api.show();
+    await user.click((await api.row(0)).getByRole('button', { name: /^50\.00 .*\(فاتورة هاتف، / }));
+    const panel = await drawer('فاتورة هاتف');
+    await user.click(panel.getByRole('button', { name: 'حذف' }));
+    const confirm = await drawer(/^حذف «فاتورة هاتف»/);
+    await user.click(confirm.getByRole('button', { name: 'حذف' }));
+    expect(confirm.getByText('اكتب سبب الحذف.')).toBeInTheDocument();
+    expect(api.db.entries).toHaveLength(1);
+    await user.type(confirm.getByLabelText(/^سبب الحذف/), 'أُدخلت مرتين');
+    await user.click(confirm.getByRole('button', { name: 'حذف' }));
+    await waitFor(() => expect(trail(panel)).toEqual([expect.stringMatching(/حُذف مبلغ 50\.00: أُدخلت مرتين$/), expect.stringMatching(/أُضيف بمبلغ 50\.00/)]));
+    expect(panel.queryByRole('button', { name: /^(تعديل|حذف)/ })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'فاتورة هاتف' })).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it('a penalty is not changed here: it opens its violation, for who may read it', async () => {
+    const api = await setup();
+    const first = api.show();
+    const open = async (user: typeof first.user) => {
+      await user.click((await api.row(0)).getByRole('button', { name: /^75\.00 .*\(.*، / }));
+      return within(await screen.findByRole('dialog'));
+    };
+    const panel = await open(first.user);
+    expect(panel.getByText('من المخالفات والجزاءات')).toBeInTheDocument();
+    expect(panel.queryByRole('button', { name: /^(تعديل|حذف)/ })).toBeNull();
+    await waitFor(() => expect(trail(panel)).toEqual([expect.stringMatching(/^النظام.*حُسب بمبلغ 75\.00$/)]));
+    await first.user.click(panel.getByRole('button', { name: 'تفاصيل المخالفة' }));
+    const record = await drawer('تفاصيل المخالفة');
+    expect(await record.findByText('الغياب يومًا دون عذر')).toBeInTheDocument();
+    expect([...screen.getByRole('dialog', { name: 'تفاصيل المخالفة' }).querySelectorAll('dt')].map((one) => one.textContent)).toEqual(['المخالفة', 'التاريخ', 'الجزاء', 'الحالة']);
+    await first.user.click(record.getByRole('button', { name: 'عودة' }));
+    await waitFor(() => expect(panel.getByRole('button', { name: 'تفاصيل المخالفة' })).toHaveFocus());
+    first.unmount();
+
+    const other = api.show(grantedPermissions(READ));
+    const seen = await open(other.user);
+    expect(seen.queryByRole('button', { name: 'تفاصيل المخالفة' })).toBeNull();
+  });
+
+  it('a history that cannot be read is said, and can be read again', async () => {
+    let broken = true;
+    const api = await setup({
+      entries: [{ who: 0 }],
+      extra: () => [http.get('*/v1/payroll/runs/:runId/employees/:id/entry-history', () => (broken ? HttpResponse.json({}, { status: 500 }) : undefined))],
+    });
+    const { user } = api.show();
+    await user.click((await api.row(0)).getByRole('button', { name: /^50\.00 .*\(فاتورة هاتف، / }));
+    const panel = await drawer('فاتورة هاتف');
+    expect(await panel.findByText('تعذّر تحميل سجل هذا المبلغ.')).toBeInTheDocument();
+    broken = false;
+    await user.click(panel.getByRole('button', { name: 'حاول مرة أخرى' }));
+    await waitFor(() => expect(trail(panel)).toHaveLength(1));
+  });
+});
+
+describe('adding in the column of an item', () => {
+  it('asks the amount and why, and keeps both in the entry', async () => {
+    const api = await setup({ entries: [{ who: 0 }] });
+    const { user } = api.show();
+    const plus = (await api.row(1)).getByRole('button', { name: `أضف: فاتورة هاتف (${api.name(1)})` });
+    await user.click(plus);
+    const form = await drawer('إضافة: فاتورة هاتف');
+    expect(form.getByText(api.paid[1]!.employee_code)).toBeInTheDocument();
+    await user.click(form.getByRole('button', { name: 'إضافة إلى المسير' }));
+    expect(form.getByText('اكتب مبلغًا أكبر من صفر.')).toBeInTheDocument();
+    expect(form.getByText('اكتب السبب.')).toBeInTheDocument();
+    await user.type(form.getByLabelText(/^المبلغ/), '120');
+    await user.type(form.getByLabelText(/^السبب/), 'مكالمات دولية');
+    await user.click(form.getByRole('button', { name: 'إضافة إلى المسير' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const added = api.db.entries.at(-1)!;
+    expect(added).toMatchObject({ employee_id: api.paid[1]!.id, code: 'PHONE_BILL', amount: 12_000, note: null });
+    expect(api.db.history.records.get(added.id)!.record.events[0]!.reason).toBe('مكالمات دولية');
+    expect(plus).toHaveFocus();
+  });
+
+  it('"other" and days say with the reason what they are; an automatic item has no "+"', async () => {
+    const api = await setup({ entries: [{ who: 0, kind: 'ADDITION', code: 'OTHER_ADDITION', note: 'بدل ندوة' }, { who: 0, code: undefined, amount: undefined, days: 1, note: 'خصم يوم' }] });
+    const { user } = api.show();
+    const row = await api.row(1);
+    const pluses = row.getAllByRole('button', { name: /^أضف:/ }).map((one) => one.textContent!);
+    expect(pluses.some((text) => /مخالف|جزاء|التأمينات/.test(text))).toBe(false);
+    await user.click(row.getByRole('button', { name: /^أضف: إضافة أخرى/ }));
+    const form = await drawer(/^إضافة: إضافة أخرى/);
+    await user.type(form.getByLabelText(/^المبلغ/), '10');
+    await user.type(form.getByLabelText(/^السبب/), 'ندوة الرياض');
+    await user.click(form.getByRole('button', { name: 'إضافة إلى المسير' }));
+    await waitFor(() => expect(api.db.entries.at(-1)).toMatchObject({ code: 'OTHER_ADDITION', note: 'ندوة الرياض' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.click(row.getByRole('button', { name: /^أضف: حسم أيام عمل/ }));
+    const days = within(await screen.findByRole('dialog'));
+    await user.type(days.getByLabelText(/^عدد أيام العمل/), '2');
+    await user.type(days.getByLabelText(/^السبب/), 'غياب بلا عذر');
+    await user.click(days.getByRole('button', { name: 'إضافة إلى المسير' }));
+    await waitFor(() => expect(api.db.entries.at(-1)).toMatchObject({ code: 'WORK_DAYS_DEDUCTED', days: 2, note: 'غياب بلا عذر' }));
+  });
+
+  it('after sending, and for a reader, every way to change is gone', async () => {
+    const api = await setup({ entries: [{ who: 0 }] });
+    const look = async (permissions = HR) => {
+      const { user, unmount } = api.show(permissions);
+      const row = await api.row(0);
+      expect(row.queryAllByRole('button', { name: /^أضف:/ })).toEqual([]);
+      const menu = await openMenu(user, row);
+      expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['تفاصيل', 'عرض ملف الموظف']);
+      await user.keyboard('{Escape}');
+      await user.click(row.getByRole('button', { name: /^50\.00 .*\(فاتورة هاتف، / }));
+      const panel = await drawer('فاتورة هاتف');
+      expect(panel.queryByRole('button', { name: /^(تعديل|حذف)/ })).toBeNull();
+      await waitFor(() => expect(trail(panel)).toHaveLength(1));
+      unmount();
+    };
+    await look(grantedPermissions(READ));
+    sendRun(api.db, api.run);
+    await look();
+  });
+
+  it('reads in English', async () => {
+    const api = await setup({ entries: [{ who: 0 }] });
+    const { user } = api.show(HR, 'en');
+    await screen.findByRole('table');
+    const row = within(document.querySelector<HTMLElement>(`tr[data-employee="${api.paid[0]!.id}"]`)!);
+    await user.click(row.getByRole('button', { name: /^50\.00 .*\(Phone bill, /i }));
+    const panel = await drawer(/^Phone bill$/i);
+    expect(panel.getByText('Who added and changed it')).toBeInTheDocument();
+    await waitFor(() => expect(trail(panel)[0]).toMatch(/Added with the amount 50\.00: /));
+  });
+});
+
+describe('the history of an item', () => {
+  const values = (code: string, amount: number) => ({ code, name_ar: null, name_en: null, amount, overtime_minutes: null, days: null, consent_on: null });
+  const event = (at: string, action: 'ADDED' | 'CHANGED' | 'DELETED', before: ReturnType<typeof values> | null, after: ReturnType<typeof values> | null) => ({ at, action, actor_kind: 'USER' as const, by: null, source: null, before, after, note_changed: false, reason: null });
+
+  it('holds what had this name once, tells what changed, and never mixes an addition with a deduction', () => {
+    const history = {
+      run_id: 'r',
+      employee_id: 'e',
+      entries: [
+        { entry_id: 'a', kind: 'DEDUCTION' as const, deleted: false, events: [event('2026-12-01T08:00:00Z', 'ADDED', null, values('PHONE_BILL', 1)), event('2026-12-02T08:00:00Z', 'CHANGED', values('PHONE_BILL', 1), values('TRAFFIC_FINE', 1)), event('2026-12-03T08:00:00Z', 'CHANGED', values('TRAFFIC_FINE', 1), values('TRAFFIC_FINE', 1))] },
+        { entry_id: 'b', kind: 'ADDITION' as const, deleted: false, events: [event('2026-12-02T08:00:00Z', 'ADDED', null, values('PHONE_BILL', 2))] },
+        { entry_id: 'c', kind: 'DEDUCTION' as const, deleted: true, events: [] },
+      ],
+    };
+    expect(trailOf(history, 'PHONE_BILL', 'DEDUCTION').map(({ what }) => what)).toEqual(['note', 'name', 'added']);
+    expect(trailOf(history, 'PHONE_BILL', 'EARNING').map(({ what }) => what)).toEqual(['added']);
+    expect(trailOf(history, 'BONUS', 'EARNING')).toEqual([]);
+  });
+});

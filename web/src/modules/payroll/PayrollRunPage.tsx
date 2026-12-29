@@ -33,7 +33,7 @@ import { RunDrawer } from './run/RunDrawer';
 import { RunFigures } from './run/RunFigures';
 import { DesignSwitch, LeftOutButton, RunHeader } from './run/RunHeader';
 import { LineButton, RunLine } from './run/RunLine';
-import type { RunMonth, ShowFor } from './run/runMonth';
+import type { AddEntry, AddFor, RunMonth, ShowFor } from './run/runMonth';
 import { RunNotes, SendNotes } from './run/RunNotes';
 import { RunStages, SkippedStages } from './run/RunStages';
 import { RunToast, type Said } from './run/RunToast';
@@ -526,12 +526,14 @@ function EmployeesSection({
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const { run, entries, items, editable } = month;
-  const [adding, setAdding] = useState<{ kind: EntryKind; employeeId: string; name: string } | null>(null);
+  const [adding, setAdding] = useState<{ kind: EntryKind; employeeId: string; name: string; item?: Parameters<AddEntry>[1] } | null>(null);
   const [addingMany, setAddingMany] = useState<EntryKind | null>(null);
   const picking: Picking = { chosen, onChosen, onAddMany: editable ? setAddingMany : null, onEnd: onEndSelecting };
   const [showing, setShowing] = useState<{ kind: EntryKind; employeeId: string; name: string } | null>(null);
   const onShow: ShowFor = (employeeId, name) => (kind) => setShowing({ kind, employeeId, name });
-  const onAdd = editable ? (employeeId: string, name: string) => (kind: EntryKind) => setAdding({ kind, employeeId, name }) : null;
+  const { payslips } = data;
+  const codeOf = (id: string) => (payslips.status === 'ready' ? payslips.data.payslips.find((one) => one.employee_id === id)?.employee_code : undefined) ?? '';
+  const onAdd: AddFor = editable ? (employeeId, name) => (kind, item) => setAdding({ kind, employeeId, name, item }) : null;
   return (
     <>
       {entries.state.status === 'failed' ? (
@@ -567,9 +569,11 @@ function EmployeesSection({
           initialKind={adding.kind}
           fixedKind
           source="TABLE_CELL"
-          title={(kind) => t(`row.title.${kind}`, { name: adding.name })}
-          description={t(run.status === 'DRAFT' ? 'row.entersDraft' : 'row.entersCalculated', { month: monthLabel(run.month) })}
-          submitLabel={(kind) => t(`add.save.${kind}`)}
+          drawer
+          item={adding.item && { ...adding.item, whose: <Whose name={adding.name} code={codeOf(adding.employeeId)} /> }}
+          title={(kind) => (adding.item ? t('drawer.addTitle', { item: adding.item.label }) : t(`row.title.${kind}`, { name: adding.name }))}
+          description={adding.item ? undefined : t(run.status === 'DRAFT' ? 'row.entersDraft' : 'row.entersCalculated', { month: monthLabel(run.month) })}
+          submitLabel={(kind) => t(adding.item ? 'drawer.add' : `add.save.${kind}`)}
           onClose={(unsure) => {
             setAdding(null);
             if (unsure) {
@@ -612,6 +616,17 @@ function EmployeesSection({
   );
 }
 
+/** Whose amount is entered, over the form. */
+function Whose({ name, code }: { name: string; code: string }) {
+  return (
+    <div>
+      <p className="font-semibold wrap-anywhere">{name}</p>
+      <p className="text-sm text-muted-foreground">
+        <bdi dir="ltr">{code}</bdi>
+      </p>
+    </div>
+  );
+}
 
 // --- one-off entries ------------------------------------------------------------------------------
 

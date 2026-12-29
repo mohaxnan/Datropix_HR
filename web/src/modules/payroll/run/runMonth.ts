@@ -29,4 +29,6 @@ export const panelMonth = ({ run, items, isNew, editable, onEdited, onDeleted, o
 });
 
 export type ShowFor = (employeeId: string, name: string) => (kind: EntryKind) => void;
-export type AddFor = ShowFor | null;
+/** `item` = the column whose "+" was pressed: only its amount is asked then. */
+export type AddEntry = (kind: EntryKind, item?: { code: string; label: string }) => void;
+export type AddFor = ((employeeId: string, name: string) => AddEntry) | null;

@@ -12,7 +12,6 @@ import { useEmployeeDirectory } from '@/modules/time/timeUi';
 import { AmountButton, AmountPanel, TotalPanel } from '../AmountPanel';
 import type { ItemGroups } from '../amountParts';
 import { useCarryReason } from '../CarriedForward';
-import { EmployeePayPanel } from '../EmployeePayPanel';
 import { type Band, extraOffered, groupTotal, groupedColumns, groupedItems, rowGroupTotals, runGroupTotals, totalAmount } from '../groupedTable';
 import { moneyWarnings } from '../MoneyWarnings';
 import { payrollApi } from '../payrollApi';
@@ -35,6 +34,7 @@ import {
 } from '../payrollModel';
 import type { ComparisonItem, EntryKind, PayrollRun, Payslip, RunComparison } from '../payrollTypes';
 import { PhoneNet, Sar, moneyClasses, tdClasses, thClasses, useLineLabel } from '../payrollUi';
+import { lineSource } from '../lineSource';
 import { leftRowOf, useReturnToRow } from '../returnToRow';
 import { type ChangedEntry, uncalculatedChanges } from '../runEntries';
 import { RunRowMenu } from '../RunRowMenu';
@@ -64,13 +64,19 @@ import {
 import { useIdSearch } from '../useIdSearch';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { hasDayChanges, paidDaysText } from '../WorkDays';
+import { AmountDrawer, type DrawerPerson } from './AmountDrawer';
 import { Pager } from './Pager';
+import { PersonDrawer } from './PersonDrawer';
 import { ownWarnings, signWarnings } from './payNotes';
 import { type Person, PersonButton, PickAll, PickBar, PickOne, type Picking } from './picking';
 import { RowNote, RowNoteProvider, type RowNotes } from './RowNote';
 import type { RunData } from './runData';
-import { type AddFor, type RunMonth, type ShowFor, panelMonth } from './runMonth';
+import type { AddFor, RunMonth, ShowFor } from './runMonth';
 import { DEFAULT_PAGE_SIZE, type PageSize, type PeopleTab, inTab, pageCount, pageOfRow, pageRows } from './runPageModel';
+
+const isItem = (column: string) => /^(EARNING|DEDUCTION):/.test(column);
+const OVERTIME_ITEM = 'EARNING:OVERTIME';
+const kindOf = ({ code, kind }: { code: string; kind: string }): EntryKind => (code === 'OVERTIME' ? 'OVERTIME' : kind === 'DEDUCTION' ? 'DEDUCTION' : 'ADDITION');
 
 /** An item column of the short table beside its total: quieter, and marked off by a line. */
 const itemClasses = cn(moneyClasses, 'border-s border-border font-normal text-muted-foreground');
@@ -144,6 +150,8 @@ export function EmployeesTable({
   const searchId = useId();
   /** The amount whose parts are open; `person` null = the total of those shown. */
   const [parts, setParts] = useState<{ person: Person | null; column: string; label: string } | null>(null);
+  /** The item of one person whose drawer is open, over the table or over his own drawer. */
+  const [amount, setAmount] = useState<{ id: string; item: string; label: string } | null>(null);
   const print = usePayslipPrint(run);
   const tableRef = useReturnToRow(run.id, data.complete && payslips.status === 'ready');
 
@@ -188,6 +196,13 @@ export function EmployeesTable({
   /** Found by national ID or iqama number; null while the server is asked, or when the search is no such number. */
   const byIdNumber = idSearch.asked && idSearch.state.status === 'ready' ? idSearch.state.data : null;
   const isLeftOut = (id: string) => leftOut?.has(id) ?? false;
+  const leftOutReason = (id: string) => {
+    const groups = data.exclusions.state.status === 'ready' ? (data.exclusions.state.data?.groups ?? []) : [];
+    const reason = groups.find((group) => group.people.some(({ employee }) => employee.employee_id === id))?.reason;
+    return reason ? t(`exclusions.reason.${reason}`, { defaultValue: reason }) : '';
+  };
+  /** Nothing is added for somebody the run does not pay. */
+  const addFor = (id: string, name: string) => (isLeftOut(id) ? null : (onAdd?.(id, name) ?? null));
   const everybody = all
     .map((payslip) => ({
       payslip,
@@ -260,6 +275,10 @@ export function EmployeesTable({
   const onScreenPeople = onPage.map(({ payslip, name }) => ({ id: payslip.employee_id, name }));
   /** Whose amounts the last row holds: the whole run, or those the search and the filters found. */
   const summed = partial ? rows : everybody;
+  const amountSlip = amount ? all.find((payslip) => payslip.employee_id === amount.id) : undefined;
+  /** The people of the table who have the open item, in its order, whatever page they are on. */
+  const withItem = amount ? rows.filter((row) => (row.amounts.get(amount.item) ?? 0) > 0).map(({ payslip }) => payslip.employee_id) : [];
+  const place = amount ? withItem.indexOf(amount.id) : -1;
   const inPanel = all.find((payslip) => payslip.employee_id === panel?.id) ?? null;
   const picking: Picking = {
     ...choosing,
@@ -287,8 +306,19 @@ export function EmployeesTable({
   /** Every column on screen in its order, the opened items after their total. */
   const onScreen = visible.flatMap((id): ColumnId[] => (id === 'allowances' || id === 'deductions' ? [id, ...open[id].map(({ key }) => key).filter(isItemColumn)] : [id]));
   const amountOf = (person: Person | null, column: string, label: string, halalas: number, signed = false) => (
-    <AmountButton quiet={grouped} halalas={halalas} signed={signed} about={[label, person ? person.name : t(partial ? 'amount.ofShown' : 'runPage.foot.run')].join(t('common.comma'))} onOpen={() => setParts({ person, column, label })} />
+    <AmountButton
+      quiet={grouped}
+      // Beside what is added and taken: there is more behind it than a figure.
+      info={grouped && person !== null && isItem(column) && ['additions', 'deductions'].includes(bandOf.get(column as ColumnId) ?? '')}
+      halalas={halalas}
+      signed={signed}
+      about={[label, person ? person.name : t(partial ? 'amount.ofShown' : 'runPage.foot.run')].join(t('common.comma'))}
+      onOpen={() => (person && isItem(column) ? setAmount({ id: person.id, item: column, label }) : setParts({ person, column, label }))}
+    />
   );
+  /** Items that people enter in the run: their cells have a "+". */
+  const byHand = new Map(listed.filter((item) => lineSource(item, []) === 'entered').map((item) => [itemKey(item), { code: item.code, kind: kindOf(item) }]));
+  const drawerPerson = (id: string): DrawerPerson => ({ id, name: nameOf(id), code: all.find((one) => one.employee_id === id)?.employee_code ?? '', job: factOf(id, 'jobTitle') });
   const partsOf = parts?.person ? all.find((payslip) => payslip.employee_id === parts.person?.id) : undefined;
   const itemSums = new Map(printed.map((column) => [itemKey(column), column.amount]));
   /** The total of an item: of the whole run the server's own sum, when it sent one. */
@@ -590,22 +620,19 @@ export function EmployeesTable({
                   {onPage.map((row) => {
                     const { payslip, columns, amounts, sums, diff, name } = row;
                     const person = { id: payslip.employee_id, name };
-                    const add = onAdd?.(payslip.employee_id, name) ?? null;
+                    const add = addFor(payslip.employee_id, name);
                     const show = onShow(payslip.employee_id, name);
-                    /** A total with what is entered for it: beside it what it holds already and what is not calculated yet. */
+                    /** A total with what is entered for it and not calculated yet; what it holds already is in the items beside it. */
                     const totalCell = (id: TotalColumn, kinds: readonly EntryKind[]) => {
                       const amount = totalAmount(id, payslip, sums);
-                      const marks = (only: 'calculated' | 'changes') =>
-                        kinds.map((kind) => (
-                          <EntryMarks key={kind} only={only} changes={changes} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} editable={add !== null} />
-                        ));
                       return (
                         <span className="inline-flex items-center gap-1.5">
-                          {/* The row stays the place to work (T-0197): what is added lands in this total. */}
-                          {add ? kinds.map((kind) => <AddEntryButton key={kind} compact kind={kind} name={name} onAdd={add} />) : null}
-                          {marks('calculated')}
+                          {/* The row stays the place to work (T-0197): here an item that has no column of its own yet. */}
+                          {add ? kinds.filter((kind) => kind !== 'OVERTIME' || !byHand.has(OVERTIME_ITEM)).map((kind) => <AddEntryButton key={kind} compact kind={kind} name={name} onAdd={add} />) : null}
                           {amount === undefined ? '—' : amountOf(person, id, labelOf(id), amount)}
-                          {marks('changes')}
+                          {kinds.map((kind) => (
+                            <EntryMarks key={kind} only="changes" changes={changes} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} editable={month.editable} />
+                          ))}
                         </span>
                       );
                     };
@@ -629,7 +656,15 @@ export function EmployeesTable({
                         );
                       }
                       const amount = amounts.get(id);
-                      return amount === undefined ? noAmount(payslip) : amountOf(person, id, labelOf(id), amount);
+                      const cell = amount === undefined ? noAmount(payslip) : amountOf(person, id, labelOf(id), amount);
+                      const item = byHand.get(id);
+                      if (!add || !item) return cell;
+                      return (
+                        <span className="inline-flex items-center gap-1.5">
+                          <AddEntryButton compact kind={item.kind} item={labelOf(id)} name={name} onAdd={(kind) => add(kind, { code: item.code, label: labelOf(id) })} />
+                          {cell}
+                        </span>
+                      );
                     };
                     return (
                       <tr key={payslip.employee_id} data-employee={payslip.employee_id} className="group/row">
@@ -639,12 +674,9 @@ export function EmployeesTable({
                               {who(row)}
                             </PickOne>
                             <RunRowMenu
-                              runId={run.id}
                               employeeId={payslip.employee_id}
                               whoseIds={`${rowNameId(payslip.employee_id)} ${rowCodeId(payslip.employee_id)}`}
-                              hasPayslip
                               onOpen={() => setPanel(person)}
-                              onAdd={add}
                             />
                           </div>
                         </th>
@@ -697,7 +729,7 @@ export function EmployeesTable({
                     const { payslip, columns, amounts, sums, diff, name } = row;
                     const highlighted = isChanged(diff);
                     const person = { id: payslip.employee_id, name };
-                    const add = onAdd?.(payslip.employee_id, name) ?? null;
+                    const add = addFor(payslip.employee_id, name);
                     const show = onShow(payslip.employee_id, name);
                     const itemCell = (key: string, label: string) => {
                       const amount = amounts.get(key);
@@ -713,7 +745,7 @@ export function EmployeesTable({
                         <div className="flex flex-col items-end gap-1.5">
                           {amountOf(person, id, labelOf(id), amount)}
                           {kind === 'OVERTIME' ? <OvertimeRate payslip={payslip} /> : null}
-                          {wide ? <EntryMarks changes={changes} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} editable={add !== null} /> : null}
+                          {wide ? <EntryMarks changes={changes} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} editable={month.editable} /> : null}
                           {wide && add ? <AddEntryButton kind={kind} name={name} onAdd={add} /> : null}
                         </div>
                       </td>
@@ -762,12 +794,9 @@ export function EmployeesTable({
                             </PickOne>
                             {wide ? (
                               <RunRowMenu
-                                runId={run.id}
                                 employeeId={payslip.employee_id}
                                 whoseIds={`${rowNameId(payslip.employee_id)} ${rowCodeId(payslip.employee_id)}`}
-                                hasPayslip
                                 onOpen={() => setPanel(person)}
-                                onAdd={add}
                               />
                             ) : null}
                           </div>
@@ -821,18 +850,40 @@ export function EmployeesTable({
           onClose={() => setParts(null)}
         />
       ) : null}
-      {panel ? (
-        <EmployeePayPanel
-          {...panelMonth(month)}
-          employeeId={panel.id}
-          name={panel.name}
-          code={inPanel?.employee_code ?? ''}
-          about={(['jobTitle', 'department', 'payment'] as const).flatMap((fact) => factOf(panel.id, fact) ?? []).join(' · ')}
+      {panel && inPanel ? (
+        <PersonDrawer
+          month={month}
+          person={drawerPerson(panel.id)}
           payslip={inPanel}
+          facts={people.get(panel.id)}
+          sums={rowSums.get(panel.id)}
+          groups={itemGroups}
+          design={view.design}
+          leftOut={isLeftOut(panel.id) ? leftOutReason(panel.id) : null}
           changes={changes}
           lineLabel={lineLabel}
-          onAdd={onAdd?.(panel.id, panel.name) ?? null}
+          onAdd={addFor(panel.id, panel.name)}
+          onItem={(item, label) => setAmount({ id: panel.id, item, label })}
           onClose={() => setPanel(null)}
+        />
+      ) : null}
+      {amount && amountSlip ? (
+        <AmountDrawer
+          month={month}
+          person={drawerPerson(amount.id)}
+          payslip={amountSlip}
+          item={amount.item}
+          label={amount.label}
+          lineLabel={lineLabel}
+          before={withItem[place - 1] ?? null}
+          after={place < 0 ? null : (withItem[place + 1] ?? null)}
+          onPerson={(id) => {
+            setAmount({ ...amount, id });
+            // Opened from his drawer: going back then leads to the person on screen.
+            if (panel) setPanel({ id, name: nameOf(id) });
+          }}
+          back={panel !== null}
+          onClose={() => setAmount(null)}
         />
       ) : null}
     </>
