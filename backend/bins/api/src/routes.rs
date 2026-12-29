@@ -648,6 +648,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll_month::get_payroll_month_check))
         .routes(routes!(payroll_month::get_payroll_month_state))
         .routes(routes!(payroll_month::get_payroll_run_attendance))
+        .routes(routes!(payroll_month::remind_payroll_run_attendance))
         .routes(routes!(payroll_limits::list_payroll_sending_stops))
         .routes(routes!(
             payroll_limits::record_attendance_difference_consent

@@ -18,6 +18,7 @@ use crate::attendance_month::PayslipAttendance;
 use crate::calc::{DaysX100, LineKind, PayLine};
 use crate::deduction_limit::PayslipDeductionLimit;
 use crate::gosi::GosiRegime;
+use crate::one_calculation::{Attempts, stands};
 use crate::payments::{self, PayslipPayment};
 use crate::payslip_pdf::{self, PayslipLanguage, PayslipPdf};
 use crate::runs::{PayrollRun, RunStatus, load};
@@ -273,6 +274,11 @@ pub struct PayslipPage {
     /// The people of `items`, by employee code: what the payroll table shows next to the amounts.
     #[serde(default)]
     pub employees: Vec<PayslipEmployee>,
+    /// When the payslips were calculated (T-0278), as in getPayrollRunColumns; null before the first calculation. The page
+    /// is of this one calculation; another page with another value (compare for equality) is of another one: read from the
+    /// first page again. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub calculated_at: Option<Timestamp>,
 }
 
 /// How a person can be paid, as far as the system knows it (T-0198).
@@ -410,22 +416,14 @@ pub async fn list(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RUN_READ).await?;
-    load(&mut tx, run_id)
-        .await?
-        .ok_or_else(AppError::not_found)?;
-    let rows = sqlx::query(concat!(
-        "SELECT ",
-        payslip_columns!(),
-        " FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2 \
-           AND ($3::text IS NULL OR employee_code > $3) ORDER BY employee_code LIMIT $4"
-    ))
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(run_id)
-    .bind(after)
-    .bind(i64::from(page.limit) + 1)
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(query_failed("list payslips"))?;
+    let mut attempts = Attempts::new();
+    let (calculated_at, rows) = loop {
+        let run = attempts.run(&mut tx, run_id).await?;
+        let rows = page_rows(&mut tx, run_id, after.as_deref(), page.limit).await?;
+        if stands(&mut tx, &run).await? {
+            break (run.calculated_at, rows);
+        }
+    };
     let mut items = rows
         .iter()
         .map(to_payslip)
@@ -454,7 +452,30 @@ pub async fn list(
         items,
         page,
         employees,
+        calculated_at,
     })
+}
+
+/// The payslips after the employee code `after`, one more than `limit`.
+async fn page_rows(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    after: Option<&str>,
+    limit: u32,
+) -> Result<Vec<sqlx::postgres::PgRow>, AppError> {
+    sqlx::query(concat!(
+        "SELECT ",
+        payslip_columns!(),
+        " FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2 \
+           AND ($3::text IS NULL OR employee_code > $3) ORDER BY employee_code LIMIT $4"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .bind(after)
+    .bind(i64::from(limit) + 1)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list payslips"))
 }
 
 /// Needs `payroll.run.read`. 404 unknown run or no payslip of that employee.

@@ -17,7 +17,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use access::{Caller, Subject};
+use access::Caller;
 use alerts::recipients::Holders;
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
@@ -634,12 +634,6 @@ pub async fn state(
         .and_then(|run| run.approval_request_id);
     approvals.extend(run_request);
     let deciders = approvals::requests::waiting_for(&mut tx, &approvals).await?;
-    let entity = Subject {
-        membership_id: None,
-        legal_entity_id: Some(legal_entity_id),
-        org_units: Vec::new(),
-        managers: Vec::new(),
-    };
     let managers = Holders::of(&mut tx, RUN_MANAGE).await?.company_wide();
     let mut members: Vec<BTreeSet<Uuid>> = Vec::with_capacity(steps.len());
     for step in &steps {
@@ -650,8 +644,8 @@ pub async fn state(
         members.push(match step.step {
             _ if !open => BTreeSet::new(),
             PayrollMonthStepCode::Attendance => {
-                let holders = Holders::of(&mut tx, attendance::SHEET_CONFIRM).await?;
-                holders.covering(&entity).into_iter().collect()
+                let members = attendance::sheet::may_confirm(&mut tx, legal_entity_id).await?;
+                members.into_iter().collect()
             }
             PayrollMonthStepCode::Requests => requests
                 .iter()

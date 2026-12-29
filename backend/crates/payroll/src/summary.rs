@@ -1,28 +1,30 @@
 //! The summary of a run (card T-0244 slice 1): what an approver reads in one glance. The totals by group, one
 //! line per item, the people and net per payment method, how many people are in and left out, and the previous
-//! locked run of the same legal entity with the change. Everything is read from the stored payslips through the
+//! locked run of the same legal entity and pay group with the change. Everything is read from the stored payslips through the
 //! code that already reads them ([`crate::columns`] for groups and items, [`crate::payslips::compare`] for the
 //! people who came, left or changed, [`PaymentMethod`] for how a person is paid): nothing is calculated again,
 //! so the summary adds up exactly to the run's totals. T-0244 S8 adds the people and net per salary destination
 //! ([`PaymentDestination`]: the four destinations of the employee file + MISSING_ACCOUNT) and per kind of employment
 //! (the contract that pays the run's last day).
 //!
+//! T-0278 S0: `in_run` = the same totals over the people the run pays, now and in the previous run, so that a held
+//! salary does not stand in a cost nobody pays. The whole answer is of one calculation ([`crate::one_calculation`]).
+//!
 //! Who reads it: a holder of `payroll.run.read` (company-wide, as every run endpoint), and, as on the approval
 //! request of the run (T-0206), a party to that request without the payroll right: its requester, whoever
 //! decided or acted on it, and whoever it waits for now. They see the run's totals and counts only
-//! (`breakdown_withheld`): no item, payment method or previous run, which a few people could make one person's
+//! (`breakdown_withheld`): no cost, `in_run`, item, payment method or previous run, which a few people could make one person's
 //! pay. Anyone else: 403, also for an unknown run.
 
 use access::{Caller, Target};
 use db::TenantTx;
-use kernel::{AppError, Money};
+use kernel::{AppError, Money, Timestamp};
 use serde::Serialize;
 use uuid::Uuid;
 
 use crate::columns::{RunColumn, RunGroupTotals, columns_in, totals_in};
-use crate::payslips::{
-    ComparisonChange, PaymentDestination, PaymentMethod, Payslip, compare, payslips_of,
-};
+use crate::one_calculation::{Calculation, being_calculated};
+use crate::payslips::{ComparisonChange, PaymentDestination, PaymentMethod, Payslip, compare};
 use crate::runs::{PayrollRun, RunStatus, load};
 use crate::{Payroll, RUN_READ};
 use people::contracts::EmploymentKind;
@@ -73,7 +75,7 @@ pub struct RunSummaryCounts {
     pub left_out: i64,
 }
 
-/// The previous locked run of the same legal entity.
+/// The previous locked run of the same legal entity and pay group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct RunSummaryPrevious {
@@ -84,6 +86,12 @@ pub struct RunSummaryPrevious {
     pub included: i64,
     /// Its totals by group, read as this run's.
     pub totals: RunGroupTotals,
+    /// The totals of the people it paid (T-0278), as the summary's `in_run`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub in_run: RunGroupTotals,
+    /// The cost of the people it paid (T-0278), as the summary's `net_plus_employer`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub net_plus_employer: Money,
 }
 
 /// This run minus the previous one.
@@ -111,9 +119,22 @@ pub struct RunSummary {
     /// `YYYY-MM`.
     pub month: String,
     pub status: RunStatus,
+    /// When the figures were calculated (T-0278), as in getPayrollRunColumns: the whole answer is of this one calculation.
+    /// Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub calculated_at: Option<Timestamp>,
     /// The totals by group: `fixed_pay` + `additions` = `gross`; `gross` − `deductions` = `net`; `employer` =
     /// the employer's share. Equal to the run's stored totals.
     pub totals: RunGroupTotals,
+    /// The totals of the people the run pays (T-0278): `counts.included` − `counts.left_out` people. `totals` also has the
+    /// people it leaves out: a held salary keeps its gross there. Null when `breakdown_withheld`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub in_run: Option<RunGroupTotals>,
+    /// The cost of the people the run pays (T-0278), of `in_run`: `fixed_pay` + `additions` − `deductions` + `employer`,
+    /// that is `net` + `employer`. The employee's own share of the social insurance is one of the deductions, so it is
+    /// not in this figure although the company pays it to the insurance. Null when `breakdown_withheld`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub net_plus_employer: Option<Money>,
     /// One line per item (code and kind) of the run, as the run's columns: the amounts of a group add up to
     /// that group's total; `employee_count` = the people with the item.
     pub by_item: Vec<RunColumn>,
@@ -130,7 +151,7 @@ pub struct RunSummary {
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub by_employment_kind: Vec<RunSummaryEmploymentKind>,
     pub counts: RunSummaryCounts,
-    /// The latest LOCKED run of the same legal entity before this month; null for the first one.
+    /// The latest LOCKED run of the same legal entity and pay group before this month; null for the first one.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub previous: Option<RunSummaryPrevious>,
     /// This run minus `previous`; null when `previous` is.
@@ -138,7 +159,8 @@ pub struct RunSummary {
     pub change: Option<RunSummaryChange>,
     /// True when the caller reads the run only as a party to its approval request (no `payroll.run.read`): then
     /// `by_item` and `by_payment_method` are empty and `previous` and `change` null, as an item or a method held by
-    /// few people would show what one person is paid. `totals` and `counts` are always sent.
+    /// few people would show what one person is paid. `in_run` and `net_plus_employer` are null for the same
+    /// reason. `totals` and `counts` are always sent.
     pub breakdown_withheld: bool,
 }
 
@@ -182,6 +204,8 @@ pub(crate) async fn build(
     breakdown_withheld: bool,
 ) -> Result<RunSummary, AppError> {
     let run_id = run.id;
+    let calculation = Calculation::read(tx, run_id).await?;
+    let run = &calculation.run;
     if run.status == RunStatus::Draft {
         return Err(crate::conflict(
             "The run has no payslips yet: calculate it first.",
@@ -189,32 +213,32 @@ pub(crate) async fn build(
             "NOT_CALCULATED",
         ));
     }
-    let payslips = payslips_of(tx, run_id, None).await?;
-    let columns = columns_in(tx, run_id, &payslips).await?;
+    let payslips = calculation.payslips.as_slice();
+    let columns = columns_in(tx, &calculation).await?;
     let groups = if breakdown_withheld {
         Groups::default()
     } else {
-        groups_of(tx, &payslips, run.period_end.as_naive()).await?
+        groups_of(tx, payslips, run.period_end.as_naive()).await?
     };
     let previous_run = if breakdown_withheld {
         None
     } else {
-        previous_locked(tx, &run).await?
+        previous_locked(tx, run).await?
     };
     let previous = match previous_run {
         Some(previous) => {
-            let slips = payslips_of(tx, previous.id, None).await?;
-            let totals = totals_in(tx, &slips).await?;
-            Some((previous, slips, totals))
+            let totals = totals_in(tx, &previous).await?;
+            Some((previous, totals))
         }
         None => None,
     };
     let joined = crate::name_join::joined_codes(tx).await?;
-    let left_out = crate::exclusions::count_of(tx, run_id).await?;
+    let left_out = count(calculation.left_out.len());
     let included = count(payslips.len());
     let (previous, change) = match previous {
         None => (None, None),
-        Some((previous_run, previous_slips, previous_totals)) => {
+        Some((previous, (previous_totals, previous_in_run))) => {
+            let (previous_run, previous_slips) = (previous.run, previous.payslips);
             // The people who came, left or changed: the comparison of the run page, the joined names counted as one.
             let rename = |slips: &[Payslip]| -> Vec<Payslip> {
                 let mut slips = slips.to_vec();
@@ -226,11 +250,11 @@ pub(crate) async fn build(
                 slips
             };
             let compared = compare(
-                &run,
+                run,
                 Some(previous_run.id),
                 previous_run.period_start.as_naive(),
                 &rename(&previous_slips),
-                &rename(&payslips),
+                &rename(payslips),
             );
             let people = |change: ComparisonChange| {
                 count(
@@ -250,6 +274,8 @@ pub(crate) async fn build(
                     month: previous_run.month,
                     included: then,
                     totals: previous_totals,
+                    in_run: previous_in_run,
+                    net_plus_employer: previous_in_run.net_plus_employer(),
                 }),
                 Some(RunSummaryChange {
                     gross: minus(columns.totals.gross, previous_totals.gross),
@@ -263,11 +289,15 @@ pub(crate) async fn build(
             )
         }
     };
+    let in_run = (!breakdown_withheld).then_some(columns.totals_in_run);
     Ok(RunSummary {
         run_id,
-        month: run.month,
+        month: run.month.clone(),
         status: run.status,
+        calculated_at: run.calculated_at,
         totals: columns.totals,
+        in_run,
+        net_plus_employer: in_run.map(|paid| paid.net_plus_employer()),
         by_item: if breakdown_withheld {
             Vec::new()
         } else {
@@ -393,26 +423,33 @@ fn group_by_method(
     groups
 }
 
-/// The latest LOCKED run of the run's legal entity and pay group (T-0250 S1) before its month.
+/// The latest LOCKED run of the run's legal entity and pay group (T-0250 S1) before its month, with its figures. One
+/// that was opened again while it was read is no "before" any more: the search starts again, a few times.
 async fn previous_locked(
     tx: &mut TenantTx,
     run: &PayrollRun,
-) -> Result<Option<PayrollRun>, AppError> {
-    let id: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start < $3 \
-           AND status = 'LOCKED' AND pay_group_id = $4 ORDER BY period_start DESC LIMIT 1",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(run.legal_entity_id)
-    .bind(run.period_start.as_naive())
-    .bind(run.pay_group_id)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(crate::query_failed("find the previous locked run"))?;
-    match id {
-        Some(id) => load(tx, id).await,
-        None => Ok(None),
+) -> Result<Option<Calculation>, AppError> {
+    for _ in 0..3 {
+        let id: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start < $3 \
+               AND status = 'LOCKED' AND pay_group_id = $4 ORDER BY period_start DESC LIMIT 1",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(run.legal_entity_id)
+        .bind(run.period_start.as_naive())
+        .bind(run.pay_group_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(crate::query_failed("find the previous locked run"))?;
+        let Some(id) = id else {
+            return Ok(None);
+        };
+        let found = Calculation::read(tx, id).await?;
+        if found.run.status == RunStatus::Locked {
+            return Ok(Some(found));
+        }
     }
+    Err(being_calculated())
 }
 
 fn count(n: usize) -> i64 {

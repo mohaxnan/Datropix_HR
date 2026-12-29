@@ -50,6 +50,7 @@ mod reconcile;
 mod review;
 mod shapes;
 mod value;
+mod waiting;
 mod write;
 
 use std::collections::{HashMap, HashSet};
@@ -92,6 +93,9 @@ pub use review::{
     apply as apply_review, approval_type as review_type,
 };
 pub use shapes::*;
+pub use waiting::{
+    SheetForPay, SheetReminder, SheetsWaitFor, for_pay, may_confirm, remind, waits_for,
+};
 pub use write::{decide, exclude, include, opinion, team_review, undo};
 
 use crate::report::parse_month;

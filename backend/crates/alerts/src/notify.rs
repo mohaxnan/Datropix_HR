@@ -148,6 +148,25 @@ pub async fn was_told(
     .map_err(query_failed("find a notification"))
 }
 
+/// When `notice` was written, to anyone; none = nobody has it. No permission check: whether somebody was told,
+/// never who (T-0278).
+pub async fn told_at(
+    tx: &mut TenantTx,
+    notice: &Notice,
+) -> Result<Option<DateTime<Utc>>, AppError> {
+    sqlx::query_scalar(
+        "SELECT max(created_at) FROM notifications \
+         WHERE tenant_id = $1 AND kind = $2 AND entity_id = $3 AND dedupe_key = $4",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(notice.kind.db_value())
+    .bind(notice.entity_id)
+    .bind(notice.dedupe_key())
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("find when a notification was written"))
+}
+
 /// When the last notification of `kind` about each of `entity_ids` was written, to anyone; an entity
 /// without one is left out. No permission check: whether somebody was told, never who (T-0206).
 pub async fn last_sent(
