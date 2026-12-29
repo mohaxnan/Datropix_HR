@@ -77,7 +77,7 @@ describe('skipping a payroll month (T-0244 S5)', () => {
     const api = setup();
     const { user, dialog } = await openDialog(api);
     expect(dialog.getByText(NOT_ADDED)).toBeInTheDocument();
-    expect(dialog.getByText(/تتأخر شهرًا واحدًا أقساطُ السلف/)).toBeInTheDocument();
+    expect(dialog.getByText(/ينتقل قسط السلفة المستحق في هذا الشهر إلى شهر واحد/)).toBeInTheDocument();
     expect(dialog.getByText(/ولو لموظف واحد/)).toBeInTheDocument();
     // 0105: the next run takes the attendance differences of a skipped month too.
     expect(dialog.getByText(/وفروقات الحضور التي أخذها حساب هذا المسير تعود إلى الانتظار، ويأخذها المسير التالي/)).toBeInTheDocument();
@@ -152,7 +152,7 @@ describe('skipping a payroll month (T-0244 S5)', () => {
 
     await user.click(skipped.getByRole('button', { name: UNDO }));
     const dialog = within(await screen.findByRole('dialog'));
-    expect(dialog.getByText(/أقساط السلف التي أخّرها التخطّي تبقى في مكانها/)).toBeInTheDocument();
+    expect(dialog.getByText(/تبقى أقساط السلف التي نقلها التخطّي في الشهر المضاف آخر السلفة/)).toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: UNDO_CONFIRM }));
     expect(await screen.findByText('تم التراجع عن التخطّي. المسير مسودة من جديد: احسبه.')).toBeInTheDocument();
     expect(api.draft).toMatchObject({ status: 'DRAFT', skip_reason: null });
@@ -357,13 +357,19 @@ describe('the skip safeguards (T-0244 S5, 0105)', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(skipMockOf(api.payroll).closed).toEqual([{ outcome: 'SETTLED_OUTSIDE', reason: 'خُصم القسط في النظام السابق' }]);
-    expect(list.getByText(/خُصم قسط هذا الشهر خارج هذا النظام\. عادت أقساط السلفة التالية إلى أشهرها/)).toBeInTheDocument();
+    expect(list.getByText(/خُصم قسط هذا الشهر خارج هذا النظام، فلن يُخصم مرة أخرى/)).toBeInTheDocument();
     expect(list.queryByRole('button', { name: CLOSE_LOAN })).toBeNull();
   });
 
   it.each([
     [[{ field: 'item', code: 'IN_RUN' }, { field: 'run_month:2027-01', code: 'REVIEWED' }], /وقد أُرسل للاعتماد، فلا يمكن إغلاقه الآن/],
     [[{ field: 'item', code: 'NOT_WAITING' }], /خصمه مسير بعد ذلك، أو أغلقه شخص آخر/],
+    [[{ field: 'item', code: 'INSTALLMENT_DEDUCTED' }], /فقد خُصم مرتين: سجّل المبلغ سدادًا مبكرًا من صفحة السلفة/],
+    [[{ field: 'item', code: 'INSTALLMENT_SETTLED' }], /سُجّل هذا القسط مدفوعًا من قبل، فلن يخصمه أي مسير/],
+    [[{ field: 'item', code: 'INSTALLMENT_CHANGED' }], /سجّل المبلغ الذي خُصم سدادًا مبكرًا من صفحة السلفة/],
+    [[{ field: 'item', code: 'LOAN_REPLANNED' }], /وُضعت للسلفة خطة أقساط جديدة بعد التخطّي/],
+    [[{ field: 'item', code: 'LOAN_NOT_ACTIVE' }], /السلفة غير سارية/],
+    [[{ field: 'item', code: 'SKIP_UNDONE' }], /تراجع أحد عن التخطّي الذي نقل هذا القسط/],
     [[{ field: 'item', code: 'OBJECTION_OPEN' }], /اعتراض الموظف عليه ما زال مفتوحًا/],
     [[{ field: 'outcome', code: 'CLOSED_ALREADY' }], /أُغلق هذا البند من قبل/],
     [[{ field: 'outcome', code: 'SETTLE_ONLY' }], /قسط السلفة يُعلَّم فقط بأنه خُصم خارج هذا النظام/],

@@ -9,16 +9,16 @@
 //!   entry becomes SKIPPED with a reason, while the entity has no run of a later month. What a
 //!   calculation held for it (loan installments, penalties, refunds, custody charges) is free again and
 //!   its payslips go, as when a run is deleted ([`crate::run_delete`]). Each loan of its people with an
-//!   installment due in that month moves that one and every later one one month on
-//!   ([`loans::postpone_month`], decided by claude-orch 2026-12-21), so the next month deducts only its own
+//!   installment due in that month moves that one to a month added at the end of the loan and keeps every other
+//!   ([`loans::postpone_month`], the Owner's rule of T-0279), so the next month deducts only its own
 //!   installment; a loan with nothing due that month is untouched, so a second skip never moves it twice.
 //!   Before anything is freed the month is calculated: when people have a wage due, the skip needs the
 //!   confirmation that it was paid outside this system (409 `wages_paid_outside` WAGES_DUE_CONFIRM), and what the
 //!   calculation held is stored, so HR sees it and may close it before the next run ([`crate::skip_items`], migration
 //!   0105; decided by claude-orch 2026-12-27: warn, never refuse).
 //! - [`unskip`] — the skip is taken back (SKIPPED -> DRAFT), again only while no later run exists. The
-//!   moved installments stay where they are: an installment never moves to an earlier month (migration
-//!   0036); HR reschedules a loan by hand if wanted.
+//!   moved installments stay in their added month at the end; on the loan itself HR may take its skip of the month
+//!   back once the month is open again ([`loans::month_changes::undo_skip`]).
 //!
 //! Every rule here holds per pay group (T-0250 S1, [`crate::pay_groups`]): the runs of another group of the same
 //! legal entity neither block nor are blocked.

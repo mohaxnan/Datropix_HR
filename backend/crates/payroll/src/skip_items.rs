@@ -8,13 +8,14 @@
 //!   system never pays a skipped month later;
 //! - which items the calculation held: penalties, unpaid suspension days, custody charges, attendance differences,
 //!   and the loan installments due that month. The skip stores them ([`store`]); the penalties, charges and
-//!   differences wait for the next run again and the installments move one month on.
+//!   differences wait for the next run again and each installment moves to a month added at the end of its
+//!   loan.
 //!
 //! In a month paid outside, the same money may already have been taken there. Before the next run HR closes each
 //! penalty, suspension or custody charge once ([`close`]): SETTLED_OUTSIDE adds the month's share to what was
 //! deducted (as a locked run does; the rest stays open), CANCELLED gives up the rest (the penalty is waived, the
-//! charge WAIVED). A moved loan installment is only SETTLED_OUTSIDE: that one installment is settled and the loan's
-//! later ones come back to their months, so the loan ends as planned (q828-9). An attendance difference is settled
+//! charge WAIVED). A moved loan installment is only SETTLED_OUTSIDE: that one installment is settled in its
+//! added month and nothing else of the loan moves (q828-9, T-0279). An attendance difference is settled
 //! outside on its own sheet (`/v1/time/sheet-differences/{id}/move`, which knows which salary holds it). [`preview`]
 //! lists the same before the skip (a calculation that rolls back) and after it (the stored rows).
 //!
@@ -60,11 +61,29 @@ pub const SETTLE_ONLY: &str = "SETTLE_ONLY";
 pub const SKIP_LATER_RUN_HOLDS_INSTALLMENT: &str = "SKIP_LATER_RUN_HOLDS_INSTALLMENT";
 /// 409 detail code (field `run`, deleting a run): HR closed items a skip of this month gave back, so the run is kept.
 pub const SKIP_ITEMS_CLOSED: &str = "SKIP_ITEMS_CLOSED";
+/// 409 detail code (field `run`, deleting a run): loan installments that a skip of this month moved still wait in their
+/// added month. The month is skipped again, or the loan's skip undone, before the run may go.
+pub const SKIP_MOVED_LOANS: &str = "SKIP_MOVED_LOANS";
 /// 409 detail code (field `outcome`): the item is closed already.
 pub const CLOSED_ALREADY: &str = "CLOSED_ALREADY";
 /// 409 detail code (field `item`): the item changed since the skip (a run deducted of it, it was waived, paid
-/// or closed elsewhere, or the skip was taken back), so nothing is left that the month held.
+/// or closed elsewhere, or the skip was taken back), so nothing is left that the month held. For a loan installment
+/// only after a skip from before migration 0124; the codes below say what happened to it.
 pub const NOT_WAITING: &str = "NOT_WAITING";
+/// 409 detail code (field `item`, a loan installment): a run deducted it since the skip.
+pub const INSTALLMENT_DEDUCTED: &str = "INSTALLMENT_DEDUCTED";
+/// 409 detail code (field `item`, a loan installment): it is recorded as paid already (here or as an early payment).
+pub const INSTALLMENT_SETTLED: &str = "INSTALLMENT_SETTLED";
+/// 409 detail code (field `item`, a loan installment): its amount changed since the skip. Nothing but the skipped
+/// amount is ever settled here: record it as an early payment on the loan.
+pub const INSTALLMENT_CHANGED: &str = "INSTALLMENT_CHANGED";
+/// 409 detail code (field `item`, a loan installment): a reschedule or a part payment gave the loan a new plan
+/// without it. If the amount is not recorded yet, record it as an early payment on the loan.
+pub const LOAN_REPLANNED: &str = "LOAN_REPLANNED";
+/// 409 detail code (field `item`, a loan installment): the loan waits for approval, or was rejected or cancelled.
+pub const LOAN_NOT_ACTIVE: &str = "LOAN_NOT_ACTIVE";
+/// 409 detail code (field `item`, a loan installment): the skip that moved it was taken back.
+pub const SKIP_UNDONE: &str = "SKIP_UNDONE";
 /// 409 detail code (field `item`): a run that was sent for approval holds the item. Detail `run_month:<YYYY-MM>`.
 pub const IN_RUN: &str = "IN_RUN";
 /// 409 detail code (field `item`): the employee's objection waits for a decision; it can only be cancelled.
@@ -90,7 +109,8 @@ pub enum PayrollSkipItemKind {
     CustodyCharge,
     /// Changed attendance days added to the month's salary.
     AttendanceDifference,
-    /// A loan or advance installment due in the month; it moved one month on (only SETTLED_OUTSIDE).
+    /// A loan or advance installment due in the month; it moved to a month added at the end of the loan (only
+    /// SETTLED_OUTSIDE).
     LoanInstallment,
 }
 
@@ -168,7 +188,7 @@ pub struct PayrollSkipItem {
     /// ATTENDANCE_DIFFERENCE: the differences (`/v1/time/sheet-differences/{id}`), each settled outside with `.../move`.
     /// Empty for the other kinds.
     pub difference_ids: Vec<Uuid>,
-    /// Null while it waits for the next run (a LOAN_INSTALLMENT moved one month on).
+    /// Null while it waits for the next run (a LOAN_INSTALLMENT: for its added month at the end of the loan).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub outcome: Option<PayrollSkipItemOutcome>,
     /// Why HR closed it; stays under RLS, never logged.
@@ -177,7 +197,7 @@ pub struct PayrollSkipItem {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub decided_at: Option<Timestamp>,
     /// HR may close it with `.../close` now: a stored item of the skip in force that is not an ATTENDANCE_DIFFERENCE,
-    /// not closed yet (a LOAN_INSTALLMENT only SETTLED_OUTSIDE). Whether a run took it since is checked when it is closed (409 `item` NOT_WAITING).
+    /// not closed yet (a LOAN_INSTALLMENT only SETTLED_OUTSIDE). Whether a run took it since is checked when it is closed (409 `item` NOT_WAITING, INSTALLMENT_DEDUCTED).
     pub closable: bool,
 }
 
@@ -326,10 +346,54 @@ pub(crate) async fn found_in(
             difference_ids: Vec::new(),
         });
     }
+    let moved_before = moved_before(tx, run.id).await?;
+    let new = |held: &Held| items.iter().all(|item| item.item_id != held.item_id);
+    let moved_before = moved_before.into_iter().map(|(held, _)| held);
+    let moved_before: Vec<Held> = moved_before.filter(new).collect();
+    items.extend(moved_before);
     Ok(Found {
         wages_due: Some(wages_due),
         items,
     })
+}
+
+/// The loan installments an EARLIER skip of this same run moved and that still wait in their added month (the month was
+/// opened again, the loan's skip was not undone): nothing of them is due in the month, so they would not be found, and
+/// what was taken outside could not be recorded. An officer's own skip of the month is not one of them. One that a new
+/// plan of the loan replaced is listed too: closing it says so and names the next step ([`LOAN_REPLANNED`]).
+async fn moved_before(tx: &mut TenantTx, run: Uuid) -> Result<Vec<(Held, bool)>, AppError> {
+    let rows: Vec<(Uuid, Uuid, Vec<DateTime<Utc>>)> = sqlx::query_as(
+        "SELECT item_id, employee_id, array_agg(skipped_at) FROM payroll_skip_items \
+         WHERE tenant_id = $1 AND run_id = $2 AND kind = 'LOAN_INSTALLMENT' \
+         GROUP BY item_id, employee_id HAVING bool_and(outcome IS NULL) ORDER BY employee_id, item_id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read what earlier skips of a month moved"))?;
+    let mut items = Vec::new();
+    for (item_id, employee, skipped_at) in rows {
+        if let Some(moved) = loans::payroll::still_moved(tx, item_id, &skipped_at).await? {
+            let held = Held {
+                kind: PayrollSkipItemKind::LoanInstallment,
+                item_id,
+                employee,
+                amount: moved.amount,
+                deducted_before: 0,
+                difference_ids: Vec::new(),
+            };
+            items.push((held, moved.waits));
+        }
+    }
+    Ok(items)
+}
+
+/// Whether an installment that a skip of `run`'s month moved still waits to be deducted: the run is then not deleted.
+/// Not so after a new plan of the loan: it can neither be recorded nor its skip undone, so the run could never go.
+pub(crate) async fn moved_waits(tx: &mut TenantTx, run: Uuid) -> Result<bool, AppError> {
+    let moved = moved_before(tx, run).await?;
+    Ok(moved.iter().any(|(_, waits)| *waits))
 }
 
 /// The open `run`'s month as it would be paid now, and its people: calculated inside a savepoint that is rolled back,
@@ -707,6 +771,8 @@ pub async fn preview(
 /// Closes item `item_id` of the skipped `run_id`. Needs `payroll.run.manage`. 400 `reason` LENGTH; 404 unknown run
 /// or item; 409 `status` NOT_SKIPPED; 409 `outcome` [`CLOSED_ALREADY`]; 409 `kind` [`NO_ACTION`]; 409 `item`
 /// [`NOT_WAITING`], [`IN_RUN`], [`OBJECTION_OPEN`] (only SETTLED_OUTSIDE), [`PAYROLL_BUSY`],
+/// for a loan installment [`INSTALLMENT_DEDUCTED`], [`INSTALLMENT_SETTLED`], [`INSTALLMENT_CHANGED`],
+/// [`LOAN_REPLANNED`], [`LOAN_NOT_ACTIVE`], [`SKIP_UNDONE`],
 /// [`SKIP_LATER_RUN_HOLDS_INSTALLMENT`]; 409 `outcome` [`SETTLE_ONLY`]. A calculated run that
 /// held the item gives it up and asks for a new calculation. Audited (codes only).
 pub async fn close(
@@ -761,7 +827,7 @@ pub async fn close(
         ));
     }
     if !row.current {
-        return Err(not_waiting());
+        return Err(if loan { skip_undone() } else { not_waiting() });
     }
     let by = caller.principal.membership_id;
     let given_up = if loan {
@@ -940,10 +1006,10 @@ async fn close_charge(
     Ok(holder_run.map(|run| run.id))
 }
 
-/// A moved loan installment taken outside (q828-9): only that installment is settled, and the loan's later free
-/// installments come back to their months. The run that holds it lets it go; every calculated run of a later month
-/// that may pay him (of the skipped run's pay group, or holding his payslip; T-0250 S1) asks for a new calculation (an
-/// installment may now be due in it). Runs are locked before the loan,
+/// A moved loan installment taken outside (q828-9): only that installment is settled; the loan's other ones stay where
+/// they are (T-0279). The run that holds it lets it go. After a skip from before migration 0124 the later free
+/// installments come back one month: then every calculated run of a later month that may pay him (of the skipped run's
+/// pay group, or holding his payslip; T-0250 S1) asks for a new calculation (an installment may now be due in it). Runs are locked before the loan,
 /// by id. Returns the run that held it.
 async fn close_installment(
     tx: &mut TenantTx,
@@ -952,7 +1018,18 @@ async fn close_installment(
     reason: &str,
     by: Uuid,
 ) -> Result<Option<Uuid>, AppError> {
-    let holder = loans::payroll::holder_of(tx, row.item_id).await?;
+    // The month may have been opened and skipped again: the first of these skips moved it, a later one only listed it.
+    let skipped_at: Vec<DateTime<Utc>> = sqlx::query_scalar(
+        "SELECT skipped_at FROM payroll_skip_items WHERE tenant_id = $1 AND run_id = $2 AND kind = 'LOAN_INSTALLMENT' \
+           AND item_id = $3 ORDER BY skipped_at",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(skipped.id)
+    .bind(row.item_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find the skips of an installment"))?;
+    let holder = loans::payroll::holder_of(tx, row.item_id, &skipped_at).await?;
     let mut later: Vec<Uuid> = sqlx::query_scalar(
         "SELECT r.id FROM payroll_runs r WHERE r.tenant_id = $1 AND r.legal_entity_id = $2 AND r.period_start > $3 \
            AND r.status = 'CALCULATED' \
@@ -984,10 +1061,62 @@ async fn close_installment(
         }
     }
     let month = skipped.period_start.as_naive();
-    match loans::lifecycle::settle_after_skip(tx, row.item_id, month, holder, reason, by).await? {
-        loans::lifecycle::SkipSettlement::Settled => {}
+    let settled = loans::lifecycle::settle_after_skip(
+        tx,
+        row.item_id,
+        month,
+        &skipped_at,
+        holder,
+        reason,
+        by,
+    );
+    match settled.await? {
+        loans::lifecycle::SkipSettlement::Settled { others_moved } => {
+            if !others_moved {
+                runs.clear();
+            }
+        }
         loans::lifecycle::SkipSettlement::NotWaiting => return Err(not_waiting()),
         loans::lifecycle::SkipSettlement::Busy => return Err(busy()),
+        loans::lifecycle::SkipSettlement::Deducted => {
+            return Err(conflict(
+                "A payroll run deducted this installment since the skip. If it was also deducted outside this system, \
+                 record that amount as an early payment on the loan, or pay it back.",
+                "item",
+                INSTALLMENT_DEDUCTED,
+            ));
+        }
+        loans::lifecycle::SkipSettlement::AlreadySettled => {
+            return Err(conflict(
+                "This installment is recorded as paid already, so no run deducts it.",
+                "item",
+                INSTALLMENT_SETTLED,
+            ));
+        }
+        loans::lifecycle::SkipSettlement::AmountChanged => {
+            return Err(conflict(
+                "The amount of this installment changed since the skip. Record the skipped amount as an early payment on \
+                 the loan.",
+                "item",
+                INSTALLMENT_CHANGED,
+            ));
+        }
+        loans::lifecycle::SkipSettlement::Replanned => {
+            return Err(conflict(
+                "The loan has a new plan since the skip. If the amount is not recorded yet, record it as an early \
+                 payment on the loan.",
+                "item",
+                LOAN_REPLANNED,
+            ));
+        }
+        loans::lifecycle::SkipSettlement::LoanNotActive => {
+            return Err(conflict(
+                "The loan is not active: it waits for approval, or it was rejected or cancelled.",
+                "item",
+                LOAN_NOT_ACTIVE,
+            ));
+        }
+        loans::lifecycle::SkipSettlement::SkipUndone => return Err(skip_undone()),
         loans::lifecycle::SkipSettlement::LaterRunHolds(holding) => {
             let mut error = conflict(
                 "A payroll run holds a later installment of this loan, so one month would deduct two. Delete that run \
@@ -1008,6 +1137,15 @@ async fn close_installment(
         mark_stale(tx, run).await?;
     }
     Ok(holder_run.map(|run| run.id))
+}
+
+fn skip_undone() -> AppError {
+    conflict(
+        "The skip that moved this installment was taken back. If it was deducted outside this system, record it as an \
+         early payment on the loan.",
+        "item",
+        SKIP_UNDONE,
+    )
 }
 
 fn not_waiting() -> AppError {

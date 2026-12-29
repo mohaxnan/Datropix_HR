@@ -245,10 +245,10 @@ back). It holds every later run of the legal entity (in month order) before it l
 run of the legal entity is neither LOCKED nor SKIPPED; the first run may be any month. `POST …/runs/{id}/skip {reason}`
 (`payroll.run.manage`, reason 10-300): only DRAFT / CALCULATED, never sent (WAS_SENT), no entry (HAS_ENTRIES), no later run of
 the entity (LATER_RUN_EXISTS); what the calculation held is released and its payslips go, as in a deletion, and
-`loans::postpone_month` moves each loan with a free installment due IN that month (that one and every later one) one month on;
-a loan with nothing due that month is untouched, so a second skip of the month moves nothing twice (SHIFTED
-event, new schedule version, LOAN_SHIFTED notice). A SKIPPED month takes no loan change (`time_locks::closed`). `POST …/unskip`:
-back to DRAFT while no later run exists; installments stay moved (they never move earlier, 0036). Create, skip and unskip
+`loans::postpone_month` moves the free installment due IN that month to ONE month added at the end of its loan (T-0279); every
+other installment keeps its month and amount, and a loan with nothing due that month is untouched, so a second skip of the
+month moves nothing twice (MONTH_SKIPPED event, new schedule version, LOAN_CARRIED notice). A SKIPPED month takes no loan change (`time_locks::closed`). `POST …/unskip`:
+back to DRAFT while no later run exists; installments stay in their added month until HR takes the loan's own skip back (T-0279). Create, skip and unskip
 take one advisory lock per legal entity. The trigger `payroll_runs_check_skip` (0101) checks the same moves; the 0020 state
 machine trigger fires only for rows that are not SKIPPED (WHEN clause), so a later body of `payroll_runs_check_status()`
 keeps this intact.
@@ -259,14 +259,18 @@ calculates the month in its own transaction. When payslips have gross above zero
 (409 `wages_paid_outside` WAGES_DUE_CONFIRM, detail `wages_due_count:<n>`); this system never pays a skipped month later.
 What the calculation held is stored in `payroll_skip_items` under the run's `skipped_at`: penalties, unpaid suspension days
 (`discipline::payroll::held_by_run`), custody charges (`custody::payroll::held_by_run`), attendance differences (the
-payslips' `facts.attendance.differences`) and the loan installments due that month (`loans::payroll::due_in_month`, they
-move as before). The response (`released`) and `GET …/runs/{id}/skip-items` list them with totals per kind and the note
+payslips' `facts.attendance.differences`) and the loan installments due that month (`loans::payroll::due_in_month`, each
+settled outside in its added month, nothing else of the loan moves). The response (`released`) and `GET …/runs/{id}/skip-items` list them with totals per kind and the note
 SKIPPED_WAGE_NOT_ADDED; on an open run the GET calculates and rolls back. `POST …/skip-items/{item_id}/close {outcome,
 reason}` closes a PENALTY, SUSPENSION or CUSTODY_CHARGE once: SETTLED_OUTSIDE adds the month's share to `deducted_total`
 as a lock does (whole = DEDUCTED with the skipped run, or RECOVERED), CANCELLED waives the rest (`discipline_violations.
 waived_at`, 0105, never held again; custody WAIVED, the employee told). Refused when a run deducted of it since
 (NOT_WAITING: `deducted_total` differs from `deducted_before`) or a sent run holds it (IN_RUN); a calculated run that holds
-it gives it up and is marked for recalculation. Attendance differences are settled outside on their sheet (0065 move),
+it gives it up and is marked for recalculation. A loan installment is found through its skip (`loans::lifecycle::moved_by_skip`),
+also after later changes of the loan, and only the skipped amount is settled; its refusals: INSTALLMENT_DEDUCTED,
+INSTALLMENT_SETTLED, INSTALLMENT_CHANGED, LOAN_REPLANNED, LOAN_NOT_ACTIVE, SKIP_UNDONE. A month opened and skipped again lists
+once more what its earlier skip moved and what still waits (or a new plan replaced: LOAN_REPLANNED); nothing moves twice. The run
+is not deleted while such an installment waits (409 `run` SKIP_MOVED_LOANS). Attendance differences are settled outside on their sheet (0065 move),
 moved installments on their loan (409 `kind` NO_ACTION). A difference added to a skipped month's salary goes to the next
 run, as one of a locked month does (`attendance_difference::locked_months`). Each run shows `previous_month_skipped`.
 

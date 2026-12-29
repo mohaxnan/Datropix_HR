@@ -126,7 +126,7 @@ pub fn layout_inputs(
         pick(language, "تاريخ الإصدار", "Issued on"),
         documents::format_date(today)
     ]));
-    let rows: Vec<Value> = loan
+    let mut rows: Vec<(&str, Value)> = loan
         .installments
         .iter()
         .filter(|i| {
@@ -136,13 +136,24 @@ pub fn layout_inputs(
             )
         })
         .map(|i| {
-            json!([
+            let row = json!([
                 month_label(&i.due_month, language),
                 money(i.amount.halalas()),
                 state_label(i.state, language)
-            ])
+            ]);
+            (i.due_month.as_str(), row)
         })
         .collect();
+    rows.extend(loan.skipped_months.iter().map(|skip| {
+        let row = json!([
+            month_label(&skip.month, language),
+            money(0),
+            pick(language, "متخطّى", "Skipped")
+        ]);
+        (skip.month.as_str(), row)
+    }));
+    rows.sort_by_key(|(month, _)| *month);
+    let rows: Vec<Value> = rows.into_iter().map(|(_, row)| row).collect();
     let mut totals = vec![
         json!([
             pick(language, "المسدَّد", "Repaid"),

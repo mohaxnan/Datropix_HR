@@ -12,8 +12,15 @@ Loans and salary advances of employees.
   installments (due month ≤ the run's month) and adds `LOAN_INSTALLMENT` / `ADVANCE_RECOVERY` deduction
   lines; locking the run marks them DEDUCTED; a loan with nothing left is COMPLETED (PAYROLL).
   A skipped payroll month (T-0244 S5) calls `loans::postpone_month`: each PENDING / ACTIVE loan of the month's
-  people with a free SCHEDULED installment due IN that month moves it and every later one one month on (others untouched); per loan a new schedule
-  version, a SHIFTED event of one month and a LOAN_SHIFTED notice. No postpone limit or consent check applies.
+  people with a free SCHEDULED installment due IN that month moves that one to a month added at the end (the others keep
+  month and amount); per loan a new schedule version, a MONTH_SKIPPED event and a LOAN_CARRIED notice. No postpone limit or
+  consent check applies. A trial run holds no installment.
+- **One month** (T-0279 S1, `month_changes` + pure `month_plan`, `loans.loan.manage`, never one's own loan, no yearly limit):
+  skip (`POST …/skipped-months`: the month reads 0, its amount comes after the last month), undo (`…/{skip_id}/undo`), another
+  amount (`…/change-amount`, the last installment takes the difference). `loan_skipped_months` (0124) keeps the skipped months;
+  a postponement writes one too (`counted`: its undo gives the yearly count back). Only changed rows are written again. The runs
+  that pay the employee are locked first (`PayrollMonths::hold_runs`, NOWAIT → 409 PAYROLL_BUSY): a calculated one lets the
+  installment go and asks for a new calculation, a sent one refuses (IN_PAYROLL / MONTH_CLOSED).
 - **Early settlement** (`POST /v1/loans/{id}/settle`, `loans.loan.manage`): settles every SCHEDULED
   installment no payroll run holds (held ones stay with their run).
   While an approved early-payment request of the loan waits, only a payment naming it (`change_request_id`) is

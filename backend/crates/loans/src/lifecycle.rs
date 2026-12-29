@@ -12,7 +12,7 @@
 use access::Caller;
 use alerts::{NotificationKind, NotificationParams};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, Money};
 use people::directory::EmployeeFacts;
@@ -26,6 +26,7 @@ use crate::loans::{
     LoanStage, LoanStatus, PayoutMethod, complete_if_done, format_month, load, lock, parse_month,
     require_manage, require_repaying, settle_free_installments,
 };
+use crate::month_changes::{NewSkip, given_back, shift_with_payout, store_skip};
 use crate::policy::{
     CheckOutcome, EligibilityCheck, EligibilityCode, PlannedInstallment, share_bp, with_balances,
 };
@@ -234,7 +235,7 @@ fn check_payment(
     }
 }
 
-fn check_version(loan: &Loan, seen: i32) -> Result<(), AppError> {
+pub(crate) fn check_version(loan: &Loan, seen: i32) -> Result<(), AppError> {
     if loan.schedule_version == seen {
         Ok(())
     } else {
@@ -274,6 +275,8 @@ pub(crate) struct Event<'a> {
     pub month: Option<NaiveDate>,
     pub to_month: Option<NaiveDate>,
     pub amount: Option<i64>,
+    /// AMOUNT_CHANGED only (0124).
+    pub amount_before: Option<i64>,
     pub count: Option<i32>,
     pub reason: Option<&'a str>,
     pub change_request_id: Option<Uuid>,
@@ -287,7 +290,8 @@ pub(crate) async fn record_event(
 ) -> Result<(), AppError> {
     sqlx::query(
         "INSERT INTO loan_events (tenant_id, loan_id, kind, month, to_month, amount, count, reason, \
-         change_request_id, actor_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+         change_request_id, actor_membership_id, amount_before) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(loan_id)
@@ -299,6 +303,7 @@ pub(crate) async fn record_event(
     .bind(event.reason)
     .bind(event.change_request_id)
     .bind(event.actor)
+    .bind(event.amount_before)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("record loan event"))?;
@@ -341,7 +346,7 @@ fn month_of(installment: &LoanInstallment) -> Result<NaiveDate, AppError> {
     parse_month(&installment.due_month).ok_or_else(AppError::internal)
 }
 
-async fn audit_change(
+pub(crate) async fn audit_change(
     tx: &mut TenantTx,
     actor: &Actor,
     meta: &RequestMeta,
@@ -629,6 +634,7 @@ async fn shift_after_payment(
     .execute(&mut **tx)
     .await
     .map_err(query_failed("shift installments"))?;
+    shift_with_payout(tx, loan.id, first, months_i32).await?;
     bump_version(tx, loan.id).await?;
     record_event(
         tx,
@@ -793,7 +799,8 @@ pub async fn postpone(
     Ok(after)
 }
 
-/// The shared core of a postpone (the loan is locked and repaying). Returns (seq, from, to).
+/// The shared core of a postpone (the loan is locked and repaying). Returns (seq, from, to). Each month left empty
+/// is kept as a skipped month that used the yearly limit, so it reads 0 and can be taken back (T-0279).
 pub(crate) async fn apply_postpone(
     tx: &mut TenantTx,
     months: &dyn PayrollMonths,
@@ -825,7 +832,7 @@ pub(crate) async fn apply_postpone(
                 "IN_PAYROLL",
             ));
         }
-        chosen.push((row.seq, month_of(row)?));
+        chosen.push((row, month_of(row)?));
     }
     let policy = tenancy::settings::loan_policy(tx).await?;
     let year_start = NaiveDate::from_ymd_opt(chrono::Datelike::year(&by.today), 1, 1)
@@ -840,7 +847,7 @@ pub(crate) async fn apply_postpone(
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("count postpones"))?;
-    let used = used.unwrap_or(0);
+    let used = used.unwrap_or(0) - given_back(tx, loan.id, year_start).await?;
     let wanted_count = i64::try_from(chosen.len()).unwrap_or(i64::MAX);
     if used + wanted_count > i64::from(policy.max_postpones_per_year) {
         return Err(conflict(
@@ -860,7 +867,8 @@ pub(crate) async fn apply_postpone(
     let mut next = add_months(last, 1);
     let together = consent::before_change(tx, loan, by.today).await?;
     let mut moved = Vec::new();
-    for (seq, from) in chosen {
+    for (row, from) in chosen {
+        let seq = row.seq;
         let to = first_open_month(tx, months, employee.legal_entity_id, next).await?;
         if employee.end_date.is_some_and(|end| to > month_start(end)) {
             return Err(conflict(
@@ -869,14 +877,25 @@ pub(crate) async fn apply_postpone(
                 "AFTER_EXIT",
             ));
         }
+        let skip = NewSkip {
+            month: from,
+            amount: row.amount.halalas(),
+            counted: true,
+            source: row.added_by_skip_id,
+            change_request_id: by.change_request_id,
+            actor: by.actor,
+        };
+        let skip = store_skip(tx, loan.id, &skip).await?;
         let updated = sqlx::query(
-            "UPDATE loan_installments SET due_month = $4, postponed_from_month = COALESCE(postponed_from_month, due_month) \
+            "UPDATE loan_installments SET due_month = $4, added_by_skip_id = $5, \
+               postponed_from_month = COALESCE(postponed_from_month, due_month) \
              WHERE tenant_id = $1 AND loan_id = $2 AND seq = $3 AND status = 'SCHEDULED' AND payroll_run_id IS NULL",
         )
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(loan.id)
         .bind(seq)
         .bind(to)
+        .bind(skip)
         .execute(&mut **tx)
         .await
         .map_err(query_failed("postpone installment"))?;
@@ -1161,6 +1180,7 @@ pub(crate) async fn apply_reschedule(
             reason: by.reason,
             change_request_id: by.change_request_id,
             actor: by.actor,
+            ..Event::default()
         },
     )
     .await?;
@@ -1176,17 +1196,79 @@ async fn replace_free(
     planned: &[Planned],
     settled: Option<(Uuid, i64, NaiveDate)>,
 ) -> Result<(), AppError> {
+    let cancel: Vec<i32> = loan.free().iter().map(|i| i.seq).collect();
+    let paid = settled.map(|(_, amount, month)| NewRow::plain(month, amount));
+    let planned = planned.iter();
+    let planned = planned.map(|row| NewRow::plain(row.due_month, row.amount));
+    let rows: Vec<NewRow> = paid.into_iter().chain(planned).collect();
+    let first = rewrite(tx, loan, &cancel, &rows).await?;
+    if let Some((payment, _, _)) = settled {
+        sqlx::query(
+            "UPDATE loan_installments SET status = 'SETTLED', closed_at = now(), payment_id = $4 \
+             WHERE tenant_id = $1 AND loan_id = $2 AND seq = $3",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(loan.id)
+        .bind(first)
+        .bind(payment)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("settle installment"))?;
+    }
+    Ok(())
+}
+
+/// An installment as [`rewrite`] writes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct NewRow {
+    pub month: NaiveDate,
+    pub amount: i64,
+    pub postponed_from: Option<NaiveDate>,
+    pub added_by_skip: Option<Uuid>,
+}
+
+impl NewRow {
+    fn plain(month: NaiveDate, amount: i64) -> Self {
+        NewRow {
+            month,
+            amount,
+            postponed_from: None,
+            added_by_skip: None,
+        }
+    }
+}
+
+/// Cancels the open installments `cancel` (RESCHEDULED; a run that holds one lets it go) and appends `rows` as the
+/// next schedule version. Every other row stays as it is. The caller holds the locks and keeps the sum. Returns the
+/// `seq` of the first new row.
+pub(crate) async fn rewrite(
+    tx: &mut TenantTx,
+    loan: &Loan,
+    cancel: &[i32],
+    rows: &[NewRow],
+) -> Result<i32, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    let cancelled = sqlx::query(
-        "UPDATE loan_installments SET status = 'CANCELLED', cancel_reason = 'RESCHEDULED', closed_at = now() \
-         WHERE tenant_id = $1 AND loan_id = $2 AND status = 'SCHEDULED' AND payroll_run_id IS NULL",
+    sqlx::query(
+        "UPDATE loan_installments SET payroll_run_id = NULL WHERE tenant_id = $1 AND loan_id = $2 AND seq = ANY($3) \
+         AND status = 'SCHEDULED' AND payroll_run_id IS NOT NULL",
     )
     .bind(tenant)
     .bind(loan.id)
+    .bind(cancel)
     .execute(&mut **tx)
     .await
-    .map_err(query_failed("cancel free installments"))?;
-    if cancelled.rows_affected() != u64::try_from(loan.free().len()).unwrap_or(u64::MAX) {
+    .map_err(query_failed("take installments out of a run"))?;
+    let cancelled = sqlx::query(
+        "UPDATE loan_installments SET status = 'CANCELLED', cancel_reason = 'RESCHEDULED', closed_at = now() \
+         WHERE tenant_id = $1 AND loan_id = $2 AND seq = ANY($3) AND status = 'SCHEDULED' AND payroll_run_id IS NULL",
+    )
+    .bind(tenant)
+    .bind(loan.id)
+    .bind(cancel)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("cancel installments of the old schedule"))?;
+    if cancelled.rows_affected() != u64::try_from(cancel.len()).unwrap_or(u64::MAX) {
         // A payroll hold got in between (cannot happen with the row locks): refuse.
         return Err(conflict(
             "An installment is in a payroll being calculated.",
@@ -1195,59 +1277,33 @@ async fn replace_free(
         ));
     }
     let version = bump_version(tx, loan.id).await?;
-    let mut seq = loan.installments.iter().map(|i| i.seq).max().unwrap_or(0);
-    let extra = i32::try_from(planned.len() + usize::from(settled.is_some())).unwrap_or(i32::MAX);
-    if seq.saturating_add(extra) > MAX_SEQ {
+    let first = loan.installments.iter().map(|i| i.seq).max().unwrap_or(0) + 1;
+    let count = i32::try_from(rows.len()).unwrap_or(i32::MAX);
+    if first.saturating_add(count) - 1 > MAX_SEQ {
         return Err(conflict(
             "This loan was changed too often.",
             "status",
             "TOO_MANY_CHANGES",
         ));
     }
-    if let Some((payment, amount, month)) = settled {
-        seq += 1;
-        insert_row(tx, loan.id, seq, month, amount, version).await?;
+    for (seq, row) in (first..).zip(rows) {
         sqlx::query(
-            "UPDATE loan_installments SET status = 'SETTLED', closed_at = now(), payment_id = $4 \
-             WHERE tenant_id = $1 AND loan_id = $2 AND seq = $3",
+            "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount, schedule_version, \
+             postponed_from_month, added_by_skip_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         )
         .bind(tenant)
         .bind(loan.id)
         .bind(seq)
-        .bind(payment)
+        .bind(row.month)
+        .bind(row.amount)
+        .bind(version)
+        .bind(row.postponed_from)
+        .bind(row.added_by_skip)
         .execute(&mut **tx)
         .await
-        .map_err(query_failed("settle installment"))?;
+        .map_err(query_failed("insert installment"))?;
     }
-    for row in planned {
-        seq += 1;
-        insert_row(tx, loan.id, seq, row.due_month, row.amount, version).await?;
-    }
-    Ok(())
-}
-
-async fn insert_row(
-    tx: &mut TenantTx,
-    loan_id: Uuid,
-    seq: i32,
-    month: NaiveDate,
-    amount: i64,
-    version: i32,
-) -> Result<(), AppError> {
-    sqlx::query(
-        "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount, schedule_version) \
-         VALUES ($1, $2, $3, $4, $5, $6)",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(loan_id)
-    .bind(seq)
-    .bind(month)
-    .bind(amount)
-    .bind(version)
-    .execute(&mut **tx)
-    .await
-    .map_err(query_failed("insert installment"))?;
-    Ok(())
+    Ok(first)
 }
 
 // --- a skipped payroll month settled outside --------------------------------------------------
@@ -1255,30 +1311,130 @@ async fn insert_row(
 /// What [`settle_after_skip`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SkipSettlement {
-    /// The installment is SETTLED; the later free ones are back in their months.
-    Settled,
-    /// The installment or its loan changed since the skip: deducted, settled, cancelled, rescheduled or postponed,
-    /// or the loan is no longer ACTIVE.
+    /// The installment is SETTLED. `others_moved`: later free ones came back one month (a skip from before 0124).
+    Settled { others_moved: bool },
+    /// Only for a skip from before 0124: the installment or its loan changed since the skip.
     NotWaiting,
     /// A payroll run took or gave back the installment while the caller waited.
     Busy,
-    /// This run holds a LATER installment of the loan (d847-3): it stays in its month while the next free one would
+    /// Only for a skip from before 0124. This run holds a LATER installment of the loan (d847-3): it stays in its month while the next free one would
     /// come back into the same month, so that month would deduct two. The run must let it go first.
     LaterRunHolds(Uuid),
+    /// A run deducted the installment since the skip.
+    Deducted,
+    /// It is settled already: recorded as paid outside, or by an early payment.
+    AlreadySettled,
+    /// A reschedule or a part payment made a new plan: the installment is not in it any more.
+    Replanned,
+    /// Its amount is not the skipped month's any more (an amount change), and only what was really taken is settled.
+    AmountChanged,
+    /// The loan's skip of the month was undone.
+    SkipUndone,
+    /// The loan waits for approval, or was rejected or cancelled.
+    LoanNotActive,
 }
 
-/// The installment that the skip of the payroll month starting `skipped_month` moved one month on was taken outside
-/// this system (T-0244 S5, q828-9): only that installment, never the rest of the loan. It becomes SETTLED (no payment
-/// record), and the free installments the skip moved come back one month earlier, so the loan ends when it was
-/// planned to. Done as a reschedule of the free rows (the database lets a row move later only): they are cancelled
-/// (RESCHEDULED) and appended again as the next schedule version, with one RESCHEDULED event that keeps HR's reason.
-/// `holder` = the run that holds the installment now, as the caller locked it (payroll locks runs first); the
-/// installment is let go by it. Only while the skip's own move is the loan's last schedule change. The loan is
-/// COMPLETED (EARLY_SETTLEMENT) when nothing is left.
+/// Where the installment of a company-skipped month stands now ([`moved_by_skip`]).
+pub(crate) struct Moved {
+    id: Uuid,
+    status: String,
+    held_by: Option<Uuid>,
+    due: NaiveDate,
+    amount: i64,
+    /// What the skipped month had.
+    skipped_amount: i64,
+    undone: bool,
+    /// Cancelled by a new schedule that does not link to the skip.
+    replanned: bool,
+}
+
+impl Moved {
+    /// The run that holds it now; a run that deducted it does not hold it any more.
+    pub(crate) fn holder(&self) -> Option<Uuid> {
+        self.held_by.filter(|_| self.status == "SCHEDULED")
+    }
+
+    /// What the month lists again when it is skipped again: not after the skip was undone, the installment deducted or
+    /// settled, or the loan cancelled.
+    pub(crate) fn listed_again(&self) -> Option<crate::payroll::StillMoved> {
+        let waits = self.status == "SCHEDULED";
+        (!self.undone && (waits || self.replanned)).then_some(crate::payroll::StillMoved {
+            amount: self.skipped_amount,
+            waits,
+        })
+    }
+}
+
+/// The installment a payroll month moved when it was skipped at one of `skipped_at`, found through its skip and never by
+/// a month. A month opened and skipped again has several times: only the skip that really moved it left a record.
+/// `installment` = its id at the skip. A later change may have written it again under another id (the link to the skip
+/// stays), or its added month was skipped too (`source_skip_id`, any number of times): the open installment at the end
+/// of that chain, or the last one written there when none is open. The skip and the payroll month are written in one
+/// transaction, so they carry the same time. None = a skip from before migration 0124.
+pub(crate) async fn moved_by_skip(
+    tx: &mut TenantTx,
+    installment: Uuid,
+    skipped_at: &[DateTime<Utc>],
+) -> Result<Option<Moved>, AppError> {
+    type Row = (Uuid, String, Option<Uuid>, NaiveDate, i64, i64, bool, bool);
+    let row: Option<Row> = sqlx::query_as(
+        "WITH RECURSIVE back AS ( \
+           SELECT s.id, s.source_skip_id, s.amount, s.created_at, s.undone_at FROM loan_installments i \
+           JOIN loan_skipped_months s ON s.tenant_id = i.tenant_id AND s.id = i.added_by_skip_id \
+           WHERE i.tenant_id = $1 AND i.id = $2 \
+           UNION ALL \
+           SELECT s.id, s.source_skip_id, s.amount, s.created_at, s.undone_at FROM back \
+           JOIN loan_skipped_months s ON s.tenant_id = $1 AND s.id = back.source_skip_id \
+         ), own AS (SELECT * FROM back WHERE created_at = ANY($3) ORDER BY created_at LIMIT 1), \
+         onward AS ( \
+           SELECT id, 0 AS step FROM own \
+           UNION ALL \
+           SELECT s.id, onward.step + 1 FROM onward \
+           JOIN loan_skipped_months s ON s.tenant_id = $1 AND s.source_skip_id = onward.id AND s.undone_at IS NULL \
+         ) \
+         SELECT i.id, i.status, i.payroll_run_id, i.due_month, i.amount, own.amount, own.undone_at IS NOT NULL, \
+                i.cancel_reason IS NOT DISTINCT FROM 'RESCHEDULED' \
+         FROM own JOIN loan_installments i ON i.tenant_id = $1 \
+           AND i.added_by_skip_id = (SELECT id FROM onward ORDER BY step DESC LIMIT 1) \
+         ORDER BY i.status = 'SCHEDULED' DESC, i.seq DESC LIMIT 1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(installment)
+    .bind(skipped_at)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find the installment a skip moved"))?;
+    Ok(row.map(
+        |(id, status, held_by, due, amount, skipped_amount, undone, replanned)| Moved {
+            id,
+            status,
+            held_by,
+            due,
+            amount,
+            skipped_amount,
+            undone,
+            replanned,
+        },
+    ))
+}
+
+/// The installment of the skipped payroll month starting `skipped_month` was taken outside this system (T-0244 S5,
+/// q828-9): only that installment, never the rest of the loan. It becomes SETTLED (no payment record) in the month
+/// the skip added for it (T-0279), and nothing else moves, so later changes of the loan do not matter: it is found
+/// through its skip ([`moved_by_skip`]). Only the amount the skipped month had is settled, never another one.
+/// `skipped_at` = when the payroll month was skipped, every time it was. `holder` = the run that holds the installment now
+/// ([`crate::payroll::holder_of`]), as the caller locked it (payroll locks runs first); the installment is let go by
+/// it. The loan is COMPLETED (EARLY_SETTLEMENT) when nothing is left.
+///
+/// A skip from before migration 0124 moved every later installment one month on (event SHIFTED): there the free ones
+/// come back one month earlier, so the loan ends when it was planned to, and only while that shift is the loan's last
+/// schedule change. Done as a reschedule of the free rows (the database lets a row move later only), with one
+/// RESCHEDULED event that keeps HR's reason.
 pub async fn settle_after_skip(
     tx: &mut TenantTx,
     installment_id: Uuid,
     skipped_month: NaiveDate,
+    skipped_at: &[DateTime<Utc>],
     holder: Option<Uuid>,
     reason: &str,
     actor: Uuid,
@@ -1297,6 +1453,10 @@ pub async fn settle_after_skip(
     };
     // The loan first, then its open installments, as every schedule change locks them.
     let loan = lock_with_schedule(tx, loan_id).await?;
+    // Read again under the lock: another change may have written the installment again meanwhile.
+    if let Some(moved) = moved_by_skip(tx, installment_id, skipped_at).await? {
+        return settle_moved_month(tx, &loan, &moved, holder, reason, actor).await;
+    }
     let (status, held_by, due): (String, Option<Uuid>, NaiveDate) = sqlx::query_as(
         "SELECT status, payroll_run_id, due_month FROM loan_installments WHERE tenant_id = $1 AND id = $2",
     )
@@ -1311,6 +1471,21 @@ pub async fn settle_after_skip(
     }
     if held_by != holder {
         return Ok(SkipSettlement::Busy);
+    }
+    let last: Option<(String, Option<NaiveDate>)> = sqlx::query_as(
+        "SELECT kind, month FROM loan_events WHERE tenant_id = $1 AND loan_id = $2 \
+           AND kind IN ('SHIFTED', 'POSTPONED', 'RESCHEDULED', 'SETTLED_EARLY', 'MONTH_SKIPPED', 'SKIP_UNDONE', \
+                        'AMOUNT_CHANGED') ORDER BY at DESC, id DESC LIMIT 1",
+    )
+    .bind(tenant)
+    .bind(loan_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read the last schedule change of a loan"))?;
+    let shifted =
+        matches!(&last, Some((kind, month)) if kind == "SHIFTED" && *month == Some(skipped_month));
+    if !shifted {
+        return Ok(SkipSettlement::NotWaiting);
     }
     // A held row never moves (0036): with one held after the skipped month, a month would deduct two (d847-3).
     let later_held: Option<Uuid> = sqlx::query_scalar(
@@ -1327,27 +1502,7 @@ pub async fn settle_after_skip(
     if let Some(run) = later_held {
         return Ok(SkipSettlement::LaterRunHolds(run));
     }
-    let last: Option<(String, Option<NaiveDate>)> = sqlx::query_as(
-        "SELECT kind, month FROM loan_events WHERE tenant_id = $1 AND loan_id = $2 \
-           AND kind IN ('SHIFTED', 'POSTPONED', 'RESCHEDULED', 'SETTLED_EARLY') ORDER BY at DESC, id DESC LIMIT 1",
-    )
-    .bind(tenant)
-    .bind(loan_id)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(query_failed("read the last schedule change of a loan"))?;
-    if last != Some(("SHIFTED".to_owned(), Some(skipped_month))) {
-        return Ok(SkipSettlement::NotWaiting);
-    }
-    sqlx::query(
-        "UPDATE loan_installments SET status = 'SETTLED', closed_at = now(), payroll_run_id = NULL \
-         WHERE tenant_id = $1 AND id = $2",
-    )
-    .bind(tenant)
-    .bind(installment_id)
-    .execute(&mut **tx)
-    .await
-    .map_err(query_failed("settle an installment paid outside"))?;
+    settle_moved(tx, installment_id).await?;
     let loan = load(tx, loan_id).await?.ok_or_else(AppError::internal)?;
     let mut planned = Vec::new();
     let mut moved = false;
@@ -1382,13 +1537,73 @@ pub async fn settle_after_skip(
             amount: Some(planned.iter().map(|p| p.amount).sum()),
             count: i32::try_from(planned.len()).ok(),
             reason: Some(reason),
-            change_request_id: None,
             actor: Some(actor),
+            ..Event::default()
         },
     )
     .await?;
     complete_if_done(tx, &[loan_id], CompletedVia::EarlySettlement).await?;
-    Ok(SkipSettlement::Settled)
+    Ok(SkipSettlement::Settled {
+        others_moved: moved,
+    })
+}
+
+/// [`settle_after_skip`] for a skip from migration 0124 on; the loan is locked.
+async fn settle_moved_month(
+    tx: &mut TenantTx,
+    loan: &Loan,
+    moved: &Moved,
+    holder: Option<Uuid>,
+    reason: &str,
+    actor: Uuid,
+) -> Result<SkipSettlement, AppError> {
+    if moved.undone {
+        return Ok(SkipSettlement::SkipUndone);
+    }
+    if !matches!(loan.status, LoanStatus::Active | LoanStatus::Completed) {
+        return Ok(SkipSettlement::LoanNotActive);
+    }
+    match moved.status.as_str() {
+        "DEDUCTED" => return Ok(SkipSettlement::Deducted),
+        "SETTLED" => return Ok(SkipSettlement::AlreadySettled),
+        "CANCELLED" => return Ok(SkipSettlement::Replanned),
+        _ => {}
+    }
+    if moved.holder() != holder {
+        return Ok(SkipSettlement::Busy);
+    }
+    if moved.amount != moved.skipped_amount {
+        return Ok(SkipSettlement::AmountChanged);
+    }
+    settle_moved(tx, moved.id).await?;
+    bump_version(tx, loan.id).await?;
+    let event = Event {
+        kind: "SETTLED_EARLY",
+        month: Some(moved.due),
+        amount: Some(moved.amount),
+        reason: Some(reason),
+        actor: Some(actor),
+        ..Event::default()
+    };
+    record_event(tx, loan.id, event).await?;
+    complete_if_done(tx, &[loan.id], CompletedVia::EarlySettlement).await?;
+    Ok(SkipSettlement::Settled {
+        others_moved: false,
+    })
+}
+
+/// The installment paid outside: SETTLED, let go by the run that held it.
+async fn settle_moved(tx: &mut TenantTx, installment_id: Uuid) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE loan_installments SET status = 'SETTLED', closed_at = now(), payroll_run_id = NULL \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(installment_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("settle an installment paid outside"))?;
+    Ok(())
 }
 
 // --- early settlement ---------------------------------------------------------------------------
@@ -1539,9 +1754,21 @@ async fn settle_with_payment(
     check_version(loan, input.schedule_version)?;
     let free_rows = loan.free();
     let free: i64 = free_rows.iter().map(|i| i.amount.halalas()).sum();
+    // A skipped month's amount is an installment too, also when no open one is that small any more: what was taken
+    // outside for it can always be recorded. Read from the skips themselves: `loan.skipped_months` holds only the months
+    // that read 0 now, and a new plan can fill a skipped month.
+    let skipped: Option<i64> = sqlx::query_scalar(
+        "SELECT min(amount) FROM loan_skipped_months WHERE tenant_id = $1 AND loan_id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(loan.id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read the smallest skipped loan month"))?;
     let smallest = free_rows
         .iter()
         .map(|i| i.amount.halalas())
+        .chain(skipped)
         .min()
         .unwrap_or(0);
     let amount = input.amount.map_or(free, Money::halalas);

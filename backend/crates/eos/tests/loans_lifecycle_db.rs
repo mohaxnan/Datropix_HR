@@ -42,6 +42,8 @@ use payroll::Payroll;
 use payroll::runs::{PayrollRunInput, RunStatus};
 use uuid::Uuid;
 
+mod loan_months;
+
 /// T-0244 S5: `payroll::runs::create`, also behind an earlier month that is still open (409 PREVIOUS_UNCLOSED) or
 /// before the latest month (409 EARLIER_THAN_LATEST). These tests need several open months at once, or build months
 /// newest first, as a reopened month or the release before S5 leaves them; such a run is written as `runs::create`
@@ -1178,7 +1180,7 @@ async fn loans_from_before_0036_keep_their_schedule_and_deductions() {
     assert_eq!(version, 1);
     // The December run holds the November and December installments, as before T-0154.
     let budgets = std::collections::HashMap::from([(employee, i64::MAX / 4)]);
-    let held = loans::payroll::hold_for_run(&mut tx, run, date(2026, 12, 1), &budgets)
+    let held = loans::payroll::hold_for_run(&mut tx, run, date(2026, 12, 1), &budgets, false)
         .await
         .unwrap();
     let expected: i64 = before
@@ -1208,7 +1210,7 @@ async fn loans_from_before_0036_keep_their_schedule_and_deductions() {
         .execute(&mut *tx)
         .await
         .unwrap();
-    let held = loans::payroll::hold_for_run(&mut tx, run, date(2026, 12, 1), &budgets)
+    let held = loans::payroll::hold_for_run(&mut tx, run, date(2026, 12, 1), &budgets, false)
         .await
         .unwrap();
     let mut lines = held[&employee].lines.clone();

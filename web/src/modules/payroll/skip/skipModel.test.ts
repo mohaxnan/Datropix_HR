@@ -84,6 +84,12 @@ describe('skipModel (T-0244 S5)', () => {
   it('reads every refusal of closing an item', () => {
     expect(closeRefusal(conflict({ field: 'item', code: 'IN_RUN' }, { field: 'run_month:2027-01', code: 'REVIEWED' }))).toEqual({ refusal: 'inRun', month: '2027-01' });
     expect(closeRefusal(conflict({ field: 'item', code: 'NOT_WAITING' }))?.refusal).toBe('notWaiting');
+    expect(closeRefusal(conflict({ field: 'item', code: 'INSTALLMENT_DEDUCTED' }))?.refusal).toBe('installmentDeducted');
+    expect(closeRefusal(conflict({ field: 'item', code: 'INSTALLMENT_SETTLED' }))?.refusal).toBe('installmentSettled');
+    expect(closeRefusal(conflict({ field: 'item', code: 'INSTALLMENT_CHANGED' }))?.refusal).toBe('installmentChanged');
+    expect(closeRefusal(conflict({ field: 'item', code: 'LOAN_REPLANNED' }))?.refusal).toBe('loanReplanned');
+    expect(closeRefusal(conflict({ field: 'item', code: 'LOAN_NOT_ACTIVE' }))?.refusal).toBe('loanNotActive');
+    expect(closeRefusal(conflict({ field: 'item', code: 'SKIP_UNDONE' }))?.refusal).toBe('skipUndone');
     expect(closeRefusal(conflict({ field: 'item', code: 'OBJECTION_OPEN' }))?.refusal).toBe('objectionOpen');
     expect(closeRefusal(conflict({ field: 'item', code: 'PAYROLL_BUSY' }))?.refusal).toBe('payrollBusy');
     expect(closeRefusal(conflict({ field: 'outcome', code: 'CLOSED_ALREADY' }))?.refusal).toBe('closedAlready');

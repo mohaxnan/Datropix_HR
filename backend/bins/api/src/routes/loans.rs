@@ -1,5 +1,5 @@
 //! `/v1/loans/*`: loans and salary advances (T-0122) and their whole life after approval (T-0154:
-//! preview, summary, payment record, postpone, reschedule, early payment, cancel, change requests,
+//! preview, summary, payment record, postpone, skip a month, change one month's amount, reschedule, early payment, cancel, change requests,
 //! timeline, statement PDF). Thin HTTP layer: every rule (permission first, scope on the employee,
 //! never one's own loan, the approvals request in the same transaction, audit) lives in the
 //! `loans` crate. The approval decision itself goes through `/v1/approvals/requests/{id}`;
@@ -26,6 +26,9 @@ use loans::lifecycle::{
 use loans::loans::{
     EarlySettlement, Loan, LoanFilter, LoanInput, LoanKind, LoanPage, LoanStage, LoanStatus,
     LoanSummary, parse_month,
+};
+use loans::month_changes::{
+    self, ChangeLoanMonthAmountInput, SkipLoanMonthInput, UndoLoanSkipInput,
 };
 use loans::policy::LoanPreview;
 use loans::statement::StatementLanguage;
@@ -57,6 +60,13 @@ pub(crate) fn module(state: &AppState) -> Loans {
 #[into_params(parameter_in = Path)]
 pub struct LoanPath {
     pub loan_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct LoanSkipPath {
+    pub loan_id: Uuid,
+    pub skip_id: Uuid,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -386,6 +396,82 @@ pub async fn postpone_loan_installments(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         loans::lifecycle::postpone(&module(&state), &caller, &meta, path.loan_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/loans/{loan_id}/skipped-months",
+    tag = "loans",
+    operation_id = "skipLoanMonth",
+    params(LoanPath),
+    request_body = SkipLoanMonthInput,
+    responses(
+        (status = 200, description = "The loan after one open month was skipped (T-0279): the month reads 0 in `skipped_months` and an installment of exactly its amount comes after the last month; every other month stays. No yearly limit. Needs `loans.loan.manage`. Never one's own loan. A run that is only calculated lets the installment go and asks for a new calculation; what a run that was sent, approved or locked holds is refused. 409 `installment_seq` NOT_OPEN / IN_PAYROLL / AFTER_EXIT, `month` MONTH_CLOSED (a sent, approved, locked or skipped run of the month, or of the added one) / PAYROLL_BUSY (try again), `consent` CONSENT_REQUIRED, `schedule_version` STALE. Audited.", body = Loan),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn skip_loan_month(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LoanPath>,
+    ApiJson(input): ApiJson<SkipLoanMonthInput>,
+) -> Result<ApiJson<Loan>, ApiError> {
+    let (caller, module) = (caller(&state, principal), module(&state));
+    Ok(ApiJson(
+        month_changes::skip_month(&module, &caller, &meta, path.loan_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/loans/{loan_id}/skipped-months/{skip_id}/undo",
+    tag = "loans",
+    operation_id = "undoSkippedLoanMonth",
+    params(LoanSkipPath),
+    request_body = UndoLoanSkipInput,
+    responses(
+        (status = 200, description = "The loan after a skip was taken back: the month gets its installment again, the month added for it goes and the added months after it move one month earlier. Also for a postponement (a counted one gives its yearly count back) and for a payroll month the company skipped and opened again. Needs `loans.loan.manage`. Never one's own loan. A run that is only calculated lets the installment go and asks for a new calculation; what a run that was sent, approved or locked holds is refused. 404 unknown skip; 409 `skip_id` ALREADY_UNDONE / UNDO_LATER_FIRST (a later added month was skipped too) / UNDO_TOO_LATE (the added month was deducted, settled or rescheduled), `month` MONTH_CLOSED / MONTH_PASSED (the month will not run any more) / MONTH_HAS_INSTALLMENT / PAYROLL_BUSY, `installment_seq` IN_PAYROLL, `consent` CONSENT_REQUIRED, `schedule_version` STALE. Audited.", body = Loan),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn undo_skipped_loan_month(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LoanSkipPath>,
+    ApiJson(input): ApiJson<UndoLoanSkipInput>,
+) -> Result<ApiJson<Loan>, ApiError> {
+    let (caller, module) = (caller(&state, principal), module(&state));
+    Ok(ApiJson(
+        month_changes::undo_skip(&module, &caller, &meta, path.loan_id, path.skip_id, &input)
+            .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/loans/{loan_id}/change-amount",
+    tag = "loans",
+    operation_id = "changeLoanMonthAmount",
+    params(LoanPath),
+    request_body = ChangeLoanMonthAmountInput,
+    responses(
+        (status = 200, description = "The loan after the amount of one open month changed: only that month and the last open installment change, which takes the difference, so the sum stays the principal. Needs `loans.loan.manage`. Never one's own loan. A run that is only calculated lets the installment go and asks for a new calculation; what a run that was sent, approved or locked holds is refused. 400 `amount` ZERO_IS_SKIP / NOTHING_CHANGED / ABOVE_BALANCE / OUT_OF_RANGE; 409 `installment_seq` MONTH_SKIPPED (undo the skip first) / LAST_INSTALLMENT (nothing after it can take the difference) / NOT_OPEN / IN_PAYROLL, `amount` LAST_INSTALLMENT_TOO_SMALL, `month` MONTH_CLOSED / PAYROLL_BUSY, `consent` CONSENT_REQUIRED, `schedule_version` STALE. Audited.", body = Loan),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn change_loan_month_amount(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LoanPath>,
+    ApiJson(input): ApiJson<ChangeLoanMonthAmountInput>,
+) -> Result<ApiJson<Loan>, ApiError> {
+    let (caller, module) = (caller(&state, principal), module(&state));
+    Ok(ApiJson(
+        month_changes::change_amount(&module, &caller, &meta, path.loan_id, &input).await?,
     ))
 }
 

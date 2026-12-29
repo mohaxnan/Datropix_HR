@@ -14,7 +14,8 @@
 //! a trial run never passes CALCULATED, and it is inserted only before the first lock.
 //!
 //! While it exists it is an open run like any other for the rest of payroll: what its calculation holds for itself
-//! (loan installments, penalties, custody charges, corrections) is free again when it is deleted. So no run of its
+//! (penalties, custody charges, corrections) is free again when it is deleted. Loan installments it only reads: it
+//! holds none, so it never stands in the way of a change of the loan (T-0279). So no run of its
 //! pay group is locked while a trial run of it exists (q821-2, decided by claude-orch): HR deletes the trial run
 //! first, and a forgotten one never keeps an installment or a charge from the live months. The month order of S5
 //! ([`crate::month_order`]) never counts a trial run.

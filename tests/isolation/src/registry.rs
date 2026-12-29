@@ -1294,6 +1294,16 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         ),
     },
     TenantTable {
+        name: "public.loan_skipped_months",
+        insert: with_params!(
+            employee_cte!(),
+            ", n AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, note) \
+                    SELECT e.tenant_id, e.id, 'LOAN', 1000, 1, DATE '2027-01-01', p.marker FROM e, p RETURNING tenant_id, id) \
+             INSERT INTO loan_skipped_months (tenant_id, loan_id, month, amount, counted, skipped_by_membership_id) \
+             SELECT n.tenant_id, n.id, DATE '2027-01-01', 1000, false, p.membership_id FROM n, p"
+        ),
+    },
+    TenantTable {
         name: "public.loan_payments",
         insert: with_params!(
             employee_cte!(),
@@ -1822,6 +1832,7 @@ pub enum FkTarget {
     /// T-0154: a loan change request and a loan payment of B.
     LoanChangeRequest,
     LoanPayment,
+    LoanSkippedMonth,
     /// T-0111: an uploaded file of B.
     File,
     /// T-0149: an attendance sheet of B and its confirmed version.
@@ -3383,6 +3394,50 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "UPDATE loan_installments SET status = 'SETTLED', closed_at = now(), payment_id = $1::uuid \
                     WHERE tenant_id = $2 AND id = (SELECT id FROM loan_installments WHERE tenant_id = $2 \
                     AND status = 'SCHEDULED' ORDER BY id LIMIT 1)",
+    },
+    // T-0279 (0124): a skip belongs to one loan, so a probe with a skip of A takes that skip's loan.
+    FkProbe {
+        constraint: "public.loan_installments.loan_installments_added_by_skip_fk",
+        target: FkTarget::LoanSkippedMonth,
+        statement: "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount, added_by_skip_id) \
+                    SELECT $2, COALESCE((SELECT loan_id FROM loan_skipped_months WHERE id = $1::uuid), \
+                    (SELECT id FROM loans WHERE tenant_id = $2 ORDER BY id LIMIT 1)), \
+                    98, DATE '2027-02-01', 1000, $1::uuid",
+    },
+    FkProbe {
+        constraint: "public.loan_skipped_months.loan_skipped_months_loan_fk",
+        target: FkTarget::Loan,
+        statement: "INSERT INTO loan_skipped_months (tenant_id, loan_id, month, amount, counted) \
+                    VALUES ($2, $1::uuid, DATE '2027-01-01', 1000, false)",
+    },
+    FkProbe {
+        constraint: "public.loan_skipped_months.loan_skipped_months_source_fk",
+        target: FkTarget::LoanSkippedMonth,
+        statement: "INSERT INTO loan_skipped_months (tenant_id, loan_id, month, amount, counted, source_skip_id) \
+                    SELECT $2, COALESCE((SELECT loan_id FROM loan_skipped_months WHERE id = $1::uuid), \
+                    (SELECT id FROM loans WHERE tenant_id = $2 ORDER BY id LIMIT 1)), \
+                    DATE '2027-01-01', 1000, false, $1::uuid",
+    },
+    FkProbe {
+        constraint: "public.loan_skipped_months.loan_skipped_months_change_request_fk",
+        target: FkTarget::LoanChangeRequest,
+        statement: "INSERT INTO loan_skipped_months (tenant_id, loan_id, month, amount, counted, change_request_id) \
+                    SELECT $2, id, DATE '2027-01-01', 1000, true, $1::uuid FROM loans WHERE tenant_id = $2 \
+                    ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.loan_skipped_months.loan_skipped_months_skipped_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO loan_skipped_months (tenant_id, loan_id, month, amount, counted, skipped_by_membership_id) \
+                    SELECT $2, id, DATE '2027-01-01', 1000, false, $1::uuid FROM loans WHERE tenant_id = $2 \
+                    ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.loan_skipped_months.loan_skipped_months_undone_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE loan_skipped_months SET undone_at = now(), undone_by_membership_id = $1::uuid \
+                    WHERE tenant_id = $2 AND id = (SELECT id FROM loan_skipped_months WHERE tenant_id = $2 \
+                    AND undone_at IS NULL ORDER BY id LIMIT 1)",
     },
     FkProbe {
         constraint: "public.loan_payments.loan_payments_loan_fk",

@@ -79,6 +79,7 @@ pub struct Tenant {
     /// T-0154: a change request and a payment of this tenant's loan (loans lifecycle FK probes).
     pub loan_change_request: Uuid,
     pub loan_payment: Uuid,
+    pub loan_skipped_month: Uuid,
     /// T-0111: an uploaded file's metadata row (file link FK probe).
     pub file: Uuid,
     /// T-0149: the confirmed February sheet of this tenant and its version (attendance month FK probes).
@@ -610,6 +611,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         task: Uuid::nil(),
         loan_change_request: Uuid::nil(),
         loan_payment: Uuid::nil(),
+        loan_skipped_month: Uuid::nil(),
         file: Uuid::nil(),
         time_sheet: Uuid::nil(),
         time_sheet_version: Uuid::nil(),
@@ -802,6 +804,17 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("loan payment");
+    // T-0279: a skipped month of this tenant's loan.
+    tenant.loan_skipped_month = sqlx::query_scalar(
+        "INSERT INTO loan_skipped_months (tenant_id, loan_id, month, amount, counted, skipped_by_membership_id) \
+         VALUES ($1, $2, DATE '2026-12-01', 1000, false, $3) RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.loan)
+    .bind(tenant.owner_membership)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("skipped loan month");
     tenant.file = sqlx::query_scalar(
         "INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
          uploaded_by_membership_id) VALUES ($1, 'qa_record', gen_random_uuid(), $2, 'application/pdf', 10, \
