@@ -2183,3 +2183,9 @@
 - Money inside a translated sentence: `<RiyalText>{t(...)}</RiyalText>`; an aria-label keeps the letters. A test then reads such a sentence with `toHaveTextContent`, not `getByText`.
 - `Riyal` is plain inline text (no flex: copying a sentence then breaks its line). Typed text inside a `RiyalText` sentence goes through `typed(...)`.
 - The mock API runs in the page: for pictures of a failure, change the served `loansApi.ts` with a Playwright route (add a line break first, the file ends in a comment).
+
+## 2026-12-30 — T-0281: side menu to the approved design (branch `task/T-0281-side-menu`)
+- A page joins the menu in `app/layout/navModel.ts` (its section, or `also` for a page without a link). Sections without a page are not listed; their places are in the card.
+- The menu has its own `nav-*` tokens. The `sidebar-*` ones also colour the login page, the drawer and the payroll settings menu.
+- In a test, `localStorage[SECTIONS_STORAGE_KEY]` opens the sections before the render.
+- To prove that a change of the shell leaves the pages alone: fix the clock, force the old menu width with a style tag, compare the pictures pixel by pixel (Pillow `ImageChops`).

@@ -1,4 +1,4 @@
-// The new look belongs to payroll only; menu, top bar and every other page stay as they were before T-0278.
+// The new look belongs to payroll only; the menu has its own (navigation.test.tsx), and every other page stays as it was before T-0278.
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -36,85 +36,6 @@ function open(path: string, dialog = false) {
     </AppProviders>,
   );
 }
-
-/** The menu as it was at 600c95a40: group name (null = none), then label and address in order. */
-const MENU: [string | null, [string, string][]][] = [
-  [null, [
-    ['اليوم', '/'],
-    ['المهام', '/tasks'],
-  ]],
-  ['خدماتي', [
-    ['صفحتي', '/me'],
-    ['دوامي', '/me/schedule'],
-    ['قسائم راتبي', '/me/payslips'],
-    ['مخالفاتي', '/me/violations'],
-    ['صلاحياتي', '/me/access'],
-    ['إشعارات البريد', '/me/email'],
-  ]],
-  ['الموظفون', [
-    ['الموظفون', '/people/employees'],
-    ['الهيكل التنظيمي', '/people/org'],
-    ['نظرة على الهيكل', '/people/structure'],
-    ['مخطط الموظفين', '/people/chart'],
-    ['المسميات الوظيفية', '/people/positions'],
-    ['التنقلات والتغييرات', '/people/job-changes'],
-    ['وثائق قاربت على الانتهاء', '/people/expiring-documents'],
-    ['قرارات العقود والتجربة', '/people/contract-reviews'],
-    ['العهد', '/custody/assets'],
-    ['طلبات العهد', '/custody/requests'],
-    ['المخالفات والجزاءات', '/discipline/violations'],
-    ['خطابات الموظفين', '/letters/manage'],
-  ]],
-  ['الطلبات', [
-    ['طلباتي', '/requests'],
-    ['الموافقات', '/approvals'],
-    ['كل الطلبات', '/all-requests'],
-    ['سلفي', '/loans/mine'],
-    ['عهدتي', '/custody/mine'],
-    ['خطاباتي', '/letters/mine'],
-  ]],
-  ['الإجازات', [
-    ['إجازاتي', '/leave/mine'],
-    ['تقويم الفريق', '/leave/calendar'],
-    ['أرصدة الإجازات', '/leave/balances'],
-  ]],
-  ['الحضور والانصراف', [
-    ['حضوري', '/time/attendance'],
-    ['الاستئذان', '/time/short-absences'],
-    ['طلبات العمل الإضافي', '/time/overtime-requests'],
-    ['الحضور اليومي', '/time/board'],
-    ['جدول الدوام', '/time/roster'],
-    ['البصمات', '/time/punches'],
-    ['قرارات الحضور اليومية', '/time/issues'],
-    ['كشف الحضور الشهري', '/time/sheet'],
-  ]],
-  ['الرواتب', [
-    ['شهر الرواتب', '/payroll/month'],
-    ['مسيرات الرواتب', '/payroll/runs'],
-    ['تصحيحات القسائم', '/payroll/corrections'],
-    ['أسماء الإضافات والحسميات', '/payroll/names'],
-    ['السلف', '/loans/manage'],
-    ['مستحقات نهاية الخدمة', '/eos/settlements'],
-  ]],
-  [null, [
-    ['التقارير', '/reports'],
-  ]],
-  ['إدارة الشركة', [
-    ['الإعدادات', '/admin/settings'],
-  ]],
-];
-
-describe('the side menu', () => {
-  it('has the links, the order and the group names of before', () => {
-    open('/');
-    const nav = within(screen.getByTestId('side-nav')).getByRole('navigation');
-    const seen = [...nav.children].map((group) => [
-      group.querySelector('p')?.textContent ?? null,
-      [...group.querySelectorAll('a')].map((link) => [link.textContent.trim(), link.getAttribute('href')]),
-    ]);
-    expect(seen).toEqual(MENU);
-  });
-});
 
 describe('the payroll look', () => {
   it.each(['/payroll', '/payroll/runs', '/payroll/runs/r1', '/payroll/runs/r1/payments'])('is on %s and on a dialog of it, not on the menu', (path) => {

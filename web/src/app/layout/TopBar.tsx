@@ -13,7 +13,7 @@ export function TopBar({ currentPath }: { currentPath: string }) {
   return (
     <header className="flex h-(--topbar-height) min-w-0 shrink-0 items-center gap-1 border-b border-border bg-card px-2 sm:gap-2 sm:px-4">
       <MobileNav currentPath={currentPath} />
-      <span className="hidden truncate text-base font-semibold text-primary sm:inline md:hidden">{t('app.productName')}</span>
+      <span className="hidden truncate text-base font-semibold text-primary sm:inline md:hidden md:group-has-[aside[data-state=collapsed]]/shell:inline">{t('app.productName')}</span>
       <div className="ms-auto flex min-w-0 items-center gap-1 sm:gap-2">
         <TodayDate />
         <ApiStatus />

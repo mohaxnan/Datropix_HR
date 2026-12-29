@@ -1,313 +1,170 @@
 import { cva } from 'class-variance-authority';
-import {
-  FilePenLineIcon,
-  ArrowLeftRightIcon,
-  BriefcaseIcon,
-  CalendarCheckIcon,
-  ChartColumnIcon,
-  ClipboardCheckIcon,
-  ClipboardListIcon,
-  ClockIcon,
-  FingerprintIcon,
-  CalendarClockIcon,
-  CalendarDaysIcon,
-  FileSearchIcon,
-  FileTextIcon,
-  HomeIcon,
-  InboxIcon,
-  type LucideIcon,
-  NetworkIcon,
-  TimerIcon,
-  TimerOffIcon,
-  TreePalmIcon,
-  SettingsIcon,
-  UsersIcon,
-  UsersRoundIcon,
-  WalletCardsIcon,
-  BanknoteIcon,
-  CalculatorIcon,
-  HandCoinsIcon,
-  WalletIcon,
-  PackageIcon,
-  PackageOpenIcon,
-  PackageCheckIcon,
-  GavelIcon,
-  FileBadgeIcon,
-  FilesIcon,
-  ReceiptTextIcon,
-  KeyRoundIcon,
-  MailIcon,
-  UserRoundIcon,
-  CalendarRangeIcon,
-  ListChecksIcon,
-  ListTodoIcon,
-  ListTreeIcon,
-  TagsIcon,
-} from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ChevronLeftIcon } from 'lucide-react';
+import { useId, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useApiClient } from '@/lib/api';
-import { callApi } from '@/lib/apiResult';
-import { usePermissions } from '@/lib/permissions';
-import { useSelfServiceOnly } from '@/lib/selfService';
+import { focusRingClasses } from '@/components/ui/field';
+import { cn } from '@/lib/utils';
 import { TaskNavBadge } from '@/modules/tasks/TaskNavBadge';
-import { mayListRoute } from '../routePermissions';
-import { Link, isCurrentPath } from '../router';
+import { Link } from '../router';
+import { type NavEntry, type NavPosition, hrefOf, positionOf } from './navModel';
+import { useNavMenu } from './useNavMenu';
+import { useOpenSections } from './useOpenSections';
 
-/** One style for every navigation item: hover, current page and a visible keyboard focus ring. */
+/** One style for every link of the menu: hover, a visible keyboard focus ring and the two looks of the current one. */
 export const navItemVariants = cva(
-  'flex h-(--control-height) items-center gap-3 rounded-input px-3 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar',
+  'flex items-center gap-2.5 rounded-card border py-1 text-sm leading-snug outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar pointer-coarse:min-h-11',
   {
     variants: {
-      current: {
-        true: 'bg-sidebar-accent text-sidebar-accent-foreground',
-        false: 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+      look: {
+        none: 'border-transparent text-nav-foreground hover:bg-nav-accent',
+        filled: 'border-transparent bg-nav-active text-nav-active-foreground',
+        outlined: 'border-nav-active text-nav-foreground',
       },
+      level: { entry: 'min-h-9 px-2.75', page: 'min-h-8.5 px-2.25' },
     },
-    defaultVariants: { current: false },
+    defaultVariants: { look: 'none', level: 'entry' },
   },
 );
 
-/** `exact`: current only on that very path (a parent path like `/me` would also match `/me/payslips`). */
-type NavItem = {
-  href: string;
-  labelKey: string;
-  icon: LucideIcon;
-  exact?: boolean;
-  also?: readonly string[];
-  /** A live count after the label (the tasks badge, T-0148). */
-  badge?: 'tasks';
-};
-
-/** «المهام» (T-0148 W1): everyone has tasks (assigned to him or given by him); badge = overdue + due today. */
-const TASKS_ITEM: NavItem = { href: '/tasks', labelKey: 'nav.tasks', icon: ListTodoIcon, badge: 'tasks' };
-
-/** Pages opened from the settings hub that live outside `/admin/settings` (the menu marks «الإعدادات»). */
-const SETTINGS_AREA = [
-  '/admin/company',
-  '/people/work-locations',
-  '/people/business-units',
-  '/people/grades',
-  '/people/areas',
-  // The new-hire form (T-0264 S1), next to the employee fields in the hub.
-  '/people/prehire-form',
-  '/people/groups',
-  '/admin/roles',
-  '/admin/users',
-  '/admin/request-types',
-  '/admin/leave',
-  '/admin/time',
-  '/discipline/table',
-  '/admin/letter-templates',
-  '/admin/alerts',
-  '/admin/audit',
-] as const;
-type NavGroup = { labelKey?: string; items: NavItem[] };
-
-/** The employee's own screens (T-0126): in everyone's menu, and the whole menu of a self-service-only user. */
-const SELF_SERVICE_GROUP: NavGroup = {
-  labelKey: 'nav.me.group',
-  items: [
-    { href: '/me', labelKey: 'nav.me.home', icon: UserRoundIcon, exact: true },
-    { href: '/me/schedule', labelKey: 'nav.me.schedule', icon: CalendarClockIcon },
-    { href: '/me/payslips', labelKey: 'nav.me.payslips', icon: ReceiptTextIcon },
-    { href: '/me/violations', labelKey: 'nav.me.violations', icon: GavelIcon },
-    { href: '/me/access', labelKey: 'nav.me.access', icon: KeyRoundIcon },
-    { href: '/me/email', labelKey: 'nav.me.email', icon: MailIcon },
-  ],
-};
-
-/**
- * The menu of a user whose roles all are self-service (`employee`): his home at `/` and his own
- * screens only — no company lists or admin pages he could only open to a "denied" state.
- */
-const SELF_SERVICE_NAV: NavGroup[] = [
-  { items: [{ href: '/', labelKey: 'nav.me.home', icon: HomeIcon }, TASKS_ITEM] },
-  {
-    labelKey: 'nav.me.group',
-    items: [
-      { href: '/me/payslips', labelKey: 'nav.me.payslips', icon: ReceiptTextIcon },
-      { href: '/leave/mine', labelKey: 'nav.leave.mine', icon: TreePalmIcon },
-      { href: '/me/schedule', labelKey: 'nav.me.schedule', icon: CalendarClockIcon },
-      { href: '/time/attendance', labelKey: 'nav.time.mine', icon: CalendarCheckIcon },
-      { href: '/time/short-absences', labelKey: 'nav.time.short', icon: TimerOffIcon },
-      { href: '/time/overtime-requests', labelKey: 'nav.time.overtime', icon: TimerIcon },
-      { href: '/requests', labelKey: 'nav.approvals.mine', icon: FileTextIcon },
-      { href: '/letters/mine', labelKey: 'nav.approvals.letters', icon: FileBadgeIcon },
-      { href: '/custody/mine', labelKey: 'nav.approvals.custody', icon: PackageCheckIcon },
-      { href: '/loans/mine', labelKey: 'nav.approvals.loans', icon: WalletIcon },
-      { href: '/me/violations', labelKey: 'nav.me.violations', icon: GavelIcon },
-      { href: '/me/access', labelKey: 'nav.me.access', icon: KeyRoundIcon },
-      { href: '/me/email', labelKey: 'nav.me.email', icon: MailIcon },
-    ],
-  },
-];
-
-/**
- * Navigation entries, in groups. Modules add theirs here as screens arrive (one list for side nav +
- * mobile drawer). An item is listed only when the user holds what its route needs (`routePermissions.ts`,
- * T-0141); a group left empty disappears. Hiding is convenience only — a deep link shows the denied state
- * (ux/README §2).
- */
-const NAV_GROUPS: NavGroup[] = [
-  { items: [{ href: '/', labelKey: 'nav.home', icon: HomeIcon }, TASKS_ITEM] },
-  SELF_SERVICE_GROUP,
-  {
-    labelKey: 'nav.people.group',
-    items: [
-      { href: '/people/employees', labelKey: 'nav.people.employees', icon: UsersIcon },
-      { href: '/people/org', labelKey: 'nav.people.org', icon: NetworkIcon },
-      { href: '/people/structure', labelKey: 'nav.people.structure', icon: ListTreeIcon },
-      { href: '/people/chart', labelKey: 'nav.people.chart', icon: UsersRoundIcon },
-      { href: '/people/positions', labelKey: 'nav.people.positions', icon: BriefcaseIcon },
-      { href: '/people/job-changes', labelKey: 'nav.people.jobChanges', icon: ArrowLeftRightIcon },
-      { href: '/people/expiring-documents', labelKey: 'nav.people.expiring', icon: CalendarClockIcon },
-      { href: '/people/contract-reviews', labelKey: 'nav.people.contractReviews', icon: CalendarCheckIcon },
-      { href: '/custody/assets', labelKey: 'nav.people.custody', icon: PackageIcon },
-      { href: '/custody/requests', labelKey: 'nav.people.custodyRequests', icon: PackageOpenIcon },
-      { href: '/discipline/violations', labelKey: 'nav.people.discipline', icon: GavelIcon },
-      { href: '/letters/manage', labelKey: 'nav.people.letters', icon: FilesIcon },
-    ],
-  },
-  {
-    labelKey: 'nav.approvals.group',
-    items: [
-      { href: '/requests', labelKey: 'nav.approvals.mine', icon: FileTextIcon },
-      { href: '/approvals', labelKey: 'nav.approvals.inbox', icon: InboxIcon },
-      { href: '/all-requests', labelKey: 'nav.approvals.all', icon: FileSearchIcon },
-      { href: '/loans/mine', labelKey: 'nav.approvals.loans', icon: WalletIcon },
-      { href: '/custody/mine', labelKey: 'nav.approvals.custody', icon: PackageCheckIcon },
-      { href: '/letters/mine', labelKey: 'nav.approvals.letters', icon: FileBadgeIcon },
-    ],
-  },
-  {
-    labelKey: 'nav.leave.group',
-    items: [
-      { href: '/leave/mine', labelKey: 'nav.leave.mine', icon: TreePalmIcon },
-      { href: '/leave/calendar', labelKey: 'nav.leave.calendar', icon: CalendarDaysIcon },
-      { href: '/leave/balances', labelKey: 'nav.leave.balances', icon: WalletCardsIcon },
-    ],
-  },
-  {
-    labelKey: 'nav.time.group',
-    items: [
-      { href: '/time/attendance', labelKey: 'nav.time.mine', icon: CalendarCheckIcon },
-      { href: '/time/short-absences', labelKey: 'nav.time.short', icon: TimerOffIcon },
-      { href: '/time/overtime-requests', labelKey: 'nav.time.overtime', icon: TimerIcon },
-      { href: '/time/board', labelKey: 'nav.time.board', icon: ClockIcon },
-      { href: '/time/roster', labelKey: 'nav.time.roster', icon: CalendarRangeIcon },
-      { href: '/time/punches', labelKey: 'nav.time.punches', icon: FingerprintIcon },
-      { href: '/time/issues', labelKey: 'nav.time.issues', icon: ClipboardCheckIcon },
-      { href: '/time/sheet', labelKey: 'nav.time.sheet', icon: ClipboardListIcon },
-    ],
-  },
-  {
-    labelKey: 'nav.payroll.group',
-    items: [
-      { href: '/payroll/month', labelKey: 'nav.payroll.month', icon: ListChecksIcon },
-      { href: '/payroll/runs', labelKey: 'nav.payroll.runs', icon: BanknoteIcon },
-      { href: '/payroll/corrections', labelKey: 'nav.payroll.corrections', icon: FilePenLineIcon },
-      { href: '/payroll/names', labelKey: 'nav.payroll.names', icon: TagsIcon },
-      { href: '/loans/manage', labelKey: 'nav.payroll.loans', icon: HandCoinsIcon },
-      { href: '/eos/settlements', labelKey: 'nav.payroll.eos', icon: CalculatorIcon },
-    ],
-  },
-  { items: [{ href: '/reports', labelKey: 'nav.reports', icon: ChartColumnIcon }] },
-  {
-    labelKey: 'nav.admin.group',
-    items: [
-      // One entry for every company setting (T-0146, spec 08 §4 D3): the admin pages are reached from the
-      // hub; their own addresses stay the same, and the entry is marked current on any of them.
-      { href: '/admin/settings', labelKey: 'nav.admin.settings', icon: SettingsIcon, also: SETTINGS_AREA },
-    ],
-  },
-];
-
-const INBOX_ITEM: NavItem = { href: '/approvals', labelKey: 'nav.approvals.inbox', icon: InboxIcon };
-
-/**
- * True when someone with only the employee's own menu has a request to decide: a department head or a
- * direct manager needs no other role for it (T-0184). One row of the inbox answers it; asked again on
- * another page until something is there, then the entry stays for the visit. A failure shows nothing.
- */
-function useSomethingToApprove(enabled: boolean, currentPath: string): boolean {
-  const client = useApiClient();
-  const [found, setFound] = useState(false);
-  const ask = enabled && !found;
-  useEffect(() => {
-    if (!ask) return;
-    let active = true;
-    void callApi(() => client.GET('/v1/approvals/inbox', { params: { query: { limit: 1 } } })).then((outcome) => {
-      if (active && outcome.ok && outcome.data.items.length > 0) setFound(true);
-    });
-    return () => {
-      active = false;
-    };
-  }, [client, ask, currentPath]);
-  return enabled && (found || isCurrentPath(INBOX_ITEM.href, currentPath));
-}
-
-/** The employee's menu with «الموافقات» after «طلباتي». */
-const withInbox = (groups: NavGroup[]): NavGroup[] =>
-  groups.map((group) => ({ ...group, items: group.items.flatMap((item) => (item.href === '/requests' ? [item, INBOX_ITEM] : [item])) }));
-
 type NavLinksProps = {
-  /** Path of the page being shown; marks the current item. */
+  /** Path of the page being shown; marks the current entry. */
   currentPath: string;
-  /** Called after an item is chosen (the mobile drawer closes itself with it). */
+  /** Icons only (the collapsed side menu): the names stay for screen readers and as a tooltip. */
+  collapsed?: boolean;
+  /** Called after a link is chosen (the mobile drawer closes itself with it). */
   onNavigate?: () => void;
 };
 
-export function NavLinks({ currentPath, onNavigate }: NavLinksProps) {
+type EntryProps = {
+  entry: NavEntry;
+  position: NavPosition | null;
+  collapsed: boolean;
+  opened: readonly string[];
+  onToggle: (section: string) => void;
+  onNavigate?: () => void;
+};
+
+function Entry({ entry, position, collapsed, opened, onToggle, onNavigate }: EntryProps) {
   const { t } = useTranslation();
-  const permissions = usePermissions();
-  const allowed = (item: NavItem) => mayListRoute(item.href, permissions.can);
-  const selfService = useSelfServiceOnly();
-  const approves = useSomethingToApprove(selfService, currentPath);
-  const groups = (selfService ? (approves ? withInbox(SELF_SERVICE_NAV) : SELF_SERVICE_NAV) : NAV_GROUPS)
-    .map((group) => ({ ...group, items: group.items.filter(allowed) }))
-    .filter((group) => group.items.length > 0);
+  const listId = useId();
+  const { icon: Icon, pages = [], href } = entry;
+  const label = t(entry.labelKey);
+  const current = position?.entry === entry;
+  // On its own page the entry itself is the current link; on every other page of it the list is open.
+  const own = current && href !== undefined && position.href === href;
+  const mustOpen = entry.alwaysOpen || (current && !own);
+  const hasList = !collapsed && pages.length > 0;
+  const listShown = hasList && (mustOpen || opened.includes(entry.labelKey));
+  const look = !current ? 'none' : collapsed || (own && !entry.outlined) || (!own && !listShown) ? 'filled' : 'outlined';
+  const badge = entry.badge ?? (listShown ? undefined : pages.find((page) => page.badge)?.badge);
   return (
-    <nav aria-label={t('nav.label')} className="flex flex-col gap-4 p-2">
-      {groups.map((group, index) => {
-        const headingId = group.labelKey ? `nav-group-${index}` : undefined;
-        return (
-          <div key={group.labelKey ?? index} className="flex flex-col gap-1">
-            {group.labelKey ? (
-              // A label, not a heading: the page's own <h1> stays the first heading users reach.
-              <p id={headingId} className="px-3 pt-2 text-xs font-semibold text-muted-foreground">
-                {t(group.labelKey)}
-              </p>
-            ) : null}
-            <ul aria-labelledby={headingId} className="flex flex-col gap-1">
-              {group.items.map(({ href, labelKey, icon: Icon, exact, also, badge }) => {
-                const current = exact
-                  ? currentPath.replace(/\/+$/, '') === href
-                  : isCurrentPath(href, currentPath) || (also ?? []).some((path) => isCurrentPath(path, currentPath));
-                return (
-                  <li key={href}>
-                    <Link
-                      href={href}
-                      aria-current={current ? 'page' : undefined}
-                      className={navItemVariants({ current })}
-                      onClick={onNavigate}
-                    >
-                      <Icon className="size-4" aria-hidden="true" />
-                      {t(labelKey)}
-                      {badge === 'tasks' ? (
-                        <>
-                          {' '}
-                          <TaskNavBadge />
-                        </>
-                      ) : null}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        );
-      })}
+    <li>
+      <div className="relative">
+        <Link
+          href={hrefOf(entry)}
+          // With its pages in sight, the page itself is one of them.
+          aria-current={current ? (listShown && !own ? 'true' : 'page') : undefined}
+          title={collapsed ? label : undefined}
+          className={cn(navItemVariants({ look }), hasList && !mustOpen && 'pe-10')}
+          onClick={onNavigate}
+        >
+          <Icon className="size-4.5 shrink-0" aria-hidden="true" />
+          <span className={collapsed ? 'sr-only' : undefined}>{label}</span>
+          {badge ? (
+            <>
+              {' '}
+              <TaskNavBadge dot={collapsed} />
+            </>
+          ) : null}
+        </Link>
+        {hasList && !mustOpen ? (
+          <button
+            type="button"
+            aria-expanded={listShown}
+            aria-controls={listId}
+            aria-label={t('nav.sectionPages', { section: label })}
+            onClick={() => onToggle(entry.labelKey)}
+            className={cn(
+              'absolute inset-y-0 end-0 flex w-9 items-center justify-center pointer-coarse:w-11',
+              look === 'filled' ? 'text-nav-active-foreground' : 'text-nav-muted-foreground hover:text-nav-foreground',
+              focusRingClasses,
+            )}
+          >
+            <ChevronLeftIcon className={cn('size-4', listShown ? '-rotate-90' : 'ltr:rotate-180')} aria-hidden="true" />
+          </button>
+        ) : null}
+      </div>
+      {hasList ? (
+        <ul id={listId} hidden={!listShown} aria-label={label} className="ms-4.75 my-1 border-s border-nav-line ps-3">
+          {pages.map((page) => {
+            const here = current && position.href === page.href;
+            return (
+              <li key={page.href}>
+                <Link
+                  href={page.href}
+                  aria-current={here ? 'page' : undefined}
+                  className={navItemVariants({ look: here ? 'filled' : 'none', level: 'page' })}
+                  onClick={onNavigate}
+                >
+                  {t(page.labelKey)}
+                  {page.badge && listShown ? (
+                    <>
+                      {' '}
+                      <TaskNavBadge />
+                    </>
+                  ) : null}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
+/** Moves only the box, never the page (`scrollIntoView` may move both). */
+function showInBox(box: HTMLElement, item: Element): void {
+  const frame = box.getBoundingClientRect();
+  const { top, bottom } = item.getBoundingClientRect();
+  if (top < frame.top) box.scrollTop -= frame.top - top;
+  else if (bottom > frame.bottom) box.scrollTop += bottom - frame.bottom;
+}
+
+/** The menu itself: the side menu and the drawer of a phone show the same one. */
+export function NavLinks({ currentPath, collapsed = false, onNavigate }: NavLinksProps) {
+  const { t } = useTranslation();
+  const menu = useNavMenu(currentPath);
+  const position = positionOf(menu, currentPath);
+  const [opened, onToggle] = useOpenSections();
+  const shared = { position, collapsed, opened, onToggle, onNavigate };
+  const list = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    // The current page is in sight in a list longer than the window.
+    const item = list.current?.querySelector('[aria-current="page"]');
+    if (list.current && item) showInBox(list.current, item);
+  }, [currentPath, collapsed]);
+  return (
+    // The list scrolls above the foot, which stays in sight. In a very low window (`short`) all of it scrolls.
+    <nav aria-label={t('nav.label')} className="flex min-h-0 flex-1 flex-col short:overflow-y-auto">
+      <ul ref={list} className="nav-list min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 pt-4.5 pb-2 short:flex-none short:overflow-visible">
+        {menu.entries.map((entry) => (
+          <Entry key={entry.labelKey} entry={entry} {...shared} />
+        ))}
+      </ul>
+      <div className="shrink-0 border-t border-nav-border px-3 py-2">
+        {menu.foot.length > 0 ? (
+          <ul>
+            {menu.foot.map((entry) => (
+              <Entry key={entry.labelKey} entry={entry} {...shared} />
+            ))}
+          </ul>
+        ) : null}
+        <p className={cn('flex items-center p-2 text-xs text-nav-muted-foreground', collapsed ? '-mx-3 justify-center px-0' : 'justify-between gap-2')}>
+          <span className={collapsed ? 'sr-only' : undefined}>{t('nav.poweredBy')}</span>{' '}
+          <span className="font-semibold text-primary">{t('nav.maker')}</span>
+        </p>
+      </div>
     </nav>
   );
 }

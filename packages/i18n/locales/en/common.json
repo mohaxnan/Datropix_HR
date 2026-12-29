@@ -27,14 +27,18 @@
     "label": "Main navigation",
     "openMenu": "Menu",
     "close": "Close",
+    "fullMenu": "Full menu",
+    "expand": "Expand the menu",
+    "collapse": "Collapse the menu",
+    "poweredBy": "Powered by",
+    "maker": "Datropix",
     "path": "Page path",
     "sectionPages": "{{section}} pages",
-    "home": "Today",
+    "home": "Home",
     "tasks": "Tasks",
     "tasksBadge": "({{n}} overdue or due today)",
-    "reports": "Reports",
+    "reports": "Analytics",
     "me": {
-      "group": "My self-service",
       "home": "My page",
       "schedule": "My schedule",
       "payslips": "My payslips",
@@ -44,7 +48,7 @@
     },
     "people": {
       "group": "People",
-      "employees": "Employees",
+      "employees": "Employee list",
       "org": "Organization chart",
       "structure": "Structure overview",
       "chart": "People chart",
@@ -68,14 +72,13 @@
       "letters": "My letters"
     },
     "leave": {
-      "group": "Leave",
       "mine": "My leave",
       "calendar": "Team calendar",
       "balances": "Leave balances",
       "admin": "Leave types and holidays"
     },
     "time": {
-      "group": "Attendance",
+      "group": "Attendance and leave",
       "mine": "My attendance",
       "board": "Daily attendance",
       "punches": "Punches",
@@ -89,15 +92,16 @@
     },
     "payroll": {
       "group": "Payroll",
+      "section": "Payroll",
+      "run": "Payroll runs",
       "month": "Payroll month",
       "runs": "Payroll runs",
       "corrections": "Payslip corrections",
       "names": "Addition and deduction names",
       "loans": "Loans",
-      "eos": "End of service"
+      "eos": "Final settlement"
     },
     "admin": {
-      "group": "Company admin",
       "company": "Company profile",
       "settings": "Settings",
       "audit": "Audit log",

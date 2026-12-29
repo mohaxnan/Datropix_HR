@@ -7,6 +7,9 @@
 /* The Keycloak login theme (T-0095) is served by Keycloak, not by this bundle. */
 @source not "../../keycloak-theme";
 
+/* A window too low for a menu with a fixed foot (a phone on its side, a high zoom). */
+@custom-variant short (@media (height < 26rem));
+
 @layer base {
   * {
     border-color: var(--color-border);
@@ -108,6 +111,10 @@
 }
 
 @layer components {
+  .nav-list {
+    scrollbar-width: thin;
+  }
+
   /* The drawn riyal symbol in a line of text: as deep as the digits beside it need, in every size (q977-5). */
   .riyal-sign {
     vertical-align: -0.125em;

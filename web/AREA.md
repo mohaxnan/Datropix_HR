@@ -15,7 +15,7 @@ data; every rule lives in the API. It reaches the API only through the generated
 | `src/app/App.tsx` | `ROUTES` path → page (each page a `lazy()` chunk), `routeFor` (unknown path → NotFoundPage), `LoadingState` as the chunk fallback | routing tests |
 | `src/app/router.tsx` | minimal History-API router (T-0096): `usePathname`, `navigate(path, { replace })`, `Link`, `isCurrentPath` — no router dependency | App, NavLinks, pages |
 | `src/app/i18n.ts` | `createI18n()`, `LOCALE_STORAGE_KEY` (`datropix.locale`), keeps `<html lang dir>` in step | tests, LanguageSwitcher |
-| `src/app/layout/` | AppShell, SideNav (inline-start), MobileNav drawer (today's date below `sm`, T-0060), NavLinks, TopBar (TodayDate from `sm` + ApiStatus + LanguageSwitcher), `deferredControls` (the top-bar menus + drawer load as their own chunk after the start-up JS, a same-size placeholder meanwhile; `deferredControl`: a failed load hides only that control, retried on the next navigation) | every page |
+| `src/app/layout/` | AppShell, the menu (T-0281: `navModel.ts` = entries, order, what belongs where, `positionOf`; `useNavMenu` = what the reader may see; `NavLinks` draws it for `SideNav` (inline-start; open or collapsed, kept per device by `deviceChoice.ts`, as are the opened sections, `useOpenSections`) and for the MobileNav drawer (today's date below `sm`, T-0060)); its colours are the `nav-*` tokens, no other part uses them; TopBar (TodayDate from `sm` + ApiStatus + LanguageSwitcher), `deferredControls` (the top-bar menus + drawer load as their own chunk after the start-up JS, a same-size placeholder meanwhile; `deferredControl`: a failed load hides only that control, retried on the next navigation) | every page |
 | `src/lib/themeScope.tsx` | The look agreed for payroll only (T-0278): `AppShell` sets the scope on the page area for `/payroll/**`; dialogs, drawers and menus carry it (`useThemeScope`). Values: `payrollScope` in `packages/design-tokens`. Chip, page head and riyal symbol (`ui/badge.tsx`, `PageHeader`, `Riyal`) follow it. No other page changes; a new one joins only when the Owner agreed on it | shell, `components/ui`, payroll |
 | `src/app/layout/PayrollTabs.tsx` | The payroll lists as tabs above the page, inside that scope only | AppShell |
 | `src/components/ui/` | shadcn primitives adapted to tokens + logical CSS; `dialog.tsx` (centered `DialogContent`, inline-end `DrawerContent`), `field.tsx` (`Field`, `Input`, `Select`, `InlineMessage`) (T-0096) | all components |
@@ -64,7 +64,7 @@ data; every rule lives in the API. It reaches the API only through the generated
 | W11 | A crash shows a translated message, never a blank page | `src/app/AppErrorBoundary.test.tsx` → `shows an Arabic message instead of a blank page, and reloads on request` |
 
 ## 4. How to change things safely
-- **Add a page:** folder in `src/modules/<module>/`, `lazy()` import in `App.tsx`, nav entry in `layout/NavLinks`,
+- **Add a page:** folder in `src/modules/<module>/`, `lazy()` import in `App.tsx`, nav entry in `layout/navModel.ts`,
   strings in the module's LAZY namespace (`packages/i18n/AREA.md` §4; only nav labels in `common`), all states from
   `src/components/states/`. Never import a module file from the shell (`app/`, `layout/`, `components/`) — anything
   the shell imports lands in the start-up JS. Run test + lint + build (bundle budget). A shell control that needs a

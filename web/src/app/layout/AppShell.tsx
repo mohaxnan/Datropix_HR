@@ -31,7 +31,7 @@ export function AppShell({ children, currentPath = window.location.pathname }: A
     if (!paySettings) rememberPlace(`${currentPath}${search}`);
   }, [paySettings, currentPath, search]);
   return (
-    <div className="flex min-h-dvh bg-background text-foreground">
+    <div className="group/shell flex min-h-dvh bg-background text-foreground">
       <a
         href={`#${MAIN_CONTENT_ID}`}
         className="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-50 focus:rounded-input focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"

@@ -1,6 +1,7 @@
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { NavLinks } from '@/app/layout/NavLinks';
+import { SECTIONS_STORAGE_KEY } from '@/app/layout/useOpenSections';
 import { SessionProvider } from '@/modules/auth/session';
 import { testSession } from '@/test/apiStub';
 import { errorResponse, fakeApi, jsonResponse, renderScreen } from '@/test/fakeApi';
@@ -32,6 +33,10 @@ function renderNav(answer: () => Response) {
 }
 
 describe('menu shows a page only to those who may open it (own effective permissions, spec 06 D4)', () => {
+  // Every section is open, so that each page of the menu is in sight.
+  beforeEach(() => window.localStorage.setItem(SECTIONS_STORAGE_KEY, 'nav.home,nav.approvals.group,nav.people.group,nav.time.group'));
+  afterEach(() => window.localStorage.clear());
+
   it('hides gated pages the user may not open; one «الإعدادات» entry for the admin pages (T-0146)', async () => {
     const requests = renderNav(() => jsonResponse(200, effective(['platform.company.read'])));
     await waitFor(() => expect(screen.queryByRole('link', { name: 'الموظفون' })).not.toBeInTheDocument());
@@ -117,7 +122,7 @@ describe('«الموافقات» in the menu of an employee', () => {
   }
   const inbox = (items: unknown[]) => () => jsonResponse(200, { items, page: { has_more: false, next_cursor: null } });
 
-  it('is listed after «طلباتي» when a request waits for him', async () => {
+  it('is listed after his requests when a request waits for him', async () => {
     const requests = renderEmployeeNav(inbox([{ id: 'r' }]));
     // Until the session is known the full menu is drawn; the employee's own menu has no employee list.
     await waitFor(() => expect(screen.queryByRole('link', { name: 'الموظفون' })).not.toBeInTheDocument());

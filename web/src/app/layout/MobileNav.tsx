@@ -8,7 +8,7 @@ import { NavLinks } from './NavLinks';
 
 /**
  * Below `md`: a menu button at the inline-start of the top bar opens a drawer from the
- * inline-start edge (right in Arabic) with the same links as the side nav. Below `sm` it also shows today's
+ * inline-start edge (right in Arabic) with the same menu as the side nav. Below `sm` it also shows today's
  * date, which the top bar has no room for there (T-0060).
  */
 export function MobileNav({ currentPath }: { currentPath: string }) {
@@ -27,10 +27,7 @@ export function MobileNav({ currentPath }: { currentPath: string }) {
           <SheetTitle className="text-base font-semibold text-primary">{t('app.productName')}</SheetTitle>
         </div>
         <TodayDate placement="menu" />
-        {/* The drawer is as high as the window and the menu is longer: it scrolls here, under the title. */}
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <NavLinks currentPath={currentPath} onNavigate={() => setOpen(false)} />
-        </div>
+        <NavLinks currentPath={currentPath} onNavigate={() => setOpen(false)} />
       </SheetContent>
     </Sheet>
   );
