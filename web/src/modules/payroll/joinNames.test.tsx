@@ -165,7 +165,7 @@ describe('the legal basis of a deduction', () => {
     expect(within(row('بدل مناسبة')).queryByText(/سند/)).toBeNull();
     await user.click(within(row(TILL)).getByRole('button', { name: /^عدّل الاسم/ }));
     expect(dialog().queryByLabelText(/ملاحظة على السند/)).toBeNull();
-    await user.selectOptions(dialog().getByLabelText(/السند النظامي للحسم/), 'COURT_ORDER');
+    await user.selectOptions(dialog().getByLabelText(/السند النظامي للاستقطاع/), 'COURT_ORDER');
     expect(dialog().getByText('دين على الموظف صدر به حكم قضائي.')).toBeInTheDocument();
     await user.type(dialog().getByLabelText(/ملاحظة على السند/), 'حكم رقم 1');
     await user.click(dialog().getByRole('button', { name: 'احفظ الاسم' }));
@@ -173,7 +173,7 @@ describe('the legal basis of a deduction', () => {
     expect(await screen.findByText(`حُفظ «${TILL}».`)).toBeInTheDocument();
     expect(within(row(TILL)).getByText('السند: حكم قضائي')).toBeInTheDocument();
     await user.click(within(row(TILL)).getByRole('button', { name: /^عدّل الاسم/ }));
-    await user.selectOptions(dialog().getByLabelText(/السند النظامي للحسم/), '');
+    await user.selectOptions(dialog().getByLabelText(/السند النظامي للاستقطاع/), '');
     await user.click(dialog().getByRole('button', { name: 'احفظ الاسم' }));
     await waitFor(() => expect(within(row(TILL)).getByText('لم يُسجَّل سند')).toBeInTheDocument());
     expect(sent).toEqual([{ legal_basis: 'COURT_ORDER', legal_basis_note: 'حكم رقم 1' }, { legal_basis: null }]);
@@ -200,7 +200,7 @@ describe('the hints in the run', () => {
     await api.add({ code: 'NAME_DEMO2' }, 1);
     api.db.entryNames[1]!.legal_basis = 'WRITTEN_CONSENT';
     const { user } = await open(api);
-    const line = await (await openNotes(user)).findByText(/حسمان يستحقان التأكد/);
+    const line = await (await openNotes(user)).findByText(/استقطاعان يستحقان التأكد/);
     expect(line).toHaveTextContent('تذكير فقط، ولا يوقف المسير');
     expect(line.closest('[role="alert"]')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'اعرض البنود' }));

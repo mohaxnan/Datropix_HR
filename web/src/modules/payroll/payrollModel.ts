@@ -290,9 +290,23 @@ export function notPricedText(t: TFunction, { early, short, missing, overtime }:
     .join(' · ');
 }
 
-/** A warning of a payslip in words; an unknown code is shown as it is, never dropped. */
-export function warningText(t: TFunction, payslip: Pick<Payslip, 'facts'>, code: string): string {
-  return t(`warning.${code}`, { defaultValue: code, items: code === 'ATTENDANCE_NOT_PRICED' ? notPricedText(t, notPricedOf(payslip)) : '' });
+/** Said once the run is sent or locked: the same without what to do before that. */
+const SAID_CLOSED: ReadonlySet<string> = new Set([
+  'ATTENDANCE_NOT_PRICED',
+  'NO_ATTENDANCE_RECORDED',
+  'ATTENDANCE_PARTIAL',
+  'ATTENDANCE_NOT_CONFIRMED',
+  'ATTENDANCE_SOURCE_CHANGED',
+  'OVERTIME_TWICE',
+  'NET_NEGATIVE',
+  'MANUAL_DEDUCTIONS_OVER_HALF_WAGE',
+  'ATTENDANCE_DIFFERENCE_NEEDS_CONSENT',
+]);
+export const warningKey = (code: string, open: boolean): string => `${!open && SAID_CLOSED.has(code) ? 'warningClosed' : 'warning'}.${code}`;
+
+/** A warning of a payslip in words; an unknown code is shown as it is, never dropped. `open` = the run can still be changed. */
+export function warningText(t: TFunction, payslip: Pick<Payslip, 'facts'>, code: string, open: boolean): string {
+  return t(warningKey(code, open), { defaultValue: code, items: code === 'ATTENDANCE_NOT_PRICED' ? notPricedText(t, notPricedOf(payslip)) : '' });
 }
 
 /** The run's totals over the payslips with that warning, or null when there is none. */

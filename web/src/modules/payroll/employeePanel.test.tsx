@@ -71,7 +71,7 @@ describe("the employee's panel", () => {
     expect(earnings.getByRole('row', { name: /بند ثابت للموظف/ })).toBeInTheDocument();
     expect(earnings.getByRole('row', { name: /أُدخل هذا الشهر · 2:00 ساعة.* ملاحظة: جرد/ })).toBeInTheDocument();
     expect(panel.getByText(/قيمة ساعة العمل الإضافي: أجر الساعة كاملًا/)).toBeInTheDocument();
-    const deductions = within(panel.getByRole('table', { name: 'الحسميات' }));
+    const deductions = within(panel.getByRole('table', { name: 'الاستقطاعات' }));
     expect(deductions.getByRole('row', { name: /أُدخل هذا الشهر ملاحظة: فاتورة نوفمبر 50\.00/ })).toBeInTheDocument();
     expect(panel.getByRole('button', { name: /^إجمالي الدفع/ })).toHaveTextContent((api.slip().net_amount / 100).toLocaleString('en-US', { minimumFractionDigits: 2 }));
     expect(panel.queryByText(/أعد الحساب|تعيد الحساب/)).toBeNull();
@@ -87,13 +87,13 @@ describe("the employee's panel", () => {
     await api.calculate();
     const { user, panel } = await api.open();
     expect(panel.getByText('لم يُدخل شيء لهذا الموظف هذا الشهر.')).toBeInTheDocument();
-    await user.click(panel.getByRole('button', { name: `أضف: حسم (${api.name})` }));
-    const form = within(await screen.findByRole('dialog', { name: `حسم من راتب ${api.name}` }));
+    await user.click(panel.getByRole('button', { name: `أضف: استقطاع (${api.name})` }));
+    const form = within(await screen.findByRole('dialog', { name: `استقطاع من راتب ${api.name}` }));
     await user.type(form.getByRole('combobox', { name: /^النوع/ }), 'كسر جهاز');
     await user.type(form.getByLabelText(/المبلغ بالريال/), '75');
-    await confirmWith(user, form, 'احفظ الحسم');
+    await confirmWith(user, form, 'احفظ الاستقطاع');
     const item = await panel.findByRole('listitem');
-    expect(item).toHaveTextContent(/كسر جهاز \(حسم\)\s*75\.00 ر\.س\s*لم يُحسب بعد/);
+    expect(item).toHaveTextContent(/كسر جهاز \(استقطاع\)\s*75\.00 ر\.س\s*لم يُحسب بعد/);
     expect(panel.getByText(/الصافي هنا لا يشملها/)).toBeInTheDocument();
 
     await user.click(within(item).getByRole('button', { name: /^تعديل/ }));

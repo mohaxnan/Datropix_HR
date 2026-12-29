@@ -11,6 +11,7 @@ import { entriesOfLine, lineSource } from './lineSource';
 import { OvertimeRow } from './OvertimeExplanation';
 import { PAYROLL_PATHS } from './paths';
 import { PaymentBlock } from './payments/PaymentBlock';
+import { isOpenRun } from './entryMonth';
 import { carriedOf, formatHours, linesOfKind, warningText } from './payrollModel';
 import { ENTRY_KINDS, type EntryKind, type PayLine, type Payslip, type RunEntry } from './payrollTypes';
 import { Sar } from './payrollUi';
@@ -96,7 +97,7 @@ export function EmployeePayPanel({
             </>
           ) : null}
           <PayDetails {...pay} />
-          {payslip ? <PayWarnings payslip={payslip} /> : null}
+          {payslip ? <PayWarnings payslip={payslip} open={isOpenRun(run)} /> : null}
         </div>
       </DrawerContent>
     </Dialog>
@@ -169,14 +170,14 @@ export function PayDetails({ employeeId, name, payslip, onAdd, items, ...list }:
   );
 }
 
-export function PayWarnings({ payslip }: { payslip: Payslip }) {
+export function PayWarnings({ payslip, open }: { payslip: Payslip; /** The run can still be changed. */ open: boolean }) {
   const { t } = usePayrollTranslation();
   if (payslip.warnings.length === 0) return null;
   return (
     <Section title={t('payslip.warnings')}>
       <ul className="list-disc ps-5 text-sm text-warning-fg">
         {payslip.warnings.map((warning) => (
-          <li key={warning}>{warningText(t, payslip, warning)}</li>
+          <li key={warning}>{warningText(t, payslip, warning, open)}</li>
         ))}
       </ul>
     </Section>

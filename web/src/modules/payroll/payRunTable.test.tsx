@@ -77,7 +77,7 @@ describe('the grouped table (wide screen, the default)', () => {
     const grid = await table();
     const [bandRow, columnRow] = grid.getAllByRole('row');
     // The salary and the additions are the server's groups (slice 3): a band and a total each.
-    await waitFor(() => expect(within(bandRow!).getAllByRole('columnheader').slice(1).map((cell) => cell.textContent)).toEqual(['الراتب والبدلات', 'الإضافات', 'الخصومات', 'ملخص الراتب']));
+    await waitFor(() => expect(within(bandRow!).getAllByRole('columnheader').slice(1).map((cell) => cell.textContent)).toEqual(['الراتب والبدلات', 'الإضافات', 'الاستقطاعات', 'ملخص الراتب']));
     const bands = within(bandRow!).getAllByRole('columnheader').slice(1);
     bands.forEach((cell) => expect(cell).toHaveAttribute('scope', 'colgroup'));
     // The employee has a band and a head of his own; every other head is under exactly one band.
@@ -97,7 +97,7 @@ describe('the grouped table (wide screen, the default)', () => {
     expect(additions).toContain('مكافأة');
     expect(additions.at(-1)).toBe('إجمالي الإضافات');
     expect(deductions.some((head) => /التأمينات/.test(head ?? ''))).toBe(true);
-    expect(deductions.at(-1)).toBe('إجمالي الخصومات');
+    expect(deductions.at(-1)).toBe('إجمالي الاستقطاعات');
     // The net stands last, alone (T-0278 S2).
     expect(under(3)).toEqual(['الصافي']);
     // Every row of the body and the total has one cell per head, plus the employee.
@@ -113,7 +113,7 @@ describe('the grouped table (wide screen, the default)', () => {
     await waitFor(() => expect(grid.getByRole('columnheader', { name: 'إجمالي الإضافات' })).toBeInTheDocument());
     const row = within(grid.getByRole('row', { name: new RegExp(page.person.full_name_ar) }));
     const amount = (halalas: number, column: string) => new RegExp(`^${formatSar(halalas).replace(/[.]/g, '\\.')}.*${column}`);
-    expect(row.getByRole('button', { name: amount(slip.deduction_amount, 'إجمالي الخصومات') })).toBeInTheDocument();
+    expect(row.getByRole('button', { name: amount(slip.deduction_amount, 'إجمالي الاستقطاعات') })).toBeInTheDocument();
     expect(row.getByRole('button', { name: amount(25_000, 'إجمالي الإضافات') })).toBeInTheDocument();
     expect(row.getByRole('button', { name: amount(slip.gross_amount - 25_000, 'إجمالي الراتب') })).toBeInTheDocument();
     // An item without a column yet is added in the total; the bonus has its own "+" in its column.
@@ -166,13 +166,13 @@ describe('the grouped table (wide screen, the default)', () => {
     expect(cellOf(mine, 'إجمالي الراتب')).toContain(formatSar(ROW.fixed_pay));
     expect(cellOf(mine, 'إجمالي الإضافات')).toContain(formatSar(ROW.additions));
     expect(cellOf(mine, 'إجمالي الاستحقاقات')).toContain(formatSar(ROW.gross));
-    expect(cellOf(mine, 'إجمالي الخصومات')).toContain(formatSar(ROW.deductions));
+    expect(cellOf(mine, 'إجمالي الاستقطاعات')).toContain(formatSar(ROW.deductions));
     // The whole run: the total row is the server's own sum.
     const last = grid.getAllByRole('row').at(-1)!;
     expect(cellOf(last, 'إجمالي الراتب')).toContain(formatSar(RUN.fixed_pay));
     expect(cellOf(last, 'إجمالي الإضافات')).toContain(formatSar(RUN.additions));
     expect(cellOf(last, 'إجمالي الاستحقاقات')).toContain(formatSar(RUN.gross));
-    expect(cellOf(last, 'إجمالي الخصومات')).toContain(formatSar(RUN.deductions));
+    expect(cellOf(last, 'إجمالي الاستقطاعات')).toContain(formatSar(RUN.deductions));
   });
 
   it('a reader with the payroll right only adds the employee\'s department and job title from the payslip list', async () => {

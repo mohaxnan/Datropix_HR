@@ -59,6 +59,14 @@ function onePerPage(over: { broken?: boolean } = {}) {
 
 beforeEach(() => window.localStorage.clear());
 
+it.each(['/payroll/runs', '/payroll/runs/groups/0e000000-0000-4000-8000-00000000000a'])('%s without the right to read payroll is the no-permission page, and asks for nothing (F9)', async (path) => {
+  const asked: string[] = [];
+  const api = setup([http.all('*/v1/*', ({ request }) => void asked.push(request.url))]);
+  show(api, grantedPermissions([PERMISSION.employeeRead]), path);
+  expect(await screen.findByText('لا تملك صلاحية لعرض هذه الصفحة')).toBeInTheDocument();
+  expect(asked).toEqual([]);
+});
+
 describe('the runs over several pages', () => {
   it('a run on the last page is on the screen: its month is not offered a second time', async () => {
     const { api, asked } = onePerPage();

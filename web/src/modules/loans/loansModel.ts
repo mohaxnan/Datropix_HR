@@ -290,7 +290,7 @@ const FIELD_ERRORS: Readonly<Record<string, string>> = {
 };
 
 /** Refusals of the loan's state, not of a field → a sentence saying what happened and what to do. */
-const REFUSALS: readonly string[] = [
+export const REFUSALS: readonly string[] = [
   'OWN_LOAN',
   'CONSENT_REQUIRED',
   'CONSENT_REFUSED',
@@ -327,7 +327,7 @@ const REFUSALS: readonly string[] = [
 ];
 
 /** The same code means something else on these fields: the request or the payout record, not the schedule. */
-const ABOUT: Readonly<Record<string, string>> = {
+export const ABOUT: Readonly<Record<string, string>> = {
   // A payment answers a request that is not approved any more.
   'change_request_id NOT_APPROVED': 'refused.REQUEST_NOT_APPROVED',
   'status NOT_OPEN': 'refused.REQUEST_ENDED',

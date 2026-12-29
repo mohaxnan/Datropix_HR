@@ -145,7 +145,7 @@ describe('the pages in the menu', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'مكونات الراتب' })).toBeInTheDocument();
     expect(tabs().map((tab) => [tab.textContent, tab.getAttribute('aria-current')])).toEqual([
       ['الأجور المتغيرة', null],
-      ['الخصومات', null],
+      ['الاستقطاعات', null],
       ['التأمينات الاجتماعية', 'page'],
     ]);
   });
@@ -153,16 +153,16 @@ describe('the pages in the menu', () => {
   it('additions and deductions have an address each', async () => {
     const { user } = openSection('/admin/settings/pay-components?tab=additions', PAY);
     expect(await screen.findByRole('heading', { name: 'إضافات متغيرة' })).toBeInTheDocument();
-    await user.click(screen.getByRole('link', { name: 'الخصومات' }));
-    expect(await screen.findByRole('heading', { name: 'خصومات متغيرة' })).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'الاستقطاعات' }));
+    expect(await screen.findByRole('heading', { name: 'استقطاعات متغيرة' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'إضافات متغيرة' })).toBeNull();
   });
 
   it('who may not change the names of the company sees the rates only, on every address', async () => {
     openSection('/admin/settings/pay-components?tab=deductions', ['payroll.run.read']);
     expect(await screen.findByRole('heading', { level: 1, name: 'مكونات الراتب' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'الخصومات' })).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'خصومات متغيرة' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'الاستقطاعات' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'استقطاعات متغيرة' })).toBeNull();
   });
 
   it('the payroll settings of the company keep every setting they had, under two headings', async () => {
@@ -184,7 +184,7 @@ describe('the pages in the menu', () => {
     expect(await screen.findByRole('link', { name: 'افتح إعدادات الحضور' })).toHaveAttribute('href', '/admin/settings/attendance');
     reader.unmount();
     openSection('/admin/settings/pay-components?tab=deductions', PAY);
-    await screen.findByRole('heading', { name: 'خصومات متغيرة' });
+    await screen.findByRole('heading', { name: 'استقطاعات متغيرة' });
     expect(screen.queryByRole('link', { name: 'افتح إعدادات الحضور' })).toBeNull();
   });
 

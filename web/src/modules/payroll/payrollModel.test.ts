@@ -33,6 +33,7 @@ import {
   serverErrors,
   validateComponent,
   validateEntry,
+  warningKey,
 } from './payrollModel';
 import type { ComparisonItem, PayLine } from './payrollTypes';
 
@@ -313,6 +314,19 @@ describe('warning texts (T-0182)', () => {
     for (const locale of ['ar', 'en'] as const) {
       const texts: Record<string, string> = payrollResources[locale].warning;
       expect(codes.filter((code) => !texts[code])).toEqual([]);
+    }
+  });
+
+  it('a sent or locked run is not told to recalculate, to review before sending or to enter anything (T-0279 S2d F10)', () => {
+    const toDo = { ar: /أعد (الاحتساب|الحساب)|قبل (الاعتماد|الإرسال)|لا يُرسل/, en: /calculate again|before (approval|you send)|cannot be sent/i };
+    for (const locale of ['ar', 'en'] as const) {
+      const all = payrollResources[locale] as unknown as Record<string, Record<string, string>>;
+      for (const code of Object.keys(all.warning!)) {
+        const [part, name] = warningKey(code, false).split('.') as [string, string];
+        expect(all[part]![name], `${locale} ${code}`).toBeTruthy();
+        expect(all[part]![name], `${locale} ${code}`).not.toMatch(toDo[locale]);
+        expect(warningKey(code, true)).toBe(`warning.${code}`);
+      }
     }
   });
 });

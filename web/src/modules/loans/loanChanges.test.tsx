@@ -100,8 +100,8 @@ describe('HR postpones installments', () => {
   });
 
   it.each([
-    ['ar', 'أجّل أقساطًا', 'تأجيل أقساط', /^السبب/, 'أجّل الأقساط المختارة', /^أحد الأقساط المختارة تركه مسير أُرسل ولم يُقفل بعد، فلم يُؤجَّل شيء/],
-    ['en', 'Postpone installments', 'Postpone installments', /^Reason/, 'Postpone the chosen installments', /^One of the chosen installments was left over by a payroll run which was sent and is not locked yet, so nothing was postponed/],
+    ['ar', 'أجّل أقساطًا', 'تأجيل أقساط', /^السبب/, 'أجّل الأقساط المختارة', /^أحد الأقساط المختارة تركه مسير أُرسل ولم يُقفل بعد، فلم تُؤجَّل الأقساط المختارة/],
+    ['en', 'Postpone installments', 'Postpone installments', /^Reason/, 'Postpone the chosen installments', /^One of the chosen installments was left over by a payroll run which was sent and is not locked yet, so the chosen installments were not postponed/],
   ] as const)('says why an installment that a sent run left over is not postponed (MONTH_CLOSED, %s)', async (locale, press, title, reason, send, said) => {
     const closed = http.post('*/v1/loans/:id/postpone', () =>
       HttpResponse.json({ error: { code: 'CONFLICT', message: 'closed', request_id: 'r-1', details: [{ field: 'month', code: 'MONTH_CLOSED' }] } }, { status: 409 }),
@@ -127,7 +127,7 @@ describe('HR postpones installments', () => {
     loan.schedule_version += 1;
     holdInRun(api.db, loan, 4);
     await user.click(dialog.getByRole('button', { name: 'Postpone the chosen installments' }));
-    expect(await dialog.findByText(/^The loan schedule changed after you opened it, so nothing was saved/)).toBeInTheDocument();
+    expect(await dialog.findByText(/^The loan schedule changed after you opened it, so this change was not saved/)).toBeInTheDocument();
     expect(await dialog.findAllByRole('checkbox')).toHaveLength(2);
     await user.click(dialog.getByRole('button', { name: 'Postpone the chosen installments' }));
     expect(await screen.findByText(/^Postponed\. Installment 5 moved to/)).toBeInTheDocument();

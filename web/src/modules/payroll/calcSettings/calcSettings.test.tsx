@@ -237,7 +237,7 @@ describe('the settings of one pay group', () => {
     offerBoth(api);
     api.store.company = { day_basis: 'CALENDAR_DAYS', proration: null };
     const { user } = await open(api, { group: api.factory.id });
-    expect(screen.getByRole('heading', { level: 1, name: `إعدادات مسير رواتب (${FACTORY})` })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: `إعدادات مسير رواتب (${FACTORY} — ${MOCK_LEGAL_ENTITIES[0]!.name_ar})` })).toBeInTheDocument();
 
     // It states nothing: the company's value holds, and is named in the choice.
     const day = () => card(DAY_BASIS);

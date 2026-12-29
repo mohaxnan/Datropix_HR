@@ -178,7 +178,7 @@ describe('filter', () => {
     him.lines.push({ code: 'LATE', kind: 'DEDUCTION', amount: 100, quantity: null, unit: null, rate_bp: null });
     const { user } = api.show();
     await table();
-    await filterBy(user, 'لديهم إضافات أو خصومات هذا الشهر');
+    await filterBy(user, 'لديهم إضافات أو استقطاعات هذا الشهر');
     expect(shownPeople()).toEqual([him.employee_id]);
   });
 });
@@ -228,7 +228,7 @@ describe('what a tool cannot reach is said', () => {
     him.lines.push({ code: 'BONUS', kind: 'EARNING', amount: 100, quantity: null, unit: null, rate_bp: null });
     const { user } = api.show();
     await table();
-    const box = (await openFilters(user)).getByRole('checkbox', { name: /^لديهم إضافات أو خصومات هذا الشهر/ });
+    const box = (await openFilters(user)).getByRole('checkbox', { name: /^لديهم إضافات أو استقطاعات هذا الشهر/ });
     expect(box).toBeDisabled();
     expect(box.closest('label')).toHaveTextContent('تعذّر تحميل أنواع البنود');
     // The rest of the filter still works, on the same people.
@@ -294,7 +294,7 @@ describe('upload and export', () => {
     const { user } = api.show();
     await table();
     const choices = await exportChoices(user);
-    expect(choices.slice(0, 3)).toEqual(['رفع إضافات وخصومات', 'تنزيل قالب الإدخال', 'تصدير جدول الرواتب']);
+    expect(choices.slice(0, 3)).toEqual(['رفع إضافات واستقطاعات', 'تنزيل قالب الإدخال', 'تصدير جدول الرواتب']);
     expect(choices).toContain('تقرير للطباعة أو PDF');
     // Not locked: there are no transfers yet.
     expect(choices).not.toContain('تصدير بيانات التحويلات');
@@ -309,7 +309,7 @@ describe('upload and export', () => {
     const first = api.show();
     await table();
     const sent = await exportChoices(first.user);
-    expect(sent).not.toContain('رفع إضافات وخصومات');
+    expect(sent).not.toContain('رفع إضافات واستقطاعات');
     expect(sent).not.toContain('تنزيل قالب الإدخال');
     expect(sent.some((name) => name.startsWith('ملف إكسل للمسير كله'))).toBe(true);
     first.unmount();
@@ -379,7 +379,7 @@ describe('the refusals of a file', () => {
     await exportTable(user, 'تنزيل قالب الإدخال');
     expect(await screen.findByText(/^لم يعد المسير مفتوحًا/)).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'تصدير' })).toBeInTheDocument();
-    expect(await exportChoices(user)).not.toContain('رفع إضافات وخصومات');
+    expect(await exportChoices(user)).not.toContain('رفع إضافات واستقطاعات');
     expect(files).toEqual([]);
   });
 

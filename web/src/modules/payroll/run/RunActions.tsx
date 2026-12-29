@@ -578,6 +578,7 @@ export function RunActions({
             <ul className="list-disc ps-5 text-sm text-muted-foreground">
               <li>{t('lock.point1')}</li>
               <li>{t('lock.point2')}</li>
+              <li>{t('lock.point3')}</li>
             </ul>
             <div className="*:my-0">
               <AllowedByCourt items={stops.allowed} />

@@ -41,7 +41,7 @@ import { createCalcSettingsHandlers, dayRulesOf } from './calcSettingsMock';
 import { createPayGroupHandlers, defaultGroupOf, groupIdOfRun, payGroupsOf, refuseAfterUnrunMonth, runGroupFields, runPaysEmployee } from './payGroupsMock';
 import { createTrialHandlers } from './payrollTrialHandlers';
 import { type EntryHistoryMock, createEntryHistoryMock, entryHistoryHandlers, noteEntry, reasonProblem } from './payrollEntryHistoryMock';
-import { createPayrollExportHandlers, peopleShares } from './payrollExportMock';
+import { createPayrollExportHandlers, paidTo, peopleShares } from './payrollExportMock';
 import { createSalaryChangeHandlers, payOn } from './salaryChangeMock';
 import { createSkipHandlers } from './payrollSkipHandlers';
 import type { RunLoans } from './runLoans';
@@ -880,7 +880,8 @@ function rowFacts(db: PayrollDb, slip: Payslip): PayslipEmployee {
     job_title_ar: position?.title_ar ?? null,
     job_title_en: position?.title_en ?? null,
     nationality: employee?.nationality ?? 'SAU',
-    payment_method: employee?.iban ? 'BANK_TRANSFER' : 'NO_BANK_ACCOUNT',
+    payment_method: ['CASH', 'MISSING_ACCOUNT'].includes(paidTo(db, slip.employee_id)) ? 'NO_BANK_ACCOUNT' : 'BANK_TRANSFER',
+    salary_destination: paidTo(db, slip.employee_id),
     hire_date: employee?.hire_date,
     work_location_name_ar: 'المكتب الرئيسي',
     work_location_name_en: 'Head office',

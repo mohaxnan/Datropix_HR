@@ -2191,3 +2191,4 @@
 - Money inside a translated sentence: `<RiyalText>{t(...)}</RiyalText>`; an aria-label keeps the letters. A test then reads such a sentence with `toHaveTextContent`, not `getByText`.
 - `Riyal` is plain inline text (no flex: copying a sentence then breaks its line). Typed text inside a `RiyalText` sentence goes through `typed(...)`.
 - The mock API runs in the page: for pictures of a failure, change the served `loansApi.ts` with a Playwright route (add a line break first, the file ends in a comment).
+- 2026-12-30 T-0279 S2d: a refusal text can stand above a list of saved changes, so it speaks of "this change", never of "nothing" (test over all codes in `loansModel.test.ts`). Warnings of a payslip go through `warningText(…, open)`: a closed run has its own wording (`warningClosed`). Cash = `payMethodOf`, not `payment_method`.

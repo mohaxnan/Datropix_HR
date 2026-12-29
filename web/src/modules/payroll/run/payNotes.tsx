@@ -1,6 +1,6 @@
 import type { LoadState } from '@/lib/apiResult';
 import { isOpenRun } from '../entryMonth';
-import { carriedOf, carriedTotal, notPricedInRun, notPricedOf, notPricedText } from '../payrollModel';
+import { carriedOf, carriedTotal, notPricedInRun, notPricedOf, notPricedText, warningKey } from '../payrollModel';
 import type { PayrollRun, Payslip } from '../payrollTypes';
 import { Sar } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
@@ -61,7 +61,7 @@ export function PayNotes({ run, notes, attendance = true, onWarned }: { run: Pic
   const { notPriced, carried } = notes;
   return (
     <>
-      {attendance ? notes.attendance.map((code) => <p key={code}>{t(`warning.${code}`)}</p>) : null}
+      {attendance ? notes.attendance.map((code) => <p key={code}>{t(warningKey(code, isOpenRun(run)))}</p>) : null}
       {/* Once sent, "review it before sending" is no longer true (T-0231 s2). */}
       {notPriced ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
