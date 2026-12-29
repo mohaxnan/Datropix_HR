@@ -35,14 +35,15 @@ of T-0244 ("our own design"); the server rules of T-0244 stay as they are.
   first. To check: who added an amount, when, and each change of it (audit rows exist, a read may not); the personal
   columns and filters of the table; the figures of the summary and the report; the landing page. Build only the missing reads,
   each with an isolation test and a permission matrix row.
-- **S1 — page frame:** side navigation, page header, colours, sizes and buttons, as shared parts for all pages.
+- **S1 — page frame:** side navigation, page header, colours, sizes and buttons. Merged for all pages (#954); since #961 (Owner, 2026-12-29) only for `/payroll/**`,
+  through the theme scope. The menu and every other page keep their earlier look; no slice changes them without the Owner's agreement.
 - **S2 — run page:** header, stages, attendance state, summaries, both table views with the switch, tabs, search, page sizes, totals.
 - **S3 — people and amounts:** row menu, details of a person, details of an amount, add / edit / delete an amount, edit salary, hold.
 - **S4 — tools:** customise, filter, left-out people, differences from last month, file upload, export, run report.
 - **S5 — payroll landing:** groups, timeline and list, month change, runs of a group, create and set up a group.
 - **S6 — closing check:** every button pressed on the real server, every line of the list closed, the Owner's walk through the demo.
 
-Order: S0 + S1 + S2 first, then S3 and S4 side by side, then S5, S6. T-0279 S1 (server) runs beside S0.
+Order (changed 2026-12-29): S0 + S1 + S2, then S5 (landing page), then S3 and S4 side by side, then S6. T-0279 S1 (server) runs beside S0.
 
 ## Files / areas locked
 - `web/src/modules/payroll/**`, `web/src/app/layout/**` (S1 only), `web/src/mocks/payroll*.ts`, `packages/i18n/locales/{ar,en}/payroll.json`
