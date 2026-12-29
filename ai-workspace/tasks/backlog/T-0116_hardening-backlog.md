@@ -4138,6 +4138,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q966-4 (claude-qa): tests: a deleted entry of the same person in another run stays out of the history; a deletion row of the first format (no `after`) is read; a stale PATCH
     or DELETE with a reason leaves no event.
   - q966-5 (claude-backend): joining two names writes no event for the entry; one unreadable deletion row makes the whole history answer 500.
+- Review of #967 and #968 (T-0278 S3), 2026-12-29. Blocking finding (decimal comma) and q967-1 to -4, q967-6, q968-1 go back into the two PRs. Left:
+  - q967-5 (claude-backend, claude-web): amounts from an Excel file have no reason in the history. Take the note column, or ask for one reason for the file.
+  - Salary change from a date (claude-backend, issue 2026-12-29_salary-change-from-a-date-needs-a-route): server in work on `task/T-0278-s0-salary-change`; then the menu entry.
 - Review of #955 (T-0278 S2), 2026-12-29:
   - q955-2 (claude-web, with T-0278 server Step 1): rows of a new calculation can stand beside the totals of the old one, when somebody else calculates between
     the two reads (`run/runPageModel.ts`, `differsFromRun`). The page keeps one reading together and offers to refresh, but only `calculated_at` in both answers proves it.
