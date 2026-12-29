@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import type { ApiFailure } from '@/lib/apiResult';
+import type { Salary } from './salaryApi';
+import { effectOf, isChanged, laterShown, movedParts, newParts, newTotal, partsOf, paysWhatWasSent, readAmount, refusalOf, toInput } from './salaryModel';
+
+const transport = { id: 'a-1', code: 'TRANSPORT', name_ar: 'بدل النقل', name_en: 'Transport allowance', amount: 50_000, effective_from: '2026-01-01', effective_to: null };
+const phone = { ...transport, id: 'a-2', code: 'PHONE', name_ar: 'بدل الاتصال', name_en: 'Phone allowance', amount: 30_000 };
+const salary: Salary = {
+  employee_id: 'e-1',
+  on: '2027-03-10',
+  contract_id: 'c-1',
+  basic_salary: 800_000,
+  housing_allowance: 200_000,
+  other_allowances: 0,
+  allowances: [transport, phone],
+  monthly_total: 1_080_000,
+  later: [],
+  earliest_change: '2027-03-01',
+  can_change_allowances: true,
+  version: 'v1',
+};
+const refused = (details: ApiFailure['details'], code: ApiFailure['code'] = 'CONFLICT'): ApiFailure => ({ kind: 'error', code, requestId: 'r', details });
+
+describe('what is typed', () => {
+  it.each([
+    ['12,50', null],
+    ['1,250', 125_000],
+    ['1,250.50', 125_050],
+    ['١٢٫٥٠', 1_250],
+    ['0', 0],
+    ['', null],
+    ['-5', null],
+    ['12.505', null],
+    ['1000000000', 100_000_000_000],
+    ['1000000000.01', null],
+  ])('%s', (text, halalas) => expect(readAmount(text)).toBe(halalas));
+
+  it('basic, housing, his allowances, the rest; the total is their sum in halalas', () => {
+    expect(partsOf(salary).map(({ key }) => key)).toEqual(['basic_salary', 'housing_allowance', 'allowance:TRANSPORT', 'allowance:PHONE', 'other_allowances']);
+    expect(newTotal(newParts(salary, {}))).toBe(salary.monthly_total);
+    expect(isChanged(newParts(salary, { basic_salary: '8,000.00' }))).toBe(false);
+    const parts = newParts(salary, { basic_salary: '8000.10', 'allowance:PHONE': '0' });
+    expect(newTotal(parts)).toBe(1_050_010);
+    expect(isChanged(parts)).toBe(true);
+    expect(newTotal(newParts(salary, { basic_salary: '12,50' }))).toBeNull();
+  });
+
+  it('sends every part, also what is the same, over the version that was read', () => {
+    expect(toInput(salary, newParts(salary, { 'allowance:PHONE': '0' }), ' ترقية ', true)).toEqual({
+      effective_from: '2027-03-10',
+      basic_salary: 800_000,
+      housing_allowance: 200_000,
+      other_allowances: 0,
+      allowances: [{ id: 'a-1', amount: 50_000 }, { id: 'a-2', amount: 0 }],
+      reason: 'ترقية',
+      expected_version: 'v1',
+      keep_later_changes: true,
+    });
+  });
+});
+
+describe('what was sent, against what is paid', () => {
+  const sent = toInput(salary, newParts(salary, { 'allowance:TRANSPORT': '600', 'allowance:PHONE': '0' }), 'سبب', false);
+  const saved: Salary = { ...salary, version: 'v2', allowances: [{ ...transport, id: 'a-9', amount: 60_000 }] };
+
+  it('knows it again though the allowance has another id', () => {
+    expect(paysWhatWasSent(salary, sent, saved)).toBe(true);
+    expect(paysWhatWasSent(salary, sent, salary)).toBe(false);
+    expect(paysWhatWasSent(salary, sent, { ...saved, basic_salary: 1 })).toBe(false);
+    expect(paysWhatWasSent(salary, sent, { ...saved, on: '2027-04-01' })).toBe(false);
+    expect(paysWhatWasSent(salary, sent, { ...saved, allowances: [...saved.allowances, phone] })).toBe(false);
+  });
+
+  it('names what moved, came and went', () => {
+    const meal = { ...transport, id: 'a-3', code: 'MEAL' };
+    expect(movedParts(salary, { ...saved, allowances: [...saved.allowances, meal] }).map(({ part, was, now }) => [part.key, was, now])).toEqual([
+      ['allowance:TRANSPORT', 50_000, 60_000],
+      ['allowance:PHONE', 30_000, null],
+      ['allowance:MEAL', null, 50_000],
+    ]);
+  });
+});
+
+describe('the first month of the new pay', () => {
+  const later = (effective_from: string, amounts = [{ part: 'BASIC_SALARY' as const, code: null, name_ar: null, name_en: null, amount: 1 }]) => ({ effective_from, kind: 'SALARY_CHANGE' as const, amounts });
+  it('stands to the run', () => {
+    expect(effectOf(salary, { month: '2027-03' })).toEqual({ month: '2027-03', run: 'same', overriddenOn: null });
+    expect(effectOf(salary, { month: '2027-02' }).run).toBe('after');
+    expect(effectOf(salary, { month: '2027-04' }).run).toBe('before');
+  });
+  it('a later date in the same month pays it', () => {
+    expect(effectOf({ ...salary, later: [later('2027-03-20'), later('2027-03-25'), later('2027-04-01')] }, { month: '2027-03' }).overriddenOn).toBe('2027-03-25');
+    expect(effectOf({ ...salary, later: [later('2027-04-01')] }, { month: '2027-03' }).overriddenOn).toBeNull();
+    expect(laterShown([later('2027-03-20', [])])).toEqual([]);
+  });
+});
+
+describe('why the server refused', () => {
+  it.each(['NO_CONTRACT', 'BEFORE_CONTRACT_START', 'CONTRACT_ENDED', 'AFTER_LAST_WORKING_DAY'])('the date: %s', (code) =>
+    expect(refusalOf(refused([{ field: 'effective_from', code }]))?.fields).toEqual({ effective_from: { key: `date.${code}` } }),
+  );
+  it.each([
+    ['a closed month, by name', [{ field: 'effective_from', code: 'MONTH_CLOSED' }, { field: 'closed_month:2027-03', code: 'LOCKED' }], { effective_from: { key: 'date.closed', month: '2027-03', status: 'LOCKED' } }],
+    ['a closed month without a name', [{ field: 'effective_from', code: 'MONTH_CLOSED' }], { effective_from: { key: 'date.closedSomewhere' } }],
+    ['another date code', [{ field: 'effective_from', code: 'INVALID' }], { effective_from: { key: 'date.invalid' } }],
+    ['the reason', [{ field: 'reason', code: 'LENGTH' }], { reason: { key: 'reasonLength' } }],
+    ['an amount', [{ field: 'housing_allowance', code: 'OUT_OF_RANGE' }], { housing_allowance: { key: 'amount' } }],
+    ['the amount of an allowance', [{ field: 'allowances[1].amount', code: 'NEGATIVE' }], { 'allowance:PHONE': { key: 'amount' } }],
+  ])('%s', (_, details, fields) =>
+    expect(refusalOf(refused(details), ['allowance:TRANSPORT', 'allowance:PHONE'])).toEqual({ fields, message: null, reread: false }),
+  );
+  it.each([
+    [{ field: 'expected_version', code: 'STALE_VERSION' }],
+    [{ field: 'allowances[0].id', code: 'NOT_PAID_THEN' }],
+    [{ field: 'allowances[0].id', code: 'DUPLICATE' }],
+    [{ field: 'allowances', code: 'MISSING' }],
+    [{ field: 'allowances', code: 'TOO_MANY' }],
+    [{ field: 'keep_later_changes', code: 'LATER_PAY_EXISTS' }],
+  ])('reads his pay again: %o', (detail) => expect(refusalOf(refused([detail]))?.reread).toBe(true));
+  it('a sentence for the whole form, or nothing we know', () => {
+    expect(refusalOf(refused([{ field: 'salary', code: 'NO_CHANGE' }]))?.message).toEqual({ key: 'unchanged' });
+    expect(refusalOf(refused([{ field: 'employee_id', code: 'OWN_RECORD' }]))?.message).toEqual({ key: 'refused.own' });
+    expect(refusalOf(refused([{ field: 'run', code: 'PAYROLL_BUSY' }]))?.message).toEqual({ key: 'refused.busy' });
+    expect(refusalOf(refused([], 'NOT_FOUND'))?.message).toEqual({ key: 'refused.notFound' });
+    expect(refusalOf(refused([], 'INTERNAL'))).toBeNull();
+  });
+});
