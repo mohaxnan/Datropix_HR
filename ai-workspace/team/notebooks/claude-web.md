@@ -2168,3 +2168,10 @@
 - Something that lies over the page prints its first screen on every page: hide the rest of `body` in print and give body its natural height. Check with `page.pdf()`.
 - A test that mocks `requestAnimationFrame` clears its timers and restores it in `onTestFinished`, or a toast frame fires after the page is gone.
 - Unit tests render without the theme scope, so they show "ر.س" where the page shows the riyal symbol: check the symbol in the browser.
+
+## 2026-12-30 — T-0280 S1: payroll settings menu and pay group pages (branch `task/T-0280-s1-settings-menu`)
+- `isPaySettingsPath` decides both the look and the menu; a new payroll settings page goes there and in `menuModel.partOf`.
+- `/v1/payroll/months/overview` counts only groups that are on: an off group has no number, say so. The names of a group come from its latest calculated run.
+- Placing is one call per person: NETWORK / INTERNAL = not known; after that, ALREADY_IN_GROUP counts as moved.
+- The scratchpad is shared between sessions: a pid file there can be overwritten. Before a kill, check the process by its working directory; keep own files in an own folder.
+- zsh does not split a command kept in a variable: use a script.
