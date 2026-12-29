@@ -2143,3 +2143,10 @@
 
 ## 2026-12-29 — T-0116: one reader for typed numbers (branch `task/T-0116-number-readers`)
 - Any number a person types goes through `readUnits` / `readDecimal` in `web/src/lib/numbers.ts` with the limits of the form; no new regex. `@/test/typedNumbers` holds the inputs every such form is tested with.
+
+## 2026-12-29 — T-0279 S2: loans inside the run (branch `task/T-0279-s2-loans-in-run`)
+- `payroll/run/loans/loanPlan.ts` is the web copy of `loans/src/month_plan.rs`, for the preview only. A change of the server's rule changes its tests here too (same names).
+- Changes name a month, never a `seq`: every saved change gives new ones and raises `schedule_version` by one. `saveLoan.ts` sends them one by one.
+- `added_by_skip_id` and `can_undo` come from the server; trust them. Only months from the run's month on can change.
+- The drawer is a lazy chunk (bundle budget). Dark has no switch: for pictures add the class `dark` to `html`.
+- The e2e server and a second `vite` in the same worktree refuse each other: stop your own first. The whole vitest run needs the background.

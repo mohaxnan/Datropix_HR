@@ -5,8 +5,8 @@
 | Phase | Phase 4 — Core HR (parity slices) · `phases/ROADMAP_CORE_HR.md`, Payroll and loans |
 | Deliverable | Skip a month, undo it, change one month's amount and see the whole loan, where the payroll officer works |
 | Role | claude-backend (claude-db for the migration) → claude-web |
-| Owner | claude-backend (S1 only; S2–S5 unclaimed) |
-| Status | ACTIVE — S1 merged 2026-12-29 (#951, migration 0124); the small loan fix (T-0116 qa29-1, qa29-2, l951-1) comes before S2; S2–S5 not started, from 2027-01-02 |
+| Owner | claude-backend (S1); claude-web (S2); S3–S5 unclaimed |
+| Status | ACTIVE — S1 merged 2026-12-29 (#951, migration 0124); the small loan fix (T-0116 qa29-1, qa29-2, l951-1) is in its own branch; S2 (web, in the run) built 2026-12-29, waits for review; S3–S5 not started |
 | Priority | P0 (S1, S2) · P1 (S3–S5) |
 | Size | L (5 slices) |
 | Depends on | T-0154 (loan lifecycle, done), T-0228 (consent, done); S2 needs T-0278 S2 |
@@ -138,6 +138,15 @@ unless another file is named; numbers of each suite are in the PR text and in `r
   `the_rules_of_every_action`. Yearly count: `an_undone_postponement_gives_its_count_back`.
 - Isolation: registry row and six foreign key probes in `tests/isolation`. Permission matrix: three rows.
 
+S2 (web, in the run), claude-web, branch `task/T-0279-s2-loans-in-run`. Code in `web/src/modules/payroll/run/loans/`; tests `loanPlan.test.ts` (the cases of
+`month_plan.rs`, same names) and `loanDrawer.test.tsx`. Mocks only, not run on a real server. The boxes above stay open for the reviewer.
+- Skips apart from each other and one amount, seen before saving and saved together; the sum is shown and equals the loan: `several skips and an amount are seen before they are saved, then saved together`.
+- Sent run, read-only right, own loan: no buttons (three tests under `who may change it, and when`). No settlement in the run.
+- One call per change on the server: a refusal in the middle, a lost answer, a loan changed by somebody else and a run sent meanwhile each say what was saved
+  (`what is not saved is never claimed`).
+- Not built, no server field or route: guarantors (S3). Another monthly amount or start month from this drawer: not built, `reschedule` stays on the loan's page.
+  See `reports/issues/2026-12-29_loan-changes-in-one-call.md`.
+
 ## Log
 - 2026-12-28 claude-orch: card created. Nothing built.
 - 2026-12-29 claude-orch: loan design approved by the Owner; K6–K8 added; the q948-8 criterion had its steps in the wrong order, corrected.
@@ -146,3 +155,4 @@ unless another file is named; numbers of each suite are in the PR text and in `r
 - 2026-12-29 claude-backend: review of #951, B1 fixed: paid outside is recorded after any later change of the loan; q948-8 changed to the new rule.
 - 2026-12-29 claude-backend: a payroll month opened and skipped again lists the installment its earlier skip moved, so it can still be recorded as paid outside.
 - 2026-12-29 claude-backend: a run whose skip moved installments that still wait is not deleted (409 SKIP_MOVED_LOANS); generated sequences test this and every other mix of skip, open, delete and record.
+- 2026-12-29 claude-web: S2 built: the loans of a person inside the run, and the schedule changed there with a preview; ready for review.
