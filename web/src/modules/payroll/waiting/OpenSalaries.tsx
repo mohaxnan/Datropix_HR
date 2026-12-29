@@ -2,7 +2,7 @@ import { CircleCheckIcon } from 'lucide-react';
 import { Link, navigate, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
-import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
+import { Field, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { toLatinDigits } from '@/lib/digits';
@@ -13,7 +13,7 @@ import { usePaged } from '@/modules/approvals/usePaged';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { PAYROLL_PATHS, isMonth } from '../paths';
 import { payrollApi } from '../payrollApi';
-import { Sar, useLegalEntities } from '../payrollUi';
+import { Sar, WarningLink, useLegalEntities } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { NameFilter } from './OpenDifferences';
 import { type OpenSalary, type OpenSalaryPage, type OpenSalaryStatus, SALARY_STATUSES, type SalaryFilters, filtersSearch, hasFilter, readSalaryFilters, salaryQuery } from './waitingModel';
@@ -42,11 +42,7 @@ function DifferencesLine() {
   const count = state.status === 'ready' ? state.data.sum.count : null;
   if (state.status === 'loading' || (state.status === 'failed' && state.failure.kind === 'denied') || count === 0) return null;
   return (
-    <InlineMessage tone="warning" className="mb-3">
-      <Link href={PAYROLL_PATHS.openDifferences()} className="font-medium underline underline-offset-4">
-        {count === null ? t('waiting.diff.lineUnknown') : t('waiting.diff.line', { count })}
-      </Link>
-    </InlineMessage>
+    <WarningLink href={PAYROLL_PATHS.openDifferences()}>{count === null ? t('waiting.diff.lineUnknown') : t('waiting.diff.line', { count })}</WarningLink>
   );
 }
 
@@ -59,11 +55,7 @@ function SalariesLine() {
   const count = page ? page.due.salaries + page.not_received.salaries + page.carried.salaries : null;
   if (state.status === 'loading' || (state.status === 'failed' && state.failure.kind === 'denied') || count === 0) return null;
   return (
-    <InlineMessage tone="warning" className="mb-3">
-      <Link href={PAYROLL_PATHS.openSalaries} className="font-medium underline underline-offset-4">
-        {count === null ? t('waiting.pay.lineUnknown') : t('waiting.pay.line', { count })}
-      </Link>
-    </InlineMessage>
+    <WarningLink href={PAYROLL_PATHS.openSalaries}>{count === null ? t('waiting.pay.lineUnknown') : t('waiting.pay.line', { count })}</WarningLink>
   );
 }
 

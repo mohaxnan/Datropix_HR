@@ -48,23 +48,29 @@ afterEach(() => {
 });
 
 describe('Payroll runs list', () => {
-  it('lists the runs in Arabic with status and totals', async () => {
-    const { client } = mockApi();
-    renderScreen(<PayrollRunsPage />, { client, permissions: ALL });
-    expect(await screen.findByRole('heading', { level: 1, name: 'مسيرات الرواتب' })).toBeInTheDocument();
-    const table = await screen.findByRole('table', { name: 'مسيرات الرواتب' });
+  it('lists the groups of a month in Arabic with status and net', async () => {
+    const { client, db } = mockApi();
+    window.history.replaceState(null, '', PAYROLL_PATHS.monthRuns({ month: shiftMonth(THIS_MONTH, -1), view: 'list' }));
+    const { user } = renderScreen(<PayrollRunsPage />, { client, permissions: ALL });
+    expect(await screen.findByRole('heading', { level: 1, name: 'مسير الرواتب' })).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: /^مجموعات الرواتب في / });
+    const locked = db.runs.find((run) => run.status === 'LOCKED')!;
+    // One group for each legal entity: the first ran this month, the second did not.
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(2);
-    // Newest month first: this month's draft, then last month's locked run with its net.
-    expect(within(rows[0]!).getByText('مسودة')).toBeInTheDocument();
-    expect(within(rows[1]!).getByText('مقفل')).toBeInTheDocument();
-    expect(within(rows[1]!).getAllByText(/^\d{1,3}(,\d{3})*\.\d{2}$/).length).toBeGreaterThanOrEqual(2);
+    expect(within(rows[0]!).getByText('مؤكدة')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText(String(locked.employee_count))).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('لم تبدأ')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'الجدول الزمني' }));
+    expect(new URLSearchParams(window.location.search).get('month')).toBe(locked.month);
+    expect(await screen.findByText(/^\d{1,3}(,\d{3})*\.\d{2}$/)).toBeInTheDocument();
   });
 
   it('refuses a second run for the same entity and month, then creates a new one', async () => {
     const { client, db } = mockApi();
+    window.history.replaceState(null, '', `/payroll/runs?new=${THIS_MONTH}`);
     const { user } = renderScreen(<PayrollRunsPage />, { client, permissions: ALL, locale: 'en' });
-    await user.click(await screen.findByRole('button', { name: 'New run' }));
     const dialog = await screen.findByRole('dialog', { name: 'New payroll run' });
     // Two entities: none is chosen for HR (walk 8).
     const entity = within(dialog).getByLabelText(/Legal entity/);
@@ -356,10 +362,6 @@ describe('what the Owner met on the demo (T-0184)', () => {
   it('says the net beside the name too, for a phone where the net column is off the screen', async () => {
     const { client, db } = mockApi();
     const locked = db.runs.find((run) => run.status === 'LOCKED')!;
-    const list = renderScreen(<PayrollRunsPage />, { client, permissions: ALL });
-    const header = (await screen.findAllByRole('rowheader')).find((cell) => within(cell).queryByText(/^الصافي/))!;
-    expect(within(header).getByText(/^الصافي/)).toHaveClass('md:hidden');
-    list.unmount();
     renderScreen(<PayrollRunPage runId={locked.id} />, { client, permissions: ALL });
     const table = await screen.findByRole('table', { name: /رواتب الموظفين/ });
     expect(within(table).getAllByText(/^الصافي/, { selector: 'span' })).toHaveLength(5 + 1); // and under the total

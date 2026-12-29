@@ -92,7 +92,7 @@ describe('deleting a run that was never sent (T-0226)', () => {
     expect(await screen.findByText(/^حُذف مسير .* يمكنك بدء مسير جديد لهذا الشهر\.$/)).toBeInTheDocument();
     first.unmount();
     renderScreen(<PayrollRunsPage />, { client: api.client, permissions: HR });
-    await screen.findByRole('table');
+    await screen.findByRole('region', { name: /^الجدول الزمني/ });
     expect(screen.queryByText(/^حُذف مسير/)).toBeNull();
   });
 

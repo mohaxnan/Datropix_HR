@@ -324,7 +324,7 @@ describe('still due across the months', () => {
   it('stands in the list of runs with the sum and the way there', async () => {
     const api = setup();
     paidByColleague(api.db, api.run, api.slips[1]!);
-    window.history.replaceState(null, '', '/payroll/runs');
+    window.history.replaceState(null, '', PAYROLL_PATHS.monthRuns({ month: api.run.month, view: 'list' }));
     renderScreen(<PayrollRunsPage />, { client: api.client, permissions: HR });
     const due = api.run.payment!.due;
     const table = within(await screen.findByRole('table'));

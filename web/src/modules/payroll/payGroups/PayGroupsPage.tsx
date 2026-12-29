@@ -4,7 +4,7 @@ import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
+import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
@@ -13,9 +13,10 @@ import { useMonthLabel } from '@/modules/time/timeUi';
 import { PAYROLL_PATHS } from '../paths';
 import { tdClasses, thClasses, useLegalEntities } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { useGroupForm } from './groupForm';
 import { PlaceMemberDialog } from './PlaceMemberDialog';
 import { payGroupsApi } from './payGroupsApi';
-import { type PayGroup, cleanName, groupNameProblem, groupsOf, nameTaken, turnOffRefusal } from './payGroupsModel';
+import { type PayGroup, groupsOf, turnOffRefusal } from './payGroupsModel';
 import { useGroupName, usePayGroups } from './PayGroupUi';
 
 type Task = { what: 'create'; entity: string } | { what: 'rename' | 'switch' | 'place'; group: PayGroup };
@@ -264,107 +265,19 @@ function GroupDialog({
 }) {
   const { t } = usePayrollTranslation();
   const groupName = useGroupName();
-  const client = useApiClient();
-  const [entityId, setEntityId] = useState(defaultEntity);
-  const [nameAr, setNameAr] = useState(group?.name_ar ?? '');
-  const [nameEn, setNameEn] = useState(group?.name_en ?? '');
-  const [errors, setErrors] = useState<{ entity?: string; name_ar?: string; name_en?: string }>({});
-  const [saving, setSaving] = useState(false);
-  const [failure, setFailure] = useState<ApiFailure | null>(null);
-
-  async function submit() {
-    const arProblem = groupNameProblem(nameAr, { required: true });
-    const enProblem = groupNameProblem(nameEn, { required: false });
-    const next: typeof errors = {};
-    if (!entityId) next.entity = 'groups.err.entityRequired';
-    if (arProblem) next.name_ar = `groups.err.${arProblem}`;
-    if (enProblem) next.name_en = `groups.err.${enProblem}`;
-    // The server keeps a name that is left out, and takes no empty one.
-    else if (group?.name_en && !cleanName(nameEn)) next.name_en = 'groups.err.nameEnKept';
-    setErrors(next);
-    if (Object.keys(next).length > 0) return true;
-    const names = { name_ar: cleanName(nameAr), ...(cleanName(nameEn) ? { name_en: cleanName(nameEn) } : {}) };
-    if (group && names.name_ar === group.name_ar && (names.name_en ?? null) === (group.name_en ?? null)) {
-      onClose();
-      return false;
-    }
-    setSaving(true);
-    setFailure(null);
-    const outcome = group
-      ? await callApi(() => payGroupsApi.update(client, group.id, names))
-      : await callApi(() => payGroupsApi.create(client, { legal_entity_id: entityId, ...names }));
-    if (outcome.ok) {
-      onSaved(outcome.data);
-      return false;
-    }
-    setSaving(false);
-    if (nameTaken(outcome.failure)) {
-      setErrors({ name_ar: 'groups.err.nameTaken' });
-      return true;
-    }
-    setFailure(outcome.failure);
-    return false;
-  }
-
+  const { fields, ...form } = useGroupForm({ group, entities, defaultEntity, onUnchanged: onClose, onSaved });
   return (
     <FormDialog
       title={group ? t('groups.form.renameTitle', { name: groupName(group) }) : t('groups.form.newTitle')}
       description={t(group ? 'groups.form.renameHint' : 'groups.form.newHint')}
-      saving={saving}
-      failure={failure}
-      hasErrors={Object.values(errors).some(Boolean)}
+      saving={form.saving}
+      failure={form.failure}
+      hasErrors={form.hasErrors}
       onClose={onClose}
-      onSubmit={submit}
+      onSubmit={form.submit}
       submitLabel={t(group ? 'groups.form.save' : 'groups.form.create')}
     >
-      {group ? null : (
-        <Field label={t('groups.form.entity')} required error={errors.entity ? t(errors.entity) : undefined}>
-          {(control) => (
-            <Select
-              {...control}
-              value={entityId}
-              onChange={(event) => {
-                setEntityId(event.target.value);
-                // A name taken in one legal entity may be free in another.
-                setErrors({});
-              }}
-            >
-              <option value="">{t('groups.form.pickEntity')}</option>
-              {entities.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
-      )}
-      <Field label={t('groups.form.nameAr')} required error={errors.name_ar ? t(errors.name_ar) : undefined}>
-        {(control) => (
-          <Input
-            {...control}
-            value={nameAr}
-            onChange={(event) => {
-              setNameAr(event.target.value);
-              setErrors((before) => ({ ...before, name_ar: undefined }));
-            }}
-          />
-        )}
-      </Field>
-      <Field label={t('groups.form.nameEn')} hint={t('groups.form.nameEnHint')} error={errors.name_en ? t(errors.name_en) : undefined}>
-        {(control) => (
-          <Input
-            {...control}
-            dir="ltr"
-            lang="en"
-            value={nameEn}
-            onChange={(event) => {
-              setNameEn(event.target.value);
-              setErrors((before) => ({ ...before, name_en: undefined }));
-            }}
-          />
-        )}
-      </Field>
+      {fields}
     </FormDialog>
   );
 }

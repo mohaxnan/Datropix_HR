@@ -50,7 +50,7 @@ export function TrialRefusalMessage({ failure, run }: { failure: ApiFailure | nu
       {refusal === 'TRIAL_RUN_EXISTS' ? (
         <p>
           {month ? `${t('trial.err.trialMonth', { month: monthLabel(month) })} ` : null}
-          <Link href={`${PAYROLL_PATHS.runs}?entity=${run.legal_entity_id}`} className="font-medium underline underline-offset-4">
+          <Link href={PAYROLL_PATHS.monthRuns({ entity: run.legal_entity_id, month })} className="font-medium underline underline-offset-4">
             {t('trial.err.openRuns')}
           </Link>
         </p>

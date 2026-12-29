@@ -1,11 +1,15 @@
 /** Payroll screen paths (one place; the app routes and every link use these). */
 export const PAYROLL_PATHS = {
   runs: '/payroll/runs',
-  /** The runs list of one legal entity and / or one pay group (the choice stays in the URL). */
-  runsOf: (entity?: string | null, group?: string | null) => {
-    const query = new URLSearchParams({ ...(entity ? { entity } : {}), ...(group ? { group } : {}) }).toString();
+  /** The groups of one month, of one legal entity or all; without a month this one. */
+  monthRuns: ({ entity, month, view }: { entity?: string | null; month?: string | null; view?: 'time' | 'list' }) => {
+    const query = new URLSearchParams({ ...(entity ? { entity } : {}), ...(month ? { month } : {}), ...(view === 'list' ? { view } : {}) }).toString();
     return query ? `/payroll/runs?${query}` : '/payroll/runs';
   },
+  /** All runs of one pay group (T-0278 S5). */
+  groupRuns: (group: string) => `/payroll/runs/groups/${encodeURIComponent(group)}`,
+  /** A new pay group, step by step. */
+  newGroup: '/payroll/runs/new-group',
   /** The pay groups of each legal entity (T-0250 S1). */
   payGroups: '/payroll/pay-groups',
   /** How the wage of a day and a part month are calculated (T-0251 S1): the company's settings, or those of one pay group. */
@@ -60,6 +64,11 @@ export function readPaymentsPath(pathname: string): string | null {
   return new RegExp(`^/payroll/runs/(${ID})/payments/*$`, 'i').exec(pathname)?.[1] ?? null;
 }
 
+/** `/payroll/runs/groups/<group>` → the group id, else null. */
+export function readGroupRunsPath(pathname: string): string | null {
+  return new RegExp(`^/payroll/runs/groups/(${ID})/*$`, 'i').exec(pathname)?.[1] ?? null;
+}
+
 /** `/payroll/runs/<run>` or `/payroll/runs/<run>/payslips/<employee>` → the ids (null when the path is neither). */
 export function readPayrollPath(pathname: string): { runId: string; employeeId: string | null } | null {
   const path = pathname.replace(/\/+$/, '');
@@ -86,15 +95,16 @@ export function readGroupQuery(search: string): string | null {
 }
 
 /**
- * `?entity=<id>` and `?group=<id>` of the runs list (the chosen legal entity and pay group stay in the URL);
- * `?new=YYYY-MM` opens the dialog of a new run.
+ * The landing page: `?entity=<id>` (one legal entity), `?month=YYYY-MM` and `?view=list` stay in the URL;
+ * `?new=YYYY-MM` opens the dialog of a new run, for the pay group `?group=<id>`. A group without `new` has its own page.
  */
-export function readRunsQuery(search: string): { entity: string | null; group: string | null; newMonth: string | null } {
+export function readRunsQuery(search: string): { entity: string | null; group: string | null; month: string | null; newMonth: string | null; view: 'time' | 'list' } {
   const params = new URLSearchParams(search);
   const month = params.get('new') ?? '';
   return {
-    entity: readMonthQuery(search).entity,
+    ...readMonthQuery(search),
     group: readGroupQuery(search),
     newMonth: isMonth(month) ? month : null,
+    view: params.get('view') === 'list' ? 'list' : 'time',
   };
 }

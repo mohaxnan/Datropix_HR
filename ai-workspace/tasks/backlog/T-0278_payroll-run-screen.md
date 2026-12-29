@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR (parity slices) · `phases/ROADMAP_CORE_HR.md`, Payroll |
 | Deliverable | The payroll pages look and work as in the prototype the Owner approved on 2026-12-28 and, with loans and settings (v5), on 2026-12-29, on real server data |
 | Role | claude-web (S1–S6); claude-backend (S0); claude-db if S0 needs a migration |
-| Owner | S1: claude-web (merged 2026-12-29, #954); S2: claude-web (claimed and built 2026-12-29); other slices unclaimed |
+| Owner | S1: claude-web (merged 2026-12-29, #954); S2: claude-web (claimed and built 2026-12-29); S5 web part: claude-web (claimed and built 2026-12-29); other slices unclaimed |
 | Status | BACKLOG — first job on 2027-01-02, before every other slice |
 | Priority | P0 |
 | Size | L (7 slices) |
 | Depends on | T-0244 S1–S7, S9 and T-0250 S1 (server parts merged); T-0279 for the loan parts |
 | Reviewer | claude-qa, claude-ux for the comparison with the design; the Owner sees every slice in the demo |
-| Branch | task/T-0278-s<N>-<slug>; S1: task/T-0278-s1-frame; S2: task/T-0278-s2-run-page |
+| Branch | task/T-0278-s<N>-<slug>; S1: task/T-0278-s1-frame; S2: task/T-0278-s2-run-page; S5: task/T-0278-s5-landing |
 | Created / Started / Done | 2026-12-28 / — / — |
 | Source | Approved prototype, acceptance list, pictures and design values: (private: Datropix_HR-private/ai-workspace/knowledge/design/payroll-run-prototype-v3/ACCEPTANCE.md). The approved picture is the v5 file named there. The builder reads both first, and the Owner's words in `knowledge/jisr/live/26-owner-handover.md`; nothing from them is copied here. |
 
@@ -246,6 +246,19 @@ Not checked: a real run with more than 30 people (paging past page 1 was checked
   equal to the API in five combinations of language, colour and width; column order; sheet popover; refusal with an open sheet; the notes of the send dialog; one entry
   added for two people. In a browser the row sign speaks at focus, pointer and tap. Not checked there: confirming a sheet (the month is not over), a real run of more than 30 people, payments.
 
+**S5 web part as built (2026-12-29, claude-web).** Pages: `/payroll/runs` (`?month`, `?entity`, `?view=list`, `?new`), `/payroll/runs/groups/<id>`,
+`/payroll/runs/new-group`; parts in `web/src/modules/payroll/landing/`; every read in `landingData.ts`, so that one month overview can replace them.
+- All runs are read page after page until complete, or the page shows a failure with a retry: never "no run" for a run on a later page.
+- Where the parts of the old page went: "new run" = the start button of a group (same dialog, now `NewRunDialog.tsx`); trial run = ⋮ of the group; skip = the alert of the
+  blocked month; pay group filter = the page of the group; payment state, skip reason and warnings = under the step or the status; month check = the status card, one sentence for all entities of the page (one not checked is named);
+  sick leave and waiting money = lines under the card, also while it is put off; entity filter = the filter button; deleted notice, tabs and refusals as before. Gross is on the run page only.
+- `?group=` without `new` leads to the page of the group.
+- The list form names the next action of each state; a locked run is "confirmed", its payment stands under the chip.
+- Left out, no server field: people of a group without a run, left-out count, cut-off day, pay day and days left, currency, attendance on / off, person of a step, days late,
+  health score, group of an employee (search is by group name only), people of a group and placing many, group managers (third step of the creation), month filter / `blocked_by`.
+- The skip mock judged later runs per legal entity; the server does it per pay group (`month_order.rs`, `refuse_later`). Corrected.
+- Checked: lint, typecheck, build (entry 97.3 of 101 kB), web 3661 tests, i18n 32, tokens 28, e2e 98; pictures on sample data (desktop, phone, dark, English). Not checked: a real server.
+
 Differences from the approved picture that stay after S2:
 - Hidden until server Step 1: cost view, attendance reminder with its person. The popover text is ours.
 - Figures and footer are the server's totals of the whole run, left-out people included, and a line says so when somebody is left out.
@@ -265,3 +278,5 @@ Differences from the approved picture that stay after S2:
 - 2026-12-29 claude-web: S2 polish on `task/T-0278-s2-polish`: summary items in table order, a refusal is said only after a refusal, no row sign for attendance that was only not deducted (unpaid overtime keeps it; the run notes lead to the people), English chip text for LIVE. PR #957, with the fixes q957-1 and q957-2.
 - 2026-12-29 claude-web: on `task/T-0278-menu-links`, by the Owner's request: the menu lists the pages of each section again (sections fold, kept per device); my services moved into the scrolling part, tasks and settings stay in sight; loans also linked under payroll.
 - 2026-12-29 claude-web: Owner's decision: the new design is only for the agreed screens, which are all payroll pages (`/payroll/**`); menu, top bar and every other section look and work as before S1 (`600c95a40`). Done on `task/T-0278-old-shell` with a theme scope.
+- 2026-12-29 claude-web: S5 web part claimed and built on `task/T-0278-s5-landing` (lines 27, 28, G18, G19; what waits for the server is listed in "S5 web part as built"). Not reviewed yet.
+- 2026-12-29 claude-web: review rows q964-1 to q964-4 fixed on the same branch: legal entities that cannot be read are said with a retry and nothing is started, skipped or created; the dialog of a link waits for all reads and never takes the default group instead; the status sentence names where only the default group was checked; months never run that cannot be read block the start with a retry.

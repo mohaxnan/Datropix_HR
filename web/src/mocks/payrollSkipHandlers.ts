@@ -2,6 +2,7 @@ import type { Schemas } from '@datropix/api-client';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { PayrollRun, PayrollSkipItem, PayrollSkipItemKind, PayrollSkipItems } from '@/modules/payroll/payrollTypes';
 import { SKIP_REASON } from '@/modules/payroll/skip/skipModel';
+import { groupIdOfRun } from './payGroupsMock';
 import type { PayrollDb } from './payrollHandlers';
 
 /**
@@ -57,9 +58,11 @@ const reasonOk = (reason: unknown) => {
   return length >= SKIP_REASON.min && length <= SKIP_REASON.max;
 };
 
-/** The legal entity has a run of a later month. */
-const laterRunOf = (db: PayrollDb, run: PayrollRun) =>
-  db.runs.some((other) => other.legal_entity_id === run.legal_entity_id && other.period_start > run.period_start);
+/** The pay group has a run of a later month (the runs of the entity's other groups do not count). */
+const laterRunOf = (db: PayrollDb, run: PayrollRun) => {
+  const group = groupIdOfRun(db, run);
+  return db.runs.some((other) => groupIdOfRun(db, other) === group && other.period_start > run.period_start);
+};
 
 /** People whose month has a wage due in the run's calculation. */
 const wagesDue = (db: PayrollDb, run: PayrollRun) => (db.payslips.get(run.id) ?? []).filter((slip) => slip.gross_amount > 0).length;

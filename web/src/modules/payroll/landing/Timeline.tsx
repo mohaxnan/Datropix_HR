@@ -1,0 +1,175 @@
+import { UserXIcon, UsersIcon } from 'lucide-react';
+import { useId } from 'react';
+import { Link } from '@/app/router';
+import { Button } from '@/components/ui/button';
+import { focusRingClasses } from '@/components/ui/field';
+import { cn } from '@/lib/utils';
+import { useMonthLabel } from '@/modules/time/timeUi';
+import { PAYROLL_PATHS } from '../paths';
+import type { PayrollRun } from '../payrollTypes';
+import { Sar } from '../payrollUi';
+import { usePayrollTranslation } from '../usePayrollTranslation';
+import { GroupMenu } from './GroupMenu';
+import { type GroupRow, alertOf, barOf, byEntity, daysOf, isWeekend, periodOf, startOf, statusOf } from './landingModel';
+import { MonthAlert, RunFacts, StartButton, StatusChips, textLinkClasses, usePeriod } from './parts';
+import type { GroupTasks } from './useGroupTasks';
+
+declare module 'react' {
+  interface CSSProperties {
+    /** First and end grid line of the bar in `Track`. */
+    '--from'?: string;
+    '--to'?: string;
+  }
+}
+
+type RowName = { name: string; beside: string | null };
+
+/** The groups of a month over four weeks: how each stands, the days it pays, and what comes next. On a phone the days are left out. */
+export function Timeline({ rows, month, today, nameOf, entityName, tasks }: { rows: readonly GroupRow[]; month: string; today: string; nameOf: (row: GroupRow) => RowName; entityName: (id: string) => string; tasks: GroupTasks }) {
+  const { t } = usePayrollTranslation();
+  const monthLabel = useMonthLabel();
+  const period = usePeriod();
+  const days = daysOf(month, today);
+  return (
+    <div role="region" aria-label={t('landing.timeline', { month: monthLabel(month) })} tabIndex={0} className={cn('overflow-x-auto rounded-card border border-border bg-card', focusRingClasses)}>
+      <div className="md:min-w-248">
+        <div aria-hidden="true" className="flex border-b border-border max-md:hidden">
+          <div className="w-50 shrink-0 border-e border-border" />
+          <div className="grid min-w-0 flex-1 grid-cols-28">
+            {days.map((day) => (
+              <div key={day} className={cn('flex h-12 flex-col items-center justify-center gap-0.5 overflow-hidden', day === today ? 'rounded-input bg-primary text-primary-foreground' : undefined)}>
+                <span className={cn('scale-75 text-xs leading-none whitespace-nowrap', day === today ? undefined : 'text-muted-foreground')}>{period.weekday(day)}</span>
+                <span className="text-xs font-semibold tabular-nums">{period.day(day)}</span>
+              </div>
+            ))}
+          </div>
+          <div className="w-45 shrink-0 border-s border-border" />
+        </div>
+        {byEntity(rows).map(({ entity, rows: own }) => (
+          <section key={entity} aria-label={entityName(entity)} className="border-border not-first:border-t">
+            {entityName(entity) === '—' ? null : <h3 className="border-b border-border bg-muted px-3.5 py-2 text-control font-semibold">{entityName(entity)}</h3>}
+            <ul className="divide-y divide-border">
+              {own.map((row) => (
+                <TimelineRow key={row.group.id} row={row} name={nameOf(row).name} beside={row.group.is_default ? nameOf(row).beside : null} month={month} today={today} days={days} tasks={tasks} />
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function TimelineRow({ row, name, beside, month, today, days, tasks }: { row: GroupRow; month: string; today: string; days: readonly string[]; tasks: GroupTasks } & RowName) {
+  const { t } = usePayrollTranslation();
+  const alertId = useId();
+  const { group, run } = row;
+  const alert = alertOf(row, month);
+  const start = startOf(row, month, today);
+  const status = statusOf(run, row.later);
+  return (
+    <li className="relative flex max-md:flex-col md:min-h-40" data-group-row={group.id}>
+      <div className="flex w-50 shrink-0 flex-col items-start gap-2 border-border px-3.5 py-3.5 max-md:w-full max-md:pe-14 md:border-e">
+        <StatusChips run={run} later={row.later} />
+        <h4 className="min-w-0 text-sm font-semibold wrap-anywhere">
+          <Link href={PAYROLL_PATHS.groupRuns(group.id)} className={cn('max-md:inline-flex max-md:min-h-11 max-md:items-center', textLinkClasses)}>
+            {name}
+          </Link>
+          {beside ? <span className="block text-xs font-normal text-muted-foreground">{beside}</span> : null}
+        </h4>
+        {run ? <RunLinks run={run} group={name} name={name} tasks={tasks} /> : null}
+        <p className="text-control">
+          <span className="sr-only">{t('landing.net')}: </span>
+          {run?.calculated_at ? <Sar halalas={run.net_total} unit /> : <span className="text-xs text-muted-foreground">{t('landing.noNet')}</span>}
+        </p>
+      </div>
+      <div className="relative flex min-w-0 flex-1 flex-col justify-end">
+        <Track days={days} row={row} month={month} text={t(`landing.bar.${status}`)} />
+        {alert ? <MonthAlert id={alertId} alert={alert} group={group} name={name} month={month} tasks={tasks} className="relative m-1.5 max-md:mx-3.5 md:mt-14" /> : null}
+      </div>
+      <div className="flex w-45 shrink-0 flex-col items-center gap-2 border-border px-3 py-3.5 text-center max-md:w-full max-md:items-stretch md:border-s">
+        <GroupMenu group={group} name={name} month={month} tasks={tasks} trial={start === 'open'} className="absolute end-2 top-2.5 border border-border" />
+        {/* The name keeps clear of the menu in the corner. */}
+        <p className="text-sm font-medium max-md:hidden md:mt-9">{stepName()}</p>
+        {run ? <RunFacts run={run} className="md:items-center" /> : null}
+        {run ? (
+          <Button asChild className="max-md:h-11">
+            <Link href={PAYROLL_PATHS.run(run.id)}>
+              {t('landing.open')}
+              {' '}
+              <span className="sr-only">({name})</span>
+            </Link>
+          </Button>
+        ) : (
+          <StartButton row={row} name={name} month={month} today={today} alertId={alertId} tasks={tasks} />
+        )}
+      </div>
+    </li>
+  );
+
+  function stepName() {
+    if (run?.status === 'APPROVED') return t('runPage.state.approved');
+    return status === 'none' || status === 'preparing' || status === 'review' || status === 'toPay' || status === 'confirmed' ? t(`landing.step.${status}`) : null;
+  }
+}
+
+/** Who a calculated run pays and who it leaves out; before the calculation neither is known. */
+export function RunLinks({ run, group, name, tasks, count = false }: { run: PayrollRun; group: string; /** Tells the links of two rows apart. */ name: string; tasks: GroupTasks; count?: boolean }) {
+  const { t } = usePayrollTranslation();
+  if (!run.calculated_at) return null;
+  const linkClasses = cn('inline-flex items-center gap-1.5 text-control max-md:min-h-11', textLinkClasses);
+  const whose = (
+    <>
+      {' '}
+      <span className="sr-only">({name})</span>
+    </>
+  );
+  return (
+    <>
+      <button type="button" aria-haspopup="dialog" onClick={() => tasks.open({ what: 'people', run, name: group })} className={linkClasses}>
+        <UsersIcon className="size-4 shrink-0" aria-hidden="true" />
+        {count ? t('landing.peopleCount', { n: run.employee_count }) : t('landing.people')}
+        {whose}
+      </button>
+      <button type="button" aria-haspopup="dialog" onClick={() => tasks.open({ what: 'leftOut', run })} className={linkClasses}>
+        <UserXIcon className="size-4 shrink-0" aria-hidden="true" />
+        {t('landing.leftOut')}
+        {whose}
+      </button>
+    </>
+  );
+}
+
+/** The bar of the days the run pays, over the days shown; a phone has no room for them and gets the words alone. */
+function Track({ days, row, month, text }: { days: readonly string[]; row: GroupRow; month: string; text: string }) {
+  const { t } = usePayrollTranslation();
+  const period = usePeriod();
+  const span = periodOf(row.run, month);
+  const { start, end, starts, ends } = barOf(days, span.from, span.to);
+  return (
+    <>
+      <p className="px-3.5 text-control md:sr-only">
+        {text}. <span className="text-muted-foreground">{t('landing.period')}: {period.full(span)}</span>
+      </p>
+      <div aria-hidden="true" className="absolute inset-0 grid grid-cols-28 max-md:hidden">
+        {days.map((day, index) => (
+          <div key={day} className={cn('border-border', index > 0 ? 'border-s' : undefined, isWeekend(day) ? 'bg-muted' : undefined)} />
+        ))}
+      </div>
+      <div aria-hidden="true" className="absolute inset-x-0 top-5.5 grid grid-cols-28 max-md:hidden">
+        <div
+          style={{ '--from': `${start}`, '--to': `${end}` }}
+          className={cn(
+            'col-start-(--from) col-end-(--to) flex h-6.5 min-w-0 items-center justify-center overflow-hidden border-y border-warning-border bg-card text-xs text-foreground',
+            starts ? 'rounded-s-badge border-s' : undefined,
+            ends ? 'rounded-e-badge border-e' : undefined,
+          )}
+        >
+          <span className="flex size-full items-center justify-center bg-chip-warning/70 px-2">
+            <span className="truncate">{text}</span>
+          </span>
+        </div>
+      </div>
+    </>
+  );
+}

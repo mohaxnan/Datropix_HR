@@ -5,15 +5,18 @@ import {
   LockIcon,
   type LucideIcon,
   SendIcon,
+  TriangleAlertIcon,
 } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
+import { Link } from '@/app/router';
 import { Riyal } from '@/components/common/Riyal';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { InlineMessage } from '@/components/ui/field';
+import { InlineMessage, focusRingClasses } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useThemeScope } from '@/lib/themeScope';
+import { cn } from '@/lib/utils';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { entryRefusalOf } from './entryMonth';
@@ -198,4 +201,14 @@ export function CorrectedNote({ entry, stale }: { entry: RunEntry; stale: boolea
   const { t } = usePayrollTranslation();
   if (!isCorrected(entry)) return null;
   return <p className="text-xs text-muted-foreground">{t(stale ? 'edit.correctedStale' : 'edit.corrected')}</p>;
+}
+
+/** One line of the payroll page about something that waits, leading to its list. */
+export function WarningLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <Link href={href} className={cn('inline-flex w-fit items-center gap-2 rounded-input text-control font-medium text-warning-fg underline underline-offset-4 hover:no-underline max-md:min-h-11', focusRingClasses)}>
+      <TriangleAlertIcon className="size-4 shrink-0" aria-hidden="true" />
+      {children}
+    </Link>
+  );
 }

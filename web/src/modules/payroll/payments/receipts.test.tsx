@@ -74,9 +74,8 @@ describe('who says that nothing arrived', () => {
     const api = setup();
     for (const slip of api.slips.filter((one, index) => (index === 0 || index > 3) && one.net_amount > 0)) paidByColleague(api.db, api.run, slip, api.paidOn);
     employeeAnswers(api.db, api.run, api.slips[1]!, 'NOT_RECEIVED');
-    window.history.replaceState(null, '', PAYROLL_PATHS.runs);
+    window.history.replaceState(null, '', PAYROLL_PATHS.monthRuns({ month: api.run.month }));
     renderScreen(<PayrollRunsPage />, { client: api.client, permissions: HR });
-    // Once in the column, once under the month for a phone.
     expect(await screen.findAllByText(/^يقولون: لم نستلم \(1\)/)).not.toHaveLength(0);
     expect(screen.queryByText(/^باقٍ 0/)).toBeNull();
   });
