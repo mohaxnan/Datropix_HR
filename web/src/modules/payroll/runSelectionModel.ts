@@ -37,6 +37,10 @@ export function factNames(person: PayslipEmployee, fact: 'department' | 'jobTitl
   return fact === 'location' ? [person.work_location_name_ar, person.work_location_name_en] : [person.job_title_ar, person.job_title_en];
 }
 
+/** How he is paid. The server counts cash as "no bank account"; where the salary goes tells the two apart. */
+export const payMethodOf = (person: Pick<PayslipEmployee, 'payment_method' | 'salary_destination'>): PayslipEmployee['payment_method'] | 'CASH' =>
+  person.salary_destination === 'CASH' ? 'CASH' : person.payment_method;
+
 /** One fact as text; null when it is not recorded. `pick` chooses the language; `date` writes a day. */
 export function factText(
   person: PayslipEmployee | undefined,
@@ -49,7 +53,7 @@ export function factText(
   if (fact === 'code') return person.employee_code;
   if (fact === 'hireDate') return person.hire_date ? date(person.hire_date) : null;
   if (fact === 'employmentKind') return person.employment_kind ? t(`runSummary.kind.${person.employment_kind}`) : null;
-  if (fact === 'payment') return t(`facts.method.${person.payment_method}`);
+  if (fact === 'payment') return t(`facts.method.${payMethodOf(person)}`);
   if (fact === 'nationality') return person.nationality ? pick(nationalityName(person.nationality, 'ar'), nationalityName(person.nationality, 'en')) : null;
   const [ar, en] = factNames(person, fact);
   return pick(ar ?? en ?? '', en ?? ar ?? '') || null;

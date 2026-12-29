@@ -2,7 +2,9 @@ import type { ApiClient } from '@datropix/api-client';
 import type { ClientResult } from '@/lib/apiResult';
 import type { Loan, LoanInstallment } from '@/modules/loans/loanTypes';
 import { loansApi } from '@/modules/loans/loansApi';
-import type { PayrollRun } from '../../payrollTypes';
+import { carriedOf } from '../../payrollModel';
+import type { PayrollRun, Payslip } from '../../payrollTypes';
+import { isLoanItem } from './loanItems';
 
 /** Every loan of one employee, however many pages they are. */
 export async function readLoans(client: ApiClient, employeeId: string): Promise<ClientResult<Loan[]>> {
@@ -38,6 +40,21 @@ export function loanInRun(loan: Loan, run: Pick<PayrollRun, 'id' | 'month'>) {
     due: due && (due.payroll_run_id === null || due.payroll_run_id === run.id) ? due : null,
     skipped,
   };
+}
+
+/**
+ * What the half-wage limit moved from this run to a later one: nothing of the loan was taken (`all`), or not everything due
+ * (`part`). The payslip says that the limit moved loan money, the loan which installments the run did not take. Null also
+ * while the run is behind the loans: then nobody knows.
+ */
+export function putOff(loan: Pick<Loan, 'installments'>, run: Pick<PayrollRun, 'id' | 'month' | 'needs_recalculation'>, payslip: Pick<Payslip, 'facts'>): 'all' | 'part' | null {
+  if (run.needs_recalculation) return null;
+  if (!carriedOf(payslip).some(({ code, reason }) => reason === 'ART_93_HALF_WAGE_CAP' && isLoanItem(`DEDUCTION:${code}`))) return null;
+  const left = loan.installments.some(
+    ({ due_month, status, payroll_run_id }) =>
+      payroll_run_id !== run.id && ((due_month <= run.month && status === 'SCHEDULED') || (due_month === run.month && status === 'DEDUCTED')),
+  );
+  return left ? (inRun(loan, run).length > 0 ? 'part' : 'all') : null;
 }
 
 /** Repaid in this run or being repaid; the others are over, or not paid out yet. */

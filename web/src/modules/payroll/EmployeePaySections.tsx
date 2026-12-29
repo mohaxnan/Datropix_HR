@@ -18,6 +18,7 @@ import { isOpenRun } from './entryMonth';
 import { PAYROLL_PATHS } from './paths';
 import { PaidLine } from './payments/paymentsUi';
 import { PAYROLL_MAX_PAGE, payrollApi } from './payrollApi';
+import { warningKey } from './payrollModel';
 import type { EntryKind, PayHistory, PayHistoryMonth, PayrollRun, RunEntry } from './payrollTypes';
 import { EntryValue, RecalculateNotice, RunStatusBadge, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities, useLineLabel } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
@@ -252,7 +253,7 @@ function CurrentMonthCard({
         <p className="text-sm text-muted-foreground">{t('err.notInRun', { month: label })}</p>
       )}
       {payslip?.warnings.includes('MANUAL_DEDUCTIONS_OVER_HALF_WAGE') ? (
-        <InlineMessage tone="warning">{t('warning.MANUAL_DEDUCTIONS_OVER_HALF_WAGE')}</InlineMessage>
+        <InlineMessage tone="warning">{t(warningKey('MANUAL_DEDUCTIONS_OVER_HALF_WAGE', isOpenRun(run)))}</InlineMessage>
       ) : null}
       {run.needs_recalculation ? (
         <RecalculateNotice run={run} mayManage={mayManage} onRecalculated={onRecalculated} onStale={onStale} />

@@ -12,6 +12,7 @@ import { useLoansTranslation } from '@/modules/loans/useLoansTranslation';
 import { useMonthLabel, useMyEmployee } from '@/modules/time/timeUi';
 import type { Payslip } from '../../payrollTypes';
 import { Sar } from '../../payrollUi';
+import { RiyalText } from '../../RiyalText';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import type { DrawerPerson } from '../AmountDrawer';
 import type { RunMonth } from '../runMonth';
@@ -20,7 +21,8 @@ import { type FirstChange, LoanDetails } from './LoanDetails';
 import { OriginalRequest } from './OriginalRequest';
 import { loanTotal } from './loanItems';
 import { keyOf } from './loanPlan';
-import { isOver, isRunning, loanInRun, readLoans } from './runLoans';
+import { isOver, isRunning, loanInRun, putOff, readLoans } from './runLoans';
+import { useLoanTitle } from './useLoanTitle';
 
 /** How one loan is opened: its first tab, and a change of this month that was asked for on its card. */
 interface Opened {
@@ -65,6 +67,7 @@ export function LoanDrawer({
   const running = loans.filter((loan) => isRunning(loan, run));
   const over = loans.filter((loan) => isOver(loan) && !running.includes(loan));
   const total = loanTotal(payslip);
+  const titleOf = useLoanTitle(loans);
   // Until it is known whose loan it is, nothing is offered: nobody changes his own.
   const own = me.state.status === 'ready' && me.state.data.employee_id === person.id;
   const editable = month.loansOpen && can(PERMISSION.loansManage) && me.state.status === 'ready' && !own;
@@ -96,8 +99,9 @@ export function LoanDrawer({
         </InlineMessage>
       ) : null}
       {own && month.loansOpen && can(PERMISSION.loansManage) && running.length > 0 ? <InlineMessage>{tLoans('refused.OWN_LOAN')}</InlineMessage> : null}
+      {month.loansOpen && !can(PERMISSION.loansManage) && running.length > 0 ? <InlineMessage>{t('runLoans.noRight')}</InlineMessage> : null}
       {running.map((loan) => (
-        <LoanCard key={loan.id} loan={loan} month={month} own={own} editable={editable && loan.stage === 'REPAYING'} onOpen={(tab, first) => setOpened({ id: loan.id, tab, first: first ?? null })} />
+        <LoanCard key={loan.id} loan={loan} title={titleOf(loan)} putOff={putOff(loan, run, payslip)} month={month} own={own} editable={editable && loan.stage === 'REPAYING'} onOpen={(tab, first) => setOpened({ id: loan.id, tab, first: first ?? null })} />
       ))}
       {over.length > 0 ? (
         <Folded title={t('runLoans.over', { count: over.length })}>
@@ -125,7 +129,16 @@ export function LoanDrawer({
           key={opened.id}
           loan={current}
           run={run}
-          whose={<PersonHead name={person.name} code={person.code} job={person.job} />}
+          whose={
+            <>
+              <PersonHead name={person.name} code={person.code} job={person.job} />
+              {titleOf(current) === tLoans(`kind.${current.kind}`) ? null : (
+                <p className="font-semibold">
+                  <RiyalText>{titleOf(current)}</RiyalText>
+                </p>
+              )}
+            </>
+          }
           name={person.name}
           own={own}
           editable={editable && current.stage === 'REPAYING'}
@@ -140,15 +153,14 @@ export function LoanDrawer({
   );
 }
 
-function LoanCard({ loan, month, own, editable, onOpen }: { loan: Loan; month: RunMonth; own: boolean; editable: boolean; onOpen: (tab: Opened['tab'], first?: FirstChange) => void }) {
+function LoanCard({ loan, title, putOff: left, month, own, editable, onOpen }: { loan: Loan; /** Its kind, and what tells it from another of the same kind. */ title: string; putOff: ReturnType<typeof putOff>; month: RunMonth; own: boolean; editable: boolean; onOpen: (tab: Opened['tab'], first?: FirstChange) => void }) {
   const { t } = usePayrollTranslation();
   const { t: tLoans } = useLoansTranslation();
   const monthLabel = useMonthLabel();
   const heading = useId();
   const { monthsLeft, monthly, late, due, skipped } = loanInRun(loan, month.run);
-  const name = tLoans(`kind.${loan.kind}`);
   const facts: Array<[label: string, value: ReactNode]> = [
-    [t('runLoans.kind'), name],
+    [t('runLoans.kind'), tLoans(`kind.${loan.kind}`)],
     [t('runLoans.monthsLeft'), t('runLoans.months', { count: monthsLeft })],
     [t('runLoans.left'), <Sar key="open" halalas={loan.outstanding} unit />],
     [t('runLoans.monthly'), <Sar key="monthly" halalas={monthly} unit />],
@@ -160,14 +172,14 @@ function LoanCard({ loan, month, own, editable, onOpen }: { loan: Loan; month: R
         <button
           type="button"
           aria-haspopup="dialog"
-          aria-label={t('runLoans.detailsOf', { name })}
+          aria-label={t('runLoans.detailsOf', { name: title })}
           className={cn('inline-flex size-8 cursor-pointer items-center justify-center rounded-input hover:bg-accent max-md:size-11', focusRingClasses)}
           onClick={() => onOpen('info')}
         >
           <InfoIcon className="size-5" aria-hidden="true" />
         </button>
         <h3 id={heading} className="text-base font-semibold">
-          {name}
+          <RiyalText>{title}</RiyalText>
         </h3>
         {skipped ? <span className="rounded-badge bg-chip-neutral px-2.5 py-0.5 text-xs">{t('runLoans.state.skipped')}</span> : null}
       </div>
@@ -179,6 +191,7 @@ function LoanCard({ loan, month, own, editable, onOpen }: { loan: Loan; month: R
           </div>
         ))}
       </dl>
+      {left ? <p className="mt-2.5">{t(left === 'all' ? 'runLoans.putOff' : 'runLoans.putOffPart')}</p> : null}
       {editable ? (
         <div className="mt-3.5 grid grid-cols-2 gap-2">
           {due ? (
