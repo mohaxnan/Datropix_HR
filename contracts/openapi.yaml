@@ -5014,7 +5014,9 @@ paths:
         required: true
       responses:
         "200":
-          description: The updated contract.
+          description: >-
+            The updated contract. 409 `basic_salary`, `housing_allowance` or `other_allowances` PAY_CHANGED_FROM_DATE when
+            the pay changes from a date (`pay_is_dated`) and another amount is sent; the amounts sent back unchanged keep it.
           content:
             application/json:
               schema:
@@ -12626,6 +12628,70 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PayComponent"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/employees/{employee_id}/salary:
+    get:
+      tags:
+        - payroll
+      operationId: getEmployeeSalary
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: on
+          in: query
+          description: The day; default today (Saudi time).
+          required: false
+          schema:
+            $ref: "#/components/schemas/CivilDate"
+      responses:
+        "200":
+          description: >-
+            What is paid to the person on that day: the three amounts of his contract and his recurring allowances, to fill the form of a salary change. `version` is for a change that starts on the same day. Needs people.employee.write and payroll.run.read (the whole company). 404 unknown person; 409 `effective_from` NO_CONTRACT, BEFORE_CONTRACT_START, CONTRACT_ENDED or AFTER_LAST_WORKING_DAY.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeSalary"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/employees/{employee_id}/salary-changes:
+    post:
+      tags:
+        - payroll
+      operationId: changeEmployeeSalary
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeSalaryChangeInput"
+        required: true
+      responses:
+        "201":
+          description: >-
+            The recorded change, the pay on its first day and the open runs to calculate again. Past months keep their amounts; the month of `effective_from` is paid whole by the new pay. Needs people.employee.write and payroll.run.read, and payroll.component.manage when a recurring allowance changes (the whole company). 400 `reason` LENGTH (3-300), the amounts NEGATIVE or OUT_OF_RANGE, `salary` NO_CHANGE, `allowances` MISSING (details `allowance:<id>`) or TOO_MANY, `allowances[i].id` NOT_PAID_THEN or DUPLICATE, `allowances[i].name_ar` REQUIRED, NOT_ALLOWED, INVALID_VALUE, RESERVED_NAME or ALREADY_PAID; 404 unknown person; 409 `employee_id` OWN_RECORD; 409 `effective_from` MONTH_CLOSED (detail `closed_month:<YYYY-MM>` with the status REVIEWED, APPROVED, LOCKED or SKIPPED), NO_CONTRACT, BEFORE_CONTRACT_START, CONTRACT_ENDED or AFTER_LAST_WORKING_DAY; 409 `expected_version` STALE_VERSION; 409 `keep_later_changes` LATER_PAY_EXISTS (details `later_pay:<date>` SALARY_CHANGE, CONTRACT or ALLOWANCE); 409 `month` PAYROLL_BUSY (try again). Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeSalaryChange"
         default:
           description: Any error, in the standard error format.
           content:
@@ -26415,7 +26481,9 @@ components:
     # --- people (T-0117) ---------------------------------------------------------------------
     Contract:
       type: object
-      description: A contract.
+      description: >-
+        A contract. The three amounts are as paid today; before the contract starts the pay of its first day, after it
+        ended the one of its last day.
       required:
         - id
         - employee_id
@@ -26470,6 +26538,11 @@ components:
           format: uuid
         other_allowances:
           $ref: "#/components/schemas/Money"
+        pay_is_dated:
+          type: boolean
+          description: >-
+            The pay changes from a date (also one still ahead), so the three amounts cannot be edited on the contract
+            (409 PAY_CHANGED_FROM_DATE); use the salary change of payroll. Always sent.
         probation_end_date:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
@@ -30638,7 +30711,7 @@ components:
           type:
             - string
             - "null"
-          description: Why, when the line comes from a dated employment change; null otherwise.
+          description: Why, when the line comes from a dated employment change or a salary change from a date; null otherwise.
     EmploymentEventList:
       type: object
       description: An employee's history, newest first.
@@ -39490,6 +39563,243 @@ components:
           type: string
         name_en:
           type: string
+    EmployeeSalary:
+      type: object
+      description: >-
+        The monthly pay of one person on a day (T-0278).
+      required:
+        - employee_id
+        - on
+        - contract_id
+        - basic_salary
+        - housing_allowance
+        - other_allowances
+        - allowances
+        - monthly_total
+        - later
+        - earliest_change
+        - can_change_allowances
+        - version
+      properties:
+        allowances:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalaryAllowance"
+          description: >-
+            His recurring allowances valid on that day, by code.
+        basic_salary:
+          $ref: "#/components/schemas/Money"
+        can_change_allowances:
+          type: boolean
+          description: >-
+            The caller may change `allowances` too (payroll.component.manage).
+        contract_id:
+          type: string
+          format: uuid
+          description: >-
+            The contract that pays him on that day.
+        earliest_change:
+          $ref: "#/components/schemas/CivilDate"
+          description: >-
+            The first day a change may start: the contract's first day, or the day after his last closed payroll month.
+        employee_id:
+          type: string
+          format: uuid
+        housing_allowance:
+          $ref: "#/components/schemas/Money"
+        later:
+          type: array
+          items:
+            $ref: "#/components/schemas/LaterSalary"
+          description: >-
+            Recorded already and starting after `on`, by date. A change from `on` is paid until then.
+        monthly_total:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            Everything together, halalas a month.
+        on:
+          $ref: "#/components/schemas/CivilDate"
+          description: >-
+            The day this is the pay of.
+        other_allowances:
+          $ref: "#/components/schemas/Money"
+        version:
+          type: string
+          description: >-
+            For `expected_version` of a change that starts on `on`; the version of another day is refused.
+    SalaryAllowance:
+      type: object
+      description: >-
+        One recurring allowance paid on the day.
+      required:
+        - id
+        - code
+        - name_ar
+        - name_en
+        - amount
+        - effective_from
+        - effective_to
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+        code:
+          type: string
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        effective_to:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: >-
+            Its last day, when one is set. A new amount ends on it too.
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+    LaterSalaryKind:
+      type: string
+      enum:
+        - SALARY_CHANGE
+        - CONTRACT
+        - ALLOWANCE
+    LaterSalary:
+      type: object
+      description: >-
+        Pay that is recorded already and starts after the day.
+      required:
+        - effective_from
+        - kind
+      properties:
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        kind:
+          $ref: "#/components/schemas/LaterSalaryKind"
+    SalaryAllowanceInput:
+      type: object
+      description: >-
+        One recurring allowance of the new salary, an existing one by `id` or a new one by name.
+      required:
+        - amount
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            Halalas a month. 0 ends an existing allowance the day before.
+        id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: >-
+            An allowance paid on `effective_from`; then no names.
+        name_ar:
+          type:
+            - string
+            - "null"
+          description: >-
+            A new allowance, 1-100 characters. The company's code for the name is used.
+        name_en:
+          type:
+            - string
+            - "null"
+      additionalProperties: false
+    EmployeeSalaryChangeInput:
+      type: object
+      description: >-
+        The whole salary of a person from a date on.
+      required:
+        - effective_from
+        - basic_salary
+        - housing_allowance
+        - other_allowances
+        - allowances
+        - reason
+        - expected_version
+      properties:
+        allowances:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalaryAllowanceInput"
+          description: >-
+            EVERY recurring allowance paid on `effective_from`, changed or not, and the new ones. One that is left out is refused.
+        basic_salary:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            Halalas a month, 0 or more.
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+          description: >-
+            The first day of the new pay. The month it falls in is paid whole by it.
+        expected_version:
+          type: string
+          description: >-
+            `version` of the pay read for the day `effective_from`.
+        housing_allowance:
+          $ref: "#/components/schemas/Money"
+        keep_later_changes:
+          type: boolean
+          description: >-
+            What is recorded for later stays, and this change is paid only until then. Needed when `later` is not empty.
+        other_allowances:
+          $ref: "#/components/schemas/Money"
+        reason:
+          type: string
+          description: >-
+            3-300 characters; kept in the employment history and the audit.
+      additionalProperties: false
+    SalaryChangeRun:
+      type: object
+      description: >-
+        An open run that pays him in the month of the change or later.
+      required:
+        - run_id
+        - month
+        - status
+        - needs_recalculation
+      properties:
+        month:
+          type: string
+          pattern: ^\d{4}-\d{2}$
+        needs_recalculation:
+          type: boolean
+          description: >-
+            Its payslips are from before the change. False means not calculated yet (DRAFT).
+        run_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/RunStatus"
+    EmployeeSalaryChange:
+      type: object
+      description: >-
+        A recorded salary change.
+      required:
+        - id
+        - salary
+        - runs
+        - history_event_id
+      properties:
+        history_event_id:
+          type: string
+          format: uuid
+          description: >-
+            Its line in the employment history. The paper of the decision belongs to it (`/v1/files`, owner type `employment_event_paper`).
+        id:
+          type: string
+          format: uuid
+        runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalaryChangeRun"
+          description: >-
+            The open runs to calculate, by month. A trial run is not named here.
+        salary:
+          $ref: "#/components/schemas/EmployeeSalary"
+          description: >-
+            The new pay, read on its first day.
     PayComponentInput:
       type: object
       description: A new recurring component.

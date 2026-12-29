@@ -278,6 +278,22 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  left(p.marker, 500), now() FROM c, p"
         ),
     },
+    // T-0278 S0 (0127): a salary change of its own contract (marker in the reason).
+    TenantTable {
+        name: "public.contract_pay_changes",
+        insert: with_params!(
+            employee_cte!(),
+            ", c AS (INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary) \
+                 SELECT tenant_id, id, 'INDEFINITE', DATE '2026-01-01', 48, 100000 FROM e \
+                 RETURNING tenant_id, employee_id, id), \
+              h AS (INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date) \
+                 SELECT tenant_id, id, 'SALARY_CHANGE', DATE '2026-02-01' FROM e RETURNING id) \
+             INSERT INTO contract_pay_changes (tenant_id, contract_id, change_no, effective_from, basic_salary, \
+                 housing_allowance, other_allowances, reason, history_event_id, created_by_membership_id) \
+             SELECT c.tenant_id, c.id, 1, DATE '2026-02-01', 110000, 0, 0, left(p.marker, 300), h.id, p.membership_id \
+             FROM c, h, p"
+        ),
+    },
     TenantTable {
         name: "public.demo_notes",
         insert: with_params!(
@@ -3704,6 +3720,31 @@ pub const FK_PROBES: &[FkProbe] = &[
                     renewed_from_contract_id, renewal_no, first_term_start_date) \
                     SELECT $2, id, 'INDEFINITE', DATE '2026-01-01', 48, 100000, $1::uuid, 1, DATE '2025-01-01' \
                     FROM employees WHERE tenant_id = $2 ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.contract_pay_changes.contract_pay_changes_contract_fk",
+        target: FkTarget::Contract,
+        statement: "INSERT INTO contract_pay_changes (tenant_id, contract_id, change_no, effective_from, basic_salary, \
+                    housing_allowance, other_allowances, reason, history_event_id, created_by_membership_id) \
+                    SELECT $2, $1::uuid, 97, DATE '2026-12-01', 100000, 0, 0, 'probe', id, $3 FROM employment_events \
+                    WHERE tenant_id = $2 ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.contract_pay_changes.contract_pay_changes_history_event_fk",
+        target: FkTarget::EmploymentEvent,
+        statement: "INSERT INTO contract_pay_changes (tenant_id, contract_id, change_no, effective_from, basic_salary, \
+                    housing_allowance, other_allowances, reason, history_event_id, created_by_membership_id) \
+                    SELECT $2, id, 98, DATE '2026-12-01', 100000, 0, 0, 'probe', $1::uuid, $3 FROM contracts \
+                    WHERE tenant_id = $2 ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.contract_pay_changes.contract_pay_changes_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO contract_pay_changes (tenant_id, contract_id, change_no, effective_from, basic_salary, \
+                    housing_allowance, other_allowances, reason, history_event_id, created_by_membership_id) \
+                    SELECT $2, c.id, 99, DATE '2026-12-01', 100000, 0, 0, 'probe', (SELECT id FROM employment_events \
+                    WHERE tenant_id = $2 ORDER BY id LIMIT 1), $1::uuid FROM contracts c WHERE c.tenant_id = $2 \
+                    ORDER BY c.id LIMIT 1",
     },
     FkProbe {
         constraint: "public.contract_reviews.contract_reviews_employee_fk",

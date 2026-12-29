@@ -3999,6 +3999,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/employees/{employee_id}/salary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEmployeeSalary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/employees/{employee_id}/salary-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["changeEmployeeSalary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/employees/{employee_id}/salary-holds": {
         parameters: {
             query?: never;
@@ -10693,7 +10725,7 @@ export interface components {
             /** @description A company type without a form: its requests carry whatever names the sender gives, so a `request.*` name outside this list is accepted too (and holds only when a request has it). */
             open_request_facts: boolean;
         };
-        /** @description A contract. */
+        /** @description A contract. The three amounts are as paid today; before the contract starts the pay of its first day, after it ended the one of its last day. */
         Contract: {
             basic_salary: components["schemas"]["Money"];
             contract_type: components["schemas"]["ContractType"];
@@ -10713,6 +10745,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             other_allowances: components["schemas"]["Money"];
+            /** @description The pay changes from a date (also one still ahead), so the three amounts cannot be edited on the contract (409 PAY_CHANGED_FROM_DATE); use the salary change of payroll. Always sent. */
+            pay_is_dated?: boolean;
             probation_end_date: components["schemas"]["CivilDate"] | null;
             start_date: components["schemas"]["CivilDate"];
             /** @description basic + housing + other. */
@@ -12841,6 +12875,64 @@ export interface components {
         };
         /** @enum {string} */
         EmployeeRuleReason: "SENIOR" | "FIELD" | "ARRANGEMENT" | "OTHER";
+        /** @description The monthly pay of one person on a day (T-0278). */
+        EmployeeSalary: {
+            /** @description His recurring allowances valid on that day, by code. */
+            allowances: components["schemas"]["SalaryAllowance"][];
+            basic_salary: components["schemas"]["Money"];
+            /** @description The caller may change `allowances` too (payroll.component.manage). */
+            can_change_allowances: boolean;
+            /**
+             * Format: uuid
+             * @description The contract that pays him on that day.
+             */
+            contract_id: string;
+            /** @description The first day a change may start: the contract's first day, or the day after his last closed payroll month. */
+            earliest_change: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            employee_id: string;
+            housing_allowance: components["schemas"]["Money"];
+            /** @description Recorded already and starting after `on`, by date. A change from `on` is paid until then. */
+            later: components["schemas"]["LaterSalary"][];
+            /** @description Everything together, halalas a month. */
+            monthly_total: components["schemas"]["Money"];
+            /** @description The day this is the pay of. */
+            on: components["schemas"]["CivilDate"];
+            other_allowances: components["schemas"]["Money"];
+            /** @description For `expected_version` of a change that starts on `on`; the version of another day is refused. */
+            version: string;
+        };
+        /** @description A recorded salary change. */
+        EmployeeSalaryChange: {
+            /**
+             * Format: uuid
+             * @description Its line in the employment history. The paper of the decision belongs to it (`/v1/files`, owner type `employment_event_paper`).
+             */
+            history_event_id: string;
+            /** Format: uuid */
+            id: string;
+            /** @description The open runs to calculate, by month. A trial run is not named here. */
+            runs: components["schemas"]["SalaryChangeRun"][];
+            /** @description The new pay, read on its first day. */
+            salary: components["schemas"]["EmployeeSalary"];
+        };
+        /** @description The whole salary of a person from a date on. */
+        EmployeeSalaryChangeInput: {
+            /** @description EVERY recurring allowance paid on `effective_from`, changed or not, and the new ones. One that is left out is refused. */
+            allowances: components["schemas"]["SalaryAllowanceInput"][];
+            /** @description Halalas a month, 0 or more. */
+            basic_salary: components["schemas"]["Money"];
+            /** @description The first day of the new pay. The month it falls in is paid whole by it. */
+            effective_from: components["schemas"]["CivilDate"];
+            /** @description `version` of the pay read for the day `effective_from`. */
+            expected_version: string;
+            housing_allowance: components["schemas"]["Money"];
+            /** @description What is recorded for later stays, and this change is paid only until then. Needed when `later` is not empty. */
+            keep_later_changes?: boolean;
+            other_allowances: components["schemas"]["Money"];
+            /** @description 3-300 characters; kept in the employment history and the audit. */
+            reason: string;
+        };
         /**
          * @description Which employees an EMPLOYEE field accepts.
          * @enum {string}
@@ -13062,7 +13154,7 @@ export interface components {
             file_count?: number;
             /** Format: uuid */
             id: string;
-            /** @description Why, when the line comes from a dated employment change; null otherwise. */
+            /** @description Why, when the line comes from a dated employment change or a salary change from a date; null otherwise. */
             reason?: string | null;
             /**
              * Format: int64
@@ -15051,6 +15143,13 @@ export interface components {
             run_id: string;
             status: components["schemas"]["RunStatus"];
         };
+        /** @description Pay that is recorded already and starts after the day. */
+        LaterSalary: {
+            effective_from: components["schemas"]["CivilDate"];
+            kind: components["schemas"]["LaterSalaryKind"];
+        };
+        /** @enum {string} */
+        LaterSalaryKind: "SALARY_CHANGE" | "CONTRACT" | "ALLOWANCE";
         /**
          * @description ACCRUED = earned by the request's last day; FULL_YEAR = the whole leave year of the last day (T-0252 S2, S3).
          * @enum {string}
@@ -22325,6 +22424,31 @@ export interface components {
              */
             reason: components["schemas"]["CarryReason"];
         };
+        /** @description One recurring allowance paid on the day. */
+        SalaryAllowance: {
+            amount: components["schemas"]["Money"];
+            code: string;
+            effective_from: components["schemas"]["CivilDate"];
+            /** @description Its last day, when one is set. A new amount ends on it too. */
+            effective_to: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+        };
+        /** @description One recurring allowance of the new salary, an existing one by `id` or a new one by name. */
+        SalaryAllowanceInput: {
+            /** @description Halalas a month. 0 ends an existing allowance the day before. */
+            amount: components["schemas"]["Money"];
+            /**
+             * Format: uuid
+             * @description An allowance paid on `effective_from`; then no names.
+             */
+            id?: string | null;
+            /** @description A new allowance, 1-100 characters. The company's code for the name is used. */
+            name_ar?: string | null;
+            name_en?: string | null;
+        };
         /**
          * @description What the employee says about his salary. RECEIVED: It arrived. He cannot take this back. NOT_RECEIVED: Nothing arrived, also when HR recorded a signed sheet. HR is told at once; he can still confirm later.
          * @enum {string}
@@ -22381,6 +22505,15 @@ export interface components {
          * @enum {string}
          */
         SalaryCarryStepKind: "CARRIED" | "UNDONE" | "NOT_IN_RUN";
+        /** @description An open run that pays him in the month of the change or later. */
+        SalaryChangeRun: {
+            month: string;
+            /** @description Its payslips are from before the change. False means not calculated yet (DRAFT). */
+            needs_recalculation: boolean;
+            /** Format: uuid */
+            run_id: string;
+            status: components["schemas"]["RunStatus"];
+        };
         /**
          * @description Where the salary of an employee is paid (T-0244 S8).
          * @enum {string}
@@ -35726,6 +35859,75 @@ export interface operations {
             };
         };
     };
+    getEmployeeSalary: {
+        parameters: {
+            query?: {
+                /** @description The day; default today (Saudi time). */
+                on?: components["schemas"]["CivilDate"];
+            };
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What is paid to the person on that day: the three amounts of his contract and his recurring allowances, to fill the form of a salary change. `version` is for a change that starts on the same day. Needs people.employee.write and payroll.run.read (the whole company). 404 unknown person; 409 `effective_from` NO_CONTRACT, BEFORE_CONTRACT_START, CONTRACT_ENDED or AFTER_LAST_WORKING_DAY. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeSalary"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    changeEmployeeSalary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeSalaryChangeInput"];
+            };
+        };
+        responses: {
+            /** @description The recorded change, the pay on its first day and the open runs to calculate again. Past months keep their amounts; the month of `effective_from` is paid whole by the new pay. Needs people.employee.write and payroll.run.read, and payroll.component.manage when a recurring allowance changes (the whole company). 400 `reason` LENGTH (3-300), the amounts NEGATIVE or OUT_OF_RANGE, `salary` NO_CHANGE, `allowances` MISSING (details `allowance:<id>`) or TOO_MANY, `allowances[i].id` NOT_PAID_THEN or DUPLICATE, `allowances[i].name_ar` REQUIRED, NOT_ALLOWED, INVALID_VALUE, RESERVED_NAME or ALREADY_PAID; 404 unknown person; 409 `employee_id` OWN_RECORD; 409 `effective_from` MONTH_CLOSED (detail `closed_month:<YYYY-MM>` with the status REVIEWED, APPROVED, LOCKED or SKIPPED), NO_CONTRACT, BEFORE_CONTRACT_START, CONTRACT_ENDED or AFTER_LAST_WORKING_DAY; 409 `expected_version` STALE_VERSION; 409 `keep_later_changes` LATER_PAY_EXISTS (details `later_pay:<date>` SALARY_CHANGE, CONTRACT or ALLOWANCE); 409 `month` PAYROLL_BUSY (try again). Audited. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeSalaryChange"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listSalaryHolds: {
         parameters: {
             query?: never;
@@ -40058,7 +40260,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The updated contract. */
+            /** @description The updated contract. 409 `basic_salary`, `housing_allowance` or `other_allowances` PAY_CHANGED_FROM_DATE when the pay changes from a date (`pay_is_dated`) and another amount is sent; the amounts sent back unchanged keep it. */
             200: {
                 headers: {
                     [name: string]: unknown;

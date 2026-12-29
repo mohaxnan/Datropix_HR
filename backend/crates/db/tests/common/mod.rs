@@ -138,6 +138,18 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  opinion_at, opinion_by_membership_id) \
                  SELECT tenant_id, employee_id, id, 'PROBATION_END', 0, DATE '2026-03-31', 'CONFIRM', now(), $3 FROM c",
     },
+    // T-0278 S0: a salary change of its own contract, with its history line.
+    TenantTable {
+        name: "contract_pay_changes",
+        insert: "WITH c AS (INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, \
+                 basic_salary) SELECT $1, id, 'INDEFINITE', DATE '2026-01-01', 48, 100000 FROM employees LIMIT 1 \
+                 RETURNING tenant_id, employee_id, id), \
+                 h AS (INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date) \
+                 SELECT tenant_id, employee_id, 'SALARY_CHANGE', DATE '2026-02-01' FROM c RETURNING id) \
+                 INSERT INTO contract_pay_changes (tenant_id, contract_id, change_no, effective_from, basic_salary, \
+                 housing_allowance, other_allowances, reason, history_event_id, created_by_membership_id) \
+                 SELECT c.tenant_id, c.id, 1, DATE '2026-02-01', 110000, 0, 0, 'Synthetic', h.id, $3 FROM c, h",
+    },
     TenantTable {
         name: "demo_notes",
         insert: "INSERT INTO demo_notes (tenant_id, author_membership_id, body) VALUES ($1, $3, 'x')",
@@ -1461,6 +1473,12 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, c.employee_id, c.id, 'PROBATION_END', 0, DATE '2026-03-31', 'CONFIRM', now(), $3, 'CONFIRM', \
          'Synthetic reason', DATE '2026-03-30', $3, now(), \
          (SELECT id FROM employment_events WHERE tenant_id = $1 ORDER BY id LIMIT 1) \
+         FROM contracts c WHERE c.tenant_id = $1",
+        // T-0278 S0: the seed contract pays more from a date.
+        "INSERT INTO contract_pay_changes (tenant_id, contract_id, change_no, effective_from, basic_salary, \
+         housing_allowance, other_allowances, reason, history_event_id, created_by_membership_id) \
+         SELECT $1, c.id, 1, DATE '2026-06-01', 550000, 0, 0, 'Synthetic', \
+         (SELECT id FROM employment_events WHERE tenant_id = $1 ORDER BY id LIMIT 1), $3 \
          FROM contracts c WHERE c.tenant_id = $1",
         // T-0249 S1: a business unit managed by the seed employee, and a grade.
         "INSERT INTO business_units (tenant_id, code, name_ar, name_en, manager_employee_id) \
