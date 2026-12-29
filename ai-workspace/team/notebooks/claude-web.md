@@ -1,6 +1,5 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-28 (T-0237 web review follow-ups, branch `task/T-0237-policy-web-followups`, PR open)
 > Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-28 (T-0254 S5 web 2: the team calendar reads `GET /v1/leave/calendar`, stacked on #901)
 
 ## 1. My area (what I own, what I must not touch)
@@ -2168,6 +2167,15 @@
 - Something that lies over the page prints its first screen on every page: hide the rest of `body` in print and give body its natural height. Check with `page.pdf()`.
 - A test that mocks `requestAnimationFrame` clears its timers and restores it in `onTestFinished`, or a toast frame fires after the page is gone.
 - Unit tests render without the theme scope, so they show "ر.س" where the page shows the riyal symbol: check the symbol in the browser.
+
+## 2026-12-30 — T-0278 S6: edit salary (branch `task/T-0278-s6-edit-salary`, on main with #970)
+- `run/salary/`: `salaryModel.ts` (typed amounts, effects, refusals), `saveSalary.ts` (saving and lost answers), `EditSalary.tsx` (drawer). Allowances are keyed by code: a change gives them a new id.
+- `src/mocks/salaryChangeMock.ts` holds the rules of the server; `changeSalary` there is "somebody else saves meanwhile" in a test.
+- The contract shows today's pay. For another day ask `GET /v1/payroll/employees/{id}/salary?on=`; a renewal uses the contract's last day.
+- The scratchpad is shared by sessions that run at once: keep pid files, logs and pictures in a folder of your own, and check port and folder of a process before stopping it.
+- What a dated amount does to a month is decided per part (`countsInRun`, `effectsOf`), on the last paid day; test such sentences against a port of the server's rule, with generated cases, not examples.
+- `DrawerForm` asks before typed values are dropped; pass `unsaved` when "something changed" is not enough. A `fieldset disabled` takes the focus away: it is given back there.
+- After editing a locale file by script, look at the diff: the same key name exists in several blocks.
 
 ## 2026-12-30 — T-0280 S1: payroll settings menu and pay group pages (branch `task/T-0280-s1-settings-menu`)
 - `isPaySettingsPath` decides both the look and the menu; a new payroll settings page goes there and in `menuModel.partOf`.

@@ -269,6 +269,37 @@ Branch `task/T-0278-s4-tools`. Server reads that exist only; nothing new on the 
 - With the loans in the run (#971, #975): both sides kept whole; `run/loans/loansAndTools.test.tsx` tests the loan panel together with filter, columns,
   pages, report, differences and exports. Known limit: when the row that opened a panel is gone after a new calculation, the focus goes to the page.
 
+## S6 as built: edit salary (claude-web, 2026-12-30)
+Branch `task/T-0278-s6-edit-salary`, on main with #970. Closes line 17. The row menu of the new view has "edit salary".
+
+- Offered on an open run that is no trial, with `people.employee.write` and `payroll.run.read`. Without `payroll.component.manage` the allowances are shown and
+  stay. His own salary: the drawer says who can, without a form.
+- Form: start date (the first day of the run, or the earliest open day), basic, housing, each allowance he is paid, other, reason. A part nobody touched
+  follows the pay of the chosen date; what is typed stays when the date changes. Before saving: old and new per part and in total, the months it reaches,
+  the rule of the last paid day, and the later changes that stay, which have to be agreed to.
+- The months are said for the changed parts only, each part by itself when they differ (B1 and q978-2 of the review of #978): an amount recorded for later
+  holds back only its own part; an allowance counts until its last day; the last paid day follows the end of the contract and of the employment, which need two
+  more reads. When those cannot be read, no month is claimed. `salaryMonths.test.ts` compares 6,000 generated cases with a port of the server's rule.
+- While it is being saved every field is locked; nothing is sent when the pay on the screen is not of the date in the field (B2).
+- Every payroll form in the side drawer asks before typed values are dropped by Escape, a press outside or its buttons (q978-1). The centred dialogs do not ask.
+- Pasted amounts: full-width digits, hidden marks around the number and the riyal on one side are read; anything doubtful is refused (q978-3, `lib/numbers.ts`).
+- After saving: his row has a sign, and the run asks for a calculation. Later dates that moved and other runs to calculate are listed.
+- A lost answer: his pay is read again. Seen there = saved; not seen or not readable = "not known", with "check again". Saving again never records twice, because
+  the version of the first try is gone.
+- q970-8: a renewal is filled with the pay of the contract's last day; who may not read it gets empty boxes and what empty means. The contract form says where a
+  dated pay is changed.
+- q970-14, until the server keeps the last day of an allowance: every allowance says when it ends or that it has no end; stopping one with a last day says that the
+  day is lost when it is given back; an end that changed meanwhile is named.
+- Build: with #976 and #977 the payroll strings of both languages passed the 500 kB limit of one file (507.0). They are one file per language now
+  (`vite.config.ts`); both are still downloaded. Next step, not done: load only the chosen language.
+- Sentences with amounts use `RiyalText`; names that people typed are marked with `typed`.
+- Code: `web/src/modules/payroll/run/salary/`; mock with the rules of the server: `web/src/mocks/salaryChangeMock.ts`.
+
+Differences from the approved picture that stay: the start date, the before-and-after table, the effects and the later changes are added; an allowance he is not
+paid is not listed with 0.00, because the server sends only what he is paid (a hint names the employee file); required fields have a star.
+Missing on the server: whose pay changed after a calculation (the run says only that it is out of date, so the sign of the row lasts until the page is closed);
+the company's own pay items that a person does not have yet; `moved_later` and `runs` of a change whose answer was lost.
+
 ## Evidence (filled by owner before moving to review/)
 **S1 (2026-12-29, claude-web):** web unit suite, full run: 3561 passed, 6 failed (menu names and places, generated login CSS); fixed, and
 their files plus `src/app`, `src/lib` pass on rerun (203). The full suite was not repeated after that. i18n 32, tokens 25 pass. Lint,
@@ -283,6 +314,13 @@ Differences from the approved picture that stay after S1:
 - Riyal symbol: amounts inside sentences, column titles, `payroll.json` texts and the loans module still show the letters.
 - Phone: our drawer instead of the narrow icon strip of the picture.
 - Sizes of the two run tables, the run header and its switch: S2. No page passes `path` to `PageHeader` yet; S2 is the first.
+
+**S6 (2026-12-30, claude-web):** after merging main (#974): web suite 240 files, 4030 tests pass; then a gateway page with a request id was made an unknown answer,
+and the tests of `run/salary` and `run/loans` pass again (131). i18n 32, tokens 28, dates 44 pass; e2e 98 of 98; lint, typecheck and build pass. Looked at in mock
+mode: Arabic, English, dark, phone, also "changed elsewhere" and "not known", which are now scrolled into sight. The checks on the final code, with #970 from main,
+are in the PR. Not checked: a real server, a screen reader.
+After the review of #978: the sentences about the months agree with a port of the server's rule in 6,000 generated cases (all parts, allowances with begin and end,
+later amounts, contracts, last working day); looked at again in Arabic, English, dark and phone. Checks on the final code: in the PR.
 
 **S2 (2026-12-29, claude-web):** on the final code: web suite 229 files, 3592 tests pass; i18n 32, tokens 25, dates 44 pass; e2e 98 of 98; lint, typecheck and
 build pass: entry 99.9 of 101 kB, start-up 448.6 of 495 kB, largest chunk 488.4 of 500 kB. After the real-server check only three texts changed (English plural forms, brackets of
@@ -370,3 +408,5 @@ file of the server was not made. Not run on a real server.
 - 2026-12-29 claude-web: S4 built on `task/T-0278-s4-tools` (lines 19 to 22, 25, 36, G20, q955-7; 23 and 24 stay open).
 - 2026-12-29 claude-web: S5b built on `task/T-0278-s5b-landing-parity` (landing page closer to the reference; q964-6 closed, q965-1 as far as today's reads allow). Not reviewed yet.
 - 2026-12-30 claude-web: S4 review rows fixed after merging main (#971, #973) and #975, see "S4 as built".
+- 2026-12-30 claude-web: S6 (edit salary, line 17, q970-8) built on `task/T-0278-s6-edit-salary`. Not reviewed yet.
+- 2026-12-30 claude-web: review of #978: B1, B2, q978-1, q978-2, q978-3 fixed, see "S6 as built"; main with #976 and #977 merged. Second look needed.

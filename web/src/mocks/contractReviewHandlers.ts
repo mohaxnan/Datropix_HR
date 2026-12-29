@@ -15,6 +15,7 @@ import type { Schemas } from '@datropix/api-client';
 import { addMonthsClamped } from '@/modules/people/reviews/reviewsModel';
 import { errorBody } from './employeeFileHandlers';
 import type { PeopleDb } from './peopleData';
+import { lastDayPay } from './salaryChangeMock';
 
 /**
  * MSW handlers for the contract and probation decisions (T-0211 S1), the rules of `people::contract_reviews`:
@@ -280,9 +281,11 @@ export function createContractReviewHandlers(db: PeopleDb, reviews: ReviewMockDb
           if (end && end < start) details.push({ field: 'renewal.end_date', code: 'BEFORE_START_DATE' });
           const hours = terms.weekly_hours ?? contract.weekly_hours;
           if (hours < 1 || hours > 72) details.push({ field: 'renewal.weekly_hours', code: 'OUT_OF_RANGE' });
-          const basic = terms.basic_salary ?? contract.basic_salary;
-          const housing = terms.housing_allowance ?? contract.housing_allowance;
-          const other = terms.other_allowances ?? contract.other_allowances;
+          // The pay of the last day, also when it starts after today (T-0278 S0).
+          const last = lastDayPay(db, contract);
+          const basic = terms.basic_salary ?? last.basic_salary;
+          const housing = terms.housing_allowance ?? last.housing_allowance;
+          const other = terms.other_allowances ?? last.other_allowances;
           for (const [field, amount] of [['basic_salary', basic], ['housing_allowance', housing], ['other_allowances', other]] as const) {
             if (amount < 0) details.push({ field: `renewal.${field}`, code: 'NEGATIVE' });
           }

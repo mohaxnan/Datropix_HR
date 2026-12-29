@@ -73,7 +73,13 @@ export default defineConfig({
         // pulled their lazy-only parts into start-up (+12 kB measured), so the rest is left to Rolldown.
         // Budgets: scripts/check-bundle-budget.js.
         codeSplitting: {
-          groups: [{ name: 'vendor-react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ }],
+          groups: [
+            { name: 'vendor-react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+            // T-0278: the payroll strings of the two languages passed the 500 kB limit of one file. One file each, fetched
+            // side by side by the payroll pages. Both are still downloaded; loading only the chosen language is the next step.
+            { name: 'payroll-strings-ar', test: /[\\/]locales[\\/]ar[\\/]payroll\.json$/ },
+            { name: 'payroll-strings-en', test: /[\\/]locales[\\/]en[\\/]payroll\.json$/ },
+          ],
         },
       },
     },

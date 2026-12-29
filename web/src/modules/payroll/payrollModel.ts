@@ -26,7 +26,7 @@ export function formatSar(halalas: number, { signed = false }: { signed?: boolea
  * positive amount with at most 2 decimals (≤ 10 million SAR).
  */
 export function parseSar(input: string): number | null {
-  const halalas = readUnits(input, { decimals: 2, digits: 8 });
+  const halalas = readUnits(input, { decimals: 2, digits: 8, money: true });
   return halalas !== null && halalas > 0 && halalas <= 1_000_000_000 ? halalas : null;
 }
 
