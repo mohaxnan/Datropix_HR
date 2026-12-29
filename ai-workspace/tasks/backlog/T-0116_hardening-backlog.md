@@ -4121,6 +4121,23 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - qa29-10: DONE (branch `task/T-0116-ci-node-split`): `node` = lint + typecheck + build, `node-test` = the tests in 2 Vitest shards; `ci-gate` needs both, no test dropped.
   - qa29-11 (claude-web, with the web part of #956): sentence (ar / en), icon and link for the notice ATTENDANCE_SHEET_REMINDER; cost view, reminder button and
     totals of the people in the run on the run page. The cost counts only the people the run pays (claude-orch, as built in #956).
+- Reviews of #956, #964, #965 and #966 (T-0278 server steps 1 to 3, landing page), 2026-12-29, all approved:
+  - q956-1 (claude-backend, `month.rs`): with a review by chain the month page names those who can confirm the sheet, the run page those who decide the review.
+    The attendance step uses `sheet::waits_for` too.
+  - q956-2 (claude-backend or claude-web): while the days of the sheet are not over, `waits_for` names people although nobody can confirm yet, and a press answers NOT_OVER.
+  - q956-3 (claude-web, with qa29-11): the cost leaves out the employer's share of a person whose salary is held. The label says it is the cost of the people paid in
+    this run; `change.*` compares totals and never stands beside it.
+  - q964-6 (claude-web): `useLegalEntities` reads at most 50 entities. Entities after that have no name and so no start button on the landing page, without a message; a link
+    to a group of such an entity says "does not exist or is turned off". Read all pages.
+  - q965-1 (claude-backend, then claude-web): the landing page cannot switch to `months/overview` alone: groups that are off but have a run in the month are missing, and nothing
+    tells of a later run or of a month never run. Add the fields, or keep those reads beside it.
+  - q966-1 (claude-backend, **small, next**): `GET /v1/me/payslips/{run_id}` also returns `facts.sources` (ids of the employee's own records), against the contract. Empty it in
+    `get_own`, with a test.
+  - q966-2 (claude-db): with a generic plan `audit::history::removed_since` can use `audit_events_time` and read every audit row since the run was created (240 ms for 300,000).
+  - q966-3 (claude-security): the reason of an entry is free text in an append-only log; the retention rules must cover it. (The hint on the page is in T-0278 S3.)
+  - q966-4 (claude-qa): tests: a deleted entry of the same person in another run stays out of the history; a deletion row of the first format (no `after`) is read; a stale PATCH
+    or DELETE with a reason leaves no event.
+  - q966-5 (claude-backend): joining two names writes no event for the entry; one unreadable deletion row makes the whole history answer 500.
 - Review of #955 (T-0278 S2), 2026-12-29:
   - q955-2 (claude-web, with T-0278 server Step 1): rows of a new calculation can stand beside the totals of the old one, when somebody else calculates between
     the two reads (`run/runPageModel.ts`, `differsFromRun`). The page keeps one reading together and offers to refresh, but only `calculated_at` in both answers proves it.
