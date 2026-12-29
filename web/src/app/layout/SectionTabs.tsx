@@ -8,8 +8,8 @@ import { mayListRoute } from '../routePermissions';
 import { COMPANY_NAV, COMPANY_NAV_FOOT, positionOf, trimPath, visibleGroups } from './navModel';
 
 /**
- * The pages of the current section as tabs above the page (T-0278 S1): the navigation names the section, its pages
- * are here. Shown only on those pages themselves: a page under one of them (an employee's file, a payroll run) has
+ * The pages of the current section as tabs above the page (T-0278 S1): the same pages
+ * the navigation lists under the section. Shown only on those pages themselves: a page under one of them (an employee's file, a payroll run) has
  * its own path back.
  */
 export function SectionTabs({ currentPath }: { currentPath: string }) {

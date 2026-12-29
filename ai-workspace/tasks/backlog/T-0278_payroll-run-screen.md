@@ -262,3 +262,4 @@ Differences from the approved picture that stay after S2:
 - 2026-12-29 claude-web: S2 claimed and built on `task/T-0278-s2-run-page` (draft PR). Lines 4, 7, 8, 9, 11, 26 (run page) closed; 3, 5, 6, 10 partly, waiting for server Step 1 or S4.
 - 2026-12-29 claude-web: S2 second round after the visual comparison and the review of #955; line 3 closed. PR #955 ready for review.
 - 2026-12-29 claude-web: S2 polish on `task/T-0278-s2-polish`: summary items in table order, a refusal is said only after a refusal, no row sign for attendance that was only not deducted (unpaid overtime keeps it; the run notes lead to the people), English chip text for LIVE. PR #957, with the fixes q957-1 and q957-2.
+- 2026-12-29 claude-web: on `task/T-0278-menu-links`, by the Owner's request: the menu lists the pages of each section again (sections fold, kept per device); my services moved into the scrolling part, tasks and settings stay in sight; loans also linked under payroll.
