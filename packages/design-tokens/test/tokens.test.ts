@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPlainTokensCss, buildTokensCss, colorTokenNames, contrastRatio, palette, themes, type ColorTokenName } from '../src/index.ts';
+import { buildPlainTokensCss, buildTokensCss, colorTokenNames, contrastRatio, palette, payrollScope, themes, type ColorTokenName } from '../src/index.ts';
 
 const AA_NORMAL_TEXT = 4.5;
 
@@ -21,15 +21,6 @@ const textPairs: Array<[ColorTokenName, ColorTokenName]> = [
   ['warning-fg', 'warning-bg'],
   ['danger-fg', 'danger-bg'],
   ['info-fg', 'info-bg'],
-  ['success-fg', 'chip-success'],
-  ['warning-fg', 'chip-warning'],
-  ['danger-fg', 'chip-danger'],
-  ['info-fg', 'chip-info'],
-  ['foreground', 'chip-neutral'],
-  ['table-head-foreground', 'table-head'],
-  ['brand', 'background'],
-  ['brand', 'card'],
-  ['brand', 'sidebar'],
 ];
 
 const AA_NON_TEXT = 3;
@@ -58,9 +49,8 @@ describe('themes', () => {
     }
   });
 
-  it('uses the approved ink as the primary color and keeps #0F5E66 for the product name (T-0278 S1)', () => {
-    expect(themes.light.primary).toBe('#101014');
-    expect(themes.light.brand).toBe('#0F5E66');
+  it('uses the Owner-approved primary color #0F5E66 in the light theme', () => {
+    expect(themes.light.primary).toBe('#0F5E66');
     expect(palette.teal[700]).toBe('#0F5E66');
   });
 
@@ -104,7 +94,7 @@ describe('buildTokensCss', () => {
 
   it('emits light variables on :root and dark variables on .dark', () => {
     expect(css).toContain(':root {');
-    expect(css).toContain('  --primary: #101014;');
+    expect(css).toContain('  --primary: #0F5E66;');
     expect(css).toContain('.dark {');
     expect(css).toContain(`  --primary: ${themes.dark.primary};`);
   });
@@ -122,8 +112,8 @@ describe('buildTokensCss', () => {
 
   it('sets the approved font, radius and spacing defaults', () => {
     expect(css).toContain('--font-sans: "IBM Plex Sans Arabic", system-ui, sans-serif;');
-    expect(css).toContain('--radius-card: 12px;');
-    expect(css).toContain('--radius-input: 8px;');
+    expect(css).toContain('--radius-card: 8px;');
+    expect(css).toContain('--radius-input: 6px;');
     expect(css).toContain('--spacing: 0.25rem;');
   });
 
@@ -136,8 +126,6 @@ describe('buildTokensCss', () => {
     expect(media).toContain('[data-density="compact"] {');
     expect(media).toContain('--control-height: 2.75rem;');
     expect(media).toContain('--control-height-sm: 2.75rem;');
-    expect(media).toContain('--button-height: 2.75rem;');
-    expect(media).toContain('--nav-item-height: 2.75rem;');
   });
 
   it('owns the type scale (Tailwind default text scale reset) with Latin line heights', () => {
@@ -175,8 +163,8 @@ describe('buildPlainTokensCss (Keycloak login theme, T-0095)', () => {
   });
 
   it('exposes radius, fonts, type scale and weights as variables', () => {
-    expect(plain).toContain('--radius-card: 12px;');
-    expect(plain).toContain('--radius-input: 8px;');
+    expect(plain).toContain('--radius-card: 8px;');
+    expect(plain).toContain('--radius-input: 6px;');
     expect(plain).toContain('--font-sans: "IBM Plex Sans Arabic", system-ui, sans-serif;');
     expect(plain).toContain('--text-base: 1rem;');
     expect(plain).toContain('--font-weight-heading: 600;');
@@ -189,5 +177,51 @@ describe('buildPlainTokensCss (Keycloak login theme, T-0095)', () => {
 
   it('never uses physical left/right properties', () => {
     expect(plain).not.toMatch(/\b(left|right)\b/);
+  });
+});
+
+describe('payrollScope (T-0278: the look of the payroll pages only)', () => {
+  const css = buildTokensCss();
+  const scope = css.slice(css.indexOf('[data-theme-scope="payroll"] {'));
+
+  it('stands in its own block and leaves the values of the program alone', () => {
+    expect(css.slice(css.indexOf(':root {'), css.indexOf('}'))).toContain('--primary: #0F5E66;');
+    expect(scope).toContain('--primary: #101014;');
+    expect(scope).toContain('--color-border: var(--border);');
+    expect(scope).toContain('--radius-card: 12px;');
+    expect(scope).toContain('--button-height: 2.125rem;');
+    expect(scope).toContain('.dark [data-theme-scope="payroll"] {');
+    expect(scope).toContain('[data-density="compact"] [data-theme-scope="payroll"] {');
+    expect(buildPlainTokensCss()).not.toContain('data-theme-scope');
+  });
+
+  it.each(['light', 'dark'] as const)('meets WCAG AA in %s', (name) => {
+    const theme = payrollScope.themes[name];
+    const pairs = [
+      ['foreground', 'background'],
+      ['card-foreground', 'card'],
+      ['popover-foreground', 'popover'],
+      ['primary-foreground', 'primary'],
+      ['secondary-foreground', 'secondary'],
+      ['muted-foreground', 'background'],
+      ['muted-foreground', 'muted'],
+      ['accent-foreground', 'accent'],
+      ['destructive-foreground', 'destructive'],
+      ['success-fg', 'success-bg'],
+      ['warning-fg', 'warning-bg'],
+      ['danger-fg', 'danger-bg'],
+      ['info-fg', 'info-bg'],
+      ['success-fg', 'chip-success'],
+      ['warning-fg', 'chip-warning'],
+      ['danger-fg', 'chip-danger'],
+      ['info-fg', 'chip-info'],
+      ['foreground', 'chip-neutral'],
+      ['table-head-foreground', 'table-head'],
+    ] as const;
+    for (const [fg, bg] of pairs) expect(contrastRatio(theme[fg], theme[bg]), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    for (const bg of ['background', 'card', 'popover'] as const) {
+      expect(contrastRatio(theme.ring, theme[bg]), `ring on ${bg}`).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(theme.input, theme[bg]), `input on ${bg}`).toBeGreaterThanOrEqual(3);
+    }
   });
 });

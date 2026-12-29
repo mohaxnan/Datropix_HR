@@ -1,6 +1,5 @@
 import { CircleCheckIcon, CircleMinusIcon, ClockIcon, HourglassIcon, type LucideIcon, SparklesIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { type BadgeTone, badgeVariants } from '@/components/ui/badge';
 import { useDateFormatters } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { useValueWords } from '../fields/EmployeeFieldsTab';
@@ -16,12 +15,12 @@ import { usePeopleTranslation } from '../usePeopleTranslation';
 
 /** NEW, PROBATION, NOTICE in this order; "at work" only when nothing else stands on it. */
 const STATE_ORDER: readonly EmploymentState[] = ['NEW', 'PROBATION', 'NOTICE', 'TERMINATED'];
-const STATE_LOOK: Record<EmploymentState, { tone: BadgeTone; icon: LucideIcon; /** A thicker line sets it apart from the other state of its colour. */ strong?: boolean }> = {
-  ACTIVE: { tone: 'success', icon: CircleCheckIcon },
-  NEW: { tone: 'info', icon: SparklesIcon },
-  PROBATION: { tone: 'warning', icon: HourglassIcon },
-  NOTICE: { tone: 'warning', icon: ClockIcon, strong: true },
-  TERMINATED: { tone: 'muted', icon: CircleMinusIcon },
+const STATE_LOOK: Record<EmploymentState, { tone: string; icon: LucideIcon }> = {
+  ACTIVE: { tone: 'border-success-border bg-success-bg text-success-fg', icon: CircleCheckIcon },
+  NEW: { tone: 'border-info-border bg-info-bg text-info-fg', icon: SparklesIcon },
+  PROBATION: { tone: 'border-warning-border bg-warning-bg text-warning-fg', icon: HourglassIcon },
+  NOTICE: { tone: 'border-2 border-warning-border bg-warning-bg text-warning-fg', icon: ClockIcon },
+  TERMINATED: { tone: 'border-border bg-muted text-muted-foreground', icon: CircleMinusIcon },
 };
 
 /** The states of today as badges: the text is always there, the colour and the icon shape only add to it. */
@@ -33,9 +32,9 @@ export function EmploymentStateBadges({ states }: { states: readonly EmploymentS
   return (
     <span className="flex flex-wrap gap-1">
       {list.map((state) => {
-        const { tone, icon: Icon, strong } = STATE_LOOK[state];
+        const { tone, icon: Icon } = STATE_LOOK[state];
         return (
-          <span key={state} className={cn(badgeVariants({ tone }), strong && 'border-2')}>
+          <span key={state} className={cn('inline-flex items-center gap-1.5 whitespace-nowrap rounded-badge border px-2 py-0.5 text-xs font-medium', tone)}>
             <Icon className="size-3.5" aria-hidden="true" />
             {t(`list.state.${state}`)}
           </span>

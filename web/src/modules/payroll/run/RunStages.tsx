@@ -145,6 +145,7 @@ function SheetChip({ run, attendance, notes, onDetails }: SheetProps) {
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Content
+            data-theme-scope="payroll"
             align="end"
             sideOffset={8}
             collisionPadding={16}

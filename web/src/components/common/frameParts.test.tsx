@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { createI18n } from '@/app/i18n';
 import { AppProviders } from '@/app/providers';
+import { ThemeScopeProvider } from '@/lib/themeScope';
 import { healthyApiClient } from '@/test/apiStub';
 import { PageHeader } from './PageHeader';
 import { Riyal } from './Riyal';
@@ -19,7 +20,9 @@ describe('PageHeader', () => {
   it('shows the path to the page, its title, the line below and the actions', () => {
     render(
       <AppProviders i18n={createI18n()} apiClient={healthyApiClient()}>
-        <PageHeader title="ديسمبر" subtitle="من 1 إلى 31" path={[{ label: 'مسير الرواتب', href: '/payroll/runs' }, { label: 'ديسمبر' }]} actions={<button type="button">إرسال</button>} />
+        <ThemeScopeProvider value="payroll">
+          <PageHeader title="ديسمبر" subtitle="من 1 إلى 31" path={[{ label: 'مسير الرواتب', href: '/payroll/runs' }, { label: 'ديسمبر' }]} actions={<button type="button">إرسال</button>} />
+        </ThemeScopeProvider>
       </AppProviders>,
     );
     const path = screen.getByRole('navigation', { name: 'مسار الصفحة' });

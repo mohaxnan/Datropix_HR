@@ -1,4 +1,4 @@
-// The one look of a chip (status badge, count): a pill of 24 px with a fill of its status and text beside it.
+// The chip of the payroll look (it needs the tokens of that theme scope): a pill of 24 px with a fill of its status and text beside it.
 import { cva, type VariantProps } from 'class-variance-authority';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';

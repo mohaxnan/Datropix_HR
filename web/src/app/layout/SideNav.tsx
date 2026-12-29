@@ -1,61 +1,22 @@
-import { ChevronLeftIcon } from 'lucide-react';
-import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { focusRingClasses } from '@/components/ui/field';
-import { cn } from '@/lib/utils';
-import { keepChoice, readChoice } from './deviceChoice';
 import { NavLinks } from './NavLinks';
-
-export const NAV_STORAGE_KEY = 'datropix.nav';
-
-/** Open or closed, as the reader left it on this device. */
-function useNavOpen(): [boolean, () => void] {
-  const [open, setOpen] = useState(() => readChoice(NAV_STORAGE_KEY) !== 'closed');
-  return [
-    open,
-    () => {
-      setOpen(!open);
-      keepChoice(NAV_STORAGE_KEY, open ? 'closed' : 'open');
-    },
-  ];
-}
 
 /**
  * Side navigation from `md` (48rem) up. Placed first in a flex row, so it sits at the inline-start edge:
  * right in Arabic (RTL), left in English (LTR). Below `md` (phones, or a laptop at 200% zoom)
- * the same links live in the MobileNav drawer. Only its round button opens and closes it, and the page moves
- * with it; closed, it shows the icons (T-0278 S1).
+ * the same links live in the MobileNav drawer.
  */
 export function SideNav({ currentPath }: { currentPath: string }) {
   const { t } = useTranslation();
-  const [open, toggle] = useNavOpen();
-  const linksId = useId();
   return (
     <aside
       data-testid="side-nav"
-      data-state={open ? 'open' : 'closed'}
-      className={cn(
-        'sticky top-(--topbar-height) z-20 hidden h-(--below-topbar-height) shrink-0 flex-col border-e border-sidebar-border bg-sidebar text-sidebar-foreground md:flex',
-        open ? 'w-(--sidebar-width)' : 'w-(--sidebar-width-closed)',
-      )}
+      className="hidden w-(--sidebar-width) shrink-0 flex-col border-e border-sidebar-border bg-sidebar text-sidebar-foreground md:flex"
     >
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={linksId}
-        aria-label={open ? t('nav.collapse') : t('nav.expand')}
-        onClick={toggle}
-        className={cn(
-          'absolute -end-4 top-4 z-10 inline-flex size-8 items-center justify-center rounded-badge border border-sidebar-border bg-sidebar hover:bg-sidebar-accent',
-          focusRingClasses,
-        )}
-      >
-        {/* Points to where the edge will move. */}
-        <ChevronLeftIcon className={cn('size-4', open ? 'rtl:rotate-180' : 'ltr:rotate-180')} aria-hidden="true" />
-      </button>
-      <div id={linksId} className="flex min-h-0 flex-1 flex-col">
-        <NavLinks currentPath={currentPath} closed={!open} />
+      <div className="flex h-(--topbar-height) items-center border-b border-sidebar-border px-4 text-base font-semibold text-primary">
+        {t('app.productName')}
       </div>
+      <NavLinks currentPath={currentPath} />
     </aside>
   );
 }

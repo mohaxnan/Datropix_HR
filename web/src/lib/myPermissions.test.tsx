@@ -1,7 +1,6 @@
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { NavLinks } from '@/app/layout/NavLinks';
-import { SectionTabs } from '@/app/layout/SectionTabs';
 import { SessionProvider } from '@/modules/auth/session';
 import { testSession } from '@/test/apiStub';
 import { errorResponse, fakeApi, jsonResponse, renderScreen } from '@/test/fakeApi';
@@ -16,8 +15,7 @@ function effective(codes: string[]) {
   };
 }
 
-/** The menu, and the tabs of the section of `path`: together they list what the reader may open. */
-function renderNav(answer: () => Response, path = '/') {
+function renderNav(answer: () => Response) {
   const { client, requests } = fakeApi({
     'GET /v1/auth/session': () => jsonResponse(200, testSession({ memberships: [{ ...testSession().memberships[0]!, role_codes: ['hr_admin'] }] })),
     [`GET /v1/access/users/${ME}/effective-permissions`]: answer,
@@ -25,8 +23,7 @@ function renderNav(answer: () => Response, path = '/') {
   renderScreen(
     <SessionProvider>
       <MyPermissionsProvider>
-        <NavLinks currentPath={path} />
-        <SectionTabs currentPath={path} />
+        <NavLinks currentPath="/" />
       </MyPermissionsProvider>
     </SessionProvider>,
     { client },
@@ -41,8 +38,8 @@ describe('menu shows a page only to those who may open it (own effective permiss
     expect(screen.getByRole('link', { name: 'الإعدادات' })).toHaveAttribute('href', '/admin/settings');
     // The admin pages are reached from the settings hub, not listed one by one.
     expect(screen.queryByRole('link', { name: 'بيانات الشركة' })).not.toBeInTheDocument();
-    // Everyone has his own pages, his permissions among them.
-    expect(screen.getByRole('link', { name: 'خدماتي' })).toHaveAttribute('href', '/me');
+    // Everyone can see his own permissions.
+    expect(screen.getByRole('link', { name: 'صلاحياتي' })).toHaveAttribute('href', '/me/access');
     expect(requests.some((request) => request.path === `/v1/access/users/${ME}/effective-permissions`)).toBe(true);
   });
 
@@ -65,39 +62,29 @@ describe('menu shows a page only to those who may open it (own effective permiss
     renderScreen(
       <SessionProvider>
         <MyPermissionsProvider>
-          <NavLinks currentPath="/time/board" />
-          <SectionTabs currentPath="/time/board" />
+          <NavLinks currentPath="/" />
         </MyPermissionsProvider>
       </SessionProvider>,
       { client },
     );
-    // In the menu and as a tab.
-    for (const link of await screen.findAllByRole('link', { name: 'أرصدة الإجازات' })) expect(link).toHaveAttribute('href', '/leave/balances');
-    for (const link of screen.getAllByRole('link', { name: 'الحضور اليومي' })) expect(link).toHaveAttribute('href', '/time/board');
-    expect(screen.queryByRole('link', { name: 'البصمات' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'أرصدة الإجازات' })).toHaveAttribute('href', '/leave/balances');
+    expect(screen.getByRole('link', { name: 'الحضور اليومي' })).toHaveAttribute('href', '/time/board');
     // Company pages and the whole admin group are gone (an empty group disappears with its label).
     expect(screen.queryByRole('link', { name: 'الموظفون' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'بيانات الشركة' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'مسير الرواتب' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'مسيرات الرواتب' })).not.toBeInTheDocument();
     expect(screen.queryByText('إدارة الشركة')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'الإعدادات' })).not.toBeInTheDocument();
-    // Own screens and requests need nothing.
-    expect(screen.getByRole('link', { name: 'خدماتي' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'الطلبات' })).toHaveAttribute('href', '/requests');
+    expect(screen.queryByRole('link', { name: 'كل الطلبات' })).not.toBeInTheDocument();
+    // Own screens and the inbox need nothing.
+    expect(screen.getByRole('link', { name: 'صلاحياتي' })).toBeInTheDocument();
     expect(requests.some((request) => request.path.includes('/effective-permissions'))).toBe(false);
   });
 
   it('lists «كل الطلبات» for who may read requests, beside the inbox and never marked with it (T-0206)', async () => {
-    renderNav(() => jsonResponse(200, effective(['approvals.type.read', 'approvals.request.read'])), '/approvals');
+    renderNav(() => jsonResponse(200, effective(['approvals.type.read', 'approvals.request.read'])));
     await waitFor(() => expect(screen.queryByRole('link', { name: 'الموظفون' })).not.toBeInTheDocument());
-    // In the menu, then as a tab.
-    const named = (name: string) => screen.getAllByRole('link', { name });
-    expect(named('كل الطلبات')).toHaveLength(2);
-    for (const all of named('كل الطلبات')) {
-      expect(all).toHaveAttribute('href', '/all-requests');
-      expect(all).not.toHaveAttribute('aria-current');
-    }
-    for (const inbox of named('الموافقات')) expect(inbox).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'كل الطلبات' })).toHaveAttribute('href', '/all-requests');
   });
 
   it('keeps every item when the permissions cannot be read (the server still decides)', async () => {

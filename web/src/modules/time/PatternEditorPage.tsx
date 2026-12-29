@@ -273,7 +273,7 @@ function PatternEditor({
       {serverWarnings.length > 0 && !dirty ? <WarningList warnings={serverWarnings} title={t('patterns.warn.serverTitle')} /> : null}
       <div className="lg:grid lg:grid-cols-12 lg:gap-6">
         <nav aria-label={t('patterns.editor.sections')} className="hidden lg:col-span-2 lg:block">
-          <ul className="sticky top-(--topbar-height) flex flex-col gap-1 text-sm">
+          <ul className="sticky top-4 flex flex-col gap-1 text-sm">
             {sections.map((section) => (
               <li key={section}>
                 <a href={`#pattern-${section}`} className="block rounded-input px-3 py-2 hover:bg-muted">

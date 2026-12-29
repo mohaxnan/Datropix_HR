@@ -1,7 +1,5 @@
 import { intlLocaleTag } from '@datropix/i18n';
 import { useId, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { Riyal } from '@/components/common/Riyal';
 import { Field, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
@@ -39,14 +37,6 @@ export function useMoney() {
   return (halalas: number) => format.format(halalas / 100);
 }
 
-/** The same amount shown on its own, with the riyal symbol. */
-export function ContractMoney({ halalas }: { halalas: number }) {
-  const { t } = useTranslation();
-  const { locale } = useBilingual();
-  const format = new Intl.NumberFormat(intlLocaleTag(locale), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return <Riyal amount={format.format(halalas / 100)} unit={t('money.sar')} />;
-}
-
 /** Add or edit one contract of an employee (`contract` null = add, starting on `defaultStart`). */
 export function ContractDialog({
   employeeId,
@@ -66,6 +56,7 @@ export function ContractDialog({
 }) {
   const { t } = usePeopleTranslation();
   const client = useApiClient();
+  const money = useMoney();
   const [values, setValues] = useState<ContractValues>(() =>
     contract ? contractValues(contract) : { ...emptyContractValues(defaultStart), ...(saudi ? {} : { contract_type: 'FIXED' }) },
   );
@@ -240,7 +231,7 @@ export function ContractDialog({
           {field('other_allowances', { required: true, money: true })}
         </div>
         <p className="text-sm" aria-live="polite">
-          {t('contractForm.total')}: <strong>{total === null ? '—' : <ContractMoney halalas={total} />}</strong>
+          {t('contractForm.total')}: <strong>{total === null ? '—' : money(total)}</strong>
         </p>
       </fieldset>
     </FormDialog>

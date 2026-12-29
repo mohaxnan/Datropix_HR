@@ -1,9 +1,8 @@
 import type { Schemas } from '@datropix/api-client';
-import { CircleAlertIcon, ShieldAlertIcon } from 'lucide-react';
+import { CircleAlertIcon, type LucideIcon, ShieldAlertIcon } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { currentLocale } from '@/app/i18n';
-import { Badge } from '@/components/ui/badge';
 import { useApiClient } from '@/lib/api';
 import { callApi } from '@/lib/apiResult';
 import { cn } from '@/lib/utils';
@@ -156,7 +155,30 @@ export function useEffectiveText(names: OrgNames) {
       : t('effective.none');
 }
 
-export { Badge };
+type Tone = 'success' | 'warning' | 'danger' | 'muted' | 'info';
+
+const toneClasses: Record<Tone, string> = {
+  success: 'border-success-border bg-success-bg text-success-fg',
+  warning: 'border-warning-border bg-warning-bg text-warning-fg',
+  danger: 'border-danger-border bg-danger-bg text-danger-fg',
+  info: 'border-info-border bg-info-bg text-info-fg',
+  muted: 'border-border bg-muted text-muted-foreground',
+};
+
+/** A badge = icon SHAPE + text (never colour alone, WCAG 1.4.1). */
+export function Badge({ tone, icon: Icon, children }: { tone: Tone; icon?: LucideIcon; children: ReactNode }) {
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center gap-1.5 whitespace-nowrap rounded-badge border px-2 py-0.5 text-xs font-medium',
+        toneClasses[tone],
+      )}
+    >
+      {Icon ? <Icon className="size-3.5" aria-hidden="true" /> : null}
+      {children}
+    </span>
+  );
+}
 
 /** The ⚠ marker after a sensitive permission: a shape plus visually-hidden words (no tooltip). */
 export function SensitiveMark() {

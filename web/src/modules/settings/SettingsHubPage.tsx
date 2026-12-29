@@ -386,7 +386,7 @@ function SettingsSearch({
   }
 
   return (
-    <div className="sticky top-(--topbar-height) z-10 -mx-1 mb-4 bg-background px-1 pt-1 pb-2">
+    <div className="sticky top-0 z-10 -mx-1 mb-4 bg-background px-1 pt-1 pb-2">
       <label htmlFor={`${baseId}-input`} className="sr-only">
         {t('hub.search.label')}
       </label>
