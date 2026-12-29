@@ -1,7 +1,7 @@
 import { Component, type ComponentType, type ReactNode, Suspense, lazy } from 'react';
 import { usePathname } from '../router';
 
-type BoundaryProps = { resetKey: string; onFailure: () => void; children: ReactNode };
+type BoundaryProps = { resetKey: string; onFailure: () => void; instead: ReactNode; children: ReactNode };
 type BoundaryState = { failed: boolean; failedAt: string | null };
 
 /**
@@ -25,7 +25,7 @@ class QuietControlBoundary extends Component<BoundaryProps, BoundaryState> {
   }
 
   render() {
-    return this.state.failed ? null : this.props.children;
+    return this.state.failed ? this.props.instead : this.props.children;
   }
 }
 
@@ -36,6 +36,8 @@ class QuietControlBoundary extends Component<BoundaryProps, BoundaryState> {
 export function deferredControl<P extends object>(
   load: () => Promise<ComponentType<P>>,
   placeholder: ReactNode,
+  /** Shown when its code cannot be loaded, where leaving the place empty would take something needed away. */
+  instead: ReactNode = null,
 ): ComponentType<P> {
   // The cast: `lazy()`'s props type stays unresolved for a generic P; the component it returns takes exactly P.
   const fresh = () => lazy(async () => ({ default: await load() })) as ComponentType<P>;
@@ -46,7 +48,7 @@ export function deferredControl<P extends object>(
   function DeferredControl(props: P) {
     const pathname = usePathname();
     return (
-      <QuietControlBoundary resetKey={pathname} onFailure={renew}>
+      <QuietControlBoundary resetKey={pathname} onFailure={renew} instead={instead}>
         <Suspense fallback={placeholder}>
           <current.Loaded {...props} />
         </Suspense>

@@ -217,7 +217,7 @@ describe('the groups of a month', () => {
     const list = within(await screen.findByRole('dialog', { name: 'قائمة الموظفين' }));
     const locked = api.payroll.runs.find((run) => run.month === api.lastMonth)!;
     expect((await list.findAllByRole('row')).length - 1).toBe(locked.employee_count);
-    expect(list.getByRole('link', { name: 'إعدادات مسيرات الرواتب' })).toHaveAttribute('href', PAYROLL_PATHS.payGroups);
+    expect(list.getByRole('link', { name: 'إعدادات مسيرات الرواتب' })).toHaveAttribute('href', PAYROLL_PATHS.payGroup(locked.pay_group_id!, 'people'));
   });
 
   it('people of a month never run: that month comes first and can be made from here', async () => {
@@ -492,9 +492,8 @@ describe('a new group', () => {
     await user.click(screen.getByRole('button', { name: 'إضافة موظف' }));
     const dialog = within(await screen.findByRole('dialog'));
     const person = api.people.employees.find((employee) => employee.legal_entity_id === FRESH.id)!;
-    await dialog.findByRole('option', { name: new RegExp(person.employee_code) });
-    await user.selectOptions(dialog.getByRole('combobox', { name: /^الموظف/ }), person.id);
-    await user.click(dialog.getByRole('button', { name: 'انقل الموظف' }));
+    await user.click(await dialog.findByRole('checkbox', { name: new RegExp(person.employee_code) }));
+    await user.click(dialog.getByRole('button', { name: 'اختيار الموظفين' }));
     expect(await screen.findByText(new RegExp(`^تدفع المجموعة «${FACTORY}» للموظف .*${person.employee_code}`))).toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'إنهاء' }));
     expect(window.location.pathname).toMatch(/^\/payroll\/runs\/groups\/.+/);

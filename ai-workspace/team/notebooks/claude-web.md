@@ -2169,6 +2169,15 @@
 - A test that mocks `requestAnimationFrame` clears its timers and restores it in `onTestFinished`, or a toast frame fires after the page is gone.
 - Unit tests render without the theme scope, so they show "ر.س" where the page shows the riyal symbol: check the symbol in the browser.
 
+## 2026-12-30 — T-0280 S1: payroll settings menu and pay group pages (branch `task/T-0280-s1-settings-menu`)
+- `isPaySettingsPath` decides both the look and the menu; a new payroll settings page goes there and in `menuModel.partOf`.
+- `/v1/payroll/months/overview` counts only groups that are on: an off group has no number, say so. The names of a group come from its latest calculated run.
+- Placing is one call per person: NETWORK / INTERNAL = not known; after that, ALREADY_IN_GROUP counts as moved.
+- The scratchpad is shared between sessions: a pid file there can be overwritten. Before a kill, check the process by its working directory; keep own files in an own folder.
+- zsh does not split a command kept in a variable: use a script.
+- The people list of a group is history (its latest calculated run). Anything done from it checks later runs of other groups first, and reads `previous_pay_group_id` of the answer.
+- Python started in the shared scratchpad imports files lying there (`nt.py`): use `python3 -I` from another folder.
+
 ## 2026-12-30 — T-0279 S2: messages that outlive their drawer (branch `task/T-0279-s2c-loan-messages`)
 - A drawer inside the table can close by itself: after a reread the person is gone or the payslips fail. What says "not saved" calls `useUnread` (`payroll/unread.tsx`); the page then shows it until it is read. Its own text there: nothing may refer to the closed form.
 - Money inside a translated sentence: `<RiyalText>{t(...)}</RiyalText>`; an aria-label keeps the letters. A test then reads such a sentence with `toHaveTextContent`, not `getByText`.

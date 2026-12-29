@@ -61,7 +61,7 @@ export function GroupMenu({ group, name, month, tasks, trial, ownPage = false, c
           </DropdownMenuItem>
         ) : null}
         {tasks.maySettings ? (
-          <DropdownMenuItem className="min-h-9 max-md:min-h-11" onSelect={() => navigate(PAYROLL_PATHS.payGroups)}>
+          <DropdownMenuItem className="min-h-9 max-md:min-h-11" onSelect={() => navigate(PAYROLL_PATHS.payGroup(group.id))}>
             <SettingsIcon aria-hidden="true" />
             {t('landing.menu.settings')}
           </DropdownMenuItem>
