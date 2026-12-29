@@ -131,9 +131,10 @@ describe('editing an entry', () => {
     await api.add();
     const { user } = api.show();
     const form = await openEdit(user, /^\+5,000\.00/);
-    // No reason is asked for a change that is none.
-    await user.click(form.getByRole('button', { name: 'احفظ التعديل' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^تعديل/ })).toBeNull());
+    // Nor can it be saved: the server would not keep its reason (q966-6).
+    expect(form.getByRole('button', { name: 'احفظ التعديل' })).toBeDisabled();
+    await user.type(form.getByLabelText(/^سبب التعديل/), 'سبب بلا تعديل{Enter}');
+    expect(form.getByRole('button', { name: 'احفظ التعديل' })).toBeDisabled();
     expect(patched).not.toHaveBeenCalled();
   });
 

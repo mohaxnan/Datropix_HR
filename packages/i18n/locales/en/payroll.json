@@ -1466,6 +1466,7 @@
     "open": "Edit",
     "title": "Edit “{{type}}”",
     "hint": "The change enters the net after a recalculation.",
+    "nothing": "Only the reason was written, so there is nothing to save.",
     "save": "Save the change",
     "corrected": "This item was changed after it was entered.",
     "correctedStale": "This item was changed after it was entered. The last calculation may not have the change.",
@@ -3421,7 +3422,7 @@
     "label": "Reason",
     "editLabel": "Reason for the change",
     "deleteLabel": "Reason for deleting",
-    "hint": "For HR only. It stays in the history of the amount.",
+    "hint": "For HR only. It stays in the history of the amount. Leave out health and other sensitive details.",
     "error": {
       "add": "Write the reason.",
       "edit": "Write the reason for the change.",

@@ -194,6 +194,15 @@ describe('one amount', () => {
     const form = await drawer('تعديل: فاتورة هاتف');
     const amount = form.getByLabelText(/^المبلغ/);
     expect(amount).toHaveValue('50.00');
+    // A reason alone would be lost: there is nothing to save yet, and that is said (q966-6).
+    const save = form.getByRole('button', { name: 'احفظ التعديل' });
+    expect(save).toBeDisabled();
+    const why = form.getByLabelText(/^سبب التعديل/);
+    expect(why).toHaveAccessibleDescription(/لا تكتب تفاصيل صحية أو شخصية حساسة/);
+    await user.type(why, 'سبب بلا تعديل');
+    expect(form.getByText('لم يتغيّر شيء غير السبب، فلا يوجد ما يُحفظ.')).toBeInTheDocument();
+    expect(save).toBeDisabled();
+    await user.clear(why);
     await user.clear(amount);
     await user.type(amount, '0');
     await user.click(form.getByRole('button', { name: 'احفظ التعديل' }));
