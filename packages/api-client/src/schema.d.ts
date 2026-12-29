@@ -12927,7 +12927,7 @@ export interface components {
             /** @description `version` of the pay read for the day `effective_from`. */
             expected_version: string;
             housing_allowance: components["schemas"]["Money"];
-            /** @description What is recorded for later stays, and this change is paid only until then. Needed when `later` is not empty. */
+            /** @description What a later change moved stays, and this change is paid only until then; what it left alone follows. Needed when `later` is not empty. */
             keep_later_changes?: boolean;
             other_allowances: components["schemas"]["Money"];
             /** @description 3-300 characters; kept in the employment history and the audit. */
@@ -13136,6 +13136,7 @@ export interface components {
         EmploymentChangeStatus: "SCHEDULED" | "APPLIED" | "CANCELLED" | "FAILED";
         /** @description One entry of an employee's employment history. */
         EmploymentEvent: {
+            /** @description The recurring allowances of a salary change are fields `allowance:<code>`, only for readers with payroll.run.read; for others the list may be empty. */
             changes: components["schemas"]["FieldChange"][];
             created_at: components["schemas"]["Timestamp"];
             effective_date: components["schemas"]["CivilDate"];
@@ -15145,8 +15146,18 @@ export interface components {
         };
         /** @description Pay that is recorded already and starts after the day. */
         LaterSalary: {
+            /** @description What it pays from then on. A SALARY_CHANGE names only what it moves, the rest follows a change entered before it; empty when it moves only allowances that start then (their own item, kind ALLOWANCE). */
+            amounts: components["schemas"]["LaterSalaryAmount"][];
             effective_from: components["schemas"]["CivilDate"];
             kind: components["schemas"]["LaterSalaryKind"];
+        };
+        /** @description One amount of pay recorded for later. Code and names are those of the allowance, null for the other parts; amount 0 = no longer paid. */
+        LaterSalaryAmount: {
+            amount: components["schemas"]["Money"];
+            code: string | null;
+            name_ar: string | null;
+            name_en: string | null;
+            part: components["schemas"]["SalaryPart"];
         };
         /** @enum {string} */
         LaterSalaryKind: "SALARY_CHANGE" | "CONTRACT" | "ALLOWANCE";
@@ -22673,6 +22684,8 @@ export interface components {
             /** @description STOP: `YYYY-MM`, the last month that keeps the hold: the last month in which a run that pays him (his pay group's run, or one with his payslip) was sent, approved or locked (the month before `from_month` when none was). Null for GIVE_BACK. */
             to_month: string | null;
         };
+        /** @enum {string} */
+        SalaryPart: "BASIC_SALARY" | "HOUSING_ALLOWANCE" | "OTHER_ALLOWANCES" | "ALLOWANCE";
         /** @description A recorded payment. For HR only: the employee sees PayslipPayment. */
         SalaryPayment: {
             method: components["schemas"]["PayoutMethod"];
@@ -35908,7 +35921,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The recorded change, the pay on its first day and the open runs to calculate again. Past months keep their amounts; the month of `effective_from` is paid whole by the new pay. Needs people.employee.write and payroll.run.read, and payroll.component.manage when a recurring allowance changes (the whole company). 400 `reason` LENGTH (3-300), the amounts NEGATIVE or OUT_OF_RANGE, `salary` NO_CHANGE, `allowances` MISSING (details `allowance:<id>`) or TOO_MANY, `allowances[i].id` NOT_PAID_THEN or DUPLICATE, `allowances[i].name_ar` REQUIRED, NOT_ALLOWED, INVALID_VALUE, RESERVED_NAME or ALREADY_PAID; 404 unknown person; 409 `employee_id` OWN_RECORD; 409 `effective_from` MONTH_CLOSED (detail `closed_month:<YYYY-MM>` with the status REVIEWED, APPROVED, LOCKED or SKIPPED), NO_CONTRACT, BEFORE_CONTRACT_START, CONTRACT_ENDED or AFTER_LAST_WORKING_DAY; 409 `expected_version` STALE_VERSION; 409 `keep_later_changes` LATER_PAY_EXISTS (details `later_pay:<date>` SALARY_CHANGE, CONTRACT or ALLOWANCE); 409 `month` PAYROLL_BUSY (try again). Audited. */
+            /** @description The recorded change, the pay on its first day and the open runs to calculate again. Past months keep their amounts; the month of `effective_from` is paid whole by the new pay. Needs people.employee.write and payroll.run.read, and payroll.component.manage when a recurring allowance changes (the whole company). 400 `reason` LENGTH (3-300), the amounts NEGATIVE or OUT_OF_RANGE, `salary` NO_CHANGE, `allowances` MISSING (details `allowance:<id>`) or TOO_MANY, `allowances[i].id` NOT_PAID_THEN or DUPLICATE, `allowances[i].name_ar` REQUIRED, NOT_ALLOWED, INVALID_VALUE, RESERVED_NAME or ALREADY_PAID; 404 unknown person; 409 `employee_id` OWN_RECORD; 409 `effective_from` MONTH_CLOSED (detail `closed_month:<YYYY-MM>` with the status REVIEWED, APPROVED, LOCKED or SKIPPED), NO_CONTRACT, BEFORE_CONTRACT_START, CONTRACT_ENDED or AFTER_LAST_WORKING_DAY; 409 `expected_version` STALE_VERSION; 409 `keep_later_changes` LATER_PAY_EXISTS (details `later_pay:<date>` SALARY_CHANGE, CONTRACT or ALLOWANCE, each followed by the halalas a month it pays from then on, `later_pay:<date>:<part>` with part BASIC_SALARY, HOUSING_ALLOWANCE, OTHER_ALLOWANCES or ALLOWANCE:<code>); what a later change of the same contract left alone follows this one; 409 `month` PAYROLL_BUSY (try again). Audited. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -40986,7 +40999,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The employment history, newest first. */
+            /** @description The employment history, newest first. The recurring allowances of a salary change (fields `allowance:<code>`) are left out without payroll.run.read. */
             200: {
                 headers: {
                     [name: string]: unknown;

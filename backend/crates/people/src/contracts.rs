@@ -463,7 +463,13 @@ pub async fn update(
     let mut after = to_contract(&row).map_err(query_failed("read contract"))?;
     if snapshot(&before) != snapshot(&after) {
         let effective = today(&mut tx).await?;
-        let pay = pay_changes(Some(&before), &after);
+        // Dated pay is never changed here ([`refuse_other_pay`]). Another end can only bring another recorded amount into
+        // sight, and that is not a salary change (q970-4).
+        let pay = if before.pay_is_dated {
+            Vec::new()
+        } else {
+            pay_changes(Some(&before), &after)
+        };
         let (kind, changes) = if pay.is_empty() {
             (
                 EmploymentEventType::ContractChange,

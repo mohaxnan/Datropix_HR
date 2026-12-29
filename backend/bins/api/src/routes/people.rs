@@ -444,7 +444,7 @@ pub async fn link_employee_user(
     operation_id = "listEmploymentEvents",
     params(EmployeePath),
     responses(
-        (status = 200, description = "The employment history, newest first.", body = EmploymentEventList),
+        (status = 200, description = "The employment history, newest first. The recurring allowances of a salary change (fields `allowance:<code>`) are left out without payroll.run.read.", body = EmploymentEventList),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

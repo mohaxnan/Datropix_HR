@@ -19,7 +19,7 @@ Not changed here: the contract form and the recurring component
 form still accept one's own record and a date in a closed month without a reason (qa29-3 is part of it).
 
 ## HANDOFF
-- Current state: complete for S3 «edit salary»; not reviewed, not run against a real server or browser.
-- Next concrete step: claude-db signs 0125 off, claude-security reads the rights; then the web form.
+- Current state: complete for S3 «edit salary»; reviewed and approved in #970, its rows b970-1, q970-1, -2, -4, -5, -7 done; not run against a real server or browser.
+- Next concrete step: merge, then the web form (show `later[].amounts` before the confirmation).
 - Run / open first: `backend/crates/payroll/src/salary.rs`, `tests/salary_db.rs`, `backend/crates/people/src/pay_changes.rs`.
 - Traps: `expected_version` belongs to one date; no salary change may be entered while a service still runs the release before 0125.

@@ -90,7 +90,8 @@ deleted one, with its events oldest first: time, who (his employee record; null 
   change on the 15th therefore pays the whole month by the new pay.
 - **Closed months**: the date must lie after the last month whose run pays him and is sent, approved, locked or SKIPPED (409
   `MONTH_CLOSED`, `time_locks::runs_paying`). Trial runs do not count.
-- **Later pay** (a later change, contract or allowance) stays: 409 `LATER_PAY_EXISTS` until `keep_later_changes`.
+- **Later pay** (a later change, contract or allowance): 409 `LATER_PAY_EXISTS` with the amounts it moves (`later[]` of the read has the
+  same) until `keep_later_changes`. What a later change moved stays; what it left alone follows the new pay (q970-2).
 - `expected_version` belongs to one date: read the salary again when the date changes.
 - Rights: `people.employee.write` + `payroll.run.read`, and `payroll.component.manage` when an allowance changes, company-wide. Never
   one's own (409 `OWN_RECORD`).

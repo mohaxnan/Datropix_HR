@@ -103,13 +103,18 @@ pub async fn employees_for_period(
         " \
          FROM employees e \
          LEFT JOIN LATERAL ( \
-             SELECT id, basic_salary, housing_allowance, other_allowances, weekly_hours FROM contracts \
+             SELECT id, end_date, basic_salary, housing_allowance, other_allowances, weekly_hours FROM contracts \
              WHERE tenant_id = e.tenant_id AND employee_id = e.id AND start_date <= $4 \
                AND (end_date IS NULL OR end_date >= $3) \
              ORDER BY start_date DESC, created_at DESC LIMIT 1) c ON true ",
         // T-0278: a change from a date counts for the month when it is in force on the last paid day, as a
-        // recurring component does (`payroll::components`).
-        join_pay_on!("e.tenant_id", "c.id", "LEAST(e.end_date, $4)", "pay"),
+        // recurring component does (`payroll::components`); one after the last day of the contract never is (q970-4).
+        join_pay_on!(
+            "e.tenant_id",
+            "c.id",
+            "LEAST(e.end_date, c.end_date, $4)",
+            "pay"
+        ),
         " WHERE e.tenant_id = $1 AND e.legal_entity_id = $2 AND",
         employed_in_period!(),
         "AND ($5::uuid IS NULL OR e.id = $5) \

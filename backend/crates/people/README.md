@@ -84,6 +84,11 @@ contract block in `contracts/openapi.yaml`).
 - One contract stays one contract, so its type, dates, probation, renewals, reviews and end-of-service dates do not notice a raise.
 - `Contract` shows the pay of today and `pay_is_dated`. `PUT` of such a contract keeps the pay when the amounts come back
   unchanged; other amounts are 409 `PAY_CHANGED_FROM_DATE`. A renewal starts with the pay of the last day of the old contract.
+- A row holds all three amounts. A change entered afterwards for an EARLIER date is carried on: an amount that a later change left as
+  it was follows, by a new row of that later date (`carried`, q970-2); an amount it moved stays. A renewal keeps its own pay.
+- Nothing after the last day of the contract or of the person is paid or printed (letters, payroll): ending a contract before a
+  recorded change needs no other step, and the history says CONTRACT_CHANGE (q970-1, q970-4).
+- The history shows recurring allowances (`allowance:<code>`) only with `payroll.run.read` (q970-5).
 - Lock order: the employee row, then his contracts. The rows are written by `payroll::salary` only (it also knows the closed months).
 
 ## Organization catalogues (T-0249, migration 0086)

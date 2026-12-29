@@ -1,15 +1,21 @@
 //! Employment history: append-only events written by the employee and contract services in the
 //! same transaction as the change. Never holds identity numbers or the IBAN.
 
+use access::Permission;
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
-use kernel::{AppError, CivilDate, Timestamp};
+use kernel::{AppError, CivilDate, ErrorCode, Timestamp};
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use uuid::Uuid;
 
 use crate::common::query_failed;
 use crate::{Ctx, EMPLOYEE_READ, papers};
+
+/// Field of a changed recurring allowance in a SALARY_CHANGE line: this and the code of the allowance.
+pub(crate) const ALLOWANCE_FIELD: &str = "allowance:";
+/// Who may see what recurring allowances are worth (the permission of `payroll`, which lists them).
+const PAY_READ: Permission = Permission::new("payroll.run.read");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -71,6 +77,8 @@ pub struct EmploymentEvent {
     pub employee_id: Uuid,
     pub event_type: EmploymentEventType,
     pub effective_date: CivilDate,
+    /// The recurring allowances of a salary change are fields `allowance:<code>`, only for readers with
+    /// `payroll.run.read`; for others the list may be empty.
     pub changes: Vec<FieldChange>,
     /// Why, when the line comes from a dated employment change or a salary change from a date; null otherwise.
     pub reason: Option<String>,
@@ -95,13 +103,19 @@ pub struct EmploymentEventList {
     pub items: Vec<EmploymentEvent>,
 }
 
-/// Needs `people.employee.read`. 404 when the employee is not one of the company's.
+/// Needs `people.employee.read`; the recurring allowances of a salary change (`allowance:<code>`) are left out without
+/// `payroll.run.read` (q970-5). 404 when the employee is not one of the company's.
 pub async fn list(ctx: &Ctx<'_>, employee_id: Uuid) -> Result<EmploymentEventList, AppError> {
     let mut tx = ctx
         .database
         .begin_tenant(&ctx.caller.principal.tenant)
         .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_READ).await?;
+    let sees_allowances = match ctx.caller.require(&mut tx, PAY_READ).await {
+        Ok(()) => true,
+        Err(error) if error.code == ErrorCode::Forbidden => false,
+        Err(error) => return Err(error),
+    };
     crate::employees::ensure_exists(&mut tx, employee_id).await?;
     let rows = sqlx::query(
         "SELECT id, employee_id, event_type, effective_date, changes, reason, employment_change_id, \
@@ -119,6 +133,12 @@ pub async fn list(ctx: &Ctx<'_>, employee_id: Uuid) -> Result<EmploymentEventLis
         .map(to_event)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("read employment event"))?;
+    if !sees_allowances {
+        for line in &mut items {
+            line.changes
+                .retain(|change| !change.field.starts_with(ALLOWANCE_FIELD));
+        }
+    }
     let lines: Vec<Uuid> = items.iter().map(|line| line.id).collect();
     let mut moves: Vec<Uuid> = items
         .iter()

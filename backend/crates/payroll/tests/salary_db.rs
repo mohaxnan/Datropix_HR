@@ -8,7 +8,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use access::testing::{member_with_role, tenant_with_roles};
-use access::{Caller, DefaultRole, Principal, Registry, RoleAccess};
+use access::{
+    AccessControl, Caller, DefaultRole, Grants, GrantsFuture, Permission, Principal, Registry,
+    RoleAccess,
+};
 use audit::RequestMeta;
 use chrono::{Days, NaiveDate, TimeZone, Utc};
 use db::testing::TestDb;
@@ -19,12 +22,13 @@ use payroll::month_order::PayrollRunSkipInput;
 use payroll::runs::{PayrollRunInput, RunStatus};
 use payroll::salary::{
     self, EmployeeSalary, EmployeeSalaryChange, EmployeeSalaryChangeInput, LaterSalaryKind,
-    SalaryAllowanceInput,
+    SalaryAllowanceInput, SalaryPart,
 };
 use people::contract_reviews::{
     self, ContractDecisionInput, RenewalInput, ReviewDecision, ReviewSubject,
 };
-use people::contracts::{self, ContractInput};
+use people::contracts::{self, ContractInput, ContractType};
+use people::events::{self, EmploymentEventType};
 use people::probation::NoPauses;
 use uuid::Uuid;
 
@@ -737,6 +741,7 @@ async fn pay_recorded_for_later_stays_and_must_be_confirmed() {
             (civil(day(2027, 6, 1)), LaterSalaryKind::Allowance),
         ]
     );
+    let phone = now.later[1].amounts[0].code.clone().unwrap();
     let mut input = filled(&now);
     input.basic_salary = Money::from_halalas(650_000);
     input.allowances.push(SalaryAllowanceInput {
@@ -751,7 +756,9 @@ async fn pay_recorded_for_later_stays_and_must_be_confirmed() {
         &[
             ("keep_later_changes", "LATER_PAY_EXISTS"),
             ("later_pay:2027-05-01", "SALARY_CHANGE"),
+            ("later_pay:2027-05-01:BASIC_SALARY", "800000"),
             ("later_pay:2027-06-01", "ALLOWANCE"),
+            (&format!("later_pay:2027-06-01:ALLOWANCE:{phone}"), "10000"),
         ],
     );
     input.keep_later_changes = true;
@@ -1001,5 +1008,223 @@ async fn the_contract_its_edit_and_its_renewal_after_a_change() {
     w.new_basic(next, 700_000).await;
     assert_eq!(w.on(end).await.basic_salary.halalas(), 660_000);
     assert_eq!(w.on(next).await.basic_salary.halalas(), 700_000);
+    w.db.drop_database().await;
+}
+
+/// q970-2: a later change that moved only an allowance, or only the housing, never brings the old basic back.
+#[tokio::test]
+async fn a_later_change_keeps_only_what_it_moved() {
+    let w = world().await;
+    w.allowance("بدل هاتف", 10_000, day(2027, 1, 1), None).await;
+    // April ends the allowance, May moves the housing.
+    let mut april = w.form(day(2027, 4, 1)).await;
+    april.allowances[0].amount = Money::ZERO;
+    w.change(&april).await.unwrap();
+    let mut may = w.form(day(2027, 5, 1)).await;
+    may.housing_allowance = Money::from_halalas(200_000);
+    w.change(&may).await.unwrap();
+
+    let mut march = w.form(day(2027, 3, 1)).await;
+    let moved: Vec<_> = w
+        .on(day(2027, 3, 1))
+        .await
+        .later
+        .into_iter()
+        .map(|later| {
+            assert_eq!(later.kind, LaterSalaryKind::SalaryChange);
+            let amounts: Vec<_> = later
+                .amounts
+                .iter()
+                .map(|a| (a.part, a.amount.halalas()))
+                .collect();
+            (later.effective_from, amounts)
+        })
+        .collect();
+    assert_eq!(
+        moved,
+        vec![
+            (civil(day(2027, 4, 1)), vec![(SalaryPart::Allowance, 0)]),
+            (
+                civil(day(2027, 5, 1)),
+                vec![(SalaryPart::HousingAllowance, 200_000)]
+            ),
+        ]
+    );
+    march.basic_salary = Money::from_halalas(650_000);
+    march.housing_allowance = Money::from_halalas(170_000);
+    let error = w.change(&march).await.unwrap_err();
+    assert_eq!(error.details[0].code, "LATER_PAY_EXISTS");
+    march.keep_later_changes = true;
+    w.change(&march).await.unwrap();
+    for (date, basic, housing, phone) in [
+        (day(2027, 2, 28), BASIC, HOUSING, 1),
+        (day(2027, 3, 31), 650_000, 170_000, 1),
+        (day(2027, 4, 1), 650_000, 170_000, 0),
+        (day(2027, 5, 1), 650_000, 200_000, 0),
+    ] {
+        let read = w.on(date).await;
+        assert_eq!(
+            (
+                read.basic_salary.halalas(),
+                read.housing_allowance.halalas(),
+                read.allowances.len()
+            ),
+            (basic, housing, phone),
+            "{date}"
+        );
+    }
+    // Payroll reads the same for the later month.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let paid = people::payroll::employees_for_period(
+        &mut tx,
+        w.entity,
+        day(2027, 5, 1),
+        day(2027, 5, 31),
+        Some(w.person),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let pay = paid[0].contract.as_ref().unwrap();
+    assert_eq!(
+        (pay.basic_salary, pay.housing_allowance),
+        (650_000, 200_000)
+    );
+    w.db.drop_database().await;
+}
+
+/// q970-1: he left before the raise came, so no letter names it.
+#[tokio::test]
+async fn a_letter_never_shows_a_raise_after_the_last_working_day() {
+    let w = world().await;
+    w.new_basic(day(2027, 5, 1), 800_000).await;
+    let basic = async |on: NaiveDate| {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let facts = people::letters::letter_facts(&mut tx, w.person, on)
+            .await
+            .unwrap()
+            .unwrap();
+        tx.commit().await.unwrap();
+        facts.contract.unwrap().basic_salary
+    };
+    assert_eq!(basic(day(2027, 6, 1)).await, 800_000);
+    w.execute(
+        "UPDATE employees SET end_date = $2, status = 'INACTIVE' WHERE id = $1",
+        w.person,
+        day(2027, 4, 15),
+    )
+    .await;
+    assert_eq!(basic(day(2027, 6, 1)).await, BASIC);
+    w.db.drop_database().await;
+}
+
+/// q970-4, around the real today: the contract is ended before a change that was in force already.
+#[tokio::test]
+async fn a_contract_ended_before_a_change_neither_pays_it_nor_tells_a_salary_change() {
+    let w = world().await;
+    let today = Utc::now().date_naive();
+    let raised = today.checked_sub_days(Days::new(10)).unwrap();
+    let end = today.checked_sub_days(Days::new(12)).unwrap();
+    let id = w.new_basic(raised, 700_000).await.salary.contract_id;
+    let hr = caller(&w.hr);
+    let ctx = people::Ctx {
+        database: w.db.app_user(),
+        keyring: None,
+        caller: &hr,
+    };
+    let shown = contracts::list(&ctx, w.person)
+        .await
+        .unwrap()
+        .items
+        .remove(0);
+    assert_eq!(shown.basic_salary.halalas(), 700_000);
+    let saved = contracts::update(
+        &ctx,
+        &meta(),
+        w.person,
+        id,
+        &ContractInput {
+            contract_type: ContractType::Fixed,
+            start_date: shown.start_date,
+            end_date: Some(civil(end)),
+            probation_end_date: None,
+            weekly_hours: shown.weekly_hours,
+            basic_salary: shown.basic_salary,
+            housing_allowance: shown.housing_allowance,
+            other_allowances: shown.other_allowances,
+            employment_kind: None,
+            work_days_per_week: None,
+            eos_applies: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(saved.basic_salary.halalas(), BASIC);
+    let line = &events::list(&ctx, w.person).await.unwrap().items[0];
+    assert_eq!(line.event_type, EmploymentEventType::ContractChange);
+    assert!(line.changes.iter().any(|c| c.field == "end_date"));
+    assert!(line.changes.iter().all(|c| c.field != "basic_salary"));
+
+    // The person has no last working day yet, and the period runs past the change.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let paid = people::payroll::employees_for_period(&mut tx, w.entity, end, today, Some(w.person))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(paid[0].contract.as_ref().unwrap().basic_salary, BASIC);
+    assert!(w.on(end).await.later.is_empty());
+    w.db.drop_database().await;
+}
+
+/// The rights of the role without `payroll.run.read`.
+struct NoRuns;
+
+impl AccessControl for NoRuns {
+    fn grants<'a>(
+        &'a self,
+        tx: &'a mut db::TenantTx,
+        principal: &'a Principal,
+        permission: Permission,
+    ) -> GrantsFuture<'a> {
+        if permission == payroll::RUN_READ {
+            return Box::pin(async { Ok(Grants::none()) });
+        }
+        ACCESS.grants(tx, principal, permission)
+    }
+}
+
+/// q970-5: the history tells an allowance only to those who may see payroll.
+#[tokio::test]
+async fn the_history_shows_allowances_only_to_payroll_readers() {
+    let w = world().await;
+    let mut input = w.form(day(2027, 3, 1)).await;
+    input.basic_salary = Money::from_halalas(650_000);
+    input.allowances.push(SalaryAllowanceInput {
+        name_ar: Some("بدل هاتف".to_owned()),
+        amount: Money::from_halalas(5_000),
+        ..SalaryAllowanceInput::default()
+    });
+    w.change(&input).await.unwrap();
+    let fields = async |access: &dyn AccessControl| {
+        let who = Caller {
+            principal: w.hr,
+            access,
+        };
+        let ctx = people::Ctx {
+            database: w.db.app_user(),
+            keyring: None,
+            caller: &who,
+        };
+        let line = events::list(&ctx, w.person).await.unwrap().items.remove(0);
+        assert_eq!(line.event_type, EmploymentEventType::SalaryChange);
+        line.changes
+            .into_iter()
+            .map(|c| c.field)
+            .collect::<Vec<_>>()
+    };
+    let all = fields(&ACCESS).await;
+    assert_eq!(all.len(), 2);
+    assert!(all[1].starts_with("allowance:"));
+    assert_eq!(fields(&NoRuns).await, vec!["basic_salary".to_owned()]);
     w.db.drop_database().await;
 }

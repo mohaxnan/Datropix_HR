@@ -37,8 +37,9 @@ pub struct LetterFacts {
     pub contract: Option<ContractPay>,
 }
 
-/// The facts of `employee_id` on `on` (`None` = no such employee in this tenant). No permission
-/// check: the caller checks its own.
+/// The facts of `employee_id` on `on` (`None` = no such employee in this tenant). The contract and its pay are the ones
+/// of his last working day when that is earlier: a raise recorded for a day after it was never earned (q970-1). No
+/// permission check: the caller checks its own.
 pub async fn letter_facts(
     tx: &mut TenantTx,
     employee_id: Uuid,
@@ -54,10 +55,15 @@ pub async fn letter_facts(
          FROM employees e \
          LEFT JOIN positions p ON p.tenant_id = e.tenant_id AND p.id = e.position_id \
          LEFT JOIN LATERAL ( \
-             SELECT id, contract_type, basic_salary, housing_allowance, other_allowances, weekly_hours FROM contracts \
-             WHERE tenant_id = e.tenant_id AND employee_id = e.id AND start_date <= $3 \
+             SELECT id, contract_type, end_date, basic_salary, housing_allowance, other_allowances, weekly_hours FROM contracts \
+             WHERE tenant_id = e.tenant_id AND employee_id = e.id AND start_date <= LEAST(e.end_date, $3) \
              ORDER BY start_date DESC, created_at DESC LIMIT 1) c ON true ",
-        join_pay_on!("e.tenant_id", "c.id", "$3", "pay"),
+        join_pay_on!(
+            "e.tenant_id",
+            "c.id",
+            "LEAST(e.end_date, c.end_date, $3)",
+            "pay"
+        ),
         " WHERE e.tenant_id = $1 AND e.id = $2"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())

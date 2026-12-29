@@ -5396,7 +5396,8 @@ paths:
             format: uuid
       responses:
         "200":
-          description: The employment history, newest first.
+          description: >-
+            The employment history, newest first. The recurring allowances of a salary change (fields `allowance:<code>`) are left out without payroll.run.read.
           content:
             application/json:
               schema:
@@ -12687,7 +12688,7 @@ paths:
       responses:
         "201":
           description: >-
-            The recorded change, the pay on its first day and the open runs to calculate again. Past months keep their amounts; the month of `effective_from` is paid whole by the new pay. Needs people.employee.write and payroll.run.read, and payroll.component.manage when a recurring allowance changes (the whole company). 400 `reason` LENGTH (3-300), the amounts NEGATIVE or OUT_OF_RANGE, `salary` NO_CHANGE, `allowances` MISSING (details `allowance:<id>`) or TOO_MANY, `allowances[i].id` NOT_PAID_THEN or DUPLICATE, `allowances[i].name_ar` REQUIRED, NOT_ALLOWED, INVALID_VALUE, RESERVED_NAME or ALREADY_PAID; 404 unknown person; 409 `employee_id` OWN_RECORD; 409 `effective_from` MONTH_CLOSED (detail `closed_month:<YYYY-MM>` with the status REVIEWED, APPROVED, LOCKED or SKIPPED), NO_CONTRACT, BEFORE_CONTRACT_START, CONTRACT_ENDED or AFTER_LAST_WORKING_DAY; 409 `expected_version` STALE_VERSION; 409 `keep_later_changes` LATER_PAY_EXISTS (details `later_pay:<date>` SALARY_CHANGE, CONTRACT or ALLOWANCE); 409 `month` PAYROLL_BUSY (try again). Audited.
+            The recorded change, the pay on its first day and the open runs to calculate again. Past months keep their amounts; the month of `effective_from` is paid whole by the new pay. Needs people.employee.write and payroll.run.read, and payroll.component.manage when a recurring allowance changes (the whole company). 400 `reason` LENGTH (3-300), the amounts NEGATIVE or OUT_OF_RANGE, `salary` NO_CHANGE, `allowances` MISSING (details `allowance:<id>`) or TOO_MANY, `allowances[i].id` NOT_PAID_THEN or DUPLICATE, `allowances[i].name_ar` REQUIRED, NOT_ALLOWED, INVALID_VALUE, RESERVED_NAME or ALREADY_PAID; 404 unknown person; 409 `employee_id` OWN_RECORD; 409 `effective_from` MONTH_CLOSED (detail `closed_month:<YYYY-MM>` with the status REVIEWED, APPROVED, LOCKED or SKIPPED), NO_CONTRACT, BEFORE_CONTRACT_START, CONTRACT_ENDED or AFTER_LAST_WORKING_DAY; 409 `expected_version` STALE_VERSION; 409 `keep_later_changes` LATER_PAY_EXISTS (details `later_pay:<date>` SALARY_CHANGE, CONTRACT or ALLOWANCE, each followed by the halalas a month it pays from then on, `later_pay:<date>:<part>` with part BASIC_SALARY, HOUSING_ALLOWANCE, OTHER_ALLOWANCES or ALLOWANCE:<code>); what a later change of the same contract left alone follows this one; 409 `month` PAYROLL_BUSY (try again). Audited.
           content:
             application/json:
               schema:
@@ -30679,6 +30680,8 @@ components:
       properties:
         changes:
           type: array
+          description: >-
+            The recurring allowances of a salary change are fields `allowance:<code>`, only for readers with payroll.run.read; for others the list may be empty.
           items:
             $ref: "#/components/schemas/FieldChange"
         created_at:
@@ -39672,11 +39675,52 @@ components:
       required:
         - effective_from
         - kind
+        - amounts
       properties:
         effective_from:
           $ref: "#/components/schemas/CivilDate"
         kind:
           $ref: "#/components/schemas/LaterSalaryKind"
+        amounts:
+          type: array
+          description: >-
+            What it pays from then on. A SALARY_CHANGE names only what it moves, the rest follows a change entered before it; empty when it moves only allowances that start then (their own item, kind ALLOWANCE).
+          items:
+            $ref: "#/components/schemas/LaterSalaryAmount"
+    SalaryPart:
+      type: string
+      enum:
+        - BASIC_SALARY
+        - HOUSING_ALLOWANCE
+        - OTHER_ALLOWANCES
+        - ALLOWANCE
+    LaterSalaryAmount:
+      type: object
+      description: >-
+        One amount of pay recorded for later. Code and names are those of the allowance, null for the other parts; amount 0 = no longer paid.
+      required:
+        - part
+        - code
+        - name_ar
+        - name_en
+        - amount
+      properties:
+        part:
+          $ref: "#/components/schemas/SalaryPart"
+        code:
+          type:
+            - string
+            - "null"
+        name_ar:
+          type:
+            - string
+            - "null"
+        name_en:
+          type:
+            - string
+            - "null"
+        amount:
+          $ref: "#/components/schemas/Money"
     SalaryAllowanceInput:
       type: object
       description: >-
@@ -39742,7 +39786,7 @@ components:
         keep_later_changes:
           type: boolean
           description: >-
-            What is recorded for later stays, and this change is paid only until then. Needed when `later` is not empty.
+            What a later change moved stays, and this change is paid only until then; what it left alone follows. Needed when `later` is not empty.
         other_allowances:
           $ref: "#/components/schemas/Money"
         reason:
