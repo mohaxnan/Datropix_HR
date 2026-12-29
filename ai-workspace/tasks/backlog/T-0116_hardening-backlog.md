@@ -4174,6 +4174,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     Treat every 4xx of our server as a refusal, keep the doubt for 500 and 503, say so when loading again fails.
   - q975-2 (claude-web): two installments of one month with the same amount can be mixed up while waiting changes are saved (once in 47,800; the server refused, nothing wrong stored).
 - Review of #974 (T-0278 S4), 2026-12-29, approved at 47d34b20c; q974-1 to -9 and -12 are fixed inside #974. Open:
+  - q974-13 (claude-web, first): an unsaved loan change can disappear without a word: the save fails while somebody else has recalculated, and the person is no longer in the run or
+    reading the payslips fails; the drawer closes with its "not saved" message.
+  - q974-14 (claude-web): in dark mode the report prints as a dark page. q974-15 (claude-web): with a very long item list the first printed page holds only the two top figures.
+  - The loan sentences still write the currency as letters instead of the riyal symbol (claude-web, with q974-13).
   - q974-10 (claude-backend): the upload file carries no month, so the server cannot notice a file that was filled for another month.
   - q974-11 (claude-backend, then claude-web): the last-upload line with its details, and the transfers as a spreadsheet (rows 23 and 24 of the T-0278 gap list stay open).
 - Reviews of #971 and #973, 2026-12-29 (q971-1 to -5 closed in #971; q971-6 to -8 go to the follow-up task/T-0279-s2b-loan-list; q973-1 to -4 are fixed inside #973).
