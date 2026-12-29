@@ -10,6 +10,7 @@ import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { renderScreen } from '@/test/fakeApi';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { formatSar } from '../payrollModel';
+import { closePanel, openNotes, runAction, runActions } from '../run/runPageTestKit';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -38,7 +39,7 @@ async function openPage(api: ReturnType<typeof setup>, permissions = HR) {
 
 async function openDialog(api: ReturnType<typeof setup>) {
   const { user } = await openPage(api);
-  await user.click(await screen.findByRole('button', { name: BUTTON }));
+  await runAction(user, BUTTON);
   return { user, dialog: within(await screen.findByRole('dialog', {}, { timeout: LATER })) };
 }
 
@@ -53,11 +54,11 @@ describe('reopening a locked run (T-0244 S2)', () => {
   it('is offered on a locked run only, and only with payroll.run.reopen', async () => {
     const api = setup();
     const first = await openPage(api, grantedPermissions(READ));
-    expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
+    expect(await runActions(first.user)).not.toContain(BUTTON);
     first.unmount();
 
-    await openPage(api);
-    expect(await screen.findByRole('button', { name: BUTTON })).toBeInTheDocument();
+    const second = await openPage(api);
+    expect(await runActions(second.user)).toContain(BUTTON);
   });
 
   it('asks for a reason, reopens, and the page shows the run calculated again with who, when and why', async () => {
@@ -81,8 +82,9 @@ describe('reopening a locked run (T-0244 S2)', () => {
     expect(api.payroll.reopen.sent).toEqual([{ reason: WHY, expected_reopen_count: 0 }]);
     expect(api.locked.status).toBe('CALCULATED');
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
+    expect(await runActions(user)).not.toContain(BUTTON);
 
+    await openNotes(user);
     const history = within(await screen.findByRole('region', { name: /عدد مرات إعادة الفتح بعد القفل: 1/ }, { timeout: LATER }));
     expect(history.getByText('أُعيد فتح هذا المسير بعد قفله')).toBeInTheDocument();
     expect(await history.findByText(WHY)).toBeInTheDocument();
@@ -180,8 +182,10 @@ describe('reopening a locked run (T-0244 S2)', () => {
     await user.click(dialog.getByRole('button', { name: CONFIRM }));
     expect(await dialog.findByText(/غيّر شخص آخر هذا المسير بعد فتح الصفحة/)).toBeInTheDocument();
     await user.click(dialog.getAllByRole('button', { name: 'إغلاق' })[0]!);
+    await openNotes(user);
     expect(await screen.findByRole('region', { name: /عدد مرات إعادة الفتح بعد القفل: 1/ }, { timeout: LATER })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
+    await closePanel(user);
+    expect(await runActions(user)).not.toContain(BUTTON);
   });
 
   it('a 400 reason LENGTH from the server is shown under the field', async () => {
@@ -206,6 +210,7 @@ describe('reopening a locked run (T-0244 S2)', () => {
     // The recalculation changes the live payslips; the copy stays.
     api.payroll.payslips.set(api.locked.id, before.map((slip) => ({ ...slip, net_amount: slip.net_amount + 100 })));
     const { user } = await openPage(api);
+    await openNotes(user);
     const history = within(await screen.findByRole('region', { name: /عدد مرات إعادة الفتح بعد القفل: 1/ }, { timeout: LATER }));
     await user.click(history.getByRole('button', { name: 'عرض النسخة المقفلة 1' }));
     const dialog = within(await screen.findByRole('dialog'));
@@ -222,7 +227,8 @@ describe('reopening a locked run (T-0244 S2)', () => {
   it('without the audit right the page says where who and why are kept', async () => {
     const api = setup();
     reopenRun(api.payroll, api.locked, WHY);
-    await openPage(api, grantedPermissions(READ));
+    const { user } = await openPage(api, grantedPermissions(READ));
+    await openNotes(user);
     const history = within(await screen.findByRole('region', { name: /عدد مرات إعادة الفتح بعد القفل: 1/ }, { timeout: LATER }));
     expect(history.getByText(/من أعاد الفتح وسببه محفوظان في سجل التدقيق/)).toBeInTheDocument();
     expect(history.queryByText(WHY)).toBeNull();

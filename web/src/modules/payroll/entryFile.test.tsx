@@ -13,6 +13,7 @@ import { renderScreen } from '@/test/fakeApi';
 import { PayrollRunPage } from './PayrollRunPage';
 import { payrollApi } from './payrollApi';
 import { MAX_ENTRY_FILE } from './useEntryFile';
+import { exportChoices, openEntries, openNotes, openUpload } from './run/runPageTestKit';
 
 // The entries of a run from one Excel file (T-0170): template → check → save → calculate.
 vi.setConfig({ testTimeout: 30_000 });
@@ -20,7 +21,7 @@ vi.setConfig({ testTimeout: 30_000 });
 const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 const READER = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead]);
 const FILE = '*/v1/payroll/runs/:runId/entries-excel';
-const OPEN = 'أدخل البنود من ملف إكسل';
+const OPEN = 'رفع إضافات وخصومات';
 
 const refusal = (status: number, code: string, details: Array<{ field: string; code: string }> = []) =>
   HttpResponse.json({ error: { code, message: 'x', request_id: null, details } }, { status });
@@ -45,7 +46,7 @@ type User = Awaited<ReturnType<ReturnType<typeof setup>['start']>>['user'];
 const dialog = () => within(screen.getByRole('dialog'));
 const pick = (user: User, file: File) => user.upload(screen.getByRole('dialog').querySelector<HTMLInputElement>('input[type="file"]')!, file);
 async function openDialog(user: User) {
-  await user.click(await screen.findByRole('button', { name: OPEN }));
+  await openUpload(user);
 }
 
 let files: string[];
@@ -115,22 +116,28 @@ describe('entries from one Excel file', () => {
     const open = setup();
     const view = await open.start();
     expect(await screen.findByRole('button', { name: OPEN })).toBeInTheDocument();
-    await view.user.click(screen.getByRole('button', { name: 'الإضافات والحسميات والعمل الإضافي' }));
+    await openEntries(view.user);
     expect(screen.getByRole('button', { name: OPEN })).toBeInTheDocument();
     view.unmount();
 
+    // Calculated, it stands in the table's menu, whose button says so.
+    const calculated = await setup([], { calculated: true }).start();
+    await screen.findByRole('button', { name: 'رفع وتصدير' });
+    expect((await exportChoices(calculated.user))[0]).toBe(OPEN);
+    calculated.unmount();
+
     const reader = await setup([], { calculated: true, permissions: READER }).start();
-    await screen.findByText('لا يمكن تغيير شيء في هذا المسير الآن.');
-    expect(screen.queryByRole('button', { name: OPEN })).toBeNull();
+    await screen.findByRole('button', { name: 'تصدير' });
+    expect(await exportChoices(reader.user)).not.toContain(OPEN);
     reader.unmount();
 
     const locked = setup([], { calculated: true });
     locked.run.status = 'LOCKED';
-    renderScreen(<PayrollRunPage runId={locked.run.id} />, {
+    const closed = renderScreen(<PayrollRunPage runId={locked.run.id} />, {
       client: createMockApiClient([...createPeopleHandlers(locked.db.people), ...createPayrollHandlers(locked.db)]),
       permissions: HR,
     });
-    await screen.findByText('لا يمكن تغيير شيء في هذا المسير الآن.');
+    expect((await openNotes(closed.user)).getByText('لا يمكن تغيير شيء في هذا المسير الآن.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: OPEN })).toBeNull();
   });
 
@@ -164,7 +171,7 @@ describe('entries from one Excel file', () => {
     await user.click(dialog().getAllByRole('button', { name: 'إغلاق' })[0]!);
     expect(await screen.findByText('حُفظ بندان في المسير.')).toBeInTheDocument();
     expect(await screen.findByText('لم يُحسب بعد: بندان جديدان')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: OPEN })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'رفع وتصدير' })).toHaveFocus();
   });
 
   it('has nothing to save when the whole file is in the run already, and warns about a second item of the same name', async () => {
@@ -285,7 +292,8 @@ describe('entries from one Excel file', () => {
     expect(await dialog().findByText(/لم يُحفظ شيء من الملف/)).toBeInTheDocument();
     expect(dialog().queryByRole('button', { name: /احفظ|اختر/ })).toBeNull();
     await user.keyboard('{Escape}');
-    expect(await screen.findByText('لا يمكن تغيير شيء في هذا المسير الآن.')).toBeInTheDocument();
+    // The page read the run again: nothing can be added any more.
+    expect(await screen.findByRole('button', { name: 'تصدير' })).toHaveFocus();
     expect(screen.queryByRole('button', { name: OPEN })).toBeNull();
     expect(db.entries).toHaveLength(0);
   });
@@ -354,7 +362,7 @@ describe('entries from one Excel file', () => {
   it('opens a long list on demand, and speaks English', async () => {
     const { start, file } = setup([], { locale: 'en' });
     const { user } = await start();
-    await user.click(await screen.findByRole('button', { name: 'Add items from an Excel file' }));
+    await openDialog(user);
     await pick(user, file(...Array.from({ length: 25 }, (_, n): [number, string] => [0, `addition,Success bonus,${n + 1},,`]), [1, 'addition,,5,,']));
     const ready = within(await dialog().findByRole('region', { name: '25 rows ready to save' }));
     expect(ready.getAllByRole('listitem')).toHaveLength(20);

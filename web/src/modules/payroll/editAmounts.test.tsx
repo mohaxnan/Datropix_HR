@@ -14,6 +14,7 @@ import { mayCorrect } from './correctionModel';
 import { PayrollRunPage } from './PayrollRunPage';
 import { payrollApi } from './payrollApi';
 import { CourtDecisionsSection } from './sending/CourtDecisions';
+import { openEntries, openNotes, closePanel, exportChoices } from './run/runPageTestKit';
 
 // The amounts of a run have their own right (T-0244 S3): who prepares the run is not always who may change money.
 vi.setConfig({ testTimeout: 30_000 });
@@ -100,7 +101,7 @@ describe('where an entry was written goes to its audit row', () => {
     await api.add();
     watch.seen.length = 0;
     const { user } = api.show();
-    await user.click(await screen.findByRole('button', { name: 'Additions, deductions and overtime' }));
+    await openEntries(user);
     const list = await screen.findByRole('region', { name: 'Additions, deductions and overtime' });
     await user.click(within(list).getByRole('button', { name: /^Delete/ }));
     await user.click(within(await screen.findByRole('dialog', { name: /^Delete/ })).getByRole('button', { name: 'Delete' }));
@@ -110,32 +111,35 @@ describe('where an entry was written goes to its audit row', () => {
 });
 
 describe('without the right to change the amounts', () => {
-  it('he still calculates the run; adding, the Excel file and the cell edits are gone, and one line says why', async () => {
+  it('he still calculates the run; adding, the Excel file and the cell edits are gone, and the notes say why', async () => {
     const api = setup();
     await api.add();
     await api.calculate();
     const { user } = api.show(MANAGE_ONLY);
-    expect(await screen.findByText(NO_RIGHT)).toBeVisible();
-    expect(screen.queryByText('Nothing can be changed in this run now.')).toBeNull();
+    const notes = await openNotes(user);
+    expect(notes.getByText(NO_RIGHT)).toBeVisible();
+    expect(notes.queryByText('Nothing can be changed in this run now.')).toBeNull();
+    await closePanel(user);
     expect(screen.queryByRole('button', { name: /^Add:/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Add items from an Excel file' })).toBeNull();
+    expect(await exportChoices(user)).not.toContain('Upload additions and deductions');
     await user.click(await screen.findByRole('button', { name: /entered this month/ }));
     const cell = within(await screen.findByRole('dialog'));
     expect(cell.queryByRole('button', { name: /^Delete/ })).toBeNull();
     expect(cell.queryByRole('button', { name: /^Edit/ })).toBeNull();
     await user.click(cell.getByRole('button', { name: 'Close' }));
     // Sending stays with the managing right.
-    expect(screen.getByRole('button', { name: /^Reviewed.*send for approval$/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Send run for approval' })).toBeEnabled();
   });
 
   it('with the amounts right alone he enters amounts but does not calculate', async () => {
     const api = setup();
     await api.calculate();
-    api.show(AMOUNTS_ONLY);
+    const { user } = api.show(AMOUNTS_ONLY);
     expect(await screen.findByRole('button', { name: `Add: Deduction (${api.name})` })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Add items from an Excel file' })).toBeVisible();
-    expect(screen.queryByText(NO_RIGHT)).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Reviewed.*send for approval$/ })).toBeNull();
+    expect(await exportChoices(user)).toContain('Upload additions and deductions');
+    expect((await openNotes(user)).queryByText(NO_RIGHT)).toBeNull();
+    await closePanel(user);
+    expect(screen.queryByRole('button', { name: 'Send run for approval' })).toBeNull();
   });
 
   it('the bar of what is not calculated yet says who calculates it (u816-5)', async () => {

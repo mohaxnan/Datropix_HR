@@ -1,4 +1,4 @@
-import { CalculatorIcon, PlusIcon } from 'lucide-react';
+import { CalculatorIcon, ClockPlusIcon, InfoIcon, PlusIcon } from 'lucide-react';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
@@ -14,9 +14,28 @@ import { trialRefusalOf } from './trial/trialModel';
 
 // Adding to a run from its table (T-0197): the buttons of a row, what is not calculated yet, the bar.
 
-/** "+ Deduction" in an employee's row. */
-export function AddEntryButton({ kind, name, onAdd }: { kind: EntryKind; name: string; onAdd: (kind: EntryKind) => void }) {
+/** "+ Deduction" in an employee's row. `compact` = the sign alone, inside a full table: the words are its name and its tooltip. */
+export function AddEntryButton({ kind, name, onAdd, compact = false }: { kind: EntryKind; name: string; onAdd: (kind: EntryKind) => void; compact?: boolean }) {
   const { t } = usePayrollTranslation();
+  if (compact) {
+    const Icon = kind === 'OVERTIME' ? ClockPlusIcon : PlusIcon;
+    return (
+      <Button
+        type="button"
+        data-add={kind}
+        variant="outline"
+        size="icon"
+        className="size-7 rounded-card border-border text-muted-foreground"
+        title={`${t('row.add')} ${t(`row.kind.${kind}`)}`}
+        onClick={() => onAdd(kind)}
+      >
+        <Icon className="size-3.5" aria-hidden="true" />
+        <span className="sr-only">
+          {t('row.add')} {t(`row.kind.${kind}`)} ({name})
+        </span>
+      </Button>
+    );
+  }
   return (
     <Button type="button" data-add={kind} variant="outline" size="sm" className="gap-1 px-2 text-xs max-md:h-11 max-md:px-3 max-md:text-sm" onClick={() => onAdd(kind)}>
       <PlusIcon aria-hidden="true" />
@@ -37,6 +56,7 @@ export function EntryMarks({
   onShow,
   editable,
   named = false,
+  only,
 }: {
   changes: UncalculatedChanges;
   employeeId: string;
@@ -46,6 +66,8 @@ export function EntryMarks({
   /** The entries can be changed where the mark leads to. */
   editable: boolean;
   named?: boolean;
+  /** In a full table: `calculated` = only what is in the amount already, as a small sign beside it; `changes` = the rest. */
+  only?: 'calculated' | 'changes';
 }) {
   const { t } = usePayrollTranslation();
   const cell = changes.of(employeeId, kind);
@@ -61,22 +83,27 @@ export function EntryMarks({
     <>
       {marks.map(({ key, sign, sum, label }) => {
         if (!sum || (sum.value === 0 && sum.days === 0)) return null;
+        if (only && (only === 'calculated') !== (key === 'calculated')) return null;
+        const small = only === 'calculated';
+        // In a full table a row keeps its height: the new amount alone, the rest for a screen reader and the tooltip.
+        const short = only === 'changes';
+        const quiet = short ? 'sr-only' : undefined;
         // In a column on two lines, so that the first mark does not widen the table under the hand.
         const look = cn(
           'inline-flex border px-2 py-0.5 text-xs whitespace-nowrap',
           key === 'calculated' ? 'border-border text-muted-foreground' : 'border-warning-border bg-warning-bg text-warning-fg',
-          named ? 'flex-wrap items-center gap-x-1.5 rounded-badge' : 'flex-col items-end rounded-input',
+          short ? 'items-center rounded-badge' : named ? 'flex-wrap items-center gap-x-1.5 rounded-badge' : 'flex-col items-end rounded-input',
         );
         const content = (
           <>
             {named ? <span>{t(`kind.${kind}`)}</span> : null}{' '}
             {key === 'corrected' ? (
               <>
-                <span>
+                <span className={quiet}>
                   {t('row.was')} {was}
                 </span>{' '}
                 <span>
-                  {t('row.willBe')} <EnteredSum sum={sum} sign="" kind={kind} />
+                  <span className={quiet}>{t('row.willBe')}</span> <EnteredSum sum={sum} sign="" kind={kind} />
                 </span>{' '}
               </>
             ) : (
@@ -89,9 +116,9 @@ export function EntryMarks({
         // Nothing is left to open behind a deletion.
         if (key === 'removed') {
           return (
-            <span key={key} className={look}>
+            <span key={key} className={look} title={short ? label : undefined}>
               {content}
-              <span>{label}</span>
+              <span className={quiet}>{label}</span>
             </span>
           );
         }
@@ -99,13 +126,21 @@ export function EntryMarks({
           <button
             key={key}
             type="button"
-            className={cn(look, 'cursor-pointer outline-none hover:border-current focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11')}
+            title={only ? label : undefined}
+            className={
+              small
+                ? 'inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-badge text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring'
+                : cn(look, 'cursor-pointer outline-none hover:border-current focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11')
+            }
             onClick={() => onShow(kind)}
           >
-            {content}
-            <span>{label}</span>{' '}
-            <span className="underline underline-offset-2">{t(editable ? 'cell.openToChange' : 'cell.open')}</span>{' '}
-            <span className="sr-only">({name})</span>
+            {small ? <InfoIcon className="size-4" aria-hidden="true" /> : null}
+            <span className={small ? 'sr-only' : 'contents'}>
+              {content}
+              <span className={quiet}>{label}</span>{' '}
+              <span className={cn('underline underline-offset-2', quiet)}>{t(editable ? 'cell.openToChange' : 'cell.open')}</span>{' '}
+              <span className="sr-only">({name})</span>
+            </span>
           </button>
         );
       })}
@@ -192,14 +227,15 @@ export function UncalculatedBar({
     <div className={cn('mt-4 bg-background pt-2 pb-3', pinned && 'sticky bottom-0 z-20')}>
       <section
         aria-label={t('bar.label')}
-        className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-fg shadow-md"
+        className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-input border border-warning-border bg-warning-bg px-3 py-1.5 text-sm text-warning-fg shadow-md"
       >
         <div role="status" className="min-w-0 flex-1 basis-60">
-          <p className="font-semibold">{counts.length > 0 ? `${t('bar.label')}: ${counts.join(' · ')}` : t('bar.changed')}</p>
-          <p>{t(draft ? (mayManage ? 'bar.draft' : 'bar.draftOther') : mayManage ? 'bar.stale' : 'bar.staleOther')}</p>
+          <span className="font-semibold">{counts.length > 0 ? `${t('bar.label')}: ${counts.join(' · ')}` : t('bar.changed')}</span>
+          {counts.length > 0 ? '. ' : ' '}
+          <span>{t(draft ? (mayManage ? 'bar.draft' : 'bar.draftOther') : mayManage ? 'bar.stale' : 'bar.staleOther')}</span>
         </div>
         {mayManage ? (
-          <Button type="button" className="max-sm:h-11 max-sm:w-full" disabled={calculating} onClick={onCalculate}>
+          <Button type="button" size="sm" className="max-md:h-11" disabled={calculating} onClick={onCalculate}>
             <CalculatorIcon aria-hidden="true" />
             {calculating ? t('run.calculating') : t(draft ? 'run.calculate' : 'run.recalculate')} <span className="sr-only">{t('bar.about')}</span>
           </Button>

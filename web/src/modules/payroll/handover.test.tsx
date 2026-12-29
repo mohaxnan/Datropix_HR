@@ -13,6 +13,7 @@ import { HandoverPage } from './HandoverPage';
 import { formatSar } from './payrollModel';
 import { PAYROLL_PATHS } from './paths';
 import { PayrollRunPage } from './PayrollRunPage';
+import { runActions } from './run/runPageTestKit';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -210,20 +211,22 @@ describe('salary handover sheet', () => {
     const draft = api.db.runs.find((run) => run.status === 'DRAFT')!;
     const show = (runId: string, codes: string[]) =>
       renderScreen(<PayrollRunPage runId={runId} />, { client: api.client, permissions: grantedPermissions(codes) });
-    const link = { name: 'كشف تسليم الرواتب' };
+    const sheet = 'كشف تسليم الرواتب';
     const locked = show(api.run.id, CODES);
-    expect(await screen.findByRole('link', link)).toHaveAttribute('href', PAYROLL_PATHS.handover(api.run.id));
+    await locked.user.click(await screen.findByRole('button', { name: 'إجراءات أخرى على المسير' }));
+    expect(await screen.findByRole('menuitem', { name: sheet })).toHaveAttribute('href', PAYROLL_PATHS.handover(api.run.id));
     locked.unmount();
     const noReport = show(api.run.id, CODES.slice(0, 2));
     await screen.findByRole('heading', { level: 1 });
-    expect(screen.queryByRole('link', link)).toBeNull();
+    expect(await runActions(noReport.user)).not.toContain(sheet);
     noReport.unmount();
     const notReady = show(draft.id, CODES);
     await screen.findByRole('heading', { level: 1 });
-    expect(screen.queryByRole('link', link)).toBeNull();
+    expect(await runActions(notReady.user)).not.toContain(sheet);
     notReady.unmount();
     approveRun(api.db, draft.id);
-    show(draft.id, CODES);
-    expect(await screen.findByRole('link', link)).toBeInTheDocument();
+    const approved = show(draft.id, CODES);
+    await screen.findByRole('heading', { level: 1 });
+    expect(await runActions(approved.user)).toContain(sheet);
   });
 });

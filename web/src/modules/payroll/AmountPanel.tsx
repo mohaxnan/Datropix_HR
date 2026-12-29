@@ -4,6 +4,7 @@ import { Dialog, DialogDescription, DialogTitle, DrawerContent } from '@/compone
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { callApi } from '@/lib/apiResult';
+import { cn } from '@/lib/utils';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { type ItemGroups, itemSums, linesOf } from './amountParts';
 import { CarriedForwardSection } from './CarriedForward';
@@ -16,14 +17,17 @@ import { usePayrollTranslation } from './usePayrollTranslation';
 import { WorkDaysSection } from './WorkDays';
 
 /** An amount of the table as the button that opens its parts. Nothing is in a zero, so it stays a figure. */
-export function AmountButton({ halalas, signed, about, onOpen }: { halalas: number; signed?: boolean; /** Column and person. */ about: string; onOpen: () => void }) {
-  if (halalas === 0) return <Sar halalas={0} />;
+export function AmountButton({ halalas, signed, about, quiet = false, onOpen }: { halalas: number; signed?: boolean; /** Column and person. */ about: string; /** Underlined only under the pointer or the keyboard: a table full of amounts. */ quiet?: boolean; onOpen: () => void }) {
+  if (halalas === 0) return quiet ? <span className="font-normal text-muted-foreground"><Sar halalas={0} /></span> : <Sar halalas={0} />;
   return (
     <button
       type="button"
       data-amount
       aria-haspopup="dialog"
-      className="cursor-pointer rounded-input underline decoration-dotted underline-offset-4 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
+      className={cn(
+        'cursor-pointer rounded-input underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11',
+        quiet ? 'hover:underline focus-visible:underline' : 'underline decoration-dotted hover:decoration-solid',
+      )}
       onClick={onOpen}
     >
       <Sar halalas={halalas} signed={signed} /> <span className="sr-only">({about})</span>
@@ -228,11 +232,14 @@ export function TotalPanel({
   columnLabel,
   lineLabel,
   groups,
+  whole,
   onClose,
 }: {
   run: PayrollRun;
-  /** The people shown. */
+  /** The people shown, or everybody. */
   payslips: readonly Payslip[];
+  /** Everybody of the run, whoever the table shows now. */
+  whole: boolean;
   /** The server's group of each item: the lines of the salary and of the additions. */
   groups?: ItemGroups;
   column: string;
@@ -276,7 +283,7 @@ export function TotalPanel({
   };
   return (
     <Frame
-      title={t('amount.totalTitle', { column: columnLabel })}
+      title={whole ? t('amount.title', { column: columnLabel, name: t('runPage.foot.run') }) : t('amount.totalTitle', { column: columnLabel })}
       description={`${t('amount.people', { count: payslips.length })} · ${t('panel.month', { month: monthLabel(run.month) })}`}
       onClose={onClose}
     >

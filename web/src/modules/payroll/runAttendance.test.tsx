@@ -17,6 +17,7 @@ import { payrollApi } from './payrollApi';
 import { notPricedOf } from './payrollModel';
 import { readRepeats } from './runAttendance';
 import type { PayLine, Payslip } from './payrollTypes';
+import { closePanel, openAttendance, openNotes, openSheetState, sheetChip } from './run/runPageTestKit';
 
 // Payroll takes attendance from the confirmed sheet (T-0149 part 4b).
 vi.setConfig({ testTimeout: 30_000 });
@@ -55,9 +56,10 @@ async function setup({ calculated = true, extra = [] }: { calculated?: boolean; 
 
 type Shown = ReturnType<Awaited<ReturnType<typeof setup>>['show']>;
 
-const block = () => screen.findByRole('region', { name: 'Attendance in this run' });
+/** Waits until the state of the sheet is read: the chip says it. */
+const sheetSays = async (state: string) => waitFor(async () => expect(await sheetChip()).toHaveAccessibleName(new RegExp(`^Attendance sheet:\\s*${state}$`)));
 async function send(user: Shown['user']) {
-  await user.click(await screen.findByRole('button', { name: /^Reviewed.*send for approval$/ }));
+  await user.click(await screen.findByRole('button', { name: 'Send run for approval' }));
   await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Yes, send for approval' }));
 }
 const sar = (halalas: number) => (halalas / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
@@ -68,15 +70,17 @@ describe('where the run takes attendance from', () => {
   it('an open sheet: a trial, with the way to the sheet and the overtime it pays by itself', async () => {
     const api = await setup();
     const { user } = api.show();
-    const region = await block();
-    expect(await within(region).findByText(/attendance sheet is not confirmed\. You can calculate as a trial/)).toBeInTheDocument();
-    expect(within(region).getByRole('link', { name: 'Open the attendance sheet' })).toHaveAttribute(
+    // One look at the chip; the rest is behind it.
+    await waitFor(async () => expect(await sheetChip()).toHaveAccessibleName(/^Attendance sheet:\s*Waiting$/));
+    const region = await openAttendance(user);
+    expect(await region.findByText(/attendance sheet is not confirmed\. You can calculate as a trial/)).toBeInTheDocument();
+    expect(region.getByRole('link', { name: 'Open the attendance sheet' })).toHaveAttribute(
       'href',
       `/time/sheet?entity=${api.run.legal_entity_id}&month=${MONTH}`,
     );
-    await user.click(within(region).getByText('Overtime from the sheet for 1 employee'));
-    expect(await within(region).findByText(/From the sheet: 2:00 h/)).toBeInTheDocument();
-    expect(within(region).queryByText(/both are paid/)).toBeNull();
+    await user.click(region.getByText('Overtime from the sheet for 1 employee'));
+    expect(await region.findByText(/From the sheet: 2:00 h/)).toBeInTheDocument();
+    expect(region.queryByText(/both are paid/)).toBeNull();
   });
 
   it('a confirmed sheet: by whom, when and which version; who is left out and what an earlier month adds', async () => {
@@ -86,12 +90,12 @@ describe('where the run takes attendance from', () => {
     api.db.attendance.differences.set(api.first.id, [{ month: shiftMonth(MONTH, -1), amount: 20_000 }]);
     await api.calculate();
     const { user } = api.show();
-    const region = await block();
-    expect(await within(region).findByText(/^Attendance numbers come from the confirmed/)).toBeInTheDocument();
-    expect(within(region).getByText(new RegExp(`^Confirmed by ${api.second.full_name_en} on .* · version 3$`))).toBeInTheDocument();
-    expect(within(region).getByText('1 employee is left out of the sheet and paid with no effect from attendance')).toBeInTheDocument();
-    await user.click(within(region).getByText('1 attendance difference from an earlier month'));
-    expect(await within(region).findByText('+200.00', { exact: false })).toBeInTheDocument();
+    const region = await openAttendance(user);
+    expect(await region.findByText(/^Attendance numbers come from the confirmed/)).toBeInTheDocument();
+    expect(region.getByText(new RegExp(`^Confirmed by ${api.second.full_name_en} on .* · version 3$`))).toBeInTheDocument();
+    expect(region.getByText('1 employee is left out of the sheet and paid with no effect from attendance')).toBeInTheDocument();
+    await user.click(region.getByText('1 attendance difference from an earlier month'));
+    expect(await region.findByText('+200.00', { exact: false })).toBeInTheDocument();
   });
 
   it.each([
@@ -101,16 +105,16 @@ describe('where the run takes attendance from', () => {
     const api = await setup({ calculated: false });
     api.db.attendance.source = source;
     await api.calculate();
-    api.show();
-    const region = await block();
-    expect(await within(region).findByText(words)).toBeInTheDocument();
-    expect(within(region).queryByRole('link', { name: 'Open the attendance sheet' })).toBeNull();
+    const { user } = api.show();
+    const region = await openAttendance(user);
+    expect(await region.findByText(words)).toBeInTheDocument();
+    expect(region.queryByRole('link', { name: 'Open the attendance sheet' })).toBeNull();
   });
 
   it('who may not open the sheet reads who confirms it', async () => {
     const api = await setup();
-    api.show(grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]));
-    expect(await within(await block()).findByText('Somebody with access to the attendance sheets confirms it.')).toBeInTheDocument();
+    const { user } = api.show(grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]));
+    expect(await (await openSheetState(user)).findByText('Somebody with access to the attendance sheets confirms it.')).toBeInTheDocument();
   });
 
   it('not readable: the rest of the page works, and it can be tried again', async () => {
@@ -119,12 +123,13 @@ describe('where the run takes attendance from', () => {
       extra: [http.get('*/v1/payroll/runs/:runId/attendance', () => (fails ? HttpResponse.json({}, { status: 500 }) : undefined))],
     });
     const { user } = api.show();
-    const region = await block();
-    expect(await within(region).findByText(/can't be shown\. The rest of the page works/)).toBeInTheDocument();
-    expect(await screen.findByRole('table', { name: 'Employee pay in this run (SAR)' })).toBeInTheDocument();
+    const region = await openAttendance(user);
+    expect(await region.findByText(/can't be shown\. The rest of the page works/)).toBeInTheDocument();
+    // Behind the panel.
+    expect(await screen.findByRole('table', { name: 'Employee pay in this run (SAR)', hidden: true })).toBeInTheDocument();
     fails = false;
-    await user.click(within(region).getByRole('button', { name: 'Try again' }));
-    expect(await within(region).findByText(/attendance sheet is not confirmed/)).toBeInTheDocument();
+    await user.click(region.getByRole('button', { name: 'Try again' }));
+    expect(await region.findByText(/attendance sheet is not confirmed/)).toBeInTheDocument();
   });
 
   it('explains the three choices with one example, and what to do before the first run', async () => {
@@ -132,12 +137,14 @@ describe('where the run takes attendance from', () => {
     api.db.attendance.sourceBefore = 'LIVE';
     await api.calculate();
     const { user } = api.show();
-    const region = await block();
-    await user.click(await within(region).findByText('How does attendance affect pay?'));
-    const table = await within(region).findByRole('table', { name: 'What the same employee is paid with each choice' });
+    const region = await openAttendance(user);
+    await user.click(await region.findByText('How does attendance affect pay?'));
+    const table = await region.findByRole('table', { name: 'What the same employee is paid with each choice' });
     expect(within(table).getAllByRole('row').map((row) => row.lastElementChild?.textContent)).toEqual(['Paid', '6,070.83', '5,800.00', '6,000.00']);
-    expect(within(region).getByText('What changed for a company that already runs payroll here?')).toBeInTheDocument();
-    expect(await screen.findByText(/takes attendance from another place than the last locked run did/)).toBeInTheDocument();
+    expect(region.getByText('What changed for a company that already runs payroll here?')).toBeInTheDocument();
+    await closePanel(user);
+    // Behind the chip, which turns to a warning.
+    expect((await openSheetState(user)).getByText(/takes attendance from another place than the last locked run did/)).toBeInTheDocument();
   });
 });
 
@@ -145,16 +152,11 @@ describe('sending', () => {
   it('an open sheet: refused with what to do, in its order, without asking first', async () => {
     const api = await setup();
     const { user } = api.show();
-    await within(await block()).findByText(/attendance sheet is not confirmed/);
-    await user.click(screen.getByRole('button', { name: /^Reviewed.*send for approval$/ }));
+    await sheetSays('Waiting');
+    await user.click(screen.getByRole('button', { name: 'Send run for approval' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveFocus();
-    expect(alert).toHaveTextContent("The run was not sent for approval.");
-    expect(within(alert).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      'Confirm the attendance sheet.',
-      'Recalculate the run to take the confirmed numbers.',
-      'Check the numbers, then send the run for approval.',
-    ]);
+    expect(alert).toHaveTextContent(/The run was not sent for approval\. The .* attendance sheet is not confirmed yet\. Confirm it, calculate the run again, then send it\./);
     expect(within(alert).getByRole('link', { name: 'Open the attendance sheet' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(api.sent).toEqual([]);
@@ -163,17 +165,17 @@ describe('sending', () => {
   it('confirmed meanwhile: calculate again right there, see what changed, then it is sent', async () => {
     const api = await setup();
     const { user } = api.show();
-    await within(await block()).findByText(/attendance sheet is not confirmed/);
+    await sheetSays('Waiting');
     api.confirm();
     api.db.attendance.overtime.set(api.first.id, 60);
     const before = api.slip().net_amount;
-    await user.click(screen.getByRole('button', { name: /^Reviewed.*send for approval$/ }));
+    await user.click(screen.getByRole('button', { name: 'Send run for approval' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('The attendance sheet, or where the company takes attendance from, changed after the last calculation.');
     await user.click(within(alert).getByRole('button', { name: 'Recalculate' }));
     expect(await screen.findByText(/^Recalculated\. Check what changed/)).toBeInTheDocument();
     expect(api.slip().net_amount).toBeLessThan(before);
-    expect(await within(await block()).findByText(/^Attendance numbers come from the confirmed/)).toBeInTheDocument();
+    await sheetSays('Confirmed');
     await send(user);
     expect(await screen.findByText('The run was sent for approval.')).toBeInTheDocument();
     expect(api.run.status).toBe('REVIEWED');
@@ -184,11 +186,11 @@ describe('sending', () => {
     api.confirm();
     await api.calculate();
     const { user } = api.show();
-    await within(await block()).findByText(/^Attendance numbers come from the confirmed/);
+    await sheetSays('Confirmed');
     api.reopen();
     await send(user);
     const alert = await screen.findByRole('alert');
-    await waitFor(() => expect(alert).toHaveTextContent('Confirm the attendance sheet.'));
+    await waitFor(() => expect(alert).toHaveTextContent('Confirm it, calculate the run again, then send it.'));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(api.run.status).toBe('CALCULATED');
   });
@@ -196,10 +198,10 @@ describe('sending', () => {
   it('refused for an open sheet that the page cannot read: the steps are shown all the same (q529-2)', async () => {
     const api = await setup({ extra: [http.get('*/v1/payroll/runs/:runId/attendance', () => HttpResponse.json({}, { status: 500 }))] });
     const { user } = api.show();
-    await within(await block()).findByText(/can't be shown/);
+    await sheetSays("Can't be shown");
     await send(user);
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Confirm the attendance sheet.');
+    expect(alert).toHaveTextContent('Confirm it, calculate the run again, then send it.');
     expect(within(alert).getByRole('link', { name: 'Open the attendance sheet' })).toBeInTheDocument();
   });
 
@@ -209,7 +211,8 @@ describe('sending', () => {
     await api.overtime();
     await api.calculate();
     const { user } = api.show();
-    expect(await within(await block()).findByText(/both are paid/)).toBeInTheDocument();
+    expect(await (await openAttendance(user)).findByText(/both are paid/)).toBeInTheDocument();
+    await user.keyboard('{Escape}');
     await send(user);
     const dialog = await screen.findByRole('dialog', { name: 'The run was not sent: something may be paid twice' });
     expect(await within(dialog).findByText(new RegExp(api.first.full_name_en))).toBeInTheDocument();
@@ -307,7 +310,7 @@ describe('sending', () => {
     await api.overtime();
     await api.calculate();
     const { user } = api.show();
-    await within(await block()).findByText(/both are paid/);
+    await sheetSays('Confirmed');
     // The colleague deletes the entry after the refusal, before the list is read.
     meddle = async () => {
       api.db.entries.length = 0;
@@ -344,7 +347,7 @@ describe('sending', () => {
     await api.overtime();
     await api.calculate();
     const { user } = api.show();
-    await within(await block()).findByText(/both are paid/);
+    await sheetSays('Confirmed');
     await screen.findByRole('table', { name: 'Employee pay in this run (SAR)' });
     fails = true;
     await send(user);
@@ -384,11 +387,13 @@ describe('walk 10, the small ones', () => {
     Object.assign(slip.facts.attendance!, { not_priced: ['MISSING_PUNCH'] });
     slip.warnings = ['ATTENDANCE_NOT_PRICED'];
     const open = api.show();
-    expect(await screen.findByText(/^Some attendance changed no pay\. Employees: 1\..*Review it before sending the run for approval\.$/)).toBeInTheDocument();
+    await screen.findByRole('table');
+    expect((await openNotes(open.user)).getByText(/^Some attendance changed no pay\. Employees: 1\..*Review it before sending the run for approval\.$/)).toBeInTheDocument();
     open.unmount();
     sendRun(api.db, api.run);
-    api.show();
-    expect(await screen.findByText(/^Some attendance changed no pay\. Employees: 1\..*The run was sent without it.*settle it by hand\.$/)).toBeInTheDocument();
+    const closed = api.show();
+    await screen.findByRole('table');
+    expect((await openNotes(closed.user)).getByText(/^Some attendance changed no pay\. Employees: 1\..*The run was sent without it.*settle it by hand\.$/)).toBeInTheDocument();
     expect(screen.queryByText(/Review it before sending the run/)).toBeNull();
   });
 
@@ -396,7 +401,7 @@ describe('walk 10, the small ones', () => {
     let fail = true;
     const api = await setup({
       extra: [
-        http.get('*/v1/payroll/runs/:runId/comparison', () => {
+        http.get('*/v1/payroll/runs/:runId/summary', () => {
           if (!fail) return undefined;
           fail = false;
           return HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: null, details: [] } }, { status: 500 });

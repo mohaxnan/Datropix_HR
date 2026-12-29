@@ -31,42 +31,33 @@ const LEVEL_TONE: Record<MudadLevel, 'danger' | 'warning' | 'info'> = {
 
 /**
  * What Mudad will say of the bank-processed file, as far as the system can tell before the file goes to the bank
- * (T-0244 S9a, knowledge §8.2): read only, nothing is sent to Mudad or GOSI. A section that opens on demand and reads
- * the check only then; the run page shows it to payroll readers once the run is calculated.
+ * (T-0244 S9a, knowledge §8.2): read only, nothing is sent to Mudad or GOSI. The content of a panel of the run page, which
+ * payroll readers open from its menu once the run is calculated.
  */
-export function MudadCheckSection({ run, outdated }: { run: Pick<PayrollRun, 'id'>; outdated: boolean }) {
+export function MudadCheckPanel({ run, outdated }: { run: Pick<PayrollRun, 'id'>; outdated: boolean }) {
   const { t } = usePayrollTranslation();
-  const [open, setOpen] = useState(false);
   const [wageType, setWageType] = useState<WageType>('WAGES');
   return (
-    <details className="mb-6 rounded-card border border-border bg-card" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="cursor-pointer rounded-card px-4 py-3 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        {t('mudad.title')}
-        <span className="ms-2 text-sm font-normal text-muted-foreground">{t('mudad.hint')}</span>
-      </summary>
-      {open ? (
-        <div className="flex flex-col gap-4 border-t border-border px-4 py-4">
-          <p className="text-sm text-muted-foreground">{t('mudad.about')}</p>
-          <Field label={t('bankFile.wageType')} hint={t('mudad.wageTypeHint')} className="max-w-xs">
-            {(control) => (
-              <Select {...control} name="mudad_wage_type" value={wageType} onChange={(event) => setWageType(event.target.value as WageType)}>
-                {WAGE_TYPES.map((type) => (
-                  <option key={type} value={type}>
-                    {t(`bankFile.wage.${type}`)}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          {outdated ? (
-            <InlineMessage tone="warning" role="status">
-              {t('mudad.outdated')}
-            </InlineMessage>
-          ) : null}
-          <MudadCheckBody key={wageType} runId={run.id} wageType={wageType} />
-        </div>
+    <>
+      <p className="text-sm text-muted-foreground">{t('mudad.about')}</p>
+      <Field label={t('bankFile.wageType')} hint={t('mudad.wageTypeHint')} className="max-w-xs">
+        {(control) => (
+          <Select {...control} name="mudad_wage_type" value={wageType} onChange={(event) => setWageType(event.target.value as WageType)}>
+            {WAGE_TYPES.map((type) => (
+              <option key={type} value={type}>
+                {t(`bankFile.wage.${type}`)}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+      {outdated ? (
+        <InlineMessage tone="warning" role="status">
+          {t('mudad.outdated')}
+        </InlineMessage>
       ) : null}
-    </details>
+      <MudadCheckBody key={wageType} runId={run.id} wageType={wageType} />
+    </>
   );
 }
 

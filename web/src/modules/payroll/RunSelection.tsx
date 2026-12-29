@@ -194,6 +194,9 @@ export function PrintResult({
 export function SelectionBar({
   chosen,
   hidden,
+  hiddenText,
+  emptyText,
+  clearLabel,
   onClear,
   onAdd,
   printing,
@@ -203,6 +206,10 @@ export function SelectionBar({
   chosen: Chosen;
   /** How many ticked employees the search or a filter hides now: the action is for them too. */
   hidden: number;
+  hiddenText?: string;
+  /** What to do while nobody is ticked; without it the bar waits for the first tick. */
+  emptyText?: string;
+  clearLabel?: string;
   onClear: () => void;
   onAdd: ((kind: EntryKind) => void) | null;
   printing?: boolean;
@@ -210,22 +217,23 @@ export function SelectionBar({
   children?: ReactNode;
 }) {
   const { t } = usePayrollTranslation();
-  if (chosen.size === 0) return null;
+  const empty = chosen.size === 0;
+  if (empty && !emptyText) return null;
   return (
     <div className="sticky bottom-0 z-20 mt-4 bg-background pt-2 pb-3">
       <section aria-label={t('pick.bar')} className="rounded-card border border-primary bg-card px-4 py-3 text-sm shadow-md">
         <div className="flex flex-wrap items-center gap-2">
           <p role="status" className="me-auto">
-            <span className="font-semibold">{t('pick.count', { count: chosen.size })}</span>
-            {hidden > 0 ? <span className="block text-xs text-warning-fg">{t('pick.hidden', { count: hidden })}</span> : null}
+            <span className="font-semibold">{empty ? emptyText : t('pick.count', { count: chosen.size })}</span>
+            {hidden > 0 ? <span className="block text-xs text-warning-fg">{hiddenText ?? t('pick.hidden', { count: hidden })}</span> : null}
           </p>
           <Button type="button" variant="ghost" size="sm" className="max-md:h-11" onClick={onClear}>
             <XIcon aria-hidden="true" />
-            {t('pick.clear')}
+            {clearLabel ?? t('pick.clear')}
           </Button>
           <div className="flex flex-wrap items-center gap-2">
-            {onAdd ? ENTRY_KINDS.map((kind) => <AddEntryButton key={kind} kind={kind} name={t('pick.bar')} onAdd={onAdd} />) : null}
-            {onPrint ? (
+            {onAdd && !empty ? ENTRY_KINDS.map((kind) => <AddEntryButton key={kind} kind={kind} name={t('pick.bar')} onAdd={onAdd} />) : null}
+            {onPrint && !empty ? (
               <Button type="button" size="sm" className="max-md:h-11" disabled={printing} onClick={onPrint}>
                 <PrinterIcon aria-hidden="true" />
                 {t('print.chosen')}

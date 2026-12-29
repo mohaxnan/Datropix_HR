@@ -15,6 +15,7 @@ import { PayrollRunsPage } from '../PayrollRunsPage';
 import { formatSar } from '../payrollModel';
 import { UnpaidSalaryHint } from './UnpaidSalaryHint';
 import { type PayValues, payBody, refusedPeople, wholeRefusal } from './paymentsModel';
+import { runAction, runActions } from '../run/runPageTestKit';
 
 // Who was paid from a locked run, who is still due (T-0150 slice 1).
 vi.setConfig({ testTimeout: 30_000 });
@@ -288,9 +289,9 @@ describe('the bank file and the sheet', () => {
 
     open(api, PAYROLL_PATHS.run(api.run.id));
     expect(await screen.findByRole('link', { name: 'صرف الرواتب' })).toHaveAttribute('href', PAYROLL_PATHS.payments(api.run.id));
-    expect(screen.getByText(/الصرف: صُرف لبعضهم/)).toHaveAttribute('aria-current', 'step');
+    expect(within(screen.getByRole('list', { name: 'مراحل المسير' })).getAllByRole('listitem').at(-1)).toHaveTextContent(/صُرف لبعضهم/);
     // From the run page: the bank file dialog, for everybody, with its choices (T-0244 S9a).
-    await user.click(screen.getByRole('button', { name: 'ملف البنك (حماية الأجور)' }));
+    await runAction(user, 'ملف البنك (حماية الأجور)');
     const dialog = within(await screen.findByRole('dialog'));
     await user.click(dialog.getByRole('button', { name: 'جهّز ملف البنك' }));
     expect(await dialog.findByText(/سُجّل صرف راتبه \(1\)/)).toBeInTheDocument();
@@ -310,9 +311,11 @@ describe('the bank file and the sheet', () => {
     const api = setup();
     const run = api.db.runs.find((one) => one.status === 'DRAFT')!;
     Object.assign(run, { status: 'APPROVED' });
-    open(api, PAYROLL_PATHS.run(run.id));
-    expect(await screen.findByRole('link', { name: 'كشف تسليم الرواتب' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'ملف البنك (حماية الأجور)' })).toBeNull();
+    const { user } = open(api, PAYROLL_PATHS.run(run.id));
+    await screen.findByRole('heading', { level: 1 });
+    const offered = await runActions(user);
+    expect(offered).toContain('كشف تسليم الرواتب');
+    expect(offered).not.toContain('ملف البنك (حماية الأجور)');
     expect(screen.queryByRole('link', { name: 'صرف الرواتب' })).toBeNull();
   });
 });

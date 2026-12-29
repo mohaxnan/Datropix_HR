@@ -1,10 +1,11 @@
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon } from 'lucide-react';
-import { type ReactNode, useId, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Link } from '@/app/router';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { cn } from '@/lib/utils';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import { TIME_PATHS } from '@/modules/time/paths';
 import { useMonthLabel } from '@/modules/time/timeUi';
@@ -28,51 +29,38 @@ const LOOK = {
   NONE: { tone: 'info', icon: InfoIcon },
 } as const;
 
-/** Where the run takes attendance from, whether its sheet is confirmed, and what the sheet pays by itself (spec ux/15 §9). */
-export function RunAttendanceBlock({
-  run,
-  attendance: { state, refresh },
-  editable = false,
-  onRun,
-}: {
-  run: PayrollRun;
-  attendance: LoadedRunAttendance;
+type ConsentProps = {
   /** The date of a consent can be recorded: the run is open, and this user manages it. */
-  editable?: boolean;
-  onRun?: (run: PayrollRun) => void;
-}) {
+  editable: boolean;
+  onRun: (run: PayrollRun) => void;
+};
+
+/** The state of the sheet while it is read, or when that failed. */
+export function Unread({ attendance: { state, refresh } }: { attendance: LoadedRunAttendance }) {
   const { t } = usePayrollTranslation();
-  const id = useId();
-  return (
-    <section aria-labelledby={id} className="mb-6 flex flex-col gap-2">
-      <h2 id={id} className="text-sm font-semibold">
-        {t('runAttendance.title')}
-      </h2>
-      {state.status === 'loading' ? (
-        <p role="status" className="text-sm text-muted-foreground">
-          {t('runAttendance.loading')}
-        </p>
-      ) : state.status === 'failed' ? (
-        <InlineMessage tone="warning" role="status">
-          <p>{t('runAttendance.failed')}</p>
-          <Button type="button" size="sm" variant="outline" className="mt-2 max-sm:h-11" onClick={() => void refresh()}>
-            {t('approval.retry')}
-          </Button>
-        </InlineMessage>
-      ) : (
-        <Known run={run} attendance={state.data} editable={editable} onRun={(next) => onRun?.(next)} onStale={() => void refresh()} />
-      )}
-    </section>
+  if (state.status === 'ready') return null;
+  return state.status === 'loading' ? (
+    <p role="status" className="text-sm text-muted-foreground">
+      {t('runAttendance.loading')}
+    </p>
+  ) : (
+    <InlineMessage tone="warning" role="status">
+      <p>{t('runAttendance.failed')}</p>
+      <Button type="button" size="sm" variant="outline" className="mt-2 max-md:h-11" onClick={() => void refresh()}>
+        {t('approval.retry')}
+      </Button>
+    </InlineMessage>
   );
 }
 
-function Known({ run, attendance, ...consent }: { run: PayrollRun; attendance: RunAttendance; editable: boolean; onRun: (run: PayrollRun) => void; onStale: () => void }) {
+/** Where the run takes attendance from, whether its sheet is confirmed and by whom, and the way to it (spec ux/15 §9). */
+export function AttendanceState({ run, attendance }: { run: PayrollRun; attendance: LoadedRunAttendance }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const dates = useDateFormatters();
   const monthLabel = useMonthLabel();
-  const mayReadSettings = usePermissions().can(PERMISSION.settingsRead);
-  const { source, state, sheets, overtime, left_out: leftOut, differences } = attendance;
+  if (attendance.state.status !== 'ready') return <Unread attendance={attendance} />;
+  const { source, state, sheets } = attendance.state.data;
   const { tone, icon: Icon } = LOOK[state];
   const sentence =
     state === 'CHANGED' && source !== 'CONFIRMED_SHEET' ? 'SOURCE_CHANGED' : state === 'LIVE' && !isOpenRun(run) ? 'KEPT_LIVE' : state;
@@ -95,12 +83,27 @@ function Known({ run, attendance, ...consent }: { run: PayrollRun; attendance: R
                 </p>
               ) : null,
             )}
-            {sheets.length > 0 ? <SheetLinks run={run} attendance={attendance} openOnly={state === 'OPEN'} /> : null}
           </div>
         </div>
       </InlineMessage>
-      <WaitingDifferences run={run} items={attendance.waiting_differences ?? []} {...consent} />
-      <SheetOvertime attendance={attendance} open={overtime.some(({ entered_minutes: entered }) => entered > 0)} />
+      {sheets.length > 0 ? <SheetLinks run={run} attendance={attendance.state.data} openOnly={state === 'OPEN'} asButtons /> : null}
+    </>
+  );
+}
+
+/** Everything the run takes from attendance, in the panel its chip opens: what the sheet pays by itself, and who is not in it. */
+export function RunAttendanceDetails({ run, attendance, ...given }: { run: PayrollRun; attendance: LoadedRunAttendance } & ConsentProps) {
+  const { t } = usePayrollTranslation();
+  const monthLabel = useMonthLabel();
+  const mayReadSettings = usePermissions().can(PERMISSION.settingsRead);
+  if (attendance.state.status !== 'ready') return <Unread attendance={attendance} />;
+  const { overtime, left_out: leftOut, differences, waiting_differences: waiting } = attendance.state.data;
+  const consent = { ...given, onStale: () => void attendance.refresh() };
+  return (
+    <>
+      <AttendanceState run={run} attendance={attendance} />
+      <WaitingDifferences run={run} items={waiting ?? []} {...consent} />
+      <SheetOvertime attendance={attendance.state.data} open={overtime.some(({ entered_minutes: entered }) => entered > 0)} />
       {leftOut.length > 0 ? (
         <Fold title={t('runAttendance.leftOut', { count: leftOut.length })}>
           <ul className="flex flex-col gap-1">
@@ -146,7 +149,7 @@ function Known({ run, attendance, ...consent }: { run: PayrollRun; attendance: R
 }
 
 /** The way to the sheet of the run: to each one when somebody moved between legal entities in the month. */
-export function SheetLinks({ run, attendance, openOnly }: { run: PayrollRun; attendance: RunAttendance | null; openOnly: boolean }) {
+export function SheetLinks({ run, attendance, openOnly, asButtons = false }: { run: PayrollRun; attendance: RunAttendance | null; openOnly: boolean; /** Where the link is the main thing to do. */ asButtons?: boolean }) {
   const { t } = usePayrollTranslation();
   const entities = useLegalEntities();
   const mayOpen = usePermissions().can(PERMISSION.timeAttendanceRead);
@@ -154,12 +157,12 @@ export function SheetLinks({ run, attendance, openOnly }: { run: PayrollRun; att
   const known = (attendance?.sheets ?? []).filter((sheet) => !openOnly || sheet.status === 'OPEN').map((sheet) => sheet.legal_entity_id);
   const wanted = known.length > 0 ? known : [run.legal_entity_id];
   return (
-    <p className="flex flex-wrap gap-x-4">
+    <p className={cn('flex flex-wrap gap-x-4', asButtons && 'gap-y-2')}>
       {wanted.map((entity) => (
         <Link
           key={entity}
           href={TIME_PATHS.sheet(entity, run.month)}
-          className="inline-flex min-h-11 items-center font-medium underline underline-offset-4 sm:min-h-0"
+          className={asButtons ? buttonVariants({ className: 'grow max-md:h-11' }) : 'inline-flex min-h-11 items-center font-medium underline underline-offset-4 sm:min-h-0'}
         >
           {wanted.length > 1 ? t('runAttendance.openSheetOf', { entity: entities.name(entity) }) : t('runAttendance.openSheet')}
         </Link>

@@ -1,4 +1,3 @@
-import { ArrowLeftRightIcon } from 'lucide-react';
 import { useDateFormatters } from '@/lib/date';
 import { type CarryWhy, carriedTotal, carryReasons, carryWhy } from './payrollModel';
 import type { CarriedLine } from './payrollTypes';
@@ -67,22 +66,5 @@ export function CarriedForwardSection({ lines }: { lines: CarriedLine[] }) {
         ))}
       </ul>
     </section>
-  );
-}
-
-/** Run preview row: "carried to next month 150.00 — Art. 70 monthly penalty cap" under the employee. */
-export function CarriedForwardNote({ lines }: { lines: CarriedLine[] }) {
-  const { t } = usePayrollTranslation();
-  const reasonOf = useCarryReason();
-  if (lines.length === 0) return null;
-  return (
-    <span className="mt-0.5 flex items-start gap-1 text-xs font-normal text-info-fg">
-      <ArrowLeftRightIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-      <span>
-        {t('carried.note')} <Sar halalas={carriedTotal(lines)} unit />
-        {' — '}
-        {carryReasons(lines).map(reasonOf).join(t('carried.and'))}
-      </span>
-    </span>
   );
 }

@@ -1,4 +1,3 @@
-import { BanIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from '@/app/router';
 import { Button } from '@/components/ui/button';
@@ -15,7 +14,7 @@ import { payrollApi } from '../payrollApi';
 import type { AllowedByCourt as Allowed, PayrollRun, RunEntry, SendingStop, StopEntry } from '../payrollTypes';
 import { Sar, useLineLabel } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
-import { AllowedByCourt } from './AllowedByCourt';
+import { LineButton, RunLine } from '../run/RunLine';
 import { EntryConsentDialog } from './ConsentDialogs';
 import { CourtDecisionDialog } from './CourtDecisions';
 import type { LoadedHalves } from './HalfMoves';
@@ -89,72 +88,61 @@ type Open =
   | { what: 'delete'; stop: SendingStop; entry: StopEntry }
   | { what: 'court'; stop: SendingStop };
 
-/** Before the run is sent: each person who stops it, why, how much, and each way to repair it. */
+const stoppedPeople = (items: readonly SendingStop[]) => new Set(items.map((stop) => stop.employee.id)).size;
+
+/** On the page: that the run cannot be sent, and the way to the people who stop it. A refusal takes the focus here. */
+export function SendingStopsLine({ stops, run, onOpen }: { stops: LoadedStops; run: Pick<PayrollRun, 'status'>; onOpen: () => void }) {
+  const { t } = usePayrollTranslation();
+  const { items, refused, failed, refresh } = stops;
+  const people = stoppedPeople(items ?? []);
+  const unknown = failed && run.status === 'CALCULATED';
+  if (people === 0 && !unknown) return null;
+  return (
+    <RunLine
+      tone={unknown && !refused ? 'warning' : 'stop'}
+      turn={refused?.count}
+      actions={
+        unknown ? (
+          <LineButton onClick={() => void refresh()}>{t('approval.retry')}</LineButton>
+        ) : (
+          <LineButton dialog onClick={onOpen}>
+            {t('runPage.line.people')}
+          </LineButton>
+        )
+      }
+    >
+      <span className="font-semibold">
+        {t(refused?.at === 'lock' ? 'lock.refusedTitle' : refused ? 'send.refusedTitle' : unknown ? 'stops.unknownTitle' : 'stops.title')}
+        {refused || unknown ? null : '.'}
+      </span>{' '}
+      {unknown ? t('stops.unknown') : t('runPage.line.stops', { count: people })}
+    </RunLine>
+  );
+}
+
+/** In its panel: each person who stops the run from being sent, why, how much, and each way to repair it. */
 export function SendingStops({ stops, ...props }: StopsProps & { stops: LoadedStops }) {
   const { t } = usePayrollTranslation();
-  const box = useRef<HTMLElement>(null);
   const [said, setSaid] = useState<string | null>(null);
-  const { items, refused, failed } = stops;
-  const count = refused?.count ?? 0;
-  useEffect(() => {
-    if (count > 0) box.current?.focus();
-  }, [count]);
+  const list = stops.items ?? [];
   // After the new calculation the message about the last step is history.
   useEffect(() => setSaid(null), [props.run.calculated_at]);
-  const list = items ?? [];
-  const unknown = failed && props.run.status === 'CALCULATED';
-  const byCourt = <AllowedByCourt items={stops.allowed} />;
-  if (list.length === 0 && !unknown) {
-    return (
-      <>
-        <Notice text={said} />
-        {byCourt}
-      </>
-    );
-  }
   return (
-    <section
-      ref={box}
-      tabIndex={-1}
-      aria-labelledby="sending-stops"
-      className="mb-6 rounded-card outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-    >
-      <InlineMessage tone={unknown && !refused ? 'warning' : 'danger'} role={refused ? 'alert' : undefined}>
-        <h2 id="sending-stops" className="flex items-center gap-2 font-semibold">
-          <BanIcon className="size-4 shrink-0" aria-hidden="true" />
-          {t(refused?.at === 'lock' ? 'lock.refusedTitle' : refused ? 'send.refusedTitle' : unknown ? 'stops.unknownTitle' : 'stops.title')}
-        </h2>
-        {unknown ? (
-          <>
-            <p>{t('stops.unknown')}</p>
-            <Button type="button" size="sm" variant="outline" className="mt-2 max-md:h-11" onClick={() => void stops.refresh()}>
-              {t('approval.retry')}
-            </Button>
-          </>
-        ) : (
-          <p>{t(refused?.at === 'lock' ? 'stops.lockLead' : 'stops.lead', { count: new Set(list.map((stop) => stop.employee.id)).size })}</p>
-        )}
-      </InlineMessage>
+    <div className="flex flex-col gap-3">
+      <Notice text={said} />
+      <p className="text-sm">{list.length === 0 ? t('runPage.line.noStops') : t(stops.refused?.at === 'lock' ? 'stops.lockLead' : 'stops.lead', { count: stoppedPeople(list) })}</p>
+      {list.length > 0 && props.run.needs_recalculation ? <InlineMessage tone="info">{t('stops.recalculate')}</InlineMessage> : null}
       {list.length > 0 ? (
-        <div className="mt-3">
-          <Notice text={said} />
-          {props.run.needs_recalculation ? (
-            <InlineMessage tone="info" className="mb-3">
-              {t('stops.recalculate')}
-            </InlineMessage>
-          ) : null}
-          <List
-            {...props}
-            items={list}
-            onSaid={(text) => {
-              setSaid(text);
-              void stops.refresh();
-            }}
-          />
-        </div>
+        <List
+          {...props}
+          items={list}
+          onSaid={(text) => {
+            setSaid(text);
+            void stops.refresh();
+          }}
+        />
       ) : null}
-      {byCourt}
-    </section>
+    </div>
   );
 }
 

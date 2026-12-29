@@ -14,6 +14,7 @@ import { PayrollRoutePage } from '../PayrollRoutePage';
 import type { WpsFile } from '../payrollTypes';
 import { inTab, nextSalaryOf, paidOut, type RunPaymentItem, withChanged, type RunPayments } from './paymentsModel';
 import { BankFileResult, EarlierSalaries } from './paymentsUi';
+import { openNotes } from '../run/runPageTestKit';
 
 // An unpaid salary goes with the next one, beside its net (T-0150 slice 3, spec 16 §6 and §9.6).
 vi.setConfig({ testTimeout: 30_000 });
@@ -140,6 +141,7 @@ describe('on the later run', () => {
     const api = setup();
     carrySalary(api.db, api.slips[1]!);
     const { user } = api.open(PAYROLL_PATHS.run(api.next.id));
+    await openNotes(user);
     const block = within(await screen.findByRole('region', { name: 'من أشهر سابقة' }, { timeout: 15_000 }));
     expect(block.getByText(/^مع هذا الراتب يُصرف أيضًا .* لـ 1 من الموظفين عن أشهر سابقة/)).toBeInTheDocument();
     expect(block.getAllByText(api.nameOf(1))).not.toHaveLength(0);

@@ -11,6 +11,7 @@ import { isDeletable } from './DeleteRun';
 import { payrollApi } from './payrollApi';
 import { PayrollRunPage } from './PayrollRunPage';
 import { PayrollRunsPage } from './PayrollRunsPage';
+import { closePanel, openNotes, runAction, runActions } from './run/runPageTestKit';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -30,7 +31,7 @@ function setup({ calculated = true, extra = [] as RequestHandler[] } = {}) {
 
 async function openDialog(api: ReturnType<typeof setup>) {
   const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: HR });
-  await user.click(await screen.findByRole('button', { name: BUTTON }));
+  await runAction(user, BUTTON);
   return { user, dialog: within(await screen.findByRole('dialog')) };
 }
 
@@ -118,8 +119,9 @@ describe('deleting a run that was never sent (T-0226)', () => {
     expect(await dialog.findByText(/أُرسل المسير للاعتماد في هذه الأثناء/)).toBeInTheDocument();
     expect(dialog.queryByRole('button', { name: CONFIRM })).toBeNull();
     await user.click(dialog.getAllByRole('button', { name: 'إغلاق' })[0]!);
-    expect(await screen.findByText(/أُرسل المسير للاعتماد ولا يمكن تعديله/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
+    expect((await openNotes(user)).getByText(/أُرسل المسير للاعتماد ولا يمكن تعديله/)).toBeInTheDocument();
+    await closePanel(user);
+    expect(await runActions(user)).not.toContain(BUTTON);
   });
 
   it('a month skipped before keeps its run while moved loan installments wait: why, and what to do', async () => {
@@ -160,13 +162,15 @@ describe('deleting a run that was never sent (T-0226)', () => {
     const api = setup();
     Object.assign(api.run, { reviewed_at: '2026-01-01T00:00:00Z' });
     const back = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: HR });
+    // Said where the deletion would be: in the menu of the run.
+    await back.user.click(await screen.findByRole('button', { name: 'إجراءات أخرى على المسير' }));
     expect(await screen.findByText(/لا يُحذف هذا المسير لأنه أُرسل للاعتماد من قبل/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: BUTTON })).toBeNull();
     back.unmount();
     Object.assign(api.run, { reviewed_at: null });
-    renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.employeeRead]) });
+    const other = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.employeeRead]) });
     await screen.findByRole('table');
-    expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
+    expect(await runActions(other.user)).not.toContain(BUTTON);
 
     expect(isDeletable(api.run)).toBe(true);
     sendRun(api.payroll, api.run);
