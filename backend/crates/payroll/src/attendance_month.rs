@@ -32,8 +32,9 @@ use uuid::Uuid;
 use crate::attendance_difference::{self, DueDifferences, PaidDifference, WaitingDifference};
 use crate::calc::{
     AttendanceMinutes, DAY_X100, DEDUCTED_DAYS_MAY_REPEAT, EmployeeMonth, LateRule,
-    WORK_DAYS_ADDED, day_minutes,
+    SICK_LEAVE_REDUCED, WORK_DAYS_ADDED, day_minutes,
 };
+use crate::corrections::UNPAID_LEAVE;
 use crate::payslips::{CarriedLine, CarryReason, Payslip, payslips_of};
 use crate::runs::PayrollRun;
 use crate::{Payroll, conflict, field_error, query_failed};
@@ -757,6 +758,79 @@ impl RunMonth {
             }
         }
         Ok(())
+    }
+
+    /// The leaves behind the lines UNPAID_LEAVE and SICK_LEAVE_REDUCED of each person of `spans` (his first and last
+    /// day in the month): (line code, leave request), by the rules of [`Self::leave_as_confirmed`]: on a confirmed
+    /// day the leave the sheet has, on every other day the leave as it is now (T-0278).
+    pub(crate) async fn leaves_behind(
+        &self,
+        tx: &mut TenantTx,
+        spans: &HashMap<Uuid, (NaiveDate, NaiveDate)>,
+    ) -> Result<HashMap<Uuid, Vec<(&'static str, Uuid)>>, AppError> {
+        let from = spans.values().map(|(first, _)| *first).min();
+        let to = spans.values().map(|(_, last)| *last).max();
+        let (Some(from), Some(to)) = (from, to) else {
+            return Ok(HashMap::new());
+        };
+        let ids: Vec<Uuid> = spans.keys().copied().collect();
+        let leaves = leave::payroll::priced_leaves(tx, &ids, from, to).await?;
+        let mut found: HashMap<Uuid, Vec<(&'static str, Uuid)>> = HashMap::new();
+        for leave in &leaves {
+            let Some(&(first, last)) = spans.get(&leave.employee_id) else {
+                continue;
+            };
+            let confirmed: HashMap<NaiveDate, &ConfirmedDay> = self
+                .people
+                .get(&leave.employee_id)
+                .into_iter()
+                .flat_map(|person| &person.confirmed)
+                .filter(|day| day.status != DayStatus::Holiday)
+                .map(|day| (day.date, day))
+                .collect();
+            let mut behind = false;
+            let days = first.max(leave.start).iter_days();
+            for date in days.take_while(|date| *date <= last.min(leave.end)) {
+                let on_sheet = confirmed.get(&date);
+                let counts = match on_sheet {
+                    None => leave.approved,
+                    Some(day) if day.leave.as_deref() != Some(leave.code.as_str()) => false,
+                    Some(day) => {
+                        // Another leave of the type may have replaced one that was taken back since.
+                        let replaced = leaves.iter().any(|other| {
+                            other.approved
+                                && other.employee_id == leave.employee_id
+                                && other.code == leave.code
+                                && other.covers(date)
+                        });
+                        leave.approved || (!replaced && leave.in_force(day.confirmed_at))
+                    }
+                };
+                behind = counts
+                    && (leave.unpaid
+                        || match on_sheet.filter(|_| !leave.approved) {
+                            None => leave.reduced_on.contains(&date),
+                            Some(day) => {
+                                let at = Some(day.confirmed_at);
+                                let (who, code) = (leave.employee_id, &leave.code);
+                                leave::payroll::lost_share_on(tx, who, date, code, at).await? > 0
+                            }
+                        });
+                if behind {
+                    break;
+                }
+            }
+            if behind {
+                let code = if leave.unpaid {
+                    UNPAID_LEAVE
+                } else {
+                    SICK_LEAVE_REDUCED
+                };
+                let list = found.entry(leave.employee_id).or_default();
+                list.push((code, leave.id));
+            }
+        }
+        Ok(found)
     }
 }
 

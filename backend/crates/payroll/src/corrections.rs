@@ -644,7 +644,7 @@ fn correction_line(
 const LATE: &str = "LATE";
 const OVERTIME: &str = "OVERTIME";
 const ABSENCE: &str = "ABSENCE";
-const UNPAID_LEAVE: &str = "UNPAID_LEAVE";
+pub(crate) const UNPAID_LEAVE: &str = "UNPAID_LEAVE";
 
 /// Lines other modules are the proof of. Late minutes too, unless the sheet keeps the rule of that time.
 fn never_calculated_again(code: &str, from_sheet: bool) -> bool {

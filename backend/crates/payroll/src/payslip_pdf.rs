@@ -1002,6 +1002,7 @@ mod tests {
                     reason: CarryReason::Art93HalfWageCap,
                     until: None,
                 }],
+                sources: Vec::new(),
             },
             warnings: vec![],
             component_names: vec![],

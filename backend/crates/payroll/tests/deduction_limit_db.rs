@@ -214,6 +214,7 @@ fn typed(w: &World, code: &str, amount: i64) -> RunEntryInput {
         note: None,
         idempotency_key: None,
         consent_on: None,
+        reason: None,
     }
 }
 

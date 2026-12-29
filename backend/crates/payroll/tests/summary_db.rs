@@ -210,6 +210,7 @@ async fn calculated(w: &World, month: &str, entries: &[(usize, EntryKind, &str, 
             note: Some("synthetic".to_owned()),
             idempotency_key: None,
             consent_on: None,
+            reason: None,
         };
         payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), run, &input)
             .await

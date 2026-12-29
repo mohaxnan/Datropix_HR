@@ -520,6 +520,7 @@ mod tests {
                 employment: Some(employment),
                 attendance: None,
                 deduction_limit: None,
+                sources: Vec::new(),
             },
             warnings: vec![],
             component_names: vec![],
