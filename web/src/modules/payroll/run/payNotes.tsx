@@ -1,0 +1,60 @@
+import type { LoadState } from '@/lib/apiResult';
+import { isOpenRun } from '../entryMonth';
+import { carriedOf, carriedTotal, notPricedInRun, notPricedText } from '../payrollModel';
+import type { PayrollRun, Payslip } from '../payrollTypes';
+import { Sar } from '../payrollUi';
+import { usePayrollTranslation } from '../usePayrollTranslation';
+
+/** Said by the server on every payslip, but about the month of the whole run. */
+const ABOUT_THE_MONTH = ['NO_ATTENDANCE_RECORDED', 'ATTENDANCE_PARTIAL', 'ATTENDANCE_SOURCE_CHANGED'] as const;
+type AboutTheMonth = (typeof ABOUT_THE_MONTH)[number];
+/** The chip of the attendance sheet says this one. */
+const SAID_BY_CHIP = 'ATTENDANCE_NOT_CONFIRMED';
+
+/** The warnings about this one person. */
+export const ownWarnings = ({ warnings }: Pick<Payslip, 'warnings'>): string[] =>
+  warnings.filter((code) => code !== SAID_BY_CHIP && !ABOUT_THE_MONTH.some((one) => one === code));
+
+/** What the calculation says about the run as a whole; each is said once, never per person. */
+export interface PayNotesOfRun {
+  /** Where attendance came from, or that there was none: behind the attendance chip and before sending. */
+  attendance: AboutTheMonth[];
+  /** Attendance that changed no pay. */
+  notPriced: ReturnType<typeof notPricedInRun>;
+  /** Amounts a legal cap moved to the next month. */
+  carried: { people: number; amount: number } | null;
+  /** People with a warning of their own; null = the payslips are not read. */
+  warned: number | null;
+}
+
+const NOTHING: PayNotesOfRun = { attendance: [], notPriced: null, carried: null, warned: null };
+
+export function payNotesOf(state: LoadState<{ payslips: readonly Payslip[] }>): PayNotesOfRun {
+  if (state.status !== 'ready') return NOTHING;
+  const { payslips } = state.data;
+  const carried = payslips.map(carriedOf).filter((lines) => lines.length > 0);
+  return {
+    attendance: ABOUT_THE_MONTH.filter((code) => payslips.some(({ warnings }) => warnings.includes(code))),
+    notPriced: notPricedInRun(payslips),
+    carried: carried.length > 0 ? { people: carried.length, amount: carried.reduce((total, lines) => total + carriedTotal(lines), 0) } : null,
+    warned: payslips.filter((payslip) => ownWarnings(payslip).length > 0).length,
+  };
+}
+
+/** The same notes as paragraphs, wherever they are shown. */
+export function PayNotes({ run, notes, attendance = true }: { run: Pick<PayrollRun, 'status'>; notes: PayNotesOfRun; attendance?: boolean }) {
+  const { t } = usePayrollTranslation();
+  const { notPriced, carried } = notes;
+  return (
+    <>
+      {attendance ? notes.attendance.map((code) => <p key={code}>{t(`warning.${code}`)}</p>) : null}
+      {/* Once sent, "review it before sending" is no longer true (T-0231 s2). */}
+      {notPriced ? <p>{t(isOpenRun(run) ? 'run.notPriced' : 'run.notPricedSent', { employees: notPriced.employees, items: notPricedText(t, notPriced) })}</p> : null}
+      {carried ? (
+        <p>
+          {t('carried.runSummary', { count: carried.people })} <Sar halalas={carried.amount} unit />
+        </p>
+      ) : null}
+    </>
+  );
+}

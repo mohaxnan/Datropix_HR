@@ -5,11 +5,15 @@ import type { UserEvent } from '@testing-library/user-event';
 // in the ⋮ menu, attendance behind its chip, the summary and the left-out people in a panel.
 
 const MENU = { name: /^(إجراءات أخرى على المسير|More actions for this run)$/ };
-const REPORT = { name: /^(عرض ملخص المسير|View run summary)$/ };
+const REPORT = { name: /^(عرض تقرير الرواتب|View payroll report)$/ };
 const CHIP = { name: /^(كشف الحضور|Attendance sheet):/ };
-const DETAILS = { name: /^(تفاصيل الحضور في المسير|Attendance details in this run)$/ };
+const DETAILS = /^(تفاصيل الحضور في المسير|Attendance details in this run)$/;
 const LEFT_OUT = { name: /^(الموظفون المستبعدون|Left-out employees)/ };
-const EXPORT = { name: /^(تصدير|Export)$/ };
+const EXPORT = { name: /^(تصدير|رفع وتصدير|Export|Upload and export)$/ };
+const UPLOAD = /^(رفع إضافات وخصومات|Upload additions and deductions)$/;
+const NOTES = /^(ملاحظات المسير|Run notes)$/;
+const ENTRIES = /^(الإضافات والحسميات والعمل الإضافي|Additions, deductions and overtime)$/;
+const PICK = /^(اختيار موظفين|Select employees)$/;
 const CUSTOMISE = { name: /^(تخصيص العرض|Customise view)$/ };
 const FILTER = { name: /^(تصفية|Filter)/ };
 
@@ -48,8 +52,40 @@ export async function openSheetState(user: UserEvent) {
 
 /** Everything the run takes from attendance, in its panel. */
 export async function openAttendance(user: UserEvent) {
-  await user.click((await openSheetState(user)).getByRole('button', DETAILS));
+  await runAction(user, DETAILS);
   return within(await screen.findByRole('dialog', { name: /^(الحضور في هذا المسير|Attendance in this run)$/ }));
+}
+
+/** What is worth knowing about the run and asks for nothing now. */
+export async function openNotes(user: UserEvent) {
+  await runAction(user, NOTES);
+  return within(await screen.findByRole('dialog', { name: NOTES }));
+}
+
+/** Every entry of the month in one list, instead of the table. */
+export const openEntries = (user: UserEvent) => runAction(user, ENTRIES);
+
+/** Turns on the boxes beside the names. */
+export const pickPeople = (user: UserEvent) => runAction(user, PICK);
+
+/** The panel behind a line of the page: its button, and the panel's title. */
+export async function openLine(user: UserEvent, button: string | RegExp) {
+  await user.click(await screen.findByRole('button', { name: button }));
+  return within(await screen.findByRole('dialog'));
+}
+
+/** Closes the panel or dialog on top. */
+export async function closePanel(user: UserEvent) {
+  await user.keyboard('{Escape}');
+  await waitFor(() => { if (screen.queryByRole('dialog')) throw new Error('the panel is still open'); });
+}
+
+/** Opens the upload of an Excel file: from the table's menu, or before the calculation and in the list by its button. */
+export async function openUpload(user: UserEvent) {
+  const button = screen.queryByRole('button', { name: UPLOAD });
+  if (button) return user.click(button);
+  await user.click(await screen.findByRole('button', EXPORT));
+  await user.click(await screen.findByRole('menuitem', { name: UPLOAD }));
 }
 
 /** The panel of the people the run does not pay. */

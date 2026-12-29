@@ -58,6 +58,7 @@ export function RunExclusions({ run, exclusions, outdated }: { run: Pick<Payroll
           {t('exclusions.outdated')}
         </InlineMessage>
       ) : null}
+      {state.data?.total === 0 ? <p className="text-sm text-muted-foreground">{t('runPage.nobodyLeftOut')}</p> : null}
       {(state.data?.groups ?? []).map((group) => (
         <ReasonGroup key={group.reason} reason={group.reason} count={group.count} people={group.people} runId={run.id} />
       ))}

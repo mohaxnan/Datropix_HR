@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import type { EntryKind } from '../payrollTypes';
-import { type Chosen, PickBox } from '../RunSelection';
+import { type Chosen, PickBox, SelectionBar } from '../RunSelection';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 
 // Ticking employees in the table of a run, before and after its calculation.
@@ -11,6 +11,8 @@ export interface Picking {
   chosen: Chosen;
   onChosen: (next: Chosen) => void;
   onAddMany: ((kind: EntryKind) => void) | null;
+  /** Ends the choosing: the boxes go, and so does what was ticked. Null = nobody is choosing: there are no boxes. */
+  onEnd: (() => void) | null;
 }
 
 export type Person = { id: string; name: string };
@@ -29,6 +31,7 @@ export function withPeople(chosen: Chosen, people: readonly Person[], on: boolea
 export function PickAll({ shown, picking, children }: { shown: readonly Person[]; picking: Picking; children?: ReactNode }) {
   const { t } = usePayrollTranslation();
   const ticked = shown.filter(({ id }) => picking.chosen.has(id)).length;
+  if (!picking.onEnd) return children ?? t('col.employee');
   return (
     <span className="flex items-center gap-1">
       <PickBox
@@ -47,17 +50,19 @@ export function PickOne({ person, picking, avatar, children }: { person: Person;
   const { t } = usePayrollTranslation();
   return (
     <div className={cn('flex gap-1', avatar === undefined ? 'items-start' : 'items-center')}>
-      <PickBox
-        label={t('pick.one', { name: person.name })}
-        checked={picking.chosen.has(person.id)}
-        onChange={(on) => picking.onChosen(withPeople(picking.chosen, [person], on))}
-      />
+      {picking.onEnd ? (
+        <PickBox
+          label={t('pick.one', { name: person.name })}
+          checked={picking.chosen.has(person.id)}
+          onChange={(on) => picking.onChosen(withPeople(picking.chosen, [person], on))}
+        />
+      ) : null}
       {avatar ? (
         <span className="me-1.5 flex size-9 shrink-0 items-center justify-center rounded-badge bg-chip-neutral text-sm font-normal text-foreground" aria-hidden="true">
           {[...person.name.trim()][0]}
         </span>
       ) : null}
-      <div>{children}</div>
+      <div className="min-w-0">{children}</div>
     </div>
   );
 }
@@ -69,7 +74,7 @@ export function PersonButton({ name, onOpen, id }: { name: string; onOpen: () =>
       id={id}
       type="button"
       aria-haspopup="dialog"
-      className="cursor-pointer rounded-input text-start font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
+      className="cursor-pointer rounded-input text-start font-semibold underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
       onClick={onOpen}
     >
       {name}
@@ -77,4 +82,22 @@ export function PersonButton({ name, onOpen, id }: { name: string; onOpen: () =>
   );
 }
 
-export const hiddenOf = (chosen: Chosen, shown: readonly Person[]) => chosen.size - shown.filter(({ id }) => chosen.has(id)).length;
+/** The bar of the ticked people, with the words of this page. */
+export function PickBar({ picking, onScreen, ...bar }: { picking: Picking; /** The rows on screen: of one page, where there are pages. */ onScreen: readonly Person[]; printing?: boolean; onPrint?: () => void; children?: ReactNode }) {
+  const { t } = usePayrollTranslation();
+  const { chosen, onEnd, onAddMany } = picking;
+  if (!onEnd) return null;
+  const hidden = chosen.size - onScreen.filter(({ id }) => chosen.has(id)).length;
+  return (
+    <SelectionBar
+      {...bar}
+      chosen={chosen}
+      hidden={hidden}
+      hiddenText={t('runPage.pick.hidden', { count: hidden })}
+      emptyText={t('runPage.pick.how')}
+      clearLabel={t('runPage.pick.end')}
+      onClear={onEnd}
+      onAdd={onAddMany}
+    />
+  );
+}

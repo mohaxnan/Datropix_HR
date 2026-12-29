@@ -1,5 +1,5 @@
-import { ChevronDownIcon, DownloadIcon, FileSpreadsheetIcon, PrinterIcon } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { ChevronDownIcon, DownloadIcon, FileSpreadsheetIcon, PrinterIcon, UploadIcon } from 'lucide-react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -34,6 +34,7 @@ export function RunTableActions({
   iconOnly,
   nameOf,
   onStale,
+  onUpload,
   children,
 }: {
   run: PayrollRun;
@@ -54,6 +55,8 @@ export function RunTableActions({
   nameOf: (id: string) => string;
   /** The run was calculated again somewhere else: the page reads it. */
   onStale: () => void;
+  /** Opens the upload of an Excel file with additions and deductions; null = nothing can be entered in this run. */
+  onUpload: (() => void) | null;
   children: (parts: { menu: ReactNode; messages: ReactNode }) => ReactNode;
 }) {
   const { t } = usePayrollTranslation();
@@ -91,6 +94,9 @@ export function RunTableActions({
   }
 
   const working = busy || print.busy;
+  const name = t(onUpload ? 'runPage.table.uploadExport' : 'runPage.table.export');
+  /** The dialog opens once the menu has given the focus back: that is where the focus returns to later. */
+  const uploading = useRef(false);
   const menu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -98,16 +104,28 @@ export function RunTableActions({
           type="button"
           variant="outline"
           className={iconOnly ? 'w-(--button-height) px-0 max-md:size-11' : 'max-md:h-11'}
-          aria-label={iconOnly ? t('runPage.table.export') : undefined}
-          title={iconOnly ? t('runPage.table.export') : undefined}
+          aria-label={iconOnly ? name : undefined}
+          title={iconOnly ? name : undefined}
           aria-busy={working || undefined}
         >
           {iconOnly ? <DownloadIcon aria-hidden="true" /> : null}
-          {iconOnly ? null : busy ? t('download.busy') : t('runPage.table.export')}
+          {iconOnly ? null : busy ? t('download.busy') : name}
           {iconOnly ? null : <ChevronDownIcon aria-hidden="true" />}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent
+        align="end"
+        onCloseAutoFocus={() => {
+          if (uploading.current) onUpload?.();
+          uploading.current = false;
+        }}
+      >
+        {onUpload ? (
+          <DropdownMenuItem onSelect={() => { uploading.current = true; }}>
+            <UploadIcon aria-hidden="true" />
+            {t('runPage.table.upload')}
+          </DropdownMenuItem>
+        ) : null}
         {shown.length > 0 ? (
           <DropdownMenuItem disabled={busy} onSelect={() => void download()}>
             <FileSpreadsheetIcon aria-hidden="true" />
@@ -128,13 +146,13 @@ export function RunTableActions({
     </DropdownMenu>
   );
   const messages = (
-    <div className="mb-3">
-      {/* The tabs and the pages say how many there are; a part of the run is said in words too. */}
-      <p className={partial ? 'text-sm text-muted-foreground' : 'sr-only'} role="status">
+    <div>
+      {/* The tabs, the pages and the last row show how many there are; to a screen reader it is said. */}
+      <p className="sr-only" role="status">
         <span>{t('table.count', { shown: shown.length, total: all.length })}</span>
         {partTotal && shown.length > 0 ? <span className="block">{t('view.partNote')}</span> : null}
       </p>
-      <div role="status" className="text-sm not-empty:mt-2">
+      <div role="status" className="text-sm not-empty:mb-3">
         {answer && 'done' in answer ? (
           <InlineMessage tone="success">
             <p>{t('download.done', { count: answer.done })}</p>
@@ -144,7 +162,7 @@ export function RunTableActions({
           <InlineMessage tone="warning">{t('download.stale')}</InlineMessage>
         ) : null}
       </div>
-      {answer && 'failure' in answer ? <div className="mt-2"><SaveFailureMessage failure={answer.failure} /></div> : null}
+      {answer && 'failure' in answer ? <div className="mb-3"><SaveFailureMessage failure={answer.failure} /></div> : null}
       <PrintResult print={print} scope="shown" run={run} outdated={outdated} nameOf={nameOf} />
       <PrintResult print={print} scope="all" run={run} outdated={outdated} nameOf={nameOf} />
     </div>

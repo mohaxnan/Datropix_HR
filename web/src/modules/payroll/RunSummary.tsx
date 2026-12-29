@@ -143,12 +143,12 @@ function SubHeading({ children }: { children: ReactNode }) {
 function SummaryTotals({ totals, counts }: { totals: Totals; counts: RunSummaryData['counts'] }) {
   const { t } = usePayrollTranslation();
   const tiles: Array<{ key: string; label: string; value: ReactNode }> = [
-    { key: 'fixed_pay', label: t('totals.salaries'), value: <Sar halalas={totals.fixed_pay} /> },
-    { key: 'additions', label: t('totals.additions'), value: <Sar halalas={totals.additions} /> },
-    { key: 'gross', label: t('totals.gross'), value: <Sar halalas={totals.gross} /> },
-    { key: 'deductions', label: t('totals.deductions'), value: <Sar halalas={totals.deductions} /> },
-    { key: 'net', label: t('totals.net'), value: <Sar halalas={totals.net} /> },
-    { key: 'employer', label: t('totals.employer'), value: <Sar halalas={totals.employer} /> },
+    { key: 'fixed_pay', label: t('totals.salaries'), value: <Sar halalas={totals.fixed_pay} unit /> },
+    { key: 'additions', label: t('totals.additions'), value: <Sar halalas={totals.additions} unit /> },
+    { key: 'gross', label: t('totals.gross'), value: <Sar halalas={totals.gross} unit /> },
+    { key: 'deductions', label: t('totals.deductions'), value: <Sar halalas={totals.deductions} unit /> },
+    { key: 'net', label: t('totals.net'), value: <Sar halalas={totals.net} unit /> },
+    { key: 'employer', label: t('totals.employer'), value: <Sar halalas={totals.employer} unit /> },
   ];
   const people: Array<{ key: string; label: string; value: number }> = [
     { key: 'included', label: t('runSummary.included'), value: counts.included },

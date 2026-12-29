@@ -10,6 +10,7 @@ import { PAYROLL_MAX_PAGE, callDelete, payrollApi } from '../payrollApi';
 import { formatSar } from '../payrollModel';
 import type { PayrollRun, RunEntry } from '../payrollTypes';
 import { useLineLabel } from '../payrollUi';
+import { LineButton, RunLine } from '../run/RunLine';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type HalfMove, finishPlan, halfMoves, loweredNote, pointsTo, wholeOf } from './sendingModel';
 
@@ -254,7 +255,34 @@ export function useHalfMoves(run: PayrollRun, items: readonly RunEntry[], enable
   return { found, failed, check, forget };
 }
 
-/** Above the reasons that stop the run: each entry whose amount would be deducted twice, and the way to repair it. */
+/** On the page: that something was left half-way, and the way to finish it. */
+export function HalfMovesLine({ halves, onOpen }: { halves: LoadedHalves; onOpen: () => void }) {
+  const { t } = usePayrollTranslation();
+  if (halves.found.length > 0) {
+    return (
+      <RunLine
+        tone="danger"
+        actions={
+          <LineButton dialog onClick={onOpen}>
+            {t('move.block.open')}
+          </LineButton>
+        }
+      >
+        <span className="font-semibold">{t('move.block.title')}</span>
+        {t('common.comma')}
+        {t('runPage.line.halves')}
+      </RunLine>
+    );
+  }
+  if (!halves.failed) return null;
+  return (
+    <RunLine tone="warning" actions={<LineButton onClick={halves.check}>{t('approval.retry')}</LineButton>}>
+      {t('move.block.failed')}
+    </RunLine>
+  );
+}
+
+/** In its panel: each entry whose amount would be deducted twice, and the way to repair it. */
 export function HalfMoves({
   halves,
   run,
@@ -272,23 +300,12 @@ export function HalfMoves({
   const [open, setOpen] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
   const shown = halves.found.find(({ later }) => later.id === open);
-  if (halves.found.length === 0 && !halves.failed && !said) return null;
   return (
-    <section aria-labelledby="half-moves" className="mb-6 flex flex-col gap-3">
-      <h2 id="half-moves" className="sr-only">
-        {t('move.block.title')}
-      </h2>
+    <div className="flex flex-col gap-3">
+      {halves.found.length === 0 && !said ? <p className="text-sm">{t('runPage.line.noHalves')}</p> : null}
       {said ? (
         <InlineMessage tone="success" role="status">
           {said}
-        </InlineMessage>
-      ) : null}
-      {halves.failed ? (
-        <InlineMessage tone="warning">
-          <p>{t('move.block.failed')}</p>
-          <Button type="button" size="sm" variant="outline" className="mt-2 max-md:h-11" onClick={halves.check}>
-            {t('approval.retry')}
-          </Button>
         </InlineMessage>
       ) : null}
       {halves.found.length > 0 ? <Found halves={halves} onOpen={(id) => { setSaid(null); setOpen(id); }} /> : null}
@@ -308,7 +325,7 @@ export function HalfMoves({
           }}
         />
       ) : null}
-    </section>
+    </div>
   );
 }
 
@@ -325,8 +342,7 @@ function Found({ halves, onOpen }: { halves: LoadedHalves; onOpen: (laterId: str
   const say = (one: RunEntry) => (one.days ? t('payslip.days', { count: one.days }) : `${formatSar(one.amount ?? 0)} ${t('common.sar')}`);
   return (
     <InlineMessage tone="danger">
-      <p className="font-semibold">{t('move.block.title')}</p>
-      <ul className="mt-2 flex flex-col gap-3">
+      <ul className="flex flex-col gap-3">
         {halves.found.map(({ entry, later, laterRun }) => (
           <li key={later.id} className="flex flex-col gap-2">
             <p className="wrap-anywhere">

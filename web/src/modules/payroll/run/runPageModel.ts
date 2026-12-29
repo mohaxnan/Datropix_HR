@@ -1,5 +1,5 @@
 import { isTrial } from '../trial/trialModel';
-import type { PayrollRun, RunAttendance, RunColumns, RunGroupTotals } from '../payrollTypes';
+import type { PayrollRun, RunAttendance, RunColumn, RunColumns, RunGroupTotals } from '../payrollTypes';
 
 // What the run page shows around its table (T-0278 S2): stages, the attendance chip, tabs, pages and the breakdown of a
 // figure. Every amount is the server's; the only number made here is a percentage of two of them.
@@ -30,6 +30,28 @@ export type SheetLook = 'OPEN' | 'CONFIRMED' | 'CHANGED' | 'LIVE' | 'NONE';
 
 /** One word for the sheet of the run: a confirmed one looks the same before and after the run used it. */
 export const sheetLookOf = (state: RunAttendance['state']): SheetLook => (state === 'READY' || state === 'USED' ? 'CONFIRMED' : state);
+
+// --- the order of the pay items ----------------------------------------------------------------------
+
+const TRANSPORT = 2;
+const PHONE = 3;
+const OWN = 4;
+const LAST = 5;
+/** The usual codes; a company that made its own name for one of them has a code that says nothing, so the name counts too. */
+const PLACE: Readonly<Record<string, number>> = { BASIC: 0, HOUSING: 1, TRANSPORT, TRANSPORTATION: TRANSPORT, PHONE, COMMUNICATION: PHONE, MOBILE: PHONE, OTHER: LAST };
+const placeOf = ({ code, name_ar: ar, name_en: en }: Pick<RunColumn, 'code' | 'name_ar' | 'name_en'>): number =>
+  PLACE[code] ?? (/نقل|مواصلات/.test(ar) || /transport/i.test(en) ? TRANSPORT : /اتصال|جوال|هاتف/.test(ar) || /phone|mobile|communication/i.test(en) ? PHONE : OWN);
+
+/**
+ * The columns with the salary items as people read them: basic, housing, transport, phone, the company's own, and "other"
+ * last. The server sends the contract's items first and the rest in payslip order; it has no order of its own to follow.
+ * Everything after the salary items stays as it came. Never by amount: a column has one place in every month.
+ */
+export function inPayOrder(columns: readonly RunColumn[]): RunColumn[] {
+  const isPay = ({ group }: RunColumn) => group === 'FIXED_PAY';
+  const pay = columns.filter(isPay).sort((a, b) => placeOf(a) - placeOf(b));
+  return columns.map((column) => (isPay(column) ? pay.shift()! : column));
+}
 
 // --- the figures -----------------------------------------------------------------------------------
 

@@ -13,6 +13,7 @@ import { Sar } from '../payrollUi';
 import type { RunSummaryData } from '../RunSummary';
 import type { TableDesign } from '../tableView';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { LineButton, RunLine } from './RunLine';
 import { type Part, type Segment, differsFromRun, percentChange, segmentsOf } from './runPageModel';
 
 // Tells TypeScript about the one runtime CSS variable of this file: the length of a piece of the bar.
@@ -46,6 +47,7 @@ export function RunFigures({
   onCompareAgain,
   design,
   outdated,
+  refreshing,
   leftOut,
   onSummary,
   onNewer,
@@ -57,8 +59,10 @@ export function RunFigures({
   comparisonFailed: boolean;
   onCompareAgain: () => void;
   design: TableDesign;
-  /** Something changed after the calculation. */
+  /** Something changed after the calculation: the figures are quieter, and the bar at the bottom says why. */
   outdated: boolean;
+  /** A new calculation is read: these are still the figures of the last one. */
+  refreshing: boolean;
   /** People of the run who are not paid: the server's figures hold their amounts too. */
   leftOut: number;
   /** Opens the run summary; null = this reader has none. */
@@ -95,6 +99,12 @@ export function RunFigures({
   const labelOf = (part: Part) => (part === 'earnings' && !totals ? t('runPage.figures.gross') : part === 'net' ? t('runPage.figures.net') : t(`runPage.figures.${part}${old ? 'Old' : ''}`));
   return (
     <section aria-label={t('totals.label')} className="mb-8">
+      {/* While the new figures are read the old ones stay: that is no reason to refresh. */}
+      {!refreshing && totals && differsFromRun(totals, run) ? (
+        <RunLine tone="warning" className="mb-4" actions={<LineButton onClick={onNewer}>{t('runPage.figures.refresh')}</LineButton>}>
+          {t('runPage.figures.newer')}
+        </RunLine>
+      ) : null}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h2 className="text-lg font-semibold">{t(old ? 'runPage.figures.titleOld' : 'runPage.figures.title')}</h2>
         {old && onSummary ? (
@@ -104,19 +114,6 @@ export function RunFigures({
           </Button>
         ) : null}
       </div>
-      {outdated ? (
-        <InlineMessage tone="warning" role="status" className="mb-3">
-          {t('totals.old')}
-        </InlineMessage>
-      ) : null}
-      {totals && differsFromRun(totals, run) ? (
-        <InlineMessage tone="warning" role="status" className="mb-3">
-          <p>{t('runPage.figures.newer')}</p>
-          <Button type="button" size="sm" variant="outline" className="mt-2 max-md:h-11" onClick={onNewer}>
-            {t('runPage.figures.refresh')}
-          </Button>
-        </InlineMessage>
-      ) : null}
       {loading ? (
         <Waiting old={old} label={t('totals.splitLoading')} />
       ) : old ? (
@@ -255,7 +252,7 @@ function Equation({
                   data-tile={key}
                   aria-pressed={chosen === key}
                   onClick={() => setChosen(key)}
-                  className={cn(card, 'cursor-pointer hover:bg-accent aria-pressed:border-foreground aria-pressed:ring-1 aria-pressed:ring-foreground', focusRingClasses)}
+                  className={cn(card, 'cursor-pointer not-aria-pressed:hover:bg-accent aria-pressed:border-foreground aria-pressed:ring-2 aria-pressed:ring-foreground', focusRingClasses)}
                 >
                   {content}
                 </button>

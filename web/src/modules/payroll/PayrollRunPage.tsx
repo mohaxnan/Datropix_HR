@@ -1,51 +1,52 @@
-import { ArrowLeftIcon, CalculatorIcon, PlusIcon, Trash2Icon } from 'lucide-react';
+import { ArrowRightIcon, CalculatorIcon, CalendarDaysIcon, InfoIcon, LandmarkIcon, ListChecksIcon, ListIcon, PlusIcon, Trash2Icon, UploadIcon } from 'lucide-react';
 import { type RefObject, Suspense, lazy, useRef, useState } from 'react';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
-import { Notice, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
+import { TableRegion, usePick } from '@/modules/approvals/approvalsUi';
 import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
-import { RunDayRulesNote } from './calcSettings/calcSettingsUi';
 import { CellEntriesDialog } from './CellEntriesDialog';
 import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
-import { type EntryFileEnd, EntryFileSection } from './EntryFileDialog';
+import { EntryFileDialog, type EntryFileEnd } from './EntryFileDialog';
 import { EntryFilesButton, EntryFilesDialog, hasFiles } from './EntryFiles';
 import { EditEntryButton, EditEntryDialog } from './EntryList';
 import { entryRefusalOf, isOpenRun } from './entryMonth';
-import { RunExclusions, useRunExclusions } from './holds/RunExclusions';
+import { RunExclusions } from './holds/RunExclusions';
 import { type LateChanges, lateDifferences, lateNow } from './lateChanges';
-import { LegalHint, LegalHintsNote, LegalHintsProvider } from './LegalHints';
-import { NobodyToPayNote, usePayGroups } from './payGroups/PayGroupUi';
-import { CarriedSalaries } from './payments/CarriedSalaries';
+import { LateChangesPanel } from './LateChangesPanel';
+import { LegalHint, LegalHintsProvider } from './LegalHints';
+import { usePayGroups } from './payGroups/PayGroupUi';
 import { payrollApi } from './payrollApi';
-import { actionsFor } from './payrollModel';
-import type { EntryKind, PayrollRun, RunColumns, RunEntry } from './payrollTypes';
+import type { EntryKind, PayrollRun, RunEntry } from './payrollTypes';
 import { CorrectedNote, EntryValue, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities, useLineLabel } from './payrollUi';
-import { runReturnOf, useRunRequest } from './ReturnedRun';
+import { ReturnNotice, runReturnOf, useRunRequest } from './ReturnedRun';
 import { EmployeesTable } from './run/EmployeesTable';
 import { DraftTable } from './run/DraftTable';
+import { payNotesOf } from './run/payNotes';
 import { readPayslips } from './run/payslips';
 import type { Picking } from './run/picking';
-import { RunActions } from './run/RunActions';
+import { type PageItem, RunActions } from './run/RunActions';
+import { type RunData, useKept, useRunData } from './run/runData';
 import { RunDrawer } from './run/RunDrawer';
 import { RunFigures } from './run/RunFigures';
 import { DesignSwitch, LeftOutButton, RunHeader } from './run/RunHeader';
+import { LineButton, RunLine } from './run/RunLine';
 import type { RunMonth, ShowFor } from './run/runMonth';
-import { RunStages } from './run/RunStages';
-import { RunAttendanceDetails, RunWaitingDifferences, SheetOvertime } from './RunAttendanceBlock';
+import { RunNotes, SendNotes } from './run/RunNotes';
+import { RunStages, SkippedStages } from './run/RunStages';
+import { RunToast, type Said } from './run/RunToast';
+import { RunAttendanceDetails, SheetOvertime } from './RunAttendanceBlock';
 import { useRunAttendance } from './runAttendance';
 import { type ChangedEntry, uncalculatedChanges, withDeleted, withEdited } from './runEntries';
 import type { Chosen } from './RunSelection';
 import { RunSummary, useRunSummary } from './RunSummary';
-import { ClosedNote, UncalculatedBar } from './RunTableEntries';
+import { UncalculatedBar } from './RunTableEntries';
 import { useTableView } from './RunTableView';
-import { HalfMoves, useHalfMoves } from './sending/HalfMoves';
-import { SendingStops, useSendingStops } from './sending/SendingStops';
+import { HalfMoves, HalfMovesLine, useHalfMoves } from './sending/HalfMoves';
+import { SendingStops, SendingStopsLine, useSendingStops } from './sending/SendingStops';
 import { isTrial } from './trial/trialModel';
-import { TrialRunNote } from './trial/TrialUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 /** Only for a reopened run, and only with its right (T-0244 S2): its own chunk. */
@@ -55,11 +56,11 @@ const SkippedRun = lazy(() => import('./skip/SkippedRun').then((module) => ({ de
 /** Only for a calculated run and a holder of payroll.run.export (T-0244 S9): its own chunk. */
 const SummaryPdfButton = lazy(() => import('./trial/SummaryPdfButton').then((module) => ({ default: module.SummaryPdfButton })));
 /** The Mudad pre-check (T-0244 S9a): its own chunk. */
-const MudadCheckSection = lazy(() => import('./bankFile/MudadCheck').then((module) => ({ default: module.MudadCheckSection })));
+const MudadCheckPanel = lazy(() => import('./bankFile/MudadCheck').then((module) => ({ default: module.MudadCheckPanel })));
 
 /** The table per employee, or every entry of the month in one list. */
 type Tab = 'employees' | 'entries';
-type Panel = { kind: 'summary' | 'leftOut' } | { kind: 'attendance'; returnTo: RefObject<HTMLElement | null> };
+type Panel = { kind: 'summary' | 'leftOut' | 'notes' | 'stops' | 'halves' | 'late' | 'returned' | 'mudad' } | { kind: 'attendance'; returnTo?: RefObject<HTMLElement | null> };
 
 /** `/payroll/runs/<id>` — one run: its stage, its figures, its next step, the table per employee, one-off entries. */
 export function PayrollRunPage({ runId }: { runId: string }) {
@@ -76,14 +77,17 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const entities = useLegalEntities();
   // T-0250 S1: the run names its pay group once its legal entity has one besides the default group.
   const payGroups = usePayGroups(run.legal_entity_id);
-  const monthLabel = useMonthLabel();
   const permissions = usePermissions();
   const [tab, setTab] = useState<Tab>('employees');
-  const [notice, setNotice] = useState<string | null>(null);
+  const [said, setSaid] = useState<Said | null>(null);
+  const say = (text: string) => setSaid((prev) => ({ id: (prev?.id ?? 0) + 1, text }));
   const entries = useApiLoad(() => payrollApi.listEntries(client, run.id), [client, run.id]);
   const entriesTurn = useRef(0);
   const [changedEntries, setChangedEntries] = useState<ChangedEntry[]>([]);
   const [chosen, setChosen] = useState<Chosen>(new Map());
+  /** Somebody is choosing people: the table has its boxes. */
+  const [selecting, setSelecting] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [calculating, setCalculating] = useState(false);
   const [calculateFailure, setCalculateFailure] = useState<ApiFailure | null>(null);
   const [lateChanges, setLate] = useState<LateChanges | null>(null);
@@ -94,12 +98,11 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const attendance = useRunAttendance(run);
   const stops = useSendingStops(run);
   // One answer for the figures and the table (T-0278 S2): they always belong to the same calculation.
-  const columns = useApiLoad<RunColumns | null>(
-    () => (run.calculated_at ? payrollApi.columns(client, run.id) : Promise.resolve({ data: null, response: new Response() })),
-    [client, run.id, run.calculated_at],
-  );
+  const data = useRunData(run);
+  const { exclusions } = data;
+  const notes = payNotesOf(data.payslips);
   const summary = useRunSummary(run);
-  const exclusions = useRunExclusions(run);
+  const summaryState = useKept(summary.state);
   const tableView = useTableView();
   const { design } = tableView.view;
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -135,7 +138,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
 
   /** Entries changed, or the run closed meanwhile: its status and recalculation flag come from the server. */
   async function reread(message: string | null) {
-    setNotice(message);
+    if (message) say(message);
     const fresh = await callApi(() => payrollApi.getRun(client, run.id));
     if (fresh.ok) onRun(fresh.data);
     // After a change the old recalculation flag must not stay on screen; after a refusal the open form must.
@@ -164,7 +167,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       },
     );
     onRun(outcome.data);
-    setNotice(t('run.done.calculated'));
+    say(t('run.done.calculated'));
     void refreshEntries();
   }
 
@@ -176,11 +179,33 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   function savedMany(added: RunEntry[]) {
     showEntries([...items, ...added]);
     // Done for this group: the bar with the recalculation takes its place.
-    setChosen(new Map());
+    endSelecting();
     void reread(t('saved.many', { count: added.length }));
   }
 
+  /** To the head of the table or of the entries, for the keyboard and a screen reader too. */
+  function goToSections() {
+    requestAnimationFrame(() => {
+      sectionsRef.current?.focus();
+      sectionsRef.current?.scrollIntoView?.({ block: 'start' });
+    });
+  }
+
+  function showTab(next: Tab) {
+    setPanel(null);
+    setTab(next);
+    goToSections();
+  }
+
+  /** The boxes go, and nobody stays chosen out of sight. */
+  function endSelecting() {
+    setChosen(new Map());
+    setSelecting(false);
+    goToSections();
+  }
+
   function fileClosed({ saved: count, reread: doubt }: EntryFileEnd) {
+    setUploading(false);
     if (count > 0 || doubt) {
       void refreshEntries();
       void reread(count > 0 ? t('excel.saved', { count }) : null);
@@ -218,34 +243,68 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const entityName = entities.name(run.legal_entity_id);
   const outdated = open && changed;
   const mayExport = permissions.can(PERMISSION.payrollRunExport);
-  const hasSummary = !!run.calculated_at && (mayExport || summary.problem !== 'hidden');
+  const mayRead = permissions.can(PERMISSION.payrollRunRead);
+  // Its reader has the right to the run, or is asked to approve it, which only the answer tells (q955-5).
+  const hasSummary = !!run.calculated_at && summary.problem !== 'hidden' && (mayRead || (summaryState.status === 'ready' && summaryState.data !== null));
+  const editable = open && mayEditAmounts;
   const leftOutCount = exclusions.total;
   const readAgain = () => {
     void refreshEntries();
     void reread(null);
   };
 
+  const summaryPdf =
+    mayExport && run.calculated_at ? (
+      <div className="flex flex-wrap gap-2">
+        <Suspense fallback={null}>
+          <SummaryPdfButton run={run} />
+        </Suspense>
+      </div>
+    ) : null;
+  const pageItems: PageItem[] = [
+    { key: 'entries', icon: ListIcon, label: t('run.tab.entries'), onSelect: () => showTab('entries') },
+    ...((run.calculated_at || editable) && !selecting
+      ? [
+          {
+            key: 'pick',
+            icon: ListChecksIcon,
+            label: t('runPage.pick.start'),
+            onSelect: () => {
+              setSelecting(true);
+              showTab('employees');
+            },
+          },
+        ]
+      : []),
+    { key: 'attendance', icon: CalendarDaysIcon, label: t('runPage.sheet.details'), onSelect: () => setPanel({ kind: 'attendance' }) },
+    ...(run.calculated_at && mayRead ? [{ key: 'mudad', icon: LandmarkIcon, label: t('mudad.title'), onSelect: () => setPanel({ kind: 'mudad' }) }] : []),
+    { key: 'notes', icon: InfoIcon, label: t('runPage.notes.title'), onSelect: () => setPanel({ kind: 'notes' }) },
+  ];
+  // Kept between the pages of a skipped and a restored month.
+  const toast = <RunToast said={said} />;
+
   if (run.status === 'SKIPPED') {
     // A skipped month has no totals, tabs or stages (u831-6): what it is, the notice, and earlier reopenings.
     return (
       <>
-        <RunHeader run={run} entityName={entityName} groups={payGroups.groups} />
+        <RunHeader run={run} entityName={entityName} />
+        <SkippedStages run={run} groups={payGroups.groups} />
         <Suspense fallback={null}>
           <SkippedRun
             run={run}
             onUnskipped={(next) => {
               onRun(next);
-              setNotice(t('skip.undo.done'));
+              say(t('skip.undo.done'));
             }}
             onStale={() => void reread(null)}
           />
         </Suspense>
-        <Notice text={notice} />
         {(run.reopen_count ?? 0) > 0 ? (
           <Suspense fallback={null}>
             <ReopenHistory run={run} />
           </Suspense>
         ) : null}
+        {toast}
       </>
     );
   }
@@ -258,7 +317,6 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
             <RunHeader
               run={run}
               entityName={entityName}
-              groups={payGroups.groups}
               actions={
                 <>
                   {run.calculated_at ? <DesignSwitch design={design} onDesign={(next) => tableView.change({ ...tableView.view, design: next })} /> : null}
@@ -268,46 +326,33 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
                     </Button>
                   ) : null}
                   {main}
-                  {leftOutCount || exclusions.failed ? <LeftOutButton count={leftOutCount} onOpen={() => setPanel({ kind: 'leftOut' })} /> : null}
+                  {leftOutCount !== null || exclusions.failed ? <LeftOutButton count={leftOutCount} onOpen={() => setPanel({ kind: 'leftOut' })} /> : null}
                   {menu}
                 </>
               }
             />
-            <RunStages run={run} attendance={attendance} onDetails={(returnTo) => setPanel({ kind: 'attendance', returnTo })} />
-            {run.previous_month_skipped ? (
-              <InlineMessage tone="info" className="mb-4">
-                {t('skip.previousSkipped', { month: monthLabel(run.previous_month_skipped) })}
-              </InlineMessage>
-            ) : null}
-            <Notice text={notice} />
-            <TrialRunNote run={run} />
-            <NobodyToPayNote run={run} />
-            <RunDayRulesNote run={run} />
-            <RunWaitingDifferences run={run} attendance={attendance} editable={open && mayManage && holdsAmountsRight} onRun={onRun} />
-            <HalfMoves halves={halves} run={run} onEdited={edited} onDeleted={removed} onStale={readAgain} />
-            <SendingStops halves={halves} stops={stops} run={run} entries={items} editable={open && mayEditAmounts} onEdited={edited} onDeleted={removed} onStale={readAgain} />
-            {(run.reopen_count ?? 0) > 0 ? (
-              <Suspense fallback={null}>
-                <ReopenHistory run={run} />
-              </Suspense>
-            ) : null}
+            <RunStages run={run} attendance={attendance} notes={notes} returned={returned} groups={payGroups.groups} onDetails={(returnTo) => setPanel({ kind: 'attendance', returnTo })} />
           </>
         )}
+        pageItems={pageItems}
+        lines={
+          <>
+            <HalfMovesLine halves={halves} onOpen={() => setPanel({ kind: 'halves' })} />
+            <SendingStopsLine stops={stops} run={run} onOpen={() => setPanel({ kind: 'stops' })} />
+          </>
+        }
+        sendNotes={<SendNotes run={run} notes={notes} attendance={attendance} stops={stops} entries={items} />}
+        payslips={data.payslips}
         stops={stops}
         run={run}
         returned={returned}
-        request={request}
         entityName={entityName}
         late={late}
+        onLateDetails={() => setPanel({ kind: 'late' })}
+        onReturnDetails={() => setPanel({ kind: 'returned' })}
         onRefused={(at, people, sheet) => setLate({ step: 'refused', at, people, count: (refused?.count ?? 0) + 1, sheet })}
         attendance={attendance}
-        onReviewEntries={() => {
-          setTab('entries');
-          requestAnimationFrame(() => {
-            sectionsRef.current?.focus();
-            sectionsRef.current?.scrollIntoView?.({ block: 'start' });
-          });
-        }}
+        onReviewEntries={() => showTab('entries')}
         calculating={calculating}
         calculateHere={!refused}
         outdated={outdated}
@@ -315,55 +360,42 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         onCalculate={() => void calculate()}
         onChanged={(next, message) => {
           onRun(next);
-          setNotice(message);
+          if (message) say(message);
         }}
       />
-      {/* Above the figures and in none of them (spec 16 §6.3); read again with every new state of the run. */}
-      <CarriedSalaries key={`${run.status}-${run.calculated_at ?? ''}`} run={run} className="mb-4" />
-      {run.warning_count > 0 ? (
-        <InlineMessage tone="warning" role="status" className="mb-4">
-          {t(actionsFor(run.status).includes('entries') ? 'run.openWarnings' : 'run.keptWarnings', { count: run.warning_count })}
-        </InlineMessage>
-      ) : null}
-      <LegalHintsNote items={items} onShow={tab === 'entries' ? null : () => setTab('entries')} />
-      {isTrial(run) && open ? (
-        <InlineMessage tone="info" className="mb-4">
-          {t('trial.noEntries')}
-        </InlineMessage>
-      ) : returned.kind === 'loading' ? null : (
-        <ClosedNote run={run} returned={returned} mayManage={mayManage} mayEdit={mayEditAmounts} />
-      )}
       <RunFigures
         run={run}
-        columns={columns.state}
-        previous={summary.state.status === 'ready' ? (summary.state.data?.previous ?? null) : null}
+        columns={data.columns}
+        previous={summaryState.status === 'ready' ? (summaryState.data?.previous ?? null) : null}
         comparisonFailed={summary.problem === 'failed'}
         onCompareAgain={summary.reload}
         design={design}
         outdated={outdated}
-        leftOut={leftOutCount ?? 0}
+        refreshing={data.refreshing}
+        leftOut={data.leftOutTotal ?? 0}
         onSummary={hasSummary ? () => setPanel({ kind: 'summary' }) : null}
         onNewer={() => void reread(null)}
       />
       <div ref={sectionsRef} tabIndex={-1} className="mb-4 flex scroll-mt-24 flex-wrap items-center justify-between gap-x-4 gap-y-2 outline-none">
         <h2 className="text-lg font-semibold">{tab === 'entries' ? t('run.tab.entries') : t(design === 'old' ? 'runPage.table.titleOld' : 'runPage.table.title')}</h2>
-        <Button type="button" variant="ghost" className="max-md:h-11" onClick={() => setTab(tab === 'employees' ? 'entries' : 'employees')}>
-          {t(tab === 'employees' ? 'run.tab.entries' : 'run.tab.employees')}
-          <ArrowLeftIcon className="ltr:rotate-180" aria-hidden="true" />
-        </Button>
+        {tab === 'entries' ? (
+          <Button type="button" variant="ghost" className="max-md:h-11" onClick={() => showTab('employees')}>
+            <ArrowRightIcon className="ltr:rotate-180" aria-hidden="true" />
+            {t('runPage.table.back')}
+          </Button>
+        ) : null}
       </div>
-      <EntryFileSection
-        run={run}
-        editable={open && mayEditAmounts}
-        onClosed={fileClosed}
-        onCalculate={() => {
-          // If calculating fails, the bar still says which items are not in the numbers.
-          void refreshEntries();
-          void calculate();
-        }}
-      />
       {tab === 'employees' ? (
-        <EmployeesSection month={month} columns={columns} exclusions={exclusions} tableView={tableView} changedEntries={changedEntries} chosen={chosen} onChosen={setChosen} />
+        <EmployeesSection
+          month={month}
+          data={data}
+          tableView={tableView}
+          changedEntries={changedEntries}
+          chosen={chosen}
+          onChosen={setChosen}
+          onEndSelecting={selecting ? endSelecting : null}
+          onUpload={() => setUploading(true)}
+        />
       ) : (
         <>
           {attendance.state.status === 'ready' && attendance.state.data.overtime.length > 0 ? (
@@ -371,16 +403,9 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
               <SheetOvertime attendance={attendance.state.data} open />
             </div>
           ) : null}
-          <EntriesPanel month={month} />
+          <EntriesPanel month={month} onUpload={() => setUploading(true)} />
         </>
       )}
-      {run.calculated_at && permissions.can(PERMISSION.payrollRunRead) ? (
-        <div className="mt-8 empty:hidden">
-          <Suspense fallback={null}>
-            <MudadCheckSection key={`mudad-${run.calculated_at}`} run={run} outdated={outdated} />
-          </Suspense>
-        </div>
-      ) : null}
       {bar ? (
         <UncalculatedBar
           run={run}
@@ -389,24 +414,18 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           calculating={calculating}
           failure={calculateFailure}
           // One bar at a time at the bottom of the window.
-          pinned={tab !== 'employees' || chosen.size === 0}
+          pinned={tab !== 'employees' || !selecting}
           onCalculate={() => void calculate()}
         />
       ) : null}
       {panel?.kind === 'summary' ? (
         <RunDrawer title={t('runSummary.title')} description={t('runSummary.hint')} onClose={() => setPanel(null)}>
-          {mayExport ? (
-            <div className="flex flex-wrap gap-2">
-              <Suspense fallback={null}>
-                <SummaryPdfButton run={run} />
-              </Suspense>
-            </div>
-          ) : null}
+          {summaryPdf}
           <RunSummary summary={summary} outdated={outdated} />
         </RunDrawer>
       ) : null}
       {panel?.kind === 'leftOut' ? (
-        <RunDrawer title={leftOutCount ? t('exclusions.title', { count: leftOutCount }) : t('exclusions.titleBare')} description={t('exclusions.lead')} onClose={() => setPanel(null)}>
+        <RunDrawer title={leftOutCount ? t('exclusions.title', { count: leftOutCount }) : t('exclusions.titleBare')} description={leftOutCount === 0 ? undefined : t('exclusions.lead')} onClose={() => setPanel(null)}>
           <RunExclusions run={run} exclusions={exclusions} outdated={outdated} />
         </RunDrawer>
       ) : null}
@@ -415,6 +434,54 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           <RunAttendanceDetails run={run} attendance={attendance} editable={open && mayManage && holdsAmountsRight} onRun={onRun} />
         </RunDrawer>
       ) : null}
+      {panel?.kind === 'notes' ? (
+        <RunDrawer title={t('runPage.notes.title')} onClose={() => setPanel(null)}>
+          <RunNotes run={run} request={request} returned={returned} notes={notes} stops={stops} entries={items} mayManage={mayManage} mayEdit={mayEditAmounts} onEntries={() => showTab('entries')}>
+            {/* The summary has the same button; somebody who may only export has no summary. */}
+            {hasSummary ? null : summaryPdf}
+          </RunNotes>
+        </RunDrawer>
+      ) : null}
+      {panel?.kind === 'stops' ? (
+        <RunDrawer title={t(stops.refused?.at === 'lock' ? 'lock.refusedTitle' : stops.refused ? 'send.refusedTitle' : 'stops.title')} onClose={() => setPanel(null)}>
+          <SendingStops halves={halves} stops={stops} run={run} entries={items} editable={editable} onEdited={edited} onDeleted={removed} onStale={readAgain} />
+        </RunDrawer>
+      ) : null}
+      {panel?.kind === 'halves' ? (
+        <RunDrawer title={t('move.block.title')} onClose={() => setPanel(null)}>
+          <HalfMoves halves={halves} run={run} onEdited={edited} onDeleted={removed} onStale={readAgain} />
+        </RunDrawer>
+      ) : null}
+      {panel?.kind === 'late' && late ? (
+        <RunDrawer title={t(late.step === 'compared' ? 'late.comparedTitle' : late.at === 'lock' ? 'lock.refusedTitle' : 'send.refusedTitle')} onClose={() => setPanel(null)}>
+          <LateChangesPanel late={late} run={run} mayManage={mayManage} />
+        </RunDrawer>
+      ) : null}
+      {panel?.kind === 'returned' ? (
+        <RunDrawer title={t('runPage.line.returned')} onClose={() => setPanel(null)}>
+          <ReturnNotice run={run} returned={returned} mayManage={mayManage} />
+        </RunDrawer>
+      ) : null}
+      {panel?.kind === 'mudad' ? (
+        <RunDrawer title={t('mudad.title')} onClose={() => setPanel(null)}>
+          <Suspense fallback={null}>
+            <MudadCheckPanel key={`mudad-${run.calculated_at}`} run={run} outdated={outdated} />
+          </Suspense>
+        </RunDrawer>
+      ) : null}
+      {uploading ? (
+        <EntryFileDialog
+          run={run}
+          onClose={fileClosed}
+          onCalculate={() => {
+            setUploading(false);
+            // If calculating fails, the bar still says which items are not in the numbers.
+            void refreshEntries();
+            void calculate();
+          }}
+        />
+      ) : null}
+      {toast}
     </LegalHintsProvider>
   );
 }
@@ -422,44 +489,44 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
 /** The employees of the run and, from their rows, the dialog that adds to one of them (T-0197). */
 function EmployeesSection({
   month,
-  columns,
-  exclusions,
+  data,
   tableView,
   changedEntries,
   chosen,
   onChosen,
+  onEndSelecting,
+  onUpload,
 }: {
   month: RunMonth;
-  columns: ReturnType<typeof useApiLoad<RunColumns | null>>;
-  exclusions: ReturnType<typeof useRunExclusions>;
+  data: RunData;
   tableView: ReturnType<typeof useTableView>;
   changedEntries: readonly ChangedEntry[];
   chosen: Chosen;
   onChosen: (next: Chosen) => void;
+  /** Null = nobody is choosing people. */
+  onEndSelecting: (() => void) | null;
+  onUpload: () => void;
 }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const { run, entries, items, editable } = month;
   const [adding, setAdding] = useState<{ kind: EntryKind; employeeId: string; name: string } | null>(null);
   const [addingMany, setAddingMany] = useState<EntryKind | null>(null);
-  const picking: Picking = { chosen, onChosen, onAddMany: editable ? setAddingMany : null };
+  const picking: Picking = { chosen, onChosen, onAddMany: editable ? setAddingMany : null, onEnd: onEndSelecting };
   const [showing, setShowing] = useState<{ kind: EntryKind; employeeId: string; name: string } | null>(null);
   const onShow: ShowFor = (employeeId, name) => (kind) => setShowing({ kind, employeeId, name });
   const onAdd = editable ? (employeeId: string, name: string) => (kind: EntryKind) => setAdding({ kind, employeeId, name }) : null;
   return (
     <>
       {entries.state.status === 'failed' ? (
-        <InlineMessage tone="warning" role="status" className="mb-4">
-          <p>{t('row.entriesFailed')}</p>
-          <Button type="button" size="sm" variant="outline" className="mt-2" onClick={entries.reload}>
-            {t('approval.retry')}
-          </Button>
-        </InlineMessage>
+        <RunLine tone="warning" className="mb-4" actions={<LineButton onClick={entries.reload}>{t('approval.retry')}</LineButton>}>
+          {t('row.entriesFailed')}
+        </RunLine>
       ) : null}
       {run.calculated_at ? (
-        <EmployeesTable month={month} columns={columns} exclusions={exclusions} tableView={tableView} changedEntries={changedEntries} onShow={onShow} onAdd={onAdd} picking={picking} />
+        <EmployeesTable month={month} data={data} tableView={tableView} changedEntries={changedEntries} onShow={onShow} onAdd={onAdd} onUpload={editable ? onUpload : null} picking={picking} />
       ) : (
-        <DraftTable month={month} onShow={onShow} onAdd={onAdd} picking={picking} />
+        <DraftTable month={month} onShow={onShow} onAdd={onAdd} onUpload={onUpload} picking={picking} />
       )}
       {showing ? (
         <CellEntriesDialog
@@ -533,7 +600,7 @@ function EmployeesSection({
 // --- one-off entries ------------------------------------------------------------------------------
 
 /** Every entry of the month in one list. */
-function EntriesPanel({ month }: { month: RunMonth }) {
+function EntriesPanel({ month, onUpload }: { month: RunMonth; onUpload: () => void }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const { run, entries, items, editable, isNew } = month;
@@ -558,10 +625,16 @@ function EntriesPanel({ month }: { month: RunMonth }) {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         {editable ? <p className="text-sm text-muted-foreground">{t('entries.hint')}</p> : null}
         {editable ? (
-          <Button type="button" onClick={() => setAdding(true)}>
-            <PlusIcon aria-hidden="true" />
-            {t('entries.add')}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" className="max-md:h-11" aria-haspopup="dialog" onClick={onUpload}>
+              <UploadIcon aria-hidden="true" />
+              {t('runPage.table.upload')}
+            </Button>
+            <Button type="button" className="max-md:h-11" onClick={() => setAdding(true)}>
+              <PlusIcon aria-hidden="true" />
+              {t('entries.add')}
+            </Button>
+          </div>
         ) : null}
       </div>
       {items.length === 0 ? (

@@ -1,6 +1,7 @@
-import { CalculatorIcon, UsersIcon } from 'lucide-react';
+import { CalculatorIcon, UploadIcon, UsersIcon } from 'lucide-react';
 import { useState } from 'react';
 import { EmptyState, LoadingState } from '@/components/states';
+import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useIsWide } from '@/lib/useIsWide';
 import { TableRegion, usePick } from '@/modules/approvals/approvalsUi';
@@ -9,10 +10,9 @@ import { EmployeePayPanel } from '../EmployeePayPanel';
 import { ENTRY_KINDS } from '../payrollTypes';
 import { tdClasses, thClasses, useLineLabel } from '../payrollUi';
 import { uncalculatedChanges } from '../runEntries';
-import { SelectionBar } from '../RunSelection';
 import { AddEntryButton, EntryMarks, PhoneEntries } from '../RunTableEntries';
 import { usePayrollTranslation } from '../usePayrollTranslation';
-import { type Person, PersonButton, PickAll, PickOne, type Picking, hiddenOf } from './picking';
+import { type Person, PersonButton, PickAll, PickOne, PickBar, type Picking } from './picking';
 import { type AddFor, type RunMonth, type ShowFor, panelMonth } from './runMonth';
 
 /**
@@ -23,11 +23,14 @@ export function DraftTable({
   month,
   onShow,
   onAdd,
+  onUpload,
   picking,
 }: {
   month: RunMonth;
   onShow: ShowFor;
   onAdd: AddFor;
+  /** Opens the upload of an Excel file. */
+  onUpload: () => void;
   picking: Picking;
 }) {
   const { t } = usePayrollTranslation();
@@ -52,9 +55,15 @@ export function DraftTable({
   const shown = rows.map(({ employee, name }) => ({ id: employee.id, name }));
   return (
     <>
-      <Field label={t('table.search')} className="mb-4 max-w-80">
-        {(control) => <Input {...control} type="search" value={query} onChange={(event) => setQuery(event.target.value)} />}
-      </Field>
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <Field label={t('table.search')} className="w-full max-w-80">
+          {(control) => <Input {...control} type="search" value={query} onChange={(event) => setQuery(event.target.value)} />}
+        </Field>
+        <Button type="button" variant="outline" className="max-md:h-11" aria-haspopup="dialog" onClick={onUpload}>
+          <UploadIcon aria-hidden="true" />
+          {t('runPage.table.upload')}
+        </Button>
+      </div>
       {directory.truncated ? (
         <InlineMessage tone="warning" role="status" className="mb-2">
           {t('row.truncated', { n: directory.list.length })}
@@ -100,12 +109,7 @@ export function DraftTable({
           </table>
         </TableRegion>
       )}
-      <SelectionBar
-        chosen={picking.chosen}
-        hidden={hiddenOf(picking.chosen, shown)}
-        onClear={() => picking.onChosen(new Map())}
-        onAdd={picking.onAddMany}
-      />
+      <PickBar picking={picking} onScreen={shown} />
       {panel ? (
         <EmployeePayPanel
           {...panelMonth(month)}

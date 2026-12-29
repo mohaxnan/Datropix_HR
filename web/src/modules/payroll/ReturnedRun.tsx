@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { Link } from '@/app/router';
-import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type LoadState, useApiLoad } from '@/lib/apiResult';
@@ -8,6 +7,7 @@ import { approvalsApi } from '@/modules/approvals/approvalsApi';
 import type { HistoryEntry, RequestDetail } from '@/modules/approvals/approvalsTypes';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import type { PayrollRun } from './payrollTypes';
+import { LineButton, RunLine } from './run/RunLine';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 /**
@@ -99,24 +99,41 @@ export function recalculatedSince(run: Pick<PayrollRun, 'status' | 'calculated_a
   return Date.parse(run.calculated_at) > Date.parse(run.reviewed_at);
 }
 
+/** On the page: that the run came back, and the way to the approver's note and the next steps. */
+export function ReturnLine({ run, returned, onDetails }: { run: PayrollRun; returned: RunReturn; onDetails: () => void }) {
+  const { t } = usePayrollTranslation();
+  if (returned.kind === 'failed') {
+    return (
+      <RunLine tone="warning" actions={<LineButton onClick={returned.retry}>{t('approval.retry')}</LineButton>}>
+        {t('returned.failed')}
+      </RunLine>
+    );
+  }
+  const unreadable = returned.kind === 'unreadable' && run.status === 'CALCULATED';
+  if (!unreadable && returned.kind !== 'returned' && returned.kind !== 'rejected') return null;
+  const title = t(unreadable ? 'runPage.line.reopened' : returned.kind === 'rejected' ? 'returned.rejectedTitle' : 'returned.title');
+  return (
+    <RunLine
+      tone="warning"
+      actions={
+        <LineButton dialog about={title} onClick={onDetails}>
+          {t('runPage.line.details')}
+        </LineButton>
+      }
+    >
+      {title}
+    </RunLine>
+  );
+}
+
 /**
- * Above the run's buttons: the run came back (returned or rejected), the approver's note, and what to do now. Without the
+ * In its panel: the run came back (returned or rejected), the approver's note, and what to do now. Without the
  * right to read the request it says only what the run itself shows: it was sent before and is open again.
  */
 export function ReturnNotice({ run, returned, mayManage }: { run: PayrollRun; returned: RunReturn; mayManage: boolean }) {
   const { t } = usePayrollTranslation();
   const open = run.status === 'CALCULATED';
   const recalculated = recalculatedSince(run);
-  if (returned.kind === 'failed') {
-    return (
-      <InlineMessage tone="warning" role="status">
-        <p>{t('returned.failed')}</p>
-        <Button type="button" size="sm" variant="outline" className="mt-2" onClick={returned.retry}>
-          {t('approval.retry')}
-        </Button>
-      </InlineMessage>
-    );
-  }
   if (returned.kind === 'unreadable' && open) {
     return (
       <InlineMessage tone="warning" role="status">

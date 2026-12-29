@@ -7,12 +7,13 @@ import {
   EllipsisVerticalIcon,
   FileSpreadsheetIcon,
   LockOpenIcon,
+  type LucideIcon,
   Trash2Icon,
 } from 'lucide-react';
-import { type ReactNode, Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Fragment, type ReactNode, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link, navigate } from '@/app/router';
 import { Button } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
@@ -22,21 +23,19 @@ import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { REPORT_PATHS } from '@/modules/reports/paths';
 import { filtersQuery } from '@/modules/reports/reportsModel';
 import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
-import { ApprovalProgress } from '../ApprovalProgress';
 import { DeleteRunDialog, isDeletable, rememberDeleted, wasSent } from '../DeleteRun';
 import { isOpenRun } from '../entryMonth';
 import { type LateChanges, type LatePerson, isRunBusy, latePeopleOf, lockRefusalOf } from '../lateChanges';
-import { LateChangesPanel, RunBusy } from '../LateChangesPanel';
+import { LateChangesLine, RunBusy } from '../LateChangesPanel';
 import { moneyWarnings } from '../MoneyWarnings';
 import { PaidTwiceDialog } from '../PaidTwiceDialog';
 import { PAYROLL_PATHS } from '../paths';
 import { isNobodyToPay } from '../payGroups/PayGroupUi';
 import { payrollApi } from '../payrollApi';
 import { actionsFor } from '../payrollModel';
-import type { PayrollRun, RunAttendance } from '../payrollTypes';
+import type { PayrollRun } from '../payrollTypes';
 import { Sar } from '../payrollUi';
-import { reopenedSinceSent } from '../reopen/reopenModel';
-import { ReturnNotice, type RunRequest, type RunReturn } from '../ReturnedRun';
+import { ReturnLine, type RunReturn } from '../ReturnedRun';
 import { type LoadedRunAttendance, readRepeats, sheetRefusalOf, twiceRefusalOf } from '../runAttendance';
 import { SheetLinks } from '../RunAttendanceBlock';
 import { CalculateFailure } from '../RunTableEntries';
@@ -46,7 +45,9 @@ import { maySkip } from '../skip/skipModel';
 import { isTrial, trialRefusalOf } from '../trial/trialModel';
 import { TrialRefusalMessage } from '../trial/TrialUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
-import { readPayslips, useAllPayslips } from './payslips';
+import { readPayslips } from './payslips';
+import type { RunData } from './runData';
+import { RunLine } from './RunLine';
 
 /** Only for a locked run and its right (T-0244 S2): its own chunk. */
 const ReopenRunDialog = lazy(() => import('../reopen/ReopenRunDialog').then((module) => ({ default: module.ReopenRunDialog })));
@@ -55,18 +56,31 @@ const SkipRunDialog = lazy(() => import('../skip/SkipRunDialog').then((module) =
 /** The bank file (WPS, T-0244 S9a): its own chunk, loaded when somebody asks. */
 const BankFileDialog = lazy(() => import('../bankFile/BankFileDialog').then((module) => ({ default: module.BankFileDialog })));
 
+/** Another place or panel of the page, offered in the ⋮ menu. */
+export interface PageItem {
+  key: string;
+  icon: LucideIcon;
+  label: string;
+  onSelect: () => void;
+}
+
 /**
  * What can be done with the run (T-0278 S2): one main button for its next step, everything else in the ⋮ menu, both
- * handed to `header`; under the head what the run waits for or was refused for, and the dialogs. Every right and every
+ * handed to `header`; under the head one thin line for each thing that stands in the way, and the dialogs. Every right and every
  * refusal is the server's; a button is only offered when the reader may press it.
  */
 export function RunActions({
   header,
   run,
   returned,
-  request,
   entityName,
+  pageItems,
+  lines,
+  sendNotes,
+  payslips,
   late,
+  onLateDetails,
+  onReturnDetails,
   onRefused,
   attendance,
   stops,
@@ -82,14 +96,20 @@ export function RunActions({
   header: (actions: { main: ReactNode; menu: ReactNode }) => ReactNode;
   run: PayrollRun;
   returned: RunReturn;
-  /** The run's last approval request: how far its approval is (T-0235). */
-  request: RunRequest;
   entityName: string;
+  pageItems: readonly PageItem[];
+  /** What else stands in the way: shown with the lines made here. */
+  lines: ReactNode;
+  /** What to know before sending, for the dialog that asks. */
+  sendNotes: ReactNode;
+  payslips: RunData['payslips'];
   /** The pay changed after the calculation: who, why and, once calculated again, by how much. */
   late: LateChanges | null;
+  onLateDetails: () => void;
+  onReturnDetails: () => void;
   onRefused: (at: 'send' | 'lock', people: LatePerson[], sheet?: boolean) => void;
   attendance: LoadedRunAttendance;
-  /** Who does not let the run be sent (T-0229): shown above the buttons. */
+  /** Who does not let the run be sent (T-0229). */
   stops: LoadedStops;
   /** Leads to the entries of the month. */
   onReviewEntries: () => void;
@@ -120,7 +140,6 @@ export function RunActions({
   const [skipping, setSkipping] = useState(false);
   /** Counts "send for approval" refused because entries changed (T-0168): each refusal takes the focus (T-0184). */
   const [sendRefused, setSendRefused] = useState(0);
-  const refusedRef = useRef<HTMLDivElement>(null);
   /** The main button: the focus goes back to it when a question about sending is closed. */
   const mainRef = useRef<HTMLButtonElement>(null);
   /** What the ⋮ menu was asked to open. */
@@ -130,9 +149,6 @@ export function RunActions({
   /** Something may be paid twice; the number = how often the accepted list was another one by then. */
   const [twice, setTwice] = useState<number | null>(null);
   const monthLabel = useMonthLabel();
-  useEffect(() => {
-    if (sendRefused > 0) refusedRef.current?.focus();
-  }, [sendRefused]);
 
   // Calculated again: the refusal is about the old numbers.
   useEffect(() => setSendRefused(0), [run.calculated_at]);
@@ -309,7 +325,7 @@ export function RunActions({
   const afterMenu = (open: () => void) => {
     next.current = open;
   };
-  const others = [
+  const steps = [
     maySend && mayCalculate ? (
       <DropdownMenuItem key="calc" onSelect={onCalculate}>
         <CalculatorIcon aria-hidden="true" />
@@ -339,6 +355,14 @@ export function RunActions({
         </Link>
       </DropdownMenuItem>
     ) : null,
+  ];
+  const ofPage = pageItems.map(({ key, icon: Icon, label, onSelect }) => (
+    <DropdownMenuItem key={key} onSelect={() => afterMenu(onSelect)}>
+      <Icon aria-hidden="true" />
+      {label}
+    </DropdownMenuItem>
+  ));
+  const endings = [
     run.status === 'LOCKED' && permissions.can(PERMISSION.payrollRunReopen) ? (
       <DropdownMenuItem key="reopen" onSelect={() => afterMenu(() => setReopening(true))}>
         <LockOpenIcon aria-hidden="true" />
@@ -357,15 +381,21 @@ export function RunActions({
         {t('drop.button')}
       </DropdownMenuItem>
     ) : null,
-    // Where the deletion would be: why there is none.
+    // It cannot be deleted: the arrow keys and a screen reader still reach it, and it says why (q955-4).
     mayManage && isOpenRun(run) && wasSent(run) ? (
-      <DropdownMenuLabel key="whyNot" className="max-w-72 font-normal whitespace-normal">
-        {t('drop.whyNot')}
-      </DropdownMenuLabel>
+      <DropdownMenuItem key="whyNot" aria-disabled="true" className="max-w-72 items-start text-muted-foreground" onSelect={(event) => event.preventDefault()}>
+        <Trash2Icon className="mt-0.5" aria-hidden="true" />
+        <span className="whitespace-normal">
+          {t('drop.button')}
+          {t('common.comma')}
+          <span className="block text-xs">{t('drop.whyNot')}</span>
+        </span>
+      </DropdownMenuItem>
     ) : null,
-  ].filter(Boolean);
+  ];
+  const groups = [steps, ofPage, endings].map((items) => items.filter(Boolean)).filter((items) => items.length > 0);
   const menu =
-    others.length > 0 ? (
+    groups.length > 0 ? (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button type="button" variant="outline" className="w-(--button-height) px-0 max-md:size-11" disabled={!!busy} aria-label={t('runPage.more')} title={t('runPage.more')}>
@@ -380,7 +410,12 @@ export function RunActions({
             next.current = null;
           }}
         >
-          {others}
+          {groups.map((items, index) => (
+            <Fragment key={index}>
+              {index > 0 ? <DropdownMenuSeparator /> : null}
+              {items}
+            </Fragment>
+          ))}
         </DropdownMenuContent>
       </DropdownMenu>
     ) : null;
@@ -388,38 +423,22 @@ export function RunActions({
   return (
     <>
       {header({ main, menu })}
-      <div className="flex flex-col gap-3 not-empty:mb-4">
-        <ReturnNotice run={run} returned={returned} mayManage={mayManage} />
-        {/* Reopened and not sent since: the request on the run approved the version that was reopened. */}
-        {reopenedSinceSent(run) ? null : <ApprovalProgress request={request} />}
-        {waitsForApproval ? (
-          <InlineMessage tone="info" role="status">
-            {t('run.waitingApproval')}
-          </InlineMessage>
+      <div data-run-lines="" className="flex flex-col gap-2 not-empty:mb-4">
+        <ReturnLine run={run} returned={returned} onDetails={onReturnDetails} />
+        {waitsForSheet ? (
+          // Not sent or not locked, because the attendance sheet of the month is open: what to do, in its order (T-0149).
+          <RunLine key="sheet" tone="danger" turn={sheetRefused + (refusedLate?.count ?? 0)} actions={<SheetLinks run={run} attendance={known} openOnly />}>
+            <span className="font-semibold">{t(refusedLate?.at === 'lock' ? 'lock.refusedTitle' : 'send.refusedTitle')}</span>{' '}
+            {t('runPage.line.sheetOpen', { month: monthLabel(run.month) })}
+          </RunLine>
         ) : null}
-        {/* Never sent, skipped or locked (T-0244 S9): one line says why. */}
-        {trial ? <p className="text-sm text-muted-foreground">{t('trial.whyNoSend')}</p> : null}
-        {run.status === 'LOCKED' && run.payment && !isNobodyToPay(run) ? (
-          <p className="text-sm text-muted-foreground">
-            {t(run.payment.state === 'NOT_TRACKED' ? 'payments.notTracked' : run.payment.state === 'DONE' ? 'payments.dueEmpty' : run.payment.due.people === 0 ? 'payments.runDenied' : 'payments.runInfo')}
-          </p>
-        ) : null}
-        {waitsForSheet ? <SheetNotConfirmed key={`${sheetRefused}-${refusedLate?.count ?? 0}`} run={run} at={refusedLate?.at ?? 'send'} attendance={known} /> : null}
-        {late && !waitsForSheet ? <LateChangesPanel late={late} run={run} mayManage={mayManage} calculating={calculating} onCalculate={onCalculate} /> : null}
+        {late && !waitsForSheet ? <LateChangesLine late={late} mayManage={mayManage} calculating={calculating} onCalculate={onCalculate} onDetails={onLateDetails} /> : null}
         {run.needs_recalculation && sendRefused > 0 && !late ? (
-          <div
-            key={sendRefused}
-            ref={refusedRef}
-            role="alert"
-            tabIndex={-1}
-            className="rounded-card outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-          >
-            <InlineMessage tone="danger">
-              <p className="font-semibold">{t('send.refusedTitle')}</p>
-              <p>{t('send.refused')}</p>
-            </InlineMessage>
-          </div>
+          <RunLine key="entries" tone="danger" turn={sendRefused}>
+            <span className="font-semibold">{t('send.refusedTitle')}</span> {t('send.refused')}
+          </RunLine>
         ) : null}
+        {lines}
         <CalculateFailure failure={calculateFailure} />
         {makingBankFile ? (
           <Suspense fallback={null}>
@@ -496,12 +515,8 @@ export function RunActions({
                 </div>
               ))}
             </dl>
-            {run.warning_count > 0 ? (
-              <>
-                <InDoubt run={run} />
-                <InlineMessage tone="warning">{t('run.openWarnings', { count: run.warning_count })}</InlineMessage>
-              </>
-            ) : null}
+            {run.warning_count > 0 ? <InDoubt state={payslips} /> : null}
+            {sendNotes}
           </FormDialog>
         ) : null}
         {twice !== null ? (
@@ -553,39 +568,11 @@ export function RunActions({
   );
 }
 
-/** Not sent or not locked, because the attendance sheet of the month is open: what to do, in its order, and the way there (T-0149). */
-function SheetNotConfirmed({ run, at, attendance }: { run: PayrollRun; at: 'send' | 'lock'; attendance: RunAttendance | null }) {
-  const { t } = usePayrollTranslation();
-  const monthLabel = useMonthLabel();
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => box.current?.focus(), []);
-  return (
-    <div
-      ref={box}
-      role="alert"
-      tabIndex={-1}
-      className="rounded-card outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-    >
-      <InlineMessage tone="danger">
-        <p className="font-semibold">{t(at === 'lock' ? 'lock.refusedTitle' : 'send.refusedTitle')}</p>
-        <p>{t('send.sheetOpen', { month: monthLabel(run.month) })}</p>
-        <ol className="my-1 list-decimal ps-5">
-          {(['confirm', 'calculate', 'send'] as const).map((step) => (
-            <li key={step}>{t(`send.sheetStep.${step}`)}</li>
-          ))}
-        </ol>
-        <SheetLinks run={run} attendance={attendance} openOnly />
-      </InlineMessage>
-    </div>
-  );
-}
-
 /** Before sending: by name, whose amount may be wrong. The other warnings are only counted. */
-function InDoubt({ run }: { run: PayrollRun }) {
+function InDoubt({ state }: { state: RunData['payslips'] }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const directory = useEmployeeDirectory();
-  const { state } = useAllPayslips(run.id, run.calculated_at);
   if (state.status === 'loading') return <p role="status" className="text-sm text-muted-foreground">{t('money.checking')}</p>;
   if (state.status === 'failed') return <InlineMessage tone="warning" role="alert">{t('money.unknown')}</InlineMessage>;
   const people = state.data.payslips.filter((payslip) => moneyWarnings(payslip).length > 0);

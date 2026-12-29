@@ -1,4 +1,3 @@
-import { UsersIcon } from 'lucide-react';
 import { Switch } from 'radix-ui';
 import { type ReactNode, useId } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,16 +8,13 @@ import { focusRingClasses } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { PAYROLL_PATHS } from '../paths';
-import type { PayGroup } from '../payGroups/payGroupsModel';
-import { PayGroupBadge, useGroupName } from '../payGroups/PayGroupUi';
+import { useGroupName } from '../payGroups/PayGroupUi';
 import type { PayrollRun } from '../payrollTypes';
-import { RunStatusBadge } from '../payrollUi';
 import type { TableDesign } from '../tableView';
-import { TrialBadge } from '../trial/TrialUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 
-/** Head of the run page: the way here, the month and its days, how the run stands, and its actions. */
-export function RunHeader({ run, entityName, groups, actions }: { run: PayrollRun; entityName: string; groups: readonly PayGroup[]; actions?: ReactNode }) {
+/** Head of the run page: the way here, the month and its days, and its actions. How the run stands is under it. */
+export function RunHeader({ run, entityName, actions }: { run: PayrollRun; entityName: string; actions?: ReactNode }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const { i18n } = useTranslation();
@@ -36,14 +32,7 @@ export function RunHeader({ run, entityName, groups, actions }: { run: PayrollRu
         { label: monthLabel(run.month) },
       ]}
       title={t('run.title', { month: monthLabel(run.month) })}
-      subtitle={
-        <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span>{t('runPage.period', { from: day(run.period_start), to: day(run.period_end) })}</span>
-          <RunStatusBadge status={run.status} />
-          <TrialBadge run={run} />
-          <PayGroupBadge run={run} groups={groups} />
-        </span>
-      }
+      subtitle={t('runPage.period', { from: day(run.period_start), to: day(run.period_end) })}
       actions={actions}
     />
   );
@@ -75,7 +64,6 @@ export function LeftOutButton({ count, onOpen }: { count: number | null; onOpen:
   const { t } = usePayrollTranslation();
   return (
     <Button type="button" variant="outline" className="max-md:h-11" aria-haspopup="dialog" onClick={onOpen}>
-      <UsersIcon aria-hidden="true" />
       {count === null ? t('runPage.leftOut') : t('runPage.leftOutCount', { n: count })}
     </Button>
   );

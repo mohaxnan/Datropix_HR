@@ -35,7 +35,8 @@ type ConsentProps = {
   onRun: (run: PayrollRun) => void;
 };
 
-function Unread({ attendance: { state, refresh } }: { attendance: LoadedRunAttendance }) {
+/** The state of the sheet while it is read, or when that failed. */
+export function Unread({ attendance: { state, refresh } }: { attendance: LoadedRunAttendance }) {
   const { t } = usePayrollTranslation();
   if (state.status === 'ready') return null;
   return state.status === 'loading' ? (
@@ -90,27 +91,18 @@ export function AttendanceState({ run, attendance }: { run: PayrollRun; attendan
   );
 }
 
-/** The differences that wait for a decision: they stay on the page of the run, not behind its attendance chip. */
-export function RunWaitingDifferences({ run, attendance: { state, refresh }, ...consent }: { run: PayrollRun; attendance: LoadedRunAttendance } & ConsentProps) {
-  if (state.status !== 'ready' || !state.data.waiting_differences?.length) return null;
-  return (
-    <div className="mb-4">
-      <WaitingDifferences run={run} items={state.data.waiting_differences} {...consent} onStale={() => void refresh()} />
-    </div>
-  );
-}
-
 /** Everything the run takes from attendance, in the panel its chip opens: what the sheet pays by itself, and who is not in it. */
 export function RunAttendanceDetails({ run, attendance, ...given }: { run: PayrollRun; attendance: LoadedRunAttendance } & ConsentProps) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const mayReadSettings = usePermissions().can(PERMISSION.settingsRead);
   if (attendance.state.status !== 'ready') return <Unread attendance={attendance} />;
-  const { overtime, left_out: leftOut, differences } = attendance.state.data;
+  const { overtime, left_out: leftOut, differences, waiting_differences: waiting } = attendance.state.data;
   const consent = { ...given, onStale: () => void attendance.refresh() };
   return (
     <>
       <AttendanceState run={run} attendance={attendance} />
+      <WaitingDifferences run={run} items={waiting ?? []} {...consent} />
       <SheetOvertime attendance={attendance.state.data} open={overtime.some(({ entered_minutes: entered }) => entered > 0)} />
       {leftOut.length > 0 ? (
         <Fold title={t('runAttendance.leftOut', { count: leftOut.length })}>
