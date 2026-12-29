@@ -5,6 +5,7 @@ import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import type { Loan, LoanInput, LoanInstallment } from '@/modules/loans/loanTypes';
 import { MAX_INSTALLMENTS, MAX_PRINCIPAL, MIN_PRINCIPAL, NOTE_MAX, installmentPlan } from '@/modules/loans/loansModel';
 import { type FilesDb, fileCounts } from './filesHandlers';
+import type { LoanRuns } from './loanMonths';
 import { consentCheck, consentProblem, putAnswer, stops } from './loansConsent';
 import { Refusal, actOnLoan, isFree, previewLoan, record, refresh, sumOf } from './loansRules';
 import { type PeopleDb, createPeopleDb } from './peopleData';
@@ -39,6 +40,10 @@ export interface LoansDb {
   asked: Set<string>;
   /** The employee a request without `employee_id` is for (the signed-in user; `/v1/leave/me`). */
   meEmployeeId: string;
+  /** The payroll runs, once {@link linkRunLoans} joined the two mocks (T-0279). */
+  runs?: LoanRuns;
+  /** The skip an installment had been added for before its own month was skipped, by the later skip. */
+  skipSources: Map<string, string | null>;
   today: string;
   seq: number;
 }
@@ -120,6 +125,7 @@ export function createLoansDb({
     withoutAccount: new Set(),
     asked: new Set(),
     meEmployeeId: people.employees[0]?.id ?? '',
+    skipSources: new Map(),
     today,
     seq: 0,
   };
@@ -151,6 +157,26 @@ export function seedConsents(db: LoansDb): { mine: Loan; refused: Loan } {
   seedLoanFor(db, people[5]!.id, { kind: 'ADVANCE', principal: 400_000, installment_count: 2, first_month: from, note: null }, true);
   db.withoutAccount.add(people[5]!.id);
   return { mine, refused };
+}
+
+/**
+ * For the run page (T-0279 S2): one person repays two loans, a long one across the years and an advance; of another one an
+ * installment of last month was never deducted, so this run takes it too.
+ */
+export function seedRunLoans(db: LoansDb): { long: Loan; advance: Loan; carried: Loan | null } {
+  const people = db.people.employees;
+  const current = monthOf(db.today);
+  const long = build(db, people[2]!.id, { kind: 'LOAN', principal: 1_200_000, installment_count: 24, first_month: shiftMonth(current, -6), note: 'تجهيز المنزل' }, true);
+  deductPast(db, long);
+  const advance = build(db, people[2]!.id, { kind: 'ADVANCE', principal: 80_000, installment_count: 2, first_month: current, note: null }, true);
+  if (!people[7]) return { long, advance, carried: null };
+  const carried = build(db, people[7].id, { kind: 'LOAN', principal: 180_000, installment_count: 6, first_month: shiftMonth(current, -3), note: null }, true);
+  deductPast(db, carried);
+  const last = carried.installments.find((item) => item.due_month === shiftMonth(current, -1))!;
+  Object.assign(last, { status: 'SCHEDULED', payroll_run_id: null, closed_at: null });
+  db.events.set(carried.id, db.events.get(carried.id)!.filter((event) => event.month !== last.due_month));
+  refresh(db, carried);
+  return { long, advance, carried };
 }
 
 /** The guard of the last approval (`loans::decide_guard`): no loan above the limit without the employee's consent. */
@@ -222,6 +248,9 @@ const ON_ONE_LOAN = [
   ['get', '/consent', 200],
   ['post', '/consent', 200],
   ['post', '/consent/ask', 200],
+  ['post', '/skipped-months', 200],
+  ['post', '/skipped-months/:skipId/undo', 200],
+  ['post', '/change-amount', 200],
   ['get', '/timeline', 200],
 ] as const;
 
@@ -306,7 +335,7 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
         if (!loan) return error(404, 'NOT_FOUND');
         const text = method === 'post' ? await request.text() : '';
         try {
-          const answer = actOnLoan(db, loan, `${method} ${path}`, text ? JSON.parse(text) : null, String((params as Record<string, unknown>).requestId ?? ''));
+          const answer = actOnLoan(db, loan, `${method} ${path}`, text ? JSON.parse(text) : null, String((params as Record<string, unknown>).requestId ?? (params as Record<string, unknown>).skipId ?? ''));
           const counts = 'principal' in answer && 'installments' in answer ? fileCounts(db.files, 'loan_paper', loan.id) : {};
           const check = 'principal' in answer && 'installments' in answer ? consentCheck(db, loan) : undefined;
           return HttpResponse.json({ ...answer, ...counts, ...(check ? { consent_check: check } : {}) }, { status });

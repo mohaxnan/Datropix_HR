@@ -37,7 +37,7 @@ export function useDeletedRun(): Deleted | null {
   return shown;
 }
 
-type Refusal = 'gone' | 'notOpen' | 'wasSent' | 'movedLoans';
+type Refusal = 'gone' | 'notOpen' | 'wasSent' | 'movedLoans' | 'closedItems';
 
 /** Why the run cannot be deleted (any more); null: another failure. */
 export function deletionRefusal(failure: ApiFailure | null): Refusal | null {
@@ -45,6 +45,7 @@ export function deletionRefusal(failure: ApiFailure | null): Refusal | null {
   if (failure.code === 'NOT_FOUND') return 'gone';
   if (failure.details.some(({ code }) => code === 'WAS_SENT')) return 'wasSent';
   if (failure.details.some(({ code }) => code === 'SKIP_MOVED_LOANS')) return 'movedLoans';
+  if (failure.details.some(({ code }) => code === 'SKIP_ITEMS_CLOSED')) return 'closedItems';
   return failure.details.some(({ code }) => code === 'RUN_NOT_OPEN') ? 'notOpen' : null;
 }
 

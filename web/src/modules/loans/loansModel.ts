@@ -311,6 +311,18 @@ const REFUSALS: readonly string[] = [
   'NOTHING_TO_SETTLE',
   'NOTHING_TO_RESCHEDULE',
   'TOO_MANY_CHANGES',
+  // One month of the plan (T-0279).
+  'MONTH_CLOSED',
+  'MONTH_PASSED',
+  'MONTH_HAS_INSTALLMENT',
+  'MONTH_SKIPPED',
+  'LAST_INSTALLMENT',
+  'LAST_INSTALLMENT_TOO_SMALL',
+  'ZERO_IS_SKIP',
+  'ABOVE_BALANCE',
+  'ALREADY_UNDONE',
+  'UNDO_LATER_FIRST',
+  'UNDO_TOO_LATE',
 ];
 
 /** The same code means something else on these fields: the request or the payout record, not the schedule. */
@@ -320,6 +332,11 @@ const ABOUT: Readonly<Record<string, string>> = {
   'status NOT_OPEN': 'refused.REQUEST_ENDED',
   'corrections_seen STALE': 'refused.CORRECTED_MEANWHILE',
   'corrections_seen TOO_MANY': 'refused.TOO_MANY_CORRECTIONS',
+  // One month of the plan, not several chosen installments: the run that holds it was sent.
+  'installment_seq NOT_OPEN': 'refused.MONTH_NOT_OPEN',
+  'installment_seq IN_PAYROLL': 'refused.MONTH_CLOSED',
+  'amount NOTHING_CHANGED': 'refused.SAME_AMOUNT',
+  'amount OUT_OF_RANGE': 'refused.AMOUNT_RANGE',
 };
 
 /** The sentence for a refused action; null = no known code (the general failure message is shown). */

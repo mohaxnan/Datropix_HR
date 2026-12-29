@@ -1156,7 +1156,8 @@
       "gone": "This run was deleted already.",
       "notOpen": "The run was sent for approval meanwhile, so it can't be deleted. Nothing was removed from it.",
       "wasSent": "This run was sent for approval before, so it is kept, even after it came back. Correct it, calculate it again and send it again.",
-      "movedLoans": "This month was skipped before, and loan installments moved to the end of their loans because of it, so the run is kept. Skip the month again to see these installments here. Or take the skip back on the loan's page, then delete the run."
+      "movedLoans": "This month was skipped before, and loan installments moved to the end of their loans because of it, so the run is kept. Skip the month again to see these installments here. Or calculate the run and undo the skip in the loan's schedule, which opens from the employee's details here, then delete the run.",
+      "closedItems": "This month was skipped before, and some of its items were then settled or waived, so the run stays. Calculate and send it, or skip the month again."
     },
     "whyNot": "This run can't be deleted because it was sent for approval before. Correct it, calculate it again, then send it again.",
     "done": "The {{month}} run ({{entity}}) was deleted. You can start a new run for this month.",
@@ -3170,8 +3171,8 @@
         "NOBODY_TO_REMIND": "Nobody but you can confirm this sheet.",
         "RUN_NOT_OPEN": "The run was sent for approval or locked. No reminder is needed.",
         "unknown": "The answer was lost, so we don't know whether the reminder was sent. You will see the last reminder here when the connection is back.",
-      "notSeen": "No answer came for the reminder, and no reminder of today is recorded so far. You can try again.",
-      "other": "The reminder wasn't sent. Try again."
+        "notSeen": "No answer came for the reminder, and no reminder of today is recorded so far. You can try again.",
+        "other": "The reminder wasn't sent. Try again."
       }
     },
     "figures": {

@@ -2,6 +2,7 @@ import type { Schemas } from '@datropix/api-client';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import type { Loan, LoanInstallment } from '@/modules/loans/loanTypes';
 import { MAX_INSTALLMENTS, installmentPlan } from '@/modules/loans/loansModel';
+import { changeMonth, refreshSkips } from './loanMonths';
 import { SHARE_LIMIT_BP, WAGE, answerConsent, askConsent, bandOf, consentCheck, consentProblem, consentQuestion, heaviest, shareOf, stops } from './loansConsent';
 import { type LoansDb, loanUuid } from './loansHandlers';
 
@@ -95,6 +96,7 @@ export function refresh(db: LoansDb, loan: Loan, via: Loan['completed_via'] = 'P
   if (unpaid) loan.awaiting_payout_amount = sumOf(open);
   else delete loan.awaiting_payout_amount;
   loan.in_payroll = sumOf(open.filter((item) => item.payroll_run_id));
+  refreshSkips(db, loan);
   loan.next_installment = open[0] ? { due_month: open[0].due_month, amount: open[0].amount } : null;
 }
 
@@ -461,6 +463,15 @@ export function actOnLoan(db: LoansDb, loan: Loan, call: string, body: unknown, 
       return answerConsent(db, loan, body as Schemas['LoanConsentInput']);
     case 'post /consent/ask':
       return askConsent(db, loan);
+    case 'post /skipped-months':
+      changeMonth(db, loan, 'skip', body as Schemas['SkipLoanMonthInput'], '');
+      break;
+    case 'post /skipped-months/:skipId/undo':
+      changeMonth(db, loan, 'undo', body as Schemas['UndoLoanSkipInput'], requestId);
+      break;
+    case 'post /change-amount':
+      changeMonth(db, loan, 'amount', body as Schemas['ChangeLoanMonthAmountInput'], '');
+      break;
     case 'get /timeline':
       return { items: db.events.get(loan.id) ?? [] };
   }

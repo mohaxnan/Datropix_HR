@@ -191,11 +191,11 @@ export function withChange(plan: Plan, changes: readonly LoanChange[], next: Loa
     const rest = withoutChange(plan, changes, opposite.id);
     if (rest.ok || next.kind === 'undo') return rest;
   }
-  const earlier = next.kind === 'amount' ? changes.findLastIndex((one) => one.kind === 'amount' && one.month === next.month) : -1;
+  const earlier = next.kind === 'amount' ? changes.map((one) => one.kind === 'amount' && one.month === next.month).lastIndexOf(true) : -1;
   if (next.kind === 'amount' && earlier >= 0) {
     const before = applyAll(plan, changes.slice(0, earlier));
     const was = before.ok ? before.plan.open.find((row) => row.month === next.month)?.amount : undefined;
-    const replaced = was === next.amount ? withoutChange(plan, changes, changes[earlier]!.id) : staged(plan, changes.with(earlier, { ...next, id: changes[earlier]!.id }));
+    const replaced = was === next.amount ? withoutChange(plan, changes, changes[earlier]!.id) : staged(plan, changes.map((one, index) => (index === earlier ? { ...next, id: one.id } : one)));
     if (replaced.ok) return replaced;
     if (was === next.amount) return replaced;
   }
