@@ -8,6 +8,7 @@ import {
   createApprovalsHandlers,
   linkRequestFiles,
   seedFileField,
+  seedApprovedLoanRequest,
   seedOnBehalf,
   submitMockRequest,
 } from './approvalsHandlers';
@@ -20,18 +21,19 @@ import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandle
 import { configuredEmailDb, createEmailHandlers, demoEmailLog } from './emailHandlers';
 import { addMockSettlement, createEosDb, createEosHandlers, giveMockExit } from './eosHandlers';
 import { confirmMockExit, createExitPlansDb, createExitPlansHandlers } from './exitPlansMock';
-import { createFilesDb, createFilesHandlers } from './filesHandlers';
+import { createFilesDb, createFilesHandlers, seedFile } from './filesHandlers';
 import { linkGroupsToApprovals, membersOf } from './groupsHandlers';
 import { createBalanceYearDb, createBalanceYearHandlers, yearEndLine } from './leaveBalanceYearHandlers';
 import { createEntitlementDb, createEntitlementHandlers } from './leaveEntitlementHandlers';
 import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
 import { createLettersDb, createLettersHandlers } from './lettersHandlers';
-import { createLoansDb, createLoansHandlers, linkLoanPapers, loanGuard, seedConsents } from './loansHandlers';
+import { createLoansDb, createLoansHandlers, linkLoanPapers, loanGuard, seedConsents, seedRunLoans } from './loansHandlers';
 import { createMeDb, createMeHandlers } from './meHandlers';
 import { createMePunchDb, createMePunchHandlers } from './mePunchHandlers';
 import { consentNotifications, createNotificationsDb, createNotificationsHandlers, sampleNotifications } from './notificationsHandlers';
 import { createPeopleDb } from './peopleData';
 import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals } from './payrollHandlers';
+import { linkRunLoans } from './runLoans';
 import { createPrehireDb, joinSpace, openSpace, submitSpace } from './prehireHandlers';
 import { employeeAnswers, paidByColleague, trackRun } from './paymentsMock';
 import { createPeopleHandlers, linkDecisionPapers } from './peopleHandlers';
@@ -102,6 +104,10 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const loans = createLoansDb({ people });
   linkLoanPapers(loans, files);
   const consents = seedConsents(loans);
+  // The run deducts the installments that are due (T-0279 S2).
+  const runLoans = seedRunLoans(loans);
+  linkRunLoans(payroll, loans);
+  seedFile(files, 'loan_paper', runLoans.long.id, { name: 'loan-agreement-signed.pdf' });
   approvals.lastApproval = loanGuard(loans);
   linkDecisionPapers(people, files);
   // Contract and probation decisions (T-0211 S1): seven people with a date to decide.
@@ -148,6 +154,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   if (penalty) payroll.history.sources.set(penalty.employee_id, [{ code: 'DISCIPLINARY_DEDUCTION', record_kind: 'VIOLATION', record_id: penalty.id, amount: penalty.effective_amount }]);
   const letters = createLettersDb({ people });
   seedOnBehalf(approvals, { loan: loans.loans[0]!, letter: letters.letters[1]! });
+  runLoans.long.approval_request_id = seedApprovedLoanRequest(approvals, runLoans.long).id;
   const time = createTimeDb({ employees: people.employees, approvals, days: 75 });
   linkPolicyGroups(time.policies, (id) => {
     const group = people.groups.groups.find((candidate) => candidate.id === id);

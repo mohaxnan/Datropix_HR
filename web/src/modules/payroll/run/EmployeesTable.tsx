@@ -1,11 +1,12 @@
 import { ChevronDownIcon, PlusIcon, SearchIcon, UserXIcon, UsersIcon } from 'lucide-react';
-import { Fragment, type ReactNode, useId, useState } from 'react';
+import { Fragment, type ReactNode, Suspense, lazy, useId, useState } from 'react';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage, Input, focusRingClasses } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useIsWide } from '@/lib/useIsWide';
 import { cn } from '@/lib/utils';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
@@ -67,6 +68,7 @@ import { hasDayChanges, paidDaysText } from '../WorkDays';
 import { AmountDrawer, type DrawerPerson } from './AmountDrawer';
 import { CustomiseDrawer } from './CustomiseDrawer';
 import { DifferencesDrawer } from './DifferencesDrawer';
+import { isLoanItem, takesLoan } from './loans/loanItems';
 import { Pager } from './Pager';
 import { PersonDrawer } from './PersonDrawer';
 import { ownWarnings, signWarnings } from './payNotes';
@@ -76,6 +78,9 @@ import type { RunData } from './runData';
 import { LineButton, RunLine } from './RunLine';
 import type { AddFor, RunMonth, ShowFor } from './runMonth';
 import { DEFAULT_PAGE_SIZE, type PageSize, type PeopleTab, inTab, pageCount, pageOfRow, pageRows } from './runPageModel';
+
+/** Only once somebody opens the loans of a person (T-0279 S2): its own chunk. */
+const LoanDrawer = lazy(() => import('./loans/LoanDrawer').then((module) => ({ default: module.LoanDrawer })));
 
 const isItem = (column: string) => /^(EARNING|DEDUCTION):/.test(column);
 const OVERTIME_ITEM = 'EARNING:OVERTIME';
@@ -165,6 +170,9 @@ export function EmployeesTable({
   const [parts, setParts] = useState<{ person: Person | null; column: string; label: string } | null>(null);
   /** The item of one person whose drawer is open, over the table or over his own drawer. */
   const [amount, setAmount] = useState<{ id: string; item: string; label: string } | null>(null);
+  /** Whose loans are open. */
+  const [loans, setLoans] = useState<string | null>(null);
+  const readsLoans = usePermissions().can(PERMISSION.loansRead);
   const print = usePayslipPrint(run);
   const tableRef = useReturnToRow(run.id, data.complete && payslips.status === 'ready');
 
@@ -310,6 +318,9 @@ export function EmployeesTable({
   const onScreenPeople = onPage.map(({ payslip, name }) => ({ id: payslip.employee_id, name }));
   /** Whose amounts the last row holds: the whole run, or those the search and the filters found. */
   const summed = partial ? rows : everybody;
+  const loansSlip = loans ? all.find((payslip) => payslip.employee_id === loans) : undefined;
+  const withLoans = loans ? rows.filter((row) => takesLoan(row.payslip)).map(({ payslip }) => payslip.employee_id) : [];
+  const loansPlace = loans ? withLoans.indexOf(loans) : -1;
   const amountSlip = amount ? all.find((payslip) => payslip.employee_id === amount.id) : undefined;
   /** The people of the table who have the open item, in its order, whatever page they are on. */
   const withItem = amount ? rows.filter((row) => (row.amounts.get(amount.item) ?? 0) > 0).map(({ payslip }) => payslip.employee_id) : [];
@@ -340,15 +351,24 @@ export function EmployeesTable({
   const anyOpen = open.allowances.length > 0 || open.deductions.length > 0;
   /** Every column on screen in its order, the opened items after their total. */
   const onScreen = visible.flatMap((id): ColumnId[] => (id === 'allowances' || id === 'deductions' ? [id, ...open[id].map(({ key }) => key).filter(isItemColumn)] : [id]));
-  const amountOf = (person: Person | null, column: string, label: string, halalas: number, signed = false) => (
+  /** An amount of a loan opens the loans, for who may read them; also a 0.00, because the month may be skipped. Any other its own drawer. */
+  const openItem = (id: string, item: string, label: string) => {
+    const payslip = all.find((one) => one.employee_id === id);
+    const line = payslip?.lines.find((one) => itemKey(one) === item);
+    const byLoan = readsLoans && isLoanItem(item) && payslip !== undefined && (!line || lineSource(line, entered.filter((entry) => entry.employee_id === id), payslip.facts) === 'loan');
+    if (byLoan) setLoans(id);
+    else setAmount({ id, item, label });
+  };
+  const amountOf = (person: Person | null, column: string, label: string, halalas: number, signed = false, zero = false) => (
     <AmountButton
       quiet={grouped}
       // Beside what is added and taken: there is more behind it than a figure.
-      info={grouped && person !== null && isItem(column) && ['additions', 'deductions'].includes(bandOf.get(column as ColumnId) ?? '')}
+      info={grouped && !zero && person !== null && isItem(column) && ['additions', 'deductions'].includes(bandOf.get(column as ColumnId) ?? '')}
       halalas={halalas}
       signed={signed}
+      zero={zero}
       about={[label, person ? person.name : t(partial ? 'amount.ofShown' : 'runPage.foot.run')].join(t('common.comma'))}
-      onOpen={() => (person && isItem(column) ? setAmount({ id: person.id, item: column, label }) : setParts({ person, column, label }))}
+      onOpen={() => (person && isItem(column) ? openItem(person.id, column, label) : setParts({ person, column, label }))}
     />
   );
   /** Items that people enter in the run: their cells have a "+". */
@@ -503,7 +523,10 @@ export function EmployeesTable({
    * An item that is no part of somebody's pay is zero. Not so when his lines were not sent although he has pay: what
    * is withheld must never look like nothing.
    */
-  const noAmount = ({ lines, gross_amount: gross }: Payslip) => <span className="font-normal text-muted-foreground">{lines.length === 0 && gross !== 0 ? '—' : <Sar halalas={0} />}</span>;
+  const nothing = ({ lines, gross_amount: gross }: Payslip) => <span className="font-normal text-muted-foreground">{lines.length === 0 && gross !== 0 ? '—' : <Sar halalas={0} />}</span>;
+
+  const noAmount = (payslip: Payslip, person: Person, item: string, label: string) =>
+    readsLoans && isLoanItem(item) && payslip.lines.length > 0 ? amountOf(person, item, label, 0, false, true) : nothing(payslip);
 
   /** The last row: whose amounts it adds up. The whole run stays the whole run on every tab and page, and says so. */
   const footLabel = (
@@ -703,7 +726,7 @@ export function EmployeesTable({
                         );
                       }
                       const amount = amounts.get(id);
-                      const cell = amount === undefined ? noAmount(payslip) : amountOf(person, id, labelOf(id), amount);
+                      const cell = amount === undefined ? noAmount(payslip, person, id, labelOf(id)) : amountOf(person, id, labelOf(id), amount);
                       const item = byHand.get(id);
                       if (!add || !item) return cell;
                       return (
@@ -783,7 +806,7 @@ export function EmployeesTable({
                       const amount = amounts.get(key);
                       return (
                         <td key={key} className={itemClasses}>
-                          {amount === undefined ? noAmount(payslip) : amountOf(person, key, label, amount)}
+                          {amount === undefined ? noAmount(payslip, person, key, label) : amountOf(person, key, label, amount)}
                         </td>
                       );
                     };
@@ -840,14 +863,12 @@ export function EmployeesTable({
                               {/* Without the net column its sign stands here. */}
                               {visible.includes('net') ? null : leftOutBadge(payslip.employee_id)}
                             </PickOne>
-                            {wide ? (
-                              <RunRowMenu
-                                employeeId={payslip.employee_id}
-                                whoseIds={`${rowNameId(payslip.employee_id)} ${rowCodeId(payslip.employee_id)}`}
-                                onOpen={() => setPanel(person)}
-                                salary={salaryOf(payslip, name)}
-                              />
-                            ) : null}
+                            <RunRowMenu
+                              employeeId={payslip.employee_id}
+                              whoseIds={`${rowNameId(payslip.employee_id)} ${rowCodeId(payslip.employee_id)}`}
+                              onOpen={() => setPanel(person)}
+                              salary={salaryOf(payslip, name)}
+                            />
                           </div>
                           {wide ? null : <PhoneEntries changes={changes} employeeId={payslip.employee_id} name={name} onShow={show} onAdd={add} />}
                         </th>
@@ -925,7 +946,9 @@ export function EmployeesTable({
           changes={changes}
           lineLabel={lineLabel}
           onAdd={addFor(panel.id, panel.name)}
-          onItem={(item, label) => setAmount({ id: panel.id, item, label })}
+          onItem={(item, label) => openItem(panel.id, item, label)}
+          listItems={!wide}
+          onLoans={readsLoans ? () => setLoans(panel.id) : null}
           onClose={() => setPanel(null)}
         />
       ) : null}
@@ -945,9 +968,25 @@ export function EmployeesTable({
             // Opened from his drawer: going back then leads to the person on screen.
             if (panel) setPanel({ id, name: nameOf(id) });
           }}
+          onLoans={() => setLoans(amount.id)}
           back={panel !== null}
           onClose={() => setAmount(null)}
         />
+      ) : null}
+      {loans && loansSlip ? (
+        <Suspense fallback={null}>
+          <LoanDrawer
+            month={month}
+            person={drawerPerson(loans)}
+            payslip={loansSlip}
+            before={withLoans[loansPlace - 1] ?? null}
+            after={loansPlace < 0 ? null : (withLoans[loansPlace + 1] ?? null)}
+            // Over another drawer it stays with its person.
+            onPerson={panel || amount ? null : setLoans}
+            back={panel !== null || amount !== null}
+            onClose={() => setLoans(null)}
+          />
+        </Suspense>
       ) : null}
     </>
   );

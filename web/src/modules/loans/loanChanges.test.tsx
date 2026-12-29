@@ -1,4 +1,5 @@
 import { screen, within } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { holdInRun } from '@/mocks/loansHandlers';
@@ -98,6 +99,22 @@ describe('HR postpones installments', () => {
     expect(api.db.loans[REPAYING]!.schedule_version).toBe(1);
   });
 
+  it.each([
+    ['ar', 'أجّل أقساطًا', 'تأجيل أقساط', /^السبب/, 'أجّل الأقساط المختارة', /^أحد الأقساط المختارة تركه مسير أُرسل ولم يُقفل بعد، فلم يُؤجَّل شيء/],
+    ['en', 'Postpone installments', 'Postpone installments', /^Reason/, 'Postpone the chosen installments', /^One of the chosen installments was left over by a payroll run which was sent and is not locked yet, so nothing was postponed/],
+  ] as const)('says why an installment that a sent run left over is not postponed (MONTH_CLOSED, %s)', async (locale, press, title, reason, send, said) => {
+    const closed = http.post('*/v1/loans/:id/postpone', () =>
+      HttpResponse.json({ error: { code: 'CONFLICT', message: 'closed', request_id: 'r-1', details: [{ field: 'month', code: 'MONTH_CLOSED' }] } }, { status: 409 }),
+    );
+    const { user } = open(mockApi([closed], HR), REPAYING, locale);
+    await user.click(await button(press));
+    const dialog = await dialogOf(title);
+    await user.click(dialog.getAllByRole('checkbox')[0]!);
+    await user.type(dialog.getByLabelText(reason), REASON);
+    await user.click(dialog.getByRole('button', { name: send }));
+    expect(await dialog.findByText(said)).toBeInTheDocument();
+  });
+
   it('shows the new schedule, and drops what is no longer free, when the loan changed meanwhile', async () => {
     const api = mockApi([], HR);
     const loan = api.db.loans[REPAYING]!;
@@ -171,7 +188,7 @@ describe('HR reschedules what is left', () => {
     const api = mockApi([], HR);
     api.db.lockedMonths.add(monthOf(api.db.today));
     const { dialog } = await fill(api);
-    expect(await dialog.findByText(/^This month's payroll is already approved or locked/)).toBeInTheDocument();
+    expect(await dialog.findByText(/^No installment can be placed in this month: its payroll, or that of a later month, was sent/)).toBeInTheDocument();
     expect(dialog.getByLabelText(/^First month of deduction/)).toBeInvalid();
   });
 });

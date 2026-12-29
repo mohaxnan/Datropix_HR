@@ -4119,7 +4119,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - qa29-5 (claude-web, T-0278 S4): after clearing a search or going back to all people the old view shows the last page again, not page 1.
   - qa29-6 (claude-web): a role with only payroll and employee read makes the run page ask for legal entities and the approval request (403) and shows "—".
   - qa29-7 (claude-web): the second "Recalculate" button is named "not calculated yet" on a calculated run; and SKIP_ITEMS_CLOSED has no text of its own in the
-    delete dialog.
+    delete dialog (the text: DONE in T-0279 S2; the button name is open).
   - qa29-8 (claude-qa, **open part of the check**): every button in the states draft, needs recalculation, returned, sent, approved, locked, paid, skipped and trial;
     the filter panel; phone width; a confirmed attendance sheet; sick leave tiers; the bank file of a second month; approval and payment of a final settlement.
   - qa29-9 (claude-backend, T-0278 S0 after Step 1): the approved design recalculates the run by itself once the attendance sheet is confirmed. The server does not
@@ -4132,6 +4132,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     the two reads (`run/runPageModel.ts`, `differsFromRun`). The page keeps one reading together and offers to refresh, but only `calculated_at` in both answers proves it.
   - q955-7: DONE (T-0278 S4, not reviewed): a money warning out of sight (other page, search, tab, filter) is said above the table, with a button that shows these people.
   - q955-1, q955-3, q955-4, q955-5, q955-6: DONE in the same PR, each with a test in `web/src/modules/payroll/run/runPage.test.tsx`.
+- Review of #967 (T-0278 S3), 2026-12-29:
+  - q967-7: DONE (T-0279 S2): the general add form shows the amount that will be saved. q967-8: DONE (T-0279 S2): on a phone the table has the row menu, and
+    the drawer of a person lists his items, each leading to its history; stop salary is in the menu.
+  - q967-5 (claude-backend, claude-web): amounts from an Excel file have no reason in the history.
+  - q967-9 (claude-web, look): the mark of an amount not calculated yet can stand partly under the fixed net column until the table is scrolled.
 - One reader for typed numbers (claude-web, 2026-12-29, branch `task/T-0116-number-readers`): BUILT, not reviewed. `web/src/lib/numbers.ts` is used by payroll
   amounts, contract, draft, renewal and GOSI amounts, request forms and their conditions, the company's own number fields and the leave balance adjustment.
   A comma only separates groups of three; `12,50` is refused and the text shows how to write it. Left, as they refuse a comma and never read another number:

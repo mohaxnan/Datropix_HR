@@ -9,7 +9,7 @@ import type { LoanTimelineEntry } from './loanTypes';
 import { useLoansTranslation } from './useLoansTranslation';
 
 /** One event in words, from the values the server gives. */
-function useSentence() {
+export function useSentence() {
   const { t } = useLoansTranslation();
   const monthLabel = useMonthLabel();
   return (entry: LoanTimelineEntry): string =>
@@ -17,6 +17,7 @@ function useSentence() {
       month: entry.month ? monthLabel(entry.month) : '—',
       to: entry.to_month ? monthLabel(entry.to_month) : '—',
       amount: entry.amount === null ? '—' : formatSar(entry.amount),
+      before: entry.amount_before == null ? '—' : formatSar(entry.amount_before),
       count: entry.count ?? 0,
       defaultValue: t('timeline.OTHER'),
     });

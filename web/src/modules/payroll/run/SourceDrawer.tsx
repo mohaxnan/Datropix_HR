@@ -23,7 +23,7 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type Fact, FactRows, SideDrawer } from './SideDrawer';
 
 /** Where an amount that nobody typed comes from (T-0278 S3): its record, for who may read that record; nothing otherwise. */
-export function SourceButtons({ run, payslip, code, source, whose }: { run: PayrollRun; payslip: Payslip; code: string; source: LineSource; whose: ReactNode }) {
+export function SourceButtons({ run, payslip, code, source, whose, onLoans }: { run: PayrollRun; payslip: Payslip; code: string; source: LineSource; whose: ReactNode; /** Opens his loans over this drawer (T-0279 S2). */ onLoans?: () => void }) {
   const { t } = usePayrollTranslation();
   const { can } = usePermissions();
   const [open, setOpen] = useState<PayslipSource | null>(null);
@@ -38,7 +38,18 @@ export function SourceButtons({ run, payslip, code, source, whose }: { run: Payr
     const same = records.filter((one) => one.record_kind === record.record_kind);
     const label = numbered(t(`record.open.${record.record_kind}`), same.indexOf(record), same.length);
     const key = `${record.record_id}-${index}`;
-    if (record.record_kind === 'LOAN') return can(PERMISSION.loansRead) ? [link(key, LOANS_PATHS.loan(record.record_id), label)] : [];
+    if (record.record_kind === 'LOAN') {
+      if (!can(PERMISSION.loansRead)) return [];
+      if (!onLoans) return [link(key, LOANS_PATHS.loan(record.record_id), label)];
+      // One drawer holds all of them.
+      return same[0] === record
+        ? [
+            <Button key={key} type="button" variant="outline" className="max-md:h-11" aria-haspopup="dialog" onClick={onLoans}>
+              {t('runLoans.title')}
+            </Button>,
+          ]
+        : [];
+    }
     if (record.record_kind === 'CUSTODY_CHARGE') return can(PERMISSION.custodyDamageManage) ? [link(key, CUSTODY_PATHS.damageCase(record.record_id), label)] : [];
     if (!can(record.record_kind === 'VIOLATION' ? PERMISSION.disciplineRead : PERMISSION.leaveRead)) return [];
     return [
