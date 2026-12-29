@@ -1228,3 +1228,427 @@ async fn the_history_shows_allowances_only_to_payroll_readers() {
     assert_eq!(fields(&NoRuns).await, vec!["basic_salary".to_owned()]);
     w.db.drop_database().await;
 }
+
+/// b970-2, the reviewer's three steps for every kind of amount: a raise from March, the same brought forward to
+/// February, February put right again. March keeps what was entered for it, and the confirmation names it.
+#[tokio::test]
+async fn a_raise_that_was_entered_survives_every_earlier_change() {
+    let w = world().await;
+    w.allowance("بدل هاتف", 10_000, day(2027, 1, 1), None).await;
+    let phone = w.on(day(2027, 1, 1)).await.allowances[0].code.clone();
+    let (feb, mar) = (day(2027, 2, 1), day(2027, 3, 1));
+    type Set = fn(&mut EmployeeSalaryChangeInput, i64);
+    let parts: [(&str, Set, SalaryPart, i64); 4] = [
+        (
+            "BASIC",
+            |i, a| i.basic_salary = Money::from_halalas(a),
+            SalaryPart::BasicSalary,
+            BASIC,
+        ),
+        (
+            "HOUSING",
+            |i, a| i.housing_allowance = Money::from_halalas(a),
+            SalaryPart::HousingAllowance,
+            HOUSING,
+        ),
+        (
+            "OTHER",
+            |i, a| i.other_allowances = Money::from_halalas(a),
+            SalaryPart::OtherAllowances,
+            0,
+        ),
+        (
+            &phone,
+            |i, a| i.allowances[0].amount = Money::from_halalas(a),
+            SalaryPart::Allowance,
+            10_000,
+        ),
+    ];
+    let mut wanted = BTreeMap::new();
+    for (code, set, part, old) in parts {
+        let raised = old + 100_000;
+        for (from, amount) in [(mar, raised), (feb, raised), (feb, old)] {
+            let mut input = w.form(from).await;
+            set(&mut input, amount);
+            if from == feb {
+                let later = w.on(feb).await.later;
+                let named = later.iter().flat_map(|l| &l.amounts);
+                let named: Vec<i64> = named
+                    .filter(|a| a.part == part)
+                    .map(|a| a.amount.halalas())
+                    .collect();
+                assert_eq!(named, vec![raised], "{code}");
+                input.keep_later_changes = true;
+            }
+            let done = w.change(&input).await.unwrap();
+            assert!(done.moved_later.is_empty(), "{code}");
+        }
+        wanted.insert(code.to_owned(), raised);
+    }
+    let run = w.calculated("2027-03").await;
+    assert_eq!(w.earnings(run).await, wanted);
+
+    // The same for an allowance that March ends: taken away and given again in February, March still ends it.
+    let mut end = w.form(mar).await;
+    end.allowances[0].amount = Money::ZERO;
+    w.change(&end).await.unwrap();
+    let mut away = w.form(feb).await;
+    away.allowances[0].amount = Money::ZERO;
+    away.keep_later_changes = true;
+    w.change(&away).await.unwrap();
+    let mut again = w.form(feb).await;
+    let of_march: Vec<_> = w.on(feb).await.later[0]
+        .amounts
+        .iter()
+        .map(|a| (a.part, a.amount.halalas()))
+        .collect();
+    assert_eq!(of_march.last(), Some(&(SalaryPart::Allowance, 0)));
+    again.allowances.push(SalaryAllowanceInput {
+        name_ar: Some("بدل هاتف".to_owned()),
+        amount: Money::from_halalas(30_000),
+        ..SalaryAllowanceInput::default()
+    });
+    again.keep_later_changes = true;
+    w.change(&again).await.unwrap();
+    assert_eq!(w.on(feb).await.allowances[0].amount.halalas(), 30_000);
+    w.calculate(run).await;
+    wanted.remove(&phone);
+    assert_eq!(w.earnings(run).await, wanted);
+    w.db.drop_database().await;
+}
+
+/// q970-12: the later dates that a change moves are in the answer and in the history. A renewal is never moved.
+#[tokio::test]
+async fn the_dates_a_change_moves_are_named_and_a_renewal_keeps_its_pay() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let ctx = people::Ctx {
+        database: w.db.app_user(),
+        keyring: None,
+        caller: &hr,
+    };
+    w.execute(
+        "UPDATE contracts SET contract_type = 'FIXED', end_date = $2 WHERE employee_id = $1",
+        w.person,
+        day(2027, 6, 30),
+    )
+    .await;
+    contracts::create(
+        &ctx,
+        &meta(),
+        w.person,
+        &ContractInput {
+            contract_type: ContractType::Indefinite,
+            start_date: civil(day(2027, 7, 1)),
+            end_date: None,
+            probation_end_date: None,
+            weekly_hours: 48,
+            basic_salary: Money::from_halalas(BASIC),
+            housing_allowance: Money::from_halalas(HOUSING),
+            other_allowances: Money::ZERO,
+            employment_kind: None,
+            work_days_per_week: None,
+            eos_applies: None,
+        },
+    )
+    .await
+    .unwrap();
+    // Housing alone, from May in the first contract and from September in the renewal.
+    for from in [day(2027, 5, 1), day(2027, 9, 1)] {
+        let mut housing = w.form(from).await;
+        housing.housing_allowance = Money::from_halalas(200_000);
+        housing.keep_later_changes = true;
+        assert!(w.change(&housing).await.unwrap().moved_later.is_empty());
+    }
+    for (from, moved) in [
+        (day(2027, 3, 1), day(2027, 5, 1)),
+        (day(2027, 8, 1), day(2027, 9, 1)),
+    ] {
+        let mut raise = w.form(from).await;
+        raise.basic_salary = Money::from_halalas(650_000);
+        raise.keep_later_changes = true;
+        let done = w.change(&raise).await.unwrap();
+        let named: Vec<_> = done
+            .moved_later
+            .iter()
+            .map(|m| {
+                (
+                    m.effective_from,
+                    m.basic_salary.halalas(),
+                    m.housing_allowance.halalas(),
+                )
+            })
+            .collect();
+        assert_eq!(named, vec![(civil(moved), 650_000, 200_000)]);
+        let lines = events::list(&ctx, w.person).await.unwrap().items;
+        let line = lines
+            .iter()
+            .find(|l| l.id == done.history_event_id)
+            .unwrap();
+        let fields: Vec<_> = line
+            .changes
+            .iter()
+            .map(|c| (c.field.clone(), c.after.clone().unwrap()))
+            .collect();
+        assert_eq!(
+            fields,
+            vec![
+                ("basic_salary".to_owned(), "650000".to_owned()),
+                (format!("later:{moved}:basic_salary"), "650000".to_owned()),
+            ]
+        );
+    }
+    let july = w.on(day(2027, 7, 1)).await;
+    assert_eq!(
+        (
+            july.basic_salary.halalas(),
+            july.housing_allowance.halalas()
+        ),
+        (BASIC, HOUSING)
+    );
+    w.db.drop_database().await;
+}
+
+/// q970-10: the contract ends before a recorded change; the month pays neither its basic nor its allowance.
+#[tokio::test]
+async fn an_allowance_stops_where_the_pay_of_the_contract_stops() {
+    let w = world().await;
+    let mut input = w.form(day(2027, 3, 15)).await;
+    input.basic_salary = Money::from_halalas(700_000);
+    input.allowances.push(SalaryAllowanceInput {
+        name_ar: Some("بدل هاتف".to_owned()),
+        amount: Money::from_halalas(5_000),
+        ..SalaryAllowanceInput::default()
+    });
+    w.change(&input).await.unwrap();
+    let run = w.calculated("2027-03").await;
+    assert_eq!(w.earnings(run).await.len(), 3);
+    w.execute(
+        "UPDATE contracts SET contract_type = 'FIXED', end_date = $2 WHERE employee_id = $1",
+        w.person,
+        day(2027, 3, 10),
+    )
+    .await;
+    w.calculate(run).await;
+    assert_eq!(
+        w.earnings(run).await,
+        expected(&[("BASIC", BASIC), ("HOUSING", HOUSING)])
+    );
+    w.db.drop_database().await;
+}
+
+/// splitmix64: small, seeded, the same everywhere.
+struct Dice(u64);
+
+impl Dice {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        usize::try_from((z ^ (z >> 31)) % n as u64).unwrap()
+    }
+}
+
+/// Basic, housing, other, phone allowance (0 = not paid).
+type Paid = [i64; 4];
+
+/// "The amount on day D is the last one entered for a date on or before D, in the order of the dates; the later entry wins
+/// on the same date." An amount that is sent back as the form showed it was not entered.
+#[derive(Default)]
+struct Model {
+    start: Paid,
+    entered: BTreeMap<NaiveDate, [Option<i64>; 4]>,
+}
+
+impl Model {
+    fn on(&self, day: NaiveDate) -> Paid {
+        let mut paid = self.start;
+        for (_, entered) in self.entered.range(..=day) {
+            for (now, new) in paid.iter_mut().zip(entered) {
+                *now = new.unwrap_or(*now);
+            }
+        }
+        paid
+    }
+
+    fn enter(&mut self, day: NaiveDate, wanted: Paid) {
+        let shown = self.on(day);
+        let entered = self.entered.entry(day).or_default();
+        for part in 0..4 {
+            if wanted[part] != shown[part] {
+                entered[part] = Some(wanted[part]);
+            }
+        }
+    }
+}
+
+fn paid(read: &EmployeeSalary) -> Paid {
+    assert!(
+        read.allowances.len() <= 1,
+        "an allowance is paid twice: {read:?}"
+    );
+    [
+        read.basic_salary.halalas(),
+        read.housing_allowance.halalas(),
+        read.other_allowances.halalas(),
+        read.allowances.first().map_or(0, |a| a.amount.halalas()),
+    ]
+}
+
+/// Generated sequences of changes, few amounts and few dates so that equal amounts, corrections and long chains are common.
+/// After every step every date is compared with the model, and the confirmation with everything entered for later.
+/// `SALARY_SEQUENCES=<first>..<last>` runs other seeds.
+#[tokio::test]
+async fn generated_changes_pay_what_was_entered_last() {
+    const STEPS: usize = 14;
+    let seeds = std::env::var("SALARY_SEQUENCES").unwrap_or_else(|_| "0..16".to_owned());
+    let (first, last) = seeds.split_once("..").unwrap();
+    let mut w = world().await;
+    let all_dates = [
+        day(2027, 2, 1),
+        day(2027, 3, 1),
+        day(2027, 3, 15),
+        day(2027, 5, 1),
+        day(2027, 6, 1),
+        day(2027, 8, 1),
+    ];
+    let amounts: [[i64; 3]; 4] = [
+        [BASIC, 700_000, 800_000],
+        [HOUSING, 0, 200_000],
+        [0, 10_000, 20_000],
+        [0, 0, 7_000],
+    ];
+    let mut changes = 0;
+    for seed in first.parse::<u64>().unwrap()..last.parse().unwrap() {
+        let mut dice = Dice(seed);
+        // Two dates: the same ones again and again. Six: long chains.
+        let dates = &all_dates[..2 + dice.below(5)];
+        // A new person for every sequence.
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        w.person = sqlx::query_scalar(
+            "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+             family_name_en, nationality, gender, hire_date, legal_entity_id) \
+             VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', '2020-01-01', $3) RETURNING id",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(format!("G{seed}"))
+        .bind(w.entity)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary, \
+             housing_allowance) VALUES ($1, $2, 'INDEFINITE', DATE '2020-01-01', 48, $3, $4)",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(w.person)
+        .bind(BASIC)
+        .bind(HOUSING)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        let mut model = Model {
+            start: [BASIC, HOUSING, 0, 0],
+            ..Model::default()
+        };
+        let mut told = Vec::new();
+        for _ in 0..STEPS {
+            let date = dates[dice.below(dates.len())];
+            let shown = w.on(date).await;
+            let now = paid(&shown);
+            let mut wanted = now;
+            for part in 0..4 {
+                if dice.below(5) < 2 {
+                    wanted[part] = amounts[part][dice.below(3)];
+                }
+            }
+            if wanted == now {
+                continue;
+            }
+            told.push((date, wanted));
+            // The confirmation: every amount entered for a later date, and nothing else.
+            let mut named: BTreeMap<NaiveDate, [Option<i64>; 4]> = BTreeMap::new();
+            for later in &shown.later {
+                let entry = named.entry(later.effective_from.as_naive()).or_default();
+                for amount in &later.amounts {
+                    let part = match amount.part {
+                        SalaryPart::BasicSalary => 0,
+                        SalaryPart::HousingAllowance => 1,
+                        SalaryPart::OtherAllowances => 2,
+                        SalaryPart::Allowance => 3,
+                    };
+                    assert_eq!(entry[part].replace(amount.amount.halalas()), None);
+                }
+            }
+            let entered: BTreeMap<_, _> = model
+                .entered
+                .iter()
+                .filter(|(day, _)| **day > date)
+                .map(|(day, entered)| (*day, *entered))
+                .collect();
+            assert_eq!(named, entered, "seed {seed}, confirmation of {told:?}");
+
+            let mut input = filled(&shown);
+            input.basic_salary = Money::from_halalas(wanted[0]);
+            input.housing_allowance = Money::from_halalas(wanted[1]);
+            input.other_allowances = Money::from_halalas(wanted[2]);
+            match input.allowances.first_mut() {
+                Some(phone) => phone.amount = Money::from_halalas(wanted[3]),
+                None if wanted[3] > 0 => input.allowances.push(SalaryAllowanceInput {
+                    name_ar: Some("بدل هاتف".to_owned()),
+                    amount: Money::from_halalas(wanted[3]),
+                    ..SalaryAllowanceInput::default()
+                }),
+                None => {}
+            }
+            input.keep_later_changes = true;
+            let before: Vec<Paid> = dates.iter().map(|day| model.on(*day)).collect();
+            let done = w.change(&input).await.unwrap();
+            changes += 1;
+            model.enter(date, wanted);
+            let mut moved = Vec::new();
+            for (day, before) in dates.iter().zip(before) {
+                let now = model.on(*day);
+                assert_eq!(
+                    paid(&w.on(*day).await),
+                    now,
+                    "seed {seed}, {day} after {told:?}"
+                );
+                if *day > date && now[..3] != before[..3] && model.entered.contains_key(day) {
+                    moved.push(*day);
+                }
+            }
+            let named: Vec<_> = done
+                .moved_later
+                .iter()
+                .map(|m| m.effective_from.as_naive())
+                .collect();
+            assert_eq!(named, moved, "seed {seed}, moved by {told:?}");
+        }
+        // Payroll reads the same as the form.
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        for (from, to) in
+            [(3, 31), (6, 30), (8, 31)].map(|(m, d)| (day(2027, m, 1), day(2027, m, d)))
+        {
+            let read =
+                people::payroll::employees_for_period(&mut tx, w.entity, from, to, Some(w.person))
+                    .await
+                    .unwrap();
+            let pay = read[0].contract.unwrap();
+            assert_eq!(
+                [
+                    pay.basic_salary,
+                    pay.housing_allowance,
+                    pay.other_allowances
+                ],
+                model.on(to)[..3],
+                "seed {seed}, payroll of {to} after {told:?}"
+            );
+        }
+        tx.commit().await.unwrap();
+    }
+    assert!(changes > 0);
+    w.db.drop_database().await;
+}

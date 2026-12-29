@@ -6,12 +6,16 @@
 //! changes of the same date the last one written; without one, the amounts of the contract row. Every reader of contract
 //! pay goes through these macros.
 //!
-//! A change holds all three amounts, also the ones it did not move. A change entered afterwards for an EARLIER date is
-//! therefore carried on ([`carried`]): an amount that a later change left as it was follows the new one, by a new row of that
-//! later date. An amount the later change did move stays.
+//! THE AMOUNT ON A DAY is the last one entered for a date on or before the day, in the order of the dates; on the same date the
+//! later entry wins. A row holds all three amounts, also the ones nobody entered, so a change for an EARLIER date is carried
+//! on ([`carried`]): on every later date an amount that was not entered there follows it, by a new row of that date.
+//! What was entered on a date is read from the history line of its rows, never guessed from equal amounts (b970-2): a row
+//! that HR entered has a line of its own date that names the field; a carried row points to the line of the earlier change.
 //!
 //! The write is one piece of `payroll::salary`, which also moves the recurring allowances and the open runs: only that
 //! module calls [`hold`] and [`record`]. Nothing here checks a permission: the caller does.
+
+use std::collections::BTreeMap;
 
 use access::{Caller, Principal};
 use chrono::NaiveDate;
@@ -120,13 +124,42 @@ pub struct DatedPay {
     pub pay: PayAmounts,
 }
 
+/// The contract amounts HR entered on a date; `None` = not entered there, it follows the date before.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EnteredAmounts {
+    pub basic_salary: Option<i64>,
+    pub housing_allowance: Option<i64>,
+    pub other_allowances: Option<i64>,
+}
+
+/// The salary changes of a contract from one date.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LaterChange {
+    pub contract_id: Uuid,
+    pub from: NaiveDate,
+    /// The pay recorded from this date on.
+    pub pay: PayAmounts,
+    pub entered: EnteredAmounts,
+    /// Code of a recurring allowance → what was entered for it here (`None` = it ends).
+    pub allowances: BTreeMap<String, Option<i64>>,
+}
+
+impl PayingContract {
+    /// A change after its last day is never paid: the end was moved after the change was recorded.
+    fn runs_on(&self, day: NaiveDate) -> bool {
+        self.end_date.is_none_or(|end| day <= end)
+    }
+}
+
 /// What is recorded already and starts after a day, by date.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaterPay {
     /// Salary changes of the same contract that start while it runs.
-    pub changes: Vec<DatedPay>,
+    pub changes: Vec<LaterChange>,
     /// Other contracts, for example a renewal, with the pay of their first day.
     pub contracts: Vec<DatedPay>,
+    /// (first day without it, code) of the recurring allowances that a change of any contract of the person ends.
+    pub ended_allowances: Vec<(NaiveDate, String)>,
 }
 
 /// Holds the person and his contracts until the transaction ends, so that a contract, a decision on it and a salary
@@ -231,9 +264,17 @@ pub async fn later_pay(
     contract: &PayingContract,
     day: NaiveDate,
 ) -> Result<LaterPay, AppError> {
-    let mut changes = changes_after(tx, contract.contract_id, day).await?;
-    // Never paid by this contract: it ends before (its end was moved after the change was recorded).
-    changes.retain(|change| contract.end_date.is_none_or(|end| change.from <= end));
+    let mut changes = changes_after(tx, employee_id, day).await?;
+    let ended_allowances = changes
+        .iter()
+        .flat_map(|change| {
+            let ended = change.allowances.iter().filter(|(_, now)| now.is_none());
+            ended.map(|(code, _)| (change.from, code.clone()))
+        })
+        .collect();
+    changes.retain(|change| {
+        change.contract_id == contract.contract_id && contract.runs_on(change.from)
+    });
     let rows: Vec<(NaiveDate, i64, i64, i64)> = sqlx::query_as(concat!(
         "SELECT c.start_date, ",
         pay_columns!("c", "pay"),
@@ -252,6 +293,7 @@ pub async fn later_pay(
     Ok(LaterPay {
         changes,
         contracts: rows.into_iter().map(dated).collect(),
+        ended_allowances,
     })
 }
 
@@ -268,54 +310,112 @@ fn dated(
     }
 }
 
-/// The changes of a contract that start after `day`, by date, the one that counts for each.
+/// The salary changes of a person that start after `day`, by date and contract.
 async fn changes_after(
     tx: &mut TenantTx,
-    contract_id: Uuid,
+    employee_id: Uuid,
     day: NaiveDate,
-) -> Result<Vec<DatedPay>, AppError> {
-    let rows: Vec<(NaiveDate, i64, i64, i64)> = sqlx::query_as(
-        "SELECT DISTINCT ON (effective_from) effective_from, basic_salary, housing_allowance, other_allowances \
-         FROM contract_pay_changes WHERE tenant_id = $1 AND contract_id = $2 AND effective_from > $3 \
-         ORDER BY effective_from, change_no DESC",
+) -> Result<Vec<LaterChange>, AppError> {
+    let rows = sqlx::query(
+        "SELECT p.contract_id, p.effective_from, p.basic_salary, p.housing_allowance, p.other_allowances, \
+           CASE WHEN ev.effective_date = p.effective_from THEN ev.changes END AS entered \
+         FROM contract_pay_changes p \
+         JOIN contracts c ON c.tenant_id = p.tenant_id AND c.id = p.contract_id \
+         JOIN employment_events ev ON ev.tenant_id = p.tenant_id AND ev.id = p.history_event_id \
+         WHERE p.tenant_id = $1 AND c.employee_id = $2 AND p.effective_from > $3 \
+         ORDER BY p.effective_from, p.contract_id, p.change_no",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(contract_id)
+    .bind(employee_id)
     .bind(day)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read later pay"))?;
-    Ok(rows.into_iter().map(dated).collect())
+    let mut later: Vec<LaterChange> = Vec::new();
+    for row in &rows {
+        let decode = || -> Result<(LaterChange, Vec<FieldChange>), sqlx::Error> {
+            let entered: Option<serde_json::Value> = row.try_get("entered")?;
+            let entered = entered.map(serde_json::from_value).transpose();
+            Ok((
+                LaterChange {
+                    contract_id: row.try_get("contract_id")?,
+                    from: row.try_get("effective_from")?,
+                    pay: PayAmounts {
+                        basic_salary: row.try_get("basic_salary")?,
+                        housing_allowance: row.try_get("housing_allowance")?,
+                        other_allowances: row.try_get("other_allowances")?,
+                    },
+                    entered: EnteredAmounts::default(),
+                    allowances: BTreeMap::new(),
+                },
+                entered
+                    .map_err(|error| sqlx::Error::Decode(Box::new(error)))?
+                    .unwrap_or_default(),
+            ))
+        };
+        let (row, fields) = decode().map_err(query_failed("decode later pay"))?;
+        // The rows of one date and contract are one change: the last row is its pay, the last entry of a field counts.
+        match later.last_mut() {
+            Some(last) if (last.from, last.contract_id) == (row.from, row.contract_id) => {
+                last.pay = row.pay;
+                last.enter(fields)?;
+            }
+            _ => {
+                later.push(row);
+                if let Some(last) = later.last_mut() {
+                    last.enter(fields)?;
+                }
+            }
+        }
+    }
+    Ok(later)
 }
 
-/// The later dates whose pay moves when the pay before them goes from `before` to `after`: on each date an amount that was
-/// the same as just before it follows, one that differed stays.
-fn carried(before: PayAmounts, after: PayAmounts, later: &[DatedPay]) -> Vec<DatedPay> {
-    let (mut old, mut new) = (before, after);
+impl LaterChange {
+    fn enter(&mut self, fields: Vec<FieldChange>) -> Result<(), AppError> {
+        for field in fields {
+            let amount: Option<i64> = field
+                .after
+                .map(|text| text.parse())
+                .transpose()
+                .map_err(|_| AppError::internal())?;
+            match field.field.as_str() {
+                BASIC_SALARY => self.entered.basic_salary = amount,
+                HOUSING_ALLOWANCE => self.entered.housing_allowance = amount,
+                OTHER_ALLOWANCES => self.entered.other_allowances = amount,
+                name => {
+                    if let Some(code) = name.strip_prefix(events::ALLOWANCE_FIELD) {
+                        self.allowances.insert(code.to_owned(), amount);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The later dates of a contract whose pay moves when the pay before them becomes `pay`: an amount that was entered on a
+/// date stays, any other is the one of the date before.
+fn carried(pay: PayAmounts, later: &[LaterChange]) -> Vec<MovedPay> {
+    let mut before = pay;
     let mut moved = Vec::new();
     for change in later {
-        let follow =
-            |recorded: i64, old: i64, new: i64| if recorded == old { new } else { recorded };
+        let entered = change.entered;
         let pay = PayAmounts {
-            basic_salary: follow(change.pay.basic_salary, old.basic_salary, new.basic_salary),
-            housing_allowance: follow(
-                change.pay.housing_allowance,
-                old.housing_allowance,
-                new.housing_allowance,
-            ),
-            other_allowances: follow(
-                change.pay.other_allowances,
-                old.other_allowances,
-                new.other_allowances,
-            ),
+            basic_salary: entered.basic_salary.unwrap_or(before.basic_salary),
+            housing_allowance: entered
+                .housing_allowance
+                .unwrap_or(before.housing_allowance),
+            other_allowances: entered.other_allowances.unwrap_or(before.other_allowances),
         };
         if pay != change.pay {
-            moved.push(DatedPay {
+            moved.push(MovedPay {
                 from: change.from,
+                before: change.pay,
                 pay,
             });
         }
-        (old, new) = (change.pay, pay);
+        before = pay;
     }
     moved
 }
@@ -336,6 +436,47 @@ pub async fn fingerprint(tx: &mut TenantTx, employee_id: Uuid) -> Result<String,
     .map_err(query_failed("read the pay of a person"))
 }
 
+/// The field names of the contract amounts in a history line.
+const BASIC_SALARY: &str = "basic_salary";
+const HOUSING_ALLOWANCE: &str = "housing_allowance";
+const OTHER_ALLOWANCES: &str = "other_allowances";
+/// Field of a history line for a later date the change moved: this, the date, `:` and the amount's name.
+const LATER_FIELD: &str = "later:";
+
+/// The amounts that differ, as fields of a history line.
+fn field_changes(prefix: &str, before: PayAmounts, after: PayAmounts) -> Vec<FieldChange> {
+    [
+        (BASIC_SALARY, before.basic_salary, after.basic_salary),
+        (
+            HOUSING_ALLOWANCE,
+            before.housing_allowance,
+            after.housing_allowance,
+        ),
+        (
+            OTHER_ALLOWANCES,
+            before.other_allowances,
+            after.other_allowances,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(field, old, now)| {
+        change(
+            &format!("{prefix}{field}"),
+            Some(old.to_string()),
+            Some(now.to_string()),
+        )
+    })
+    .collect()
+}
+
+/// A later date that pays another amount because it follows an earlier change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MovedPay {
+    pub from: NaiveDate,
+    pub before: PayAmounts,
+    pub pay: PayAmounts,
+}
+
 /// One salary change to write.
 #[derive(Debug, Clone, Copy)]
 pub struct NewPay<'a> {
@@ -354,8 +495,8 @@ pub struct Recorded {
     pub id: Uuid,
     /// The line in the employment history.
     pub history_event_id: Uuid,
-    /// The later dates that pay another amount now, because it follows this change.
-    pub carried: Vec<DatedPay>,
+    /// The later dates, while the contract runs, that pay another amount now because it follows this change.
+    pub moved: Vec<MovedPay>,
 }
 
 /// Writes the change and its SALARY_CHANGE line in the employment history; and carries it on to the later changes of the
@@ -365,32 +506,24 @@ pub async fn record(
     principal: &Principal,
     new: &NewPay<'_>,
 ) -> Result<Recorded, AppError> {
-    let before = new.contract.pay;
-    let money = |amount: i64| Some(amount.to_string());
-    let contract_fields = [
-        ("basic_salary", before.basic_salary, new.pay.basic_salary),
-        (
-            "housing_allowance",
-            before.housing_allowance,
-            new.pay.housing_allowance,
-        ),
-        (
-            "other_allowances",
-            before.other_allowances,
-            new.pay.other_allowances,
-        ),
-    ];
-    let mut changes: Vec<FieldChange> = contract_fields
-        .into_iter()
-        .filter_map(|(field, old, now)| change(field, money(old), money(now)))
-        .collect();
+    let mut later = changes_after(tx, new.employee_id, new.effective_from).await?;
+    later.retain(|change| change.contract_id == new.contract.contract_id);
+    let carried = carried(new.pay, &later);
+    let mut changes = field_changes("", new.contract.pay, new.pay);
     changes.extend(new.allowances.iter().filter_map(|(code, old, now)| {
         change(
             &format!("{}{code}", events::ALLOWANCE_FIELD),
-            old.and_then(money),
-            now.and_then(money),
+            old.map(|amount| amount.to_string()),
+            now.map(|amount| amount.to_string()),
         )
     }));
+    for moved in carried.iter().filter(|m| new.contract.runs_on(m.from)) {
+        changes.extend(field_changes(
+            &format!("{LATER_FIELD}{}:", moved.from),
+            moved.before,
+            moved.pay,
+        ));
+    }
     let line = events::append_with_reason(
         tx,
         new.employee_id,
@@ -400,20 +533,23 @@ pub async fn record(
         new.reason,
     )
     .await?;
-    let later = changes_after(tx, new.contract.contract_id, new.effective_from).await?;
     let own = DatedPay {
         from: new.effective_from,
         pay: new.pay,
     };
     let id = insert(tx, principal, new, own, line).await?;
-    let carried = carried(before, new.pay, &later);
     for change in &carried {
-        insert(tx, principal, new, *change, line).await?;
+        let row = DatedPay {
+            from: change.from,
+            pay: change.pay,
+        };
+        insert(tx, principal, new, row, line).await?;
     }
+    let paid = |moved: &MovedPay| new.contract.runs_on(moved.from);
     Ok(Recorded {
         id,
         history_event_id: line,
-        carried,
+        moved: carried.iter().copied().filter(paid).collect(),
     })
 }
 
@@ -458,22 +594,50 @@ mod tests {
         }
     }
 
-    fn on(month: u32, basic: i64, housing: i64) -> DatedPay {
-        DatedPay {
+    fn on(month: u32, now: PayAmounts, basic: Option<i64>, housing: Option<i64>) -> LaterChange {
+        LaterChange {
+            contract_id: Uuid::nil(),
             from: NaiveDate::from_ymd_opt(2027, month, 1).unwrap(),
-            pay: pay(basic, housing),
+            pay: now,
+            entered: EnteredAmounts {
+                basic_salary: basic,
+                housing_allowance: housing,
+                other_allowances: None,
+            },
+            allowances: BTreeMap::new(),
         }
     }
 
+    fn moved(new: PayAmounts, later: &[LaterChange]) -> Vec<(u32, PayAmounts)> {
+        let month = |m: &MovedPay| chrono::Datelike::month(&m.from);
+        carried(new, later)
+            .iter()
+            .map(|m| (month(m), m.pay))
+            .collect()
+    }
+
     #[test]
-    fn what_a_later_change_left_alone_follows_and_what_it_moved_stays() {
-        // May moved housing only, June nothing of the contract, July the basic.
-        let later = [on(5, 600, 200), on(6, 600, 200), on(7, 800, 200)];
+    fn what_was_not_entered_on_a_later_date_follows_and_what_was_stays() {
+        // May: housing entered. June: nothing of the contract. July: the basic entered.
+        let later = [
+            on(5, pay(600, 200), None, Some(200)),
+            on(6, pay(600, 200), None, None),
+            on(7, pay(800, 200), Some(800), None),
+        ];
         assert_eq!(
-            carried(pay(600, 150), pay(650, 170), &later),
-            vec![on(5, 650, 200), on(6, 650, 200)]
+            moved(pay(650, 170), &later),
+            vec![(5, pay(650, 200)), (6, pay(650, 200))]
         );
-        assert_eq!(carried(pay(600, 150), pay(600, 150), &later), vec![]);
-        assert_eq!(carried(pay(600, 150), pay(650, 150), &[]), vec![]);
+        assert_eq!(moved(pay(600, 150), &later), vec![]);
+        assert_eq!(moved(pay(650, 150), &[]), vec![]);
+    }
+
+    /// b970-2: the raise of June equals the pay before it only because April was mistyped.
+    #[test]
+    fn an_entered_amount_that_equals_the_one_before_it_stays() {
+        let later = [on(6, pay(700, 150), Some(700), None)];
+        assert_eq!(moved(pay(600, 150), &later), vec![]);
+        // The housing of the same row was not entered: it follows, the basic stays.
+        assert_eq!(moved(pay(600, 170), &later), vec![(6, pay(700, 170))]);
     }
 }

@@ -12911,6 +12911,8 @@ export interface components {
             history_event_id: string;
             /** Format: uuid */
             id: string;
+            /** @description Recorded for later already and paying another amount now, because it follows this change; by date. */
+            moved_later: components["schemas"]["MovedSalary"][];
             /** @description The open runs to calculate, by month. A trial run is not named here. */
             runs: components["schemas"]["SalaryChangeRun"][];
             /** @description The new pay, read on its first day. */
@@ -12927,7 +12929,7 @@ export interface components {
             /** @description `version` of the pay read for the day `effective_from`. */
             expected_version: string;
             housing_allowance: components["schemas"]["Money"];
-            /** @description What a later change moved stays, and this change is paid only until then; what it left alone follows. Needed when `later` is not empty. */
+            /** @description What was entered for a later date stays, and this change is paid only until then; the rest follows. Needed when `later` is not empty. */
             keep_later_changes?: boolean;
             other_allowances: components["schemas"]["Money"];
             /** @description 3-300 characters; kept in the employment history and the audit. */
@@ -13136,7 +13138,7 @@ export interface components {
         EmploymentChangeStatus: "SCHEDULED" | "APPLIED" | "CANCELLED" | "FAILED";
         /** @description One entry of an employee's employment history. */
         EmploymentEvent: {
-            /** @description The recurring allowances of a salary change are fields `allowance:<code>`, only for readers with payroll.run.read; for others the list may be empty. */
+            /** @description The recurring allowances of a salary change are fields `allowance:<code>`, only for readers with payroll.run.read; for others the list may be empty. `later:<date>:<field>` = the change moved this amount of a pay that was recorded for a later date already. */
             changes: components["schemas"]["FieldChange"][];
             created_at: components["schemas"]["Timestamp"];
             effective_date: components["schemas"]["CivilDate"];
@@ -15146,12 +15148,12 @@ export interface components {
         };
         /** @description Pay that is recorded already and starts after the day. */
         LaterSalary: {
-            /** @description What it pays from then on. A SALARY_CHANGE names only what it moves, the rest follows a change entered before it; empty when it moves only allowances that start then (their own item, kind ALLOWANCE). */
+            /** @description What it pays from then on. A SALARY_CHANGE names every amount entered on that date, also one that equals the pay before it: they stay, the rest follows a change from an earlier date. Empty when only allowances that start then were entered (their own item, kind ALLOWANCE). */
             amounts: components["schemas"]["LaterSalaryAmount"][];
             effective_from: components["schemas"]["CivilDate"];
             kind: components["schemas"]["LaterSalaryKind"];
         };
-        /** @description One amount of pay recorded for later. Code and names are those of the allowance, null for the other parts; amount 0 = no longer paid. */
+        /** @description One amount of pay recorded for later. Code and names are those of the allowance, null for the other parts (the names also when no row of the allowance is left); amount 0 = no longer paid. */
         LaterSalaryAmount: {
             amount: components["schemas"]["Money"];
             code: string | null;
@@ -17101,6 +17103,13 @@ export interface components {
         MovedDay: {
             date: components["schemas"]["CivilDate"];
             reason: components["schemas"]["ProbationPause"];
+        };
+        /** @description The contract pay from a later date on, after an earlier change moved it. */
+        MovedSalary: {
+            basic_salary: components["schemas"]["Money"];
+            effective_from: components["schemas"]["CivilDate"];
+            housing_allowance: components["schemas"]["Money"];
+            other_allowances: components["schemas"]["Money"];
         };
         /** @description The pre-check of one run. */
         MudadCheck: {
@@ -35921,7 +35930,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The recorded change, the pay on its first day and the open runs to calculate again. Past months keep their amounts; the month of `effective_from` is paid whole by the new pay. Needs people.employee.write and payroll.run.read, and payroll.component.manage when a recurring allowance changes (the whole company). 400 `reason` LENGTH (3-300), the amounts NEGATIVE or OUT_OF_RANGE, `salary` NO_CHANGE, `allowances` MISSING (details `allowance:<id>`) or TOO_MANY, `allowances[i].id` NOT_PAID_THEN or DUPLICATE, `allowances[i].name_ar` REQUIRED, NOT_ALLOWED, INVALID_VALUE, RESERVED_NAME or ALREADY_PAID; 404 unknown person; 409 `employee_id` OWN_RECORD; 409 `effective_from` MONTH_CLOSED (detail `closed_month:<YYYY-MM>` with the status REVIEWED, APPROVED, LOCKED or SKIPPED), NO_CONTRACT, BEFORE_CONTRACT_START, CONTRACT_ENDED or AFTER_LAST_WORKING_DAY; 409 `expected_version` STALE_VERSION; 409 `keep_later_changes` LATER_PAY_EXISTS (details `later_pay:<date>` SALARY_CHANGE, CONTRACT or ALLOWANCE, each followed by the halalas a month it pays from then on, `later_pay:<date>:<part>` with part BASIC_SALARY, HOUSING_ALLOWANCE, OTHER_ALLOWANCES or ALLOWANCE:<code>); what a later change of the same contract left alone follows this one; 409 `month` PAYROLL_BUSY (try again). Audited. */
+            /** @description The recorded change, the pay on its first day and the open runs to calculate again. Past months keep their amounts; the month of `effective_from` is paid whole by the new pay. Needs people.employee.write and payroll.run.read, and payroll.component.manage when a recurring allowance changes (the whole company). 400 `reason` LENGTH (3-300), the amounts NEGATIVE or OUT_OF_RANGE, `salary` NO_CHANGE, `allowances` MISSING (details `allowance:<id>`) or TOO_MANY, `allowances[i].id` NOT_PAID_THEN or DUPLICATE, `allowances[i].name_ar` REQUIRED, NOT_ALLOWED, INVALID_VALUE, RESERVED_NAME or ALREADY_PAID; 404 unknown person; 409 `employee_id` OWN_RECORD; 409 `effective_from` MONTH_CLOSED (detail `closed_month:<YYYY-MM>` with the status REVIEWED, APPROVED, LOCKED or SKIPPED), NO_CONTRACT, BEFORE_CONTRACT_START, CONTRACT_ENDED or AFTER_LAST_WORKING_DAY; 409 `expected_version` STALE_VERSION; 409 `keep_later_changes` LATER_PAY_EXISTS (details `later_pay:<date>` SALARY_CHANGE, CONTRACT or ALLOWANCE, each followed by the halalas a month it pays from then on, `later_pay:<date>:<part>` with part BASIC_SALARY, HOUSING_ALLOWANCE, OTHER_ALLOWANCES or ALLOWANCE:<code>); what was not entered for a later date of the same contract follows this one (`moved_later`); 409 `month` PAYROLL_BUSY (try again). Audited. */
             201: {
                 headers: {
                     [name: string]: unknown;

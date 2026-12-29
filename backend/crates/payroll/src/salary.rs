@@ -11,7 +11,7 @@
 //!   were paid outside and are never paid again here.
 //! - **What is recorded for later** (another change, a renewal, an allowance that starts) stays and wins from its own day:
 //!   409 [`LATER_PAY_EXISTS`] names the dates and the amounts they move until the caller says `keep_later_changes`. An amount of
-//!   the contract that a later change left as it was follows the new one (`people::pay_changes`); a renewal keeps its own.
+//!   the contract that was not entered on the later date follows the new one (`people::pay_changes`); a renewal keeps its own.
 //! - **Runs.** Every calculated run from that month on that pays him asks for a new calculation; the answer names the
 //!   open runs. The runs are held as a loan change holds them, so sending or locking one never passes this change.
 //! - **Two people at once.** `expected_version` is the version of the pay on the SAME date ([`salary_on`]); anything
@@ -105,8 +105,9 @@ impl LaterSalaryKind {
 pub struct LaterSalary {
     pub effective_from: CivilDate,
     pub kind: LaterSalaryKind,
-    /// What it pays from then on. A SALARY_CHANGE names only what it moves: the rest follows a change entered before it. Empty
-    /// when it moves only allowances that start then (their own item, kind ALLOWANCE).
+    /// What it pays from then on. A SALARY_CHANGE names every amount entered on that date, also one that equals the pay before
+    /// it: they stay, the rest follows a change from an earlier date. Empty when only allowances that start then were
+    /// entered (their own item, kind ALLOWANCE).
     pub amounts: Vec<LaterSalaryAmount>,
 }
 
@@ -126,7 +127,7 @@ pub enum SalaryPart {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct LaterSalaryAmount {
     pub part: SalaryPart,
-    /// Code and names of the allowance; null for the other parts.
+    /// Code and names of the allowance; null for the other parts. The names are null too when no row of the allowance is left.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub code: Option<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -148,13 +149,13 @@ impl LaterSalaryAmount {
         }
     }
 
-    fn of_allowance(component: &PayComponent, amount: Money) -> Self {
+    fn of_allowance(component: &PayComponent) -> Self {
         LaterSalaryAmount {
             part: SalaryPart::Allowance,
             code: Some(component.code.clone()),
             name_ar: Some(component.name_ar.clone()),
             name_en: Some(component.name_en.clone()),
-            amount,
+            amount: component.amount,
         }
     }
 
@@ -233,7 +234,7 @@ pub struct EmployeeSalaryChangeInput {
     pub reason: String,
     /// [`EmployeeSalary::version`] read for the day `effective_from`.
     pub expected_version: String,
-    /// What a later change moved stays, and this change is paid only until then; what it left alone follows. Needed when
+    /// What was entered for a later date stays, and this change is paid only until then; the rest follows. Needed when
     /// [`EmployeeSalary::later`] is not empty.
     #[serde(default)]
     pub keep_later_changes: bool,
@@ -252,6 +253,16 @@ pub struct SalaryChangeRun {
     pub needs_recalculation: bool,
 }
 
+/// The contract pay from a later date on, after an earlier change moved it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MovedSalary {
+    pub effective_from: CivilDate,
+    pub basic_salary: Money,
+    pub housing_allowance: Money,
+    pub other_allowances: Money,
+}
+
 /// A recorded salary change.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -259,6 +270,8 @@ pub struct EmployeeSalaryChange {
     pub id: Uuid,
     /// The new pay, read on its first day.
     pub salary: EmployeeSalary,
+    /// Recorded for later already and paying another amount now, because it follows this change; by date.
+    pub moved_later: Vec<MovedSalary>,
     /// The open runs to calculate, by month. A trial run that holds him asks for it too and is not named here.
     pub runs: Vec<SalaryChangeRun>,
     /// Its line in the employment history: the paper of the decision belongs to it (`/v1/files`, owner type
@@ -342,10 +355,7 @@ pub async fn change(
 
     let mut noted = Vec::with_capacity(moves.len());
     for step in &moves {
-        noted.push(
-            step.apply(&mut tx, employee_id, from, &state.components)
-                .await?,
-        );
+        noted.push(step.apply(&mut tx, employee_id, from, &state).await?);
     }
     let recorded = pay_changes::record(
         &mut tx,
@@ -360,6 +370,16 @@ pub async fn change(
         },
     )
     .await?;
+    let moved_later: Vec<MovedSalary> = recorded
+        .moved
+        .iter()
+        .map(|moved| MovedSalary {
+            effective_from: CivilDate::from_naive(moved.from),
+            basic_salary: Money::from_halalas(moved.pay.basic_salary),
+            housing_allowance: Money::from_halalas(moved.pay.housing_allowance),
+            other_allowances: Money::from_halalas(moved.pay.other_allowances),
+        })
+        .collect();
     let held: Vec<loans::PayRun> = runs
         .iter()
         .map(|(id, month, _)| loans::PayRun {
@@ -401,18 +421,7 @@ pub async fn change(
                 after["reason"] = json!(reason);
                 after["contract_pay_change_id"] = json!(recorded.id);
                 after["kept_later_changes"] = json!(state.later.len());
-                after["carried_to"] = recorded
-                    .carried
-                    .iter()
-                    .map(|later| {
-                        json!({
-                            "effective_from": CivilDate::from_naive(later.from),
-                            "basic_salary": later.pay.basic_salary,
-                            "housing_allowance": later.pay.housing_allowance,
-                            "other_allowances": later.pay.other_allowances,
-                        })
-                    })
-                    .collect();
+                after["moved_later"] = json!(moved_later);
                 after["runs_to_calculate"] =
                     json!(open.iter().map(|run| run.run_id).collect::<Vec<_>>());
                 after
@@ -431,6 +440,7 @@ pub async fn change(
     Ok(EmployeeSalaryChange {
         id: recorded.id,
         salary: after.shown(&all_runs, can_change_allowances)?,
+        moved_later,
         runs: open,
         history_event_id: recorded.history_event_id,
     })
@@ -482,6 +492,8 @@ struct State {
     /// Every recurring component of the person.
     components: Vec<PayComponent>,
     later: Vec<LaterSalary>,
+    /// See [`LaterPay::ended_allowances`].
+    ended_allowances: Vec<(NaiveDate, String)>,
     fingerprint: String,
 }
 
@@ -497,13 +509,14 @@ impl State {
             ))
         });
         let recorded = pay_changes::later_pay(tx, employee_id, &contract, on).await?;
-        let later = later_salaries(on, contract.pay, &recorded, &components);
+        let later = later_salaries(on, &recorded, &components);
         Ok(State {
             employee_id,
             on,
             contract,
             components,
             later,
+            ended_allowances: recorded.ended_allowances,
             fingerprint: pay_changes::fingerprint(tx, employee_id).await?,
         })
     }
@@ -599,52 +612,71 @@ impl State {
     }
 }
 
-/// What starts after `on`, by date and kind: a change with what it moves, a contract with its whole pay, an allowance.
+/// What starts after `on`, by date and kind: a change with what was entered, a contract with its whole pay, an allowance.
 fn later_salaries(
     on: NaiveDate,
-    now: PayAmounts,
     recorded: &LaterPay,
     components: &[PayComponent],
 ) -> Vec<LaterSalary> {
-    let parts = |pay: PayAmounts| {
-        [
-            (SalaryPart::BasicSalary, pay.basic_salary),
-            (SalaryPart::HousingAllowance, pay.housing_allowance),
-            (SalaryPart::OtherAllowances, pay.other_allowances),
-        ]
-    };
     let mut later: BTreeMap<(NaiveDate, LaterSalaryKind), Vec<LaterSalaryAmount>> = BTreeMap::new();
-    let mut before = now;
     for change in &recorded.changes {
-        let moved = parts(before)
-            .into_iter()
-            .zip(parts(change.pay))
-            .filter(|(old, new)| old != new)
-            .map(|(_, (part, amount))| LaterSalaryAmount::of_contract(part, amount));
-        // An allowance that ends the day before it and does not go on.
-        let ended = components
-            .iter()
-            .filter(|c| {
-                c.effective_to
-                    .is_some_and(|last| last.as_naive().succ_opt() == Some(change.from))
-                    && !components
-                        .iter()
-                        .any(|next| next.code == c.code && valid_on(next, change.from))
+        let entered = [
+            (SalaryPart::BasicSalary, change.entered.basic_salary),
+            (
+                SalaryPart::HousingAllowance,
+                change.entered.housing_allowance,
+            ),
+            (SalaryPart::OtherAllowances, change.entered.other_allowances),
+        ];
+        let entered = entered.into_iter().filter_map(|(part, amount)| {
+            amount.map(|amount| LaterSalaryAmount::of_contract(part, amount))
+        });
+        // The allowances that end there: entered so, or by their own last day.
+        let said = change.allowances.iter().filter(|(_, now)| now.is_none());
+        let last = components.iter().filter(|c| {
+            c.effective_to
+                .is_some_and(|last| last.as_naive().succ_opt() == Some(change.from))
+        });
+        let ended: BTreeSet<&str> = said
+            .map(|(code, _)| code.as_str())
+            .chain(last.map(|c| c.code.as_str()))
+            .filter(|code| {
+                !components
+                    .iter()
+                    .any(|c| c.code == *code && valid_on(c, change.from))
             })
-            .map(|c| LaterSalaryAmount::of_allowance(c, Money::ZERO));
+            .collect();
+        let ended = ended.into_iter().map(|code| {
+            let names = components.iter().find(|c| c.code == code);
+            LaterSalaryAmount {
+                part: SalaryPart::Allowance,
+                code: Some(code.to_owned()),
+                name_ar: names.map(|c| c.name_ar.clone()),
+                name_en: names.map(|c| c.name_en.clone()),
+                amount: Money::ZERO,
+            }
+        });
         later.insert(
             (change.from, LaterSalaryKind::SalaryChange),
-            moved.chain(ended).collect(),
+            entered.chain(ended).collect(),
         );
-        before = change.pay;
     }
     for contract in &recorded.contracts {
         later
             .entry((contract.from, LaterSalaryKind::Contract))
             .or_insert_with(|| {
-                parts(contract.pay)
-                    .map(|(part, amount)| LaterSalaryAmount::of_contract(part, amount))
-                    .to_vec()
+                let pay = contract.pay;
+                vec![
+                    LaterSalaryAmount::of_contract(SalaryPart::BasicSalary, pay.basic_salary),
+                    LaterSalaryAmount::of_contract(
+                        SalaryPart::HousingAllowance,
+                        pay.housing_allowance,
+                    ),
+                    LaterSalaryAmount::of_contract(
+                        SalaryPart::OtherAllowances,
+                        pay.other_allowances,
+                    ),
+                ]
             });
     }
     for c in components
@@ -654,7 +686,7 @@ fn later_salaries(
         later
             .entry((c.effective_from.as_naive(), LaterSalaryKind::Allowance))
             .or_default()
-            .push(LaterSalaryAmount::of_allowance(c, c.amount));
+            .push(LaterSalaryAmount::of_allowance(c));
     }
     later
         .into_iter()
@@ -702,7 +734,7 @@ fn refuse_closed(runs: &[PersonRun]) -> Result<(), AppError> {
 
 fn later_exists(later: &[LaterSalary]) -> AppError {
     let mut error = conflict(
-        "Pay is recorded that starts after this date. What it changes stays, and this change is paid only until then.",
+        "Pay is recorded that starts after this date. What was entered for it stays, and this change is paid only until then.",
         "keep_later_changes",
         LATER_PAY_EXISTS,
     );
@@ -821,7 +853,7 @@ impl AllowanceMove {
         tx: &mut TenantTx,
         employee_id: Uuid,
         from: NaiveDate,
-        all: &[PayComponent],
+        state: &State,
     ) -> Result<(String, Option<i64>, Option<i64>), AppError> {
         match self {
             AllowanceMove::Change { from: old, amount } => {
@@ -842,11 +874,18 @@ impl AllowanceMove {
                 ))
             }
             AllowanceMove::Add { named, amount } => {
-                // The same allowance recorded for later takes over on its day: never paid twice.
-                let to = all
+                // The same allowance recorded for later takes over on its day: never paid twice. One that a later change ends
+                // ends there too, also when an earlier change took it away in between.
+                let starts = state
+                    .components
                     .iter()
-                    .filter(|c| c.code == named.code && c.effective_from.as_naive() > from)
-                    .map(|c| c.effective_from.as_naive())
+                    .filter(|c| c.code == named.code)
+                    .map(|c| c.effective_from.as_naive());
+                let ends = state.ended_allowances.iter();
+                let ends = ends.filter(|(_, code)| *code == named.code);
+                let to = starts
+                    .chain(ends.map(|(day, _)| *day))
+                    .filter(|day| *day > from)
                     .min()
                     .and_then(|start| start.pred_opt());
                 components::insert(tx, employee_id, named, *amount, from, to).await?;

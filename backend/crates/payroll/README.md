@@ -88,10 +88,14 @@ deleted one, with its events oldest first: time, who (his employee record; null 
   allowances (the old row ends the day before, a new one starts), the runs marked stale, one audit event `payroll.salary.change`.
 - **No day splitting.** A month is paid whole by what is in force on the person's last paid day of it, as for a new contract. A
   change on the 15th therefore pays the whole month by the new pay.
+- An allowance stops where the contract's pay stops: both are read on the last day of the person, his contract or the month,
+  whichever comes first (q970-10).
+- `tests/salary_db.rs` compares generated sequences of changes with the rule above (`SALARY_SEQUENCES=<first>..<last>`).
 - **Closed months**: the date must lie after the last month whose run pays him and is sent, approved, locked or SKIPPED (409
   `MONTH_CLOSED`, `time_locks::runs_paying`). Trial runs do not count.
 - **Later pay** (a later change, contract or allowance): 409 `LATER_PAY_EXISTS` with the amounts it moves (`later[]` of the read has the
-  same) until `keep_later_changes`. What a later change moved stays; what it left alone follows the new pay (q970-2).
+  same) until `keep_later_changes`. What was entered for a later date
+  stays and is always named, also when it equals the pay before it; the rest follows and is named in `moved_later` (b970-2, q970-12).
 - `expected_version` belongs to one date: read the salary again when the date changes.
 - Rights: `people.employee.write` + `payroll.run.read`, and `payroll.component.manage` when an allowance changes, company-wide. Never
   one's own (409 `OWN_RECORD`).

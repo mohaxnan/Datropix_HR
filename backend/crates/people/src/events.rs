@@ -78,7 +78,8 @@ pub struct EmploymentEvent {
     pub event_type: EmploymentEventType,
     pub effective_date: CivilDate,
     /// The recurring allowances of a salary change are fields `allowance:<code>`, only for readers with
-    /// `payroll.run.read`; for others the list may be empty.
+    /// `payroll.run.read`; for others the list may be empty. `later:<date>:<field>` = the change moved this amount of a pay that
+    /// was recorded for a later date already.
     pub changes: Vec<FieldChange>,
     /// Why, when the line comes from a dated employment change or a salary change from a date; null otherwise.
     pub reason: Option<String>,

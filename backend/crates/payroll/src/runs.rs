@@ -1992,7 +1992,11 @@ pub(crate) async fn months_of(
         .await?;
     let last_days: Vec<(Uuid, NaiveDate)> = employees
         .iter()
-        .map(|e| (e.id, e.end_date.map_or(to, |end| end.min(to))))
+        // As the contract's own pay (`people::payroll::employees_for_period`): never one that starts after his contract (q970-10).
+        .map(|e| {
+            let ends = [e.end_date, e.contract_end].into_iter().flatten();
+            (e.id, ends.fold(to, NaiveDate::min))
+        })
         .collect();
     let recurring = crate::components::recurring_on(tx, &last_days).await?;
     let mut people = Vec::with_capacity(employees.len());

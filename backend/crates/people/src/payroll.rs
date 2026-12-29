@@ -48,6 +48,8 @@ pub struct PayrollEmployee {
     pub hire_date: NaiveDate,
     pub end_date: Option<NaiveDate>,
     pub legal_entity_id: Uuid,
+    /// The last day of [`Self::contract`], when it has one: nothing dated after it is paid.
+    pub contract_end: Option<NaiveDate>,
     /// `None` = no contract covers the period.
     pub contract: Option<ContractPay>,
     /// GOSI contribution periods before 2024-07-03 anywhere (T-0244 S8); `None` = unknown.
@@ -98,7 +100,7 @@ pub async fn employees_for_period(
 ) -> Result<Vec<PayrollEmployee>, AppError> {
     let rows = sqlx::query(concat!(
         "SELECT e.id, e.employee_code, e.nationality, e.hire_date, e.end_date, e.legal_entity_id, \
-                e.gosi_prior_periods, c.id AS contract_id, c.weekly_hours, ",
+                e.gosi_prior_periods, c.id AS contract_id, c.end_date AS contract_end, c.weekly_hours, ",
         pay_columns!("c", "pay"),
         " \
          FROM employees e \
@@ -148,6 +150,7 @@ pub async fn employees_for_period(
                 hire_date: row.try_get("hire_date")?,
                 end_date: row.try_get("end_date")?,
                 legal_entity_id: row.try_get("legal_entity_id")?,
+                contract_end: row.try_get("contract_end")?,
                 contract,
                 gosi_prior_periods: row.try_get("gosi_prior_periods")?,
             })
