@@ -10,7 +10,7 @@
 //   contract (job contract)                     needed when rust is, or when packages/api-client/ or the root
 //            package.json / package-lock.json changed (the contract check runs `npm ci` and type-checks the
 //            generated client).
-//   node     (job node)                         needed unless every non-docs path is under backend/ AND none of
+//   node     (jobs node, node-test)             needed unless every non-docs path is under backend/ AND none of
 //            them is a backend file the web/packages code reads. Web tests DO read backend sources (e.g.
 //            web/src/modules/roles/rolesModel.test.ts reads backend/crates/access/src/catalog.rs), so the list is
 //            computed from the tree, never hand-kept: every `backend/<path>` text in a tracked non-markdown file
