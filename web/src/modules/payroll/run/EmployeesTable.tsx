@@ -218,6 +218,11 @@ export function EmployeesTable({
     const held = payslip.lines.some(({ code }) => code === HOLD_ITEM);
     return { held, onChoose: () => onSalary({ id: payslip.employee_id, name }, held) };
   };
+  /** As the stop of his salary: only in the new view. */
+  const editSalaryOf = (id: string) => {
+    const { onEditSalary } = month;
+    return onEditSalary && view.design === 'new' ? () => onEditSalary(drawerPerson(id)) : null;
+  };
   /** Nothing is added for somebody the run does not pay. */
   const addFor = (id: string, name: string) => (isLeftOut(id) ? null : (onAdd?.(id, name) ?? null));
   const everybody = all
@@ -448,7 +453,7 @@ export function EmployeesTable({
     const carried = carriedOf(payslip);
     return {
       money: money.map((code) => t(`money.short.${code}`)),
-      general: [...own.filter((code) => !money.includes(code)).map((code) => warningText(t, payslip, code)), ...(noBank ? [noBank] : [])],
+      general: [...(month.newSalaries.has(id) ? [t('editSalary.rowNote')] : []), ...own.filter((code) => !money.includes(code)).map((code) => warningText(t, payslip, code)), ...(noBank ? [noBank] : [])],
       facts: [
         ...(days ? [days] : []),
         ...(carried.length > 0
@@ -709,6 +714,7 @@ export function EmployeesTable({
                               employeeId={payslip.employee_id}
                               whoseIds={`${rowNameId(payslip.employee_id)} ${rowCodeId(payslip.employee_id)}`}
                               onOpen={() => setPanel(person)}
+                              onEditSalary={editSalaryOf(payslip.employee_id)}
                               salary={salaryOf(payslip, name)}
                             />
                           </div>
@@ -829,6 +835,7 @@ export function EmployeesTable({
                               employeeId={payslip.employee_id}
                               whoseIds={`${rowNameId(payslip.employee_id)} ${rowCodeId(payslip.employee_id)}`}
                               onOpen={() => setPanel(person)}
+                              onEditSalary={editSalaryOf(payslip.employee_id)}
                               salary={salaryOf(payslip, name)}
                             />
                           </div>
