@@ -55,7 +55,7 @@ async function loansFromRow(api: Api, user: User) {
   const details = await drawer(api.person.full_name_ar);
   await user.click(details.getByText('المزيد عن راتبه هذا الشهر'));
   await user.click(details.getByRole('button', { name: 'السلف' }));
-  const panel = await drawer('خصومات السلف');
+  const panel = await drawer('خصومات القروض');
   await panel.findAllByRole('region');
   return panel;
 }
@@ -121,7 +121,7 @@ describe('the loans after a tool was used', () => {
     await openLoans(api, user, withLoan[0]);
     const name = (id: string) => api.people.employees.find((one) => one.id === id)!.full_name_ar;
     for (const [index, id] of withLoan.entries()) {
-      const panel = await drawer('خصومات السلف');
+      const panel = await drawer('خصومات القروض');
       expect(await panel.findByText(name(id))).toBeInTheDocument();
       const next = panel.getByRole('button', { name: 'الموظف التالي' });
       expect(next).toHaveAttribute('aria-disabled', String(index === withLoan.length - 1));

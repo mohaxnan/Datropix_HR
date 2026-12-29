@@ -123,6 +123,10 @@ describe('filters', () => {
     // Of one fact any value is enough.
     expect(passes(one, { payment: ['NO_BANK_ACCOUNT', 'BANK_TRANSFER'] })).toBe(true);
     expect(passes(one, { payment: [] })).toBe(true);
+    // Paid in cash is not "no bank account", though the server's method says so (T-0279 S2d F8).
+    const cash = { ...other, salary_destination: 'CASH' } as PayslipEmployee;
+    expect(passes(cash, { payment: ['CASH'] })).toBe(true);
+    expect(passes(cash, { payment: ['NO_BANK_ACCOUNT'] })).toBe(false);
     expect(passes(other, { department: [NOT_RECORDED] })).toBe(true);
     expect([one, other, undefined].map((person) => passes(person, { nationality: [NON_SAUDI] }))).toEqual([true, false, false]);
     const words = { notRecorded: 'None', nonSaudi: 'Others' };

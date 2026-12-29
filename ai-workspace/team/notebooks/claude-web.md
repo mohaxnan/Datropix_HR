@@ -1,6 +1,5 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-28 (T-0237 web review follow-ups, branch `task/T-0237-policy-web-followups`, PR open)
 > Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-28 (T-0254 S5 web 2: the team calendar reads `GET /v1/leave/calendar`, stacked on #901)
 
 ## 1. My area (what I own, what I must not touch)
@@ -2169,6 +2168,17 @@
 - A test that mocks `requestAnimationFrame` clears its timers and restores it in `onTestFinished`, or a toast frame fires after the page is gone.
 - Unit tests render without the theme scope, so they show "ر.س" where the page shows the riyal symbol: check the symbol in the browser.
 
+## 2026-12-30 — T-0278 S6: edit salary (branch `task/T-0278-s6-edit-salary`, on main with #970)
+- `run/salary/`: `salaryModel.ts` (typed amounts, effects, refusals), `saveSalary.ts` (saving and lost answers), `EditSalary.tsx` (drawer). Allowances are keyed by code: a change gives them a new id.
+- `src/mocks/salaryChangeMock.ts` holds the rules of the server; `changeSalary` there is "somebody else saves meanwhile" in a test.
+- The contract shows today's pay. For another day ask `GET /v1/payroll/employees/{id}/salary?on=`; a renewal uses the contract's last day.
+- The scratchpad is shared by sessions that run at once: keep pid files, logs and pictures in a folder of your own, and check port and folder of a process before stopping it.
+- What a dated amount does to a month is decided per part (`countsInRun`, `effectsOf`), on the last paid day; test such sentences against a port of the server's rule, with generated cases, not examples.
+- A typed number is stored in one order and drawn in another: a space between digits beside right-to-left text or marks swaps the groups. `lib/numbers.test.ts` holds a port of the bidi rules for such questions.
+- Payroll says «الخصومات» (approved design); «الاستقطاعات» only as the title of the ring in the run report.
+- `DrawerForm` asks before typed values are dropped; pass `unsaved` when "something changed" is not enough. A `fieldset disabled` takes the focus away: it is given back there.
+- After editing a locale file by script, look at the diff: the same key name exists in several blocks.
+
 ## 2026-12-30 — T-0280 S1: payroll settings menu and pay group pages (branch `task/T-0280-s1-settings-menu`)
 - `isPaySettingsPath` decides both the look and the menu; a new payroll settings page goes there and in `menuModel.partOf`.
 - `/v1/payroll/months/overview` counts only groups that are on: an off group has no number, say so. The names of a group come from its latest calculated run.
@@ -2183,6 +2193,7 @@
 - Money inside a translated sentence: `<RiyalText>{t(...)}</RiyalText>`; an aria-label keeps the letters. A test then reads such a sentence with `toHaveTextContent`, not `getByText`.
 - `Riyal` is plain inline text (no flex: copying a sentence then breaks its line). Typed text inside a `RiyalText` sentence goes through `typed(...)`.
 - The mock API runs in the page: for pictures of a failure, change the served `loansApi.ts` with a Playwright route (add a line break first, the file ends in a comment).
+- 2026-12-30 T-0279 S2d: a refusal text can stand above a list of saved changes, so it speaks of "this change", never of "nothing" (test over all codes in `loansModel.test.ts`). Warnings of a payslip go through `warningText(…, open)`: a closed run has its own wording (`warningClosed`). Cash = `payMethodOf`, not `payment_method`.
 
 ## 2026-12-30 — T-0281: side menu to the approved design (branch `task/T-0281-side-menu`)
 - A page joins the menu in `app/layout/navModel.ts` (its section, or `also` for a page without a link). Sections without a page are not listed; their places are in the card.

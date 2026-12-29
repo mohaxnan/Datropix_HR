@@ -51,7 +51,7 @@ Rights are the same as before for every link (`routePermissions.ts`, not changed
 | الحضور والانصراف | الحضور اليومي، قرارات الحضور اليومية، كشف الحضور الشهري، جدول الدوام، البصمات، حضوري، الاستئذان، طلبات العمل الإضافي | `/time/board`, `/issues`, `/sheet`, `/roster`, `/punches`, `/attendance`, `/short-absences`, `/overtime-requests` | الحضور والإجازات | same |
 | الرواتب | مسيرات الرواتب | `/payroll/runs` | مسير الرواتب | مسير الرواتب |
 | الرواتب | مستحقات نهاية الخدمة | `/eos/settlements` | مسير الرواتب | المخالصة النهائية |
-| الرواتب | شهر الرواتب، تصحيحات القسائم، أسماء الإضافات والحسميات، السلف | `/payroll/month`, `/corrections`, `/names`, `/loans/manage` | مسير الرواتب | same |
+| الرواتب | شهر الرواتب، تصحيحات القسائم، أسماء الإضافات والخصومات، السلف | `/payroll/month`, `/corrections`, `/names`, `/loans/manage` | مسير الرواتب | same |
 | — | التقارير | `/reports` | مركز التحليلات (the entry itself) | مركز التحليلات |
 | إدارة الشركة | الإعدادات | `/admin/settings` | foot of the menu | same |
 

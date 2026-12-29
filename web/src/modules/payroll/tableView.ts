@@ -1,6 +1,6 @@
 import type { RunItem } from './payrollModel';
 import type { PayslipEmployee } from './payrollTypes';
-import { ROW_FACTS, type RowFact, factNames } from './runSelectionModel';
+import { ROW_FACTS, type RowFact, factNames, payMethodOf } from './runSelectionModel';
 
 // How one person looks at the run's table (T-0201): which columns, in which order, sorted by what, whom.
 
@@ -115,7 +115,7 @@ const SAUDI = 'SAU';
 /** What a person is filtered by. Two departments with the same names count as one. */
 export function filterKey(person: PayslipEmployee | undefined, fact: FilterFact): string {
   if (!person) return NOT_RECORDED;
-  if (fact === 'payment') return person.payment_method;
+  if (fact === 'payment') return payMethodOf(person);
   if (fact === 'nationality') return person.nationality || NOT_RECORDED;
   const [ar, en] = factNames(person, fact);
   return ar || en ? JSON.stringify([ar, en]) : NOT_RECORDED;

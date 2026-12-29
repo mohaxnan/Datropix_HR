@@ -65,7 +65,7 @@ describe('reopening a locked run (T-0244 S2)', () => {
     const api = setup();
     const { user, dialog } = await openDialog(api);
     expect(dialog.getByText(/لا يرى الموظفون قسيمة هذا الشهر/)).toBeInTheDocument();
-    expect(dialog.getByText(/حجزًا على الراتب بأمر محكمة/)).toBeInTheDocument();
+    expect(dialog.getByText(/حجزًا على الراتب بأمر محكمة، أو ردّ مبالغ جزاءات/)).toBeInTheDocument();
 
     await user.click(dialog.getByRole('button', { name: CONFIRM }));
     expect(dialog.getByText('اكتب سبب إعادة الفتح.')).toBeInTheDocument();

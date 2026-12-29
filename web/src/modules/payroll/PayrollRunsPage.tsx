@@ -2,7 +2,7 @@ import { BanknoteIcon, SearchIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, navigate, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
-import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
+import { ApiFailureState, DeniedState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage, Input } from '@/components/ui/field';
 import { useTodayCivilDate } from '@/lib/date';
@@ -40,6 +40,8 @@ export function PayrollRunsPage() {
   useEffect(() => {
     if (toGroup) navigate(PAYROLL_PATHS.groupRuns(toGroup), { replace: true });
   }, [toGroup]);
+  const mayRead = usePermissions().can(PERMISSION.payrollRunRead);
+  if (!mayRead) return <DeniedState />;
   if (toGroup) return <LoadingState label={t('landing.title')} />;
   return <Landing query={query} only={readGroupState(search)} />;
 }

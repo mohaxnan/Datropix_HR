@@ -386,6 +386,28 @@ describe('one amount', () => {
     expect(panel.getByText(/تغيّر ما أُدخل بعد آخر حساب/)).toBeInTheDocument();
   });
 
+  it('closing a form asks before typed values are dropped, and only then (q978-1)', async () => {
+    const api = await setup({ entries: [{ who: 0 }] });
+    const { user } = api.show();
+    await user.click((await api.row(0)).getByRole('button', { name: /^50\.00 .*\(فاتورة هاتف، / }));
+    const panel = await drawer('فاتورة هاتف');
+    await user.click(panel.getByRole('button', { name: 'تعديل' }));
+    await drawer('تعديل: فاتورة هاتف');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'تعديل: فاتورة هاتف' })).toBeNull());
+    await user.click(panel.getByRole('button', { name: 'تعديل' }));
+    const form = await drawer('تعديل: فاتورة هاتف');
+    await user.type(form.getByLabelText(/^سبب التعديل/), 'سبب');
+    await user.keyboard('{Escape}');
+    const question = within(await screen.findByRole('dialog', { name: 'إغلاق دون حفظ؟' }));
+    await user.click(question.getByRole('button', { name: 'متابعة الكتابة' }));
+    expect(form.getByLabelText(/^سبب التعديل/)).toHaveValue('سبب');
+    await user.keyboard('{Escape}');
+    await user.click(within(await screen.findByRole('dialog', { name: 'إغلاق دون حفظ؟' })).getByRole('button', { name: 'إغلاق دون حفظ' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'تعديل: فاتورة هاتف' })).toBeNull());
+    expect(await drawer('فاتورة هاتف')).toBeTruthy();
+  });
+
   it('the edit form reads a comma only between thousands, and says what it understood', async () => {
     const api = await setup({ entries: [{ who: 0 }] });
     const { user } = api.show();
@@ -702,7 +724,7 @@ describe('on a phone, where the table has no column for an item', () => {
   it('its add form says the amount that will be saved', async () => {
     const api = await setup();
     const { user } = api.show();
-    await user.click((await api.row(1)).getByRole('button', { name: /^أضف: حسم/ }));
+    await user.click((await api.row(1)).getByRole('button', { name: /^أضف: خصم/ }));
     const form = within(await screen.findByRole('dialog'));
     await user.type(form.getByLabelText(/^المبلغ/), '1250.5');
     expect(form.getByText(/^المبلغ الذي سيُحفظ/)).toHaveTextContent('المبلغ الذي سيُحفظ: 1,250.50 ر.س');

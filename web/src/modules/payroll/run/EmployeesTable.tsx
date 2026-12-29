@@ -15,6 +15,7 @@ import { AmountButton, AmountPanel, TotalPanel } from '../AmountPanel';
 import type { ItemGroups } from '../amountParts';
 import { useCarryReason } from '../CarriedForward';
 import { type Band, extraOffered, groupTotal, groupedColumns, groupedItems, rowGroupTotals, runGroupTotals, totalAmount } from '../groupedTable';
+import { isOpenRun } from '../entryMonth';
 import { moneyWarnings } from '../MoneyWarnings';
 import { payrollApi } from '../payrollApi';
 import {
@@ -41,7 +42,7 @@ import { leftRowOf, useReturnToRow } from '../returnToRow';
 import { type ChangedEntry, uncalculatedChanges } from '../runEntries';
 import { RunRowMenu } from '../RunRowMenu';
 import { PrintResult, usePayslipPrint } from '../RunSelection';
-import { ROW_FACTS, type RowFact, factText, sendsFact } from '../runSelectionModel';
+import { ROW_FACTS, type RowFact, factText, payMethodOf, sendsFact } from '../runSelectionModel';
 import { RunTableActions } from '../RunTableActions';
 import { AddEntryButton, EntryMarks, PhoneEntries } from '../RunTableEntries';
 import { type FilterCheck, SortButton, TableTools, ariaSort, type useTableView } from '../RunTableView';
@@ -233,6 +234,11 @@ export function EmployeesTable({
     if (!onSalary || view.design !== 'new') return null;
     const held = payslip.lines.some(({ code }) => code === HOLD_ITEM);
     return { held, onChoose: () => onSalary({ id: payslip.employee_id, name }, held) };
+  };
+  /** As the stop of his salary: only in the new view. */
+  const editSalaryOf = (id: string) => {
+    const { onEditSalary } = month;
+    return onEditSalary && view.design === 'new' ? () => onEditSalary(drawerPerson(id)) : null;
   };
   /** Nothing is added for somebody the run does not pay. */
   const addFor = (id: string, name: string) => (isLeftOut(id) ? null : (onAdd?.(id, name) ?? null));
@@ -475,12 +481,17 @@ export function EmployeesTable({
     const id = payslip.employee_id;
     const own = signWarnings(payslip);
     const money = moneyWarnings(payslip);
-    const noBank = people.get(id)?.payment_method === 'NO_BANK_ACCOUNT' && !own.includes('NO_IBAN') && !factColumns.includes('payment') ? factOf(id, 'payment') : null;
+    const known = people.get(id);
+    const noBank = known && payMethodOf(known) === 'NO_BANK_ACCOUNT' && !own.includes('NO_IBAN') && !factColumns.includes('payment') ? factOf(id, 'payment') : null;
     const days = payslip.work_days && hasDayChanges(payslip.work_days) && !factColumns.includes('workDays') ? daysOf(payslip) : null;
     const carried = carriedOf(payslip);
     return {
       money: money.map((code) => t(`money.short.${code}`)),
-      general: [...own.filter((code) => !money.includes(code)).map((code) => warningText(t, payslip, code)), ...(noBank ? [noBank] : [])],
+      general: [
+        ...(month.newSalaries.has(id) ? [t('editSalary.rowNote')] : []),
+        ...own.filter((code) => !money.includes(code)).map((code) => warningText(t, payslip, code, isOpenRun(run))),
+        ...(noBank ? [noBank] : []),
+      ],
       facts: [
         ...(days ? [days] : []),
         ...(carried.length > 0
@@ -757,6 +768,7 @@ export function EmployeesTable({
                               employeeId={payslip.employee_id}
                               whoseIds={`${rowNameId(payslip.employee_id)} ${rowCodeId(payslip.employee_id)}`}
                               onOpen={() => setPanel(person)}
+                              onEditSalary={editSalaryOf(payslip.employee_id)}
                               salary={salaryOf(payslip, name)}
                             />
                           </div>
@@ -877,6 +889,7 @@ export function EmployeesTable({
                               employeeId={payslip.employee_id}
                               whoseIds={`${rowNameId(payslip.employee_id)} ${rowCodeId(payslip.employee_id)}`}
                               onOpen={() => setPanel(person)}
+                              onEditSalary={editSalaryOf(payslip.employee_id)}
                               salary={salaryOf(payslip, name)}
                             />
                           </div>

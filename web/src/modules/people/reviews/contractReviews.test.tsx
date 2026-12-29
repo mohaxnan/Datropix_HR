@@ -6,7 +6,9 @@ import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createReviewDb, seedContractReviews } from '@/mocks/contractReviewHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb, employeeId } from '@/mocks/peopleData';
+import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { salariesOf } from '@/mocks/salaryChangeMock';
 import { renderScreen } from '@/test/fakeApi';
 import { EmployeeProfilePage } from '../EmployeeProfilePage';
 import { ContractReviewsPage } from './ContractReviewsPage';
@@ -203,6 +205,52 @@ describe('contract and probation decisions: deciding', () => {
       probation_end_date: null,
       basic_salary: 1000000,
       housing_allowance: 225000,
+    });
+  });
+
+  describe('a pay that changes before the last day of the contract (T-0278, q970-8)', () => {
+    /** Majed is paid 9,000 today, and 9,500 from 20 January on; his contract ends on 4 February. */
+    async function renewal(permissions: typeof HR) {
+      const { db } = mockApi();
+      const contract = db.contracts.get(employeeId(8))![0]!;
+      const pay = { basic_salary: 950_000, housing_allowance: contract.housing_allowance, other_allowances: contract.other_allowances };
+      salariesOf(db).rows.set(contract.id, [{ no: 1, from: '2027-01-20', pay, entered: { basic_salary: 950_000 } }]);
+      contract.pay_is_dated = true;
+      const asked: string[] = [];
+      const listen = http.get('*/v1/payroll/employees/:id/salary', ({ request }) => void asked.push(new URL(request.url).searchParams.get('on')!));
+      const client = createMockApiClient([listen, ...createPeopleHandlers(db), ...createPayrollHandlers(createPayrollDb({ people: db }))]);
+      const { user } = renderScreen(<ContractReviewsPage />, { client, locale: 'en', permissions });
+      await user.click(await screen.findByRole('button', { name: 'Decide on Majed Altajribi' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Decision on Majed Altajribi' }));
+      await user.click(dialog.getByRole('radio', { name: /Renew the contract/ }));
+      return {
+        asked,
+        dialog,
+        renew: async () => {
+          await user.type(dialog.getByLabelText(/^Reason/), 'Renewed for two more years.');
+          await user.click(dialog.getByRole('button', { name: 'Record the decision' }));
+          expect(await screen.findByText(/^Recorded: the next contract of Majed Altajribi runs from/)).toBeInTheDocument();
+          return db.contracts.get(employeeId(8))![0]!;
+        },
+      };
+    }
+
+    it('fills the renewal with the pay of that last day', async () => {
+      const { asked, dialog, renew } = await renewal(grantedPermissions([PERMISSION.employeeRead, PERMISSION.employeeWrite, PERMISSION.eosExitManage, PERMISSION.payrollRunRead]));
+      expect(asked).toEqual(['2027-02-04']);
+      const basic = dialog.getByLabelText(/^Basic salary/);
+      expect(basic).toHaveValue('9500');
+      expect(basic).toHaveAccessibleDescription(/^Pay on the last day of this contract: .*9,500/);
+      expect(await renew()).toMatchObject({ basic_salary: 950_000, housing_allowance: 225_000 });
+    });
+
+    it('a reader who may not read the pay of a day gets empty boxes and is told what empty means', async () => {
+      const { asked, dialog, renew } = await renewal(HR);
+      expect(asked).toEqual([]);
+      const basic = dialog.getByLabelText(/^Basic salary/);
+      expect(basic).toHaveValue('');
+      expect(basic).toHaveAccessibleDescription(/Empty: that pay is kept\.$/);
+      expect(await renew()).toMatchObject({ basic_salary: 950_000, housing_allowance: 225_000 });
     });
   });
 

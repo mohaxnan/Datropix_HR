@@ -104,6 +104,7 @@ export function nextPeriodPreview(
 // --- the decision form ---------------------------------------------------------------------------
 
 export const RENEWAL_FIELDS = ['contract_type', 'end_date', 'weekly_hours', 'basic_salary', 'housing_allowance', 'other_allowances'] as const;
+const MONEY_FIELDS = ['basic_salary', 'housing_allowance', 'other_allowances'] as const;
 export type RenewalField = (typeof RENEWAL_FIELDS)[number];
 export type RenewalValues = Record<RenewalField, string>;
 export type DecisionField = 'decision' | 'reason' | 'last_working_day' | RenewalField;
@@ -155,22 +156,25 @@ export function notRenewEarly(row: Pick<ReviewRow, 'due_date'>, lastDay: string,
   return row.due_date >= today && isCivilDate(day) && day >= today && day < row.due_date;
 }
 
-export function emptyRenewal(contract: Contract | null): RenewalValues {
+/** The three amounts of a contract. */
+export type ContractPay = Pick<Contract, (typeof MONEY_FIELDS)[number]>;
+
+/** `pay` = what a renewal goes on with: the pay of the contract's last day; null = not known here, and the boxes stay empty. */
+export function emptyRenewal(contract: Contract | null, pay: ContractPay | null = contract): RenewalValues {
   return {
     contract_type: 'FIXED',
     end_date: '',
     weekly_hours: contract ? String(contract.weekly_hours) : '',
-    basic_salary: contract ? halalasToRiyals(contract.basic_salary) : '',
-    housing_allowance: contract ? halalasToRiyals(contract.housing_allowance) : '',
-    other_allowances: contract ? halalasToRiyals(contract.other_allowances) : '',
+    basic_salary: pay ? halalasToRiyals(pay.basic_salary) : '',
+    housing_allowance: pay ? halalasToRiyals(pay.housing_allowance) : '',
+    other_allowances: pay ? halalasToRiyals(pay.other_allowances) : '',
   };
 }
 
-export function emptyDecision(contract: Contract | null, decision: ReviewDecision | '' = ''): DecisionValues {
-  return { decision, reason: '', last_working_day: '', renewal: emptyRenewal(contract) };
+export function emptyDecision(contract: Contract | null, decision: ReviewDecision | '' = '', pay: ContractPay | null = contract): DecisionValues {
+  return { decision, reason: '', last_working_day: '', renewal: emptyRenewal(contract, pay) };
 }
 
-const MONEY_FIELDS = ['basic_salary', 'housing_allowance', 'other_allowances'] as const;
 const codePoints = (text: string) => [...text].length;
 
 /** An empty term means "as in the contract renewed" (not sent); only what is typed is checked. */
@@ -215,7 +219,10 @@ export function validateDecision(
   return errors;
 }
 
-/** Only the terms that differ from the contract renewed are sent: an unset value is taken from it by the server. */
+/**
+ * Only the terms that differ from the contract renewed are sent: an unset value is taken from it by the server. Its amounts are
+ * today's, so once the pay changes from a date (T-0278) every amount in the form is sent as it stands there.
+ */
 function toRenewalInput(values: RenewalValues, contract: Contract | null): RenewalInput {
   const fixed = values.contract_type === 'FIXED';
   const input: RenewalInput = { contract_type: fixed ? 'FIXED' : 'INDEFINITE', end_date: fixed && values.end_date.trim() ? values.end_date.trim() : null };
@@ -223,7 +230,7 @@ function toRenewalInput(values: RenewalValues, contract: Contract | null): Renew
   if (hours && Number(hours) !== contract?.weekly_hours) input.weekly_hours = Number(hours);
   for (const field of MONEY_FIELDS) {
     const amount = values[field].trim() ? parseRiyals(values[field]) : null;
-    if (amount !== null && amount !== contract?.[field]) input[field] = amount;
+    if (amount !== null && (contract?.pay_is_dated || amount !== contract?.[field])) input[field] = amount;
   }
   return input;
 }

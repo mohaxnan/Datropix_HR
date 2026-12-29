@@ -188,7 +188,7 @@ describe('work days', () => {
     ]);
     await api.calculate();
     const { user, unmount } = api.show();
-    await user.click(await screen.findByRole('button', { name: `أضف: حسم (${api.name})` }));
+    await user.click(await screen.findByRole('button', { name: `أضف: خصم (${api.name})` }));
     const form = within(await screen.findByRole('dialog'));
     await user.click(form.getByRole('button', { name: 'أو أدخل أيام عمل بدل المبلغ' }));
     const days = form.getByLabelText(/عدد أيام العمل/);
@@ -196,11 +196,11 @@ describe('work days', () => {
     expect(form.queryByRole('combobox', { name: /^النوع/ })).toBeNull();
     await user.type(days, '2');
     expect(form.getByText(/سيُحسم من راتب .* أجر: يومان/)).toBeInTheDocument();
-    await confirmWith(user, form, 'احفظ الحسم');
+    await confirmWith(user, form, 'احفظ الخصم');
     expect(await form.findByText('اكتب في الملاحظة سبب إضافة الأيام أو حسمها.')).toBeInTheDocument();
     expect(sent).toEqual([]);
     await user.type(form.getByLabelText(/^ملاحظة/), 'انصرف مبكرًا مرتين');
-    await confirmWith(user, form, 'احفظ الحسم');
+    await confirmWith(user, form, 'احفظ الخصم');
     expect(await screen.findByRole('button', { name: /^-?\+2 يوم لم يُحسب بعد/ })).toBeInTheDocument();
     expect(sent[0]).toEqual({ idempotency_key: expect.any(String), employee_id: api.person.id, kind: 'DEDUCTION', days: 2, note: 'انصرف مبكرًا مرتين', reason: 'طلب الإدارة' });
 

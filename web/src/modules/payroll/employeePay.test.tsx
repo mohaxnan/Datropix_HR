@@ -347,7 +347,7 @@ describe('the employee file', () => {
       http.get('*/v1/payroll/runs', denied),
     ]);
     renderScreen(<PayTab employee={api.employee} />, { client: api.client });
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'إضافة حسم' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'إضافة خصم' })).toBeNull());
     expect(await screen.findAllByText('لا تملك صلاحية لعرض هذه الصفحة')).toHaveLength(1);
   });
 });

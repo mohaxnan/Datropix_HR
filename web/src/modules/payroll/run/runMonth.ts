@@ -1,5 +1,6 @@
 import type { useApiLoad } from '@/lib/apiResult';
 import type { EntryKind, PayrollRun, RunEntry, RunEntryList } from '../payrollTypes';
+import type { DrawerPerson } from './AmountDrawer';
 
 /** The run with its one-off entries, as the table and the full list of entries share them. */
 export interface RunMonth {
@@ -23,6 +24,10 @@ export interface RunMonth {
   onStale: () => void;
   /** Stops the salary of somebody, or pays it again (T-0278 S3); null = the run is closed, or not for this reader. */
   onSalary: ((person: { id: string; name: string }, held: boolean) => void) | null;
+  /** Changes the salary of somebody from a date on (T-0278 S6); null = the run is closed, or not for this reader. */
+  onEditSalary: ((person: DrawerPerson) => void) | null;
+  /** Whose salary was changed on this page after the calculation. */
+  newSalaries: ReadonlySet<string>;
   /** The loans of the people can still change this run (T-0279 S2): it is open and no trial. The right to change them is the loans module's own. */
   loansOpen: boolean;
   /** A loan was changed (its message), or the server refused a change (null): the run is read again, for its status and the recalculation. */

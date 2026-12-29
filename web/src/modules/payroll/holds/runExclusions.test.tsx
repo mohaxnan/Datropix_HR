@@ -177,7 +177,7 @@ describe('employees the run does not pay (T-0244 S7)', () => {
     leaveOut(api.payroll, api.run.id, api.b.id, 'NET_ZERO');
     await open(api.show, HR, 'ar');
     const list = within(await screen.findByRole('dialog', { name: 'الموظفون المستبعدون' }));
-    expect(await rowsOf(/الحسميات تأخذ الراتب كله/)).toHaveLength(2);
+    expect(await rowsOf(/الخصومات تأخذ الراتب كله/)).toHaveLength(2);
     expect(list.getAllByRole('link', { name: /^افتح القسيمة/ })).toHaveLength(2);
   });
 

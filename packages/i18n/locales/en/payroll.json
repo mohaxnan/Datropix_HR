@@ -14,9 +14,6 @@
     "SKIPPED": "Skipped"
   },
   "runs": {
-    "title": "Payroll runs",
-    "subtitle": "One run per legal entity and month: calculate it, review it, send it for approval, then lock it and download the WPS file.",
-    "new": "New run",
     "newTitle": "New payroll run",
     "newHint": "Choose the legal entity and month, and check them. The run starts as a draft; then calculate it. You can delete it as long as it was never sent for approval.",
     "create": "Create run",
@@ -24,12 +21,6 @@
     "allEntities": "All legal entities",
     "pickEntity": "Choose a legal entity",
     "month": "Month",
-    "monthHint": "Leave empty to see every month.",
-    "caption": "Payroll runs",
-    "emptyTitle": "No payroll runs yet",
-    "emptyMonthTitle": "No run for this month",
-    "empty": "When the payroll team creates a run, it appears here.",
-    "emptyManage": "Create the first run for a legal entity and month, then calculate it.",
     "error": {
       "future": "You can't create a run for a month that hasn't started.",
       "exists": "This legal entity already has a run for this month. Open it from the list.",
@@ -76,12 +67,9 @@
     "back": "Back to payroll runs",
     "steps": "Run stages",
     "stepDone": "(done)",
-    "actions": "Run actions",
     "calculate": "Calculate run",
     "recalculate": "Recalculate",
     "calculating": "Calculating…",
-    "review": "Reviewed — send for approval",
-    "reviewHint": "Check the table and the changes from last month, then send the run for approval. After that it can't be edited.",
     "lock": "Lock run",
     "wps": "Bank file (WPS)",
     "preparing": "Preparing the file…",
@@ -94,9 +82,7 @@
     "keptWarnings_one": "1 employee in this run has warnings and is marked in the run's table.",
     "keptWarnings_other": "{{count}} employees in this run have warnings and are marked in the run's table.",
     "notPriced": "Some attendance changed no pay. Employees: {{employees}}. {{items}}. Review it before sending the run for approval.",
-    "sections": "Run sections",
     "tab": {
-      "employees": "Employees",
       "entries": "Additions, deductions and overtime"
     },
     "done": {
@@ -109,11 +95,12 @@
   "lock": {
     "busy": "Data that affects the pay of this run is being changed right now, so it was not locked and nothing in it changed. Wait a moment, then press “Yes, lock the run” again.",
     "title": "Lock this run?",
-    "description": "Locking is final and can't be undone.",
-    "point1": "No number or payslip in this run can be changed any more.",
+    "description": "Check the run before you lock it: its figures and payslips do not change while it is locked.",
+    "point1": "No number or payslip in this run can be changed while it is locked.",
     "point2": "A mistake found later is corrected from the employee's payslip, and its difference goes into the run of a later month.",
     "confirm": "Yes, lock the run",
-    "refusedTitle": "The run was not locked and went back to Calculated."
+    "refusedTitle": "The run was not locked and went back to Calculated.",
+    "point3": "Only someone with the right to reopen runs can reopen it, with a written reason. It is not reopened when a salary payment from it was recorded, a payslip of it was corrected, a later month's run of the same legal entity was sent for approval, or its lock deducted loan installments, penalties, custody charges or a court-ordered salary hold, or gave penalty amounts back."
   },
   "send": {
     "busy": "Data that affects the pay of this run is being changed right now, so it was not sent for approval and nothing in it changed. Wait a moment, then press “Yes, send for approval” again.",
@@ -121,17 +108,9 @@
     "description": "After sending, the run and its items can't be edited or recalculated unless the request is rejected, returned for changes or cancelled.",
     "confirm": "Yes, send for approval",
     "refusedTitle": "The run was not sent for approval.",
-    "refused": "Something that affects pay changed after the last calculation, so its numbers are out of date. Press “Recalculate”, check the numbers, then send it again.",
-    "sheetOpen": "The {{month}} attendance sheet is not confirmed yet, so the numbers of this run are only a trial. To send it:",
-    "sheetStep": {
-      "confirm": "Confirm the attendance sheet.",
-      "calculate": "Recalculate the run to take the confirmed numbers.",
-      "send": "Check the numbers, then send the run for approval."
-    }
+    "refused": "Something that affects pay changed after the last calculation, so its numbers are out of date. Press “Recalculate”, check the numbers, then send it again."
   },
   "late": {
-    "refused_one": "The pay of 1 employee changed after the last calculation:",
-    "refused_other": "The pay of {{count}} employees changed after the last calculation:",
     "refusedUnnamed": "Something that affects pay changed after the last calculation, so the numbers of this run are out of date.",
     "nextSend": "Recalculate to see by how much the net changed, check the numbers, then send the run for approval again.",
     "nextLock": "Recalculate to see by how much the net changed, then send the run for approval again. It can be locked after the new approval.",
@@ -219,7 +198,6 @@
     "hasWarnings_one": "1 warning",
     "hasWarnings_other": "{{count}} warnings",
     "total": "Total",
-    "openHint": "Press any amount to see what it is made of. Press a column name to sort by it, and the arrow beside “Allowances and additions” or “Deductions” to see one column per item.",
     "byItem": "item by item",
     "itemOf": {
       "allowances": "Of allowances and additions:",
@@ -467,6 +445,17 @@
     "NET_NEGATIVE": "Deductions are larger than the salary, so the net is below zero. Review the deductions before approval.",
     "SALARY_HOLD_LIMITED": "The court hold asks for more than fits this month, so only what fits was held: with the other deductions it never goes past half of the wage due (Art. 93), and never past the limit of the debt kind (half for maintenance, a third for another debt). To hold more than half, record the court decision that allows it."
   },
+  "warningClosed": {
+    "ATTENDANCE_NOT_PRICED": "Some attendance changed no pay. {{items}}.",
+    "NO_ATTENDANCE_RECORDED": "Nobody in this run had a punch this month when it was calculated, so attendance was not used and nothing was deducted for it.",
+    "ATTENDANCE_PARTIAL": "This run was calculated before the month ended: attendance is counted only up to the day before the calculation.",
+    "ATTENDANCE_NOT_CONFIRMED": "The attendance sheet of this month was not confirmed when the run was calculated.",
+    "ATTENDANCE_SOURCE_CHANGED": "This run took attendance from another place than the last locked run before it.",
+    "OVERTIME_TWICE": "This employee has overtime accepted on the attendance sheet and overtime entered by hand in this run. Both are paid.",
+    "NET_NEGATIVE": "Deductions are larger than the salary, so the net is below zero.",
+    "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "The deductions entered by hand in this run alone are more than half the wage.",
+    "ATTENDANCE_DIFFERENCE_NEEDS_CONSENT": "An attendance difference against this employee is not taken: the date of his written consent was not recorded when the run was calculated. It waits and is not lost."
+  },
   "payments": {
     "open": "Pay salaries",
     "one": "Payment",
@@ -606,7 +595,7 @@
     "pickAll": "Choose everybody shown",
     "chosenSum": "Sum of those chosen:",
     "bankFile": "Bank file for those chosen",
-    "noAccount": "Chosen people without a recorded bank account ({{n}}) won't be in the bank file.",
+    "noAccount": "Chosen people who are paid in cash or have no recorded bank account ({{n}}) won't be in the bank file.",
     "entryHasDue": "This employee has an earlier salary that is still unpaid. If you mean that one, don't add it here or it is paid twice. Use “Pay salaries”.",
     "bankOnly": "Salaries are paid through a bank. Cash is offered once the number and date of the exemption are recorded in the payroll settings.",
     "toExemption": "Open the setting",
@@ -1415,7 +1404,6 @@
     "done": "Done"
   },
   "row": {
-    "hint": "To add an amount, a deduction or overtime hours for an employee, press a “+” button in the employee’s row. For several employees at once, tick the box beside each name.",
     "add": "Add:",
     "kind": {
       "ADDITION": "Addition",
@@ -1617,7 +1605,8 @@
     "workDays": "Days paid",
     "method": {
       "BANK_TRANSFER": "Bank transfer",
-      "NO_BANK_ACCOUNT": "No bank account on file"
+      "NO_BANK_ACCOUNT": "No bank account on file",
+      "CASH": "Cash"
     },
     "nationality": "Nationality",
     "code": "Employee number",
@@ -1646,21 +1635,11 @@
     "missing_other": "{{count}} columns you chose aren't shown because this run doesn't have those items. They return when a run has them."
   },
   "wide": {
-    "band": {
-      "employee": "Employee details",
-      "earnings": "Salary and allowances",
-      "fixedPay": "Fixed salary",
-      "additions": "Additions this month",
-      "total": "Total",
-      "deductions": "Deductions",
-      "payment": "Payment"
-    },
     "layout": {
       "label": "Table layout",
       "grouped": "Every item",
       "compact": "Totals only"
     },
-    "hint": "Select any amount to see what it is made of, and any column name to sort by it. The ⋮ menu beside each name has what you can do for that employee.",
     "searchWithId": "Search by name, employee number, department, job title, or national ID / iqama number",
     "idSearching": "Looking for the holder of this ID number…",
     "idFailed": "Searching by ID number isn't possible right now. Searching by name and employee number still works."
@@ -2569,7 +2548,7 @@
     "laterRuns": "Open runs of later months need a new calculation.",
     "versionKept": "The payslips of the locked version are kept as they were and can be read later from the run page.",
     "whenNot": "When the run stays locked",
-    "whenNotText": "A run is not reopened when a salary payment from it was recorded, a payslip of it was corrected, a later month's run of the same legal entity was sent for approval, or its lock deducted loan installments, penalties, custody charges or a court-ordered salary hold. Then correct the wrong payslip instead.",
+    "whenNotText": "A run is not reopened when a salary payment from it was recorded, a payslip of it was corrected, a later month's run of the same legal entity was sent for approval, or its lock deducted loan installments, penalties, custody charges or a court-ordered salary hold, or gave penalty amounts back. Then correct the wrong payslip instead.",
     "reason": "Reason for reopening",
     "reasonHint": "Say what is wrong and what will be corrected. The reason is shown in the audit log only.",
     "reasonHintBank": "Say what is wrong and what will be corrected, and what happens to the bank file that was exported. The reason is shown in the audit log only.",
@@ -2824,7 +2803,6 @@
   },
   "mudad": {
     "title": "Mudad pre-check",
-    "hint": "What Mudad may say of this run once the bank has paid it.",
     "about": "Checked here only: nothing is sent to Mudad or GOSI. Mudad checks the file the bank returns; these are the checks the system can do before.",
     "loading": "Checking the run…",
     "denied": "You don't have the right to read this run's check.",
@@ -2893,7 +2871,6 @@
     "new": "New group",
     "manage": "Pay groups",
     "badge": "Pay group",
-    "default": "Main",
     "defaultHint": "Pays everybody not moved to another group, and is always on.",
     "on": "On",
     "off": "Off",
@@ -2957,10 +2934,6 @@
         "ALREADY_IN_GROUP": "This group already pays this employee in that month; there is nothing to move.",
         "NOT_IN_LEGAL_ENTITY": "This employee is not an employee of this legal entity in that month or later."
       }
-    },
-    "filter": {
-      "label": "Pay group",
-      "all": "All groups"
     },
     "run": {
       "group": "Pay group",
@@ -3446,9 +3419,142 @@
       "length": "Write a reason of 3 to 300 characters."
     }
   },
+  "editSalary": {
+    "title": "Edit salary",
+    "from": "Starts on",
+    "fromHint": "Earliest possible date: {{date}}. A month whose run was sent, approved or locked does not change.",
+    "reading": "Loading the pay on this date…",
+    "onDay": "This is the monthly pay on {{date}}. Change what is different.",
+    "endsOn": "Ends on {{date}}; the new amount ends with it.",
+    "noEnd": "No end date.",
+    "goesOn": "Another amount is recorded from {{date}}, and that amount stays.",
+    "endLost": "It has an end date: {{date}}. If you stop it and give it back later, it will have no end date.",
+    "newAllowance": "An allowance that is not listed here is added in the employee file. The amount 0 ends an allowance from the start date.",
+    "noAllowances": "You don't have the right to change monthly allowances, so they stay as they are.",
+    "notPaidThen": "Not paid on {{date}}: {{names}}. What you typed for it will not be saved.",
+    "reasonHint": "It stays in the employment history. Leave out health and other sensitive details.",
+    "reasonMissing": "Write the reason for the change.",
+    "reasonLength": "Write a reason of 3 to 300 characters.",
+    "amount": "Enter an amount with at most 2 decimals, such as 1,250.50 or 0.",
+    "unchanged": "No amount is different, so there is nothing to save.",
+    "denied": "The change was not saved. Editing a salary needs the right to edit employees and the right to view payroll runs. Changing a monthly allowance needs its own right too.",
+    "rowNote": "The salary changed after the last calculation. Recalculate the run to include it.",
+    "table": {
+      "title": "Monthly pay before and after",
+      "hint": "In riyals, from {{date}}",
+      "item": "Item",
+      "before": "Before",
+      "after": "After",
+      "total": "Total",
+      "ends": "Ends"
+    },
+    "effect": {
+      "title": "What happens after saving?",
+      "same": "The first month paid with the new salary is {{month}}, the month of this run.",
+      "after": "The first month paid with the new salary is {{month}}.",
+      "before": "The first month paid with the new salary is {{month}}. It also enters this {{run}} run.",
+      "nothing": "Enter a new amount to see the first month paid with it.",
+      "reading": "Checking the first month paid with it…",
+      "unsure": "The contracts and the last working day couldn't be loaded, so the first month paid with the new salary is not known here.",
+      "firstFor": "{{items}}: the first month paid with the new amount is {{month}}.",
+      "never": {
+        "entered": "{{items}}: no month changes, because another amount is recorded from {{date}}.",
+        "ended": "{{items}}: no month changes, because the allowance ends on {{date}}, before the last paid day of its month.",
+        "contract": "{{items}}: no month changes, because the month is paid by another contract from {{date}}.",
+        "gone": "{{items}}: no month changes, because the contract or the employment ends on {{date}}."
+      },
+      "inRun": "Enters this {{run}} run: {{items}}.",
+      "notInRun": {
+        "entered": "{{items}}: does not enter this {{run}} run, because another amount is recorded from {{date}}.",
+        "ended": "{{items}}: does not enter this {{run}} run, because the allowance ends on {{date}}.",
+        "contract": "{{items}}: does not enter this {{run}} run, because it is paid by another contract from {{date}}.",
+        "gone": "{{items}}: does not enter this {{run}} run, because the contract or the employment ends on {{date}}."
+      },
+      "runSame": "The amounts of this {{run}} run do not change.",
+      "calculateAnyway": "The system will ask for a new calculation of the run before it is sent.",
+      "whole": "A month is paid in full with the salary in force on the employee's last paid day in it. It is not split between two salaries.",
+      "notThis": "This {{run}} run does not change.",
+      "draft": "The new salary enters when the run is calculated.",
+      "calculate": "The run must be calculated again to include the new salary."
+    },
+    "later": {
+      "title": "Recorded from a later date, and it stays",
+      "kind": {
+        "SALARY_CHANGE": "Salary change from {{date}}:",
+        "CONTRACT": "Another contract from {{date}}:",
+        "ALLOWANCE": "Allowance starting {{date}}:"
+      },
+      "allowance": "Monthly allowance",
+      "ends": "ends",
+      "stay": "The new amount is paid until the day before the later date. Any amount that was not entered for that date follows the new salary.",
+      "stayContract": "The new amount is paid until the day before the later date. Any amount that was not entered in a later change follows the new salary. The other contract keeps its own pay.",
+      "keep": "Keep what is recorded from a later date",
+      "confirm": "Confirm that what is recorded from a later date stays, then save."
+    },
+    "date": {
+      "early": "Choose {{date}} or later. Before it, payroll is closed or the contract had not started.",
+      "closed": "The {{month}} run was {{status}}, so it does not change. Choose a date after that month.",
+      "closedSomewhere": "Payroll of this month or a later one is closed. Choose a later date.",
+      "NO_CONTRACT": "This employee has no contract. Add one in the employee file first.",
+      "BEFORE_CONTRACT_START": "This date is before the contract starts.",
+      "CONTRACT_ENDED": "The contract ended before this date.",
+      "AFTER_LAST_WORKING_DAY": "This date is after the last working day.",
+      "invalid": "Enter a valid date."
+    },
+    "closed": {
+      "REVIEWED": "sent for approval",
+      "APPROVED": "approved",
+      "LOCKED": "locked",
+      "SKIPPED": "skipped"
+    },
+    "refused": {
+      "own": "You can't edit your own salary. Somebody else with the right has to do it.",
+      "notFound": "This employee can no longer be found, and the change was not saved.",
+      "busy": "Somebody else is working on the payroll of this company now, and the change was not saved. Try again shortly; what you typed is still here."
+    },
+    "stale": {
+      "text": "The recorded pay changed after you opened this window, and your change was not saved. What you typed is still here: check it, then save again.",
+      "afterLost": "No answer came to the save, and the recorded pay is not what you entered. What you typed is still here: check it, and save again if needed.",
+      "moved": "{{item}}: was SAR {{was}}, now SAR {{now}}",
+      "added": "{{item}}: added with SAR {{now}}",
+      "gone": "{{item}}: was SAR {{was}}, no longer paid",
+      "endsOn": "{{item}}: now ends on {{date}}",
+      "noEnd": "{{item}}: now has no end date",
+      "later": "What is recorded from a later date changed too. Check it above.",
+      "other": "The pay on {{date}} is the same. The change is on another date or in the contract."
+    },
+    "unknown": {
+      "notSeen": "No answer came, so it is not known whether the change was saved. The pay does not show it so far. Check again, or save again: it is never recorded twice.",
+      "unread": "No answer came, so it is not known whether the change was saved, and the pay couldn't be loaded to check.",
+      "look": "Check again"
+    },
+    "saved": {
+      "text": "The new salary was saved, from {{date}}.",
+      "found": "No answer came to the save, but the pay from {{date}} is now what you entered.",
+      "moved": "Later dates whose pay changed because they follow this change",
+      "from": "From {{date}}:",
+      "maybeMoved": "Pay is recorded from a later date. Any amount that was not entered for that date now follows the new salary.",
+      "calculate": "Runs to calculate again: {{months}}.",
+      "draft": "Runs not calculated yet; the new salary enters when they are: {{months}}.",
+      "runsUnknown": "Calculate every open run from this date on again."
+    },
+    "done": {
+      "calculate": "The new salary was saved, from {{date}}. Recalculate the run to include it.",
+      "draft": "The new salary was saved, from {{date}}. It enters the run when it is calculated.",
+      "same": "The new salary was saved, from {{date}}. The amounts of this run do not change, but it has to be calculated again.",
+      "sameDraft": "The new salary was saved, from {{date}}. The amounts of this run do not change.",
+      "notHere": "The new salary was saved, from {{date}}. This run does not change."
+    }
+  },
   "drawer": {
     "close": "Close",
     "back": "Back",
+    "leave": {
+      "title": "Close without saving?",
+      "text": "What you entered is not saved. It is lost if you close.",
+      "stay": "Keep editing",
+      "go": "Close without saving"
+    },
     "dismiss": "Close window",
     "saving": "Saving…",
     "previous": "Previous employee",
@@ -3748,8 +3854,9 @@
       "unknown": "No answer came for one of the changes, so we do not know whether it was saved. Load the loan again to see its schedule before you repeat it.",
       "denied": "You are not allowed to edit this loan.",
       "signedOut": "Your session ended. Sign in again.",
-      "failed": "The change couldn't be saved.",
-      "gone": "This loan is not available to you any more: it was deleted, or your permissions changed. What was left is not saved."
+      "failed": "This change couldn't be saved.",
+      "gone": "This loan is not available to you any more: it was deleted, or your permissions changed. What was left is not saved.",
+      "consentRefused": "The employee said no to this deduction, so this change was not saved, and a paper attached now does not change that. Choose a smaller amount."
     },
     "history": "Who changed what, and when",
     "historyFailed": "The loan history couldn't be loaded.",
@@ -3772,7 +3879,14 @@
     "doubtList": "Not known whether saved:",
     "readAgain": "Load the loan again",
     "readAgainFailed": "The loan could not be loaded again. Try once more.",
-    "readAgainGone": "This loan is not available to you any more: it was deleted, or your permissions changed."
+    "readAgainGone": "This loan is not available to you any more: it was deleted, or your permissions changed.",
+    "keptClosed": "The rest cannot be saved from here now, because the run was sent or locked.",
+    "noRight": "You do not have the right to manage loans, so you can read the loans here but not change them.",
+    "putOff": "This month's installment was not deducted: installments are taken in order up to half the wage due (Article 93). The one that does not fit, and every one after it, moves to the next run.",
+    "putOffPart": "Not everything due on this loan was deducted: installments are taken in order up to half the wage due (Article 93). The one that does not fit, and every one after it, moves to the next run.",
+    "titleAmount": "{{kind}} of {{amount}} SAR",
+    "titleMonth": "{{title}}, from {{month}}",
+    "noEmployee": "A user without an employee record"
   },
   "paySettings": {
     "path": "The way to this page",
@@ -3903,7 +4017,8 @@
       "checkFailed": "It could not be checked which group pays them now, so nobody is removed before that.",
       "elsewhere": "These are not removed here. They moved to the group \"{{other}}\" and are in its run of {{month}}. To move them, use the page of that group: {{names}}.",
       "nobodyLeft": "None of these is in this group now.",
-      "mayBeElsewhere": "These are the names of the run of {{month}}. If you moved somebody after it to another group whose run is not calculated yet, that does not show here, and removing takes him out of that group. After removing, the page names anyone who left a group other than this one."
+      "mayBeElsewhere": "These are the names of the run of {{month}}. If you moved somebody after it to another group whose run is not calculated yet, that does not show here, and removing takes him out of that group. After removing, the page names anyone who left a group other than this one.",
+      "cameFromLost": "The first answer about these was lost, so it is not known whether they left a group other than \"{{group}}\": {{names}}."
     },
     "roles": {
       "title": "Approval of the run",
@@ -3932,7 +4047,7 @@
     },
     "policies": {
       "hours": "How an hour is counted",
-      "hoursAbout": "The hours of a day that the day wage is divided by, for the rate of an overtime hour. A change counts at once: an open run with overtime asks to be calculated again, a sent run is not locked if its amount would change, and a locked run stays as it is.",
+      "hoursAbout": "The hours of a day that the day wage is divided by, for the rate of an overtime hour. A change counts at once: an open run with overtime asks to be calculated again when it is sent, a sent run is not locked if its amount would change, and a locked run stays as it is.",
       "paying": "Paying the wage",
       "payingAbout": "Confirming that a wage was received, and the exemption for paying in cash.",
       "rules": "Deductions from attendance",

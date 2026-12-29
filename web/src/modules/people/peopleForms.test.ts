@@ -71,6 +71,8 @@ describe('contract form', () => {
       end_date: 'people:form.error.invalid',
       probation_end_date: 'people:contractForm.error.probationTooLong',
     });
+    // Its pay changes from a date (T-0278): the sentence says where the new salary is entered.
+    expect(contractServerErrors([{ field: 'housing_allowance', code: 'PAY_CHANGED_FROM_DATE' }])).toEqual({ housing_allowance: 'people:contractForm.error.payDated' });
   });
 });
 

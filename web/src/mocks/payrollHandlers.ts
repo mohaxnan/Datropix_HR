@@ -41,7 +41,8 @@ import { createCalcSettingsHandlers, dayRulesOf } from './calcSettingsMock';
 import { createPayGroupHandlers, defaultGroupOf, groupIdOfRun, payGroupsOf, refuseAfterUnrunMonth, runGroupFields, runPaysEmployee } from './payGroupsMock';
 import { createTrialHandlers } from './payrollTrialHandlers';
 import { type EntryHistoryMock, createEntryHistoryMock, entryHistoryHandlers, noteEntry, reasonProblem } from './payrollEntryHistoryMock';
-import { createPayrollExportHandlers, peopleShares } from './payrollExportMock';
+import { createPayrollExportHandlers, paidTo, peopleShares } from './payrollExportMock';
+import { createSalaryChangeHandlers, payOn } from './salaryChangeMock';
 import { createSkipHandlers } from './payrollSkipHandlers';
 import type { RunLoans } from './runLoans';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
@@ -324,22 +325,24 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
   const slips: Payslip[] = [];
   const employees = paidIn(db, run);
   for (const employee of employees) {
-    const contract = contractOf(db, employee.id);
-    if (!contract) continue;
+    const stored = contractOf(db, employee.id);
+    if (!stored) continue;
+    // The month is paid whole by what is in force on its last day (T-0278 S0).
+    const contract = { ...stored, ...payOn(db.people, stored, run.period_end) };
     const lines: PayLine[] = [];
     const earn = (code: string, amount: number, quantity: number | null = null, unit: PayLine['unit'] = null, name = {}) =>
       amount > 0 && lines.push({ code, kind: 'EARNING', ...name, amount, quantity, unit, rate_bp: null });
     earn('BASIC', contract.basic_salary);
     earn('HOUSING', contract.housing_allowance);
     earn('OTHER', contract.other_allowances);
-    for (const component of componentsIn(db, employee.id, run.period_start, run.period_end)) earn(component.code, component.amount);
+    for (const component of componentsIn(db, employee.id, run.period_end, run.period_end)) earn(component.code, component.amount);
     const entries = db.entries.filter((entry) => entry.run_id === run.id && entry.employee_id === employee.id);
     let overtimeMinutes = 0;
     const monthly =
       contract.basic_salary +
       contract.housing_allowance +
       contract.other_allowances +
-      componentsIn(db, employee.id, run.period_start, run.period_end).reduce((sum, component) => sum + component.amount, 0);
+      componentsIn(db, employee.id, run.period_end, run.period_end).reduce((sum, component) => sum + component.amount, 0);
     const byHand = { ADDITION: { days: 0, amount: 0 }, DEDUCTION: { days: 0, amount: 0 } };
     for (const entry of entries) {
       const name = freeName(entry);
@@ -877,7 +880,8 @@ function rowFacts(db: PayrollDb, slip: Payslip): PayslipEmployee {
     job_title_ar: position?.title_ar ?? null,
     job_title_en: position?.title_en ?? null,
     nationality: employee?.nationality ?? 'SAU',
-    payment_method: employee?.iban ? 'BANK_TRANSFER' : 'NO_BANK_ACCOUNT',
+    payment_method: ['CASH', 'MISSING_ACCOUNT'].includes(paidTo(db, slip.employee_id)) ? 'NO_BANK_ACCOUNT' : 'BANK_TRANSFER',
+    salary_destination: paidTo(db, slip.employee_id),
     hire_date: employee?.hire_date,
     work_location_name_ar: 'المكتب الرئيسي',
     work_location_name_en: 'Head office',
@@ -914,6 +918,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     ...createReopenHandlers(db),
     ...entryHistoryHandlers(db),
     ...createSkipHandlers(db),
+    ...createSalaryChangeHandlers(db),
     ...createSalaryHoldHandlers(db, { facts: (slip) => rowFacts(db, slip) }),
     http.get('*/v1/payroll/employees/:employeeId/pay', ({ params }) => {
       const id = String(params.employeeId);

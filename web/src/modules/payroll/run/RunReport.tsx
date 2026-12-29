@@ -110,6 +110,15 @@ export function ReportState({ summary, outdated }: { summary: LoadedRunSummary; 
   );
 }
 
+/** Cash has a line of its own: the server counts it with "no bank account", and by destination apart. */
+function byMethod(summary: RunSummaryData): Array<{ method: string; people: number; net: number }> {
+  const cash = summary.by_salary_destination?.find(({ destination }) => destination === 'CASH');
+  if (!cash?.people) return summary.by_payment_method;
+  return summary.by_payment_method.flatMap((row) =>
+    row.method === 'NO_BANK_ACCOUNT' ? [{ method: 'CASH', people: cash.people, net: cash.net }, { ...row, people: row.people - cash.people, net: row.net - cash.net }] : [row],
+  );
+}
+
 function ReportBody({ summary, outdated }: { summary: RunSummaryData; outdated: boolean }) {
   const { t } = usePayrollTranslation();
   const { totals, counts, in_run: inRun } = summary;
@@ -140,7 +149,7 @@ function ReportBody({ summary, outdated }: { summary: RunSummaryData; outdated: 
               name="methods"
               title={t('runSummary.methods')}
               column={t('runSummary.method')}
-              rows={summary.by_payment_method.map(({ method, people, net }) => ({ key: method, label: t(`facts.method.${method}`, { defaultValue: method }), people, net }))}
+              rows={byMethod(summary).map(({ method, people, net }) => ({ key: method, label: t(`facts.method.${method}`, { defaultValue: method }), people, net }))}
               whole={whole}
               paid={paid}
             />

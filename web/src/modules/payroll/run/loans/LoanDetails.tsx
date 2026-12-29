@@ -16,6 +16,7 @@ import { refusalKey } from '@/modules/loans/loansModel';
 import { LOANS_PATHS } from '@/modules/loans/paths';
 import { useLoansTranslation } from '@/modules/loans/useLoansTranslation';
 import { useMonthLabel } from '@/modules/time/timeUi';
+import { isOpenRun } from '../../entryMonth';
 import type { PayrollRun } from '../../payrollTypes';
 import { Sar } from '../../payrollUi';
 import { RiyalText } from '../../RiyalText';
@@ -228,8 +229,8 @@ export function LoanDetails({
       </div>
       <div id={`${ids}-panel`} role="tabpanel" aria-labelledby={`${ids}-${tab}`} className="flex flex-col gap-4">
         <div ref={resultRef} tabIndex={-1} className="flex flex-col gap-3 outline-none empty:hidden">
-          {partly ? <NotAllSaved {...partly} readFailed={readFailed} onReadAgain={saving ? null : () => void readAgain()} /> : null}
-          {lost.length > 0 && !partly ? <NotAllSaved {...notSaved(lost, t('runLoans.closedMeanwhile'))} readFailed={null} onReadAgain={null} /> : null}
+          {partly ? <NotAllSaved {...partly} closed={!isOpenRun(run)} readFailed={readFailed} onReadAgain={saving ? null : () => void readAgain()} /> : null}
+          {lost.length > 0 && !partly ? <NotAllSaved {...notSaved(lost, t('runLoans.closedMeanwhile'))} closed readFailed={null} onReadAgain={null} /> : null}
         </div>
         {run.needs_recalculation && (editable || partly !== null) ? <InlineMessage tone="warning">{t('runLoans.outdated')}</InlineMessage> : null}
         {tab === 'info' ? (
@@ -256,7 +257,7 @@ export function LoanDetails({
                 setPartly(null);
               }}
             />
-            <History loanId={loan.id} revision={revision} />
+            <History loanId={loan.id} own={own} revision={revision} />
           </>
         )}
       </div>
@@ -298,6 +299,8 @@ function useWhy() {
     if (stop.reason === 'unknown') return both(t('runLoans.why.unknown'), t('unread.loan.unknown'));
     if (stop.reason === 'gone') return both(t('runLoans.why.gone'));
     const key = refusalKey(stop.failure);
+    // Of a loan being repaid: it is not cancelled for this, as one that waits for its payout is.
+    if (key === 'refused.CONSENT_REFUSED') return both(t('runLoans.why.consentRefused'));
     if (key) return both(tLoans(key));
     return both(t(stop.failure.kind === 'denied' ? 'runLoans.why.denied' : stop.failure.kind === 'unauthenticated' ? 'runLoans.why.signedOut' : 'runLoans.why.failed'));
   };
@@ -329,14 +332,14 @@ function Lists({ saved, rest, doubt }: Pick<Partly, 'saved' | 'rest' | 'doubt'>)
   );
 }
 
-function NotAllSaved({ kept, why, doubt, readFailed, onReadAgain, saved, rest }: Partly & { readFailed: string | null; onReadAgain: (() => void) | null }) {
+function NotAllSaved({ kept, closed, why, doubt, readFailed, onReadAgain, saved, rest }: Partly & { /** The run was sent or locked meanwhile: nothing more is saved from here. */ closed: boolean; readFailed: string | null; onReadAgain: (() => void) | null }) {
   const { t } = usePayrollTranslation();
   return (
     <InlineMessage tone="danger" role="alert">
       <div className="flex flex-col gap-2">
         <p>{why}</p>
         <Lists saved={saved} rest={rest} doubt={doubt} />
-        {kept ? <p>{t('runLoans.keptHint')}</p> : null}
+        {kept ? <p>{t(closed ? 'runLoans.keptClosed' : 'runLoans.keptHint')}</p> : null}
         {doubt ? (
           <Button type="button" size="sm" variant="outline" className="w-fit max-md:h-11" disabled={onReadAgain === null} onClick={() => onReadAgain?.()}>
             {t('runLoans.readAgain')}
@@ -404,8 +407,11 @@ function Info({ loan, own }: { loan: Loan; own: boolean }) {
   );
 }
 
+/** The server names who did these; without a name it was a user who has no employee record (or it is the reader's own loan). */
+const NAMES_ACTOR: ReadonlySet<string> = new Set(['MONTH_SKIPPED', 'SKIP_UNDONE', 'AMOUNT_CHANGED']);
+
 /** What happened to the loan, when, and who changed a month; the newest first. */
-function History({ loanId, revision }: { loanId: string; revision: number }) {
+function History({ loanId, own, revision }: { loanId: string; own: boolean; revision: number }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
@@ -432,7 +438,11 @@ function History({ loanId, revision }: { loanId: string; revision: number }) {
         <ol className="mt-2.5 flex flex-col gap-3.5 border-s-2 border-border ps-4 text-sm">
           {[...state.data.items].reverse().map((entry, index) => (
             <li key={index}>
-              {entry.actor ? <p className="font-semibold wrap-anywhere">{pick(entry.actor.full_name_ar, entry.actor.full_name_en)}</p> : null}
+              {entry.actor ? (
+                <p className="font-semibold wrap-anywhere">{pick(entry.actor.full_name_ar, entry.actor.full_name_en)}</p>
+              ) : !own && NAMES_ACTOR.has(entry.kind) ? (
+                <p className="font-semibold">{t('runLoans.noEmployee')}</p>
+              ) : null}
               <p className="text-muted-foreground">{dates.instant(entry.at)}</p>
               <p className="wrap-anywhere">
                 {entry.kind === 'POSTPONED' && entry.month && entry.to_month ? t('runLoans.moved', { month: monthLabel(entry.month), to: monthLabel(entry.to_month) }) : <RiyalText>{sentence(entry)}</RiyalText>}
