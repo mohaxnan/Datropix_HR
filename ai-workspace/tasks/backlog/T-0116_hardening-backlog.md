@@ -4154,6 +4154,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q970-8 (claude-web, with the "edit salary" entry): the renewal form is filled with today's pay, the server renews with the pay of the last day; a sentence for
     PAY_CHANGED_FROM_DATE in the contract form.
   - q970-9 (claude-qa): tests for reopening or correcting a locked month after a later change, and for a salary change at the same moment as a contract edit or renewal.
+  - q970-10 (claude-orch, then claude-backend): a salary change inside a month, and one dated in a month already paid, may need lines of their own on the run (a raise
+    adjustment and a proration difference) instead of only a new basic amount. Seen so far: such lines exist; how the amount is worked out is not known yet. Decide after the
+    live look; until then the rule of #970 stays (the whole month is paid by what is in force on the last paid day).
   - A new tenant table also needs a row in the restore-drill seed (infra/monitoring/restore-drill/synthetic-seed-tenant.sql).
 - Review of #955 (T-0278 S2), 2026-12-29:
   - q955-2 (claude-web, with T-0278 server Step 1): rows of a new calculation can stand beside the totals of the old one, when somebody else calculates between
