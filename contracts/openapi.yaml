@@ -13246,7 +13246,9 @@ paths:
         (`needs_recalculation`); one that was already sent is refused when it is locked, when the pay differs.
         Show `previewPayrollRunDeletion` first.
         Needs `payroll.run.manage`. 404 unknown run, also when it was deleted a moment ago; 409 `status`
-        RUN_NOT_OPEN when it is sent, approved or locked, WAS_SENT when it is open again but was sent before.
+        RUN_NOT_OPEN when it is sent, approved or locked, WAS_SENT when it is open again but was sent before; 409 `run`
+        SKIP_ITEMS_CLOSED when items of an earlier skip of this month were closed, SKIP_MOVED_LOANS while a loan
+        installment that such a skip moved still waits (skip the month again, or undo the skip on the loan first).
         Audited (month, legal entity, status, number of people, totals).
       parameters:
         - name: run_id

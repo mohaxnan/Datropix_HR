@@ -61,6 +61,9 @@ pub const SETTLE_ONLY: &str = "SETTLE_ONLY";
 pub const SKIP_LATER_RUN_HOLDS_INSTALLMENT: &str = "SKIP_LATER_RUN_HOLDS_INSTALLMENT";
 /// 409 detail code (field `run`, deleting a run): HR closed items a skip of this month gave back, so the run is kept.
 pub const SKIP_ITEMS_CLOSED: &str = "SKIP_ITEMS_CLOSED";
+/// 409 detail code (field `run`, deleting a run): loan installments that a skip of this month moved still wait in their
+/// added month. The month is skipped again, or the loan's skip undone, before the run may go.
+pub const SKIP_MOVED_LOANS: &str = "SKIP_MOVED_LOANS";
 /// 409 detail code (field `outcome`): the item is closed already.
 pub const CLOSED_ALREADY: &str = "CLOSED_ALREADY";
 /// 409 detail code (field `item`): the item changed since the skip (a run deducted of it, it was waived, paid
@@ -345,7 +348,8 @@ pub(crate) async fn found_in(
     }
     let moved_before = moved_before(tx, run.id).await?;
     let new = |held: &Held| items.iter().all(|item| item.item_id != held.item_id);
-    let moved_before: Vec<Held> = moved_before.into_iter().filter(new).collect();
+    let moved_before = moved_before.into_iter().map(|(held, _)| held);
+    let moved_before: Vec<Held> = moved_before.filter(new).collect();
     items.extend(moved_before);
     Ok(Found {
         wages_due: Some(wages_due),
@@ -355,8 +359,9 @@ pub(crate) async fn found_in(
 
 /// The loan installments an EARLIER skip of this same run moved and that still wait in their added month (the month was
 /// opened again, the loan's skip was not undone): nothing of them is due in the month, so they would not be found, and
-/// what was taken outside could not be recorded. An officer's own skip of the month is not one of them.
-async fn moved_before(tx: &mut TenantTx, run: Uuid) -> Result<Vec<Held>, AppError> {
+/// what was taken outside could not be recorded. An officer's own skip of the month is not one of them. One that a new
+/// plan of the loan replaced is listed too: closing it says so and names the next step ([`LOAN_REPLANNED`]).
+async fn moved_before(tx: &mut TenantTx, run: Uuid) -> Result<Vec<(Held, bool)>, AppError> {
     let rows: Vec<(Uuid, Uuid, Vec<DateTime<Utc>>)> = sqlx::query_as(
         "SELECT item_id, employee_id, array_agg(skipped_at) FROM payroll_skip_items \
          WHERE tenant_id = $1 AND run_id = $2 AND kind = 'LOAN_INSTALLMENT' \
@@ -369,18 +374,26 @@ async fn moved_before(tx: &mut TenantTx, run: Uuid) -> Result<Vec<Held>, AppErro
     .map_err(query_failed("read what earlier skips of a month moved"))?;
     let mut items = Vec::new();
     for (item_id, employee, skipped_at) in rows {
-        if let Some(amount) = loans::payroll::still_moved(tx, item_id, &skipped_at).await? {
-            items.push(Held {
+        if let Some(moved) = loans::payroll::still_moved(tx, item_id, &skipped_at).await? {
+            let held = Held {
                 kind: PayrollSkipItemKind::LoanInstallment,
                 item_id,
                 employee,
-                amount,
+                amount: moved.amount,
                 deducted_before: 0,
                 difference_ids: Vec::new(),
-            });
+            };
+            items.push((held, moved.waits));
         }
     }
     Ok(items)
+}
+
+/// Whether an installment that a skip of `run`'s month moved still waits to be deducted: the run is then not deleted.
+/// Not so after a new plan of the loan: it can neither be recorded nor its skip undone, so the run could never go.
+pub(crate) async fn moved_waits(tx: &mut TenantTx, run: Uuid) -> Result<bool, AppError> {
+    let moved = moved_before(tx, run).await?;
+    Ok(moved.iter().any(|(_, waits)| *waits))
 }
 
 /// The open `run`'s month as it would be paid now, and its people: calculated inside a savepoint that is rolled back,

@@ -100,7 +100,8 @@ pub async fn preview(
 }
 
 /// Needs `payroll.run.manage`. 404 for an unknown run, so also for one that was deleted a moment ago;
-/// 409 `status` RUN_NOT_OPEN (sent, approved or locked) or [`WAS_SENT`]; 409 `run` SKIP_ITEMS_CLOSED (q828-6). A
+/// 409 `status` RUN_NOT_OPEN (sent, approved or locked) or [`WAS_SENT`]; 409 `run` SKIP_ITEMS_CLOSED (q828-6) or
+/// SKIP_MOVED_LOANS (an installment that an earlier skip of this month moved still waits, T-0279). A
 /// calculation, a change of an
 /// entry or a second deletion at the same moment waits for the row lock and then finds no run.
 /// Audited.
@@ -182,6 +183,18 @@ async fn deletable(
             "Items of an earlier skip of this month were settled outside or given up, so this run is kept.",
             "run",
             crate::skip_items::SKIP_ITEMS_CLOSED,
+        ));
+    }
+    // T-0279: without this run nothing would list these installments again, so one taken outside could not be recorded
+    // and the added month would deduct it a second time. Read after the run is locked. The loan is not: an undo that is
+    // not committed yet still counts as waiting (refused, never too early), and one that starts now takes the runs
+    // first, so it answers PAYROLL_BUSY.
+    if crate::skip_items::moved_waits(&mut tx, run.id).await? {
+        return Err(conflict(
+            "This month was skipped before, and loan installments moved to the end of their loans because of it. Skip \
+             the month again, or take the skip back on the loan and then delete the run.",
+            "run",
+            crate::skip_items::SKIP_MOVED_LOANS,
         ));
     }
     Ok((tx, run))

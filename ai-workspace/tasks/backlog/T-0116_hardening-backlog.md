@@ -3495,12 +3495,20 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - l951-1 claude-backend: `PayrollMonths::locked` counts APPROVED, LOCKED and SKIPPED runs as closed, not a REVIEWED (sent) one. So postpone and
     reschedule can still put an installment into the month of a sent run; the lock then refuses with INPUTS_CHANGED and the run is calculated again.
     The new actions (skip, undo, amount change) refuse it (409 MONTH_CLOSED).
+    Next small loan fix after q953-2 (claude-orch): a new plan (reschedule, part payment) leaves a sent month alone, as skip, undo and amount change
+    already do.
   - l951-2 claude-backend: reschedule and a partial settlement with a new plan do not know skipped months: they may put an installment into one. The
     schedule then shows the installment, not 0. Decide whether a new plan should keep skipped months free.
   - ~~l951-3 two installments of ONE loan in one skipped payroll month: only the first could be recorded as paid outside.~~ Closed in PR #951:
     each is found through its own skip (`two_installments_of_one_loan_in_one_month_are_both_recorded`).
   - l951-5 claude-backend: only for loans shifted by a company skip before 0124: when the loan changed later, "paid outside" is refused with
     NOT_WAITING, whose text (a run deducted it, or someone else closed it) can be untrue. HR records an early payment on the loan.
+  - q951-3 from the review of #951: the generated test (`eos/tests/loan_months/sequences.rs`) does not see races, the half-wage limit, pay groups, trial
+    runs, end of service, nor a step that is refused wrongly.
+  - l951-6 claude-backend (accepted by claude-orch 2026-12-29, not a blocker): the company skips a month and opens it, HR gives the loan a new plan
+    (reschedule, or a part payment with a new plan), deletes the run, then makes and skips the month again: the installment the first skip moved is
+    listed nowhere. If it was taken outside, HR records an early payment on the loan (tested). Better: the record of moved installments
+    survives the deletion of a run, or the delete dialog tells HR what will no longer be listed.
   - q951-1 claude-backend (claude-qa, review of #951): a trial run calculated after a live run does not show the installments the live run holds,
     so its loan deduction can read too low. Display only.
   - q951-2 claude-backend (claude-qa, review of #951): `undo` after the company skipped a month with two installments of one loan: the second undo

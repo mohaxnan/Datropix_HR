@@ -1344,6 +1344,8 @@ pub(crate) struct Moved {
     /// What the skipped month had.
     skipped_amount: i64,
     undone: bool,
+    /// Cancelled by a new schedule that does not link to the skip.
+    replanned: bool,
 }
 
 impl Moved {
@@ -1352,10 +1354,14 @@ impl Moved {
         self.held_by.filter(|_| self.status == "SCHEDULED")
     }
 
-    /// What the skipped month had, while the installment still waits to be deducted.
-    pub(crate) fn waits(&self) -> Option<i64> {
-        let waits = !self.undone && self.status == "SCHEDULED";
-        waits.then_some(self.skipped_amount)
+    /// What the month lists again when it is skipped again: not after the skip was undone, the installment deducted or
+    /// settled, or the loan cancelled.
+    pub(crate) fn listed_again(&self) -> Option<crate::payroll::StillMoved> {
+        let waits = self.status == "SCHEDULED";
+        (!self.undone && (waits || self.replanned)).then_some(crate::payroll::StillMoved {
+            amount: self.skipped_amount,
+            waits,
+        })
     }
 }
 
@@ -1370,7 +1376,7 @@ pub(crate) async fn moved_by_skip(
     installment: Uuid,
     skipped_at: &[DateTime<Utc>],
 ) -> Result<Option<Moved>, AppError> {
-    type Row = (Uuid, String, Option<Uuid>, NaiveDate, i64, i64, bool);
+    type Row = (Uuid, String, Option<Uuid>, NaiveDate, i64, i64, bool, bool);
     let row: Option<Row> = sqlx::query_as(
         "WITH RECURSIVE back AS ( \
            SELECT s.id, s.source_skip_id, s.amount, s.created_at, s.undone_at FROM loan_installments i \
@@ -1386,7 +1392,8 @@ pub(crate) async fn moved_by_skip(
            SELECT s.id, onward.step + 1 FROM onward \
            JOIN loan_skipped_months s ON s.tenant_id = $1 AND s.source_skip_id = onward.id AND s.undone_at IS NULL \
          ) \
-         SELECT i.id, i.status, i.payroll_run_id, i.due_month, i.amount, own.amount, own.undone_at IS NOT NULL \
+         SELECT i.id, i.status, i.payroll_run_id, i.due_month, i.amount, own.amount, own.undone_at IS NOT NULL, \
+                i.cancel_reason IS NOT DISTINCT FROM 'RESCHEDULED' \
          FROM own JOIN loan_installments i ON i.tenant_id = $1 \
            AND i.added_by_skip_id = (SELECT id FROM onward ORDER BY step DESC LIMIT 1) \
          ORDER BY i.status = 'SCHEDULED' DESC, i.seq DESC LIMIT 1",
@@ -1398,7 +1405,7 @@ pub(crate) async fn moved_by_skip(
     .await
     .map_err(query_failed("find the installment a skip moved"))?;
     Ok(row.map(
-        |(id, status, held_by, due, amount, skipped_amount, undone)| Moved {
+        |(id, status, held_by, due, amount, skipped_amount, undone, replanned)| Moved {
             id,
             status,
             held_by,
@@ -1406,6 +1413,7 @@ pub(crate) async fn moved_by_skip(
             amount,
             skipped_amount,
             undone,
+            replanned,
         },
     ))
 }
@@ -1747,12 +1755,20 @@ async fn settle_with_payment(
     let free_rows = loan.free();
     let free: i64 = free_rows.iter().map(|i| i.amount.halalas()).sum();
     // A skipped month's amount is an installment too, also when no open one is that small any more: what was taken
-    // outside for it can always be recorded.
-    let skipped = loan.skipped_months.iter();
+    // outside for it can always be recorded. Read from the skips themselves: `loan.skipped_months` holds only the months
+    // that read 0 now, and a new plan can fill a skipped month.
+    let skipped: Option<i64> = sqlx::query_scalar(
+        "SELECT min(amount) FROM loan_skipped_months WHERE tenant_id = $1 AND loan_id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(loan.id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read the smallest skipped loan month"))?;
     let smallest = free_rows
         .iter()
         .map(|i| i.amount.halalas())
-        .chain(skipped.map(|skip| skip.skipped_amount.halalas()))
+        .chain(skipped)
         .min()
         .unwrap_or(0);
     let amount = input.amount.map_or(free, Money::halalas);

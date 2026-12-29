@@ -1155,7 +1155,8 @@
     "refused": {
       "gone": "This run was deleted already.",
       "notOpen": "The run was sent for approval meanwhile, so it can't be deleted. Nothing was removed from it.",
-      "wasSent": "This run was sent for approval before, so it is kept, even after it came back. Correct it, calculate it again and send it again."
+      "wasSent": "This run was sent for approval before, so it is kept, even after it came back. Correct it, calculate it again and send it again.",
+      "movedLoans": "This month was skipped before, and loan installments moved to the end of their loans because of it, so the run is kept. Skip the month again to see these installments here. Or take the skip back on the loan's page, then delete the run."
     },
     "whyNot": "This run can't be deleted because it was sent for approval before. Correct it, calculate it again, then send it again.",
     "done": "The {{month}} run ({{entity}}) was deleted. You can start a new run for this month.",
