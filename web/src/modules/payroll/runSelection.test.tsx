@@ -14,7 +14,7 @@ import { payrollApi } from './payrollApi';
 import type { RunEntriesInput } from './payrollTypes';
 import { payslipParts, peopleAt } from './runSelectionModel';
 import { DEFAULT_VIEW, saveView, viewKey } from './tableView';
-import { customise, exportTable, openFilters, pickPeople, rowNote } from './run/runPageTestKit';
+import { confirmWith, customise, exportTable, openFilters, pickPeople, rowNote } from './run/runPageTestKit';
 
 // Ticking employees in the run's table (T-0197 part 2): payslips, one entry for many, facts in the row.
 vi.setConfig({ testTimeout: 30_000 });
@@ -245,7 +245,7 @@ describe('one entry for the ticked employees', () => {
     await page.user.type(dialog.getByLabelText(/^ملاحظة/), 'اتفاق مكتوب');
     expect(dialog.getByText(/يُحفظ لكل واحد من 3 موظفين/)).toHaveTextContent('المجموع 225.00 ر.س.');
     expect(dialog.getByText('أسماء الموظفين (3)').closest('details')).toHaveTextContent(page.name(2));
-    await page.user.click(dialog.getByRole('button', { name: 'احفظ الحسم' }));
+    await confirmWith(page.user, dialog, 'احفظ الحسم');
     expect(await screen.findByText('حُفظ البند لـ 3 موظفين.')).toBeInTheDocument();
     expect(page.db.entries.map(({ employee_id, amount, note }) => ({ employee_id, amount, note }))).toEqual(
       [0, 1, 2].map((n) => ({ employee_id: page.paid[n]!.id, amount: 7_500, note: 'اتفاق مكتوب' })),
@@ -273,11 +273,11 @@ describe('one entry for the ticked employees', () => {
     await page.user.click(within(page.bar()!).getByRole('button', { name: /^أضف: ساعات/ }));
     const dialog = within(await screen.findByRole('dialog'));
     await page.user.type(dialog.getByLabelText(/ساعات العمل الإضافي/), '3');
-    await page.user.click(dialog.getByRole('button', { name: 'احفظ الساعات' }));
+    await confirmWith(page.user, dialog, 'احفظ الساعات');
     expect(await dialog.findByText(/لم يُحفظ البند لأحد/)).toHaveTextContent(page.name(1));
     expect(page.db.entries).toEqual([]);
     await page.user.click(dialog.getByRole('button', { name: 'أكمل دونهم (يبقى موظف واحد)' }));
-    await page.user.click(dialog.getByRole('button', { name: 'احفظ الساعات' }));
+    await confirmWith(page.user, dialog, 'احفظ الساعات');
     expect(await screen.findByText('حُفظ البند لموظف واحد.')).toBeInTheDocument();
     expect(sent[0]!.employee_ids).toHaveLength(2);
     expect(page.db.entries).toMatchObject([{ employee_id: page.paid[0]!.id, overtime_minutes: 180 }]);
@@ -302,9 +302,9 @@ describe('one entry for the ticked employees', () => {
     await page.user.click(within(page.bar()!).getByRole('button', { name: /^أضف: ساعات/ }));
     const dialog = within(await screen.findByRole('dialog'));
     await page.user.type(dialog.getByLabelText(/ساعات العمل الإضافي/), '2');
-    await page.user.click(dialog.getByRole('button', { name: 'احفظ الساعات' }));
+    await confirmWith(page.user, dialog, 'احفظ الساعات');
     expect(await dialog.findByText(/لن يتكرر البند/)).toBeInTheDocument();
-    await page.user.click(dialog.getByRole('button', { name: 'احفظ الساعات' }));
+    await confirmWith(page.user, dialog, 'احفظ الساعات');
     expect(await screen.findByText('حُفظ البند لموظفَين.')).toBeInTheDocument();
     expect(keys[0]).toBe(keys[1]);
     expect(page.db.entries).toHaveLength(2);
@@ -316,7 +316,7 @@ describe('one entry for the ticked employees', () => {
     await page.user.click(within(page.bar()!).getByRole('button', { name: /^أضف: ساعات/ }));
     const dialog = within(await screen.findByRole('dialog'));
     await page.user.type(dialog.getByLabelText(/ساعات العمل الإضافي/), '2');
-    await page.user.click(dialog.getByRole('button', { name: 'احفظ الساعات' }));
+    await confirmWith(page.user, dialog, 'احفظ الساعات');
     expect(await dialog.findByText(/حُفظ هذا البند من محاولة سابقة/)).toBeInTheDocument();
   });
 
@@ -330,7 +330,7 @@ describe('one entry for the ticked employees', () => {
     const dialog = within(await screen.findByRole('dialog', { name: 'إضافة إلى رواتب 5 موظفين' }));
     await page.user.type(dialog.getByRole('combobox', { name: /^النوع/ }), 'مكافأة');
     await page.user.type(dialog.getByLabelText(/المبلغ بالريال/), '100');
-    await page.user.click(dialog.getByRole('button', { name: 'احفظ الإضافة' }));
+    await confirmWith(page.user, dialog, 'احفظ الإضافة');
     await waitFor(() => expect(screen.getAllByText('+100.00')).toHaveLength(5));
   });
 });

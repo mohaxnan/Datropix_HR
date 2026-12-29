@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PayrollRun, RunColumn, RunColumns, RunGroupTotals } from '../payrollTypes';
-import { differsFromRun, inPayOrder, inTab, pageCount, pageNumbers, pageOfRow, pageRows, percentChange, segmentsOf, sheetLookOf, stagesOf } from './runPageModel';
+import { costOf, differsFromRun, inPayOrder, inTab, pageCount, pageNumbers, pageOfRow, pageRows, percentChange, segmentsOf, sheetLookOf, stagesOf } from './runPageModel';
 
 const TOTALS: RunGroupTotals = { fixed_pay: 900, additions: 100, gross: 1_000, deductions: 250, net: 750, employer: 80 };
 
@@ -48,6 +48,13 @@ describe('the figures', () => {
     // Smaller than a tenth of a percent: no sign without a number behind it.
     expect(percentChange(100_001, 100_000)).toBe('0.0%');
     expect([percentChange(5, 0), percentChange(5, undefined), percentChange(5, null), percentChange(5, -10)]).toEqual([null, null, null, null]);
+  });
+
+  it('the cost is the server\'s, never added here: null without it, and with the employer\'s share among its parts', () => {
+    const summary = { in_run: TOTALS, net_plus_employer: 1, counts: { included: 5, left_out: 2 }, previous: null } as Parameters<typeof costOf>[0];
+    expect(costOf(summary)).toEqual({ totals: TOTALS, amount: 1, people: 3, before: null });
+    expect([costOf(null), costOf({ ...summary!, in_run: null }), costOf({ ...summary!, net_plus_employer: undefined })]).toEqual([null, null, null]);
+    expect(segmentsOf('cost', { columns: [] }, { ...TOTALS, employer: 70 }).map(({ key, amount }) => [key, amount])).toEqual([['earnings', 900], ['additions', 100], ['deductions', 250], ['employer', 70]]);
   });
 
   it('what a part is made of is the server\'s groups and sums; the net is made of the other three', () => {

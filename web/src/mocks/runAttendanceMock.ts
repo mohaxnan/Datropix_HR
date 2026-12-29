@@ -1,3 +1,4 @@
+import { todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { PayLine, PayrollRun, PayslipAttendance, RunAttendance } from '@/modules/payroll/payrollTypes';
 import type { PayrollDb } from './payrollHandlers';
@@ -29,6 +30,12 @@ export interface AttendanceMock {
   differences: Map<string, { month: string; amount: number }[]>;
   /** The last locked run took attendance from another place. */
   sourceBefore: RunAttendance['source'] | null;
+  /** Who can confirm the open sheet, and whether the caller is one of them. */
+  waitsFor: MockEmployee[];
+  waitsForYou: boolean;
+  remindedAt: string | null;
+  /** The days of the month are over: before that nobody can confirm its sheet. */
+  monthOver: (month: string) => boolean;
 }
 
 export const createAttendanceMock = (over: Partial<AttendanceMock> = {}): AttendanceMock => ({
@@ -38,6 +45,10 @@ export const createAttendanceMock = (over: Partial<AttendanceMock> = {}): Attend
   leftOut: new Set(),
   differences: new Map(),
   sourceBefore: null,
+  waitsFor: [],
+  waitsForYou: false,
+  remindedAt: null,
+  monthOver: (month) => month < todayCivilDate().slice(0, 7),
   ...over,
 });
 
@@ -152,6 +163,24 @@ export function paidTwice(db: PayrollDb, run: PayrollRun, accepted: string | nul
   return [first, { field: `repeats_check:${mark}`, code: 'REPEATS_CHECK' }, ...people];
 }
 
+/** Whom the open sheet waits for: only while the run can still be calculated. */
+function waiting(db: PayrollDb, run: PayrollRun) {
+  const { waitsFor, waitsForYou, remindedAt } = db.attendance;
+  const people = isOpen(run) && stateOf(db, run) === 'OPEN' ? waitsFor : [];
+  return { waits_for: people.slice(0, 10).map(ref), waits_for_count: people.length, waits_for_you: people.length > 0 && waitsForYou, reminded_at: people.length > 0 ? remindedAt : null };
+}
+
+/** As the server refuses a reminder: `[field, code]`; null = it is sent. */
+function reminderRefusal(db: PayrollDb, run: PayrollRun): [string, string] | null {
+  const { source, sheet, waitsFor, waitsForYou, remindedAt, monthOver } = db.attendance;
+  if (!isOpen(run)) return ['status', 'RUN_NOT_OPEN'];
+  if (source !== 'CONFIRMED_SHEET') return ['sheet', 'SHEET_NOT_USED'];
+  if (sheet(run)) return ['sheet', 'SHEET_CONFIRMED'];
+  if (!monthOver(run.month)) return ['month', 'NOT_OVER'];
+  if (waitsFor.length <= (waitsForYou ? 1 : 0)) return ['reminder', 'NOBODY_TO_REMIND'];
+  return remindedAt && todayCivilDate(undefined, new Date(remindedAt)) === todayCivilDate() ? ['reminder', 'REMINDED_RECENTLY'] : null;
+}
+
 function read(db: PayrollDb, run: PayrollRun): RunAttendance {
   const used = usedBy(db, run);
   const source = isOpen(run) ? db.attendance.source : (used?.source ?? db.attendance.source);
@@ -179,6 +208,7 @@ function read(db: PayrollDb, run: PayrollRun): RunAttendance {
         ? [{ employee: person(employee_id), accepted_minutes: facts.attendance.overtime_minutes, entered_minutes: facts.overtime_minutes }]
         : [],
     ),
+    ...waiting(db, run),
     repeats_check: repeatsCheck(db, run),
     left_out: slips.filter(({ facts }) => facts.attendance?.left_out).map(({ employee_id }) => person(employee_id)),
     differences: slips.flatMap(({ employee_id, facts }) =>
@@ -195,5 +225,13 @@ export const runAttendanceHandlers = (db: PayrollDb): RequestHandler[] => [
     const run = db.runs.find((candidate) => candidate.id === params.runId);
     if (!run) return HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'mock', request_id: null, details: [] } }, { status: 404 });
     return HttpResponse.json(read(db, run));
+  }),
+  http.post('*/v1/payroll/runs/:runId/attendance/remind', ({ params }) => {
+    const run = db.runs.find((candidate) => candidate.id === params.runId);
+    if (!run) return HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'mock', request_id: null, details: [] } }, { status: 404 });
+    const refused = reminderRefusal(db, run);
+    if (refused) return HttpResponse.json({ error: { code: 'CONFLICT', message: 'mock', request_id: null, details: [{ field: refused[0], code: refused[1] }] } }, { status: 409 });
+    db.attendance.remindedAt = new Date().toISOString();
+    return HttpResponse.json({ run_id: run.id, reminded_at: db.attendance.remindedAt, recipient_count: db.attendance.waitsFor.length - (db.attendance.waitsForYou ? 1 : 0) });
   }),
 ];

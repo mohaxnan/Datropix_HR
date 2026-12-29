@@ -388,6 +388,7 @@ async fn faults_are_named_before_any_run_and_the_calculation_agrees() {
         note: Some("synthetic".into()),
         idempotency_key: None,
         consent_on: None,
+        reason: None,
     };
     payroll::runs::add_entry(
         &w.module,

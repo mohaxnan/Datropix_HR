@@ -18,7 +18,7 @@ describe('validateAsset', () => {
 
   it('rejects a bad value and too-long text', () => {
     const { errors } = validateAsset({ ...EMPTY_ASSET_FORM, asset_code: 'x'.repeat(41), category: 'KEY', name: 'Key', value: 'abc' });
-    expect(errors).toEqual({ asset_code: 'form.tooLong', value: 'form.invalid' });
+    expect(errors).toEqual({ asset_code: 'form.tooLong', value: 'damage.error.amount' });
   });
 
   it('round-trips an existing asset', () => {

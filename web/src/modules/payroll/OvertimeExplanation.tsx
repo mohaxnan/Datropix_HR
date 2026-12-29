@@ -19,13 +19,13 @@ export function OvertimeRow({ line, columns }: { line: PayLine; columns: number 
   return (
     <tr className="border-b border-border">
       <td colSpan={columns} className="pb-2">
-        <Steps basis={line.overtime} line={line} />
+        <OvertimeSteps basis={line.overtime} line={line} />
       </td>
     </tr>
   );
 }
 
-function Steps({ basis, line }: { basis: Schemas['OvertimeBasis']; line: PayLine }) {
+export function OvertimeSteps({ basis, line }: { basis: Schemas['OvertimeBasis']; line: PayLine }) {
   const { t } = usePayrollTranslation();
   const days = t('payslip.days', { count: basis.month_days });
   const hours = hoursOf(basis.day_minutes);

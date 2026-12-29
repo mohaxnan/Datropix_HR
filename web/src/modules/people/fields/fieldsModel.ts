@@ -1,7 +1,7 @@
 import type { Schemas } from '@datropix/api-client';
 import { isCivilDate } from '@datropix/date-utils';
 import { PERMISSION } from '@/lib/permissions';
-import { toLatinDigits } from '@/lib/digits';
+import { readDecimal } from '@/lib/numbers';
 
 // The company's own employee fields (T-0238): every rule of the web side lives here, the screens only ask.
 
@@ -51,13 +51,8 @@ export const mayDefine = (category: CustomFieldCategory, can: Can) =>
 
 // --- numbers travel as decimal text -----------------------------------------------------------------
 
-const NUMBER_TEXT = /^-?\d{1,12}(\.\d{1,3})?$/;
-
 /** What the person typed as the contract's decimal text (Arabic digits and separators allowed); null = not a number. */
-export function readNumber(typed: string): string | null {
-  const text = toLatinDigits(typed.trim()).replace(/[٫,]/g, '.').replace(/[−–]/g, '-').replace(/[\s٬]/g, '');
-  return NUMBER_TEXT.test(text) ? text : null;
-}
+export const readNumber = (typed: string): string | null => readDecimal(typed, { decimals: 3, digits: 12, signed: true });
 
 // --- the definition form ------------------------------------------------------------------------------
 

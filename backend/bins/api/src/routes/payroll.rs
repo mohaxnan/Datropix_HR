@@ -17,6 +17,7 @@ use payroll::Payroll;
 use payroll::columns::RunColumns;
 use payroll::company_names::{CompanyEntryName, CompanyEntryNameList, CompanyEntryNamePatch};
 use payroll::components::{EmployeePay, PayComponent, PayComponentInput};
+use payroll::entry_history::PayrollEntryHistory;
 use payroll::entry_import::{self, EntryFileCheck, EntryFileSaved};
 use payroll::entry_names::EntryNameList;
 use payroll::gosi::{GosiRate, GosiRateInput, GosiRateList};
@@ -29,7 +30,7 @@ use payroll::run_operations::{self, RunAction};
 use payroll::run_table::RunTableInput;
 use payroll::runs::{
     EntryKind, EntryScreen, PayrollRun, PayrollRunInput, PayrollRunPage, RunEntriesInput, RunEntry,
-    RunEntryInput, RunEntryList, RunEntryUpdate, RunFilter, RunStatus,
+    RunEntryDeletion, RunEntryInput, RunEntryList, RunEntryUpdate, RunFilter, RunStatus,
 };
 use payroll::summary::RunSummary;
 use payroll::wps::{WageType, WpsFile, WpsFileInput};
@@ -96,6 +97,13 @@ pub struct MudadCheckQuery {
     /// The file to check: WAGES (default) or SETTLEMENTS.
     #[param(inline)]
     pub wage_type: Option<WageType>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct PayrollRunEmployeePath {
+    pub run_id: Uuid,
+    pub employee_id: Uuid,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -462,6 +470,30 @@ pub async fn list_payroll_entries(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/employees/{employee_id}/entry-history",
+    tag = "payroll",
+    operation_id = "getPayrollEntryHistory",
+    description = "Who added, changed or deleted each amount entered for this person in this run: when, from what to what, where and why. Deleted entries are listed too. Amounts that the calculation writes itself are not entries: see `facts.sources` of the payslip.\nNeeds `payroll.run.read`. 404 unknown run or employee, also of another company.",
+    params(PayrollRunEmployeePath),
+    responses(
+        (status = 200, description = "Every entry of this person with its events, oldest first.", body = PayrollEntryHistory),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_payroll_entry_history(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayrollRunEmployeePath>,
+) -> Result<ApiJson<PayrollEntryHistory>, ApiError> {
+    let caller = caller(&state, principal);
+    let (run, employee) = (path.run_id, path.employee_id);
+    Ok(ApiJson(
+        payroll::entry_history::of_person(&module(&state), &caller, run, employee).await?,
+    ))
+}
+
 /// Where on the screen a single entry is added, changed or deleted (T-0244 S3).
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -555,8 +587,9 @@ pub struct DeleteEntryQuery {
     tag = "payroll",
     operation_id = "deletePayrollEntry",
     params(PayrollEntryPath, DeleteEntryQuery),
+    request_body = Option<RunEntryDeletion>,
     responses(
-        (status = 204, description = "Deleted, with its files. Needs payroll.run.edit_amounts. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again). Audited with `source`."),
+        (status = 204, description = "Deleted, with its files. The body may be left out. Needs payroll.run.edit_amounts. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again). Audited with `source` and the reason."),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -566,15 +599,16 @@ pub async fn delete_payroll_entry(
     Meta(meta): Meta,
     ApiPath(path): ApiPath<PayrollEntryPath>,
     ApiQuery(query): ApiQuery<DeleteEntryQuery>,
+    OptionalApiJson(input): OptionalApiJson<RunEntryDeletion>,
 ) -> Result<StatusCode, ApiError> {
     let caller = caller(&state, principal);
     payroll::runs::delete_entry_from(
         &module(&state),
         &caller,
         &meta,
-        path.run_id,
-        path.entry_id,
+        (path.run_id, path.entry_id),
         query.expected_version,
+        input.unwrap_or_default().reason.as_deref(),
         query.source.unwrap_or_default().into(),
     )
     .await?;

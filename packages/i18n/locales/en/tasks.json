@@ -737,7 +737,7 @@
       "NOT_FOUND": "This choice is no longer available; pick another.",
       "UNKNOWN_PLACEHOLDER": "The word between {} is not known. For the employee's name use {employee}.",
       "INVALID_VALUE": "The system did not accept this value.",
-      "amount": "Write an amount above zero, such as 5000.",
+      "amount": "Write an amount above zero, such as 1,250.50 or 12.50.",
       "NOT_ABOVE": "The task must come after one that is above it in the list.",
       "UNKNOWN_FIELD": "This is not in the request or in the task before. Choose another or remove the condition.",
       "NOT_ALLOWED": "This is not allowed here.",

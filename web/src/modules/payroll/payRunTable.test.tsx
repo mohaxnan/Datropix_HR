@@ -21,7 +21,7 @@ import { formatSar } from './payrollModel';
 import { type PayLine, RUN_STATUSES, type RunStatus } from './payrollTypes';
 import { requestPhase } from './ReturnedRun';
 import { TOTAL_COLUMNS, viewKey } from './tableView';
-import { customise, openNotes } from './run/runPageTestKit';
+import { customise, openNotes, showNet } from './run/runPageTestKit';
 
 const line = (code: string, kind: PayLine['kind']) => ({ code, kind, amount: 1 }) as PayLine;
 
@@ -107,7 +107,7 @@ describe('the grouped table (wide screen, the default)', () => {
 
   it('the totals of a row are the payslip itself; the run page leads with salaries, additions, deductions and net', async () => {
     const page = await setup();
-    page.show();
+    const { user } = page.show();
     const slip = page.slips.find((one) => one.employee_id === page.person.id)!;
     const grid = await table();
     await waitFor(() => expect(grid.getByRole('columnheader', { name: 'إجمالي الإضافات' })).toBeInTheDocument());
@@ -116,13 +116,14 @@ describe('the grouped table (wide screen, the default)', () => {
     expect(row.getByRole('button', { name: amount(slip.deduction_amount, 'إجمالي الخصومات') })).toBeInTheDocument();
     expect(row.getByRole('button', { name: amount(25_000, 'إجمالي الإضافات') })).toBeInTheDocument();
     expect(row.getByRole('button', { name: amount(slip.gross_amount - 25_000, 'إجمالي الراتب') })).toBeInTheDocument();
-    // What HR adds lands in the additions: the buttons stand in that total now, once per row.
+    // An item without a column yet is added in the total; the bonus has its own "+" in its column.
     const additionsCell = row.getByRole('button', { name: amount(25_000, 'إجمالي الإضافات') }).closest('td')!;
     expect(additionsCell.querySelectorAll('[data-add="ADDITION"], [data-add="OVERTIME"]')).toHaveLength(2);
-    expect(row.getAllByRole('cell').flatMap((cell) => [...cell.querySelectorAll('[data-add="ADDITION"]')])).toHaveLength(1);
+    expect(row.getAllByRole('cell').flatMap((cell) => [...cell.querySelectorAll('[data-add="ADDITION"]')])).toHaveLength(2);
 
     const region = screen.getByRole('region', { name: 'إجماليات المسير' });
     const tile = (key: string) => region.querySelector(`[data-tile="${key}"]`)?.textContent;
+    await showNet(user);
     await waitFor(() => expect(tile('earnings')).toBeDefined());
     const bonus = page.slips.flatMap((one) => one.lines).filter((line) => line.code === 'BONUS').reduce((sum, line) => sum + line.amount, 0);
     expect(bonus).toBe(25_000);
@@ -151,6 +152,7 @@ describe('the grouped table (wide screen, the default)', () => {
     await user.click(screen.getByRole('checkbox', { name: 'إجمالي الاستحقاقات' }));
     const region = screen.getByRole('region', { name: 'إجماليات المسير' });
     const tile = (key: string) => region.querySelector(`[data-tile="${key}"]`)?.textContent;
+    await showNet(user);
     await waitFor(() => expect(tile('earnings')).toContain(formatSar(RUN.fixed_pay)));
     expect(tile('additions')).toContain(formatSar(RUN.additions));
     expect(tile('deductions')).toContain(formatSar(RUN.deductions));
@@ -280,20 +282,21 @@ describe('the grouped table (wide screen, the default)', () => {
       await held;
       return HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: null, details: [] } }, { status: 500 });
     })]);
-    page.show();
+    const { user } = page.show();
     const region = await screen.findByRole('region', { name: 'إجماليات المسير' });
     const tiles = () => [...region.querySelectorAll('[data-tile]')].map((tile) => tile.getAttribute('data-tile'));
     // Never the gross under the name of the salaries, not even for a moment.
     expect(tiles()).toEqual([]);
     expect(within(region).getByRole('status')).toBeInTheDocument();
     answer();
+    await showNet(user);
     await waitFor(() => expect(tiles()).toEqual(['earnings', 'deductions', 'net']));
     expect(region.querySelector('[data-tile="earnings"]')).toHaveTextContent('إجمالي الاستحقاقات');
     expect(region.querySelector('[data-tile="earnings"]')).toHaveTextContent(formatSar(page.run.gross_total));
     // The table does without the groups too.
     await table();
     // Nothing to open: what the figures are made of is not known.
-    expect(within(region).queryByRole('button', { pressed: true })).toBeNull();
+    expect(region.querySelector('button[data-tile]')).toBeNull();
   });
 
   it('a phone keeps the short list: no bands and no switch', async () => {
@@ -303,29 +306,6 @@ describe('the grouped table (wide screen, the default)', () => {
     await table();
     expect(screen.queryByRole('columnheader', { name: 'الراتب والبدلات' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'كل البنود' })).toBeNull();
-  });
-});
-
-describe('the menu of a row', () => {
-  it('shows what the reader may do: HR adds, opens the payslip and the file; a reader only looks', async () => {
-    const page = await setup();
-    const { user, unmount } = page.show();
-    const row = within((await table()).getByRole('row', { name: new RegExp(page.person.full_name_ar) }));
-    // A screen reader tells the rows' menus apart by the name; the name stays the label of the button that opens his pay.
-    expect(row.getByRole('button', { name: 'إجراءات أخرى' })).toHaveAccessibleDescription(`${page.person.full_name_ar} ${page.person.employee_code}`);
-    await user.click(row.getByRole('button', { name: 'إجراءات أخرى' }));
-    const items = (await screen.findAllByRole('menuitem')).map((item) => item.textContent);
-    expect(items).toEqual(['افتح راتبه هذا الشهر', 'قسيمة الراتب', 'ملف الموظف: الرواتب', 'أضف إضافة', 'أضف حسمًا', 'أضف عملًا إضافيًا']);
-    await user.click(screen.getByRole('menuitem', { name: 'أضف حسمًا' }));
-    expect(await screen.findByRole('dialog', { name: `حسم من راتب ${page.person.full_name_ar}` })).toBeInTheDocument();
-    unmount();
-
-    const reader = page.show(READER);
-    // Without the right to read employees the row is known by its employee number.
-    const readerRow = within((await table()).getByRole('row', { name: new RegExp(page.person.employee_code) }));
-    expect(readerRow.getByRole('button', { name: 'إجراءات أخرى' })).toHaveAccessibleDescription(new RegExp(`${page.person.employee_code}$`));
-    await reader.user.click(readerRow.getByRole('button', { name: 'إجراءات أخرى' }));
-    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['افتح راتبه هذا الشهر', 'قسيمة الراتب']);
   });
 });
 

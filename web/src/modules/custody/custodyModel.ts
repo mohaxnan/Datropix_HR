@@ -138,7 +138,7 @@ export function validateAsset(values: AssetFormValues): { errors: Errors<keyof A
   let value: number | null = null;
   if (trimmed(values.value)) {
     value = parseSar(values.value);
-    if (value === null) errors.value = 'form.invalid';
+    if (value === null) errors.value = 'damage.error.amount';
   }
   if (trimmed(values.note).length > NOTE_MAX) errors.note = 'form.tooLong';
   if (Object.keys(errors).length > 0 || !values.category) return { errors, body: null };

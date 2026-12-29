@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { TYPED_HUNDREDTHS } from '@/test/typedNumbers';
 import {
   type DraftValues,
   bringTogether,
@@ -34,6 +35,12 @@ describe('what is kept of an unfinished person', () => {
     expect(back).toEqual(typed);
     expect(isDirty(typed, back)).toBe(false);
     expect(toDraftData(typed, 'contract').contract).toMatchObject({ basic_salary: 800000, housing_allowance: 125050, weekly_hours: 48, end_date: null });
+  });
+
+  it.each(TYPED_HUNDREDTHS)('a salary typed as %s is kept right or stops the save', (typed, halalas) => {
+    const values = withContract({ 'contract.basic_salary': typed });
+    expect(unsavable(values)).toEqual(halalas === null ? { 'contract.basic_salary': 'people:contractForm.error.money' } : {});
+    expect(toDraftData(values, 'contract').contract?.basic_salary).toBe(halalas);
   });
 
   it('stops only at what cannot be kept; a wrong identity number can wait', () => {

@@ -60,12 +60,26 @@ digits) decides when two spellings are one name; the first spelling stays. Every
   entries and company components: such a code would count as pay not earned and escape the Art. 93 limit. Exception:
   `ADVANCE_RECOVERY` as a manual deduction (a listed type). Rows saved before the rule stay readable and calculate as before.
 - `GET /v1/payroll/entry-names?kind=&q=` (`payroll.run.edit_amounts`) offers names; `other_kind` = the name exists in the other kind.
-- The note is for HR only. Names and notes are in no audit row, log or notification (the audit row has the code).
+- The note is for HR only. Names and notes are in no audit row, log or notification (the audit row has the code, and the `reason` when one was given).
 
 **A save that is sent again (q406-1).** `POST …/entries` takes an optional `idempotency_key` (UUID, one per opened form). The same
 key with the same content answers with the stored entry and changes nothing, also when the run has closed since; two at once wait
 on the run's row lock. Other content or another run: 409 `idempotency_key: KEY_REUSED`. Unique per company (index in 0041). A
 deleted entry leaves its key in `payroll_runs.deleted_entry_keys`, so a late repeat is refused too (q412-1).
+
+## Who changed an amount, and what is behind an automatic one (src/entry_history.rs, T-0278 S0 step 2)
+`GET /v1/payroll/runs/{run_id}/employees/{employee_id}/entry-history` (`payroll.run.read`, as the list of entries): each entry of the person, also a
+deleted one, with its events oldest first: time, who (his employee record; null when the user has none), source, the whole entry before and after, reason.
+- **The audit log is the only store** (`audit::history`). A change row holds only what changed, so the events are read backwards from the entry as it is,
+  or from the row of its deletion. A new field of an entry that the history has to show goes into `audited()` and `SHOWN`.
+- **`reason`** (3–300 characters, optional) with adding, bulk, changing and deleting: the one free text of an entry that is in the audit row (decision on
+  the card); the note still is not. A deletion sends it in the body, never in the address (access logs). A change of nothing writes no event and keeps no reason.
+- **Automatic amounts are no entries**: they are payslip lines without an entry id, and their codes are refused by hand (`RESERVED_CODE`). So nothing
+  that comes from an approved request or a confirmed sheet can be changed or deleted in the run.
+- **`facts.sources[]`** names the record behind them (violation, loan, custody charge, leave request) with its part of the line. Written by the calculation
+  because a penalty deducted in part no longer names its run after the lock. Not compared by `inputs`: a run calculated before is not out of date.
+  Leave: on a confirmed day the request the sheet has, else the one approved now (`RunMonth::leaves_behind`, the rules of `leave_as_confirmed`);
+  the amount is null when several requests share the line. Overtime, absence and lateness have no record here: see `facts.attendance`.
 
 ## Before the run, and the steps of the month (src/month.rs, T-0202)
 `GET /v1/payroll/months/check?legal_entity_id=&month=` (`payroll.run.read`): everyone whose salary would not be paid or not rightly,

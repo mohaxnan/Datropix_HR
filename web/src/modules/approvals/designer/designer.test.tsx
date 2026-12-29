@@ -228,6 +228,21 @@ describe('Employee: picker and generated form (spec 10 §5–§7)', () => {
     expect(await screen.findByText('This request isn’t available to you.')).toBeInTheDocument();
   });
 
+  it('an amount with a comma in the wrong place is refused, and it says how to write it', { timeout: 20_000 }, async () => {
+    const { client, db } = mockApi();
+    const type = typeByName(db, 'Expense claim');
+    const { user } = renderScreen(withSession(<RequestFormPage code={type.code} />), { client, locale: 'en' });
+    await user.selectOptions(await screen.findByLabelText(/^Expense type/), 'o1');
+    const amount = screen.getByLabelText(/^Amount/);
+    for (const typed of ['12,50', '1,2500', ',50']) {
+      await user.clear(amount);
+      await user.type(amount, typed);
+      await user.click(screen.getByRole('button', { name: 'Review request' }));
+      expect(await screen.findByText('Enter a valid amount with at most two decimals, such as 1,250.50 or 12.50.')).toBeInTheDocument();
+      await waitFor(() => expect(amount).toHaveFocus());
+    }
+  });
+
   it('checks answers, shows who decides, sends, and shows the answers to approvers', async () => {
     const { client, db } = mockApi();
     const type = typeByName(db, 'Expense claim');

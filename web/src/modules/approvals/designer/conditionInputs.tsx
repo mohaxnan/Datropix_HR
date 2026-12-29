@@ -4,7 +4,7 @@ import { CONDITION_OPS, type ConditionOp } from '../approvalsForms';
 import type { FormField } from '../approvalsTypes';
 import { usePick } from '../approvalsUi';
 import { useApprovalsTranslation } from '../useApprovalsTranslation';
-import { formatUnits, parseDecimal } from './formModel';
+import { formatUnits, numberProblem, parseDecimal } from './formModel';
 
 const OTHER = '__other';
 
@@ -178,10 +178,12 @@ function UnitsInput({
   const { t } = useApprovalsTranslation();
   const decimals = field.field_type === 'AMOUNT' ? 2 : (field.decimals ?? 0);
   const [text, setText] = useState(() => (/^-?\d+$/.test(value) ? formatUnits(Number(value), decimals) : value));
+  // The form knows only that nothing was understood; what stands in the field says how to write it.
+  const unread = text.trim() !== '' && parseDecimal(text, decimals) === null;
   return (
     <Field
       label={field.field_type === 'AMOUNT' ? `${t('chains.conditionValue')} (${t('rd.answer.sar')})` : t('chains.conditionValue')}
-      error={error}
+      error={error && unread ? t(numberProblem(field.field_type, decimals)) : error}
     >
       {(control) => (
         <Input

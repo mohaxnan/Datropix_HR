@@ -14,7 +14,7 @@ import { PayrollRunPage } from './PayrollRunPage';
 import { PayslipPage } from './PayslipPage';
 import { PayTab } from './PayTab';
 import type { PayrollRun, RunEntryInput } from './payrollTypes';
-import { openEntries, openEmployees } from './run/runPageTestKit';
+import { confirmWith, openEntries, openEmployees } from './run/runPageTestKit';
 
 vi.setConfig({ testTimeout: 30_000 });
 // One fixed day, mid-month in Riyadh, for the months below, the mock and the screens alike: a run near midnight at a
@@ -75,7 +75,7 @@ async function fill(user: User, dialog: HTMLElement) {
   await user.type(within(dialog).getByLabelText(/Amount in SAR/), '150');
 }
 
-const save = (user: User, dialog: HTMLElement) => user.click(within(dialog).getByRole('button', { name: 'Save deduction' }));
+const save = (user: User, dialog: HTMLElement) => confirmWith(user, within(dialog), 'Save deduction');
 const monthSelect = (dialog: HTMLElement) => within(dialog).findByLabelText(/Salary month/, { selector: 'select' });
 
 function addRun(db: PayrollDb, month: string, status: PayrollRun['status']) {
@@ -254,7 +254,7 @@ describe('the employee file', () => {
     expect(await within(dialog).findByText('It enters after the run is recalculated.')).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText(/^Type/), 'Bonus');
     await user.type(within(dialog).getByLabelText(/Amount in SAR/), '200');
-    await user.click(within(dialog).getByRole('button', { name: 'Save addition' }));
+    await confirmWith(user, within(dialog), 'Save addition');
     expect(await screen.findByText("Item saved, but it isn't in the net yet.")).toBeInTheDocument();
     const card = screen.getByRole('article', { name: `${en(THIS)} salary` });
     // 11,000.00 gross − 975.00 GOSI.
@@ -281,7 +281,7 @@ describe('the employee file', () => {
     await user.click(within(list).getByRole('button', { name: 'Delete Traffic fine' }));
     const confirm = await screen.findByRole('dialog', { name: `Delete “Traffic fine” from the ${en(THIS)} salary?` });
     expect(api.db.entries).toHaveLength(2);
-    await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+    await confirmWith(user, within(confirm), 'Delete');
     expect(await screen.findByText('Item deleted.')).toBeInTheDocument();
     expect(api.db.entries.map((item) => item.id)).toEqual(['locked-entry']);
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete Traffic fine' })).toBeNull());
@@ -403,7 +403,7 @@ describe('the same guard on the run page', () => {
     await openEntries(user);
     await user.click(await screen.findByRole('button', { name: /^Delete (?!the run)/ }));
     const confirm = await screen.findByRole('dialog', { name: `Delete “Phone bill” from the ${en(THIS)} salary?` });
-    await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+    await confirmWith(user, within(confirm), 'Delete');
     expect(await screen.findByText('Not calculated yet: 1 deleted item')).toBeInTheDocument();
     expect(api.db.entries).toHaveLength(0);
   });

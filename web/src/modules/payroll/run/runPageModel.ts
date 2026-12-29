@@ -1,3 +1,4 @@
+import type { Schemas } from '@datropix/api-client';
 import { isTrial } from '../trial/trialModel';
 import type { PayrollRun, RunAttendance, RunColumn, RunColumns, RunGroupTotals } from '../payrollTypes';
 
@@ -55,8 +56,30 @@ export function inPayOrder(columns: readonly RunColumn[]): RunColumn[] {
 
 // --- the figures -----------------------------------------------------------------------------------
 
-/** The parts of the equation: earnings + additions − deductions = net. */
-export type Part = 'earnings' | 'additions' | 'deductions' | 'net';
+/** The parts of the equation: earnings + additions − deductions = net, or with the employer's share = cost. */
+export type Part = 'earnings' | 'additions' | 'deductions' | 'employer' | 'net' | 'cost';
+type Result = 'net' | 'cost';
+
+/** What the people the run pays cost the company, as the server added it, now and in the last run. */
+export interface RunCost {
+  totals: RunGroupTotals;
+  amount: number;
+  /** How many people that is. */
+  people: number;
+  before: { totals: RunGroupTotals; amount: number } | null;
+}
+
+/** Null when the server sent no cost: an older one, or a reader who may not see it. Its `change` is of the whole run and never stands beside it. */
+export function costOf(summary: Schemas['RunSummary'] | null): RunCost | null {
+  if (!summary?.in_run || summary.net_plus_employer == null) return null;
+  const { in_run: totals, net_plus_employer: amount, counts, previous } = summary;
+  return {
+    totals,
+    amount,
+    people: counts.included - counts.left_out,
+    before: previous?.in_run && previous.net_plus_employer != null ? { totals: previous.in_run, amount: previous.net_plus_employer } : null,
+  };
+}
 
 /**
  * The change from the last run in percent, with its sign and one decimal; null when there is nothing to divide by.
@@ -70,21 +93,21 @@ export function percentChange(now: number, before: number | null | undefined): s
 }
 
 /** One coloured piece of the bar: a part of the equation, or one item of the run. */
-export type Segment = { key: string; amount: number } & ({ part: Exclude<Part, 'net'> } | { item: RunColumns['columns'][number] });
+export type Segment = { key: string; amount: number } & ({ part: Exclude<Part, Result> } | { item: RunColumns['columns'][number] });
 
-const GROUP_OF = { earnings: 'FIXED_PAY', additions: 'ADDITION', deductions: 'DEDUCTION' } as const;
+const PARTS = { earnings: ['FIXED_PAY', 'fixed_pay'], additions: ['ADDITION', 'additions'], deductions: ['DEDUCTION', 'deductions'], employer: ['EMPLOYER', 'employer'] } as const;
+
+/** The server's sum of a part. */
+export const partTotal = (part: Exclude<Part, Result>, totals: RunGroupTotals): number => totals[PARTS[part][1]];
 
 /** What a part is made of, as the server grouped and added it; an item without an amount is left out. */
 export function segmentsOf(part: Part, columns: Pick<RunColumns, 'columns'>, totals: RunGroupTotals): Segment[] {
-  if (part === 'net') {
-    return [
-      { key: 'earnings', part: 'earnings' as const, amount: totals.fixed_pay },
-      { key: 'additions', part: 'additions' as const, amount: totals.additions },
-      { key: 'deductions', part: 'deductions' as const, amount: totals.deductions },
-    ].filter(({ amount }) => amount !== 0);
+  if (part === 'net' || part === 'cost') {
+    const parts = ['earnings', 'additions', 'deductions', ...(part === 'cost' ? (['employer'] as const) : [])] as const;
+    return parts.map((one) => ({ key: one, part: one, amount: partTotal(one, totals) })).filter(({ amount }) => amount !== 0);
   }
   return columns.columns
-    .filter((item) => item.group === GROUP_OF[part] && item.amount !== 0)
+    .filter((item) => item.group === PARTS[part][0] && item.amount !== 0)
     .map((item) => ({ key: `${item.kind}:${item.code}`, item, amount: item.amount }));
 }
 

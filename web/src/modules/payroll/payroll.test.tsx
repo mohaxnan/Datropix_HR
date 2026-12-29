@@ -14,7 +14,7 @@ import { PayrollRunPage } from './PayrollRunPage';
 import { PayrollRunsPage } from './PayrollRunsPage';
 import { PayslipPage } from './PayslipPage';
 import { PayTab } from './PayTab';
-import { openEmployees, openEntries, openFilters, openNotes, rowNote, runAction, runActions } from './run/runPageTestKit';
+import { confirmWith, openEmployees, openEntries, openFilters, openNotes, rowNote, runAction, runActions } from './run/runPageTestKit';
 
 // Screen flows with many mocked calls: more than the 5 s default on a busy machine.
 vi.setConfig({ testTimeout: 20_000 });
@@ -119,7 +119,7 @@ describe('Payroll run', () => {
     // Overtime has no type to choose.
     expect(within(dialog).queryByLabelText(/^النوع/)).toBeNull();
     await user.type(within(dialog).getByLabelText(/ساعات العمل الإضافي/), '2:30');
-    await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    await confirmWith(user, within(dialog), 'حفظ');
     expect(await screen.findByText('2:30 ساعة')).toBeInTheDocument();
     expect(db.entries[0]).toMatchObject({ kind: 'OVERTIME', overtime_minutes: 150, amount: null });
 
@@ -172,13 +172,13 @@ describe('Payroll run', () => {
     ]);
     await user.type(within(dialog).getByLabelText(/المبلغ بالريال/), '150');
     // No type → asked for one, nothing sent.
-    await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    await confirmWith(user, within(dialog), 'حفظ');
     expect(await within(dialog).findByText('هذا الحقل مطلوب.')).toBeInTheDocument();
     expect(db.entries).toHaveLength(0);
     await user.click(type);
     await user.click(within(dialog).getByRole('option', { name: 'مخالفة مرورية' }));
     expect(type).toHaveValue('مخالفة مرورية');
-    await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    await confirmWith(user, within(dialog), 'حفظ');
     const table = await screen.findByRole('table', { name: 'الإضافات والحسميات والعمل الإضافي لهذا الشهر' });
     expect(within(table).getByText('مخالفة مرورية')).toBeInTheDocument();
     expect(within(table).queryByText('TRAFFIC_FINE')).toBeNull();
@@ -191,11 +191,11 @@ describe('Payroll run', () => {
     await user.selectOptions(within(dialog).getByLabelText(/الموظف/), first.id);
     await user.type(within(dialog).getByLabelText(/^النوع/), 'إضافة أخرى');
     await user.type(within(dialog).getByLabelText(/المبلغ بالريال/), '200');
-    await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    await confirmWith(user, within(dialog), 'حفظ');
     expect(await within(dialog).findByText('اكتب في الملاحظة ما هذا البند، لأنك اخترت «أخرى».')).toBeInTheDocument();
     expect(db.entries).toHaveLength(1);
     await user.type(within(dialog).getByLabelText(/ملاحظة/), 'بدل زي');
-    await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    await confirmWith(user, within(dialog), 'حفظ');
     expect(await within(table).findByText('إضافة أخرى')).toBeInTheDocument();
     expect(db.entries[1]).toMatchObject({ kind: 'ADDITION', code: 'OTHER_ADDITION', note: 'بدل زي' });
 
@@ -374,7 +374,7 @@ describe('what the Owner met on the demo (T-0184)', () => {
     await user.click(await screen.findByRole('button', { name: 'إضافة بند' }));
     const dialog = await screen.findByRole('dialog', { name: 'إضافة بند لهذا الشهر' });
     await waitFor(() => expect(within(dialog).getAllByRole('option').length).toBeGreaterThan(2));
-    await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    await confirmWith(user, within(dialog), 'حفظ');
     const employee = within(dialog).getByLabelText(/الموظف/);
     const amount = within(dialog).getByLabelText(/المبلغ/);
     expect(employee).toBeInvalid();
@@ -547,7 +547,7 @@ describe('Pay tab', () => {
     expect(await screen.findByRole('rowheader', { name: 'Phone' }, { timeout: 5000 })).toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: /Delete Phone/ }));
     const confirm = await screen.findByRole('dialog', { name: 'Delete “Phone”?' });
-    await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+    await confirmWith(user, within(confirm), 'Delete');
     expect(await screen.findByText('The allowance was deleted.')).toBeInTheDocument();
     expect(db.components.some((component) => component.name_en === 'Phone' && component.employee_id === employee.id)).toBe(false);
   });

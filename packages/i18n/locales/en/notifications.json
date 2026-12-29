@@ -126,6 +126,8 @@
     "ATTENDANCE_OPEN_DAYS": "Your attendance for {{period}} has days for you to check.",
     "ATTENDANCE_CONFIRMED": "Your attendance sheet for {{period}} is confirmed.",
     "ATTENDANCE_DIFFERENCE_ADDED": "A difference in your attendance for {{period}} is in your salary. Your payslip shows it.",
+    "ATTENDANCE_SHEET_REMINDER": "The attendance sheet for {{period}} is waiting for you to confirm it. Payroll is waiting for it.",
+    "ATTENDANCE_SHEET_REMINDER_OF": "The attendance sheet of {{entity}} for {{period}} is waiting for you to confirm it. Payroll is waiting for it.",
     "SCHEDULE_PUBLISHED": "Your work schedule was published. Check your days and times.",
     "LOAN_DISBURSED": "Your loan was paid out.",
     "LOAN_SHIFTED": "The first installment of your loan moved to {{period}}.",
