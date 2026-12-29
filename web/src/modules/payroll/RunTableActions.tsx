@@ -1,25 +1,36 @@
-import { ChevronDownIcon, DownloadIcon, FileSpreadsheetIcon, PrinterIcon, UploadIcon } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { BanknoteIcon, ChevronDownIcon, DownloadIcon, FileSpreadsheetIcon, type LucideIcon, PrinterIcon, UploadIcon } from 'lucide-react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { navigate } from '@/app/router';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { usePermissions } from '@/lib/permissions';
+import { cn } from '@/lib/utils';
 import { saveBlob } from '@/modules/letters/lettersModel';
 import { usePdfLanguage } from '@/modules/me/meUi';
-import { fileColumns } from './amountParts';
+import { fileColumns, notInFile } from './amountParts';
+import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
 import type { PayrollRun } from './payrollTypes';
+import { runFilesOf } from './run/runFiles';
 import { type PayslipPrint, PrintResult } from './RunSelection';
 import type { ColumnId } from './tableView';
+import { useEntryFile } from './useEntryFile';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
-type Answer = { done: number } | { stale: true } | { failure: ApiFailure };
+type Answer = { done: number; whole: boolean } | { stale: true } | { failure: ApiFailure };
+
+/** The two parts of the menu that open in place. */
+type Part = 'table' | 'transfers';
 
 /**
- * The table as Excel and the payslips (T-0201), in one menu; every choice says for how many people it is, because the
- * table may show only a part of the run. `menu` belongs in the line of tools, `messages` between it and the table.
+ * What goes into the run from a file and what comes out of it, in one menu (T-0201, T-0278 S4): additions and deductions
+ * and their template, the table as Excel, the report, the data of the transfers, and the payslips. Every choice says for
+ * how many people it is, because the table may show only a part of the run. `menu` belongs in the line of tools,
+ * `messages` between it and the table.
  */
 export function RunTableActions({
   run,
@@ -28,6 +39,7 @@ export function RunTableActions({
   shownByCode,
   all,
   columns,
+  labelOf,
   print,
   outdated,
   partTotal,
@@ -35,6 +47,8 @@ export function RunTableActions({
   nameOf,
   onStale,
   onUpload,
+  onReport,
+  onBankFile,
   children,
 }: {
   run: PayrollRun;
@@ -45,6 +59,7 @@ export function RunTableActions({
   shownByCode: readonly string[];
   all: readonly string[];
   columns: readonly ColumnId[];
+  labelOf: (id: ColumnId) => string;
   print: PayslipPrint;
   /** Entries changed after the calculation. */
   outdated: boolean;
@@ -57,14 +72,22 @@ export function RunTableActions({
   onStale: () => void;
   /** Opens the upload of an Excel file with additions and deductions; null = nothing can be entered in this run. */
   onUpload: (() => void) | null;
+  /** Opens the report, which is printed or saved as PDF; null = not for this reader. */
+  onReport: (() => void) | null;
+  onBankFile: () => void;
   children: (parts: { menu: ReactNode; messages: ReactNode }) => ReactNode;
 }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
+  const permissions = usePermissions();
   const language = usePdfLanguage();
+  const template = useEntryFile(run);
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<Answer | null>(null);
+  const [open, setOpen] = useState<Part | null>(null);
+  const contents = useId();
   const partial = shown.length < all.length;
+  const files = runFilesOf(run, permissions);
 
   // Other people or columns on screen: what was said here was about another table.
   const table = [calculatedAt, ...shown, ...columns].join(' ');
@@ -75,16 +98,18 @@ export function RunTableActions({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the people change
   }, [people]);
 
-  async function download() {
+  async function download(whole: boolean) {
+    // Everybody is asked for in the order on screen when everybody is on it.
+    const ids = whole && partial ? all : shown;
     setBusy(true);
     setAnswer(null);
     const outcome = await callApi<unknown>(() =>
-      payrollApi.runTable(client, run.id, { calculated_at: calculatedAt, employee_ids: [...shown], columns: fileColumns(columns), language }),
+      payrollApi.runTable(client, run.id, { calculated_at: calculatedAt, employee_ids: [...ids], columns: fileColumns(columns), language }),
     );
     setBusy(false);
     if (outcome.ok) {
-      saveBlob(`payroll-${run.month}-${shown.length}.xlsx`, outcome.data as Blob);
-      return setAnswer({ done: shown.length });
+      saveBlob(`payroll-${run.month}-${ids.length}.xlsx`, outcome.data as Blob);
+      return setAnswer({ done: ids.length, whole });
     }
     if (outcome.failure.details.some(({ code }) => code === 'STALE' || code === 'NOT_IN_RUN')) {
       setAnswer({ stale: true });
@@ -93,12 +118,41 @@ export function RunTableActions({
     setAnswer({ failure: outcome.failure });
   }
 
-  const working = busy || print.busy;
+  const { closed } = template;
+  // Refused, because the run was sent elsewhere: it is read again, and the upload goes with it (q974-8).
+  useEffect(() => {
+    if (closed) onStale();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when it was refused
+  }, [closed]);
+
+  /** With a filter on, what is always of the whole run says so. */
+  const ofWhole = (label: string) => (partial ? `${label} ${t('tools.export.ofWhole')}` : label);
+  const working = busy || print.busy || template.busy !== null;
   const name = t(onUpload ? 'runPage.table.uploadExport' : 'runPage.table.export');
-  /** The dialog opens once the menu has given the focus back: that is where the focus returns to later. */
-  const uploading = useRef(false);
+  const lacks = notInFile(columns).map(labelOf).join(t('common.comma'));
+  /** A dialog opens once the menu has given the focus back: that is where the focus returns to later. */
+  const next = useRef<(() => void) | null>(null);
+  const afterMenu = (then: () => void) => () => {
+    next.current = then;
+  };
+  const row = 'min-h-9 max-md:min-h-11';
+  const inner = cn(row, 'ps-9');
+  const partButton = (key: Part, Icon: LucideIcon, label: string) => (
+    <DropdownMenuItem
+      className={row}
+      aria-expanded={open === key}
+      onSelect={(event) => {
+        event.preventDefault();
+        setOpen(open === key ? null : key);
+      }}
+    >
+      <Icon aria-hidden="true" />
+      <span className="grow">{label}</span>
+      <ChevronDownIcon className={cn(open === key && 'rotate-180')} aria-hidden="true" />
+    </DropdownMenuItem>
+  );
   const menu = (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={() => setOpen(null)}>
       <DropdownMenuTrigger asChild>
         <Button
           type="button"
@@ -115,30 +169,70 @@ export function RunTableActions({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
+        className="max-h-(--radix-dropdown-menu-content-available-height) max-w-80 overflow-y-auto p-1.5"
         onCloseAutoFocus={() => {
-          if (uploading.current) onUpload?.();
-          uploading.current = false;
+          next.current?.();
+          next.current = null;
         }}
       >
         {onUpload ? (
-          <DropdownMenuItem onSelect={() => { uploading.current = true; }}>
-            <UploadIcon aria-hidden="true" />
-            {t('runPage.table.upload')}
-          </DropdownMenuItem>
+          <>
+            <DropdownMenuItem className={row} onSelect={afterMenu(onUpload)}>
+              <UploadIcon aria-hidden="true" />
+              {t('runPage.table.upload')}
+            </DropdownMenuItem>
+            <DropdownMenuItem className={row} disabled={template.busy !== null} onSelect={() => void template.download('template')}>
+              <DownloadIcon aria-hidden="true" />
+              {ofWhole(t('tools.export.template'))}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
         ) : null}
-        {shown.length > 0 ? (
-          <DropdownMenuItem disabled={busy} onSelect={() => void download()}>
-            <FileSpreadsheetIcon aria-hidden="true" />
-            {t(partial ? 'download.shown' : 'download.all', { n: shown.length })}
-          </DropdownMenuItem>
+        {partButton('table', FileSpreadsheetIcon, t('tools.export.table'))}
+        {open === 'table' ? (
+          <>
+            {partial && shown.length > 0 ? (
+              <DropdownMenuItem className={inner} disabled={busy} aria-describedby={contents} onSelect={() => void download(false)}>
+                {t('tools.export.excelShown', { n: shown.length })}
+              </DropdownMenuItem>
+            ) : null}
+            <DropdownMenuItem className={inner} disabled={busy || all.length === 0} aria-describedby={contents} onSelect={() => void download(true)}>
+              {t('tools.export.excelAll', { n: all.length })}
+            </DropdownMenuItem>
+            <p id={contents} className="ps-9 pe-2 pb-1.5 text-xs text-muted-foreground">
+              {t('tools.export.contents')}
+              {lacks ? ` ${t('tools.export.lacks', { names: lacks })}` : null}
+            </p>
+            {onReport ? (
+              <DropdownMenuItem className={inner} onSelect={afterMenu(onReport)}>
+                {ofWhole(t('tools.export.report'))}
+              </DropdownMenuItem>
+            ) : null}
+          </>
         ) : null}
+        {files.bankFile || files.handover ? partButton('transfers', BanknoteIcon, t('tools.export.transfers')) : null}
+        {open === 'transfers' ? (
+          <>
+            {files.bankFile ? (
+              <DropdownMenuItem className={inner} onSelect={afterMenu(onBankFile)}>
+                {ofWhole(t('run.wps'))}
+              </DropdownMenuItem>
+            ) : null}
+            {files.handover ? (
+              <DropdownMenuItem className={inner} onSelect={() => navigate(PAYROLL_PATHS.handover(run.id))}>
+                {ofWhole(t('hs.title'))}
+              </DropdownMenuItem>
+            ) : null}
+          </>
+        ) : null}
+        <DropdownMenuSeparator />
         {partial && shown.length > 0 ? (
-          <DropdownMenuItem disabled={print.busy} onSelect={() => print.print('shown', [...shownByCode], nameOf)}>
+          <DropdownMenuItem className={row} disabled={print.busy} onSelect={() => print.print('shown', [...shownByCode], nameOf)}>
             <PrinterIcon aria-hidden="true" />
             {t('print.shown', { n: shown.length })}
           </DropdownMenuItem>
         ) : null}
-        <DropdownMenuItem disabled={print.busy || all.length === 0} onSelect={() => print.print('all', [...all], nameOf)}>
+        <DropdownMenuItem className={row} disabled={print.busy || all.length === 0} onSelect={() => print.print('all', [...all], nameOf)}>
           <PrinterIcon aria-hidden="true" />
           {t('print.all', { n: all.length })}
         </DropdownMenuItem>
@@ -147,22 +241,35 @@ export function RunTableActions({
   );
   const messages = (
     <div>
-      {/* The tabs, the pages and the last row show how many there are; to a screen reader it is said. */}
-      <p className="sr-only" role="status">
+      {/* The tabs, the pages and the last row show how many there are; a search or a filter is said to everybody. */}
+      <p className={partTotal && shown.length > 0 ? 'mb-3 text-sm text-muted-foreground' : 'sr-only'} role="status">
         <span>{t('table.count', { shown: shown.length, total: all.length })}</span>
-        {partTotal && shown.length > 0 ? <span className="block">{t('view.partNote')}</span> : null}
+        {partTotal && shown.length > 0 ? <>{'. '}<span>{t('view.partNote')}</span></> : null}
       </p>
       <div role="status" className="text-sm not-empty:mb-3">
         {answer && 'done' in answer ? (
           <InlineMessage tone="success">
-            <p>{t('download.done', { count: answer.done })}</p>
+            <p>
+              {t('download.done', { count: answer.done })} {partial ? t(answer.whole ? 'tools.export.doneWhole' : 'tools.export.doneShown') : null}
+            </p>
+            {lacks ? <p>{t('tools.export.lacks', { names: lacks })}</p> : null}
             {outdated ? <p className="font-semibold">{t('download.outdated')}</p> : null}
           </InlineMessage>
         ) : answer && 'stale' in answer ? (
           <InlineMessage tone="warning">{t('download.stale')}</InlineMessage>
         ) : null}
+        {template.busy ? <p className="text-muted-foreground">{t('excel.preparing')}</p> : template.downloaded ? <InlineMessage tone="success">{t('tools.export.templateDone')}</InlineMessage> : null}
       </div>
       {answer && 'failure' in answer ? <div className="mb-3"><SaveFailureMessage failure={answer.failure} /></div> : null}
+      {template.closed ? (
+        <InlineMessage tone="danger" role="alert" className="mb-3">
+          {t('excel.runClosed')}
+        </InlineMessage>
+      ) : template.failure ? (
+        <div className="mb-3">
+          <SaveFailureMessage failure={template.failure} denied={t('amountsRight.denied')} />
+        </div>
+      ) : null}
       <PrintResult print={print} scope="shown" run={run} outdated={outdated} nameOf={nameOf} />
       <PrintResult print={print} scope="all" run={run} outdated={outdated} nameOf={nameOf} />
     </div>

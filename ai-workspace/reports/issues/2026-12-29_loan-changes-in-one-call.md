@@ -23,3 +23,5 @@ What the loan drawer of the run needs and the server does not have (read on main
 6. **May this installment change?** (q971-5) A month before the run, which the run takes too, is refused when its own payroll was sent, approved, locked or skipped.
    The loan does not say so. The page reads the runs of that month in the same entity and pay group; for a person who changed his pay group that can be the
    wrong run. A `can_change` per installment, like `can_undo` of a skip, would settle it.
+7. **A skip that is hidden.** (q971-7) `skipped_months` leaves out a skip while an installment stands in its month. When that installment is moved away, the 0.00 row
+   comes back after saving; the page cannot show it before, as it does not know of it. A skip made on the page itself is known and shown.

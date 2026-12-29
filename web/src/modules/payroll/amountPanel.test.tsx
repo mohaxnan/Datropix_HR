@@ -15,7 +15,7 @@ import { payrollApi } from './payrollApi';
 import { formatSar, payslipColumns } from './payrollModel';
 import type { PayLine, RunEntriesInput, RunEntryInput, RunTableInput } from './payrollTypes';
 import { DEFAULT_VIEW, saveView } from './tableView';
-import { confirmWith, customise, exportChoices, exportTable, pickPeople } from './run/runPageTestKit';
+import { confirmWith, exportChoices, exportTable, pickPeople, toggleColumns, filterBy } from './run/runPageTestKit';
 
 // What an amount of the run's table is made of, and the table as a file (T-0201 slice 2).
 vi.setConfig({ testTimeout: 30_000 });
@@ -72,12 +72,6 @@ beforeEach(() => {
   );
 });
 afterEach(() => vi.restoreAllMocks());
-
-const filterBy = async (user: Awaited<ReturnType<typeof setup>>['user'], field: string, value: string) => {
-  const open = screen.getByRole('button', { name: /^تصفية/ });
-  if (open.getAttribute('aria-expanded') !== 'true') await user.click(open);
-  await user.selectOptions(screen.getByRole('combobox', { name: field }), value);
-};
 
 describe('the parts of an amount', () => {
   it('the deductions of one person: each line with its source and note, they add up, and the focus goes back', async () => {
@@ -155,15 +149,13 @@ describe('the parts of an amount', () => {
 describe('the table as Excel', () => {
   it('asks for the people and columns on screen in their order, and sends no amount', async () => {
     const page = await setup([{ who: 0 }]);
-    await customise(page.user);
-    await page.user.click(screen.getByRole('checkbox', { name: 'الأساسي' }));
-    await page.user.click(screen.getByRole('checkbox', { name: 'الجنسية' }));
+    await toggleColumns(page.user, 'الأساسي', 'الجنسية');
     await page.user.click(within(screen.getByRole('table')).getByRole('button', { name: 'الحسميات بندًا بندًا' }));
     await page.user.click(within(screen.getByRole('columnheader', { name: /^الصافي/ })).getByRole('button'));
-    await filterBy(page.user, 'طريقة الدفع', 'تحويل بنكي');
+    await filterBy(page.user, 'تحويل بنكي');
     const onScreen = [...document.querySelectorAll('tr[data-employee]')].map((one) => one.getAttribute('data-employee'));
     expect(onScreen.length).toBeLessThan(page.paid.length);
-    await exportTable(page.user, `تنزيل الظاهرين إكسل (${onScreen.length})`);
+    await exportTable(page.user, `ملف إكسل للظاهرين فقط (${onScreen.length})`);
     expect(await screen.findByText(/^نُزّل ملف فيه/)).toBeInTheDocument();
     expect(page.sent.tables).toEqual([
       {
@@ -186,18 +178,18 @@ describe('the table as Excel', () => {
     // Another table: the old answer is gone.
     await page.user.click(screen.getByRole('button', { name: /^أزل التصفية/ }));
     expect(screen.queryByText(/^نُزّل ملف فيه/)).toBeNull();
-    expect(await exportChoices(page.user)).toContain(`تنزيل الجدول إكسل (${page.paid.length})`);
+    expect(await exportChoices(page.user)).toContain(`ملف إكسل للمسير كله (${page.paid.length})`);
   });
 
   it('the run was calculated again somewhere else: no file, the table is read again, and the next try works', async () => {
     const page = await setup();
     await new Promise((resolve) => setTimeout(resolve, 5));
     await payrollApi.calculate(page.client, page.run.id);
-    await exportTable(page.user, /^تنزيل الجدول إكسل/);
+    await exportTable(page.user, /^ملف إكسل للمسير كله/);
     expect(await screen.findByText(/^حُسب المسير من جديد/)).toBeInTheDocument();
     expect(files).toEqual([]);
     await waitFor(async () => {
-      await exportTable(page.user, /^تنزيل الجدول إكسل/);
+      await exportTable(page.user, /^ملف إكسل للمسير كله/);
       expect(await screen.findByText(/^نُزّل ملف فيه/)).toBeInTheDocument();
     });
   });
@@ -209,7 +201,7 @@ describe('a filter is on', () => {
     const before = await exportChoices(page.user);
     expect(before).toContain(`طباعة كل قسائم المسير (${page.paid.length})`);
     expect(before.filter((name) => name.startsWith('طباعة قسائم الظاهرين'))).toEqual([]);
-    await filterBy(page.user, 'طريقة الدفع', 'تحويل بنكي');
+    await filterBy(page.user, 'تحويل بنكي');
     const shown = page.paid.filter((one) => one.iban).map((one) => one.id);
     await exportTable(page.user, `طباعة قسائم الظاهرين (${shown.length})`);
     await waitFor(() => expect(files).toEqual([`payslips-${page.run.month}-${shown.length}.pdf`]));
@@ -220,9 +212,10 @@ describe('a filter is on', () => {
   it('people ticked under one filter stay the ones who get the entry under another (q493-3)', async () => {
     const page = await setup();
     await pickPeople(page.user);
-    await filterBy(page.user, 'طريقة الدفع', 'لا حساب بنكي مسجل');
+    await filterBy(page.user, 'لا حساب بنكي مسجل');
     await page.user.click(screen.getByRole('checkbox', { name: /^اختر كل الموظفين الظاهرين/ }));
-    await filterBy(page.user, 'طريقة الدفع', 'تحويل بنكي');
+    // The other value instead of the first.
+    await filterBy(page.user, 'لا حساب بنكي مسجل', 'تحويل بنكي');
     const bar = within(screen.getByRole('region', { name: 'الموظفون المحددون' }));
     expect(bar.getByText(/ليس في الجدول الظاهر أمامك|ليسوا في الجدول الظاهر أمامك/)).toBeInTheDocument();
     await page.user.click(bar.getByRole('button', { name: /^أضف: ساعات/ }));
@@ -235,7 +228,7 @@ describe('a filter is on', () => {
 
   it('sending is about the whole run and says so (q493-4)', async () => {
     const page = await setup();
-    await filterBy(page.user, 'طريقة الدفع', 'تحويل بنكي');
+    await filterBy(page.user, 'تحويل بنكي');
     await page.user.click(screen.getByRole('button', { name: 'إرسال المسير للموافقة' }));
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByText(String(page.run.employee_count))).toBeInTheDocument();

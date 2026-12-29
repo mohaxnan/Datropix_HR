@@ -22,6 +22,7 @@ export function SideDrawer({
   onClose,
   locked = false,
   action,
+  footer,
   children,
 }: {
   title: string;
@@ -36,6 +37,8 @@ export function SideDrawer({
   locked?: boolean;
   /** Beside the last button. */
   action?: ReactNode;
+  /** Its own buttons instead of the last one. */
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = usePayrollTranslation();
@@ -71,8 +74,9 @@ export function SideDrawer({
           }}
         >
           <OverAnother.Provider value>
-            <div className="flex min-h-0 grow flex-col gap-4 overflow-y-auto *:shrink-0 px-5.5 py-4.5">
-              <div className="flex items-start justify-between gap-3">
+            <div className="flex min-h-0 grow flex-col gap-4 overflow-y-auto *:shrink-0 px-5.5 pb-4.5">
+              {/* The title and the way out stay while a long list is scrolled. */}
+              <div className="sticky top-0 z-10 -mx-5.5 flex items-start justify-between gap-3 bg-card px-5.5 pt-4.5 pb-2">
                 <div className={cn('min-w-0 pt-0.5', hideTitle && !description && 'sr-only')}>
                   <DialogPrimitive.Title className={cn('text-lg font-semibold wrap-anywhere', hideTitle && 'sr-only')}>{title}</DialogPrimitive.Title>
                   {description ? <DialogPrimitive.Description className="mt-1 text-sm text-muted-foreground">{description}</DialogPrimitive.Description> : null}
@@ -88,10 +92,14 @@ export function SideDrawer({
               {children}
             </div>
             <div className="flex flex-wrap items-center gap-2 border-t border-border px-5.5 py-4.5">
-              <Button type="button" variant="outline" className="max-md:h-11" disabled={locked} onClick={onClose}>
-                {t(back ? 'drawer.back' : 'drawer.close')}
-              </Button>
-              {action}
+              {footer ?? (
+                <>
+                  <Button type="button" variant="outline" className="max-md:h-11" disabled={locked} onClick={onClose}>
+                    {t(back ? 'drawer.back' : 'drawer.close')}
+                  </Button>
+                  {action}
+                </>
+              )}
             </div>
           </OverAnother.Provider>
         </DialogPrimitive.Content>

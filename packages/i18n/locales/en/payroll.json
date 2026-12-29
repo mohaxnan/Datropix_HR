@@ -981,14 +981,10 @@
     "section": "Add items from an Excel file",
     "why": "Additions, deductions or overtime for many employees? Add them all from one Excel file.",
     "open": "Add items from an Excel file",
-    "title": "{{month}} items from an Excel file",
     "about": "Choose the file to see what will happen to every row. Nothing is saved until you press the save button.",
-    "step1": "Download the template and fill it in",
     "step1Text": "It has a row for every employee in the run. Fill in the type, item name and amount for those who have an item this month (for overtime, only the time in hours and minutes: two and a half hours = 2:30), and leave the other rows as they are. For a second item, copy the employee's row. If your run takes attendance from the confirmed sheet, leave out overtime accepted there: it is paid by itself.",
     "template": "Download the template",
     "templateDone": "Template downloaded. Fill it in, save it in Excel, then choose it here.",
-    "step2": "Choose the filled-in file",
-    "step2Text": "Save the file in Excel before you choose it. One file holds up to {{max}} filled rows.",
     "choose": "Choose the file",
     "chooseOther": "Choose another file",
     "chooseFixed": "Choose the corrected file",
@@ -999,8 +995,8 @@
     "pressSave": "Review the rows that are ready, then press the save button below.",
     "nothingReady": "No row in the file is ready to save.",
     "allSaved": "Every row of this file is already saved in the run, so there is nothing to save again.",
-    "sumAdditions": "Additions: SAR {{amount}}",
-    "sumDeductions": "Deductions: SAR {{amount}}",
+    "sumAdditions": "Additions",
+    "sumDeductions": "Deductions",
     "sumOvertime": "Overtime: {{amount}} hours",
     "refusedHint": "These rows won't be saved. Download them in their own file with the reason for each (in Arabic), correct them in Excel, then choose the corrected file here.",
     "refusedDownload": "Download the refused rows",
@@ -1035,7 +1031,8 @@
       "TOO_MANY_ROWS": "The file has more than {{max}} rows. Split it into two or more files.",
       "TOO_LARGE": "The file is larger than allowed (2 MB). Copy the items into the template, then choose it.",
       "UNREADABLE": "The file couldn't be read from your device. Close it in Excel, then choose it again.",
-      "NOTHING_REFUSED": "No row in the file is refused any more. Choose the file again to see how it stands now."
+      "NOTHING_REFUSED": "No row in the file is refused any more. Choose the file again to see how it stands now.",
+      "ONE_FILE": "One file is taken at a time, and none was taken now. Drop a single file."
     },
     "column": {
       "employee_code": "employee number",
@@ -1622,7 +1619,11 @@
       "BANK_TRANSFER": "Bank transfer",
       "NO_BANK_ACCOUNT": "No bank account on file"
     },
-    "nationality": "Nationality"
+    "nationality": "Nationality",
+    "code": "Employee number",
+    "location": "Location or branch",
+    "hireDate": "Joining date",
+    "employmentKind": "Employment type"
   },
   "view": {
     "filter": "Filter",
@@ -1848,8 +1849,6 @@
     "blocksSending": "Stops the run from being sent"
   },
   "download": {
-    "all": "Download table as Excel ({{n}})",
-    "shown": "Download those shown as Excel ({{n}})",
     "busy": "Preparing the file…",
     "done_one": "Downloaded a file with 1 employee and the columns shown.",
     "done_other": "Downloaded a file with {{count}} employees and the columns shown.",
@@ -2362,8 +2361,6 @@
     "retry": "Try again",
     "outdated": "This list is from the last calculation. Calculate again to update it.",
     "titleBare": "Employees this run does not pay",
-    "title_one": "One employee this run does not pay",
-    "title_other": "{{count}} employees this run does not pay",
     "lead": "Each still has a payslip; it pays nothing. Put the reason right, then calculate again.",
     "reason": {
       "SALARY_HELD": "Salary held by court order",
@@ -2469,21 +2466,13 @@
     }
   },
   "runSummary": {
-    "title": "Run summary",
-    "hint": "What an approver reads at a glance: totals, items, payment methods and the comparison with the last locked run.",
     "loading": "Loading the run summary…",
     "notFound": "We could not find this run; it may have been deleted. Go back to the list of runs.",
     "notCalculated": "Calculate the run first to see its summary.",
     "failed": "The run summary could not be loaded.",
     "retry": "Try again",
     "totals": "Totals",
-    "items": "Items",
-    "itemsCaption": "Run items by group (amounts in SAR)",
-    "item": "Item",
     "people": "Employees",
-    "amount": "Amount",
-    "groupTotal": "{{group}} total",
-    "noItems": "This run has no items.",
     "group": {
       "FIXED_PAY": "Fixed pay",
       "ADDITION": "Additions",
@@ -2491,15 +2480,11 @@
       "EMPLOYER": "Employer share",
       "EARNING": "Earnings"
     },
-    "methods": "Payment methods",
-    "methodsCaption": "Employees and their net pay by payment method (SAR)",
+    "methods": "Payment method",
+    "methodsCaption": "Employees and their net pay by payment method in Saudi riyals",
     "method": "Payment method",
-    "net": "Net",
-    "counts": "Employees",
-    "included": "Included in the run",
-    "leftOut": "Left out",
     "compare": "Compared with the last locked run",
-    "compareCaption": "This run compared with {{month}} (SAR)",
+    "compareCaption": "This run compared with {{month}} in Saudi riyals",
     "firstRun": "This is the first run of this legal entity: there is no locked run before it to compare with.",
     "figure": "Figure",
     "previous": "{{month}} run",
@@ -2515,7 +2500,7 @@
     "peopleChanged": "Pay changed",
     "withheld": "The details are shown only to readers with the payroll right.",
     "destinations": "Where the salaries go",
-    "destinationsCaption": "Employees and their net pay by where the salary goes (SAR)",
+    "destinationsCaption": "Employees and their net pay by where the salary goes in Saudi riyals",
     "destinationsColumn": "Salary goes to",
     "destination": {
       "BANK_ACCOUNT_KSA": "Bank account in the Kingdom",
@@ -2524,9 +2509,9 @@
       "CASH": "Cash",
       "MISSING_ACCOUNT": "No account number on file"
     },
-    "kinds": "Full and part time",
-    "kindsCaption": "Employees and their net pay by kind of employment (SAR)",
-    "kindsColumn": "Employment",
+    "kinds": "Employment type",
+    "kindsCaption": "Employees and their net pay by kind of employment in Saudi riyals",
+    "kindsColumn": "Employment type",
     "kind": {
       "FULL_TIME": "Full time",
       "PART_TIME": "Part time"
@@ -3576,6 +3561,98 @@
     "kind": {
       "FULL_TIME": "Full time",
       "PART_TIME": "Part time"
+    }
+  },
+  "tools": {
+    "cancel": "Cancel",
+    "more": "More table options",
+    "moreColumns": "More details",
+    "employer": "Employer share of social insurance",
+    "customise": {
+      "title": "Customise the salary table",
+      "lead": "Choose what the salary table shows",
+      "rows": "Rows",
+      "rowsHint": "Show more rows in less space",
+      "dense": "Compact rows",
+      "pay": "Pay details",
+      "payHint": "Choose the pay items shown in the table",
+      "payTotals": "The amount of a hidden item stays in the totals and the net.",
+      "summary": "Salary summary",
+      "reset": "Reset the table",
+      "save": "Save changes"
+    },
+    "filter": {
+      "title": "Filter the run",
+      "entries": "Has additions or deductions this month",
+      "clear": "Clear all filters",
+      "apply": "Apply",
+      "entriesOff": "The kinds of items couldn't be loaded, so people with additions or deductions can't be picked out now. Refresh the page and try again."
+    },
+    "leftOut": {
+      "reason": "Reason",
+      "payAgain": "Pay again"
+    },
+    "differences": {
+      "open": "View salary differences",
+      "title": "Salary differences from {{month}}",
+      "by": "Difference",
+      "gone": "Not in this run",
+      "none": "Nobody's pay changed from {{month}}."
+    },
+    "export": {
+      "template": "Download the input template",
+      "templateDone": "Template downloaded. Fill it in, then upload it from the same menu.",
+      "table": "Export the salary table",
+      "transfers": "Export transfer data",
+      "excelAll": "Excel file of the whole run ({{n}})",
+      "excelShown": "Excel file of those shown only ({{n}})",
+      "contents": "The file has the columns the table shows now.",
+      "lacks": "The file cannot hold these columns: {{names}}.",
+      "report": "Report for print or PDF",
+      "doneWhole": "The file is of the whole run, not only of those shown.",
+      "doneShown": "The file is of those shown only, not of the whole run.",
+      "ofWhole": "(whole run)"
+    },
+    "upload": {
+      "title": "Upload additions and deductions: {{month}}",
+      "lead": "Enter additions and deductions for several employees from one file.",
+      "template": "Input template",
+      "templateHint": "Fill in the template, then upload it here",
+      "how": "How do I fill it in?",
+      "drop": "Press to choose the file, or drop it here",
+      "kind": "Excel xlsx file, up to {{max}} filled rows",
+      "accepted": "Accepted {{n}}",
+      "refused": "Refused {{n}}"
+    },
+    "unseen": {
+      "show": "Show them",
+      "text_one": "1 employee whose pay may be wrong isn't in the table now.",
+      "text_other": "{{count}} employees whose pay may be wrong aren't in the table now."
+    },
+    "hidden_one": "You hid 1 item from the table. Its amount stays in the totals and the net.",
+    "hidden_other": "You hid {{count}} items from the table. Their amounts stay in the totals and the net.",
+    "report": {
+      "download": "Download the report",
+      "close": "Close the report",
+      "exit": "Exit",
+      "cost": "Cost to the company",
+      "net": "Net pay to employees",
+      "against": "compared with {{month}}",
+      "gosi": "Social insurance",
+      "gosiEmployee": "Employees share",
+      "inRun_one": "1 employee in the run",
+      "inRun_other": "{{count}} employees in the run",
+      "leftOut_one": "1 left out",
+      "leftOut_other": "{{count}} left out",
+      "deductions": "Deductions",
+      "whole": "Whole run, with those left out",
+      "paidOfThem": "Of these, paid",
+      "wholeBelow_one": "The sections below are for the whole run and include 1 left-out employee who isn't paid.",
+      "wholeBelow_other": "The sections below are for the whole run and include {{count}} left-out employees who aren't paid.",
+      "wholeShort": "Whole run",
+      "compareWhole": "Both months are compared as whole runs, with those left out.",
+      "notYet": "This run has no report yet. Calculate it first, then open the report.",
+      "denied": "You have no access to this run's report."
     }
   },
   "runLoans": {
