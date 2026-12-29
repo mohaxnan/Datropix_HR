@@ -23,6 +23,7 @@ import {
   weekday,
 } from './leaveModel';
 import { defaultLeaveTypes } from '@/mocks/leaveHandlers';
+import { TYPED_HUNDREDTHS } from '@/test/typedNumbers';
 import { calendarRows } from './TeamCalendarPage';
 import type { LeaveCalendarEntry } from './leaveTypes';
 
@@ -37,6 +38,11 @@ describe('days in hundredths', () => {
     expect(parseDaysX100('٣')).toBe(300);
     expect(parseDaysX100('1.234')).toBeNull();
     expect(parseDaysX100('abc')).toBeNull();
+  });
+
+  it.each(TYPED_HUNDREDTHS)('days typed as %s are read right or refused', (typed, x100) => {
+    expect(parseDaysX100(typed)).toBe(x100);
+    expect(validateAdjust({ leave_type_code: 'ANNUAL', days: typed }).days).toBe(x100 === null ? 'leave:adjust.daysInvalid' : x100 > 36_600 ? 'leave:adjust.daysRange' : undefined);
   });
 
   it('validates an adjustment: required, a number, not zero, at most 366 days', () => {

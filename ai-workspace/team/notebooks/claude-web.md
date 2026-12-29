@@ -2134,3 +2134,6 @@
 - `parseSar`: a comma or a space only separates groups of three; every form that uses it must say how an amount is written. A form that hides the preview must show the understood amount in another way.
 - A drawer that asks one value sends that value only (`changesOf(..., valueOnly)`), so nobody's other change is put back.
 - A Radix toast that appears after a dialog is the top layer and takes the first Escape: `RunToast` passes the press on.
+
+## 2026-12-29 — T-0116: one reader for typed numbers (branch `task/T-0116-number-readers`)
+- Any number a person types goes through `readUnits` / `readDecimal` in `web/src/lib/numbers.ts` with the limits of the form; no new regex. `@/test/typedNumbers` holds the inputs every such form is tested with.

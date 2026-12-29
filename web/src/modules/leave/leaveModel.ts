@@ -10,6 +10,7 @@ import {
 } from '@datropix/date-utils';
 import { type HeldFile, unsentIds, unsentProblem } from '@/components/attachments';
 import { toLatinDigits } from '@/lib/digits';
+import { readUnits } from '@/lib/numbers';
 import { isDayPart } from './halfDayModel';
 import {
   type BalanceRule,
@@ -92,14 +93,7 @@ export function dayWords(n: string | number): { n: string | number; count: numbe
 }
 
 /** "2.5", "-1", "٣" → hundredths of a day; null when not a number with at most two decimals. */
-export function parseDaysX100(text: string): number | null {
-  const value = toLatinDigits(text.trim()).replace(/[٫,]/, '.');
-  if (!/^[-+]?\d{1,3}(\.\d{1,2})?$/.test(value)) return null;
-  const negative = value.startsWith('-');
-  const [whole, fraction = ''] = value.replace(/^[-+]/, '').split('.');
-  const x100 = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
-  return negative ? -x100 : x100;
-}
+export const parseDaysX100 = (text: string): number | null => readUnits(text, { decimals: 2, digits: 6, signed: true });
 
 /** Pay in basis points → percent (10000 → 100). */
 export function payPercent(payBp: number): number {
