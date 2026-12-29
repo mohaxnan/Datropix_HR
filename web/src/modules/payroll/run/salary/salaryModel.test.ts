@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiFailure } from '@/lib/apiResult';
 import type { Salary } from './salaryApi';
-import { type Terms, type Typed, countsInRun, effectsOf, isChanged, movedParts, newParts, newTotal, partsOf, paysWhatWasSent, readAmount, refusalOf, toInput } from './salaryModel';
+import { type Terms, type Typed, countsInRun, effectsOf, goesOn, isChanged, movedEnds, movedParts, newParts, newTotal, partsOf, paysWhatWasSent, readAmount, refusalOf, toInput } from './salaryModel';
 
 const transport = { id: 'a-1', code: 'TRANSPORT', name_ar: 'بدل النقل', name_en: 'Transport allowance', amount: 50_000, effective_from: '2026-01-01', effective_to: null };
 const phone = { ...transport, id: 'a-2', code: 'PHONE', name_ar: 'بدل الاتصال', name_en: 'Phone allowance', amount: 30_000 };
@@ -122,6 +122,19 @@ describe('which months the new amounts reach', () => {
     expect(lines(now, { 'allowance:TRANSPORT': '700' })).toEqual([{ key: 'never.ended', parts: ['allowance:TRANSPORT'], date: '2026-12-15' }, { key: 'runSame' }, { key: 'calculateAnyway' }]);
     // He leaves on the 10th: that is his last paid day, and the allowance is still paid on it.
     expect(lines(now, { 'allowance:TRANSPORT': '700' }, terms({ lastDay: '2026-12-10' }))[0]).toEqual({ key: 'same', month: '2026-12' });
+  });
+
+  it('an allowance that goes on with another amount does not end (q978-4)', () => {
+    const next = (effective_from: string, amount: number) => ({ effective_from, kind: 'ALLOWANCE' as const, amounts: [{ part: 'ALLOWANCE' as const, code: 'TRANSPORT', name_ar: 'x', name_en: 'x', amount }] });
+    const ending = { ...transport, effective_to: '2026-12-15' };
+    const now = on('2026-12-01', { allowances: [ending], later: [next('2026-12-16', 80_000)] });
+    expect(lines(now, { 'allowance:TRANSPORT': '700' })[0]).toEqual({ key: 'never.entered', parts: ['allowance:TRANSPORT'], date: '2026-12-16' });
+    expect(goesOn(now, ending)).toBe('2026-12-16');
+    // After a gap, or as another allowance, it ends first; an amount of 0 is an end.
+    for (const later of [next('2026-12-20', 80_000), next('2026-12-16', 0), { ...next('2026-12-16', 1), amounts: [{ ...next('2026-12-16', 1).amounts[0]!, code: 'MEAL' }] }]) expect(goesOn({ later: [later] }, ending)).toBeNull();
+    expect(lines({ ...now, later: [next('2026-12-16', 0)] }, { 'allowance:TRANSPORT': '700' })[0]).toEqual({ key: 'never.ended', parts: ['allowance:TRANSPORT'], date: '2026-12-15' });
+    expect(movedEnds(on('2026-12-01', { allowances: [transport] }), now)).toEqual([]);
+    expect(movedEnds(on('2026-12-01', { allowances: [transport] }), { ...now, later: [] })).toHaveLength(1);
   });
 
   it('a renewal inside the month pays the month, and a later month changes nothing here', () => {

@@ -598,6 +598,7 @@ describe('no answer', () => {
     expect(await form.findByText(/^لم يصل رد، فلا يُعرف هل حُفظ التعديل\. لا يظهر في راتبه حتى الآن/)).toBeInTheDocument();
     await user.click(form.getByRole('button', { name: 'تحقق مرة أخرى' }));
     await waitFor(() => expect(form.getByRole('button', { name: 'تحقق مرة أخرى' })).toBeEnabled());
+    await waitFor(() => expect(form.getByRole('button', { name: 'تحقق مرة أخرى' })).toHaveFocus());
     expect(form.getByLabelText(/^الراتب الأساسي/)).toHaveValue('9000');
     await save(user, form);
     await gone();

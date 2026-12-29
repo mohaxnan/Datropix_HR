@@ -105,11 +105,18 @@ export function movedParts(before: Salary, now: Salary): Moved[] {
   });
 }
 
+/** The day on which an allowance goes on with another amount, straight after its last day; null = it ends then, or has no last day. */
+export function goesOn({ later }: Pick<Salary, 'later'>, { code, effective_to }: Salary['allowances'][number]): string | null {
+  const next = effective_to ? addDays(effective_to, 1) : null;
+  return next && later.some(({ effective_from, amounts }) => effective_from === next && amounts.some((one) => one.code === code && one.amount > 0)) ? next : null;
+}
+
 /** Allowances that are still paid, but until another day: one that was taken away and given back has no end (q970-14). */
 export const movedEnds = (before: Salary, now: Salary): Part[] =>
   partsOf(now).filter(({ key, allowance }) => {
     const was = partsOf(before).find((part) => part.key === key)?.allowance;
-    return !!was && !!allowance && (was.effective_to ?? null) !== (allowance.effective_to ?? null);
+    // Going on with another amount is said with the later dates.
+    return !!was && !!allowance && !goesOn(now, allowance) && (was.effective_to ?? null) !== (allowance.effective_to ?? null);
   });
 
 export const sameLater = (a: Salary, b: Salary) => JSON.stringify(a.later) === JSON.stringify(b.later);
@@ -152,7 +159,12 @@ function whyNot(salary: Salary, { key, allowance }: Part, terms: Terms, month: s
     return { kind: 'gone', date: ends[0] ?? salary.on };
   }
   if (paying.day < salary.on) return { kind: 'contract', date: paying.start };
-  if (allowance) return allowance.effective_to && allowance.effective_to < paying.day ? { kind: 'ended', date: allowance.effective_to } : null;
+  if (allowance) {
+    if (!allowance.effective_to || allowance.effective_to >= paying.day) return null;
+    // It may go on with an amount of a later date (q978-4).
+    const other = salary.later.filter(({ effective_from, amounts }) => effective_from <= paying.day && amounts.some((one) => one.code === allowance.code && one.amount > 0));
+    return other.length > 0 ? { kind: 'entered', date: other.at(-1)!.effective_from } : { kind: 'ended', date: allowance.effective_to };
+  }
   if (paying.id !== salary.contract_id) return { kind: 'contract', date: paying.start };
   const part = LATER_PART[key as keyof typeof LATER_PART];
   const entered = salary.later.filter(({ kind, effective_from, amounts }) => kind === 'SALARY_CHANGE' && effective_from <= paying.day && amounts.some((one) => one.part === part));

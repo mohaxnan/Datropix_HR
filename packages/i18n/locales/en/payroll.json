@@ -3454,6 +3454,7 @@
     "onDay": "This is the monthly pay on {{date}}. Change what is different.",
     "endsOn": "Ends on {{date}}; the new amount ends with it.",
     "noEnd": "No end date.",
+    "goesOn": "Another amount is recorded from {{date}}, and that amount stays.",
     "endLost": "It has an end date: {{date}}. If you stop it and give it back later, it will have no end date.",
     "newAllowance": "An allowance that is not listed here is added in the employee file. The amount 0 ends an allowance from the start date.",
     "noAllowances": "You don't have the right to change monthly allowances, so they stay as they are.",

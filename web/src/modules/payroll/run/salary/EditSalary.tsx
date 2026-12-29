@@ -25,6 +25,7 @@ import {
   type Terms,
   type Typed,
   countsInRun,
+  goesOn,
   isChanged,
   laterShown,
   movedEnds,
@@ -90,6 +91,7 @@ export function EditSalary({
   /** A second press before the first one is on the screen. */
   const busy = useRef(false);
   const answer = useRef<HTMLDivElement>(null);
+  const dayField = useRef<HTMLInputElement>(null);
   // It stands under everything else: what changed, and the way to look again, have to be seen.
   useEffect(() => {
     if (problem) answer.current?.scrollIntoView?.({ block: 'nearest' });
@@ -239,6 +241,12 @@ export function EditSalary({
     busy.current = false;
     setSaving(false);
     settle(result, lost);
+    // The button was locked meanwhile and lost the focus: it gets it back, or what is said instead of it, or the date.
+    requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (at && at !== document.body && at.matches('input, button, a')) return;
+      (answer.current?.querySelector('button') ?? answer.current ?? dayField.current)?.focus({ preventScroll: true });
+    });
   }
 
   /** Closed after it was saved: the page says it, and reads the run again. */
@@ -269,8 +277,12 @@ export function EditSalary({
     );
   }
   /** Stopped and given back later, an allowance has no last day any more (q970-14): said before it is stopped. */
-  const endOf = ({ effective_to }: Salary['allowances'][number], next: number | null) =>
-    effective_to ? t(next === 0 ? 'editSalary.endLost' : 'editSalary.endsOn', { date: dates.civil(effective_to) }) : t('editSalary.noEnd');
+  const endOf = (allowance: Salary['allowances'][number], next: number | null) => {
+    const { effective_to } = allowance;
+    const other = salary && goesOn(salary, allowance);
+    if (other) return t('editSalary.goesOn', { date: dates.civil(other) });
+    return effective_to ? t(next === 0 ? 'editSalary.endLost' : 'editSalary.endsOn', { date: dates.civil(effective_to) }) : t('editSalary.noEnd');
+  };
   const errorOf = (key: FieldKey) => {
     const said = errors[key];
     if (!said) return undefined;
@@ -296,7 +308,7 @@ export function EditSalary({
           hint={salary ? t('editSalary.fromHint', { date: dates.civil(salary.earliest_change) }) : undefined}
           error={errorOf('effective_from')}
         >
-          {(control) => <Input {...control} type="date" value={day} onChange={(event) => chooseDay(event.target.value)} />}
+          {(control) => <Input {...control} ref={dayField} type="date" value={day} onChange={(event) => chooseDay(event.target.value)} />}
         </Field>
         {unread ? <ApiFailureState failure={unread} onRetry={() => void read(day)} headingLevel={3} /> : null}
         {reading && !salary ? <LoadingState lines={5} label={t('editSalary.reading')} /> : null}
@@ -381,7 +393,7 @@ export function EditSalary({
         ) : null}
       </fieldset>
       {problem ? (
-        <div ref={answer}>
+        <div ref={answer} tabIndex={-1} className="outline-none">
           {problem?.kind === 'failed' ? <SaveFailureMessage failure={problem.failure} denied={t('editSalary.denied')} /> : null}
           {problem?.kind === 'said' ? (
             <InlineMessage tone="danger" role="alert">
