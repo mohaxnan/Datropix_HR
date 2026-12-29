@@ -13,9 +13,9 @@ import { normalize } from '@/modules/settings/settingsSearch';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { useDeletedRun } from './DeleteRun';
 import { GroupList } from './landing/GroupList';
-import { useLandingData, useUnrunMonths } from './landing/landingData';
-import { type GroupRow, rowsOf } from './landing/landingModel';
-import { EntitiesFailure, EntityFilter, FormSwitch, MonthSwitch, useRowName } from './landing/parts';
+import { useGroupPeople, useLandingData, useStepPeople, useUnrunMonths } from './landing/landingData';
+import { GROUP_STATES, type GroupRow, type GroupState, employeesIn, hasState, readGroupState, rowsOf } from './landing/landingModel';
+import { EntitiesFailure, FormSwitch, GroupFilter, MonthSwitch, useRowName } from './landing/parts';
 import { Timeline } from './landing/Timeline';
 import { useGroupTasks } from './landing/useGroupTasks';
 import { MonthCard } from './MonthCard';
@@ -33,17 +33,18 @@ const NO_RUNS: PayrollRun[] = [];
 /** `/payroll/runs`: the pay groups in one month, over its days or as a list; the runs of one group have their own page. */
 export function PayrollRunsPage() {
   const { t } = usePayrollTranslation();
-  const query = readRunsQuery(useLocationSearch());
+  const search = useLocationSearch();
+  const query = readRunsQuery(search);
   // Links made before the groups had pages of their own.
   const toGroup = query.newMonth === null ? query.group : null;
   useEffect(() => {
     if (toGroup) navigate(PAYROLL_PATHS.groupRuns(toGroup), { replace: true });
   }, [toGroup]);
   if (toGroup) return <LoadingState label={t('landing.title')} />;
-  return <Landing query={query} />;
+  return <Landing query={query} only={readGroupState(search)} />;
 }
 
-function Landing({ query: { entity, group, month: wanted, newMonth, view } }: { query: ReturnType<typeof readRunsQuery> }) {
+function Landing({ query: { entity, group, month: wanted, newMonth, view }, only }: { query: ReturnType<typeof readRunsQuery>; /** Only the groups in this state. */ only: GroupState | null }) {
   const { t } = usePayrollTranslation();
   const { can } = usePermissions();
   const today = useTodayCivilDate();
@@ -56,6 +57,8 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view } }: { 
   const month = wanted ?? newMonth ?? monthOf(today);
   const groups = (data?.groups ?? NO_GROUPS).filter((item) => !entity || item.legal_entity_id === entity);
   const unrun = useUnrunMonths(groups, month);
+  const people = useGroupPeople(month);
+  const steps = useStepPeople(view === 'time' ? groups : NO_GROUPS, month, unrun.states);
   const nameOf = useRowName(entities, data?.groups ?? NO_GROUPS);
   const tasks = useGroupTasks({
     data,
@@ -63,20 +66,28 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view } }: { 
     first: newMonth ? { what: 'startAny', entity, group, month: newMonth } : null,
     // The link asked for the dialog once; a reload must not open it again.
     onFirstDone: () => navigate(group ? PAYROLL_PATHS.groupRuns(group) : PAYROLL_PATHS.monthRuns({ entity, month: newMonth, view }), { replace: true }),
-    onChanged: reload,
+    onChanged: () => {
+      reload();
+      unrun.reload();
+      people.reload();
+      steps.reload();
+    },
     retryMonths: unrun.reload,
   });
 
   const rows = data ? rowsOf(groups, data.runs, month, unrun.months, unrun.failed) : [];
   const words = normalize(typed);
   const rowName = (row: GroupRow) => nameOf(row.group);
-  const shown = words
+  const named = words
     ? rows.filter(({ group: item }) => {
         const { name, beside } = nameOf(item);
         return normalize(`${name} ${beside ?? ''} ${item.name_ar} ${item.name_en ?? ''}`).includes(words);
       })
     : rows;
-  const show = (next: Parameters<typeof PAYROLL_PATHS.monthRuns>[0]) => navigate(PAYROLL_PATHS.monthRuns({ entity, month, view, ...next }), { replace: true });
+  const shown = only ? named.filter((row) => hasState(row, month, only)) : named;
+  const counted = people.state.status === 'ready' ? people.state.data : null;
+  const employees = employeesIn(shown, counted);
+  const show = (next: Parameters<typeof PAYROLL_PATHS.monthRuns>[0]) => navigate(PAYROLL_PATHS.monthRuns({ entity, month, view, state: only, ...next }), { replace: true });
 
   return (
     <>
@@ -106,14 +117,19 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view } }: { 
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <MonthSwitch month={month} today={today} runs={data?.runs ?? NO_RUNS} onChange={(next) => show({ month: next })} />
-          {entities.list.length > 1 || entity ? (
-            <EntityFilter entity={entity} entities={entities} onChange={(next) => show({ entity: next })} />
-          ) : null}
           {rows.length > 1 || typed ? (
             <span className="relative">
               <SearchIcon className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-muted-foreground" aria-hidden="true" />
               <Input type="search" aria-label={t('landing.search')} placeholder={t('landing.search')} className="h-8.5 w-56 ps-9 max-md:h-11" value={typed} onChange={(event) => setTyped(event.target.value)} />
             </span>
+          ) : null}
+          {data && rows.length > 0 ? (
+            <p className="text-control text-muted-foreground" aria-live="polite">
+              {t('landing.employees')}: <span className="font-semibold text-foreground tabular-nums">{employees ?? '—'}</span>
+            </p>
+          ) : null}
+          {entities.list.length > 1 || entity || rows.length > 1 || only ? (
+            <GroupFilter entity={entity} entities={entities} state={only} states={GROUP_STATES.filter((state) => rows.some((row) => hasState(row, month, state)))} onChange={show} />
           ) : null}
         </div>
         <FormSwitch
@@ -126,6 +142,14 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view } }: { 
           onChange={(next) => show({ view: next })}
         />
       </div>
+      {data && employees === null && people.state.status === 'failed' ? (
+        <InlineMessage tone="warning" role="alert" className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
+          <p className="min-w-0 flex-1 basis-60">{t('landing.employeesFailed')}</p>
+          <Button type="button" variant="outline" className="max-md:h-11" onClick={people.reload}>
+            {t('landing.retry')}
+          </Button>
+        </InlineMessage>
+      ) : null}
       <h2 className="sr-only">{t('landing.groups', { month: monthLabel(month) })}</h2>
       {state.status === 'loading' || entities.load.state.status === 'loading' ? (
         <LoadingState lines={6} />
@@ -133,14 +157,27 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view } }: { 
         <ApiFailureState failure={state.failure} onRetry={reload} />
       ) : state.data.groups.length === 0 ? (
         <EmptyState icon={BanknoteIcon} title={t('groups.emptyTitle')} description={t('groups.empty')} />
+      ) : only && named.length > 0 && shown.length === 0 ? (
+        <div role="status">
+          <EmptyState
+            icon={BanknoteIcon}
+            title={t('landing.empty.stateTitle')}
+            description={t('landing.empty.state')}
+            action={
+              <Button type="button" variant="outline" className="max-md:h-11" onClick={() => show({ state: null })}>
+                {t('landing.filter.clear')}
+              </Button>
+            }
+          />
+        </div>
       ) : shown.length === 0 ? (
         <div role="status">
           <EmptyState icon={BanknoteIcon} title={t(typed ? 'landing.empty.searchTitle' : 'landing.empty.title')} description={t(typed ? 'landing.empty.search' : 'landing.empty.text')} />
         </div>
       ) : view === 'list' ? (
-        <GroupList rows={shown} month={month} today={today} nameOf={rowName} tasks={tasks} />
+        <GroupList rows={shown} month={month} today={today} nameOf={rowName} people={counted} tasks={tasks} />
       ) : (
-        <Timeline rows={shown} month={month} today={today} nameOf={rowName} entityName={entities.name} tasks={tasks} />
+        <Timeline rows={shown} month={month} today={today} nameOf={rowName} entityName={entities.name} stepPeople={steps.of} tasks={tasks} />
       )}
       {tasks.dialogs}
     </>
