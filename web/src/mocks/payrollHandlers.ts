@@ -872,7 +872,7 @@ function rowFacts(db: PayrollDb, slip: Payslip): PayslipEmployee {
     hire_date: employee?.hire_date,
     work_location_name_ar: 'المكتب الرئيسي',
     work_location_name_en: 'Head office',
-    employment_kind: contractOf(db, slip.employee_id)?.employment_kind ?? null,
+    employment_kind: contractOf(db, slip.employee_id)?.employment_kind ?? 'FULL_TIME',
   };
 }
 

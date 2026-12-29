@@ -17,7 +17,7 @@ import { payrollApi } from './payrollApi';
 import type { RunEntry, RunEntryInput } from './payrollTypes';
 import { uncalculatedChanges, withDeleted, withEdited } from './runEntries';
 import { DEFAULT_VIEW, saveView } from './tableView';
-import { customise, openFilters, rowNote } from './run/runPageTestKit';
+import { confirmWith, customise, openFilters, rowNote } from './run/runPageTestKit';
 
 // Correcting an entry and entering work days from the run's table (T-0197 part 3).
 vi.setConfig({ testTimeout: 60_000 });
@@ -88,9 +88,9 @@ describe('editing an entry', () => {
     expect(form.getByRole('combobox', { name: /^النوع/ })).not.toHaveValue('');
     expect(form.getByLabelText(/^ملاحظة/)).toHaveValue('فاتورة');
     await fill(user, form.getByLabelText(/المبلغ بالريال/), '500');
-    await user.click(form.getByRole('button', { name: 'احفظ التعديل' }));
+    await confirmWith(user, form, 'احفظ التعديل');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /^تعديل/ })).toBeNull());
-    expect(sent).toEqual([{ expected_version: 1, amount: 50_000 }]);
+    expect(sent).toEqual([{ expected_version: 1, amount: 50_000, reason: 'طلب الإدارة' }]);
     expect(api.db.entries).toMatchObject([{ amount: 50_000, version: 2, note: 'فاتورة' }]);
     // The list is still open, with the new amount.
     const list = within(screen.getByRole('dialog', { name: /هذا الشهر/ }));
@@ -131,6 +131,7 @@ describe('editing an entry', () => {
     await api.add();
     const { user } = api.show();
     const form = await openEdit(user, /^\+5,000\.00/);
+    // No reason is asked for a change that is none.
     await user.click(form.getByRole('button', { name: 'احفظ التعديل' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /^تعديل/ })).toBeNull());
     expect(patched).not.toHaveBeenCalled();
@@ -143,11 +144,11 @@ describe('editing an entry', () => {
     const form = await openEdit(user, /^\+5,000\.00/);
     await payrollApi.updateEntry(api.client, api.run.id, api.db.entries[0]!.id, { expected_version: 1, amount: 70_000 });
     await fill(user, form.getByLabelText(/المبلغ بالريال/), '500');
-    await user.click(form.getByRole('button', { name: 'احفظ التعديل' }));
+    await confirmWith(user, form, 'احفظ التعديل');
     expect(await form.findByText(/غيّر شخص آخر هذا البند.*700\.00/)).toBeInTheDocument();
     expect(form.getByLabelText(/المبلغ بالريال/)).toHaveValue('500');
     expect(api.db.entries).toMatchObject([{ amount: 70_000 }]);
-    await user.click(form.getByRole('button', { name: 'احفظ التعديل' }));
+    await confirmWith(user, form, 'احفظ التعديل');
     await waitFor(() => expect(api.db.entries).toMatchObject([{ amount: 50_000, version: 3 }]));
   });
 
@@ -158,7 +159,7 @@ describe('editing an entry', () => {
     const form = await openEdit(user, /^\+5,000\.00/);
     api.db.entries.length = 0;
     await fill(user, form.getByLabelText(/المبلغ بالريال/), '500');
-    await user.click(form.getByRole('button', { name: 'احفظ التعديل' }));
+    await confirmWith(user, form, 'احفظ التعديل');
     expect(await form.findByText(/حذف شخص آخر هذا البند/)).toBeInTheDocument();
   });
 
@@ -194,13 +195,13 @@ describe('work days', () => {
     expect(form.queryByRole('combobox', { name: /^النوع/ })).toBeNull();
     await user.type(days, '2');
     expect(form.getByText(/سيُحسم من راتب .* أجر: يومان/)).toBeInTheDocument();
-    await user.click(form.getByRole('button', { name: 'احفظ الحسم' }));
+    await confirmWith(user, form, 'احفظ الحسم');
     expect(await form.findByText('اكتب في الملاحظة سبب إضافة الأيام أو حسمها.')).toBeInTheDocument();
     expect(sent).toEqual([]);
     await user.type(form.getByLabelText(/^ملاحظة/), 'انصرف مبكرًا مرتين');
-    await user.click(form.getByRole('button', { name: 'احفظ الحسم' }));
+    await confirmWith(user, form, 'احفظ الحسم');
     expect(await screen.findByRole('button', { name: /^-?\+2 يوم لم يُحسب بعد/ })).toBeInTheDocument();
-    expect(sent[0]).toEqual({ idempotency_key: expect.any(String), employee_id: api.person.id, kind: 'DEDUCTION', days: 2, note: 'انصرف مبكرًا مرتين' });
+    expect(sent[0]).toEqual({ idempotency_key: expect.any(String), employee_id: api.person.id, kind: 'DEDUCTION', days: 2, note: 'انصرف مبكرًا مرتين', reason: 'طلب الإدارة' });
 
     await user.click(screen.getByRole('button', { name: 'أعد الحساب' }));
     expect(await screen.findByRole('button', { name: /^2 يوم أُدخل هذا الشهر/ })).toBeInTheDocument();
@@ -306,7 +307,7 @@ describe('work days', () => {
     expect(form.getByLabelText(/المبلغ بالريال/)).toHaveFocus();
     await user.type(form.getByRole('combobox', { name: /^النوع/ }), 'كسر جهاز');
     await user.type(form.getByLabelText(/المبلغ بالريال/), '90');
-    await user.click(form.getByRole('button', { name: 'احفظ التعديل' }));
+    await confirmWith(user, form, 'احفظ التعديل');
     await waitFor(() => expect(api.db.entries).toMatchObject([{ amount: 9_000, name_ar: 'كسر جهاز' }]));
     expect(api.db.entries[0]!.days).toBeUndefined();
   });

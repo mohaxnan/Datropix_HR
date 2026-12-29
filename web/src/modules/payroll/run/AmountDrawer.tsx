@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 import { DamageLineNote } from '../CarriedForward';
 import { DeleteEntryDialog, EntryDialog } from '../EntryDialog';
 import { EntryFilesButton, EntryFilesDialog } from '../EntryFiles';
+import type { UncalculatedChanges } from '../runEntries';
 import { entriesOfLine, lineSource } from '../lineSource';
 import { OvertimeSteps } from '../OvertimeExplanation';
 import { PRIOR_OVERPAYMENT, formatHours, itemKey } from '../payrollModel';
@@ -40,6 +41,7 @@ export function AmountDrawer({
   item,
   label,
   lineLabel,
+  changes,
   before,
   after,
   onPerson,
@@ -53,6 +55,7 @@ export function AmountDrawer({
   item: string;
   label: string;
   lineLabel: (line: Pick<PayLine, 'code' | 'name_ar' | 'name_en'>) => string;
+  changes: UncalculatedChanges;
   /** The people beside him who have this item, in the order of the table. */
   before: string | null;
   after: string | null;
@@ -83,7 +86,8 @@ export function AmountDrawer({
   const source = lines[0] ? lineSource(lines[0], entries, payslip.facts) : 'entered';
   const byHand = source === 'entered' || source === 'sheetAndEntered';
   // What stands here is the last calculation; what was changed since is not in it.
-  const outdated = byHand && (entries.some(isNew) || (entries.length === 0 && run.needs_recalculation));
+  const gone = entriesOfLine(line, changes.gone.filter((entry) => entry.employee_id === person.id)).length > 0;
+  const outdated = byHand && (entries.some(isNew) || gone || (entries.length === 0 && run.needs_recalculation));
   const quantity = lines.length === 1 ? lines[0]! : null;
   const facts: Fact[] = [
     { label: t('drawer.amount'), value: <Sar halalas={amount} unit /> },

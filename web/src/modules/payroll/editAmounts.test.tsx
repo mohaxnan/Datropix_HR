@@ -14,7 +14,7 @@ import { mayCorrect } from './correctionModel';
 import { PayrollRunPage } from './PayrollRunPage';
 import { payrollApi } from './payrollApi';
 import { CourtDecisionsSection } from './sending/CourtDecisions';
-import { openEntries, openNotes, closePanel, exportChoices } from './run/runPageTestKit';
+import { confirmWith, openEntries, openNotes, closePanel, exportChoices } from './run/runPageTestKit';
 
 // The amounts of a run have their own right (T-0244 S3): who prepares the run is not always who may change money.
 vi.setConfig({ testTimeout: 30_000 });
@@ -85,12 +85,12 @@ describe('where an entry was written goes to its audit row', () => {
     const dialog = within(await screen.findByRole('dialog', { name: `حسم من راتب ${api.nameAr}` }));
     await user.type(dialog.getByRole('combobox', { name: /^النوع/ }), 'كسر جهاز');
     await user.type(dialog.getByLabelText(/المبلغ بالريال/), '75');
-    await user.click(dialog.getByRole('button', { name: 'احفظ الحسم' }));
+    await confirmWith(user, dialog, 'احفظ الحسم');
     await waitFor(() => expect(api.db.entries).toHaveLength(1));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await user.click(await screen.findByRole('button', { name: /لم يُحسب بعد عدّل أو احذف/ }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^حذف/ }));
-    await user.click(within(await screen.findByRole('dialog', { name: /^حذف/ })).getByRole('button', { name: 'حذف' }));
+    await confirmWith(user, within(await screen.findByRole('dialog', { name: /^حذف/ })), 'حذف');
     await waitFor(() => expect(api.db.entries).toEqual([]));
     expect(watch.seen).toEqual(['TABLE_CELL', 'TABLE_CELL']);
   });
@@ -104,7 +104,7 @@ describe('where an entry was written goes to its audit row', () => {
     await openEntries(user);
     const list = await screen.findByRole('region', { name: 'Additions, deductions and overtime' });
     await user.click(within(list).getByRole('button', { name: /^Delete/ }));
-    await user.click(within(await screen.findByRole('dialog', { name: /^Delete/ })).getByRole('button', { name: 'Delete' }));
+    await confirmWith(user, within(await screen.findByRole('dialog', { name: /^Delete/ })), 'Delete');
     await waitFor(() => expect(api.db.entries).toEqual([]));
     expect(watch.seen).toEqual(['ENTRY_LIST']);
   });
@@ -122,7 +122,7 @@ describe('without the right to change the amounts', () => {
     await closePanel(user);
     expect(screen.queryByRole('button', { name: /^Add:/ })).toBeNull();
     expect(await exportChoices(user)).not.toContain('Upload additions and deductions');
-    await user.click(await screen.findByRole('button', { name: /entered this month/ }));
+    await user.click(await screen.findByRole('button', { name: new RegExp(`\\(Phone bill, ${api.name}`) }));
     const cell = within(await screen.findByRole('dialog'));
     expect(cell.queryByRole('button', { name: /^Delete/ })).toBeNull();
     expect(cell.queryByRole('button', { name: /^Edit/ })).toBeNull();
@@ -157,10 +157,10 @@ describe('without the right to change the amounts', () => {
     await api.add();
     await api.calculate();
     const { user } = api.show();
-    await user.click(await screen.findByRole('button', { name: /entered this month/ }));
+    await user.click(await screen.findByRole('button', { name: new RegExp(`\\(Phone bill, ${api.name}`) }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^Delete/ }));
     const confirm = within(await screen.findByRole('dialog', { name: /^Delete/ }));
-    await user.click(confirm.getByRole('button', { name: 'Delete' }));
+    await confirmWith(user, confirm, 'Delete');
     expect(await confirm.findByRole('alert')).toHaveTextContent(DENIED);
     expect(api.db.entries).toHaveLength(1);
   });

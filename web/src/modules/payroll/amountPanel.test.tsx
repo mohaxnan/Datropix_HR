@@ -15,7 +15,7 @@ import { payrollApi } from './payrollApi';
 import { formatSar, payslipColumns } from './payrollModel';
 import type { PayLine, RunEntriesInput, RunEntryInput, RunTableInput } from './payrollTypes';
 import { DEFAULT_VIEW, saveView } from './tableView';
-import { customise, exportChoices, exportTable, pickPeople } from './run/runPageTestKit';
+import { confirmWith, customise, exportChoices, exportTable, pickPeople } from './run/runPageTestKit';
 
 // What an amount of the run's table is made of, and the table as a file (T-0201 slice 2).
 vi.setConfig({ testTimeout: 30_000 });
@@ -228,7 +228,7 @@ describe('a filter is on', () => {
     await page.user.click(bar.getByRole('button', { name: /^أضف: ساعات/ }));
     const dialog = within(await screen.findByRole('dialog'));
     await page.user.type(dialog.getByLabelText(/ساعات العمل الإضافي/), '2');
-    await page.user.click(dialog.getByRole('button', { name: 'احفظ الساعات' }));
+    await confirmWith(page.user, dialog, 'احفظ الساعات');
     await waitFor(() => expect(page.sent.bulk).toHaveLength(1));
     expect(page.sent.bulk[0]!.employee_ids).toEqual(page.paid.filter((one) => !one.iban).map((one) => one.id));
   });

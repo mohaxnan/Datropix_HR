@@ -52,6 +52,13 @@ export function SideDrawer({
           data-side="end"
           {...(description ? {} : { 'aria-describedby': undefined })}
           className="fixed inset-y-0 end-0 z-50 flex w-full max-w-105 flex-col border-s border-border bg-card text-card-foreground shadow-lg outline-none"
+          // A form starts at its first field; a list of names stays closed until it is asked for.
+          onOpenAutoFocus={(event) => {
+            const first = event.target instanceof HTMLElement ? event.target.querySelector<HTMLElement>('form :is(input, textarea, select)') : null;
+            if (!first || first.matches('[role="combobox"], :disabled')) return;
+            event.preventDefault();
+            first.focus();
+          }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             const taken = document.activeElement !== null && document.activeElement !== document.body;
@@ -64,7 +71,7 @@ export function SideDrawer({
           }}
         >
           <OverAnother.Provider value>
-            <div className="flex min-h-0 grow flex-col gap-4 overflow-y-auto px-5.5 py-4.5">
+            <div className="flex min-h-0 grow flex-col gap-4 overflow-y-auto *:shrink-0 px-5.5 py-4.5">
               <div className="flex items-start justify-between gap-3">
                 <div className={cn('min-w-0 pt-0.5', hideTitle && !description && 'sr-only')}>
                   <DialogPrimitive.Title className={cn('text-lg font-semibold wrap-anywhere', hideTitle && 'sr-only')}>{title}</DialogPrimitive.Title>

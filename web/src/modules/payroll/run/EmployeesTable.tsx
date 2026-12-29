@@ -873,6 +873,7 @@ export function EmployeesTable({
           person={drawerPerson(amount.id)}
           payslip={amountSlip}
           item={amount.item}
+          changes={changes}
           label={amount.label}
           lineLabel={lineLabel}
           before={withItem[place - 1] ?? null}

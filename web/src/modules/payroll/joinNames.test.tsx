@@ -14,7 +14,7 @@ import { EntryNamesPage } from './EntryNamesPage';
 import { basisPatch } from './NameBasis';
 import { PayrollRunPage } from './PayrollRunPage';
 import type { EntryLegalWarning, RunEntryInput } from './payrollTypes';
-import { openNotes } from './run/runPageTestKit';
+import { confirmWith, openNotes } from './run/runPageTestKit';
 
 // Joining two names, the legal basis of a deduction name, and the hints in the run (T-0170 server part 3).
 vi.setConfig({ testTimeout: 30_000 });
@@ -214,7 +214,7 @@ describe('the hints in the run', () => {
 
     api.db.entryNames[0]!.legal_basis = 'STATUTORY';
     await user.click(table.getAllByRole('button', { name: /^حذف/ })[1]!);
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'حذف' }));
+    await confirmWith(user, within(await screen.findByRole('dialog')), 'حذف');
     await waitFor(() => expect(screen.queryByText(/للتأكد/)).toBeNull());
     expect(screen.queryByText(/يستحق/)).toBeNull();
     expect(api.db.entries).toHaveLength(1);

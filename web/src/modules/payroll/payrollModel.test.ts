@@ -28,6 +28,7 @@ import {
   parseSar,
   payslipColumns,
   readableCode,
+  reasonError,
   sarInputValue,
   serverErrors,
   validateComponent,
@@ -416,4 +417,14 @@ it('compares with last month only when that month has payslips', () => {
   // A run that was never calculated: the server marks everybody as new.
   expect(comparedItems({ previous_run_id: 'p', items: [item('NEW'), item('NEW')] })).toBeUndefined();
   expect(comparedItems({ previous_run_id: 'p', items: [item('NEW'), item('SAME')] })).toHaveLength(2);
+});
+
+describe('the reason of a change', () => {
+  it('is asked in the words of the change, and has 3 to 300 characters without the spaces around it', () => {
+    expect((['add', 'edit', 'delete'] as const).map((of) => reasonError('  ', of))).toEqual(['reason.error.add', 'reason.error.edit', 'reason.error.delete']);
+    expect(reasonError(' لا ', 'edit')).toBe('reason.error.length');
+    expect(reasonError('خطأ', 'edit')).toBeNull();
+    expect(reasonError('س'.repeat(300), 'add')).toBeNull();
+    expect(reasonError('س'.repeat(301), 'add')).toBe('reason.error.length');
+  });
 });

@@ -75,7 +75,7 @@ const openMenu = async (user: Awaited<ReturnType<typeof setup>>['show'] extends 
   return within(await screen.findByRole('menu'));
 };
 /** The lines of "who added and changed", as they are read. */
-const trail = (panel: ReturnType<typeof within>) => panel.queryAllByRole('listitem').map((line) => line.textContent!.replace(/[\u2066\u2069]/g, ''));
+const trail = (panel: ReturnType<typeof within>) => panel.queryAllByRole('listitem').map((line: HTMLElement) => line.textContent!.replace(/[\u2066\u2069]/g, ''));
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/payroll/runs/x');
@@ -90,6 +90,8 @@ describe('the menu of a row', () => {
   it('his details and his file; the details give the focus back to the menu', async () => {
     const api = await setup();
     const { user } = api.show();
+    // A screen reader tells the menus of the rows apart by the name.
+    expect((await api.row(0)).getByRole('button', { name: 'إجراءات أخرى' })).toHaveAccessibleDescription(`${api.name(0)} ${api.paid[0]!.employee_code}`);
     const menu = await openMenu(user, await api.row(0));
     expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['تفاصيل', 'عرض ملف الموظف']);
     await user.click(menu.getByRole('menuitem', { name: 'تفاصيل' }));
@@ -154,7 +156,7 @@ describe('one person', () => {
   });
 
   it('somebody left out: why, nothing paid, and no way to add', async () => {
-    const api = await setup({ prepare: (db, runId) => leaveOut(db, runId, db.people.employees[0]!.id, 'NO_BANK_ACCOUNT') });
+    const api = await setup({ prepare: (db, runId) => leaveOut(db, runId, db.people.employees[0]!.id, 'CONTRACT_ENDED') });
     const { user } = api.show();
     const row = await api.row(0);
     expect(row.queryAllByRole('button', { name: /^أضف:/ })).toEqual([]);
@@ -280,6 +282,7 @@ describe('adding in the column of an item', () => {
     await user.click(plus);
     const form = await drawer('إضافة: فاتورة هاتف');
     expect(form.getByText(api.paid[1]!.employee_code)).toBeInTheDocument();
+    expect(form.getByLabelText(/^المبلغ/)).toHaveFocus();
     await user.click(form.getByRole('button', { name: 'إضافة إلى المسير' }));
     expect(form.getByText('اكتب مبلغًا أكبر من صفر.')).toBeInTheDocument();
     expect(form.getByText('اكتب السبب.')).toBeInTheDocument();
