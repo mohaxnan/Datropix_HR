@@ -3268,5 +3268,149 @@
     },
     "sendUnread": "The warnings that may mean wrong pay couldn't be checked. The run can't be sent before they are.",
     "nobodyLeftOut": "Nobody is left out of this run."
+  },
+  "landing": {
+    "title": "Payroll",
+    "newGroup": "Create payroll group",
+    "status": {
+      "none": "Not started",
+      "missing": "No run",
+      "preparing": "In preparation",
+      "review": "In review",
+      "toPay": "Confirmed",
+      "confirmed": "Confirmed",
+      "locked": "Confirmed",
+      "skipped": "Skipped"
+    },
+    "bar": {
+      "none": "The payroll run has not started",
+      "missing": "No run for this month",
+      "preparing": "The run is in preparation",
+      "review": "The run is in review",
+      "toPay": "The run awaits payment",
+      "confirmed": "The run is complete",
+      "locked": "The run is confirmed",
+      "skipped": "This month was skipped"
+    },
+    "step": {
+      "none": "Data collection step",
+      "preparing": "Calculation step",
+      "review": "Review step",
+      "toPay": "Payment step",
+      "confirmed": "Complete"
+    },
+    "warnings_one": "{{count}} employee has warnings",
+    "warnings_other": "{{count}} employees have warnings",
+    "alert": {
+      "unfinished": "Close the {{open}} payroll run before starting {{month}}.",
+      "unrun": "The group has employees in {{open}} without a run for that month, so its run comes first.",
+      "all": "Show all",
+      "skip": "Skip"
+    },
+    "month": {
+      "previous": "Previous month",
+      "next": "Next month",
+      "pick": "Choose the month",
+      "previousYear": "Previous year",
+      "nextYear": "Next year"
+    },
+    "menu": {
+      "label": "Actions for {{group}}",
+      "all": "Show all runs",
+      "people": "Employees",
+      "place": "Add employees",
+      "settings": "Settings"
+    },
+    "skipped": "The {{month}} run was skipped.",
+    "view": {
+      "label": "View",
+      "time": "Timeline",
+      "list": "Group list"
+    },
+    "search": "Search by group name",
+    "entity": "Legal entity",
+    "groups": "Payroll groups in {{month}}",
+    "timeline": "Timeline of the payroll groups in {{month}}",
+    "people": "Employees in the run",
+    "peopleCount": "Employees in the run ({{n}})",
+    "leftOut": "Left-out list",
+    "open": "Open the run",
+    "start": "Start the payroll run",
+    "noNet": "Not calculated yet",
+    "net": "Net",
+    "period": "Pay period",
+    "col": {
+      "group": "Group",
+      "status": "Status",
+      "employees": "Employees",
+      "actions": "Actions",
+      "month": "Month",
+      "total": "Total"
+    },
+    "empty": {
+      "title": "No groups in this month",
+      "text": "There is no active payroll group and no run in this month.",
+      "searchTitle": "No group has this name",
+      "search": "Try another name or clear the search."
+    },
+    "health": {
+      "title": "Payroll status",
+      "later": "Remind me later",
+      "show": "Show the payroll status",
+      "check": "Check now",
+      "details": "Details",
+      "join": ", ",
+      "partial": "Checked ({{checked}} of {{all}}):",
+      "unchecked": "Not checked yet: {{names}}.",
+      "failed": "Could not be checked: {{names}}.",
+      "denied": "You may not check: {{names}}.",
+      "busy": "Being calculated now, check again in a moment: {{names}}."
+    },
+    "group": {
+      "title": "Payroll of {{group}}",
+      "current": "Current payroll run",
+      "go": "Go to the payroll run",
+      "all": "All payroll runs",
+      "filter": "Filter the runs",
+      "none": "No data",
+      "view": "View",
+      "export": "Export",
+      "filters": {
+        "all": "All",
+        "finished": "Confirmed",
+        "open": "Not confirmed"
+      }
+    },
+    "create": {
+      "title": "Create payroll group",
+      "steps": "Steps",
+      "next": "Next",
+      "back": "Back",
+      "done": "Finish",
+      "stepDone": "done",
+      "info": "Run information",
+      "infoTitle": "Add the details of the new payroll",
+      "infoText": "Add what tells this payroll from the others. You can change it at any time.",
+      "people": "Employees",
+      "peopleTitle": "Add the employees of “{{group}}”",
+      "peopleText": "The group was created. For each employee choose the month from which the group pays them. You can add others later from the page of the group.",
+      "add": "Add employee",
+      "nobody": "Nobody was added yet.",
+      "noPeople": "Adding employees needs the right to see employee data. Someone who has it can add them from the page of the group.",
+      "denied": "Creating a payroll group needs the right to prepare payroll runs."
+    },
+    "calculation": "Show the calculation",
+    "payment": "Show the payment",
+    "peopleList": {
+      "title": "Employees",
+      "settings": "Payroll run settings",
+      "name": "Employee name",
+      "code": "Employee number",
+      "group": "Payroll group"
+    },
+    "filter": {
+      "button": "Filter",
+      "on": "Filter on: {{name}}"
+    }
   }
 }

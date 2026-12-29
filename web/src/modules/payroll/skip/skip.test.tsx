@@ -10,6 +10,7 @@ import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { shiftMonth } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
 import { PayrollRunPage } from '../PayrollRunPage';
+import { PAYROLL_PATHS } from '../paths';
 import { PayrollRunsPage } from '../PayrollRunsPage';
 import { payrollApi } from '../payrollApi';
 import { openNotes, runAction, runActions } from '../run/runPageTestKit';
@@ -181,8 +182,9 @@ describe('skipping a payroll month (T-0244 S5)', () => {
   it('the list of runs shows a skipped month with its reason', async () => {
     const api = setup();
     skipRun(api.payroll, api.draft, WHY);
+    window.history.replaceState(null, '', PAYROLL_PATHS.monthRuns({ month: api.draft.month, view: 'list' }));
     renderScreen(<PayrollRunsPage />, { client: api.client, permissions: HR });
-    const table = await screen.findByRole('table', { name: 'مسيرات الرواتب' });
+    const table = await screen.findByRole('table', { name: /^مجموعات الرواتب في / });
     const row = within(table).getAllByRole('row')[1]!;
     expect(within(row).getByText('متخطّى')).toBeInTheDocument();
     expect(within(row).getByText(WHY)).toBeInTheDocument();
@@ -196,8 +198,8 @@ describe('a new run out of month order (T-0244 S5)', () => {
     );
 
   async function create(api: ReturnType<typeof setup>) {
+    window.history.replaceState(null, '', `/payroll/runs?new=${api.draft.month}`);
     const { user } = renderScreen(<PayrollRunsPage />, { client: api.client, permissions: HR, locale: 'en' });
-    await user.click(await screen.findByRole('button', { name: 'New run' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'New payroll run' }));
     const entity = dialog.getByLabelText(/Legal entity/);
     await waitFor(() => expect(within(entity).getAllByRole('option').length).toBeGreaterThan(1));

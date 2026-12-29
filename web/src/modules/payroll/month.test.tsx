@@ -242,8 +242,8 @@ describe('who sees it', () => {
     expect(mayListRoute('/payroll/month', nobody.can)).toBe(false);
     page.unmount();
     renderScreen(<PayrollRunsPage />, { client: api.client, permissions: nobody });
-    await screen.findByRole('table');
-    expect(screen.queryByRole('region', { name: /^قبل رواتب/ })).toBeNull();
+    await screen.findByRole('region', { name: /^الجدول الزمني/ });
+    expect(screen.queryByRole('region', { name: /^حالة مسير الرواتب/ })).toBeNull();
   });
 
   it('a person without the right to change the file reads who can repair it, not a button that fails', async () => {
@@ -259,17 +259,18 @@ describe('on the payroll page', () => {
   it('the count costs a calculation: it comes when somebody presses, and the last one is remembered', async () => {
     const api = setup();
     const first = renderScreen(<PayrollRunsPage />, { client: api.client, permissions: HR });
-    const card = within(await screen.findByRole('region', { name: /^قبل رواتب/ }));
-    const row = () => within(card.getAllByRole('listitem')[0]!);
-    expect(row().getByText('لم يُفحص في هذه الزيارة.')).toBeInTheDocument();
+    const card = within(await screen.findByRole('region', { name: /^حالة مسير الرواتب/ }));
+    expect(card.getByText('لم يُفحص في هذه الزيارة.')).toBeInTheDocument();
     expect(api.asked.check).not.toHaveBeenCalled();
-    await first.user.click(row().getByRole('button', { name: /^افحص الآن/ }));
-    expect(await row().findByText('راتب واحد لن يُدفع')).toBeInTheDocument();
-    expect(row().getByRole('link')).toHaveAttribute('href', `/payroll/month?entity=${api.run.legal_entity_id}&month=${api.run.month}`);
+    await first.user.click(card.getByRole('button', { name: 'افحص الآن' }));
+    // One sentence for all legal entities; the details open where somebody is not paid.
+    expect(await card.findByText(/راتب واحد لن يُدفع/)).toBeInTheDocument();
+    expect(card.getByRole('link', { name: 'تفاصيل' })).toHaveAttribute('href', `/payroll/month?entity=${api.run.legal_entity_id}&month=${api.run.month}`);
+    const asked = api.asked.check.mock.calls.length;
     first.unmount();
     renderScreen(<PayrollRunsPage />, { client: api.client, permissions: HR });
-    expect(await screen.findByText('راتب واحد لن يُدفع')).toBeInTheDocument();
-    expect(api.asked.check).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/راتب واحد لن يُدفع/)).toBeInTheDocument();
+    expect(api.asked.check).toHaveBeenCalledTimes(asked);
   });
 
   it('"create the run" opens the dialog for that month and creates nothing by itself', async () => {
@@ -282,7 +283,8 @@ describe('on the payroll page', () => {
     expect(dialog.getByLabelText(/^الشهر/)).toHaveValue('2026-10');
     expect(api.db.runs).toHaveLength(before);
     await user.keyboard('{Escape}');
-    expect(window.location.search).toBe(`?entity=${entity}`);
+    // The month stays in view, and a reload does not open the dialog again.
+    expect(window.location.search).toBe(`?entity=${entity}&month=2026-10`);
   });
 });
 

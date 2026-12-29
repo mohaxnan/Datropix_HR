@@ -1,0 +1,168 @@
+import { monthOf, monthRange, shiftMonth } from '@/modules/leave/leaveModel';
+import { type PayGroup, type PayGroupUnrunMonth, hasLaterRun } from '../payGroups/payGroupsModel';
+import type { PayrollRun } from '../payrollTypes';
+import { stagesOf } from '../run/runPageModel';
+
+// The payroll landing page (T-0278 S5): the pay groups in one month. Pure: no React, no client. What a row says comes
+// from the runs the server sent; nothing is worked out that the server does not know (no pay day, no head count without a run).
+
+/** Something is left to do for the run: until then no later month of its group can start. */
+export const isUnfinished = (run: Pick<PayrollRun, 'status'>): boolean => run.status !== 'LOCKED' && run.status !== 'SKIPPED';
+
+export interface GroupRow {
+  group: PayGroup;
+  /** The run of the month (a trial run holds the month too); null = none. */
+  run: PayrollRun | null;
+  /** The oldest earlier month of the group that is neither locked nor skipped: the server refuses this month until then. */
+  unfinished: PayrollRun | null;
+  /** The oldest month people of the group have no run for, as the server names it; `closed`: a later run stands in its way. */
+  unrun: { month: string; closed: boolean } | null;
+  /** The group has a run of a later month: a run of this month would be refused. */
+  later: boolean;
+}
+
+/** One row for a group and month. `runs` are all runs of the group. */
+export function rowOf(group: PayGroup, runs: readonly PayrollRun[], month: string, unrun: string | null = null): GroupRow {
+  const open = runs.filter((run) => run.month < month && !run.is_trial && isUnfinished(run)).sort((a, b) => a.month.localeCompare(b.month));
+  return {
+    group,
+    run: runs.find((run) => run.month === month) ?? null,
+    unfinished: open[0] ?? null,
+    unrun: unrun ? { month: unrun, closed: hasLaterRun(runs, unrun) } : null,
+    later: hasLaterRun(runs, month),
+  };
+}
+
+/** The groups as the page shows them. A group that is off is named only for a month it has a run of. */
+export function rowsOf(groups: readonly PayGroup[], runs: readonly PayrollRun[], month: string, unrun: readonly PayGroupUnrunMonth[] = []): GroupRow[] {
+  const byGroup = new Map<string, PayrollRun[]>();
+  for (const run of runs) if (run.pay_group_id) byGroup.set(run.pay_group_id, [...(byGroup.get(run.pay_group_id) ?? []), run]);
+  return groups
+    .map((group) => rowOf(group, byGroup.get(group.id) ?? [], month, unrun.find(({ pay_group_id: id }) => id === group.id)?.month ?? null))
+    .filter(({ group, run }) => group.active || run !== null);
+}
+
+/** The rows under their legal entity, in the order the server gives them. */
+export function byEntity(rows: readonly GroupRow[]): Array<{ entity: string; rows: GroupRow[] }> {
+  const found = new Map<string, GroupRow[]>();
+  for (const row of rows) found.set(row.group.legal_entity_id, [...(found.get(row.group.legal_entity_id) ?? []), row]);
+  return [...found].map(([entity, own]) => ({ entity, rows: own }));
+}
+
+export type RowAlert = { kind: 'unfinished'; run: PayrollRun } | { kind: 'unrun'; month: string; closed: boolean };
+
+/** The earlier month in the way, the oldest first; nothing once the group has its run of the month. */
+export function alertOf({ run, unfinished, unrun, later }: GroupRow, month: string): RowAlert | null {
+  if (run) return null;
+  const missed = unrun && (unrun.month < month || (unrun.month === month && later)) ? unrun : null;
+  // With a later run the month cannot be started any more, finished or not.
+  if (unfinished && !later && !(missed && missed.month < unfinished.month)) return { kind: 'unfinished', run: unfinished };
+  return missed ? { kind: 'unrun', ...missed } : null;
+}
+
+/**
+ * May the run of this month be started? `blocked`: an earlier month comes first, the alert beside it says which.
+ * `never`: a month to come, a group that is off, or a later month has its run already.
+ */
+export function startOf(row: GroupRow, month: string, today: string): 'open' | 'blocked' | 'never' | 'started' {
+  if (row.run) return 'started';
+  if (!row.group.active || row.later || month > monthOf(today)) return 'never';
+  return alertOf(row, month) ? 'blocked' : 'open';
+}
+
+/** The word of the chip. */
+export type RowStatus = 'none' | 'missing' | 'preparing' | 'review' | 'toPay' | 'confirmed' | 'locked' | 'skipped';
+
+/** `later`: without a run the month was passed over, it does not wait to be started. */
+export function statusOf(run: PayrollRun | null, later = false): RowStatus {
+  if (!run) return later ? 'missing' : 'none';
+  if (run.status === 'SKIPPED') return 'skipped';
+  if (run.status === 'REVIEWED' || run.status === 'APPROVED') return 'review';
+  if (run.status !== 'LOCKED') return 'preparing';
+  const last = stagesOf(run).at(-1)!;
+  // Locked without a payment to follow: nothing is claimed about it.
+  return last.stage !== 'pay' ? 'locked' : last.state === 'done' ? 'confirmed' : 'toPay';
+}
+
+// --- the days ----------------------------------------------------------------------------------------
+
+export const TIMELINE_DAYS = 28;
+const LEAD = 7;
+
+const DAY_MS = 86_400_000;
+const at = (date: string) => Date.parse(`${date}T00:00:00Z`);
+const addDays = (date: string, days: number) => new Date(at(date) + days * DAY_MS).toISOString().slice(0, 10);
+
+/** Four weeks from a week before today; for another month from a week before its last day, where a payroll is done. */
+export function daysOf(month: string, today: string): string[] {
+  const first = addDays(monthOf(today) === month ? today : monthRange(month).to, -LEAD);
+  return Array.from({ length: TIMELINE_DAYS }, (_, index) => addDays(first, index));
+}
+
+/** Where the bar of a period stands in the days shown, as grid lines; `starts` / `ends`: that end is in sight. */
+export function barOf(days: readonly string[], from: string, to: string): { start: number; end: number; starts: boolean; ends: boolean } {
+  const first = Math.round((at(from) - at(days[0]!)) / DAY_MS);
+  const last = Math.round((at(to) - at(days[0]!)) / DAY_MS);
+  return {
+    start: Math.min(Math.max(first, 0), days.length - 1) + 1,
+    end: Math.min(Math.max(last, 0), days.length - 1) + 2,
+    starts: first >= 0,
+    ends: last < days.length,
+  };
+}
+
+/** Friday and Saturday. */
+export const isWeekend = (date: string): boolean => [5, 6].includes(new Date(at(date)).getUTCDay());
+
+/** The days a run pays; without a run its month. */
+export const periodOf = (run: PayrollRun | null, month: string): { from: string; to: string } =>
+  run ? { from: run.period_start, to: run.period_end } : monthRange(month);
+
+// --- the group's own page ------------------------------------------------------------------------------
+
+/** The month to work on: the oldest one that is not finished, else this month (with or without its run). */
+export function currentMonthOf(runs: readonly PayrollRun[], today: string): string {
+  const months = runs.filter((run) => !run.is_trial && isUnfinished(run)).map((run) => run.month).sort();
+  return months[0] ?? monthOf(today);
+}
+
+export type RunsFilter = 'all' | 'finished' | 'open';
+export const RUNS_FILTERS: readonly RunsFilter[] = ['all', 'finished', 'open'];
+
+/** "Confirmed" is what the chip calls so: locked. A skipped month was not confirmed. */
+export const filterRuns = (runs: readonly PayrollRun[], filter: RunsFilter): PayrollRun[] =>
+  [...runs]
+    .filter((run) => filter === 'all' || (run.status === 'LOCKED') === (filter === 'finished'))
+    .sort((a, b) => b.month.localeCompare(a.month));
+
+export const RUNS_PER_PAGE = 10;
+
+// --- "remind me later" ------------------------------------------------------------------------------------
+
+const laterKey = (who: string) => `datropix.payroll.status-later.${who}`;
+
+/** Until the end of this day; nothing is remembered for nobody in particular, or when storage is blocked. */
+export function isPutOff(who: string | null, today: string): boolean {
+  try {
+    return who !== null && window.localStorage.getItem(laterKey(who)) === today;
+  } catch {
+    return false;
+  }
+}
+
+export function putOff(who: string | null, today: string | null): void {
+  if (!who) return;
+  try {
+    if (today) window.localStorage.setItem(laterKey(who), today);
+    else window.localStorage.removeItem(laterKey(who));
+  } catch {
+    // Without storage the choice lasts as long as the page.
+  }
+}
+
+/** The month after or before, and whether it may be shown: up to this month, or the latest one that has a run. */
+export function monthSteps(month: string, runs: readonly Pick<PayrollRun, 'month'>[], today: string): { last: string; next: string | null; previous: string } {
+  const last = runs.reduce((latest, run) => (run.month > latest ? run.month : latest), monthOf(today));
+  const next = shiftMonth(month, 1);
+  return { last, next: next <= last ? next : null, previous: shiftMonth(month, -1) };
+}

@@ -93,13 +93,13 @@ describe('open attendance differences', () => {
     first.unmount();
 
     const other = api.show(<PayrollRunsPage />, PAYROLL_PATHS.runs, grantedPermissions([PERMISSION.employeeRead]));
-    await screen.findByRole('heading', { name: 'مسيرات الرواتب' });
+    await screen.findByRole('heading', { name: 'مسير الرواتب' });
     expect(screen.queryByRole('link', { name: /فرق.* حضور/ })).toBeNull();
     other.unmount();
 
     api.db.openDifferences = [];
     api.show(<PayrollRunsPage />, PAYROLL_PATHS.runs);
-    await screen.findByRole('table');
+    await screen.findByRole('region', { name: /^الجدول الزمني/ });
     expect(screen.queryByRole('link', { name: /حضور لم/ })).toBeNull();
   });
 
@@ -236,7 +236,7 @@ describe('salaries not paid yet', () => {
   it('nothing waits: a calm empty page, and no line on the payroll page', async () => {
     const api = setup();
     const home = api.show(<PayrollRunsPage />, PAYROLL_PATHS.runs);
-    await screen.findByRole('table');
+    await screen.findByRole('region', { name: /^الجدول الزمني/ });
     expect(screen.queryByRole('link', { name: /من شهو?ر? مقفلة? لم/ })).toBeNull();
     home.unmount();
     api.show(<OpenSalariesPage />, PAYROLL_PATHS.openSalaries, READER, 'en');

@@ -58,7 +58,7 @@ describe('sick leave deductions to check', () => {
     expect(await screen.findByRole('link', { name: 'قسيمتان مقفلتان خصمتا للإجازة المرضية أكثر مما يُحسب الآن' })).toHaveAttribute('href', PAYROLL_PATHS.underpaidSick);
     some.unmount();
     renderScreen(<PayrollRunsPage />, { client: setup(0).client, permissions: READER });
-    await screen.findByRole('table');
+    await screen.findByRole('region', { name: /^الجدول الزمني/ });
     expect(screen.queryByText(/للإجازة المرضية/)).toBeNull();
   });
 

@@ -504,7 +504,7 @@ export function RunActions({
             onDeleted={() => {
               rememberDeleted(run);
               // Back must not lead to a run that is gone.
-              navigate(PAYROLL_PATHS.runs, { replace: true });
+              navigate(PAYROLL_PATHS.monthRuns({ month: run.month }), { replace: true });
             }}
             onRefused={() => void deletionRefused()}
           />

@@ -13,7 +13,7 @@ import { mayCorrect } from './correctionModel';
 import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
 import type { UnderpaidSickLeave } from './payrollTypes';
-import { Sar } from './payrollUi';
+import { Sar, WarningLink } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 /** On the payroll page: how many locked payslips took too much for a sick leave (T-0228). Nothing when there are none. */
@@ -25,11 +25,7 @@ export function UnderpaidSickLine() {
   const count = state.status === 'ready' ? state.data.items.length : null;
   if (count === 0) return null;
   return (
-    <InlineMessage tone="warning" className="mb-6">
-      <Link href={PAYROLL_PATHS.underpaidSick} className="font-medium underline underline-offset-4">
-        {count === null ? t('sickReview.lineUnknown') : t('sickReview.line', { count })}
-      </Link>
-    </InlineMessage>
+    <WarningLink href={PAYROLL_PATHS.underpaidSick}>{count === null ? t('sickReview.lineUnknown') : t('sickReview.line', { count })}</WarningLink>
   );
 }
 

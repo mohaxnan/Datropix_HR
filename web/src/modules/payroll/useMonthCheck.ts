@@ -73,5 +73,39 @@ export function useMonthCheck(entity: string, month: string, atOnce: boolean) {
   return { last, busy, failure, check };
 }
 
+/** The last answers of several entities for a month, and one check of them all: one after the other, each costs a calculation. */
+export function useMonthChecks(entities: readonly string[], month: string) {
+  const client = useApiClient();
+  const [busy, setBusy] = useState(false);
+  const [failures, setFailures] = useState<ReadonlyMap<string, ApiFailure>>(new Map());
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  async function checkAll() {
+    setBusy(true);
+    setFailures(new Map());
+    const failed = new Map<string, ApiFailure>();
+    for (const entity of entities) {
+      const outcome = await ask(client, `${entity}/${month}`, entity, month);
+      if (!alive.current) return;
+      if (!outcome.ok) failed.set(entity, outcome.failure);
+    }
+    setFailures(failed);
+    setBusy(false);
+  }
+
+  const { answers } = knownOf(client);
+  return {
+    busy,
+    checkAll,
+    results: entities.map((entity) => ({ entity, last: answers.get(`${entity}/${month}`) ?? null, failure: failures.get(entity) ?? null })),
+  };
+}
+
 /** Payroll works on this month in another window right now: no fault, only wait. */
 export const isPayrollBusy = (failure: ApiFailure): boolean => failure.details.some(({ code }) => code === 'PAYROLL_BUSY');

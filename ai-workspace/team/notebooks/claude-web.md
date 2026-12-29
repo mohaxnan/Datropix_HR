@@ -2115,3 +2115,10 @@
 - The Owner agreed on the payroll screens, not on a new look for the program: change shared parts only behind `useThemeScope()`, never for everybody.
 - In a scope the `--color-*` names must be declared again: at the root they already hold the root's values.
 - A test that needs the payroll look (path above the title, riyal symbol, chips) wraps the page in `ThemeScopeProvider value="payroll"`.
+
+## 2026-12-29 — T-0278 S5: payroll landing page (branch `task/T-0278-s5-landing`)
+- `payroll/landing/`: rules in `landingModel.ts`, reads in `landingData.ts`, dialogs of a group in `useGroupTasks.tsx`; landing and group page share them.
+- A list that decides what may be created must be read to the last page (`readAllRuns`), else fail as a whole.
+- In a flex button write `{text}{' '}<span className="sr-only">(…)</span>`: a space inside the span is lost in the accessible name.
+- A dialog opened from a menu item opens in `onCloseAutoFocus`, so that the focus comes back to the menu button.
+- A new worktree needs `npm run tokens` in `web/` before `vite`, and `npm ci` in `tests/e2e`.

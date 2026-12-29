@@ -7,11 +7,13 @@ import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { approveRun, calculate, createPayrollDb, createPayrollHandlers, sendRun } from '@/mocks/payrollHandlers';
 import { trialOf } from '@/mocks/payrollTrialHandlers';
+import { defaultGroupOf } from '@/mocks/payGroupsMock';
 import { MOCK_LEGAL_ENTITIES, createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { renderScreen } from '@/test/fakeApi';
 import { payrollApi } from '../payrollApi';
 import { PayrollRunPage } from '../PayrollRunPage';
+import { PAYROLL_PATHS } from '../paths';
 import { PayrollRunsPage } from '../PayrollRunsPage';
 import { PayTab } from '../PayTab';
 import type { PayrollRun } from '../payrollTypes';
@@ -101,16 +103,22 @@ describe('trial run rules on the screen (T-0244 S9)', () => {
   });
 });
 
+/** The ⋮ of the entity that never ran a month. */
+async function openMenu(user: ReturnType<typeof renderScreen>['user']) {
+  await user.click(await screen.findByRole('button', { name: `إجراءات مجموعة ${MOCK_LEGAL_ENTITIES[1]!.name_ar}` }));
+  await screen.findByRole('menu');
+}
+
 describe('creating a trial run (T-0244 S9)', () => {
   it('is offered for an entity without a locked run, explains the month slot, and the list marks it TRIAL', async () => {
     const api = setup();
     const { user } = renderScreen(<PayrollRunsPage />, { client: api.client, permissions: HR });
-    await screen.findByRole('table');
-    await user.click(await screen.findByRole('button', { name: TRIAL_BUTTON }));
+    await openMenu(user);
+    await user.click(screen.getByRole('menuitem', { name: TRIAL_BUTTON }));
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByText(/يأخذ مكان مسير شهره: احذفه قبل أن تنشئ المسير الحقيقي/)).toBeInTheDocument();
     expect(dialog.getByText(/لا يُرسل للاعتماد ولا يُتخطى ولا يُقفل ولا يُصرف/)).toBeInTheDocument();
-    // The entity with a locked run is not offered; the other one is the only choice.
+    // Of the group it was asked for: its legal entity is the only choice.
     const entity = dialog.getByRole('combobox', { name: /الكيان النظامي/ }) as HTMLSelectElement;
     expect([...entity.options].map(({ value }) => value)).toEqual(['', FRESH]);
     expect(entity.value).toBe(FRESH);
@@ -122,49 +130,47 @@ describe('creating a trial run (T-0244 S9)', () => {
 
     window.history.replaceState(null, '', '/payroll/runs');
     renderScreen(<PayrollRunsPage />, { client: api.client, permissions: HR });
-    const row = (await screen.findAllByRole('row')).find((candidate) => within(candidate).queryByText('تجريبي'));
-    expect(row).toBeDefined();
+    expect(await screen.findAllByText('تجريبي')).toHaveLength(1);
   });
 
   it('is not offered when every entity has a locked run, nor without payroll.run.manage', async () => {
     const api = setup();
-    api.payroll.runs.push({ ...api.payroll.runs[0]!, id: '90000000-0000-4000-8000-0000000fffff', legal_entity_id: FRESH, status: 'LOCKED' });
+    api.payroll.runs.push({ ...api.payroll.runs[0]!, id: '90000000-0000-4000-8000-0000000fffff', legal_entity_id: FRESH, pay_group_id: defaultGroupOf(api.payroll, FRESH).id, month: '2020-01', status: 'LOCKED' });
     const first = renderScreen(<PayrollRunsPage />, { client: api.client, permissions: HR });
-    await screen.findByRole('table');
-    // The entities are read: the choice is made on them, not before.
-    await screen.findByRole('option', { name: MOCK_LEGAL_ENTITIES[1]!.name_ar });
-    expect(screen.queryByRole('button', { name: TRIAL_BUTTON })).toBeNull();
-    expect(screen.getByRole('button', { name: 'مسير جديد' })).toBeInTheDocument();
+    await openMenu(first.user);
+    expect(screen.queryByRole('menuitem', { name: TRIAL_BUTTON })).toBeNull();
     first.unmount();
 
-    renderScreen(<PayrollRunsPage />, { client: api.client, permissions: grantedPermissions([PERMISSION.payrollRunRead]) });
-    await screen.findByRole('table');
-    expect(screen.queryByRole('button', { name: TRIAL_BUTTON })).toBeNull();
+    api.payroll.runs.pop();
+    const reader = renderScreen(<PayrollRunsPage />, { client: api.client, permissions: grantedPermissions([PERMISSION.payrollRunRead]) });
+    await openMenu(reader.user);
+    expect(screen.getAllByRole('menuitem')).toHaveLength(1);
   });
 
   it('the server is the truth: LIVE_RUN_LOCKED says why, and the button goes for that entity', async () => {
     const api = setup();
     // Locked in another tab after the list was read.
     const { user } = renderScreen(<PayrollRunsPage />, { client: api.client, permissions: HR });
-    await screen.findByRole('table');
+    await openMenu(user);
     api.payroll.runs.push({ ...api.payroll.runs[0]!, id: '90000000-0000-4000-8000-0000000eeeee', legal_entity_id: FRESH, status: 'LOCKED', month: '2020-01' });
-    await user.click(await screen.findByRole('button', { name: TRIAL_BUTTON }));
+    await user.click(screen.getByRole('menuitem', { name: TRIAL_BUTTON }));
     const dialog = within(await screen.findByRole('dialog'));
     await user.click(dialog.getByRole('button', { name: 'إنشاء المسير التجريبي' }));
     expect(await dialog.findByText('المسير التجريبي متاح فقط قبل إقفال أول مسير لهذا الكيان النظامي، وقد أُقفل له مسير من قبل.')).toBeInTheDocument();
     expect(api.payroll.runs.some(({ is_trial }) => is_trial)).toBe(false);
     await user.click(dialog.getByRole('button', { name: 'إلغاء' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(screen.queryByRole('button', { name: TRIAL_BUTTON })).toBeNull();
-    expect(screen.getByRole('button', { name: 'مسير جديد' })).toBeInTheDocument();
+    await openMenu(user);
+    expect(screen.queryByRole('menuitem', { name: TRIAL_BUTTON })).toBeNull();
   });
 
   it('a month that has a run already: the trial run would take its place, so another month or delete it first', async () => {
     const api = setup();
-    await payrollApi.createRun(api.client, { legal_entity_id: FRESH, month: api.thisMonth });
     const { user } = renderScreen(<PayrollRunsPage />, { client: api.client, permissions: HR });
-    await screen.findByRole('table');
-    await user.click(await screen.findByRole('button', { name: TRIAL_BUTTON }));
+    await openMenu(user);
+    // Made in another tab after the list was read.
+    await payrollApi.createRun(api.client, { legal_entity_id: FRESH, month: api.thisMonth });
+    await user.click(screen.getByRole('menuitem', { name: TRIAL_BUTTON }));
     const dialog = within(await screen.findByRole('dialog'));
     await user.click(dialog.getByRole('button', { name: 'إنشاء المسير التجريبي' }));
     expect(await dialog.findByText(/والمسير التجريبي يأخذ مكان مسير الشهر\. اختر شهرًا آخر أو احذف ذلك المسير أولًا\./)).toBeInTheDocument();
@@ -218,7 +224,7 @@ describe('a trial run on its page (T-0244 S9)', () => {
     await user.click(dialog.getByRole('button', { name: 'نعم، أقفل المسير' }));
     expect(await dialog.findByText('احذف المسير التجريبي لهذا الكيان النظامي أولًا، ثم أعد محاولة الإقفال.')).toBeInTheDocument();
     expect(dialog.getByText(/^المسير التجريبي هو مسير /)).toBeInTheDocument();
-    expect(dialog.getByRole('link', { name: 'افتح مسيرات هذا الكيان النظامي' })).toHaveAttribute('href', `/payroll/runs?entity=${FRESH}`);
+    expect(dialog.getByRole('link', { name: 'افتح مسيرات هذا الكيان النظامي' })).toHaveAttribute('href', `/payroll/runs?entity=${FRESH}&month=${trial.month}`);
     expect(dialog.queryByRole('button', { name: 'نعم، أقفل المسير' })).toBeNull();
     expect(stored.status).toBe('APPROVED');
     expect(trial.is_trial).toBe(true);
@@ -364,12 +370,12 @@ describe('older screens do not take a trial run for a real one (T-0244 S9, ux B1
   it('a live run refused because a trial run holds its month says to delete the trial run first', async () => {
     const api = setup();
     await trialRun(api, { calculated: false });
+    window.history.replaceState(null, '', PAYROLL_PATHS.newRun(FRESH, api.thisMonth));
     const { user } = renderScreen(<PayrollRunsPage />, { client: api.client, permissions: HR });
-    await screen.findByRole('table');
-    await screen.findByRole('option', { name: MOCK_LEGAL_ENTITIES[1]!.name_ar });
-    await user.click(screen.getByRole('button', { name: 'مسير جديد' }));
     const dialog = within(await screen.findByRole('dialog'));
-    await user.selectOptions(dialog.getByRole('combobox', { name: /الكيان النظامي/ }), FRESH);
+    await dialog.findByRole('option', { name: MOCK_LEGAL_ENTITIES[1]!.name_ar });
+    // The trial run is known once the runs are read.
+    await screen.findAllByText('تجريبي');
     await user.click(dialog.getByRole('button', { name: 'إنشاء المسير' }));
     expect(await dialog.findByText('يأخذ مسير تجريبي مكان هذا الشهر. احذفه أولًا، ثم أنشئ المسير الحقيقي.')).toBeInTheDocument();
   });
