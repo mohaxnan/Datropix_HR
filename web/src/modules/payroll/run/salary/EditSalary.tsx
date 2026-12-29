@@ -86,6 +86,11 @@ export function EditSalary({
   const turn = useRef(0);
   /** A second press before the first one is on the screen. */
   const busy = useRef(false);
+  const answer = useRef<HTMLDivElement>(null);
+  // It stands under everything else: what changed, and the way to look again, have to be seen.
+  useEffect(() => {
+    if (problem) answer.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [problem]);
   /** The names of what was typed for, also on a date it is not paid. */
   const names = useRef(new Map<PartKey, string>());
 
@@ -345,6 +350,7 @@ export function EditSalary({
           )}
         </>
       ) : null}
+      {problem ? <div ref={answer}>
       {problem?.kind === 'failed' ? <SaveFailureMessage failure={problem.failure} denied={t('editSalary.denied')} /> : null}
       {problem?.kind === 'said' ? (
         <InlineMessage tone="danger" role="alert">
@@ -381,6 +387,7 @@ export function EditSalary({
           </Button>
         </InlineMessage>
       ) : null}
+      </div> : null}
     </DrawerForm>
   );
 }

@@ -390,12 +390,15 @@ describe('the server refuses', () => {
   });
 
   it('somebody else saved first: says what changed, keeps what was typed, and saves over it on the next press', async () => {
+    const seen = vi.spyOn(Element.prototype, 'scrollIntoView');
     const api = setup();
     const { user, form } = await open(api);
     await raise(user, form);
     api.other(api.run.period_start, { housing_allowance: 250_000 });
     await save(user, form);
     expect(await form.findByText(/^تغيّر راتبه المسجّل بعد أن فتحت هذه النافذة/)).toBeInTheDocument();
+    // It stands under the form: it is brought into sight.
+    expect(seen).toHaveBeenCalled();
     expect(form.getAllByRole('listitem').map((line) => plain(line.textContent))).toEqual(['بدل السكن: كان 2,000.00 ر.س وصار 2,500.00 ر.س']);
     expect(form.getAllByRole('listitem')[0]!.querySelectorAll('[data-slot="riyal"]')).toHaveLength(2);
     expect(form.getByLabelText(/^بدل السكن/)).toHaveValue('2,500.00');
