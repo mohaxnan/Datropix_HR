@@ -46,6 +46,7 @@ Order: S0 + S1 + S2 first, then S3 and S4 side by side, then S5, S6. T-0279 S1 (
 
 ## Files / areas locked
 - `web/src/modules/payroll/**`, `web/src/app/layout/**` (S1 only), `web/src/mocks/payroll*.ts`, `packages/i18n/locales/{ar,en}/payroll.json`
+- S2 also: the rows q954-1 and q955-* of the T-0116 card (claude-orch, 2026-12-29)
 - S0: `backend/crates/payroll/src/**`, `backend/bins/api/src/routes/payroll*.rs`, `contracts/openapi.yaml`, generated client
 
 ## Acceptance criteria
@@ -194,7 +195,7 @@ New parts in `web/src/modules/payroll/run/`: `RunHeader` (first user of `PageHea
 
 | Line | State | Evidence |
 |---|---|---|
-| 3 | partly | row heights of each table, chips, riyal symbol in figures, tables and header. The summary drawer still has the letters in one heading |
+| 3 | closed | row heights of each table, chips, riyal symbol in figures, tables, header and summary drawer |
 | 4 | closed | path, title, period, one main action, the view switch remembered in the browser |
 | 5 | partly | stages, attendance chip, its popover and the sheet. The reminder waits for server Step 1 and is not shown |
 | 6 | partly | net as an equation, change from the last month, breakdown of the chosen part. The cost view waits for Step 1 and is not shown |
@@ -229,13 +230,29 @@ combinations). A run went through calculate, change, recalculate, send, approve,
 denied page; a run of a second pay group works and shows its own people only. Pictures were compared side by side; they are outside the repo, claude-jisr compares next.
 Not checked: a real run with more than 30 people (paging past page 1 was checked with size 10), recorded payments on the real server.
 
+**S2 second round (2026-12-29, claude-web): 14 points of the visual comparison and q955-1, 3, 4, 5, 6, all built.**
+- After a new calculation the send dialog waits for the warnings of that calculation; unread, it says so, offers a retry and cannot be confirmed.
+- The page keeps only what the picture has. A finished action is a short message, read out too; a refusal or a needed recalculation is one line with its
+  button; the rest stands in the attendance popover, the send and lock dialogs, a person's sign and panel, or "Run notes" in the ⋮ menu.
+- The ⋮ menu also holds: list of entries, choosing people, attendance details, Mudad check. Boxes appear only while people are chosen, because three bulk
+  actions work today (one entry for many people, hours for many people, print chosen payslips).
+- Confirming a sheet calculates nothing (`backend/crates/attendance/src/sheet/confirm.rs:106`, and the contract says so); a run is calculated only on
+  request (`backend/crates/payroll/src/runs.rs:1735`, `run_operations.rs:314`). The popover therefore tells to calculate again after confirming.
+- The server has no order of the salary items to follow (`backend/crates/payroll/src/columns.rs:343`): the web uses basic, housing, transport,
+  phone, own items, other (`inPayOrder` in `run/runPageModel.ts`).
+- Checks on the final code: web suite 229 files, 3606 tests pass; i18n 32, tokens 25, dates 44 pass; e2e 98 of 98; lint, typecheck and build pass: entry 100.0 of 101 kB, start-up 448.7 of 495 kB, largest chunk 488.4 of 500 kB.
+- Real server (own stack, made-up data, removed afterwards; before the q955-6 fix and the wider name column while choosing): figures, percentages, item amounts, row nets, footer totals, tabs, left-out list, summary net and pages
+  equal to the API in five combinations of language, colour and width; column order; sheet popover; refusal with an open sheet; the notes of the send dialog; one entry
+  added for two people. In a browser the row sign speaks at focus, pointer and tap. Not checked there: confirming a sheet (the month is not over), a real run of more than 30 people, payments.
+
 Differences from the approved picture that stay after S2:
 - Hidden until server Step 1: cost view, attendance reminder with its person. The popover text is ours.
 - Figures and footer are the server's totals of the whole run, left-out people included, and a line says so when somebody is left out.
 - The tabs also stand in the old view. Add buttons stand in the total columns, not in every item column (S3).
-- «—» for an item that is not part of a person's pay, where the picture has 0.00.
-- S4 brings: the ⋮ of the old view (now an icon for customise), upload inside the export menu (now the Excel bar), the last-upload bar, the report page (the button opens today's summary).
-- Kept from today: status chip beside the period, checkbox per row, sorting, warning signs, link to the list of additions and deductions, and the notices above the figures, which push the table down.
+- «—» only where a person's amounts are withheld from the reader; everywhere else 0.00 as in the picture.
+- A sign beside every name when the server warns about everybody, for example minutes that changed no pay.
+- S4 brings: the ⋮ of the old view (now an icon for customise), the last-upload bar, the report page (the button opens today's summary).
+- Ours: the ⋮ button in the header, sorting by a column head, the line for a refusal, the source of attendance named in the popover.
 - Phone: our short list; the picture has no phone design. The ⋮ button may stand on its own line.
 
 ## Log
@@ -243,3 +260,4 @@ Differences from the approved picture that stay after S2:
 - 2026-12-29 claude-backend: S0 step 1, the gap list above (read only, no product code). Three build steps; S2 can start on today's server. Five questions for claude-orch.
 - 2026-12-29 claude-web: S1 claimed and built on `task/T-0278-s1-frame` (draft PR); waits for the placement answer and review.
 - 2026-12-29 claude-web: S2 claimed and built on `task/T-0278-s2-run-page` (draft PR). Lines 4, 7, 8, 9, 11, 26 (run page) closed; 3, 5, 6, 10 partly, waiting for server Step 1 or S4.
+- 2026-12-29 claude-web: S2 second round after the visual comparison and the review of #955; line 3 closed. PR #955 ready for review.

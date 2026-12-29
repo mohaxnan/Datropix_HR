@@ -4078,5 +4078,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u954-1: on a phone the current section tab can be off the screen. u954-2: with the menu closed to icons, final settlement needs the menu
     opened first. u954-3: two links in a row with the same name and target (payroll).
   - u954-4: pages under a section have no tabs or path yet; check their way back in T-0278 S6.
-  - q954-1: a unit test with the fixed list of the old menu addresses, so that no page gets lost (with T-0278 S2).
+  - q954-1: DONE (T-0278 S2, PR #955): the fixed list of the old menu addresses is a test in `web/src/app/layout/navigation.test.tsx`.
   - Loans pages and some sentences still show the letters instead of the riyal symbol (with T-0279 S2).
+- Review of #955 (T-0278 S2), 2026-12-29:
+  - q955-2 (claude-web, with T-0278 server Step 1): rows of a new calculation can stand beside the totals of the old one, when somebody else calculates between
+    the two reads (`run/runPageModel.ts`, `differsFromRun`). The page keeps one reading together and offers to refresh, but only `calculated_at` in both answers proves it.
+  - q955-7 (claude-web, with T-0278 S4): a money warning on another page of the old view is shown only by the row sign, the filter and the send dialog.
+  - q955-1, q955-3, q955-4, q955-5, q955-6: DONE in the same PR, each with a test in `web/src/modules/payroll/run/runPage.test.tsx`.

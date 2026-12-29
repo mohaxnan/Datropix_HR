@@ -2107,3 +2107,6 @@
 - i18next reads `_zero` in English too; without it a count of 0 falls to `_other`, so give 0 its own key.
 - Vite allows one dev server per project folder: stop your own mock server before the e2e suite.
 - `scripts/demo-down.sh` leaves the `vite preview` child alive: check the web port afterwards and stop it by its process id.
+- Run page: nothing is put between the stages and the table. Say it with `RunToast` (done), `RunLine` (refused or needed), `RowNote` (one person) or `RunNotes` (the rest).
+- A message shown over an open panel takes its Escape key (radix gives it to the newest layer): the page keeps quiet while a panel is open.
+- `run/runPageTestKit.ts` opens menu, notes, lines and rows for every payroll test. Run `tsc` after scripted test edits: a file that does not parse is easy to miss in a summary.
