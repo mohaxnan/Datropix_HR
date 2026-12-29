@@ -183,8 +183,7 @@ pub fn change_approval_type() -> BuiltinType {
 pub const PAYROLL_BUSY: &str = "PAYROLL_BUSY";
 
 /// The future a [`PayrollMonths`] port returns.
-pub type MonthsFuture<'a, T = bool> =
-    Pin<Box<dyn Future<Output = Result<T, AppError>> + Send + 'a>>;
+pub type MonthsFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, AppError>> + Send + 'a>>;
 
 /// 409 [`PAYROLL_BUSY`].
 pub(crate) fn payroll_busy() -> AppError {
@@ -195,36 +194,39 @@ pub(crate) fn payroll_busy() -> AppError {
     )
 }
 
-/// A payroll run as a change of one loan month sees it ([`PayrollMonths::hold_runs`]).
+/// A payroll run as a change of a loan sees it ([`PayrollMonths::hold_runs`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PayRun {
     pub id: uuid::Uuid,
     /// The first day of its month.
     pub month: NaiveDate,
-    /// DRAFT or CALCULATED: it may let an installment go and be calculated again.
+    /// DRAFT or CALCULATED: it may let an installment go and be calculated again. Every other run closes its month.
     pub open: bool,
+    /// REVIEWED or APPROVED: calculated and not locked yet, so what it was calculated from must stay.
+    pub sent: bool,
     /// A trial run is never sent or paid: it closes no month.
     pub trial: bool,
 }
 
 /// What loans needs to know of payroll (payroll depends on loans, so it comes in through this
-/// port; `payroll::time_locks::LockedMonths` implements it): is the month starting `month` closed
-/// for `legal_entity_id` (its run is APPROVED or LOCKED, T-0164)? A schedule change never puts an
-/// installment into a closed month. The check also takes a lock that every payroll transition of
-/// that month conflicts with; when a transition runs right now it refuses with 409
-/// [`PAYROLL_BUSY`] (try again) instead of waiting.
+/// port; `payroll::time_locks::LockedMonths` implements it): the runs that pay an employee. What they mean for a
+/// schedule is in [`month_plan`]: no change puts an installment into the month of a run that was sent, approved,
+/// locked or skipped (T-0164, T-0279).
 pub trait PayrollMonths: Send + Sync {
-    fn locked<'a>(
+    /// The runs of the month starting `from` and later that pay `employee`, and the runs `holders`, locked until the
+    /// transaction ends (T-0279), so a change and a payroll transition never pass each other. A run of a pay group that
+    /// does not pay him is left out. Never waits: 409 [`PAYROLL_BUSY`] while one of them is being processed. Payroll
+    /// locks its run before the loans; as this never waits, it is safe behind a loan lock too.
+    fn hold_runs<'a>(
         &'a self,
         tx: &'a mut TenantTx,
-        legal_entity_id: uuid::Uuid,
-        month: NaiveDate,
-    ) -> MonthsFuture<'a>;
+        employee: uuid::Uuid,
+        from: NaiveDate,
+        holders: &'a [uuid::Uuid],
+    ) -> MonthsFuture<'a, Vec<PayRun>>;
 
-    /// The runs of the month starting `from` and later that pay `employee`, and the runs `holders`, locked until the
-    /// transaction ends (T-0279). A run of a pay group that does not pay him is left out. Never waits: 409
-    /// [`PAYROLL_BUSY`]. Call it before any loan row is locked: payroll locks its run first too.
-    fn hold_runs<'a>(
+    /// The same runs, only read: for what is shown and not saved.
+    fn read_runs<'a>(
         &'a self,
         tx: &'a mut TenantTx,
         employee: uuid::Uuid,
@@ -249,11 +251,17 @@ pub trait PayrollMonths: Send + Sync {
 pub struct NoPayrollMonths;
 
 impl PayrollMonths for NoPayrollMonths {
-    fn locked<'a>(&'a self, _: &'a mut TenantTx, _: uuid::Uuid, _: NaiveDate) -> MonthsFuture<'a> {
-        Box::pin(async { Ok(false) })
+    fn hold_runs<'a>(
+        &'a self,
+        _: &'a mut TenantTx,
+        _: uuid::Uuid,
+        _: NaiveDate,
+        _: &'a [uuid::Uuid],
+    ) -> MonthsFuture<'a, Vec<PayRun>> {
+        Box::pin(async { Ok(Vec::new()) })
     }
 
-    fn hold_runs<'a>(
+    fn read_runs<'a>(
         &'a self,
         _: &'a mut TenantTx,
         _: uuid::Uuid,

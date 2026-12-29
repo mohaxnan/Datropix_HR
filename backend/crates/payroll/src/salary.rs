@@ -366,6 +366,7 @@ pub async fn change(
             id: *id,
             month: *month,
             open: true,
+            sent: false,
             trial: false,
         })
         .collect();

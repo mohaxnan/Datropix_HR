@@ -24,7 +24,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::consent::{self, LoanConsentCheck, LoanConsentState};
-use crate::month_changes::{fill_people, fill_skipped};
+use crate::month_changes::{fill_for_reader, fill_skipped};
 use crate::policy::{self, CheckOutcome, EligibilityCode, LoanPreview};
 use crate::schedule::{month_start, plan};
 use crate::{
@@ -314,6 +314,9 @@ pub struct LoanInstallment {
     /// The skipped month this month was added for ([`LoanSkippedMonth::id`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub added_by_skip_id: Option<Uuid>,
+    /// The money of an early payment, written beside the new plan of the rest: no installment of its month.
+    #[serde(skip)]
+    pub(crate) early_payment: bool,
 }
 
 /// A month of the schedule that takes 0 (T-0279): the payroll officer or the company skipped it, or it was postponed.
@@ -327,7 +330,10 @@ pub struct LoanSkippedMonth {
     pub skipped_amount: Money,
     /// It used the yearly postponement limit; undone, it gives its count back.
     pub counted: bool,
-    /// The month added for it is still open. The undo can still be refused by the payroll of the month.
+    /// The undo would be saved now, for this reader: he may change the loan, the added month can go, and
+    /// neither the month's run nor a run that holds a moved installment was sent, approved, locked or skipped. The consent
+    /// rule counts only for a reader who may see the employee's pay; for others the undo can still answer
+    /// CONSENT_REQUIRED.
     pub can_undo: bool,
     pub skipped_at: Timestamp,
     /// Who skipped it. Left out in the employee's view of his own loan, and for a user without an employee record.
@@ -896,7 +902,7 @@ pub async fn get(module: &Loans, caller: &Caller<'_>, id: Uuid) -> Result<Loan, 
     let mut loan = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     require_on_employee(&mut tx, caller, LOAN_READ, loan.employee_id).await?;
     fill_exit(&mut tx, std::slice::from_mut(&mut loan)).await?;
-    fill_people(&mut tx, caller, std::slice::from_mut(&mut loan)).await?;
+    fill_for_reader(module, &mut tx, caller, std::slice::from_mut(&mut loan)).await?;
     consent::fill(
         &mut tx,
         caller,
@@ -979,7 +985,7 @@ pub async fn list(
     };
     show_corrections(&mut tx, &mut items).await?;
     fill_skipped(&mut tx, &mut items).await?;
-    fill_people(&mut tx, caller, &mut items).await?;
+    fill_for_reader(module, &mut tx, caller, &mut items).await?;
     crate::paper::count_files(&mut tx, &mut items).await?;
     fill_exit(&mut tx, &mut items).await?;
     consent::fill(&mut tx, caller, &mut items, module.today()).await?;
@@ -1216,13 +1222,16 @@ struct InstallmentRow {
     due: NaiveDate,
 }
 
+/// `early_payment`: a row an early payment wrote, settled in the transaction that wrote it ([`crate::lifecycle::settle`]).
+/// An installment the payment settled as it stood is older than its settlement.
 async fn installments_of(
     tx: &mut TenantTx,
     loans: &[Uuid],
 ) -> Result<HashMap<Uuid, Vec<InstallmentRow>>, AppError> {
     let rows = sqlx::query(
         "SELECT loan_id, seq, due_month, amount, status, payroll_run_id, closed_at, schedule_version, \
-                postponed_from_month, added_by_skip_id, cancel_reason, eos_settlement_id IS NOT NULL AS by_eos \
+                postponed_from_month, added_by_skip_id, cancel_reason, eos_settlement_id IS NOT NULL AS by_eos, \
+                (payment_id IS NOT NULL AND created_at = closed_at) AS early_payment \
          FROM loan_installments WHERE tenant_id = $1 AND loan_id = ANY($2) ORDER BY loan_id, due_month, seq",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1254,6 +1263,7 @@ async fn installments_of(
                         schedule_version: row.try_get("schedule_version")?,
                         postponed_from_month: postponed.map(format_month),
                         added_by_skip_id: row.try_get("added_by_skip_id")?,
+                        early_payment: row.try_get("early_payment")?,
                     },
                     eos: row.try_get("by_eos")?,
                     rescheduled: cancel.as_deref() == Some("RESCHEDULED"),

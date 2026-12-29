@@ -4,8 +4,10 @@
 //!
 //! Every seed is one sequence, always the same. A step that is refused (400, 409) is part of the game; any other error
 //! fails. After EVERY step the database is compared with a small model of what really happened ([`Loaned`], [`Moved`]):
-//! who took how much by which way, and which installment each company skip moved. At the end HR records what is left,
-//! the runs go on until the loans are repaid, and the money that was really taken is exactly the loan.
+//! who took how much by which way, which installment each company skip moved, and which months are skipped. A run is also
+//! sent back. The installments always sum to the loan, nothing in a sent, approved or locked month moves, `skipped_months`
+//! are the skips in force, and `can_undo` is what the undo really answers ([`Game::undoable`]). At the end HR records
+//! what is left, the runs go on until the loans are repaid, and the money that was really taken is exactly the loan.
 //!
 //! `LOAN_SEQUENCES=<first>..<last>` runs other seeds, `--nocapture` prints how often each step was accepted.
 
@@ -87,10 +89,16 @@ impl State {
             .sum()
     }
 
-    /// How many installments stand in a month that has one already.
-    fn doubled(&self, loan: Uuid) -> usize {
+    /// The months of `loan` with an installment, deducted and settled ones too. `payments` are no installments of a month.
+    fn standing(&self, loan: Uuid, payments: &BTreeSet<Uuid>) -> Vec<i32> {
         let stands = self.of(loan).filter(|r| r.status != "CANCELLED");
-        let months: Vec<i32> = stands.map(|r| r.month).collect();
+        let stands = stands.filter(|r| !payments.contains(&r.id));
+        stands.map(|r| r.month).collect()
+    }
+
+    /// How many installments stand in a month that has one already.
+    fn doubled(&self, loan: Uuid, payments: &BTreeSet<Uuid>) -> usize {
+        let months = self.standing(loan, payments);
         let different: BTreeSet<i32> = months.iter().copied().collect();
         months.len() - different.len()
     }
@@ -154,6 +162,7 @@ enum Step {
     Delete,
     Calculate,
     Send,
+    Return,
     Lock,
     Record,
 }
@@ -181,9 +190,26 @@ struct Game {
     /// Taken outside and on no list any more: a new plan and a deleted run (T-0116, l951-6), or settled on the loan
     /// before the month was skipped again.
     unlisted: (usize, usize),
-    /// Locks that refused such a run, so it was calculated and sent again (T-0116, l951-1).
-    sent_again: usize,
+    /// The rows an early payment wrote beside the new plan: money, no installment of the month they stand in.
+    payments: BTreeSet<Uuid>,
+    /// (loan, month) of every skip that was not undone.
+    skips: Vec<(Uuid, i32)>,
+    /// The skips whose month is locked and whose undo was refused since.
+    locked: BTreeSet<Uuid>,
+    /// `can_undo` true and false, as compared with the undo.
+    undoable: (usize, usize),
 }
+
+/// While `active`, an undo runs to its end and its commit fails: whether it would be saved, with nothing saved.
+const DRY_RUN: &str = "\
+    CREATE TABLE test_dry_run (active boolean NOT NULL); \
+    INSERT INTO test_dry_run VALUES (false); \
+    GRANT SELECT ON test_dry_run TO app_user; \
+    CREATE FUNCTION test_dry_run() RETURNS trigger LANGUAGE plpgsql AS \
+      $f$ BEGIN IF (SELECT active FROM public.test_dry_run) THEN RAISE EXCEPTION 'dry run' USING ERRCODE = 'ZZ001'; END IF; \
+      RETURN NULL; END $f$; \
+    CREATE CONSTRAINT TRIGGER test_dry_run AFTER INSERT ON loan_events DEFERRABLE INITIALLY DEFERRED \
+      FOR EACH ROW WHEN (NEW.kind = 'SKIP_UNDONE') EXECUTE FUNCTION test_dry_run()";
 
 type Checked<T = ()> = Result<T, String>;
 
@@ -209,6 +235,10 @@ macro_rules! ensure {
 impl Game {
     async fn new(seed: u64) -> Self {
         let w = world().await;
+        sqlx::raw_sql(DRY_RUN)
+            .execute(w.db.migrator())
+            .await
+            .unwrap();
         let mut dice = Dice(seed);
         let mut loans = Vec::new();
         let mut add = |loan: &Loan, employee| {
@@ -241,7 +271,10 @@ impl Game {
             skipped_again: 0,
             refunded: 0,
             unlisted: (0, 0),
-            sent_again: 0,
+            payments: BTreeSet::new(),
+            skips: Vec::new(),
+            locked: BTreeSet::new(),
+            undoable: (0, 0),
         }
     }
 
@@ -289,8 +322,8 @@ impl Game {
             (OfficerSkip, 4),
             (Undo, 5),
             (Amount, 3),
-            (Early, 1),
-            (Reschedule, 1),
+            (Early, 2),
+            (Reschedule, 2),
             (
                 Record,
                 if self.to_record(state).is_empty() {
@@ -304,15 +337,16 @@ impl Game {
         likely.extend(match last {
             Some("DRAFT" | "CALCULATED") => {
                 vec![
-                    (CompanySkip, 14),
+                    (CompanySkip, 22),
                     (Delete, 5),
                     (Lock, 4),
                     (Calculate, 3),
-                    (Send, 1),
+                    (Send, 9),
                 ]
             }
-            Some("SKIPPED") => vec![(Open, 10), (Create, 9)],
-            Some("REVIEWED") => vec![(Lock, 10)],
+            Some("SKIPPED") => vec![(Open, 14), (Create, 9)],
+            // Mostly a new plan: it must go round the month that was sent.
+            Some("REVIEWED") => vec![(Lock, 7), (Return, 9), (Reschedule, 7), (Early, 5)],
             _ => vec![(Create, 20)],
         });
         let sum = likely.iter().map(|(_, weight)| weight).sum();
@@ -346,7 +380,12 @@ impl Game {
         let before = self.state().await;
         let pick = self.dice.below(self.loans.len());
         let loan = self.loans[pick].id;
-        let doubled: Vec<usize> = self.loans.iter().map(|l| before.doubled(l.id)).collect();
+        let doubled: Vec<usize> = {
+            let loans = self.loans.iter();
+            loans
+                .map(|l| before.doubled(l.id, &self.payments))
+                .collect()
+        };
         self.log.push(format!("{step:?}"));
         let did = self.play(step, &before, loan).await?;
         let counts = self.tally.entry(step).or_default();
@@ -355,19 +394,18 @@ impl Game {
         let line = self.log.last_mut().unwrap();
         line.push_str(if did.is_some() { ": done" } else { ": refused" });
         let after = self.state().await;
+        self.find_payments(&before, &after);
         self.follow(loan, did, &before, &after)?;
         for (l, doubled) in self.loans.iter().zip(doubled) {
-            // A new plan does not know skipped or settled months (T-0116, l951-2); no other step doubles a month.
+            // A new plan does not know skipped or held months (T-0116, l951-2); no other step doubles a month.
             let planned = l.id == loan && matches!(did, Some(Did::Replanned));
             ensure!(
-                planned || after.doubled(l.id) <= doubled,
+                planned || after.doubled(l.id, &self.payments) <= doubled,
                 "a month got two installments"
             );
-            // A reschedule does not refuse the month of a sent run either (T-0116, l951-1). Every other step must.
-            let rescheduled = planned && step == Step::Reschedule;
             for run in before.runs.iter().filter(|r| r.status == "REVIEWED") {
                 ensure!(
-                    rescheduled || after.missed(l.id, run) <= before.missed(l.id, run),
+                    after.missed(l.id, run) <= before.missed(l.id, run),
                     "an installment came into {}, which was sent",
                     month(run.month)
                 );
@@ -375,7 +413,16 @@ impl Game {
         }
         self.unmoved(&before, &after)?;
         self.balanced(&after).await?;
+        self.skipped(&after).await?;
         self.listed(&after).await
+    }
+
+    /// A row that is SETTLED when it is written is an early payment.
+    fn find_payments(&mut self, before: &State, after: &State) {
+        let known: BTreeSet<Uuid> = before.rows.iter().map(|r| r.id).collect();
+        let new = after.rows.iter().filter(|r| !known.contains(&r.id));
+        let paid = new.filter(|r| r.status == "SETTLED").map(|r| r.id);
+        self.payments.extend(paid);
     }
 
     fn note(&mut self, text: String) {
@@ -428,6 +475,7 @@ impl Game {
                 accepted(payroll::runs::calculate_run(&w.payroll, &hr, &meta(), run).await)
             }
             Step::Send => self.send(&run.unwrap()).await,
+            Step::Return => self.send_back(run.unwrap().id).await,
             Step::Lock => self.lock(&run.unwrap()).await,
             Step::Record => {
                 let which = self.to_record(before);
@@ -461,7 +509,11 @@ impl Game {
                     schedule_version: version,
                 };
                 let done = skip_month(&self.w.loans, &by, &m, id, &input).await;
-                Ok(accepted(done)?.map(|_| Did::Skipped))
+                if accepted(done)?.is_none() {
+                    return Ok(None);
+                }
+                self.skips.push((id, row.month));
+                Ok(Some(Did::Skipped))
             }
             Step::Amount => {
                 let halalas = [10_000, 25_000, 45_000, 60_000][self.dice.below(4)];
@@ -498,6 +550,7 @@ impl Game {
                 if accepted(done)?.is_none() {
                     return Ok(None);
                 }
+                self.unskipped(id, number_of(&skip.month))?;
                 // What the company moved is back in its month: it was not taken outside after all.
                 let mut back = 0;
                 self.moved.retain(|moved| {
@@ -516,7 +569,12 @@ impl Game {
                 }))
             }
             Step::Reschedule => {
-                let from = open.iter().map(|r| r.month).min().unwrap() + self.dice.below(2) as i32;
+                let last = before.runs.last();
+                let sent = last.filter(|r| r.status == "REVIEWED").map(|r| r.month);
+                let from = match sent {
+                    Some(sent) if self.dice.below(2) == 0 => sent,
+                    _ => open.iter().map(|r| r.month).min().unwrap() + self.dice.below(2) as i32,
+                };
                 self.note(format!(" from {}", month(from)));
                 let input = RescheduleInput {
                     from_month: month(from),
@@ -526,11 +584,19 @@ impl Game {
                     schedule_version: version,
                 };
                 let done = loans::lifecycle::reschedule(&self.w.loans, &by, &m, id, &input).await;
-                Ok(accepted(done)?.map(|_| Did::Replanned))
+                let done = accepted(done)?;
+                ensure!(
+                    done.is_none() || Some(from) != sent,
+                    "a new plan starts in {}, which was sent",
+                    month(from)
+                );
+                Ok(done.map(|_| Did::Replanned))
             }
             _ => {
                 let amount = [row.amount, 70_000, 45_000][self.dice.below(3)];
-                match self.pay_early(id, amount).await? {
+                let smaller = self.dice.below(3) == 0;
+                let effect = smaller.then_some(SettleEffect::SmallerInstallments);
+                match self.pay_early(id, amount, effect).await? {
                     None => {
                         self.loaned(id).given += amount;
                         Ok(Some(Did::Replanned))
@@ -546,10 +612,18 @@ impl Game {
     }
 
     /// The refusal, or None when it is recorded.
-    async fn pay_early(&mut self, id: Uuid, amount: i64) -> Checked<Option<String>> {
-        self.note(format!(" early {}", amount as f64 / 100.0));
+    async fn pay_early(
+        &mut self,
+        id: Uuid,
+        amount: i64,
+        effect: Option<SettleEffect>,
+    ) -> Checked<Option<String>> {
+        self.note(format!(" early {} {effect:?}", amount as f64 / 100.0));
         let loan = self.read(id).await;
-        let paid = payment(&loan, amount, None);
+        let paid = SettleInput {
+            effect,
+            ..payment(&loan, amount, None)
+        };
         let by = self.by(id);
         match settle(&self.w.loans, &caller(&by), &meta(), id, Some(&paid)).await {
             Ok(_) => {
@@ -584,6 +658,7 @@ impl Game {
             .iter()
             .filter(|r| r.status == "SCHEDULED" && r.month == run.month)
         {
+            self.skips.push((row.loan_id, row.month));
             let loan = self.read(row.loan_id).await;
             let skips = loan
                 .skipped_months
@@ -629,6 +704,38 @@ impl Game {
         accepted(payroll::runs::review(&w.payroll, &hr, &meta(), run.id).await)
     }
 
+    /// The approver sends the run back: it is open again.
+    async fn send_back(&self, run: Uuid) -> Checked<Option<Did>> {
+        let w = &self.w;
+        let engine = &w.payroll.attendance.approvals;
+        let sent = payroll::runs::get(&w.payroll, &caller(&w.hr), run).await;
+        let request = sent.unwrap().approval_request_id.unwrap();
+        let owner = caller(&w.owner);
+        let detail = approvals::requests::get(engine, &owner, request).await;
+        let input = DecisionInput {
+            decision: Decision::Reject,
+            activation: detail.unwrap().request.activation,
+            comment: Some("Synthetic comment".to_owned()),
+        };
+        let decided = approvals::requests::decide(engine, &owner, &meta(), request, &input).await;
+        decided.map_err(|error| format!("not sent back: {error:?}"))?;
+        drain(w).await;
+        ensure!(
+            run_status(w, run).await == RunStatus::Calculated,
+            "the run did not come back"
+        );
+        Ok(Some(Did::Nothing))
+    }
+
+    /// One skip of `month` was undone.
+    fn unskipped(&mut self, loan: Uuid, month: i32) -> Checked {
+        let mut skips = self.skips.iter();
+        let at = skips.position(|skip| *skip == (loan, month));
+        self.skips
+            .swap_remove(at.ok_or("undone and never skipped")?);
+        Ok(())
+    }
+
     /// Everyone approves the sent run and HR locks it; the refusal, or None when it is locked.
     async fn approve_and_lock(&self, run: Uuid) -> Checked<Option<String>> {
         let w = &self.w;
@@ -650,17 +757,8 @@ impl Game {
             return Ok(None);
         }
         let state = self.state().await;
-        let mut refused = self.approve_and_lock(run.id).await?;
-        // A reschedule can put an installment into the month of a sent run (T-0116, l951-1; `turn` allows it to no other
-        // step). The lock refuses the run and takes nothing; HR calculates and sends it again, and then it locks.
-        let missed = self.loans.iter().any(|l| state.missed(l.id, run) > 0);
-        if missed && refused.as_deref() == Some("INPUTS_CHANGED") {
-            let unchanged = self.state().await.rows == state.rows;
-            ensure!(unchanged, "a refused lock changed the loans");
-            ensure!(self.send(run).await?.is_some(), "not sent again");
-            self.sent_again += 1;
-            refused = self.approve_and_lock(run.id).await?;
-        }
+        // Whatever happened to the loans since it was sent, nothing of it is in this month (T-0116, l951-1).
+        let refused = self.approve_and_lock(run.id).await?;
         ensure!(
             refused.is_none(),
             "an approved run was not locked: {refused:?}"
@@ -793,8 +891,25 @@ impl Game {
         Ok(())
     }
 
-    /// Nothing a sent or locked run holds, and nothing that is closed, moves or changes.
+    /// Nothing a sent or locked run holds, nothing that is closed and nothing in the month of such a run moves or changes,
+    /// and nothing comes into it.
     fn unmoved(&self, before: &State, after: &State) -> Checked {
+        let sent = |run: &&Run| matches!(run.status.as_str(), "REVIEWED" | "APPROVED" | "LOCKED");
+        for run in before.runs.iter().filter(sent) {
+            let back = after.runs.iter().any(|r| r.id == run.id && !sent(&r));
+            let stands = |state: &State| -> Vec<(Uuid, i64)> {
+                let rows = state.rows.iter();
+                let here = rows.filter(|r| r.month == run.month && r.status != "CANCELLED");
+                let mut here: Vec<_> = here.map(|r| (r.id, r.amount)).collect();
+                here.sort_unstable();
+                here
+            };
+            ensure!(
+                back || stands(before) == stands(after),
+                "{} is closed and its installments changed",
+                month(run.month)
+            );
+        }
         let closed: BTreeSet<Uuid> = before
             .runs
             .iter()
@@ -822,6 +937,92 @@ impl Game {
         Ok(())
     }
 
+    /// `skipped_months` of every loan are the skips in force: taken back by nobody, no installment in the month, one after
+    /// it. And `can_undo` is what the undo answers to the same person: each one is tried, up to its commit.
+    async fn skipped(&mut self, state: &State) -> Checked {
+        let ids: Vec<Uuid> = self.loans.iter().map(|l| l.id).collect();
+        for id in ids {
+            let who = self.by(id);
+            let standing = state.standing(id, &self.payments);
+            let mine = self.skips.iter().filter(|(loan, _)| *loan == id);
+            let in_force: BTreeSet<i32> = mine
+                .map(|(_, month)| *month)
+                .filter(|month| !standing.contains(month) && standing.iter().any(|m| m > month))
+                .collect();
+            let loan = loans::loans::get(&self.w.loans, &caller(&who), id).await;
+            let loan = loan.unwrap();
+            let shown: Vec<i32> = loan
+                .skipped_months
+                .iter()
+                .map(|s| number_of(&s.month))
+                .collect();
+            ensure!(
+                shown == in_force.iter().copied().collect::<Vec<_>>(),
+                "loan {} shows the skipped months {shown:?}, not {in_force:?}",
+                self.name(id)
+            );
+            for skip in &loan.skipped_months {
+                // Tried once after the run of its month is locked: that stays.
+                let month = number_of(&skip.month);
+                let mut runs = state.runs.iter();
+                let locked = runs.any(|r| r.month == month && r.status == "LOCKED");
+                if locked && !skip.can_undo && !self.locked.insert(skip.id) {
+                    continue;
+                }
+                let answer = self.would_undo(&who, &loan, skip.id).await?;
+                ensure!(
+                    skip.can_undo == answer.is_none(),
+                    "loan {}, skip of {}: can_undo is {}, and the undo answers {}",
+                    self.name(id),
+                    skip.month,
+                    skip.can_undo,
+                    answer.as_deref().unwrap_or("yes")
+                );
+                // An early payment is no installment of its month (T-0116, qa29-1). Only one that HR recorded as paid
+                // outside is: the months after it cannot move into it.
+                let mut settled = state.of(id).filter(|r| r.status == "SETTLED");
+                let recorded = settled.any(|r| !self.payments.contains(&r.id));
+                ensure!(
+                    recorded || answer.as_deref() != Some("MONTH_HAS_INSTALLMENT"),
+                    "loan {}, skip of {}: the undo finds an installment where none stands",
+                    self.name(id),
+                    skip.month
+                );
+                self.undoable.0 += usize::from(skip.can_undo);
+                self.undoable.1 += usize::from(!skip.can_undo);
+            }
+        }
+        Ok(())
+    }
+
+    /// The refusal of the undo, or None when it would be saved. Nothing is.
+    async fn would_undo(
+        &self,
+        who: &Principal,
+        loan: &Loan,
+        skip: Uuid,
+    ) -> Checked<Option<String>> {
+        let switch = async |active: bool| {
+            sqlx::query("UPDATE test_dry_run SET active = $1")
+                .bind(active)
+                .execute(self.w.db.migrator())
+                .await
+                .unwrap();
+        };
+        let input = UndoLoanSkipInput {
+            reason: None,
+            schedule_version: loan.schedule_version,
+        };
+        switch(true).await;
+        let tried = undo_skip(&self.w.loans, &caller(who), &meta(), loan.id, skip, &input).await;
+        switch(false).await;
+        match tried {
+            Ok(_) => Err("the dry run was saved".to_owned()),
+            Err(error) if error.is_server_error() => Ok(None),
+            Err(error) => refusal(&error).map(Some),
+        }
+    }
+
     /// The installments, the balance and the model say the same.
     async fn balanced(&self, state: &State) -> Checked {
         for l in &self.loans {
@@ -829,6 +1030,13 @@ impl Game {
             let left = loan.outstanding.halalas();
             let open: i64 = state.open(l.id).iter().map(|r| r.amount).sum();
             ensure!(open == left, "open installments {open}, balance {left}");
+            let stands = state.of(l.id).filter(|r| r.status != "CANCELLED");
+            let sum: i64 = stands.map(|r| r.amount).sum();
+            ensure!(
+                sum == l.principal,
+                "the installments sum to {sum}, not {}",
+                l.principal
+            );
             let taken = l.deducted + l.outside + l.early;
             ensure!(
                 taken + left == l.principal,
@@ -891,6 +1099,12 @@ impl Game {
                 self.turn(step).await?;
             }
         }
+        // A month that was sent once and came back is not skipped any more: it runs.
+        let state = self.state().await;
+        let last = state.runs.last().map(|run| run.status.as_str());
+        if matches!(last, Some("DRAFT" | "CALCULATED")) {
+            self.turn(Step::Lock).await?;
+        }
         for n in 0..self.moved.len() {
             if !self.moved[n].given || self.moved[n].now == Now::Recorded {
                 continue;
@@ -922,7 +1136,7 @@ impl Game {
             let left = self.read(loan).await.outstanding.halalas();
             let paid = amount.min(left);
             if paid > 0
-                && let Some(code) = self.pay_early(loan, paid).await?
+                && let Some(code) = self.pay_early(loan, paid, None).await?
             {
                 return Err(format!(
                     "the next step of the refusal does not work: {code}"
@@ -934,8 +1148,10 @@ impl Game {
             let after = self.state().await;
             // Its item stays in the list, as it cannot be closed any more.
             self.moved[n].given = false;
+            self.find_payments(&before, &after);
             self.follow(loan, Some(Did::Replanned), &before, &after)?;
             self.balanced(&after).await?;
+            self.skipped(&after).await?;
         }
         for _ in 0..60 {
             let mut left = 0;
@@ -1001,7 +1217,8 @@ async fn play(first: u64, last: u64) {
     let started = std::time::Instant::now();
     let mut tally: BTreeMap<Step, (usize, usize)> = BTreeMap::new();
     let mut failed = Vec::new();
-    let (mut again, mut refunded, mut steps, mut unlisted, mut sent) = (0, 0, 0, (0, 0), 0);
+    let (mut again, mut refunded, mut steps, mut unlisted) = (0, 0, 0, (0, 0));
+    let mut undoable = (0, 0);
     for seed in first..last {
         // Shown when the test fails: a panic below names no seed.
         println!("playing seed {seed}");
@@ -1028,7 +1245,8 @@ async fn play(first: u64, last: u64) {
             steps += tried;
         }
         again += game.skipped_again;
-        sent += game.sent_again;
+        undoable.0 += game.undoable.0;
+        undoable.1 += game.undoable.1;
         unlisted.0 += game.unlisted.0;
         unlisted.1 += game.unlisted.1;
         refunded += usize::from(game.refunded > 0);
@@ -1037,7 +1255,7 @@ async fn play(first: u64, last: u64) {
     println!(
         "seeds {first}..{last}: {steps} steps in {:?}; months skipped again {again}, seeds with money given back \
          {refunded}; on no list any more (new plan and run deleted, settled on the \
-         loan) {unlisted:?}; runs sent again after a reschedule {sent}; accepted/tried {tally:?}",
+         loan) {unlisted:?}; undo possible / refused, as shown {undoable:?}; accepted/tried {tally:?}",
         started.elapsed()
     );
     assert!(
@@ -1048,9 +1266,10 @@ async fn play(first: u64, last: u64) {
     );
     // Not all refusals: every kind of step happened, and months really were skipped again.
     if last - first >= 6 {
-        assert_eq!(tally.len(), 13, "{tally:?}");
+        assert_eq!(tally.len(), 14, "{tally:?}");
         assert!(tally.values().all(|(_, done)| *done > 0), "{tally:?}");
         assert!(again >= 3, "{again}");
+        assert!(undoable.0 > 0 && undoable.1 > 0, "{undoable:?}");
     }
 }
 

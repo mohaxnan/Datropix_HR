@@ -14,6 +14,7 @@ use payroll::skip_items::{
     PayrollSkipItemCloseInput, PayrollSkipItemKind, PayrollSkipItemOutcome, PayrollSkipItems,
 };
 
+mod closed_months;
 mod paid_outside;
 mod sequences;
 
@@ -212,7 +213,7 @@ async fn months_are_skipped_ahead_and_taken_back_without_a_gap() {
         show(&loan),
         "01:500 02:0 03:500 04:500 05:500 06:500 07:500"
     );
-    assert!(loan.skipped_months[0].can_undo);
+    assert!(!loan.skipped_months[0].can_undo);
     let march = calculated_run(&w, "2027-03").await;
     assert_eq!(payslip_line(&w, march, w.senior, LINE).await, Some(50_000));
     w.db.drop_database().await;
@@ -691,6 +692,11 @@ async fn busy_trial_and_other_group_runs() {
     let busy = hold_run(&w, other).await;
     let loan = skip(&w, &loan, "2027-04").await.unwrap();
     let loan = undo(&w, &loan, "2027-04").await.unwrap();
+    // Nor to a new plan: it does not go round April (T-0116, l951-1).
+    let loan = reschedule_from(&w, &loan, "2027-04").await.unwrap();
+    assert_eq!(first_open(&loan), "2027-04");
+    let loan = reschedule_from(&w, &loan, "2027-03").await.unwrap();
+    assert_eq!(first_open(&loan), "2027-03");
     busy.commit().await.unwrap();
 
     // Case F: his own run is being worked on: an answer at once, nothing saved.

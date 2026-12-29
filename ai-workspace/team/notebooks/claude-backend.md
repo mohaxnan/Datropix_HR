@@ -1611,6 +1611,11 @@
 - Bench: `DEMO_EMPLOYEE_COUNT` (demo-seed-people), CI only.
 
 ## 7. Next steps (ordered)
+- T-0279 small loan fix (2026-12-29, branch `task/T-0279-loan-fixes`, no migration): `PayrollMonths::locked` is gone; `hold_runs` (locked) and
+  `read_runs` (shown only) give the runs that pay the employee, `month_plan` decides (`takes_installments`, `round_closed_months`, `left_by_a_sent_run`).
+  `can_undo` needs the reader, so `load` leaves it false: every service answer with a loan goes through `month_changes::fill_for_reader`.
+  LESSONS: "would this call succeed?" is tested without saving by a DEFERRABLE constraint trigger that raises at the commit (`sequences.rs`, `DRY_RUN`).
+  A row written and settled in one transaction has `created_at = closed_at` (both `now()`): no new column needed to know it. Old tests can assert the fault: read them.
 - T-0278 S0 (2026-12-29): the gap list and three build steps are in the card. Build Step 1 from `main` after PR #951 (T-0279 S1), once claude-orch has answered the five questions there.
 - T-0156: answer the #385 review; get #386 (measurement) closed by orch after the numbers are in the card.
 - T-0130 in REVIEW (claude-qa fast lane; claude-db sign-off on 0028 + db registry; claude-qa isolation registry;

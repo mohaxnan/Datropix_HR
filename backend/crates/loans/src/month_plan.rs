@@ -1,5 +1,5 @@
-//! What skipping one loan month, taking the skip back and changing one amount do to a schedule (pure, card T-0279 S1).
-//! [`crate::month_changes`] reads, locks and saves.
+//! What skipping one loan month, taking the skip back and changing one amount do to a schedule, and where a new plan may
+//! put an installment (pure, card T-0279 S1). [`crate::month_changes`] and [`crate::lifecycle`] read, lock and save.
 
 use std::collections::BTreeSet;
 
@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::lifecycle::NewRow;
 use crate::loans::{InstallmentStatus, Loan, parse_month};
-use crate::schedule::{add_months, month_start};
+use crate::schedule::{Planned, add_months, month_start};
 use crate::{PayRun, conflict, invalid};
 
 /// 409: the installment is held by a run that was sent, approved or locked.
@@ -96,7 +96,7 @@ fn in_payroll() -> AppError {
     )
 }
 
-fn month_closed() -> AppError {
+pub(crate) fn month_closed() -> AppError {
     conflict(
         "The payroll of this month was sent, approved, locked or skipped; the loan's installment for it cannot change.",
         "month",
@@ -123,6 +123,54 @@ fn takes(last: i64, difference: i64) -> Result<i64, AppError> {
     }
 }
 
+/// The runs of `month` that count: a trial run is never sent or paid and closes nothing.
+fn runs_of(runs: &[PayRun], month: NaiveDate) -> impl Iterator<Item = &PayRun> {
+    runs.iter()
+        .filter(move |run| !run.trial && run.month == month)
+}
+
+/// May a new plan put an installment into `month`? Not when its run was sent, approved, locked or skipped, and not when
+/// it has no run and a later one is closed: that one would find the installment as left over.
+pub(crate) fn takes_installments(runs: &[PayRun], month: NaiveDate) -> bool {
+    let mut own = runs_of(runs, month).peekable();
+    if own.peek().is_some() {
+        return own.all(|run| run.open);
+    }
+    let mut runs = runs.iter();
+    !runs.any(|run| !run.trial && !run.open && run.month > month)
+}
+
+/// The first month from `from` on that takes installments.
+pub(crate) fn first_open_month(runs: &[PayRun], from: NaiveDate) -> NaiveDate {
+    let mut month = month_start(from);
+    while !takes_installments(runs, month) {
+        month = add_months(month, 1);
+    }
+    month
+}
+
+/// `planned`, one month after the other, round the months that take none.
+pub(crate) fn round_closed_months(planned: Vec<Planned>, runs: &[PayRun]) -> Vec<Planned> {
+    let mut next = None;
+    let planned = planned.into_iter();
+    planned
+        .map(|row| {
+            let due_month = first_open_month(runs, next.unwrap_or(row.due_month));
+            next = Some(add_months(due_month, 1));
+            Planned { due_month, ..row }
+        })
+        .collect()
+}
+
+/// Did a run that was sent and not locked yet leave the free installment of `month` for later? It counted it as left
+/// over, so a new plan leaves it where it is until that run is locked or comes back.
+pub(crate) fn left_by_a_sent_run(runs: &[PayRun], month: NaiveDate) -> bool {
+    let mut later = runs
+        .iter()
+        .filter(|run| !run.trial && run.sent && run.month >= month);
+    later.next().is_some() && !takes_installments(runs, month)
+}
+
 impl Schedule {
     pub fn of(loan: &Loan, runs: Vec<PayRun>) -> Result<Self, AppError> {
         let skipped = loan.skipped_months.iter();
@@ -144,6 +192,8 @@ impl Schedule {
                     postponed_from: row.postponed_from_month.as_deref().and_then(parse_month),
                     skip: row.added_by_skip_id,
                 }),
+                // Money paid early beside the installment of that month, which stands on its own.
+                InstallmentStatus::Settled if row.early_payment => {}
                 InstallmentStatus::Deducted | InstallmentStatus::Settled => {
                     schedule.closed.insert(month);
                 }
@@ -175,14 +225,18 @@ impl Schedule {
         open.max(self.closed.last().copied())
     }
 
-    /// The runs of `month` that count: a trial run is never sent or paid and closes nothing.
-    fn runs_of(&self, month: NaiveDate) -> impl Iterator<Item = &PayRun> {
-        let runs = self.runs.iter();
-        runs.filter(move |run| !run.trial && run.month == month)
+    fn closed_by_payroll(&self, month: NaiveDate) -> bool {
+        runs_of(&self.runs, month).any(|run| !run.open)
     }
 
-    fn closed_by_payroll(&self, month: NaiveDate) -> bool {
-        self.runs_of(month).any(|run| !run.open)
+    /// (month, amount) of every open installment after `change`.
+    pub fn open_after(&self, change: &Change) -> Vec<(NaiveDate, i64)> {
+        let stays = self.open.iter();
+        let stays = stays.filter(|row| !change.cancel.contains(&row.seq));
+        let stays = stays.map(|row| (row.month, row.amount));
+        stays
+            .chain(change.write.iter().map(|row| (row.month, row.amount)))
+            .collect()
     }
 
     /// 409 IN_PAYROLL when a run that is not open holds the row; PAYROLL_BUSY when a run took it just now.
@@ -264,7 +318,7 @@ impl Schedule {
         if self.closed_by_payroll(skip.month) {
             return Err(month_closed());
         }
-        let will_run = self.runs_of(skip.month).next().is_some();
+        let will_run = runs_of(&self.runs, skip.month).next().is_some();
         let mut runs = self.runs.iter();
         let later_run = runs.any(|run| !run.trial && run.month > skip.month);
         if !will_run && (later_run || skip.month < month_start(today)) {
@@ -390,6 +444,7 @@ mod tests {
             id: id(n),
             month: m(month),
             open,
+            sent: !open,
             trial: false,
         }
     }
@@ -619,6 +674,47 @@ mod tests {
         let (s, last) = schedule(&[500; 2]).skipping(2, 1);
         let (change, ..) = s.amount(1, 400).unwrap();
         assert_eq!(s.after(&change).undoing(&last).rows(), [(1, 400), (2, 600)]);
+    }
+
+    #[test]
+    fn a_new_plan_goes_round_closed_months() {
+        let planned = |from: u32| crate::schedule::plan(300, 3, m(from));
+        let months = |from: u32, runs: &[PayRun]| -> Vec<NaiveDate> {
+            let placed = round_closed_months(planned(from), runs);
+            assert_eq!(placed.iter().map(|row| row.amount).sum::<i64>(), 300);
+            placed.iter().map(|row| row.due_month).collect()
+        };
+        assert_eq!(months(3, &[]), [m(3), m(4), m(5)]);
+        let runs = [run(8, 3, OPEN), run(9, 4, SENT)];
+        assert_eq!(months(3, &runs), [m(3), m(5), m(6)]);
+        // March has no run and will not get one: April is the next month that ran.
+        assert_eq!(months(3, &runs[1..]), [m(5), m(6), m(7)]);
+        let trial = PayRun {
+            trial: true,
+            ..run(9, 4, SENT)
+        };
+        assert_eq!(months(3, &[trial]), [m(3), m(4), m(5)]);
+        // Two runs of one month pay him: one closed run is enough.
+        let two = [run(8, 3, OPEN), run(9, 3, SENT)];
+        assert_eq!(first_open_month(&two, m(3)), m(4));
+    }
+
+    #[test]
+    fn what_a_sent_run_left_for_later_stays_until_it_is_locked() {
+        let locked = PayRun {
+            sent: false,
+            ..run(7, 1, SENT)
+        };
+        // January is locked and left something over; February was sent and left it again.
+        assert!(left_by_a_sent_run(&[locked, run(8, 2, SENT)], m(1)));
+        assert!(left_by_a_sent_run(&[locked, run(8, 2, SENT)], m(2)));
+        assert!(!left_by_a_sent_run(&[locked, run(8, 2, SENT)], m(3)));
+        assert!(!left_by_a_sent_run(&[locked, run(8, 2, OPEN)], m(1)));
+        // An open month before a sent one keeps its own installment.
+        assert!(!left_by_a_sent_run(
+            &[run(7, 1, OPEN), run(8, 2, SENT)],
+            m(1)
+        ));
     }
 
     #[test]
