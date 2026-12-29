@@ -90,6 +90,14 @@ malformed or unreadable → `exit 1`, nothing changed.
    passes, the state machine migrates, then the services roll.
 Releases without a migration change need no Terraform step.
 
+**Releases with an order of their own**
+- **0125, salary from a date (T-0278 S0, #970).** (1) Migrate, then roll **api and worker, both**, and wait until no task of the
+  release before is left. (2) Only then may a salary change be entered: the web bundle with "edit salary" goes out last, as
+  `deploy.sh` does it; never publish it by hand before. A service of the release before does not read `contract_pay_changes` and pays the
+  first-day amounts of the contract. (3) **Forward only after the first salary change:** never put api or worker back to a
+  release before 0125, also not with the manual `aws ecs update-service` rollback below (the migration guard does not see that one).
+  A defect is fixed by a new release. Nothing in the code enforces this (q970-7).
+
 Deploy-role grants this adds (read-only, `deploy_role.tf`): `states:DescribeStateMachine` on the one bootstrap
 state machine; `ecr:GetDownloadUrlForLayer` on the environment's own repositories. Still no `ecs:RunTask`, no
 PassRole on the bootstrap execution role (guardrail G11).
@@ -111,7 +119,7 @@ same migration set (the deploy log prints the pin line).
   `2026-12-10_0100_health-version-app-version.md`.
 - **Failed `/health` check = no automatic rollback** (staging): the services stay on the new revision and the job
   fails. Manual rollback: `aws ecs update-service --cluster dxhr-staging --service <api|worker> --task-definition
-  dxhr-staging-<svc>:<previous revision>`. Production will need the ECS deployment circuit breaker with rollback.
+  dxhr-staging-<svc>:<previous revision>`, never to a release before one listed in "Releases with an order of their own". Production will need the ECS deployment circuit breaker with rollback.
 - **Image user**: api/worker task definitions now run as `65532:65532` like the image and the bootstrap task (was 10001).
 
 ### Production

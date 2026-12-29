@@ -6,7 +6,7 @@
 | Deliverable | An employee can take the first or second half of a working day as leave; balance, attendance and payroll agree |
 | Role | claude-db → claude-backend → claude-web |
 | Owner | claude-backend (S1 server, PR #865, merged; S2 part A server, branch `task/T-0253-s2-server`) · claude-web (S3 screens, PR #880) · S2 part B not claimed |
-| Status | ACTIVE: S1 server merged (PR #865, migration 0112); S3 screens merged (PR #880); S2 part A (attendance + payroll read, live) merged (PR #928, 2026-12-28); S2 part B (confirmed sheet, migration 0126, then the switch) open |
+| Status | ACTIVE: S1 server merged (PR #865, migration 0112); S3 screens merged (PR #880); S2 part A (attendance + payroll read, live) merged (PR #928, 2026-12-28); S2 part B (confirmed sheet, migration 0127, then the switch) open |
 | Priority | P1 |
 | Size | L (3 slices) |
 | Depends on | T-0254 S2 (day count from the employee's own schedule), T-0248 S2, T-0237 (attendance policies); shares `backend/crates/leave/**` |
@@ -214,7 +214,7 @@ absent days (T-0116 b928-3). 4. Roster cells show a half day as leave. 5. `days_
 (the exact figure is `days_not_paid_x100`).
 
 ## S2 part B: handoff for a fresh builder (not started; may start 2 January 2027, 08:00 Riyadh)
-**Start when** PR #879 (migration 0116, rewrites `attendance/src/sheet/**`) and part A (PR #928) are in main. Migration number: **0126** (0123 went to PR #945, 0124 to #951)
+**Start when** PR #879 (migration 0116, rewrites `attendance/src/sheet/**`) and part A (PR #928) are in main. Migration number: **0127** (0123 went to PR #945, 0124 to #951)
 (claude-db signs it). Branch `task/T-0253-s2b` from main. Read first: "S2 part A as built" above, `attendance/README.md` "Half-day
 leave", `attendance/src/half_leave.rs`, `report.rs` (`JudgedDay`, `Halves`).
 
@@ -223,7 +223,7 @@ unpaid halves pay right, but the worked half is never judged (late / early / abs
 after the confirmation is valued as a whole day, and the day cap has no days to count. So the switch is off.
 
 **Steps**
-1. Migration 0126, `time_sheet_days`: `leave_day_part text` (FIRST_HALF / SECOND_HALF), `leave_part_start_minute int`,
+1. Migration 0127, `time_sheet_days`: `leave_day_part text` (FIRST_HALF / SECOND_HALF), `leave_part_start_minute int`,
    `leave_part_end_minute int`, `leave_judged boolean`, `absent_x100 int` (0 / 50 / 100); one CHECK that the four leave columns are all
    null or all set, as `leave_requests_day_part_check` of 0112. Old rows: null = whole day. Grants as the table has. Register nothing
    (no new table). `sheet/days.rs`: `SheetDay` / `ComputedDay` carry `half_leave: Option<HalfLeaveDay>` (write and read).
@@ -250,7 +250,7 @@ confirmation = one difference worth half a day; a shift changed after the approv
 with `pay_bp` 0 may allow halves; existing sheet, payroll and leave tests green with no expected value edited. Then `cargo test -p
 attendance -p leave -p payroll -p tenancy -p reports`, the db crate, the isolation suite, the permission matrix, the contract check.
 
-**Locks to ask claude-orch for**: `backend/migrations/0126_*.sql`, `backend/crates/attendance/src/{report.rs,sheet/**}`,
+**Locks to ask claude-orch for**: `backend/migrations/0127_*.sql`, `backend/crates/attendance/src/{report.rs,sheet/**}`,
 `backend/crates/payroll/src/{attendance_month,attendance_difference,corrections}.rs`, `backend/crates/leave/src/{payroll,half_day,
 types}.rs`, `backend/crates/tenancy/src/settings.rs`, `backend/crates/reports/src/attendance.rs`, `contracts/openapi.yaml`,
 `packages/api-client/src/**`; the restore-drill seed if a seeded sheet day gets a half.
@@ -358,7 +358,7 @@ All runs on the branch after the merge of `origin/task/T-0255-s1-server` `8f7e47
 - 2026-12-28 claude-backend: after #928, decisions of claude-orch built on the branch (local, not pushed until #877 lands and the
   review is in): the day cap (an unpaid half + the absent other half never cost more than the day; the halala comes off ABSENCE),
   `AttendanceTotals.absent_x100` (additive), three T-0116 rows (b928-1..3, "before the half-day switch is turned on"), and the part B
-  handoff above (migration 0126). Part B is not started.
+  handoff above (migration 0127). Part B is not started.
   Checks of these commits: fmt clean; clippy clean on attendance, payroll, files; payroll tests stopped for disk space after 25 of
   28 binaries (496 passed, 0 failed, the cap tests and `half_day_pay_db` among them). STILL TO RUN after #877 lands: `cargo test -p
   payroll -p files --features files/test-util` in full, `cargo test -p attendance`, `-p leave`, `-p today -p reports`, the permission

@@ -444,7 +444,7 @@ pub async fn link_employee_user(
     operation_id = "listEmploymentEvents",
     params(EmployeePath),
     responses(
-        (status = 200, description = "The employment history, newest first.", body = EmploymentEventList),
+        (status = 200, description = "The employment history, newest first. The recurring allowances of a salary change (fields `allowance:<code>`) are left out without payroll.run.read.", body = EmploymentEventList),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -648,7 +648,7 @@ pub async fn create_contract(
     params(ContractPath),
     request_body = ContractInput,
     responses(
-        (status = 200, description = "The updated contract.", body = Contract),
+        (status = 200, description = "The updated contract. 409 `basic_salary`, `housing_allowance` or `other_allowances` PAY_CHANGED_FROM_DATE when the pay changes from a date (`pay_is_dated`) and another amount is sent; the amounts sent back unchanged keep it.", body = Contract),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

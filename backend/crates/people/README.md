@@ -76,6 +76,24 @@ contract block in `contracts/openapi.yaml`).
 - `drafts` (T-0210, migration 0053): half-entered people, sealed as one JSON, deleted 30 days after the last save. Never read that table elsewhere.
   A new field of `EmployeeInput` also belongs in `EmployeeDraftData`.
 
+## The pay of a contract on a day (`pay_changes`, T-0278 S0, migration 0125)
+- `contracts` holds the pay of the contract's FIRST day. A change from a date is a row of `contract_pay_changes` (insert-only, with
+  its reason). The pay on a day = the latest row that started by then; on the same date the later row (`change_no`) wins.
+- **Never read `basic_salary`, `housing_allowance` or `other_allowances` of `contracts` directly**: use the macros `join_pay_on!`,
+  `pay_columns!`, `pay_total!` with the day you mean, also from another module's port.
+- One contract stays one contract, so its type, dates, probation, renewals, reviews and end-of-service dates do not notice a raise.
+- `Contract` shows the pay of today and `pay_is_dated`. `PUT` of such a contract keeps the pay when the amounts come back
+  unchanged; other amounts are 409 `PAY_CHANGED_FROM_DATE`. A renewal starts with the pay of the last day of the old contract.
+- **The amount on a day is the last one entered for a date on or before it, in the order of the dates; on the same date the later
+  entry wins.** A row holds all three amounts, so a change for an EARLIER date is carried on by new rows to the later dates where the
+  amount was not entered (`carried`). Entered = a row whose history line has the row's own date and names the field; a carried row
+  points to the line of the earlier change. Never decide it by equal amounts (b970-2). A renewal keeps its own pay.
+- A history line names the later dates it moved as `later:<date>:<field>`.
+- Nothing after the last day of the contract or of the person is paid or printed (letters, payroll): ending a contract before a
+  recorded change needs no other step, and the history says CONTRACT_CHANGE (q970-1, q970-4).
+- The history shows recurring allowances (`allowance:<code>`) only with `payroll.run.read` (q970-5).
+- Lock order: the employee row, then his contracts. The rows are written by `payroll::salary` only (it also knows the closed months).
+
 ## Organization catalogues (T-0249, migration 0086)
 - `business_units` (names ar / en, optional code unique in the company, optional manager = an ACTIVE employee when set, on / off)
   and `grades` (names ar / en, optional code, `sort_order` 1–999 = the company's own ladder, ties allowed, on / off).
