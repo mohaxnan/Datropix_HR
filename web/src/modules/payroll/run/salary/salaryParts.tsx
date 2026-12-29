@@ -30,7 +30,8 @@ export function BeforeAfter({ parts, was, on }: { parts: readonly NewPart[]; was
   const partName = usePartName();
   const heading = useId();
   const total = newTotal(parts);
-  const cell = 'py-1.5 ps-3 text-end tabular-nums whitespace-nowrap';
+  // Figures read left to right in Arabic too: their decimals stand under each other.
+  const cell = 'py-1.5 ps-3 text-end rtl:text-start tabular-nums whitespace-nowrap';
   const nextOf = ({ next, amount, allowance }: NewPart) =>
     next === null ? '—' : allowance && next === 0 && amount > 0 ? t('editSalary.table.ends') : <Sar halalas={next} />;
   return (
