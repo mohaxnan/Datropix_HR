@@ -183,7 +183,7 @@ export function RunTableActions({
             </DropdownMenuItem>
             <DropdownMenuItem className={row} disabled={template.busy !== null} onSelect={() => void template.download('template')}>
               <DownloadIcon aria-hidden="true" />
-              {t('tools.export.template')}
+              {ofWhole(t('tools.export.template'))}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
           </>

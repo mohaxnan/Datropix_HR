@@ -2165,3 +2165,6 @@
 - The report lives in the address (`?report`): a test that unmounts with it open finds it open again. Close it first.
 - Our lint reads a prop named `color` as an SVG colour: name it `tone`.
 - Mock mode answers in the page, not over the network: to photograph rare data, patch the mock module with Playwright `page.route`.
+- Something that lies over the page prints its first screen on every page: hide the rest of `body` in print and give body its natural height. Check with `page.pdf()`.
+- A test that mocks `requestAnimationFrame` clears its timers and restores it in `onTestFinished`, or a toast frame fires after the page is gone.
+- Unit tests render without the theme scope, so they show "ر.س" where the page shows the riyal symbol: check the symbol in the browser.

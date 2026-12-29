@@ -3647,6 +3647,8 @@
       "deductions": "Deductions",
       "whole": "Whole run, with those left out",
       "paidOfThem": "Of these, paid",
+      "wholeBelow_one": "The sections below are for the whole run and include 1 left-out employee who isn't paid.",
+      "wholeBelow_other": "The sections below are for the whole run and include {{count}} left-out employees who aren't paid.",
       "wholeShort": "Whole run",
       "compareWhole": "Both months are compared as whole runs, with those left out.",
       "notYet": "This run has no report yet. Calculate it first, then open the report.",

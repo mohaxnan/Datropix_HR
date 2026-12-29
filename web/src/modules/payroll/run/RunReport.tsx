@@ -132,7 +132,7 @@ function ReportBody({ summary, outdated }: { summary: RunSummaryData; outdated: 
       ) : (
         <>
           {/* The items are known for the whole run only: said, because the two figures above are of those who are paid. */}
-          {counts.left_out > 0 ? <p className="text-sm text-muted-foreground">{t('runPage.figures.withLeftOut', { count: counts.left_out })}</p> : null}
+          {counts.left_out > 0 ? <p className="text-sm text-muted-foreground">{t('tools.report.wholeBelow', { count: counts.left_out })}</p> : null}
           <Shares summary={summary} />
           <div className="grid items-start gap-5 lg:grid-cols-2">
             <PeopleTable

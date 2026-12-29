@@ -383,6 +383,13 @@ describe('the refusals of a file', () => {
     expect(files).toEqual([]);
   });
 
+  it('with a filter on, the template of an open run says it holds everybody (q974-6)', async () => {
+    const { user } = setup().show();
+    await table();
+    await filterBy(user, 'تحويل بنكي');
+    expect(await exportChoices(user)).toContain('تنزيل قالب الإدخال (للمسير كله)');
+  });
+
   it('with a filter on, every choice says whose it is (q974-6)', async () => {
     const api = setup();
     Object.assign(api.run, { status: 'LOCKED' });
@@ -441,7 +448,7 @@ describe('the report', () => {
     }
     expect(document.querySelector('[data-report-figure="net"]')).toHaveTextContent(formatSar(paid!.net));
     expect(report.getByText(/^المقارنة للمسير كله/)).toBeInTheDocument();
-    expect(report.getByText(/^هذه المبالغ للمسير كله، ومعها مبالغ موظف مستبعد واحد/)).toBeInTheDocument();
+    expect(report.getByText(/^الأقسام التالية للمسير كله، ومعها مبالغ موظف مستبعد واحد/)).toBeInTheDocument();
   });
 
   it('the file at the head and at the end, the approved titles, and the symbol of the riyal (q974-3, q974-4)', async () => {
