@@ -93,7 +93,7 @@ describe('open attendance differences', () => {
     first.unmount();
 
     const other = api.show(<PayrollRunsPage />, PAYROLL_PATHS.runs, grantedPermissions([PERMISSION.employeeRead]));
-    await screen.findByRole('heading', { name: 'مسير الرواتب' });
+    await screen.findByText('لا تملك صلاحية لعرض هذه الصفحة');
     expect(screen.queryByRole('link', { name: /فرق.* حضور/ })).toBeNull();
     other.unmount();
 

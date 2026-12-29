@@ -904,7 +904,7 @@
       "leave_types": "sick leave, maternity, hajj, annual, الإجازة المرضية، الأمومة، الحج، الإجازة السنوية",
       "leave_entitlements": "annual entitlement, 21 days, 30 days, recalculate, استحقاق الإجازة السنوية، إعادة احتساب",
       "gosi_rates": "gosi, social insurance, التأمينات الاجتماعية",
-      "entry_names": "addition names, deduction names, payroll items, bonus, fine, أسماء الإضافات والحسميات، خصم",
+      "entry_names": "addition names, deduction names, payroll items, bonus, fine, أسماء الإضافات والخصومات، حسميات، خصم",
       "pay_groups": "pay groups, pay schedule, several runs, separate run, مجموعات الرواتب، مجموعة رواتب",
       "pay_calculation": "payroll calculation settings, day basis, daily wage, 30 days, part month, proration, joiner, leaver, أساس أجر اليوم، راتب الشهر غير المكتمل",
       "eos_rules": "gratuity, article 84, article 85, مكافأة نهاية الخدمة، المادة 84",

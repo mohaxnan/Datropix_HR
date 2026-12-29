@@ -131,6 +131,12 @@
     overflow: visible !important;
   }
 
+  /* With background graphics the page colour would stand as a grey block under a report that ends in mid-page (T-0279 S2d). */
+  body:has(> [data-slot="run-report"]) {
+    min-block-size: 0;
+    background: none;
+  }
+
   [data-slot="run-report"] {
     print-color-adjust: exact;
   }

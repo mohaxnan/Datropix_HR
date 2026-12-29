@@ -1,3 +1,4 @@
+import { payrollResources } from '@datropix/i18n/payroll';
 import { configure, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,8 +7,11 @@ import { type LoansDb, createLoansHandlers } from '@/mocks/loansHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { type PayrollDb, calculate, sendRun } from '@/mocks/payrollHandlers';
 import { loansApi } from '@/modules/loans/loansApi';
+import type { Loan } from '@/modules/loans/loanTypes';
 import { sumOf } from '@/mocks/loansRules';
+import type { Payslip, PayslipSource } from '../../payrollTypes';
 import { READ, EVERY, NOW, at, label, setup, type Api, drawer, openLoans, card, openSchedule, rowOf, read, choose, setAmount, openRows } from './loanTestKit';
+import { putOff } from './runLoans';
 
 // The loans of a person inside the run (T-0279 S2), against the mock of the server's own rules.
 vi.setConfig({ testTimeout: 60_000 });
@@ -30,7 +34,7 @@ describe('the loans of a person', () => {
     const api = await setup();
     const { user } = api.show();
     const panel = await openLoans(api, user);
-    expect(panel.getByText('قيمة خصومات السلف').parentElement).toHaveTextContent('-900.00');
+    expect(panel.getByText('قيمة خصومات القروض').parentElement).toHaveTextContent('-900.00');
     expect(card(api).getByText('عدد الأشهر المتبقية').parentElement).toHaveTextContent('18 شهرًا');
     expect(card(api).getByText('المبلغ المتبقي').parentElement).toHaveTextContent('9,000.00');
     expect(card(api).getByText('القسط الشهري').parentElement).toHaveTextContent('500.00');
@@ -81,7 +85,7 @@ describe('the loans of a person', () => {
     await user.click((await api.row()).getByRole('button', { name: /\(قسط سلفة/ }));
     const panel = await drawer('قسط سلفة');
     expect(panel.queryByRole('button', { name: 'السلف' })).toBeNull();
-    expect(screen.queryByRole('dialog', { name: 'خصومات السلف' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'خصومات القروض' })).toBeNull();
   });
 
   it('a failed read is said, and tried again', async () => {
@@ -89,7 +93,7 @@ describe('the loans of a person', () => {
     const api = await setup({ extra: () => [http.get('*/v1/loans', () => (fail ? HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: 'r-1', details: [] } }, { status: 500 }) : undefined))] });
     const { user } = api.show();
     await user.click((await api.row()).getByRole('button', { name: /\(قسط سلفة/ }));
-    const panel = await drawer('خصومات السلف');
+    const panel = await drawer('خصومات القروض');
     fail = false;
     await user.click(await panel.findByRole('button', { name: /أعد المحاولة|حاول مرة أخرى|إعادة المحاولة/ }));
     await waitFor(() => expect(card(api).getByText('المبلغ المتبقي')).toBeInTheDocument());
@@ -562,9 +566,100 @@ describe('what is not saved is never claimed', () => {
     const alert = await (await drawer('تفاصيل السلفة')).findByRole('alert');
     expect(alert).toHaveTextContent('أُرسلت رواتب هذا الشهر');
     expect(lists(alert)[0]).toHaveLength(4);
+    // Nobody is told to save again what can no longer be saved here (F6).
+    expect(alert).toHaveTextContent('لا يمكن حفظ الباقي من هنا الآن');
+    expect(alert).not.toHaveTextContent('احفظ مرة أخرى');
     expect(screen.queryByRole('button', { name: /^إجراءات قسط/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^حفظ/ })).toBeNull();
     expect(api.long.schedule_version).toBe(1);
+  });
+});
+
+describe('found on the real server (T-0279 S2d)', () => {
+  it('a missing consent after a saved change: the sentence is of this change, not of all (F1)', async () => {
+    const api = await setup({ extra: () => [http.post('*/v1/loans/:id/change-amount', () => HttpResponse.json({ error: { code: 'CONFLICT', message: 'x', request_id: null, details: [{ field: 'consent', code: 'CONSENT_REFUSED' }] } }, { status: 409 }))] });
+    const { user } = api.show();
+    const panel = await openSchedule(api, user);
+    await choose(user, NOW, 'تخطّي');
+    await user.click((await setAmount(user, at(1), '300')).getByRole('button', { name: 'موافق' }));
+    await user.click(panel.getByRole('button', { name: 'حفظ التغييرين' }));
+    const alert = await panel.findByRole('alert');
+    expect(alert).toHaveTextContent('حُفظ:');
+    expect(alert).toHaveTextContent('فلم يُحفظ هذا التغيير');
+    // The loan is being repaid, so nobody is told to cancel it.
+    expect(alert).not.toHaveTextContent('تُلغى السلفة');
+    expect(alert).toHaveTextContent('احفظ مرة أخرى');
+  });
+
+  it('an installment that the half-wage limit put off is explained on its card (F7)', async () => {
+    const api = await setup({
+      prepare: ({ loans, payroll }) => {
+        const run = payroll.runs.find((one) => one.month === NOW)!;
+        const loan = loans.loans.find((one) => one.note === 'تجهيز المنزل')!;
+        for (const item of loan.installments) if (item.payroll_run_id === run.id) item.payroll_run_id = null;
+        const slip = payroll.payslips.get(run.id)!.find((one) => one.employee_id === loan.employee_id)!;
+        slip.facts.carried_forward = [{ code: 'LOAN_INSTALLMENT', amount: 50_000, reason: 'ART_93_HALF_WAGE_CAP' }];
+      },
+    });
+    const { user } = api.show();
+    await openLoans(api, user);
+    expect(card(api).getByText(/^لم يُخصم قسط هذا الشهر.*المادة 93/)).toBeInTheDocument();
+    expect(card(api, api.advance.id).queryByText(/المادة 93/)).toBeNull();
+  });
+
+  it('a trial holds no installment: only the loan it did not take is said to wait (q979-1)', () => {
+    const loan = (id: string, ...amounts: number[]) => ({ id, installments: amounts.map((amount, at) => ({ seq: at + 1, due_month: NOW, amount, status: 'SCHEDULED', payroll_run_id: null })) as unknown as Loan['installments'] });
+    const run = { id: 'r-1', month: NOW, needs_recalculation: false, is_trial: true };
+    const source = (record_id: string, amount: number | null, record_kind = 'LOAN') => ({ code: 'LOAN_INSTALLMENT', record_kind, record_id, amount }) as PayslipSource;
+    const slip = (...sources: PayslipSource[]) => ({ facts: { carried_forward: [{ code: 'LOAN_INSTALLMENT', amount: 1, reason: 'ART_93_HALF_WAGE_CAP' }], sources } }) as unknown as Payslip;
+    const taken = slip(source('a', 50_000), source('b', 9, 'VIOLATION'));
+    expect(putOff(loan('a', 50_000), run, taken)).toBeNull();
+    expect(putOff(loan('b', 20_000), run, taken)).toBe('all');
+    expect(putOff(loan('a', 50_000, 30_000), run, taken)).toBe('part');
+    // Not known: the part of the loan is not said, or another run holds the installment by now.
+    expect(putOff(loan('a', 50_000), run, slip(source('a', null)))).toBeNull();
+    const held = loan('b', 20_000);
+    held.installments[0]!.payroll_run_id = 'r-2';
+    expect(putOff(held, run, taken)).toBeNull();
+  });
+
+  it('the sentence of a loan that waits is true of a small one behind a large one too (q979-3)', () => {
+    for (const locale of ['ar', 'en'] as const) for (const key of ['putOff', 'putOffPart'] as const) expect(payrollResources[locale].runLoans[key]).toMatch(/بالترتيب حتى نصف الأجر.*وما بعده|in order up to half the wage.*every one after it/);
+  });
+
+  it('a missing consent: true when he has not answered, and when he said no (q979-2)', async () => {
+    const api = await setup({ extra: () => [http.post('*/v1/loans/:id/change-amount', () => HttpResponse.json({ error: { code: 'CONFLICT', message: 'x', request_id: null, details: [{ field: 'consent', code: 'CONSENT_REQUIRED' }] } }, { status: 409 }))] });
+    const { user } = api.show();
+    const panel = await openSchedule(api, user);
+    await user.click((await setAmount(user, at(1), '300')).getByRole('button', { name: 'موافق' }));
+    await user.click(panel.getByRole('button', { name: 'حفظ التغيير' }));
+    const alert = await panel.findByRole('alert');
+    expect(alert).toHaveTextContent('إن لم يجب الموظف بعد، فأرفق ورقة');
+    expect(alert).toHaveTextContent('وإن كان قد رفض، فلا تغيّر الورقة ذلك');
+  });
+
+  it('two loans of one kind are told apart by the amount, and by the month when that is the same (F11)', async () => {
+    const twin = (api: { loans: Api['loans'] }, principal?: number) => {
+      const loan = api.loans.loans.find((one) => one.note === 'تجهيز المنزل')!;
+      api.loans.loans.push({ ...structuredClone(loan), id: '00000000-0000-4000-8000-00000000aaaa', note: 'x', first_month: at(-3), principal: principal ?? loan.principal });
+    };
+    const api = await setup({ prepare: (dbs) => twin(dbs) });
+    const { user } = api.show();
+    const panel = await openLoans(api, user);
+    const heads = panel.getAllByRole('heading', { level: 3 }).map((head) => head.textContent);
+    expect(new Set(heads).size).toBe(heads.length);
+    expect(heads).toContainEqual(expect.stringContaining(label(at(-3))));
+    // The only advance keeps its plain name.
+    expect(heads).toContain('سلفة على الراتب');
+  });
+
+  it('a change by a user without an employee record says so in the history (F3)', async () => {
+    const api = await setup({
+      extra: () => [http.get('*/v1/loans/:id/timeline', () => HttpResponse.json({ items: [{ at: '2026-12-29T10:00:00Z', kind: 'AMOUNT_CHANGED', month: NOW, to_month: null, amount: 30_000, amount_before: 50_000, count: null, reason: null, change_request_id: null }] }))],
+    });
+    const { user } = api.show();
+    const panel = await openSchedule(api, user);
+    expect(await panel.findByText('مستخدم ليس له سجل موظف')).toBeInTheDocument();
   });
 });
 
@@ -588,8 +683,9 @@ describe('who may change it, and when', () => {
   it('who only reads loans has no buttons', async () => {
     const api = await setup();
     const { user } = api.show(grantedPermissions(EVERY.filter((code) => code !== PERMISSION.loansManage)));
-    await openLoans(api, user);
+    const panel = await openLoans(api, user);
     nothingToPress();
+    expect(panel.getByText(/^لا تملك صلاحية إدارة السلف/)).toBeInTheDocument();
   });
 
   it('nobody changes his own loan', async () => {
@@ -597,7 +693,7 @@ describe('who may change it, and when', () => {
     const { user } = api.show();
     const me = api.people.employees[0]!.id;
     await user.click((await api.row(me)).getByRole('button', { name: /\(قسط سلفة/ }));
-    expect(await (await drawer('خصومات السلف')).findByText(/هذه سلفتك أنت/)).toBeInTheDocument();
+    expect(await (await drawer('خصومات القروض')).findByText(/هذه سلفتك أنت/)).toBeInTheDocument();
     nothingToPress();
   });
 
@@ -610,6 +706,6 @@ describe('who may change it, and when', () => {
     const details = await drawer(other.full_name_ar);
     await user.click(details.getByText('المزيد عن راتبه هذا الشهر'));
     await user.click(details.getByRole('button', { name: 'السلف' }));
-    expect(await (await drawer('خصومات السلف')).findByText('لا توجد سلف قيد السداد')).toBeInTheDocument();
+    expect(await (await drawer('خصومات القروض')).findByText('لا توجد سلف قيد السداد')).toBeInTheDocument();
   });
 });

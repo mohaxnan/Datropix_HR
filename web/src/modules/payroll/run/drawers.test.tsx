@@ -724,7 +724,7 @@ describe('on a phone, where the table has no column for an item', () => {
   it('its add form says the amount that will be saved', async () => {
     const api = await setup();
     const { user } = api.show();
-    await user.click((await api.row(1)).getByRole('button', { name: /^أضف: حسم/ }));
+    await user.click((await api.row(1)).getByRole('button', { name: /^أضف: خصم/ }));
     const form = within(await screen.findByRole('dialog'));
     await user.type(form.getByLabelText(/^المبلغ/), '1250.5');
     expect(form.getByText(/^المبلغ الذي سيُحفظ/)).toHaveTextContent('المبلغ الذي سيُحفظ: 1,250.50 ر.س');

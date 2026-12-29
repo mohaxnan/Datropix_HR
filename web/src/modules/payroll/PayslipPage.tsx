@@ -19,6 +19,7 @@ import { EarlierSalaries } from './payments/paymentsUi';
 import { payrollApi } from './payrollApi';
 import { AttendanceFacts } from './AttendanceFacts';
 import { CarriedForwardSection, DamageLineNote } from './CarriedForward';
+import { isOpenRun } from './entryMonth';
 import { carriedOf, formatHours, linesOfKind, warningText } from './payrollModel';
 import type { PayLine } from './payrollTypes';
 import { Sar, useLegalEntities, useLineLabel } from './payrollUi';
@@ -288,7 +289,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
             <h2 className="mb-2 text-sm font-semibold">{t('payslip.warnings')}</h2>
             <ul className="list-disc ps-5 text-sm text-warning-fg">
               {slip.warnings.map((warning) => (
-                <li key={warning}>{warningText(t, slip, warning)}</li>
+                <li key={warning}>{warningText(t, slip, warning, isOpenRun(current))}</li>
               ))}
             </ul>
           </section>

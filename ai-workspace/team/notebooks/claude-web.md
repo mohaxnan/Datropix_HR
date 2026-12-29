@@ -2174,6 +2174,8 @@
 - The contract shows today's pay. For another day ask `GET /v1/payroll/employees/{id}/salary?on=`; a renewal uses the contract's last day.
 - The scratchpad is shared by sessions that run at once: keep pid files, logs and pictures in a folder of your own, and check port and folder of a process before stopping it.
 - What a dated amount does to a month is decided per part (`countsInRun`, `effectsOf`), on the last paid day; test such sentences against a port of the server's rule, with generated cases, not examples.
+- A typed number is stored in one order and drawn in another: a space between digits beside right-to-left text or marks swaps the groups. `lib/numbers.test.ts` holds a port of the bidi rules for such questions.
+- Payroll says «الخصومات» (approved design); «الاستقطاعات» only as the title of the ring in the run report.
 - `DrawerForm` asks before typed values are dropped; pass `unsaved` when "something changed" is not enough. A `fieldset disabled` takes the focus away: it is given back there.
 - After editing a locale file by script, look at the diff: the same key name exists in several blocks.
 
@@ -2191,3 +2193,4 @@
 - Money inside a translated sentence: `<RiyalText>{t(...)}</RiyalText>`; an aria-label keeps the letters. A test then reads such a sentence with `toHaveTextContent`, not `getByText`.
 - `Riyal` is plain inline text (no flex: copying a sentence then breaks its line). Typed text inside a `RiyalText` sentence goes through `typed(...)`.
 - The mock API runs in the page: for pictures of a failure, change the served `loansApi.ts` with a Playwright route (add a line break first, the file ends in a comment).
+- 2026-12-30 T-0279 S2d: a refusal text can stand above a list of saved changes, so it speaks of "this change", never of "nothing" (test over all codes in `loansModel.test.ts`). Warnings of a payslip go through `warningText(…, open)`: a closed run has its own wording (`warningClosed`). Cash = `payMethodOf`, not `payment_method`.

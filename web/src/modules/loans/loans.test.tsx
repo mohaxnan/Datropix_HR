@@ -251,7 +251,7 @@ describe('Loan detail', () => {
   });
 
   it.each([
-    ['ar', 'سداد مبكر', 'سداد مبكر للسلفة', /^تاريخ الدفع/, /^طريقة الدفع/, 'سجّل السداد', /^هذا المبلغ يشمل قسطًا تركه مسير أُرسل ولم يُقفل بعد، فلم يُحفظ شيء/],
+    ['ar', 'سداد مبكر', 'سداد مبكر للسلفة', /^تاريخ الدفع/, /^طريقة الدفع/, 'سجّل السداد', /^هذا المبلغ يشمل قسطًا تركه مسير أُرسل ولم يُقفل بعد، فلم يُسجَّل السداد/],
     ['en', 'Early settlement', 'Settle the loan early', /^Payment date/, /^Payment method/, 'Record payment', /^This amount includes an installment that was left over by a payroll run which was sent/],
   ] as const)('says why a payment cannot take what a sent run left over (MONTH_CLOSED, %s)', async (locale, open, title, day, how, record, said) => {
     const closed = http.post('*/v1/loans/:loanId/settle', () =>
@@ -383,7 +383,7 @@ describe('The payout of an approved loan (T-0154)', () => {
     await user.type(dialog.getByLabelText(/^تاريخ الدفع/), api.db.today);
     await user.selectOptions(dialog.getByLabelText(/^طريقة الدفع/), 'CASH');
     await user.click(dialog.getByRole('button', { name: 'احفظ سجل الصرف' }));
-    expect(await dialog.findByText('صرف هذه السلفة مسجّل من قبل، فلم يُحفظ شيء جديد.')).toBeInTheDocument();
+    expect(await dialog.findByText('صرف هذه السلفة مسجّل من قبل، فلم يُسجَّل مرة أخرى.')).toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: 'إلغاء' }));
     expect(await screen.findByText('قيد السداد')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'سجّل الصرف' })).toBeNull();

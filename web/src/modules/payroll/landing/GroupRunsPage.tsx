@@ -2,10 +2,11 @@ import { CalendarDaysIcon, ChevronLeftIcon, ChevronRightIcon, EyeIcon, FilterIco
 import { useId, useState } from 'react';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
-import { ApiFailureState, LoadingState } from '@/components/states';
+import { ApiFailureState, DeniedState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useTodayCivilDate } from '@/lib/date';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { TableRegion } from '@/modules/approvals/approvalsUi';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
 import { useMonthLabel } from '@/modules/time/timeUi';
@@ -29,6 +30,10 @@ const NO_RUNS: PayrollRun[] = [];
 
 /** `/payroll/runs/groups/<group>`: the run to work on now, and every run the group has had. */
 export function GroupRunsPage({ groupId }: { groupId: string }) {
+  return usePermissions().can(PERMISSION.payrollRunRead) ? <GroupRuns groupId={groupId} /> : <DeniedState />;
+}
+
+function GroupRuns({ groupId }: { groupId: string }) {
   const { t } = usePayrollTranslation();
   const today = useTodayCivilDate();
   const { state, reload } = useLandingData(groupId);

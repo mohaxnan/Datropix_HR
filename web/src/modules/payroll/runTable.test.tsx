@@ -69,16 +69,16 @@ describe('adding from the row of an employee', () => {
     const { user } = api.show();
     const row = await rowOf(api);
     expect(bar()).toBeNull();
-    const button = within(row).getByRole('button', { name: `أضف: حسم (${api.name})` });
+    const button = within(row).getByRole('button', { name: `أضف: خصم (${api.name})` });
     await user.click(button);
-    const dialog = await screen.findByRole('dialog', { name: `حسم من راتب ${api.name}` });
+    const dialog = await screen.findByRole('dialog', { name: `خصم من راتب ${api.name}` });
     // Neither the employee nor the kind is asked again.
     expect(within(dialog).queryByLabelText(/^الموظف/)).toBeNull();
     expect(within(dialog).queryByLabelText(/^البند/)).toBeNull();
     await user.type(within(dialog).getByRole('combobox', { name: /^النوع/ }), 'كسر جهاز');
     await user.type(within(dialog).getByLabelText(/المبلغ بالريال/), '75');
     await user.type(within(dialog).getByLabelText(/^ملاحظة/), 'باتفاق مكتوب');
-    await confirmWith(user, within(dialog), 'احفظ الحسم');
+    await confirmWith(user, within(dialog), 'احفظ الخصم');
 
     expect((await within(row).findByText('لم يُحسب بعد')).parentElement).toHaveTextContent('+75.00 لم يُحسب بعد');
     expect(api.db.entries[0]).toMatchObject({ employee_id: api.person.id, kind: 'DEDUCTION', name_ar: 'كسر جهاز', amount: 7_500, note: 'باتفاق مكتوب' });
@@ -147,7 +147,7 @@ describe('adding from the row of an employee', () => {
     api.show();
     const head = within(await rowOf(api)).getByRole('rowheader');
     expect(within(head).getAllByRole('button', { name: /^أضف/ })).toHaveLength(3);
-    expect((await within(head).findByText('لم يُحسب بعد')).parentElement).toHaveTextContent('حسم +50.00 لم يُحسب بعد');
+    expect((await within(head).findByText('لم يُحسب بعد')).parentElement).toHaveTextContent('خصم +50.00 لم يُحسب بعد');
     // Once, not again in the column off the screen.
     expect(screen.getAllByText('+50.00')).toHaveLength(1);
   });

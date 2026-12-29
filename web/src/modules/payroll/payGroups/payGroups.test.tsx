@@ -100,8 +100,9 @@ describe('the pay groups screen (T-0250 S1)', () => {
     placeInGroup(api.payroll, api.people.employees[0]!.id, factory, api.lastMonth);
     await openGroups(api);
     expect(screen.getByRole('heading', { level: 2, name: FRESH.name_ar })).toBeInTheDocument();
-    // Each under the name its settings show; the default one of either legal entity stands under that entity.
-    expect(screen.getAllByRole('heading', { level: 3, name: MAIN })).toHaveLength(2);
+    // The main group of either legal entity carries the name of that entity, so no two cards look the same (q976-13).
+    for (const { name_ar } of [LIVE, FRESH]) expect(cardOf(name_ar).getByText(MAIN)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 3, name: MAIN })).toBeNull();
     const card = cardOf(FACTORY);
     await waitFor(() => expect(card.getByText('موظفين').closest('div')).toHaveTextContent(/1$/));
     expect(card.getByRole('link', { name: `الإعدادات ${FACTORY}` })).toHaveAttribute('href', PAYROLL_PATHS.payGroup(factory.id));
@@ -115,7 +116,7 @@ describe('the pay groups screen (T-0250 S1)', () => {
     await openGroups(api);
     const live = within(screen.getByRole('region', { name: LIVE.name_ar }));
     expect(await live.findByText('تعذّرت القراءة')).toBeInTheDocument();
-    expect(live.getByRole('link', { name: `الإعدادات ${MAIN}` })).toBeInTheDocument();
+    expect(live.getByRole('link', { name: `الإعدادات ${LIVE.name_ar}` })).toBeInTheDocument();
   });
 
   it('a reader sees the cards and the settings without any control; a new group needs the right', async () => {
@@ -170,7 +171,7 @@ describe('the pay groups screen (T-0250 S1)', () => {
     await user.click(dialog.getByRole('button', { name: 'حفظ الاسم' }));
     expect(await screen.findByText('تغيّر اسم المجموعة إلى «عمال المستودع».')).toBeInTheDocument();
     expect(factory).toMatchObject({ name_ar: 'عمال المستودع', name_en: 'Factory workers' });
-    expect(screen.getByRole('heading', { level: 1, name: 'إعدادات مسير رواتب (عمال المستودع)' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: `إعدادات مسير رواتب (عمال المستودع — ${LIVE.name_ar})` })).toBeInTheDocument();
   });
 
   it('turns a group off and on again; a group that is off takes no employee', async () => {
@@ -247,14 +248,14 @@ describe('the pay groups screen (T-0250 S1)', () => {
     const api = setup();
     const main = defaultGroupOf(api.payroll, LIVE.id);
     const { user, unmount } = await openGroup(api, main.id);
-    expect(screen.getByRole('heading', { level: 1, name: `إعدادات مسير رواتب (${MAIN})` })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: `إعدادات مسير رواتب (${LIVE.name_ar})` })).toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'تغيير الاسم' }));
     const dialog = within(await screen.findByRole('dialog'));
     const name = dialog.getByLabelText(/الاسم بالعربية/);
     await user.clear(name);
     await user.type(name, 'رواتب الإدارة');
     await user.click(dialog.getByRole('button', { name: 'حفظ الاسم' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'إعدادات مسير رواتب (رواتب الإدارة)' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: `إعدادات مسير رواتب (رواتب الإدارة — ${LIVE.name_ar})` })).toBeInTheDocument();
     unmount();
     const cards = await openGroups(api);
     // It is still told from the others.
@@ -424,6 +425,35 @@ describe('placing an employee in a pay group (T-0250 S1)', () => {
     await user.click(dialog.getByRole('button', { name: 'إزالة' }));
     expect(await screen.findByText(new RegExp(`^تدفع المجموعة «${MAIN}» للموظف .*${person.employee_code}`))).toBeInTheDocument();
     expect(api.store.members.at(-1)).toEqual({ employee_id: person.id, pay_group_id: defaultGroupOf(api.payroll, LIVE.id).id, from_month: next });
+  });
+
+  it('removed, the answer lost, pressed again: it says that the group he left is not known (q976-14)', async () => {
+    const lost = { on: true };
+    const api = setup([
+      http.post('*/v1/payroll/pay-groups/:id/members', async ({ request, params }) => {
+        if (!lost.on) return undefined;
+        lost.on = false;
+        const body = (await request.clone().json()) as { employee_id: string; from_month: string };
+        api.store.members.push({ employee_id: body.employee_id, pay_group_id: String(params.id), from_month: body.from_month });
+        return HttpResponse.error();
+      }),
+    ]);
+    const factory = factoryOf(api);
+    const person = api.people.employees.find((employee) => employee.legal_entity_id === LIVE.id)!;
+    const base = api.payroll.runs.find((run) => run.month === api.lastMonth && run.legal_entity_id === LIVE.id)!;
+    placeInGroup(api.payroll, person.id, factory, api.lastMonth);
+    base.pay_group_id = factory.id;
+    const { user } = await openGroup(api, factory.id, 'people');
+    const table = within(await screen.findByRole('table', { name: 'موظفي المسير' }));
+    await user.click(table.getByRole('checkbox', { name: new RegExp(person.employee_code) }));
+    await user.click(screen.getByRole('button', { name: /^إزالة/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(await dialog.findByLabelText(/ابتداءً من شهر/), { target: { value: shiftMonth(api.thisMonth, 1) } });
+    await user.click(dialog.getByRole('button', { name: 'إزالة' }));
+    expect(await dialog.findByText(/لم يصل رد الخادم/)).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'إزالة' }));
+    const said = await screen.findByText(/ضاع رد الخادم الأول عن هؤلاء، فلا نعرف هل خرجوا من مجموعة غير/);
+    expect(said).toHaveTextContent(person.employee_code);
   });
 
   it('a month before the latest run of the new group is refused even when he has a later move (q919-4)', async () => {
