@@ -1,4 +1,4 @@
-import { CalculatorIcon, DownloadIcon, FileSpreadsheetIcon, FileUpIcon } from 'lucide-react';
+import { CalculatorIcon, DownloadIcon, FileUpIcon } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -23,54 +23,10 @@ export interface EntryFileEnd {
   reread: boolean;
 }
 
-/** Above the table of an open run, whichever of its tabs is shown. The dialog stays when the run closes meanwhile. */
-export function EntryFileSection({
-  run,
-  editable,
-  onClosed,
-  onCalculate,
-}: {
-  run: PayrollRun;
-  editable: boolean;
-  onClosed: (end: EntryFileEnd) => void;
-  onCalculate: () => void;
-}) {
-  const { t } = usePayrollTranslation();
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      {editable ? (
-        <section
-          aria-label={t('excel.section')}
-          className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-card border border-border bg-card px-4 py-3 text-sm"
-        >
-          <p className="min-w-0 flex-1 basis-60">{t('excel.why')}</p>
-          <Button type="button" variant="outline" className="max-md:h-11 max-sm:w-full" onClick={() => setOpen(true)}>
-            <FileSpreadsheetIcon aria-hidden="true" />
-            {t('excel.open')}
-          </Button>
-        </section>
-      ) : null}
-      {open ? (
-        <EntryFileDialog
-          run={run}
-          onClose={(end) => {
-            setOpen(false);
-            onClosed(end);
-          }}
-          onCalculate={() => {
-            setOpen(false);
-            onCalculate();
-          }}
-        />
-      ) : null}
-    </>
-  );
-}
-
 const BUSY_TEXT = { template: 'preparing', refused: 'preparing', check: 'checking', save: 'saving' } as const;
 
-function EntryFileDialog({ run, onClose, onCalculate }: { run: PayrollRun; onClose: (end: EntryFileEnd) => void; onCalculate: () => void }) {
+/** Opened from the table's export menu. It stays when the run closes meanwhile. */
+export function EntryFileDialog({ run, onClose, onCalculate }: { run: PayrollRun; onClose: (end: EntryFileEnd) => void; onCalculate: () => void }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const state = useEntryFile(run);

@@ -1,5 +1,5 @@
 import { InfoIcon, Undo2Icon } from 'lucide-react';
-import { type ReactNode, useId } from 'react';
+import { useId, useMemo } from 'react';
 import { Link } from '@/app/router';
 import { LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -12,59 +12,57 @@ import type { PayrollRun } from '../payrollTypes';
 import { Sar } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { holdsApi } from './holdsApi';
-import { type ExcludedPerson, type ExclusionReason, exclusionFixOf, exclusionsProblemOf } from './holdsModel';
+import { type ExcludedPerson, type ExclusionReason, type RunExclusions as RunExclusionList, exclusionFixOf, exclusionsProblemOf } from './holdsModel';
 
-/**
- * The people the calculated run does not pay (T-0244 S7), grouped by the reason the calculation stored, each with
- * the place to put it right. Read again with every calculation (`calculated_at` is in the key of the caller); nothing
- * at all for a reader without the right, and nothing when nobody is left out.
- */
-export function RunExclusions({ run, outdated }: { run: Pick<PayrollRun, 'id'>; /** Changed after the calculation. */ outdated: boolean }) {
-  const { t } = usePayrollTranslation();
+/** The people the calculated run does not pay, read again with every calculation; the table's tabs know them from here too. */
+export function useRunExclusions({ id, calculated_at: calculatedAt }: Pick<PayrollRun, 'id' | 'calculated_at'>) {
   const client = useApiClient();
-  const heading = useId();
-  const loaded = useApiLoad(() => holdsApi.exclusions(client, run.id), [client, run.id]);
-  const problem = loaded.state.status === 'failed' ? exclusionsProblemOf(loaded.state.failure) : null;
-  // 403: not his to read. 404 / not calculated: the run page itself says so.
-  if (problem === 'hidden' || problem === 'notFound' || problem === 'notCalculated') return null;
-  if (loaded.state.status === 'ready' && loaded.state.data.total === 0) return null;
+  const { state, reload } = useApiLoad<RunExclusionList | null>(
+    () => (calculatedAt ? holdsApi.exclusions(client, id) : Promise.resolve({ data: null, response: new Response() })),
+    [client, id, calculatedAt],
+  );
+  const problem = state.status === 'failed' ? exclusionsProblemOf(state.failure) : null;
+  const data = state.status === 'ready' ? state.data : null;
+  return {
+    state,
+    reload,
+    /** Null = not known: still read, not this reader's, or failed. */
+    ids: useMemo(() => (data ? new Set(data.groups.flatMap(({ people }) => people.map(({ employee }) => employee.employee_id))) : null), [data]),
+    total: data?.total ?? null,
+    /** Read, but it failed: said where the list would be. 403: not his to read; not calculated: the page itself says so. */
+    failed: problem === 'failed',
+  };
+}
 
-  let body: ReactNode;
-  if (loaded.state.status === 'loading') body = <LoadingState lines={2} label={t('exclusions.loading')} />;
-  else if (loaded.state.status === 'failed') {
-    body = (
+export type LoadedExclusions = ReturnType<typeof useRunExclusions>;
+
+/** The left-out people (T-0244 S7), grouped by the reason the calculation stored, each with the place to put it right. */
+export function RunExclusions({ run, exclusions, outdated }: { run: Pick<PayrollRun, 'id'>; exclusions: LoadedExclusions; /** Changed after the calculation. */ outdated: boolean }) {
+  const { t } = usePayrollTranslation();
+  const { state, reload } = exclusions;
+  if (state.status === 'loading') return <LoadingState lines={2} label={t('exclusions.loading')} />;
+  if (state.status === 'failed') {
+    return (
       <div role="alert" className="flex flex-wrap items-center gap-3">
         <InlineMessage tone="danger">{t('exclusions.failed')}</InlineMessage>
-        <Button type="button" variant="outline" size="sm" onClick={loaded.reload}>
+        <Button type="button" variant="outline" size="sm" className="max-md:h-11" onClick={reload}>
           {t('exclusions.retry')}
         </Button>
       </div>
     );
-  } else {
-    const data = loaded.state.data;
-    body = (
-      <div className="flex flex-col gap-4">
-        {outdated ? (
-          <InlineMessage tone="warning" role="status">
-            {t('exclusions.outdated')}
-          </InlineMessage>
-        ) : null}
-        {data.groups.map((group) => (
-          <ReasonGroup key={group.reason} reason={group.reason} count={group.count} people={group.people} runId={run.id} />
-        ))}
-      </div>
-    );
   }
-
-  const total = loaded.state.status === 'ready' ? loaded.state.data.total : null;
   return (
-    <section aria-labelledby={heading} className="mb-6 rounded-card border border-warning-border bg-card p-4" data-run-exclusions="">
-      <h2 id={heading} className="mb-1 text-base font-semibold">
-        {total === null ? t('exclusions.titleBare') : t('exclusions.title', { count: total })}
-      </h2>
-      <p className="mb-3 text-sm text-muted-foreground">{t('exclusions.lead')}</p>
-      {body}
-    </section>
+    <div className="flex flex-col gap-4" data-run-exclusions="">
+      {outdated ? (
+        <InlineMessage tone="warning" role="status">
+          {t('exclusions.outdated')}
+        </InlineMessage>
+      ) : null}
+      {state.data?.total === 0 ? <p className="text-sm text-muted-foreground">{t('runPage.nobodyLeftOut')}</p> : null}
+      {(state.data?.groups ?? []).map((group) => (
+        <ReasonGroup key={group.reason} reason={group.reason} count={group.count} people={group.people} runId={run.id} />
+      ))}
+    </div>
   );
 }
 

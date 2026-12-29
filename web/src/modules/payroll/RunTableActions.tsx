@@ -1,7 +1,8 @@
-import { FileSpreadsheetIcon, PrinterIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ChevronDownIcon, DownloadIcon, FileSpreadsheetIcon, PrinterIcon, UploadIcon } from 'lucide-react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
@@ -17,8 +18,8 @@ import { usePayrollTranslation } from './usePayrollTranslation';
 type Answer = { done: number } | { stale: true } | { failure: ApiFailure };
 
 /**
- * Above the table: how many it shows, the table as Excel, and the payslips (T-0201). Every button says for
- * how many people it is, because the table may show only a part of the run.
+ * The table as Excel and the payslips (T-0201), in one menu; every choice says for how many people it is, because the
+ * table may show only a part of the run. `menu` belongs in the line of tools, `messages` between it and the table.
  */
 export function RunTableActions({
   run,
@@ -29,8 +30,12 @@ export function RunTableActions({
   columns,
   print,
   outdated,
+  partTotal,
+  iconOnly,
   nameOf,
   onStale,
+  onUpload,
+  children,
 }: {
   run: PayrollRun;
   /** The calculation the table on screen comes from. */
@@ -43,9 +48,16 @@ export function RunTableActions({
   print: PayslipPrint;
   /** Entries changed after the calculation. */
   outdated: boolean;
+  /** The last row of the table adds up those shown only, not the whole run. */
+  partTotal: boolean;
+  /** The button as its sign alone (old view). */
+  iconOnly: boolean;
   nameOf: (id: string) => string;
   /** The run was calculated again somewhere else: the page reads it. */
   onStale: () => void;
+  /** Opens the upload of an Excel file with additions and deductions; null = nothing can be entered in this run. */
+  onUpload: (() => void) | null;
+  children: (parts: { menu: ReactNode; messages: ReactNode }) => ReactNode;
 }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
@@ -81,33 +93,66 @@ export function RunTableActions({
     setAnswer({ failure: outcome.failure });
   }
 
-  return (
-    <div className="mb-2">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground" role="status">
-          <span>{t('table.count', { shown: shown.length, total: all.length })}</span>
-          {partial && shown.length > 0 ? <span className="block">{t('view.partNote')}</span> : null}
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {shown.length > 0 ? (
-            <Button type="button" variant="outline" className="max-md:h-11" disabled={busy} onClick={() => void download()}>
-              <FileSpreadsheetIcon aria-hidden="true" />
-              {busy ? t('download.busy') : t(partial ? 'download.shown' : 'download.all', { n: shown.length })}
-            </Button>
-          ) : null}
-          {partial && shown.length > 0 ? (
-            <Button type="button" variant="outline" className="max-md:h-11" disabled={print.busy} onClick={() => print.print('shown', [...shownByCode], nameOf)}>
-              <PrinterIcon aria-hidden="true" />
-              {t('print.shown', { n: shown.length })}
-            </Button>
-          ) : null}
-          <Button type="button" variant="outline" className="max-md:h-11" disabled={print.busy || all.length === 0} onClick={() => print.print('all', [...all], nameOf)}>
+  const working = busy || print.busy;
+  const name = t(onUpload ? 'runPage.table.uploadExport' : 'runPage.table.export');
+  /** The dialog opens once the menu has given the focus back: that is where the focus returns to later. */
+  const uploading = useRef(false);
+  const menu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          className={iconOnly ? 'w-(--button-height) px-0 max-md:size-11' : 'max-md:h-11'}
+          aria-label={iconOnly ? name : undefined}
+          title={iconOnly ? name : undefined}
+          aria-busy={working || undefined}
+        >
+          {iconOnly ? <DownloadIcon aria-hidden="true" /> : null}
+          {iconOnly ? null : busy ? t('download.busy') : name}
+          {iconOnly ? null : <ChevronDownIcon aria-hidden="true" />}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        onCloseAutoFocus={() => {
+          if (uploading.current) onUpload?.();
+          uploading.current = false;
+        }}
+      >
+        {onUpload ? (
+          <DropdownMenuItem onSelect={() => { uploading.current = true; }}>
+            <UploadIcon aria-hidden="true" />
+            {t('runPage.table.upload')}
+          </DropdownMenuItem>
+        ) : null}
+        {shown.length > 0 ? (
+          <DropdownMenuItem disabled={busy} onSelect={() => void download()}>
+            <FileSpreadsheetIcon aria-hidden="true" />
+            {t(partial ? 'download.shown' : 'download.all', { n: shown.length })}
+          </DropdownMenuItem>
+        ) : null}
+        {partial && shown.length > 0 ? (
+          <DropdownMenuItem disabled={print.busy} onSelect={() => print.print('shown', [...shownByCode], nameOf)}>
             <PrinterIcon aria-hidden="true" />
-            {t('print.all', { n: all.length })}
-          </Button>
-        </div>
-      </div>
-      <div role="status" className="text-sm not-empty:mt-2">
+            {t('print.shown', { n: shown.length })}
+          </DropdownMenuItem>
+        ) : null}
+        <DropdownMenuItem disabled={print.busy || all.length === 0} onSelect={() => print.print('all', [...all], nameOf)}>
+          <PrinterIcon aria-hidden="true" />
+          {t('print.all', { n: all.length })}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+  const messages = (
+    <div>
+      {/* The tabs, the pages and the last row show how many there are; to a screen reader it is said. */}
+      <p className="sr-only" role="status">
+        <span>{t('table.count', { shown: shown.length, total: all.length })}</span>
+        {partTotal && shown.length > 0 ? <span className="block">{t('view.partNote')}</span> : null}
+      </p>
+      <div role="status" className="text-sm not-empty:mb-3">
         {answer && 'done' in answer ? (
           <InlineMessage tone="success">
             <p>{t('download.done', { count: answer.done })}</p>
@@ -117,9 +162,10 @@ export function RunTableActions({
           <InlineMessage tone="warning">{t('download.stale')}</InlineMessage>
         ) : null}
       </div>
-      {answer && 'failure' in answer ? <div className="mt-2"><SaveFailureMessage failure={answer.failure} /></div> : null}
+      {answer && 'failure' in answer ? <div className="mb-3"><SaveFailureMessage failure={answer.failure} /></div> : null}
       <PrintResult print={print} scope="shown" run={run} outdated={outdated} nameOf={nameOf} />
       <PrintResult print={print} scope="all" run={run} outdated={outdated} nameOf={nameOf} />
     </div>
   );
+  return children({ menu, messages });
 }

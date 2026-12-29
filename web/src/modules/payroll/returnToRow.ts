@@ -15,6 +15,9 @@ export function leaveForRow(runId: string, employeeId: string): void {
   left = { runId, employeeId };
 }
 
+/** Whose row the table of this run goes back to, for a table that shows it in pages; null = nobody's. */
+export const leftRowOf = (runId: string): string | null => (left?.runId === runId ? left.employeeId : null);
+
 /** On the run's table: once its rows are there (`ready`), back to the row that was left. */
 export function useReturnToRow(runId: string, ready: boolean) {
   const tableRef = useRef<HTMLTableElement>(null);

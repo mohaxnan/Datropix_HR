@@ -2098,3 +2098,15 @@
 - New text size `text-control` (13 px): a new `text-*` token must also be named in `lib/utils.ts`, or tailwind-merge takes it for a colour.
 - Riyal: the word stays in the DOM as `sr-only`, so `toHaveTextContent('1,250.00 ر.س')` still holds; `getByText` on the joined text does not.
 - The loans module still has its own money part with the letters (locked by the loans branch): swap it to `Riyal` there.
+
+## 2026-12-29 — T-0278 S2: payroll run page (branch `task/T-0278-s2-run-page`)
+- `payroll/run/`: `runPageModel.ts` holds stages, main action, figures, pages, tabs; the parts only draw it. S3 / S4 hang on `EmployeesTable` and `RunActions`.
+- The page asks `columns` and `payslips` only; never `months/check` or `months/state` (default pay group only).
+- Footer totals are the server's, never a web sum, except under a search or filter, where the label says "shown".
+- Run `npm test --workspaces`, not only web: the i18n package test holds the plural rules (English only `_one` / `_other`; no text without a letter).
+- i18next reads `_zero` in English too; without it a count of 0 falls to `_other`, so give 0 its own key.
+- Vite allows one dev server per project folder: stop your own mock server before the e2e suite.
+- `scripts/demo-down.sh` leaves the `vite preview` child alive: check the web port afterwards and stop it by its process id.
+- Run page: nothing is put between the stages and the table. Say it with `RunToast` (done), `RunLine` (refused or needed), `RowNote` (one person) or `RunNotes` (the rest).
+- A message shown over an open panel takes its Escape key (radix gives it to the newest layer): the page keeps quiet while a panel is open.
+- `run/runPageTestKit.ts` opens menu, notes, lines and rows for every payroll test. Run `tsc` after scripted test edits: a file that does not parse is easy to miss in a summary.

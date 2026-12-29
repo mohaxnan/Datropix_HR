@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR (parity slices) · `phases/ROADMAP_CORE_HR.md`, Payroll |
 | Deliverable | The payroll pages look and work as in the prototype the Owner approved on 2026-12-28 and, with loans and settings (v5), on 2026-12-29, on real server data |
 | Role | claude-web (S1–S6); claude-backend (S0); claude-db if S0 needs a migration |
-| Owner | S1: claude-web (claimed 2026-12-29); other slices unclaimed |
+| Owner | S1: claude-web (merged 2026-12-29, #954); S2: claude-web (claimed and built 2026-12-29); other slices unclaimed |
 | Status | BACKLOG — first job on 2027-01-02, before every other slice |
 | Priority | P0 |
 | Size | L (7 slices) |
 | Depends on | T-0244 S1–S7, S9 and T-0250 S1 (server parts merged); T-0279 for the loan parts |
 | Reviewer | claude-qa, claude-ux for the comparison with the design; the Owner sees every slice in the demo |
-| Branch | task/T-0278-s<N>-<slug>; S1: task/T-0278-s1-frame |
+| Branch | task/T-0278-s<N>-<slug>; S1: task/T-0278-s1-frame; S2: task/T-0278-s2-run-page |
 | Created / Started / Done | 2026-12-28 / — / — |
 | Source | Approved prototype, acceptance list, pictures and design values: (private: Datropix_HR-private/ai-workspace/knowledge/design/payroll-run-prototype-v3/ACCEPTANCE.md). The approved picture is the v5 file named there. The builder reads both first, and the Owner's words in `knowledge/jisr/live/26-owner-handover.md`; nothing from them is copied here. |
 
@@ -46,6 +46,7 @@ Order: S0 + S1 + S2 first, then S3 and S4 side by side, then S5, S6. T-0279 S1 (
 
 ## Files / areas locked
 - `web/src/modules/payroll/**`, `web/src/app/layout/**` (S1 only), `web/src/mocks/payroll*.ts`, `packages/i18n/locales/{ar,en}/payroll.json`
+- S2 also: the rows q954-1 and q955-* of the T-0116 card (claude-orch, 2026-12-29)
 - S0: `backend/crates/payroll/src/**`, `backend/bins/api/src/routes/payroll*.rs`, `contracts/openapi.yaml`, generated client
 
 ## Acceptance criteria
@@ -59,6 +60,112 @@ Order: S0 + S1 + S2 first, then S3 and S4 side by side, then S5, S6. T-0279 S1 (
 ## Open points
 - Holding a salary: the server allows it only on a court order (T-0244 S7). This card does not loosen that rule.
 - The place in the navigation of our sections that the approved order does not name: decided by claude-orch with claude-ux before S1 merges.
+
+## S0 gap list (2026-12-29)
+By claude-backend, from the code of `main` at 600c95a40; nothing was compiled or run. "Line" = the number in the private acceptance list.
+Paths are short: `runs/{id}/…` = `/v1/payroll/runs/{run_id}/…`. "Web" = no server change needed.
+
+| Line | Have today (route: field) | Missing | Smallest change | Slice |
+|---|---|---|---|---|
+| 4 header, period, main action, view switch | `runs/{id}`: `month`, `period_start`, `period_end`, `status`, `pay_group`, `needs_recalculation` | nothing; the chosen view is kept in the browser | Web | S2 |
+| 5 stages, attendance state | `runs/{id}`: `status`, `calculated_at`, `reviewed_at`, `approved_at`, `locked_at`, `payment`; `runs/{id}/attendance`: `state` (LIVE, NONE, OPEN, READY, USED, CHANGED), `sheets[].status`, `confirmed_at`, `confirmed_by` | a reminder to whoever confirms the sheet. Their names are only in `months/state` `steps[].waits_for`, which follows the run of the default pay group | Step 1: `waits_for` and `reminded_at` in `runs/{id}/attendance`, and the reminder | S2 |
+| 6 summary as net | `runs/{id}/summary`: `totals` (`fixed_pay`, `additions`, `deductions`, `net`), `by_item` (`group`, `amount`), `previous.totals`, `previous.month` | nothing (the percentage is display only) | Web | S2 |
+| 6 summary as cost | same: `totals.employer`, `previous.totals.employer`, `by_item` with group EMPLOYER | one cost total, now and before; its definition is open (question 1) | Step 1: `cost` in the summary and in `previous` | S2, S4 |
+| 7 four cards | `runs/{id}/summary`: `totals.fixed_pay`, `additions`, `deductions`, `net` | nothing | Web | S2 |
+| 8, 9 both tables | `runs/{id}/columns`: `columns[]` (`group`, names, `amount`, `employee_count`), `rows[].totals`, `totals`; `runs/{id}/payslips`: `items[].lines`, `employees[]` | nothing to draw them. The web already loads every payslip page (200 a call), so page sizes, "all", counter and first / last page need no server paging | Web | S2 |
+| 10 one source, equal totals | both views can read the same two answers; each item has one `group`; `columns.totals` = `summary.totals` = totals of the run | (a) two answers can come from two calculations: neither carries `calculated_at`. (b) The totals include the left-out people (a held salary keeps its gross), the approved table and summary count only people in the run | Step 1: `calculated_at` in both; `totals_in_run` beside `totals` | S2 |
+| 11 tabs and search | `runs/{id}/exclusions`: `groups[].people[].employee.employee_id`, `reason`, `total`; `summary.counts`. Search runs over the loaded people | the tabs work by joining two answers; no mark on the row | Step 1: `left_out` (reason or null) in `columns.rows[]` | S2 |
+| 12, 13 row menu, person details | `runs/{id}/payslips/{employee_id}`: `lines`, `work_days`, `facts`, `warnings`; `columns.rows[].totals` | nothing | Web | S3 |
+| 14 amount details | payslip `lines[]`: `quantity`, `unit`, `rate_bp`, `overtime`, `correction`; `facts`; `runs/{id}/entries`. Previous / next person: order of the table | the record behind an automatic amount (violation, leave request, loan, custody charge). A line has only its code. A violation deducted in part loses its run at the lock, so it cannot be found afterwards | Step 2: `facts.sources[]` (`code`, `record_kind`, `record_id`, `amount`), written by the calculation | S3 |
+| 15 who added, when, every change | author and time are stored (`payroll_run_entries.created_by_membership_id`, `created_at`); audit rows `payroll.entry.create / update / delete` hold before, after, source and actor | **no usable read.** `runs/{id}/entries` sends `created_at`, not the author. `/v1/audit/events` finds one entry by id but needs `platform.audit.read`, and cannot list the deleted entries of a run | Step 2: a history read | S3 |
+| 16 add, edit, delete with a reason | POST, PATCH, DELETE `runs/{id}/entries`, bulk: `note`, `expected_version` | a reason for a change or a deletion: the note is optional, describes the entry, and the audit row says only `note_changed` | Step 2: optional `reason` on PATCH and DELETE, kept in the audit row | S3 |
+| 17 edit salary | `PUT /v1/people/employees/{id}/contracts/{contract_id}`; POST `/v1/payroll/employees/{id}/pay`; DELETE `/v1/payroll/pay-components/{id}` | no reason field. A change of the contract is not a change of one month: the drawer must say so | Web | S3 |
+| 18 hold and bring back | `/v1/payroll/employees/{id}/salary-holds` (GET, POST), `…/release-preview`, `…/release`; `exclusions` `hold_id`, `held_amount`, `given_back` | nothing under today's rule (court order only) | Web; a free stop is outside this card | S3 |
+| 19, 36 customise, extra columns | `payslips.employees[]`: number, names, department, job title, nationality, `payment_method`, `salary_destination`. Employer share: `columns.rows[].totals.employer`. The choice is kept in the browser | join date, work location, employment kind | Step 2: three fields in `PayslipEmployee` | S4 |
+| 20 filter | the same fields; "has additions or deductions": `columns.rows[].totals` | location | same fields | S4 |
+| 21 left out, with reason | `runs/{id}/exclusions` | nothing | Web | S4 |
+| 22, 36 differences from last month | `runs/{id}/comparison`: `items[]` (`change`, `previous_net`, `current_net`, `net_difference`, gross, `changed_codes`), `names` | names of the people (only number and id: a REMOVED person is not in this run's payslips). It compares with another run than the summary (finding 2) | Step 3: `employee` per item, one rule for "before" | S4 |
+| 23 upload | `runs/{id}/entries-excel/template`, `/check`, `/refused`, POST | result of the last upload: only in the audit row (`saved`, `already_saved`, `refused`) | Step 3: `last_entry_file` (`at`, `by`, counts) in `runs/{id}/entries` | S4 |
+| 24 export | `runs/{id}/table/xlsx`, `/summary/pdf`, `/payslips/pdf`, `/wps-file`, `/v1/reports/payroll/handover/{pdf,xlsx}` | the handover sheet carries no IBAN; there is no spreadsheet of transfers | none now: hide that entry until claude-orch decides (personal data) | S4 |
+| 25, G20 run report | `runs/{id}/summary`: `by_payment_method`, `by_salary_destination`, `by_employment_kind` (`people`, `net`), `by_item`; print: `/summary/pdf` | the four breakdowns come from `by_item`: fixed pay, additions, deductions, and GOSI (GOSI_EMPLOYEE, GOSI_EMPLOYER). Missing: the cost total; the groupings count left-out people too | Step 1 (`cost`, `in_run`) | S4 |
+| 26 send, approve, pay | `/v1/payroll/months/check`, `runs/{id}/sending-stops`, POST `/review`, `/lock`, `/payments/…`; entries of a sent run: 409 RUN_NOT_OPEN | the month check reads the default pay group only | T-0250; for another group the web shows `sending-stops` and `exclusions` | S2, S3 |
+| 27 landing: groups, timeline, month, search | `/v1/payroll/pay-groups`; `/v1/payroll/runs?pay_group_id=`: run, `status`, `employee_count`, `net_total`; `months/state` | one read for all groups in a month: people of a group with no run yet, step, left-out count; `runs` has no month filter. Cut-off day and pay day do not exist yet | Step 3: month overview; the days come with T-0250 S2 | S5 |
+| 27 late month alert | known only when a create is refused (409 PREVIOUS_UNCLOSED with the month); `months/state` `unrun_pay_group_months` (only groups with placed people) | the open earlier month of each group, before pressing | Step 3: `blocked_by` in the overview | S5 |
+| 27 health card | `months/check`: `stopped_count`, `employee_count`, `items[].reasons[]`, `month_notes` | a score does not exist and its rule is unknown. The check runs a whole calculation, so it is not for every opening of the page | no score. Web: counts from `summary.counts`, `warning_count`; the check on request | S5 |
+| 28, G19 runs of a group | `/v1/payroll/runs?pay_group_id=`, newest first; exports as line 24 | people of a group: only "place one" exists, no list | T-0250 S4 (the overview gives the count) | S5 |
+| 28, G18 create a group | POST `/v1/payroll/pay-groups`: names and legal entity; POST `…/{id}/members`, one person a call | cut-off day, pay day, currency, attendance on / off, people in bulk with the reason, people responsible | T-0250 S2–S4, T-0251, T-0280 S1. Not in S0: S5 shows only the steps whose server part is merged | S5 |
+| 35, 37, 38 | person card: `payslips.employees[]` | join date, location and employment kind (as line 19); source button (as line 14) | Step 2 | S3 |
+
+### What S2 can be built on today
+- **Ready, no server change:** 4, 5 (stages and state), 6 as net, 7, 8, 9, 11 (tabs by joining `exclusions`), 26 for the default group.
+- **Partly:** 10 (same people and same totals in both views: yes. Totals of only the people in the run: Step 1). 5 without the reminder button,
+  6 as cost without its total: both hidden until Step 1, no dead button.
+- S2 can start now and take Step 1 when it merges: every addition is a new field, nothing existing changes its meaning.
+
+### Build steps
+All fields are additions to the contract, with no migration expected. Every step: contract and client first; an isolation row and a permission matrix row for each new route; the README of
+the module.
+
+**Step 1, before or with S2 (size S–M).** Files: `columns.rs`, `summary.rs`, `payslips.rs`, `run_attendance.rs`, alerts `kinds.rs`.
+- `GET runs/{id}/columns`: `calculated_at`, `rows[].left_out`, `totals_in_run`. `GET runs/{id}/payslips`: `calculated_at`. Right: `payroll.run.read`.
+- `GET runs/{id}/summary`: `in_run` (group totals of the people not left out), `cost`, `previous.cost`. Right: as today, and
+  the new figures stay out when `breakdown_withheld`.
+- `GET runs/{id}/attendance`: `waits_for[]`, `reminded_at`. `POST runs/{id}/attendance/remind`, right `payroll.run.manage`: one notice to those who may
+  confirm the sheet; 409 SHEET_CONFIRMED, 409 REMINDED_RECENTLY (once a day). Audited, listed in `NO_INPUT_ACTIONS`.
+- Tests: a run with one held, one zero-net and one normal person: `totals_in_run` + the left-out rows = `totals`, and the summary says the same; cost now
+  and before; a party without the payroll right sees none of it; reminder once a day, not for a confirmed sheet; 403 without the right.
+
+**Step 2, before S3 (size M).** Files: `runs.rs` (entry functions), `calc.rs`, `payslips.rs`, a new `entry_history.rs`, `people/src/payroll.rs`, `audit`.
+- `GET runs/{id}/employees/{employee_id}/entry-history`, right `payroll.run.read`: per entry, also a deleted one, its events oldest first (`at`, `by` as
+  number and names or null, `action`, `source`, amount / minutes / days before and after, `reason`). Read from the audit rows by a narrow function in
+  the audit crate. Deleted entries are searched from the run's `created_at` on (`audit_events_time`); claude-db looks at the query plan.
+- `reason` (3–300, optional) on PATCH and DELETE of an entry.
+- `facts.sources[]` on a payslip. A payslip from before has none: the web then opens the person's list of violations or leave.
+- `PayslipEmployee`: `hire_date`, `work_location_name_ar / _en`, `employment_kind` (`hire_date` is already read, not sent).
+- Tests: add, change twice, delete: four events in order with the right names; an entry from the Excel file and from bulk; another company sees 404; a
+  violation deducted in part keeps its source after the lock; a run calculated before the change is not called out of date because of `sources`.
+
+**Step 3, before S4 / S5 (size M).** Files: `payslips.rs` (`compare`), `entry_import.rs`, a new `month_overview.rs`.
+- `GET runs/{id}/comparison`: `employee` (number, names) per item; the same "before" as the summary.
+- `GET runs/{id}/entries`: `last_entry_file`.
+- `GET /v1/payroll/months/overview?month=&legal_entity_id=`, right `payroll.run.read`: per active group its names, `people_count`, `run` (or null),
+  `left_out`, the step now, `blocked_by` (oldest earlier month neither locked nor skipped). `GET /v1/payroll/runs?month=`.
+- Tests: two groups in one month, one without a run; a person who moved is counted once; `blocked_by` equals the month that a create is refused with;
+  the comparison names somebody who left. This read must not calculate anything.
+
+### Beside T-0279 S1 (PR #951)
+- Same files, other places: `runs.rs` (it changes one call in `calculate_up_to`; Step 2 changes the entry functions), `payroll/README.md`, `contracts/openapi.yaml`, the generated client, the
+  permission matrix, the isolation registry. It does not touch `columns.rs`, `summary.rs`, `payslips.rs`, `run_attendance.rs`, `calc.rs`, `comparison` or `entry_import.rs`.
+- So Step 1 has no logic in common. Start from `main` after #951 is merged and generate the client again. Migration 0124 is taken by it; S0 plans none.
+- Step 2 reads the loan behind an instalment where `loans::payroll::hold_for_run` is called; #951 gives that function another argument. Step 2 only after #951.
+
+### Findings
+1. **Cost.** In the prototype cost = net + employer share. That leaves out what is deducted from the employee but still paid by the company: his GOSI share, for example, goes to GOSI.
+   `gross + employer` has the opposite fault: it counts absence that nobody is paid for. See question 1.
+2. **Two meanings of "last month".** The summary compares with the latest LOCKED run before this month; the comparison takes the run of the calendar month before, in any status,
+   also an open one. The two pages can therefore show two different differences.
+3. **`totals` is not "in the run".** It is the sum of all payslips, and it must stay so (approval, bank file and lock use it). The approved screen counts only the people in the run, hence a second figure.
+4. `months/state` and `months/check` know the default pay group only.
+
+### Questions for claude-orch
+1. What is "cost"? Proposal: gross less the deductions for time not worked (absence, unpaid and reduced sick leave, lateness, early leave, short hours), plus the employer share. It
+   differs from the prototype's formula, so the Owner should hear it.
+2. May `payroll.run.read` show who changed an amount? Today only `platform.audit.read` shows actors. Proposal: yes, for entries of a run only. Audit reads need claude-security's look.
+3. May the reason of a change stand in the audit row, as for a reopening? Today notes of entries are kept out of it on purpose. Otherwise Step 2 needs a table and a migration.
+4. "Before" = the latest locked run in both places? Proposal: yes, with its month shown.
+5. S0 needs more files than the card locks: `backend/crates/people/src/payroll.rs`, `backend/crates/audit/src/**`, `backend/crates/alerts/src/kinds.rs`, the payroll tests, the permission matrix and `tests/isolation`.
+
+### Decisions on the S0 gap list (claude-orch, 2026-12-29)
+1. **Cost** is worked out as in the approved picture: earnings + additions − deductions + employer share. The field is named after that sum, not
+   "total cash out". The employee's own social insurance share is inside the deductions; a short help text on the card says so.
+2. `payroll.run.read` may read who changed an amount and when, for amounts of a run it may read, own-salary and reach rules included.
+   claude-security looks at the route before the merge of Step 2.
+3. The reason of a change is kept in the audit row, as for a reopening. No new table.
+4. "Before" means the latest locked run of the same group before this month, in the summary, the report and the differences. Its month is shown.
+5. The S0 locks are extended by `backend/crates/people/src/payroll.rs`, `backend/crates/audit/src/**`, `backend/crates/alerts/src/kinds.rs`, the payroll tests,
+   the permission matrix and `tests/isolation/**`.
+6. Health card: counts of what needs attention, each with its link. No invented score. The approved ring returns when its rule is known.
+7. Order: Step 1 starts after T-0279 S1 (#951) merges; S2 (web) starts after S1 merges and hides the cost view and the reminder until Step 1.
 
 ## S1 as built (claude-web, 2026-12-29)
 Parts: `web/src/app/layout/` (`navModel.ts`, `NavLinks`, `SideNav`, `SectionTabs`), `PageHeader` (`path`), `components/ui/badge.tsx`,
@@ -82,6 +189,23 @@ pages shows them as tabs above the page, so nothing is more than one click furth
 Hidden until we have a page: government relations, social insurance compliance, leave settlements, transfer log, accounting, workflow
 automation, apps, both titled groups, the referral entry. A user with only the employee role keeps his own short menu.
 
+## S2 as built (claude-web, 2026-12-29)
+New parts in `web/src/modules/payroll/run/`: `RunHeader` (first user of `PageHeader path`), `RunStages`, `RunFigures`, `RunActions`, `EmployeesTable`, `DraftTable`,
+`Pager`, `RunDrawer`, `picking`, and the rules in `runPageModel.ts`. Both views read one `columns` and one `payslips` answer. No server, contract or client change.
+
+| Line | State | Evidence |
+|---|---|---|
+| 3 | closed | row heights of each table, chips, riyal symbol in figures, tables, header and summary drawer |
+| 4 | closed | path, title, period, one main action, the view switch remembered in the browser |
+| 5 | partly | stages, attendance chip, its popover and the sheet. The reminder waits for server Step 1 and is not shown |
+| 6 | partly | net as an equation, change from the last month, breakdown of the chosen part. The cost view waits for Step 1 and is not shown |
+| 7 | closed | four cards and the link to the run summary |
+| 8 | closed | column groups, fixed header, name and net; no pager |
+| 9 | closed | tinted groups, totals row, sizes 10 to 50 and all (30 first, opens upward), counter, first / last page |
+| 10 | partly | same people, same totals in both views, checked against the API. Totals of only the people in the run wait for Step 1 |
+| 11 | closed | three tabs with counts, search by name, number, department |
+| 26 | closed for the run page | send, approve, lock, pay with the server's own refusals; a sent run has no edit entry. The page never asks the default group's month routes |
+
 ## Evidence (filled by owner before moving to review/)
 **S1 (2026-12-29, claude-web):** web unit suite, full run: 3561 passed, 6 failed (menu names and places, generated login CSS); fixed, and
 their files plus `src/app`, `src/lib` pass on rerun (203). The full suite was not repeated after that. i18n 32, tokens 25 pass. Lint,
@@ -97,6 +221,43 @@ Differences from the approved picture that stay after S1:
 - Phone: our drawer instead of the narrow icon strip of the picture.
 - Sizes of the two run tables, the run header and its switch: S2. No page passes `path` to `PageHeader` yet; S2 is the first.
 
+**S2 (2026-12-29, claude-web):** on the final code: web suite 229 files, 3592 tests pass; i18n 32, tokens 25, dates 44 pass; e2e 98 of 98; lint, typecheck and
+build pass: entry 99.9 of 101 kB, start-up 448.6 of 495 kB, largest chunk 488.4 of 500 kB. After the real-server check only three texts changed (English plural forms, brackets of
+the filter count, the footer line for nobody left out).
+Real server (own stack, made-up data, binaries built from 6944ca344, whose server code equals this branch; removed afterwards): figures, percentages, item breakdowns, every
+row net, footer totals, tabs, left-out list, summary net, page size and page 2 equal to the API in Arabic and English, light and dark, wide and narrow (five of the
+combinations). A run went through calculate, change, recalculate, send, approve, lock; sending with an open attendance sheet was refused with its steps; an employee gets the
+denied page; a run of a second pay group works and shows its own people only. Pictures were compared side by side; they are outside the repo, claude-jisr compares next.
+Not checked: a real run with more than 30 people (paging past page 1 was checked with size 10), recorded payments on the real server.
+
+**S2 second round (2026-12-29, claude-web): 14 points of the visual comparison and q955-1, 3, 4, 5, 6, all built.**
+- After a new calculation the send dialog waits for the warnings of that calculation; unread, it says so, offers a retry and cannot be confirmed.
+- The page keeps only what the picture has. A finished action is a short message, read out too; a refusal or a needed recalculation is one line with its
+  button; the rest stands in the attendance popover, the send and lock dialogs, a person's sign and panel, or "Run notes" in the ⋮ menu.
+- The ⋮ menu also holds: list of entries, choosing people, attendance details, Mudad check. Boxes appear only while people are chosen, because three bulk
+  actions work today (one entry for many people, hours for many people, print chosen payslips).
+- Confirming a sheet calculates nothing (`backend/crates/attendance/src/sheet/confirm.rs:106`, and the contract says so); a run is calculated only on
+  request (`backend/crates/payroll/src/runs.rs:1735`, `run_operations.rs:314`). The popover therefore tells to calculate again after confirming.
+- The server has no order of the salary items to follow (`backend/crates/payroll/src/columns.rs:343`): the web uses basic, housing, transport,
+  phone, own items, other (`inPayOrder` in `run/runPageModel.ts`).
+- Checks on the final code: web suite 229 files, 3606 tests pass; i18n 32, tokens 25, dates 44 pass; e2e 98 of 98; lint, typecheck and build pass: entry 100.0 of 101 kB, start-up 448.7 of 495 kB, largest chunk 488.4 of 500 kB.
+- Real server (own stack, made-up data, removed afterwards; before the q955-6 fix and the wider name column while choosing): figures, percentages, item amounts, row nets, footer totals, tabs, left-out list, summary net and pages
+  equal to the API in five combinations of language, colour and width; column order; sheet popover; refusal with an open sheet; the notes of the send dialog; one entry
+  added for two people. In a browser the row sign speaks at focus, pointer and tap. Not checked there: confirming a sheet (the month is not over), a real run of more than 30 people, payments.
+
+Differences from the approved picture that stay after S2:
+- Hidden until server Step 1: cost view, attendance reminder with its person. The popover text is ours.
+- Figures and footer are the server's totals of the whole run, left-out people included, and a line says so when somebody is left out.
+- The tabs also stand in the old view. Add buttons stand in the total columns, not in every item column (S3).
+- «—» only where a person's amounts are withheld from the reader; everywhere else 0.00 as in the picture.
+- A sign beside every name when the server warns about everybody, for example minutes that changed no pay.
+- S4 brings: the ⋮ of the old view (now an icon for customise), the last-upload bar, the report page (the button opens today's summary).
+- Ours: the ⋮ button in the header, sorting by a column head, the line for a refusal, the source of attendance named in the popover.
+- Phone: our short list; the picture has no phone design. The ⋮ button may stand on its own line.
+
 ## Log
 - 2026-12-28 claude-orch: card created after the Owner approved the prototype. Nothing built.
+- 2026-12-29 claude-backend: S0 step 1, the gap list above (read only, no product code). Three build steps; S2 can start on today's server. Five questions for claude-orch.
 - 2026-12-29 claude-web: S1 claimed and built on `task/T-0278-s1-frame` (draft PR); waits for the placement answer and review.
+- 2026-12-29 claude-web: S2 claimed and built on `task/T-0278-s2-run-page` (draft PR). Lines 4, 7, 8, 9, 11, 26 (run page) closed; 3, 5, 6, 10 partly, waiting for server Step 1 or S4.
+- 2026-12-29 claude-web: S2 second round after the visual comparison and the review of #955; line 3 closed. PR #955 ready for review.

@@ -25,27 +25,26 @@ export interface Sort {
  * (T-0235). `compact`: the totals, with the columns the person chose (T-0201). A phone always shows the compact one.
  */
 export type TableLayout = 'grouped' | 'compact';
+/** The look of the run page around the same figures and people (T-0278 S2): the new one, or the one with cards and pages. */
+export type TableDesign = 'new' | 'old';
 export interface TableView {
+  design: TableDesign;
   layout: TableLayout;
   /** Shown columns of the compact table in their order; the employee always comes first and is not in the list. */
   columns: readonly ColumnId[];
-  /**
-   * What the reader added to the grouped table, in his order: facts about the employee (in the employee band) and the
-   * difference from last month (in the payment band, after the net). The items and the totals are always there.
-   */
+  /** What the reader added to the grouped table, in his order. The items, their totals and the net are always there. */
   extra: readonly ExtraColumn[];
   /** Null = by employee number, as the server sends them. */
   sort: Sort | null;
 }
 
-/** The columns the reader may add to the grouped table; the payment method always stands there already. */
-export const EXTRA_COLUMNS = ['department', 'jobTitle', 'nationality', 'workDays', 'diff'] as const;
+/** The columns the reader may add to the grouped table. */
+export const EXTRA_COLUMNS = ['department', 'jobTitle', 'nationality', 'workDays', 'gross', 'diff', 'payment'] as const;
 export type ExtraColumn = (typeof EXTRA_COLUMNS)[number];
 export const isExtraColumn = (id: unknown): id is ExtraColumn => (EXTRA_COLUMNS as readonly unknown[]).includes(id);
-/** Last month's comparison is the one thing the compact table showed that the grouped one would lose. */
-const DEFAULT_EXTRA: readonly ExtraColumn[] = ['diff'];
+const DEFAULT_EXTRA: readonly ExtraColumn[] = [];
 
-export const DEFAULT_VIEW: TableView = { layout: 'grouped', columns: AMOUNT_COLUMNS, extra: DEFAULT_EXTRA, sort: null };
+export const DEFAULT_VIEW: TableView = { design: 'new', layout: 'grouped', columns: AMOUNT_COLUMNS, extra: DEFAULT_EXTRA, sort: null };
 
 export const isItemColumn = (id: string): id is ItemColumn => /^(EARNING|DEDUCTION):\w{1,64}$/.test(id);
 export const isFactColumn = (id: string): id is RowFact => (ROW_FACTS as readonly string[]).includes(id);
@@ -164,18 +163,21 @@ export function loadView(who: string | undefined): TableView {
   try {
     window.localStorage.removeItem(OLD_KEY);
     const stored = JSON.parse((who && window.localStorage.getItem(viewKey(who))) || 'null') as {
+      design?: unknown;
       layout?: unknown;
       columns?: unknown;
       extra?: unknown;
       sort?: Partial<Sort> | null;
     } | null;
+    const design: TableDesign = stored?.design === 'old' ? 'old' : 'new';
     // Chosen before T-0235 there was no layout: everybody starts with the grouped table once.
     const layout: TableLayout = stored?.layout === 'compact' ? 'compact' : 'grouped';
     // Stored before slice 2 there was no choice for the grouped table: it starts with the standard one.
     const extra = Array.isArray(stored?.extra) ? [...new Set(stored.extra.filter(isExtraColumn))] : DEFAULT_EXTRA;
-    if (!Array.isArray(stored?.columns)) return { ...DEFAULT_VIEW, layout, extra };
+    if (!Array.isArray(stored?.columns)) return { ...DEFAULT_VIEW, design, layout, extra };
     const by = stored.sort?.by;
     return {
+      design,
       layout,
       extra,
       columns: [...new Set(stored.columns.filter(isColumn))],
@@ -189,7 +191,7 @@ export function loadView(who: string | undefined): TableView {
 export function saveView(who: string | undefined, view: TableView): void {
   if (!who) return;
   try {
-    window.localStorage.setItem(viewKey(who), JSON.stringify({ layout: view.layout, columns: view.columns.filter(isColumn), extra: view.extra.filter(isExtraColumn), sort: view.sort }));
+    window.localStorage.setItem(viewKey(who), JSON.stringify({ design: view.design, layout: view.layout, columns: view.columns.filter(isColumn), extra: view.extra.filter(isExtraColumn), sort: view.sort }));
   } catch {
     // Without storage the choice lasts as long as the page.
   }

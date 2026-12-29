@@ -14,6 +14,7 @@ import { PayrollRunPage } from './PayrollRunPage';
 import { PayrollRunsPage } from './PayrollRunsPage';
 import { PayslipPage } from './PayslipPage';
 import { PayTab } from './PayTab';
+import { openEmployees, openEntries, openFilters, openNotes, rowNote, runAction, runActions } from './run/runPageTestKit';
 
 // Screen flows with many mocked calls: more than the 5 s default on a busy machine.
 vi.setConfig({ testTimeout: 20_000 });
@@ -102,7 +103,7 @@ describe('Payroll run', () => {
     expect(await screen.findByText(/لم يُحسب المسير بعد\. أضف/)).toBeInTheDocument();
 
     // One-off overtime for the first employee.
-    await user.click(screen.getByRole('button', { name: 'الإضافات والحسميات والعمل الإضافي' }));
+    await openEntries(user);
     await user.click(await screen.findByRole('button', { name: 'إضافة بند' }));
     const dialog = await screen.findByRole('dialog', { name: 'إضافة بند لهذا الشهر' });
     const first = people.employees[0]!;
@@ -118,7 +119,7 @@ describe('Payroll run', () => {
 
     await user.click(screen.getByRole('button', { name: 'احسب المسير' }));
     expect(await screen.findByText('حُسب المسير. راجع الأرقام.')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'الموظفون' }));
+    await openEmployees(user);
     const table = await screen.findByRole('table', { name: 'رواتب الموظفين في هذا المسير (ر.س)' });
     // 5 active employees in the first legal entity + the total row.
     expect(within(table).getAllByRole('row')).toHaveLength(1 + 5 + 1);
@@ -126,11 +127,15 @@ describe('Payroll run', () => {
     expect(within(raised).getByText('+300.00')).toBeInTheDocument();
     const withOvertime = within(table).getByRole('row', { name: new RegExp(first.full_name_ar) });
     expect(within(withOvertime).queryByText('0.00')).not.toBeNull(); // GOSI etc. columns render
-    expect(screen.getByText(/في المسير موظف واحد لديه تنبيهات\. راجعه/)).toBeInTheDocument();
+    // One employee has warnings: a sign beside his name, no notice on the page.
+    expect(within(table).getAllByRole('button', { name: /^(تنبيه واحد|تنبيهان|\d+ تنبيه)/ })).toHaveLength(1);
+    expect(screen.queryByText(/موظف واحد لديه تنبيهات/)).toBeNull();
 
+    await openFilters(user);
     await user.click(screen.getByRole('checkbox', { name: 'المتغيّر عن الشهر السابق فقط' }));
     // Overtime (employee 1) and the phone allowance (employee 2) changed.
     expect(screen.getByText('يظهر 2 من 5 موظف')).toBeInTheDocument();
+    expect(within(screen.getByRole('table')).getAllByRole('row').at(-1)).toHaveTextContent(/^موظفان • إجمالي الظاهرين/);
   });
 
   it('saves a deduction by its Arabic type, "other" needs the note, and the name shows in the table and the payslip (T-0167)', async () => {
@@ -138,7 +143,7 @@ describe('Payroll run', () => {
     const run = currentRun(db);
     const page = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: ALL });
     const { user } = page;
-    await user.click(await screen.findByRole('button', { name: 'الإضافات والحسميات والعمل الإضافي' }));
+    await openEntries(user);
     const first = people.employees[0]!;
 
     // A deduction: choose the kind, then a type from the short list (no English code to type).
@@ -218,16 +223,17 @@ describe('Payroll run', () => {
   it('links to the payroll report of this run for holders of the report permission', async () => {
     const { client, db } = mockApi();
     const locked = db.runs.find((run) => run.status === 'LOCKED')!;
-    const { unmount } = renderScreen(<PayrollRunPage runId={locked.id} />, {
+    const { user, unmount } = renderScreen(<PayrollRunPage runId={locked.id} />, {
       client,
       permissions: grantedPermissions([...ALL_CODES, 'reports.payroll.read']),
     });
-    const link = await screen.findByRole('link', { name: /تقرير المسير/ });
+    await user.click(await screen.findByRole('button', { name: 'إجراءات أخرى على المسير' }));
+    const link = await screen.findByRole('menuitem', { name: /تقرير المسير/ });
     expect(link).toHaveAttribute('href', `/reports/payroll?entity=${locked.legal_entity_id}&run=${locked.id}`);
     unmount();
-    renderScreen(<PayrollRunPage runId={locked.id} />, { client, permissions: ALL });
+    const other = renderScreen(<PayrollRunPage runId={locked.id} />, { client, permissions: ALL });
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /تقرير المسير/ })).toBeNull();
+    expect((await runActions(other.user)).filter((name) => /تقرير المسير/.test(name))).toEqual([]);
   });
 
   it('sends for approval, locks after a confirm, and downloads the WPS file', async () => {
@@ -239,13 +245,13 @@ describe('Payroll run', () => {
     const { user, unmount } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: ALL, locale: 'en' });
     await user.click(await screen.findByRole('button', { name: 'Calculate run' }));
     // Sending cannot be taken back here: it asks first, with the figures (T-0184).
-    await user.click(await screen.findByRole('button', { name: 'Reviewed — send for approval' }));
+    await user.click(await screen.findByRole('button', { name: 'Send run for approval' }));
     let sending = await screen.findByRole('dialog', { name: 'Send this run for approval?' });
     expect(within(sending).getByText(/can't be edited or recalculated/)).toBeInTheDocument();
     expect(within(sending).getByText('Employees').nextElementSibling).toHaveTextContent('5');
     await user.click(within(sending).getByRole('button', { name: 'Cancel' }));
     expect(run.status).toBe('CALCULATED');
-    await user.click(screen.getByRole('button', { name: 'Reviewed — send for approval' }));
+    await user.click(screen.getByRole('button', { name: 'Send run for approval' }));
     sending = await screen.findByRole('dialog', { name: 'Send this run for approval?' });
     await user.click(within(sending).getByRole('button', { name: 'Yes, send for approval' }));
     expect(await screen.findByText('The run was sent for approval.')).toBeInTheDocument();
@@ -262,7 +268,7 @@ describe('Payroll run', () => {
     expect(await screen.findByText('The run was locked.')).toBeInTheDocument();
     expect(db.runs.find((candidate) => candidate.id === run.id)!.status).toBe('LOCKED');
 
-    await user.click(screen.getByRole('button', { name: 'Bank file (WPS)' }));
+    await runAction(user, 'Bank file (WPS)');
     const bankFile = within(await screen.findByRole('dialog', { name: /^Bank file \(WPS\) for / }));
     await user.click(bankFile.getByRole('button', { name: 'Make the bank file' }));
     expect(await bankFile.findByText(/Bank file \(WPS\) downloaded: 4 employee/)).toBeInTheDocument();
@@ -282,17 +288,20 @@ describe('Payroll run', () => {
     const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: ALL });
     await user.click(await screen.findByRole('button', { name: 'احسب المسير' }));
     expect(await screen.findByText('حُسب المسير. راجع الأرقام.')).toBeInTheDocument();
-    expect(screen.getByText(/لدى موظف واحد مبالغ لم تُحسم هذا الشهر بسبب الحدود النظامية/)).toBeInTheDocument();
     const table = await screen.findByRole('table', { name: 'رواتب الموظفين في هذا المسير (ر.س)' });
     const row = within(table).getByRole('row', { name: new RegExp(capped.full_name_ar) });
-    expect(within(row).getByText(/يُرحَّل للشهر القادم/)).toHaveTextContent(
-      'يُرحَّل للشهر القادم 650.00 ر.س — حد الجزاءات الشهري (المادة 70)، حد نصف الأجر (المادة 93)',
+    // One sign beside the name; the words stand in its tooltip.
+    expect(within(row).queryByText(/يُرحَّل للشهر القادم/)).toBeNull();
+    expect(within(row).getByRole('button', { name: `تنبيهان (${capped.full_name_ar})` })).toBeInTheDocument();
+    expect(await rowNote(user, row)).toHaveTextContent(
+      'يُرحَّل للشهر القادم 650.00 ر.س، حد الجزاءات الشهري (المادة 70)، حد نصف الأجر (المادة 93)',
     );
-    expect(within(row).getByText('تنبيهان')).toBeInTheDocument();
-    // Three warnings, two people (he has two, a colleague has one): the run counts people (T-0187).
-    expect(screen.getByText(/في المسير موظفان لديهما تنبيهات/)).toBeInTheDocument();
     const other = within(table).getByRole('row', { name: new RegExp(people.employees[1]!.full_name_ar) });
-    expect(within(other).queryByText(/يُرحَّل/)).toBeNull();
+    expect(within(other).queryByRole('button', { name: /تنبيه|معلومات/ })).toBeNull();
+    // Three warnings, two people (he has two, a colleague has one).
+    expect(within(table).getAllByRole('button', { name: /^(تنبيه واحد|تنبيهان)/ })).toHaveLength(2);
+    // For the run as a whole: in its notes.
+    expect((await openNotes(user)).getByText(/لدى موظف واحد مبالغ لم تُحسم هذا الشهر بسبب الحدود النظامية/)).toBeInTheDocument();
   });
 
   it('hides the actions the user may not take', async () => {
@@ -312,7 +321,7 @@ describe('what the Owner met on the demo (T-0184)', () => {
     const locked = db.runs.find((run) => run.status === 'LOCKED')!;
     locked.warning_count = 3;
     renderScreen(<PayrollRunPage runId={locked.id} />, { client, permissions: ALL });
-    expect(await screen.findByText('في المسير 3 موظفين لديهم تنبيهات، وأسماؤهم معلَّمة في جدول المسير.')).toBeInTheDocument();
+    await screen.findByRole('button', { name: /^كشف الحضور:/ });
     expect(screen.queryByText(/قبل الإرسال/)).toBeNull();
   });
 
@@ -323,7 +332,8 @@ describe('what the Owner met on the demo (T-0184)', () => {
     const first = db.runs.find((candidate) => candidate.status === 'LOCKED')!;
     const page = renderScreen(<PayrollRunPage runId={first.id} />, { client, permissions: ALL });
     await screen.findByRole('table', { name: /رواتب الموظفين/ });
-    await waitFor(() => expect(screen.getByText(/لا يوجد مسير/)).toBeInTheDocument());
+    // The cards compare with nothing, and say no change.
+    expect(await screen.findByRole('region', { name: 'إجماليات المسير' })).not.toHaveTextContent('%');
     expect(screen.queryByText('جديد هذا الشهر')).toBeNull();
     page.unmount();
 
@@ -358,7 +368,7 @@ describe('what the Owner met on the demo (T-0184)', () => {
   it('"required" goes away when the field is filled, not at the next save', async () => {
     const { client, db, people } = mockApi();
     const { user } = renderScreen(<PayrollRunPage runId={currentRun(db).id} />, { client, permissions: ALL });
-    await user.click(await screen.findByRole('button', { name: 'الإضافات والحسميات والعمل الإضافي' }));
+    await openEntries(user);
     await user.click(await screen.findByRole('button', { name: 'إضافة بند' }));
     const dialog = await screen.findByRole('dialog', { name: 'إضافة بند لهذا الشهر' });
     await waitFor(() => expect(within(dialog).getAllByRole('option').length).toBeGreaterThan(2));
@@ -430,8 +440,9 @@ describe('Payslip', () => {
     expect(screen.getByText(/في الحضور ما لم يغيّر الراتب/)).toHaveTextContent(/120.*45.*3/);
     payslip.unmount();
 
-    renderScreen(<PayrollRunPage runId={previous.id} />, { client, permissions: ALL, locale: 'en' });
-    expect(await screen.findByText(/Some attendance changed no pay\. Employees: 1\./)).toHaveTextContent(
+    const page = renderScreen(<PayrollRunPage runId={previous.id} />, { client, permissions: ALL, locale: 'en' });
+    await screen.findByRole('table');
+    expect((await openNotes(page.user)).getByText(/Some attendance changed no pay\. Employees: 1\./)).toHaveTextContent(
       'Early leave: 120 min · Short hours: 45 min · Days with a missing punch: 3.',
     );
   });

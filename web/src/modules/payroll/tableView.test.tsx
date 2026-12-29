@@ -28,6 +28,7 @@ import {
   validFilters,
   viewKey,
 } from './tableView';
+import { customise, pickPeople } from './run/runPageTestKit';
 
 // The run's table as each person wants it (T-0201): filters, columns, their order, sorting.
 vi.setConfig({ testTimeout: 30_000 });
@@ -68,7 +69,7 @@ async function setup() {
     open,
     heads: () => screen.getAllByRole('columnheader').map((head) => head.textContent!.trim()),
     names: () => [...screen.getByRole('table').querySelectorAll('tr[data-employee]')].map((row) => row.getAttribute('data-employee')),
-    total: () => within(screen.getByRole('table')).getByRole('row', { name: /^إجمالي/i }),
+    total: () => within(screen.getByRole('table')).getByRole('row', { name: /إجمالي/ }),
   };
 }
 
@@ -92,10 +93,10 @@ describe('filters', () => {
     expect(theirs.length).toBeLessThan(page.slips.length);
     expect(page.names()).toEqual(theirs.map((slip) => slip.employee_id));
     const sum = (pick: 'basic' | 'allowances' | 'deductions' | 'net') => formatSar(theirs.reduce((all, slip) => all + payslipColumns(slip)[pick], 0));
-    expect(page.total()).toHaveTextContent(`إجمالي الظاهرين (${theirs.length})`);
+    expect(page.total()).toHaveTextContent('إجمالي الظاهرين');
     for (const column of ['basic', 'allowances', 'deductions', 'net'] as const) expect(page.total()).toHaveTextContent(sum(column));
-    expect(screen.getByText(/المبالغ في أعلى الصفحة للمسير كله/)).toBeInTheDocument();
     // Ticking everybody takes the filtered people only.
+    await pickPeople(user);
     await user.click(screen.getByRole('checkbox', { name: /^اختر كل الموظفين الظاهرين/ }));
     expect(theirs.every((slip) => (screen.getByRole('checkbox', { name: `اختر ${page.nameOf(slip.employee_id)}` }) as HTMLInputElement).checked)).toBe(true);
     expect(screen.getByRole('region', { name: 'الموظفون المحددون' })).toHaveTextContent(/محدد/);
@@ -136,7 +137,7 @@ describe('columns', () => {
     const page = await setup();
     const first = await page.open();
     const standard = page.heads();
-    await first.user.click(screen.getByRole('button', { name: 'الأعمدة' }));
+    await customise(first.user);
     await first.user.click(screen.getByRole('checkbox', { name: 'الأساسي' }));
     await first.user.click(screen.getByRole('checkbox', { name: 'العمل الإضافي' }));
     expect(page.heads()).toHaveLength(standard.length - 2);
@@ -164,7 +165,7 @@ describe('columns', () => {
 
     const second = await page.open();
     expect(page.heads()).toEqual(chosen);
-    await second.user.click(screen.getByRole('button', { name: 'الأعمدة' }));
+    await customise(second.user);
     await second.user.click(screen.getByRole('button', { name: 'أعد الجدول الأصلي' }));
     expect(page.heads()).toEqual(standard);
   });
@@ -175,17 +176,17 @@ describe('columns', () => {
     const { user } = await page.open();
     expect(page.heads()).toHaveLength(2);
     expect(screen.getByText(/^عمود واحد من اختيارك لا يظهر/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'الأعمدة' }));
+    await customise(user);
     await user.click(screen.getByRole('checkbox', { name: 'الأساسي' }));
     expect(loadView(ME).columns).toEqual(['basic', 'net', 'DEDUCTION:TRAFFIC_FINE']);
   });
 
   it('each person has his own view; only column ids are stored, and broken storage gives the standard table', () => {
-    saveView('a', { layout: 'compact', columns: ['net', 'EARNING:HOUSING'], extra: ['jobTitle', 'diff'], sort: { by: 'net', down: true } });
+    saveView('a', { design: 'old', layout: 'compact', columns: ['net', 'EARNING:HOUSING'], extra: ['jobTitle', 'diff'], sort: { by: 'net', down: true } });
     expect(window.localStorage.getItem(viewKey('a'))).toBe(
-      '{"layout":"compact","columns":["net","EARNING:HOUSING"],"extra":["jobTitle","diff"],"sort":{"by":"net","down":true}}',
+      '{"design":"old","layout":"compact","columns":["net","EARNING:HOUSING"],"extra":["jobTitle","diff"],"sort":{"by":"net","down":true}}',
     );
-    expect(loadView('a')).toEqual({ layout: 'compact', columns: ['net', 'EARNING:HOUSING'], extra: ['jobTitle', 'diff'], sort: { by: 'net', down: true } });
+    expect(loadView('a')).toEqual({ design: 'old', layout: 'compact', columns: ['net', 'EARNING:HOUSING'], extra: ['jobTitle', 'diff'], sort: { by: 'net', down: true } });
     expect(loadView('b')).toEqual(DEFAULT_VIEW);
     expect(DEFAULT_VIEW.layout).toBe('grouped');
     // Nobody signed in: nothing is written, so nothing is shared (q493-2).
@@ -195,11 +196,11 @@ describe('columns', () => {
     expect(loadView(undefined)).toEqual(DEFAULT_VIEW);
     // A view kept before T-0235 has no layout: it opens grouped, with the columns kept for the compact table.
     window.localStorage.setItem(viewKey('a'), '{"columns":["net","net","x y",5],"sort":{"by":"nothing"}}');
-    // ... and, kept before slice 2, with the standard additions of the grouped table (last month's difference).
-    expect(loadView('a')).toEqual({ layout: 'grouped', columns: ['net'], extra: ['diff'], sort: null });
-    // Only known additions are kept, each once; the payment method is in the table already and never one of them.
-    window.localStorage.setItem(viewKey('a'), '{"columns":[],"extra":["department","department","payment","net",7]}');
-    expect(loadView('a').extra).toEqual(['department']);
+    // ... and, kept before slice 2, without additions: the table shows the items of the run alone (T-0278 S2).
+    expect(loadView('a')).toEqual({ design: 'new', layout: 'grouped', columns: ['net'], extra: [], sort: null });
+    // Only known additions are kept, each once.
+    window.localStorage.setItem(viewKey('a'), '{"columns":[],"extra":["department","department","payment","net",7],"design":"other"}');
+    expect(loadView('a')).toMatchObject({ design: 'new', extra: ['department', 'payment'] });
     window.localStorage.setItem(viewKey('a'), '{');
     expect(loadView('a')).toEqual(DEFAULT_VIEW);
   });
@@ -236,7 +237,7 @@ describe('sorting', () => {
     setWidth(false);
     const page = await setup();
     const { user } = await page.open();
-    expect(screen.queryByRole('button', { name: 'الأعمدة' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'تخصيص العرض' })).toBeNull();
     await user.selectOptions(screen.getByRole('combobox', { name: 'رتّب حسب' }), 'الصافي');
     const amounts = () => page.names().map((id) => page.slips.find((slip) => slip.employee_id === id)!.net_amount);
     expect(amounts()).toEqual([...amounts()].sort((a, b) => b - a));

@@ -7,10 +7,10 @@ import { type ColumnId, EXTRA_COLUMNS, type ExtraColumn, type TotalColumn, isIte
 // Which earning is salary and which an addition is the server's word (`RunColumn.group`, slice 2 server): never guessed here.
 
 /**
- * `fixedPay` + `additions` + `total` (the gross alone) when the server sent the group of every earning; otherwise the
- * one band `earnings` that ends with the gross, as before the server knew the groups.
+ * `fixedPay` + `additions` when the server sent the group of every earning; otherwise the one band `earnings` that ends
+ * with the gross, as before the server knew the groups. `facts` and `extra` hold only what the reader added.
  */
-export const BANDS = ['employee', 'fixedPay', 'additions', 'earnings', 'total', 'deductions', 'payment'] as const;
+export const BANDS = ['facts', 'fixedPay', 'additions', 'earnings', 'deductions', 'extra', 'payment'] as const;
 export type Band = (typeof BANDS)[number];
 
 export interface BandColumns {
@@ -42,40 +42,42 @@ export function groupedItems(
   };
 }
 
+const EXTRA_BAND: readonly ExtraColumn[] = ['gross', 'diff', 'payment'];
+
 /**
- * The bands with their columns, in the order they stand: each band of amounts ends with its total. `facts` are the
- * facts about the employee the reader added, in his order; the payment method stands in the payment band, and the
- * difference from last month after the net it compares. With the server's groups the salary and the additions have a
- * band and a total each, and the gross stands alone after them.
+ * The bands with their columns, in the order they stand: each band of amounts ends with its total, and the net stands
+ * last, alone, so that it can stay in view. `added` is what the reader wants beside the items, in his order: facts about
+ * the employee stand first, the gross, the difference from last month and the payment method before the net.
  */
 export function groupedColumns(
   items: Pick<GroupedItems, 'earnings' | 'deductions'> & { split?: GroupedItems['split'] },
-  { facts, payment, diff = false }: { facts: readonly ColumnId[]; payment: boolean; diff?: boolean },
+  added: readonly ExtraColumn[],
 ): BandColumns[] {
   const keys = (list: readonly RunItem[]) => list.map((item) => itemKey(item)).filter(isItemColumn);
   const earnings: BandColumns[] = items.split
     ? [
         { band: 'fixedPay', columns: [...keys(items.split.fixedPay), 'fixedPay'] },
         { band: 'additions', columns: [...keys(items.split.additions), 'additionTotal'] },
-        { band: 'total', columns: ['gross'] },
       ]
     : [{ band: 'earnings', columns: [...keys(items.earnings), 'gross'] }];
   const bands: BandColumns[] = [
-    { band: 'employee', columns: [...facts] },
+    { band: 'facts', columns: added.filter((id) => !EXTRA_BAND.includes(id)) },
     ...earnings,
     { band: 'deductions', columns: [...keys(items.deductions), 'deductionTotal'] },
-    { band: 'payment', columns: ['net', ...(diff ? (['diff'] as const) : []), ...(payment ? (['payment'] as const) : [])] },
+    // Without the server's groups the gross ends the earnings already.
+    { band: 'extra', columns: added.filter((id) => EXTRA_BAND.includes(id) && (id !== 'gross' || !!items.split)) },
+    { band: 'payment', columns: ['net'] },
   ];
   return bands.filter(({ columns }) => columns.length > 0);
 }
 
 /**
- * What the reader can add to the grouped table of this run: the facts the server sends about the people (never the
- * payment method, it is in the table already) and the difference from last month, unless the run is known to have no
- * month to compare with. `previous` null = not known yet (loading or failed): the place stays, so nothing jumps.
+ * What the reader can add to the grouped table of this run: the facts the server sends about the people, the gross
+ * (`split`: not a column already), and the difference from last month, unless the run is known to have no month to
+ * compare with. `previous` null = not known yet (loading or failed): the place stays, so nothing jumps.
  */
-export function extraOffered(facts: readonly RowFact[], previous: boolean | null): ExtraColumn[] {
-  return EXTRA_COLUMNS.filter((id) => (id === 'diff' ? previous !== false : facts.includes(id)));
+export function extraOffered(facts: readonly RowFact[], previous: boolean | null, split = true): ExtraColumn[] {
+  return EXTRA_COLUMNS.filter((id) => (id === 'diff' ? previous !== false : id === 'gross' ? split : facts.includes(id)));
 }
 
 /**

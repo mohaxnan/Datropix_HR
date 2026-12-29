@@ -15,6 +15,7 @@ import { ENTRY_OWNER_TYPE, EntryFilesField } from './EntryFiles';
 import { PayrollRunPage } from './PayrollRunPage';
 import { PayTab } from './PayTab';
 import type { RunStatus } from './payrollTypes';
+import { openEntries } from './run/runPageTestKit';
 
 // A file beside an addition or a deduction (T-0111 F3). Invented files only.
 vi.setConfig({ testTimeout: 30_000 });
@@ -41,9 +42,9 @@ async function setup({ files = createFilesDb(), extra = [] as RequestHandler[], 
 }
 type Setup = Awaited<ReturnType<typeof setup>>;
 
-async function openEntries(api: Setup, permissions: readonly (typeof MANAGE)[number][] = MANAGE, locale: 'ar' | 'en' = 'en') {
+async function openList(api: Setup, permissions: readonly (typeof MANAGE)[number][] = MANAGE, locale: 'ar' | 'en' = 'en') {
   const view = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: grantedPermissions([...permissions]), locale });
-  await view.user.click(await screen.findByRole('button', { name: locale === 'en' ? 'Additions, deductions and overtime' : 'الإضافات والحسميات والعمل الإضافي' }));
+  await openEntries(view.user);
   return view;
 }
 
@@ -198,7 +199,7 @@ describe('the files of a saved entry', () => {
 
   it('an open run: add later from the list, and the count follows', async () => {
     const api = await setup({ withEntry: true });
-    const { user } = await openEntries(api);
+    const { user } = await openList(api);
     const button = await screen.findByRole('button', { name: /^Add a file Traffic fine/ });
     await user.click(button);
     const dialog = await screen.findByRole('dialog', { name: 'Files of “Traffic fine”' });
@@ -213,7 +214,7 @@ describe('the files of a saved entry', () => {
     const api = await setup({ withEntry: true });
     fileOn(api);
     api.run.status = status;
-    const { user } = await openEntries(api);
+    const { user } = await openList(api);
     await user.click(await screen.findByRole('button', { name: /^Files: 1 Traffic fine/ }));
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByRole('button', { name: 'Open fine.pdf' })).toBeInTheDocument();
@@ -223,12 +224,12 @@ describe('the files of a saved entry', () => {
 
   it('who may only read opens files too; an entry without one offers nothing', async () => {
     const api = await setup({ withEntry: true });
-    const view = await openEntries(api, READ);
+    const view = await openList(api, READ);
     expect(await screen.findByRole('row', { name: /Traffic fine/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Add a file/ })).toBeNull();
     view.unmount();
     fileOn(api);
-    const { user } = await openEntries(api, READ);
+    const { user } = await openList(api, READ);
     await user.click(await screen.findByRole('button', { name: /^Files: 1/ }));
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByRole('button', { name: 'Open fine.pdf' })).toBeInTheDocument();
@@ -240,7 +241,7 @@ describe('the files of a saved entry', () => {
     for (const [name, status] of [['harmful.pdf', 'INFECTED'], ['unclear.pdf', 'SCAN_FAILED']] as const) {
       seedFile(api.files, ENTRY_OWNER_TYPE, api.db.entries[0]!.id, { name, status });
     }
-    const { user } = await openEntries(api);
+    const { user } = await openList(api);
     expect(await screen.findByRole('button', { name: /^Files that can't be opened: 2 Traffic fine/ })).toBeVisible();
     expect(screen.queryByRole('button', { name: /^(Files:|Add a file)/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: /^Files that can't be opened: 2/ }));
@@ -254,7 +255,7 @@ describe('the files of a saved entry', () => {
     fileOn(api);
     seedFile(api.files, ENTRY_OWNER_TYPE, api.db.entries[0]!.id, { name: 'unclear.pdf', status: 'SCAN_FAILED' });
     api.run.status = 'LOCKED';
-    const { user } = await openEntries(api);
+    const { user } = await openList(api);
     await user.click(await screen.findByRole('button', { name: /^Files: 1 Files that can't be opened: 1/ }));
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByText('Could not be checked')).toBeInTheDocument();
@@ -264,7 +265,7 @@ describe('the files of a saved entry', () => {
   it('deleting the entry says that its files go too', async () => {
     const api = await setup({ withEntry: true });
     const file = fileOn(api);
-    const { user } = await openEntries(api);
+    const { user } = await openList(api);
     await user.click(await screen.findByRole('button', { name: /^Delete (?!the run)/ }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/Its files are removed with it/)).toBeInTheDocument();
@@ -277,7 +278,7 @@ describe('the files of a saved entry', () => {
     const api = await setup({ withEntry: true });
     fileOn(api);
     api.run.status = 'LOCKED';
-    const { user } = await openEntries(api, MANAGE, 'ar');
+    const { user } = await openList(api, MANAGE, 'ar');
     await user.click(await screen.findByRole('button', { name: /^الملفات: 1/ }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/يمكن فتح الملفات، ولا يمكن تغييرها في هذه المرحلة\./)).toBeInTheDocument();
@@ -290,7 +291,7 @@ describe('the files of a saved entry', () => {
       ++reads > 1 ? HttpResponse.json({ error: { code: 'INTERNAL', message: 'mock', request_id: null, details: [] } }, { status: 500 }) : undefined,
     );
     const api = await setup({ withEntry: true, extra: [broken] });
-    const { user } = await openEntries(api);
+    const { user } = await openList(api);
     await user.click(await screen.findByRole('button', { name: /^Add a file/ }));
     await user.click(within(await screen.findByRole('dialog')).getAllByRole('button', { name: 'Close' })[0]!);
     await waitFor(() => expect(reads).toBe(2));

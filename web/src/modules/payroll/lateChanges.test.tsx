@@ -14,6 +14,7 @@ import { PayrollRunPage } from './PayrollRunPage';
 import { lateDifferences, latePeopleOf, lockRefusalOf } from './lateChanges';
 import { payrollApi } from './payrollApi';
 import type { Payslip } from './payrollTypes';
+import { closePanel, openLine } from './run/runPageTestKit';
 
 // The pay changed after the calculation: sending (T-0217) and locking (T-0219) are refused with who and why.
 vi.setConfig({ testTimeout: 30_000 });
@@ -51,7 +52,7 @@ async function setup(extra: RequestHandler[] = []) {
 type User = ReturnType<Awaited<ReturnType<typeof setup>>['show']>['user'];
 
 async function send(user: User) {
-  await user.click(await screen.findByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' }));
+  await user.click(await screen.findByRole('button', { name: 'إرسال المسير للموافقة' }));
   await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'نعم، أرسل للاعتماد' }));
 }
 
@@ -73,30 +74,32 @@ describe('sending a run whose pay changed', () => {
   it('names who and why, calculates right there, then shows by how much; after that it can be sent', async () => {
     const api = await setup();
     const { user } = api.show();
-    await screen.findByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' });
+    await screen.findByRole('button', { name: 'إرسال المسير للموافقة' });
     await api.raise();
     await send(user);
 
+    // One line on the page; who and why in its panel.
     const alert = await screen.findByRole('alert');
-    await waitFor(() => expect(alert).toHaveTextContent(`${api.person.full_name_ar} (${api.person.employee_code}): تغيّر الراتب أو البدلات`));
-    expect(alert).toHaveTextContent('لم يُرسل المسير للاعتماد.');
-    expect(alert).toHaveTextContent('تغيّر راتب موظف واحد بعد آخر حساب');
+    expect(alert).toHaveTextContent('لم يُرسل المسير للاعتماد. تغيّر راتب موظف واحد بعد آخر حساب.');
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(alert).toHaveFocus());
     expect(api.run.status).toBe('CALCULATED');
+    const details = await openLine(user, 'التفاصيل');
+    expect(await details.findByRole('listitem')).toHaveTextContent(`${api.person.full_name_ar} (${api.person.employee_code}): تغيّر الراتب أو البدلات`);
+    await closePanel(user);
 
-    // Old totals say so, and sending is not offered until they are new (T-0230).
-    expect(screen.queryByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' })).toBeNull();
-    expect(screen.getByText(/^هذه الأرقام من قبل آخر تغيير/)).toBeInTheDocument();
+    // Sending is not offered until the totals are new (T-0230).
+    expect(screen.queryByRole('button', { name: 'إرسال المسير للموافقة' })).toBeNull();
 
-    // One button on the page, inside the message.
+    // One button on the page, in the line.
     expect(screen.getAllByRole('button', { name: 'أعد الحساب' })).toHaveLength(1);
     await user.click(within(alert).getByRole('button', { name: 'أعد الحساب' }));
     const title = await screen.findByText('أُعيد الحساب. راجع ما تغيّر قبل إرسال المسير للاعتماد.');
     expect(api.netNow()).toBe(api.net + 30_000);
-    const row = await screen.findByText(/^الصافي كان/);
-    expect(row).toHaveTextContent(`كان ${sar(api.net)}، وصار ${sar(api.net + 30_000)} (+300.00 ر.س)`);
     expect(title.closest('[role=status]')).toHaveFocus();
+    const row = (await openLine(user, 'التفاصيل')).getByText(/^الصافي كان/);
+    expect(row).toHaveTextContent(`كان ${sar(api.net)}، وصار ${sar(api.net + 30_000)} (+300.00 ر.س)`);
+    await closePanel(user);
 
     await send(user);
     expect(await screen.findByText('أُرسل المسير للاعتماد.')).toBeInTheDocument();
@@ -121,7 +124,8 @@ describe('sending a run whose pay changed', () => {
     const { user } = api.show();
     await send(user);
     await user.click(within(await screen.findByRole('alert')).getByRole('button', { name: 'أعد الحساب' }));
-    expect(await screen.findByText('تعذّر عرض الفرق لكل موظف. راجع الأرقام في الجدول.')).toBeInTheDocument();
+    await screen.findByText('أُعيد الحساب. راجع ما تغيّر قبل إرسال المسير للاعتماد.');
+    expect((await openLine(user, 'التفاصيل')).getByText('تعذّر عرض الفرق لكل موظف. راجع الأرقام في الجدول.')).toBeInTheDocument();
     expect(api.run.needs_recalculation).toBe(false);
   });
 
@@ -130,8 +134,8 @@ describe('sending a run whose pay changed', () => {
     const api = await setup([refusal('review', [{ field: 'run', code: 'INPUTS_CHANGED' }, ...people])]);
     const { user } = api.show();
     await send(user);
-    const alert = within(await screen.findByRole('alert'));
-    expect(alert.getByText('تغيّرت رواتب 12 موظفًا بعد آخر حساب:')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('تغيّرت رواتب 12 موظفًا بعد آخر حساب.');
+    const alert = await openLine(user, 'التفاصيل');
     expect(alert.getAllByRole('listitem')).toHaveLength(10);
     await user.click(alert.getByRole('button', { name: 'اعرض الكل (12)' }));
     expect(alert.getAllByRole('listitem')).toHaveLength(12);
@@ -147,13 +151,17 @@ describe('locking a run whose pay changed', () => {
     await api.raise();
     await lock(user);
     const alert = await screen.findByRole('alert');
-    await waitFor(() => expect(alert).toHaveTextContent(`(${api.person.employee_code}): salary or allowances changed`));
     expect(alert).toHaveTextContent('The run was not locked and went back to Calculated.');
-    expect(alert).toHaveTextContent('It can be locked after the new approval.');
+    const details = await openLine(user, 'Details');
+    await waitFor(() => expect(details.getByRole('listitem')).toHaveTextContent(`(${api.person.employee_code}): salary or allowances changed`));
+    expect(details.getByText(/It can be locked after the new approval\./)).toBeInTheDocument();
+    await closePanel(user);
     expect(screen.queryByRole('button', { name: 'Lock run' })).toBeNull();
     await user.click(within(alert).getByRole('button', { name: 'Recalculate' }));
-    expect(await screen.findByText(/^Net was/)).toHaveTextContent('(+300.00 SAR)');
-    expect(screen.getByRole('button', { name: 'Reviewed — send for approval' })).toBeEnabled();
+    await screen.findByText(/^Recalculated\. Check what changed/);
+    expect((await openLine(user, 'Details')).getByText(/^Net was/)).toHaveTextContent('(+300.00 SAR)');
+    await closePanel(user);
+    expect(screen.getByRole('button', { name: 'Send run for approval' })).toBeEnabled();
   });
 
   it('who may lock but not calculate reads who does it', async () => {

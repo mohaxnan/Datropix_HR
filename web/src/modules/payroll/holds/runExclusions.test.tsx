@@ -12,6 +12,7 @@ import { PayrollRunPage } from '../PayrollRunPage';
 import { formatSar } from '../payrollModel';
 import type { PayLine } from '../payrollTypes';
 import { holdsApi } from './holdsApi';
+import { openLeftOut, queryLeftOut } from '../run/runPageTestKit';
 
 // The people a calculated run does not pay, on the run page (T-0244 S7), against the mock of exclusions.rs.
 vi.setConfig({ testTimeout: 30_000 });
@@ -36,6 +37,14 @@ function setup({ extra = [] as RequestHandler[] } = {}) {
 
 const region = (name: RegExp | string) => screen.findByRole('region', { name }, { timeout: 10_000 });
 
+/** The page with the panel of the people it leaves out open. */
+type Show = ReturnType<typeof setup>['show'];
+async function open(show: Show, ...args: Parameters<Show>) {
+  const view = show(...args);
+  await openLeftOut(view.user);
+  return view;
+}
+
 beforeEach(() => window.history.replaceState(null, '', '/payroll/runs/x'));
 
 describe('employees the run does not pay (T-0244 S7)', () => {
@@ -44,9 +53,9 @@ describe('employees the run does not pay (T-0244 S7)', () => {
     leaveOut(api.payroll, api.run.id, api.a.id, 'NO_CONTRACT');
     leaveOut(api.payroll, api.run.id, api.b.id, 'CONTRACT_ENDED');
     leaveOut(api.payroll, api.run.id, api.c.id, 'NET_NEGATIVE');
-    api.show();
+    await open(api.show);
 
-    const list = within(await region('3 employees this run does not pay'));
+    const list = within(await screen.findByRole('dialog', { name: '3 employees this run does not pay' }));
     const groups = [...document.querySelectorAll('[data-exclusion-reason]')].map((node) => node.getAttribute('data-exclusion-reason'));
     // The server's order of the reasons.
     expect(groups).toEqual(['NO_CONTRACT', 'CONTRACT_ENDED', 'NET_NEGATIVE']);
@@ -83,7 +92,7 @@ describe('employees the run does not pay (T-0244 S7)', () => {
     // The calculation's own hold line: the reason SALARY_HELD needs the whole net kept, which the half rarely leaves.
     expect(holdFor(api.payroll, api.a.id, api.run.month)).toBeDefined();
     leaveOut(api.payroll, api.run.id, api.a.id, 'SALARY_HELD');
-    api.show();
+    await open(api.show);
     const held = within(await region('Salary held by court order (1)'));
     expect(held.getByText(/A court-order hold kept back his whole net/)).toBeVisible();
     expect(held.getByRole('link', { name: /^Open the hold/ })).toHaveAttribute('href', `/people/employees/${api.a.id}?tab=pay`);
@@ -96,7 +105,7 @@ describe('employees the run does not pay (T-0244 S7)', () => {
     expect(held.getByText(/^Kept back by a court order:/)).toHaveTextContent(formatSar(kept));
     // Once: one reason per person.
     expect(held.getAllByRole('listitem')).toHaveLength(1);
-    expect(await region('One employee this run does not pay')).toBeVisible();
+    expect(await screen.findByRole('dialog', { name: 'One employee this run does not pay' })).toBeVisible();
   });
 
   it('marks a held salary given back by a correction, and a held row with nothing kept says so (#842, u859-1)', async () => {
@@ -128,7 +137,7 @@ describe('employees the run does not pay (T-0244 S7)', () => {
       total: 2,
       groups: [{ reason: 'SALARY_HELD', count: 2, people: [row(api.a, 450_000, true), row(api.b, null, false)] }],
     };
-    const view = api.show();
+    const view = await open(api.show);
     const held = within(await region('Salary held by court order (2)'));
     const [back, unknown] = held.getAllByRole('listitem');
 
@@ -145,7 +154,7 @@ describe('employees the run does not pay (T-0244 S7)', () => {
     view.unmount();
 
     // In Arabic.
-    api.show(HR, 'ar');
+    await open(api.show, HR, 'ar');
     const arabic = within(await region('راتب محجوز بأمر قضائي (2)'));
     expect(arabic.getByText('رُدّ بتصحيح')).toBeVisible();
   });
@@ -153,8 +162,8 @@ describe('employees the run does not pay (T-0244 S7)', () => {
   it('without the employee file, says that there is no way in instead of a dead link', async () => {
     const api = setup();
     leaveOut(api.payroll, api.run.id, api.a.id, 'NO_CONTRACT');
-    api.show(grantedPermissions(PAYROLL));
-    const list = within(await region('One employee this run does not pay'));
+    await open(api.show, grantedPermissions(PAYROLL));
+    const list = within(await screen.findByRole('dialog', { name: 'One employee this run does not pay' }));
     expect(list.queryByRole('link')).toBeNull();
     expect(list.getByText('You cannot open the place to fix it.')).toBeVisible();
   });
@@ -163,8 +172,8 @@ describe('employees the run does not pay (T-0244 S7)', () => {
     const api = setup();
     leaveOut(api.payroll, api.run.id, api.a.id, 'NET_ZERO');
     leaveOut(api.payroll, api.run.id, api.b.id, 'NET_ZERO');
-    api.show(HR, 'ar');
-    const list = within(await region('موظفان لا يصرف لهما هذا المسير'));
+    await open(api.show, HR, 'ar');
+    const list = within(await screen.findByRole('dialog', { name: 'موظفان لا يصرف لهما هذا المسير' }));
     expect(list.getByRole('region', { name: 'الحسميات تأخذ الراتب كله (2)' })).toBeVisible();
     expect(list.getAllByRole('link', { name: /^افتح القسيمة/ })).toHaveLength(2);
   });
@@ -172,8 +181,8 @@ describe('employees the run does not pay (T-0244 S7)', () => {
   it('nothing when nobody is left out, when the reader may not see it, and a retry when it fails', async () => {
     const empty = setup();
     const first = empty.show();
-    expect(await screen.findByText('Run summary')).toBeVisible();
-    await waitFor(() => expect(document.querySelector('[data-run-exclusions]')).toBeNull());
+    expect(await screen.findByRole('button', { name: 'View payroll report' })).toBeVisible();
+    await waitFor(() => expect(queryLeftOut()).toBeNull());
     first.unmount();
 
     const refused = setup({
@@ -181,8 +190,8 @@ describe('employees the run does not pay (T-0244 S7)', () => {
     });
     leaveOut(refused.payroll, refused.run.id, refused.a.id, 'NO_CONTRACT');
     const second = refused.show();
-    expect(await screen.findByText('Run summary')).toBeVisible();
-    await waitFor(() => expect(document.querySelector('[data-run-exclusions]')).toBeNull());
+    expect(await screen.findByRole('button', { name: 'View payroll report' })).toBeVisible();
+    await waitFor(() => expect(queryLeftOut()).toBeNull());
     second.unmount();
 
     let fail = true;
@@ -194,13 +203,13 @@ describe('employees the run does not pay (T-0244 S7)', () => {
       ],
     });
     leaveOut(flaky.payroll, flaky.run.id, flaky.a.id, 'NO_CONTRACT');
-    const { user } = flaky.show();
-    const box = within(await region('Employees this run does not pay'));
+    const { user } = await open(flaky.show);
+    const box = within(await screen.findByRole('dialog', { name: 'Employees this run does not pay' }));
     // The region is there while it loads too: wait for the failure.
     expect(await box.findByText('The list of employees this run does not pay could not be loaded.')).toBeVisible();
     fail = false;
     await user.click(box.getByRole('button', { name: 'Try again' }));
-    expect(await region('One employee this run does not pay')).toBeVisible();
+    expect(await screen.findByRole('dialog', { name: 'One employee this run does not pay' })).toBeVisible();
   });
 
   it('the mock, as holds::withhold: a whole-wage order of another debt keeps a third, and says it was limited', async () => {

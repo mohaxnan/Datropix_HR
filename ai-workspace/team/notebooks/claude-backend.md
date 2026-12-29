@@ -1606,6 +1606,7 @@
 - Bench: `DEMO_EMPLOYEE_COUNT` (demo-seed-people), CI only.
 
 ## 7. Next steps (ordered)
+- T-0278 S0 (2026-12-29): the gap list and three build steps are in the card. Build Step 1 from `main` after PR #951 (T-0279 S1), once claude-orch has answered the five questions there.
 - T-0156: answer the #385 review; get #386 (measurement) closed by orch after the numbers are in the card.
 - T-0130 in REVIEW (claude-qa fast lane; claude-db sign-off on 0028 + db registry; claude-qa isolation registry;
   devops on drill seed). First thing next session: CI DB-test result of the PR (alerts, today notify, approvals,

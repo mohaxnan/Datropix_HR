@@ -12,6 +12,7 @@ import { renderScreen } from '@/test/fakeApi';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { PayrollRunsPage } from '../PayrollRunsPage';
 import { payrollApi } from '../payrollApi';
+import { openNotes, runAction, runActions } from '../run/runPageTestKit';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -46,7 +47,7 @@ async function openPage(api: ReturnType<typeof setup>, runId = api.draft.id, per
 
 async function openDialog(api: ReturnType<typeof setup>) {
   const { user } = await openPage(api);
-  await user.click(await screen.findByRole('button', { name: BUTTON }));
+  await runAction(user, BUTTON);
   return { user, dialog: within(await screen.findByRole('dialog', {}, { timeout: LATER })) };
 }
 
@@ -61,15 +62,15 @@ describe('skipping a payroll month (T-0244 S5)', () => {
   it('is offered on an open run never sent, and only with payroll.run.manage', async () => {
     const api = setup();
     const first = await openPage(api, api.draft.id, grantedPermissions(READ));
-    expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
+    expect(await runActions(first.user)).not.toContain(BUTTON);
     first.unmount();
 
     const second = await openPage(api, api.locked.id);
-    expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
+    expect(await runActions(second.user)).not.toContain(BUTTON);
     second.unmount();
 
-    await openPage(api);
-    expect(await screen.findByRole('button', { name: BUTTON })).toBeInTheDocument();
+    const third = await openPage(api);
+    expect(await runActions(third.user)).toContain(BUTTON);
   });
 
   it('says what happens and that the wage is not added later, asks for a reason, and the page shows the skipped month', async () => {
@@ -99,7 +100,7 @@ describe('skipping a payroll month (T-0244 S5)', () => {
     expect(skipped.getByText(WHY)).toBeInTheDocument();
     expect(skipped.getByText(NOT_ADDED)).toBeInTheDocument();
     expect(screen.getAllByText('متخطّى').length).toBeGreaterThan(0);
-    expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
+    expect(await runActions(user)).toEqual([]);
     // Only what the month is: no totals, no tabs, no steps (u831-6).
     expect(screen.queryByRole('group', { name: 'أقسام المسير' })).toBeNull();
     expect(screen.queryByRole('list', { name: 'مراحل المسير' })).toBeNull();
@@ -411,7 +412,7 @@ describe('the skip safeguards (T-0244 S5, 0105)', () => {
   it('the run after a skipped month says its wage is not added', async () => {
     const api = setup();
     api.draft.previous_month_skipped = api.locked.month;
-    await openPage(api);
-    expect(await screen.findByText(/متخطًّى: هذا المسير لا يضيف أجره\. لكنه يأخذ ما أعاده التخطّي/)).toBeInTheDocument();
+    const { user } = await openPage(api);
+    expect((await openNotes(user)).getByText(/متخطًّى: هذا المسير لا يضيف أجره\. لكنه يأخذ ما أعاده التخطّي/)).toBeInTheDocument();
   });
 });

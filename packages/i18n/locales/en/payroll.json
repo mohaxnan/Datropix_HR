@@ -2472,7 +2472,7 @@
     "notCalculated": "Calculate the run first to see its summary.",
     "failed": "The run summary could not be loaded.",
     "retry": "Try again",
-    "totals": "Totals (SAR)",
+    "totals": "Totals",
     "items": "Items",
     "itemsCaption": "Run items by group (amounts in SAR)",
     "item": "Item",
@@ -3101,5 +3101,165 @@
       "whyKept": "The run keeps the values it was created with; a change of the setting applies only to the runs created after it.",
       "open": "Payroll calculation settings"
     }
+  },
+  "runPage": {
+    "period": "From {{from}} to {{to}}",
+    "path": "Payroll",
+    "newTable": "New salary table",
+    "report": "View payroll report",
+    "summaryLink": "Run summary",
+    "send": "Send run for approval",
+    "openRequest": "Open the approval request",
+    "leftOut": "Left-out employees",
+    "leftOutCount": "Left-out employees ({{n}})",
+    "more": "More actions for this run",
+    "close": "Close",
+    "stage": {
+      "calculate": "Calculate",
+      "review": "Review",
+      "pay": "Pay"
+    },
+    "sheet": {
+      "label": "Attendance sheet",
+      "loading": "Loading…",
+      "failed": "Can't be shown",
+      "OPEN": "Waiting",
+      "CONFIRMED": "Confirmed",
+      "CHANGED": "Changed",
+      "LIVE": "Not confirmed",
+      "NONE": "No effect",
+      "details": "Attendance details in this run",
+      "titles": {
+        "OPEN": "The attendance sheet is waiting to be confirmed",
+        "CONFIRMED": "The attendance sheet is confirmed"
+      },
+      "say": {
+        "OPEN": "After it is confirmed, calculate the run again to bring its figures into the salaries.",
+        "OPEN_DRAFT": "After it is confirmed, calculate the run to bring its figures into the salaries.",
+        "READY": "Calculate the run to bring its figures into the salaries.",
+        "USED": "The salaries were calculated from the confirmed sheet."
+      },
+      "view": "View attendance sheet",
+      "viewOf": "View the attendance sheet of {{entity}}"
+    },
+    "figures": {
+      "title": "Salary summary",
+      "titleOld": "Run summary",
+      "earnings": "Earnings",
+      "earningsOld": "Total salaries",
+      "gross": "Total earnings",
+      "additions": "Additions",
+      "additionsOld": "Total additions",
+      "deductions": "Deductions",
+      "deductionsOld": "Total deductions",
+      "net": "Net pay",
+      "against": "Compared with the {{month}} run",
+      "plus": "plus",
+      "minus": "minus",
+      "equals": "equals",
+      "none": "There are no items in this part.",
+      "withLeftOut_one": "These amounts are for the whole run and include 1 left-out employee who isn't paid.",
+      "withLeftOut_other": "These amounts are for the whole run and include {{count}} left-out employees who aren't paid.",
+      "newer": "The run was calculated again since you opened this page. Refresh to see all the new figures.",
+      "refresh": "Refresh the figures"
+    },
+    "table": {
+      "title": "Salary details of all employees",
+      "titleOld": "Additions and deductions",
+      "placeholder": "Name, number or department",
+      "name": "Employee name",
+      "customise": "Customise view",
+      "export": "Export",
+      "leftOut": "Left out",
+      "upload": "Upload additions and deductions",
+      "uploadExport": "Upload and export",
+      "back": "Back to the employee table"
+    },
+    "tabs": {
+      "label": "Who the table shows",
+      "all": "All employees",
+      "in": "In the run",
+      "out": "Left out"
+    },
+    "band": {
+      "employee": "Employee details",
+      "facts": "More details",
+      "fixedPay": "Salary and allowances",
+      "earnings": "Salary and allowances",
+      "additions": "Additions",
+      "deductions": "Deductions",
+      "extra": "Other details",
+      "payment": "Pay summary"
+    },
+    "col": {
+      "deductionTotal": "Total deductions"
+    },
+    "foot": {
+      "people_one": "1 employee",
+      "people_other": "{{count}} employees",
+      "total": "Total amount",
+      "shown": "Total of those shown",
+      "run": "total of the run",
+      "wholeOnly": "Whole run",
+      "whole_one": "Whole run, 1 of them left out",
+      "whole_other": "Whole run, {{count}} of them left out"
+    },
+    "pager": {
+      "label": "Table pages",
+      "size": "Employees per page",
+      "sizeNow": "Employees per page: {{size}}",
+      "all": "All",
+      "shown": "Showing",
+      "of": "of",
+      "people": "employees",
+      "first": "First page",
+      "previous": "Previous page",
+      "next": "Next page",
+      "last": "Last page",
+      "page": "Page {{n}}"
+    },
+    "state": {
+      "returned": "Returned by the approver",
+      "rejected": "Rejected by the approver",
+      "reopened": "Reopened",
+      "approved": "Approved, waiting to be locked"
+    },
+    "toast": {
+      "label": "Message",
+      "region": "Run messages",
+      "close": "Close message"
+    },
+    "rowNote": {
+      "facts": "About this pay"
+    },
+    "line": {
+      "details": "Details",
+      "people": "Show employees",
+      "sheetOpen": "The {{month}} attendance sheet is not confirmed yet. Confirm it, calculate the run again, then send it.",
+      "halves": "Its amount may be deducted twice.",
+      "late_one": "1 employee's pay changed after the last calculation.",
+      "late_other": "The pay of {{count}} employees changed after the last calculation.",
+      "stops_one": "1 employee stops the run from being sent.",
+      "stops_other": "{{count}} employees stop the run from being sent.",
+      "reopened": "This run was sent for approval before, then opened again without being locked.",
+      "whoStops": "Who stops the run from being sent",
+      "unfinished": "Unfinished splits and moves",
+      "noStops": "Nobody stops the run from being sent now.",
+      "noHalves": "No split or move is unfinished now.",
+      "returned": "The run came back from approval"
+    },
+    "notes": {
+      "title": "Run notes",
+      "empty": "There are no notes on this run."
+    },
+    "pick": {
+      "start": "Select employees",
+      "end": "Finish selecting",
+      "how": "Tick the employees you want to work on in the table.",
+      "hidden_one": "1 of them isn't in the table on screen, and is included in what you do here.",
+      "hidden_other": "{{count}} of them aren't in the table on screen, and are included in what you do here."
+    },
+    "sendUnread": "The warnings that may mean wrong pay couldn't be checked. The run can't be sent before they are.",
+    "nobodyLeftOut": "Nobody is left out of this run."
   }
 }

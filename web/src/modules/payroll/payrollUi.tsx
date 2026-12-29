@@ -1,5 +1,4 @@
 import {
-  CheckIcon,
   CircleCheckIcon,
   FileEditIcon,
   CalculatorIcon,
@@ -14,12 +13,11 @@ import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
-import { cn } from '@/lib/utils';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { entryRefusalOf } from './entryMonth';
 import { payrollApi } from './payrollApi';
-import { formatHours, formatSar, isKnownLineCode, readableCode, RUN_STEPS } from './payrollModel';
+import { formatHours, formatSar, isKnownLineCode, readableCode } from './payrollModel';
 import type { PayrollRun, Payslip, RunEntry, RunStatus } from './payrollTypes';
 import { isCorrected } from './runEntries';
 import { usePayrollTranslation } from './usePayrollTranslation';
@@ -186,55 +184,6 @@ export function useLegalEntities() {
     return entity ? pick(entity.name_ar, entity.name_en) : '—';
   };
   return { load, list, name };
-}
-
-/** The run's progress: DRAFT → CALCULATED → REVIEWED → APPROVED → LOCKED, the current step marked. */
-export function RunSteps({ run }: { run: Pick<PayrollRun, 'status' | 'payment' | 'is_trial' | 'nobody_to_pay'> }) {
-  const { t } = usePayrollTranslation();
-  // A trial run is never sent, approved or locked (T-0244 S9): only the steps it can reach.
-  const steps = run.is_trial ? RUN_STEPS.filter((step) => step === 'DRAFT' || step === 'CALCULATED') : RUN_STEPS;
-  const current = steps.indexOf(run.status);
-  // After the lock the salaries are paid: a step that the server counts, not a status of the run (T-0150).
-  // A run that pays nobody has no payment step (T-0250 S1).
-  const payment = run.status === 'LOCKED' && !run.nobody_to_pay && run.payment && run.payment.state !== 'NOT_TRACKED' ? run.payment.state : null;
-  return (
-    <ol aria-label={t('run.steps')} className="mb-6 flex flex-wrap items-center gap-2 text-xs">
-      {steps.map((step, index) => {
-        const done = index < current || (index === current && payment !== null);
-        const here = index === current && payment === null;
-        return (
-          <li
-            key={step}
-            aria-current={here ? 'step' : undefined}
-            className={cn(
-              'inline-flex items-center gap-1.5 rounded-badge border px-2 py-1',
-              here
-                ? 'border-primary bg-primary text-primary-foreground'
-                : done
-                  ? 'border-success-border bg-success-bg text-success-fg'
-                  : 'border-border text-muted-foreground',
-            )}
-          >
-            {done ? <CheckIcon className="size-3.5" aria-hidden="true" /> : null}
-            {t(`status.${step}`)}{done ? ' ' : null}
-            {done ? <span className="sr-only">{t('run.stepDone')}</span> : null}
-          </li>
-        );
-      })}
-      {payment ? (
-        <li
-          aria-current="step"
-          className={cn(
-            'inline-flex items-center gap-1.5 rounded-badge border px-2 py-1',
-            payment === 'DONE' ? 'border-success-border bg-success-bg text-success-fg' : 'border-primary bg-primary text-primary-foreground',
-          )}
-        >
-          {payment === 'DONE' ? <CheckIcon className="size-3.5" aria-hidden="true" /> : null}
-          {t('payments.one')}: {t(`payments.state.${payment}`)}
-        </li>
-      ) : null}
-    </ol>
-  );
 }
 
 /**
