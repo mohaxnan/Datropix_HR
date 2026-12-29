@@ -21,6 +21,8 @@ export interface RunMonth {
   onFilesClosed: () => void;
   /** The run is no longer open: the page reads its status again. */
   onStale: () => void;
+  /** Stops the salary of somebody, or pays it again (T-0278 S3); null = the run is closed, or not for this reader. */
+  onSalary: ((person: { id: string; name: string }, held: boolean) => void) | null;
 }
 
 /** What the panel needs of the run and its entries. */

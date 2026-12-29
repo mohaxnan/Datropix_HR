@@ -21,7 +21,7 @@ import { formatSar } from './payrollModel';
 import { type PayLine, RUN_STATUSES, type RunStatus } from './payrollTypes';
 import { requestPhase } from './ReturnedRun';
 import { TOTAL_COLUMNS, viewKey } from './tableView';
-import { customise, openNotes } from './run/runPageTestKit';
+import { customise, openNotes, showNet } from './run/runPageTestKit';
 
 const line = (code: string, kind: PayLine['kind']) => ({ code, kind, amount: 1 }) as PayLine;
 
@@ -107,7 +107,7 @@ describe('the grouped table (wide screen, the default)', () => {
 
   it('the totals of a row are the payslip itself; the run page leads with salaries, additions, deductions and net', async () => {
     const page = await setup();
-    page.show();
+    const { user } = page.show();
     const slip = page.slips.find((one) => one.employee_id === page.person.id)!;
     const grid = await table();
     await waitFor(() => expect(grid.getByRole('columnheader', { name: 'إجمالي الإضافات' })).toBeInTheDocument());
@@ -123,6 +123,7 @@ describe('the grouped table (wide screen, the default)', () => {
 
     const region = screen.getByRole('region', { name: 'إجماليات المسير' });
     const tile = (key: string) => region.querySelector(`[data-tile="${key}"]`)?.textContent;
+    await showNet(user);
     await waitFor(() => expect(tile('earnings')).toBeDefined());
     const bonus = page.slips.flatMap((one) => one.lines).filter((line) => line.code === 'BONUS').reduce((sum, line) => sum + line.amount, 0);
     expect(bonus).toBe(25_000);
@@ -151,6 +152,7 @@ describe('the grouped table (wide screen, the default)', () => {
     await user.click(screen.getByRole('checkbox', { name: 'إجمالي الاستحقاقات' }));
     const region = screen.getByRole('region', { name: 'إجماليات المسير' });
     const tile = (key: string) => region.querySelector(`[data-tile="${key}"]`)?.textContent;
+    await showNet(user);
     await waitFor(() => expect(tile('earnings')).toContain(formatSar(RUN.fixed_pay)));
     expect(tile('additions')).toContain(formatSar(RUN.additions));
     expect(tile('deductions')).toContain(formatSar(RUN.deductions));
@@ -280,20 +282,21 @@ describe('the grouped table (wide screen, the default)', () => {
       await held;
       return HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: null, details: [] } }, { status: 500 });
     })]);
-    page.show();
+    const { user } = page.show();
     const region = await screen.findByRole('region', { name: 'إجماليات المسير' });
     const tiles = () => [...region.querySelectorAll('[data-tile]')].map((tile) => tile.getAttribute('data-tile'));
     // Never the gross under the name of the salaries, not even for a moment.
     expect(tiles()).toEqual([]);
     expect(within(region).getByRole('status')).toBeInTheDocument();
     answer();
+    await showNet(user);
     await waitFor(() => expect(tiles()).toEqual(['earnings', 'deductions', 'net']));
     expect(region.querySelector('[data-tile="earnings"]')).toHaveTextContent('إجمالي الاستحقاقات');
     expect(region.querySelector('[data-tile="earnings"]')).toHaveTextContent(formatSar(page.run.gross_total));
     // The table does without the groups too.
     await table();
     // Nothing to open: what the figures are made of is not known.
-    expect(within(region).queryByRole('button', { pressed: true })).toBeNull();
+    expect(region.querySelector('button[data-tile]')).toBeNull();
   });
 
   it('a phone keeps the short list: no bands and no switch', async () => {

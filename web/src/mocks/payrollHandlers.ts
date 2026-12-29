@@ -635,8 +635,14 @@ export function runSummaryOf(db: PayrollDb, run: PayrollRun, slips: readonly Pay
   const previousRun = db.runs
     .filter((other) => other.legal_entity_id === run.legal_entity_id && other.status === 'LOCKED' && other.month < run.month)
     .sort((a, b) => b.month.localeCompare(a.month))[0];
-  const base = { run_id: run.id, month: run.month, status: run.status, breakdown_withheld: false, totals, by_item: columns, by_payment_method };
   const counts = { included: slips.length, left_out: exclusionsOf(db, run, (slip) => rowFacts(db, slip)).total };
+  // The people a run pays, and what they cost (T-0278).
+  const paidOf = (one: PayrollRun, all: readonly Payslip[]) => {
+    const out = new Set(exclusionsOf(db, one, (slip) => rowFacts(db, slip)).groups.flatMap(({ people }) => people.map(({ employee }) => employee.employee_id)));
+    const in_run = runColumnsOf(db, one.id, all.filter((slip) => !out.has(slip.employee_id))).totals;
+    return { in_run, net_plus_employer: in_run.net + in_run.employer };
+  };
+  const base = { run_id: run.id, month: run.month, status: run.status, breakdown_withheld: false, totals, by_item: columns, by_payment_method, calculated_at: run.calculated_at, ...paidOf(run, slips) };
   if (!previousRun) return { ...base, counts, previous: null, change: null };
   const before = db.payslips.get(previousRun.id) ?? [];
   const then = runColumnsOf(db, previousRun.id, before).totals;
@@ -654,7 +660,7 @@ export function runSummaryOf(db: PayrollDb, run: PayrollRun, slips: readonly Pay
   return {
     ...base,
     counts,
-    previous: { run_id: previousRun.id, month: previousRun.month, included: before.length, totals: then },
+    previous: { run_id: previousRun.id, month: previousRun.month, included: before.length, totals: then, ...paidOf(previousRun, before) },
     change: {
       gross: totals.gross - then.gross,
       deductions: totals.deductions - then.deductions,
@@ -1118,7 +1124,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     http.get('*/v1/payroll/runs/:runId/columns', ({ params }) => {
       const run = findRun(String(params.runId));
       if (!run) return error(404, 'NOT_FOUND');
-      return HttpResponse.json(runColumnsOf(db, run.id, db.payslips.get(run.id) ?? []));
+      return HttpResponse.json({ ...runColumnsOf(db, run.id, db.payslips.get(run.id) ?? []), calculated_at: run.calculated_at });
     }),
     http.get('*/v1/payroll/runs/:runId/summary', ({ params }) => {
       const run = findRun(String(params.runId));

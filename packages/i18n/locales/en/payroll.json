@@ -1664,7 +1664,11 @@
   "rowMenu": {
     "label": "More actions",
     "open": "Details",
-    "file": "View employee file"
+    "file": "View employee file",
+    "stop": "Stop salary",
+    "payAgain": "Pay salary again",
+    "payAgainTitle": "Pay {{name}}'s salary again",
+    "notHeld": "There is no open hold on this salary now. Calculate the run again to pay it."
   },
   "approvalProgress": {
     "count": "Approved by {{approved}} of {{total}}",
@@ -3177,6 +3181,13 @@
       "deductions": "Deductions",
       "deductionsOld": "Total deductions",
       "net": "Net pay",
+      "employer": "Employer share of social insurance",
+      "cost": "Total cost to the company",
+      "costShort": "Cost to the company",
+      "switch": "What the summary shows",
+      "costOf_one": "This is the cost of the 1 employee paid in this run. The employee share of social insurance is one of the deductions, so it isn't included.",
+      "costOf_other": "This is the cost of the {{count}} employees paid in this run. The employee share of social insurance is one of the deductions, so it isn't included.",
+      "wholeRunOnly": "The items of this part are known for the whole run, with the left-out employees, and not for those who are paid only.",
       "against": "Compared with the {{month}} run",
       "plus": "plus",
       "minus": "minus",

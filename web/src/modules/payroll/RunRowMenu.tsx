@@ -1,30 +1,33 @@
-import { EllipsisVerticalIcon, EyeIcon, UserIcon } from 'lucide-react';
+import { CirclePauseIcon, CirclePlayIcon, EllipsisVerticalIcon, EyeIcon, UserIcon } from 'lucide-react';
 import { useRef } from 'react';
 import { navigate } from '@/app/router';
 import { Button } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 /**
  * The ⋮ of a row (T-0235, T-0278 S3): his details and his file, each only when the reader may. Amounts are added in the
- * columns of the table; his payslip is in his details.
+ * columns of the table; his payslip is in his details. Last, apart and in red, the stop of his salary.
  */
 export function RunRowMenu({
   employeeId,
   whoseIds,
   onOpen,
+  salary = null,
 }: {
   employeeId: string;
   /** The ids of the elements in the row that show whose row it is (his name, his employee number). */
   whoseIds: string;
   onOpen: () => void;
+  /** Stops his salary, or pays it again when this run holds it; null = not here, or not for this reader. */
+  salary?: { held: boolean; onChoose: () => void } | null;
 }) {
   const { t } = usePayrollTranslation();
   const permissions = usePermissions();
   const trigger = useRef<HTMLButtonElement>(null);
-  const chosen = useRef(false);
+  const chosen = useRef<(() => void) | null>(null);
   return (
     <DropdownMenu>
       {/* Name and number are the button's description, not its label: a screen reader tells the rows' menus apart (also
@@ -36,16 +39,17 @@ export function RunRowMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
-        // The details open once the menu is gone: they give the focus back to its button, not to a menu item that is no more.
+        // What was chosen opens once the menu is gone: it gives the focus back to its button, not to a menu item that is no more.
         onCloseAutoFocus={(event) => {
-          if (!chosen.current) return;
-          chosen.current = false;
+          const open = chosen.current;
+          if (!open) return;
+          chosen.current = null;
           event.preventDefault();
           trigger.current?.focus();
-          onOpen();
+          open();
         }}
       >
-        <DropdownMenuItem onSelect={() => (chosen.current = true)}>
+        <DropdownMenuItem onSelect={() => (chosen.current = onOpen)}>
           <EyeIcon aria-hidden="true" />
           {t('rowMenu.open')}
         </DropdownMenuItem>
@@ -54,6 +58,15 @@ export function RunRowMenu({
             <UserIcon aria-hidden="true" />
             {t('rowMenu.file')}
           </DropdownMenuItem>
+        ) : null}
+        {salary ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem className="text-danger-fg" onSelect={() => (chosen.current = salary.onChoose)}>
+              {salary.held ? <CirclePlayIcon aria-hidden="true" /> : <CirclePauseIcon aria-hidden="true" />}
+              {t(salary.held ? 'rowMenu.payAgain' : 'rowMenu.stop')}
+            </DropdownMenuItem>
+          </>
         ) : null}
       </DropdownMenuContent>
     </DropdownMenu>

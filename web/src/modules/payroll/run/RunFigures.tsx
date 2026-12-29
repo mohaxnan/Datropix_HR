@@ -14,7 +14,7 @@ import type { RunSummaryData } from '../RunSummary';
 import type { TableDesign } from '../tableView';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { LineButton, RunLine } from './RunLine';
-import { type Part, type Segment, differsFromRun, percentChange, segmentsOf } from './runPageModel';
+import { type Part, type RunCost, type Segment, costOf, differsFromRun, inPayOrder, partTotal, percentChange, segmentsOf } from './runPageModel';
 
 // Tells TypeScript about the one runtime CSS variable of this file: the length of a piece of the bar.
 declare module 'react' {
@@ -26,8 +26,6 @@ declare module 'react' {
 /** Figure sizes: the riyal symbol stands smaller and quieter beside the number. */
 const figureClasses = 'font-semibold [&_[data-slot=riyal]]:size-4 [&_[data-slot=riyal]]:font-normal [&_[data-slot=riyal]]:text-muted-foreground';
 
-type Previous = NonNullable<RunSummaryData['previous']>;
-
 /** One figure of the page: its amount, and the same figure of the last run where there is one. */
 interface Figure {
   key: Part;
@@ -36,13 +34,15 @@ interface Figure {
 }
 
 /**
- * The run in figures, above the table: an equation whose parts can be opened (new view) or four cards (old view). Every
- * amount comes from the one answer the table is made of (`/columns`), so the two always belong together.
+ * The run in figures, above the table: an equation whose parts can be opened (new view) or four cards (old view). The net
+ * comes from the one answer the table is made of (`/columns`), so the two always belong together; the cost (T-0278 S3)
+ * is one answer of its own, the summary, of the people the run pays.
  */
 export function RunFigures({
   run,
   columns,
-  previous,
+  summary,
+  summaryLoading,
   comparisonFailed,
   onCompareAgain,
   design,
@@ -54,8 +54,10 @@ export function RunFigures({
 }: {
   run: PayrollRun;
   columns: LoadState<RunColumns | null>;
-  /** The last locked run before this month; null = there is none, or it is not known (yet). */
-  previous: Previous | null;
+  /** The run summary: its cost, and the last locked run before this month; null = not for this reader, or not known (yet). */
+  summary: RunSummaryData | null;
+  /** The first answer is on its way: it says which figures there are. */
+  summaryLoading: boolean;
   comparisonFailed: boolean;
   onCompareAgain: () => void;
   design: TableDesign;
@@ -72,6 +74,7 @@ export function RunFigures({
 }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
+  const [wanted, setWanted] = useState<'cost' | 'net'>('cost');
   if (!run.calculated_at) {
     return (
       <InlineMessage tone="info" role="status" className="mb-6">
@@ -81,8 +84,13 @@ export function RunFigures({
   }
   const read = columns.status === 'ready' ? columns.data : null;
   const totals = runGroupTotals(read, run.id);
-  const loading = columns.status === 'loading';
   const old = design === 'old';
+  const previous = summary?.previous ?? null;
+  const cost = old ? null : costOf(summary);
+  const showsCost = cost !== null && wanted === 'cost';
+  const loading = columns.status === 'loading' || (!old && summaryLoading);
+  // Two answers of two calculations: both are read again, and never shown as one.
+  const apart = !refreshing && !summaryLoading && !!summary?.calculated_at && !!read?.calculated_at && summary.calculated_at !== read.calculated_at;
   // Without the server's groups the salary and the additions stay one figure: they are never split here.
   const figures: Figure[] = totals
     ? [
@@ -96,11 +104,12 @@ export function RunFigures({
         { key: 'deductions', amount: run.deduction_total, before: previous?.totals.deductions },
         { key: 'net', amount: run.net_total, before: previous?.totals.net },
       ];
-  const labelOf = (part: Part) => (part === 'earnings' && !totals ? t('runPage.figures.gross') : part === 'net' ? t('runPage.figures.net') : t(`runPage.figures.${part}${old ? 'Old' : ''}`));
+  const shownFigures = showsCost ? costFigures(cost) : figures;
+  const labelOf = (part: Part) => (part === 'cost' || part === 'employer' ? t(`runPage.figures.${part}`) : part === 'earnings' && !totals && !showsCost ? t('runPage.figures.gross') : part === 'net' ? t('runPage.figures.net') : t(`runPage.figures.${part}${old ? 'Old' : ''}`));
   return (
     <section aria-label={t('totals.label')} className="mb-8">
       {/* While the new figures are read the old ones stay: that is no reason to refresh. */}
-      {!refreshing && totals && differsFromRun(totals, run) ? (
+      {apart || (!refreshing && totals && differsFromRun(totals, run)) ? (
         <RunLine tone="warning" className="mb-4" actions={<LineButton onClick={onNewer}>{t('runPage.figures.refresh')}</LineButton>}>
           {t('runPage.figures.newer')}
         </RunLine>
@@ -113,6 +122,7 @@ export function RunFigures({
             <ArrowLeftIcon className="ltr:rotate-180" aria-hidden="true" />
           </Button>
         ) : null}
+        {cost && !loading ? <FigureSwitch wanted={wanted} onWanted={setWanted} /> : null}
       </div>
       {loading ? (
         <Waiting old={old} label={t('totals.splitLoading')} />
@@ -120,14 +130,17 @@ export function RunFigures({
         <Cards figures={figures} labelOf={labelOf} outdated={outdated} />
       ) : (
         <Equation
-          figures={figures}
+          // Its first card is open again after the switch: the cost and the net are not the same sum.
+          key={showsCost ? 'cost' : 'net'}
+          figures={shownFigures}
           labelOf={labelOf}
           outdated={outdated}
           against={previous ? t('runPage.figures.against', { month: monthLabel(previous.month) }) : ''}
-          segments={read && totals ? (part) => segmentsOf(part, read, totals) : null}
+          segments={showsCost ? costSegments(cost, summary!) : read && totals ? (part) => segmentsOf(part, read, totals) : null}
         />
       )}
-      {leftOut > 0 ? <p className="mt-3 text-sm text-muted-foreground">{t('runPage.figures.withLeftOut', { count: leftOut })}</p> : null}
+      {showsCost ? <p className="mt-3 text-sm text-muted-foreground">{t('runPage.figures.costOf', { count: cost.people })}</p> : null}
+      {leftOut > 0 && !showsCost ? <p className="mt-3 text-sm text-muted-foreground">{t('runPage.figures.withLeftOut', { count: leftOut })}</p> : null}
       {/* The month is said only where it is not the one before, which everybody expects. */}
       {!old && previous && previous.month !== shiftMonth(run.month, -1) ? (
         <p className="mt-1 text-sm text-muted-foreground">{t('runPage.figures.against', { month: monthLabel(previous.month) })}</p>
@@ -144,19 +157,57 @@ export function RunFigures({
   );
 }
 
-/** The four places while the figures load: nothing moves when they come. */
-function Waiting({ old, label }: { old: boolean; label: string }) {
+/** Earnings + additions − deductions + the employer's share = the cost, all of the people the run pays. */
+const costFigures = ({ totals, amount, before }: RunCost): Figure[] => [
+  ...(['earnings', 'additions', 'deductions', 'employer'] as const).map((key) => ({ key, amount: partTotal(key, totals), before: before ? partTotal(key, before.totals) : undefined })),
+  { key: 'cost', amount, before: before?.amount },
+];
+
+/**
+ * What the parts of the cost are made of. The server adds the items over the whole run: with somebody left out they are
+ * not the items of this part, and null says so.
+ */
+const costSegments =
+  ({ totals }: RunCost, summary: RunSummaryData) =>
+  (part: Part): readonly Segment[] | null =>
+    part === 'cost' || part === 'net' || partTotal(part, totals) === partTotal(part, summary.totals) ? segmentsOf(part, { columns: inPayOrder(summary.by_item) }, totals) : null;
+
+/** What the equation leads to: the cost for the company, or what the people are paid. */
+function FigureSwitch({ wanted, onWanted }: { wanted: 'cost' | 'net'; onWanted: (next: 'cost' | 'net') => void }) {
+  const { t } = usePayrollTranslation();
   return (
-    <div role="status" className={cn('grid grid-cols-2 lg:grid-cols-4', old ? 'gap-3 md:gap-5' : 'gap-3 lg:gap-10')}>
-      <span className="sr-only">{label}</span>
-      {['a', 'b', 'c', 'd'].map((key) => (
-        <span key={key} className={cn('block animate-pulse rounded-card bg-muted motion-reduce:animate-none', old ? 'h-26' : 'h-19')} aria-hidden="true" />
+    <div role="group" aria-label={t('runPage.figures.switch')} className="inline-flex max-w-full rounded-input border border-border bg-card p-0.5">
+      {(['cost', 'net'] as const).map((key) => (
+        <button
+          key={key}
+          type="button"
+          aria-pressed={wanted === key}
+          onClick={() => onWanted(key)}
+          className={cn(
+            'inline-flex h-(--control-height-sm) cursor-pointer items-center rounded-input px-4 text-control whitespace-nowrap text-muted-foreground hover:text-foreground aria-pressed:bg-primary aria-pressed:font-semibold aria-pressed:text-primary-foreground max-md:h-11',
+            focusRingClasses,
+          )}
+        >
+          {t(key === 'cost' ? 'runPage.figures.costShort' : 'runPage.figures.net')}
+        </button>
       ))}
     </div>
   );
 }
 
-const DASH: Record<Part, string> = { earnings: 'bg-foreground', additions: 'bg-success-fg', deductions: 'bg-danger-fg', net: 'bg-foreground' };
+/** The places of the figures while they load: nothing moves when they come. */
+function Waiting({ old, label }: { old: boolean; label: string }) {
+  return (
+    <div role="status" className={cn('grid grid-cols-2', old ? 'gap-3 md:gap-5 lg:grid-cols-4' : 'gap-3 lg:grid-cols-5 lg:gap-9')}>
+      <span className="sr-only">{label}</span>
+      {(old ? ['a', 'b', 'c', 'd'] : ['a', 'b', 'c', 'd', 'e']).map((key) => (
+        <span key={key} className={cn('block animate-pulse rounded-card bg-muted motion-reduce:animate-none', old ? 'h-26' : 'h-19 max-lg:last:col-span-2')} aria-hidden="true" />
+      ))}
+    </div>
+  );
+}
+
+const DASH: Partial<Record<Part, string>> = { earnings: 'bg-foreground', additions: 'bg-success-fg', deductions: 'bg-danger-fg', net: 'bg-foreground' };
 
 /** The old view: four cards; what is added is green with a plus, what is taken red with a minus. */
 function Cards({ figures, labelOf, outdated }: { figures: readonly Figure[]; labelOf: (part: Part) => string; outdated: boolean }) {
@@ -192,11 +243,13 @@ function Cards({ figures, labelOf, outdated }: { figures: readonly Figure[]; lab
 const SIGN: Partial<Record<Part, { text: string; key: 'plus' | 'minus' | 'equals' }>> = {
   additions: { text: '+', key: 'plus' },
   deductions: { text: '\u2212', key: 'minus' },
+  employer: { text: '+', key: 'plus' },
   net: { text: '=', key: 'equals' },
+  cost: { text: '=', key: 'equals' },
 };
 
 /** Colours of the bar. Never alone: the legend beside it names each piece with its amount. */
-const PART_FILL: Record<Exclude<Part, 'net'>, string> = { earnings: 'bg-shift-2', additions: 'bg-shift-6', deductions: 'bg-destructive' };
+const PART_FILL: Record<Exclude<Part, 'net' | 'cost'>, string> = { earnings: 'bg-shift-2', additions: 'bg-shift-6', deductions: 'bg-destructive', employer: 'bg-shift-3' };
 const ITEM_FILLS = ['bg-shift-2', 'bg-shift-5', 'bg-shift-3', 'bg-shift-1', 'bg-shift-4', 'bg-shift-7', 'bg-shift-6', 'bg-shift-8'] as const;
 
 /** The new view: the figures as an equation; the chosen one is taken apart under it. */
@@ -212,18 +265,18 @@ function Equation({
   outdated: boolean;
   /** "Compared with the November run", for the percentages. */
   against: string;
-  /** What a part is made of; null when the server sent no groups. */
-  segments: ((part: Part) => readonly Segment[]) | null;
+  /** What a part is made of (null = not known for these people); null when the server sent no groups. */
+  segments: ((part: Part) => readonly Segment[] | null) | null;
 }) {
   const { t } = usePayrollTranslation();
-  const [chosen, setChosen] = useState<Part>('net');
+  const [chosen, setChosen] = useState<Part>(() => figures.at(-1)!.key);
   return (
     <>
       <div className="grid grid-cols-2 gap-3 lg:flex lg:items-center">
         {figures.map(({ key, amount, before }) => {
           const sign = SIGN[key];
           const change = percentChange(amount, before);
-          const card = cn('flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-card border border-input bg-card px-4 py-3 text-start');
+          const card = cn(key === 'cost' && 'max-lg:col-span-2', 'flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-card border border-input bg-card px-4 py-3 text-start');
           const content = (
             <>
               <span className="text-sm text-muted-foreground">{labelOf(key)}</span>
@@ -270,10 +323,10 @@ function Equation({
   );
 }
 
-function Breakdown({ title, segments, labelOf }: { title: string; segments: readonly Segment[]; labelOf: (part: Part) => string }) {
+function Breakdown({ title, segments, labelOf }: { title: string; segments: readonly Segment[] | null; labelOf: (part: Part) => string }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
-  const pieces: Array<{ key: string; label: ReactNode; amount: number; fill: string }> = segments.map((segment, index) => ({
+  const pieces: Array<{ key: string; label: ReactNode; amount: number; fill: string }> = (segments ?? []).map((segment, index) => ({
     key: segment.key,
     amount: segment.amount,
     label: 'part' in segment ? labelOf(segment.part) : pick(segment.item.name_ar, segment.item.name_en),
@@ -283,7 +336,7 @@ function Breakdown({ title, segments, labelOf }: { title: string; segments: read
     <section aria-label={title} data-breakdown="" className="mt-5" aria-live="polite">
       <h3 className="mb-2 font-semibold">{title}</h3>
       {pieces.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t('runPage.figures.none')}</p>
+        <p className="text-sm text-muted-foreground">{t(segments ? 'runPage.figures.none' : 'runPage.figures.wholeRunOnly')}</p>
       ) : (
         <>
           <ul className="mb-3 flex flex-wrap gap-x-6 gap-y-1.5 text-sm">

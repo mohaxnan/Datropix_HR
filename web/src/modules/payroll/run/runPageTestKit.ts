@@ -35,6 +35,9 @@ export async function runActions(user: UserEvent): Promise<string[]> {
   return names;
 }
 
+/** The equation of the new view leads to the net instead of the cost. */
+export const showNet = async (user: UserEvent) => user.click(await screen.findByRole('button', { name: /^(صافي الرواتب|Net pay)$/, pressed: false }));
+
 /** Opens the panel of the run summary. */
 export async function openSummary(user: UserEvent) {
   await user.click(await screen.findByRole('button', REPORT));
