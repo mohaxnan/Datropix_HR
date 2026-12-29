@@ -124,6 +124,20 @@ describe('deleting a run that was never sent (T-0226)', () => {
     expect(await runActions(user)).not.toContain(BUTTON);
   });
 
+  it('a month skipped before keeps its run while moved loan installments wait: why, and what to do', async () => {
+    const details = [{ field: 'run', code: 'SKIP_MOVED_LOANS' }];
+    const api = setup({
+      extra: [
+        http.get('*/v1/payroll/runs/:runId/deletion', () =>
+          HttpResponse.json({ error: { code: 'CONFLICT', message: 'x', request_id: 'r-1', details } }, { status: 409 }),
+        ),
+      ],
+    });
+    const { dialog } = await openDialog(api);
+    expect(await dialog.findByText(/انتقلت أقساط سلف إلى آخر السلفة، ولذلك يبقى المسير\. تخطَّ الشهر مرة أخرى/)).toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: CONFIRM })).toBeNull();
+  });
+
   it('a lost answer: pressing again finds it gone and that is the wanted end', async () => {
     let lost = true;
     const api = setup({

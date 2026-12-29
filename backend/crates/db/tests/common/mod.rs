@@ -915,6 +915,13 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  SELECT tenant_id, id, 'CHANGE_REQUESTED', $3 FROM l",
     },
     TenantTable {
+        name: "loan_skipped_months",
+        insert: "WITH l AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+                 SELECT $1, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM employees LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO loan_skipped_months (tenant_id, loan_id, month, amount, counted, skipped_by_membership_id) \
+                 SELECT tenant_id, id, DATE '2027-01-01', 1000, false, $3 FROM l",
+    },
+    TenantTable {
         name: "loan_payments",
         insert: "WITH l AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
                  SELECT $1, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM employees LIMIT 1 RETURNING tenant_id, id) \
@@ -1654,6 +1661,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, 100, DATE '2026-03-15', 'CASH', 'FULL', $3 FROM loans WHERE tenant_id = $1 LIMIT 1",
         "INSERT INTO loan_events (tenant_id, loan_id, kind, actor_membership_id) \
          SELECT $1, id, 'CHANGE_REQUESTED', $3 FROM loans WHERE tenant_id = $1 LIMIT 1",
+        // T-0279: a skipped month of the loan.
+        "INSERT INTO loan_skipped_months (tenant_id, loan_id, month, amount, counted, skipped_by_membership_id) \
+         SELECT $1, id, DATE '2026-02-01', 120000, false, $3 FROM loans WHERE tenant_id = $1 LIMIT 1",
         // T-0228: his answer about the loan.
         "INSERT INTO loan_consents (tenant_id, loan_id, seq, answer, principal, installment, month, together, \
          monthly_wage, share_bp, limit_bp, loans, answered_by_membership_id) \

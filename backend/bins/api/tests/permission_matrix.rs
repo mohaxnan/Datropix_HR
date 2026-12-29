@@ -821,6 +821,9 @@ struct EosIds {
     awaiting_payout: Uuid,
     /// T-0154: ACTIVE, payment not recorded: cancel.
     loan_to_cancel: Uuid,
+    /// T-0279: a paid-out loan (2032-02, 2032-03; January is skipped) of an employee of its own, and that skip:
+    /// amount, undo, skip.
+    loan_months: (Uuid, Uuid),
     /// DRAFT of the fixture employee: read, recalculate, submit.
     draft: Uuid,
     /// DRAFT of another employee: cancel.
@@ -3018,6 +3021,7 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
         unpaid_request,
         awaiting_payout,
         loan_to_cancel,
+        loan_months: (months_loan, months_skip),
         draft,
         to_cancel,
         to_pay,
@@ -3123,6 +3127,28 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({
                 "installment_seqs": [1], "reason": "Synthetic postpone reason", "schedule_version": 1
             })),
+            ADMINS,
+        ),
+        // T-0279, in this order: the amount (version 1 -> 2), the undo (2 -> 3: January is installment 5), a skip.
+        case(
+            "POST",
+            "/v1/loans/{loan_id}/change-amount",
+            format!("/v1/loans/{months_loan}/change-amount"),
+            Some(json!({"installment_seq": 1, "amount": 100100, "schedule_version": 1})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/loans/{loan_id}/skipped-months/{skip_id}/undo",
+            format!("/v1/loans/{months_loan}/skipped-months/{months_skip}/undo"),
+            Some(json!({"schedule_version": 2})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/loans/{loan_id}/skipped-months",
+            format!("/v1/loans/{months_loan}/skipped-months"),
+            Some(json!({"installment_seq": 5, "schedule_version": 3})),
             ADMINS,
         ),
         case(
@@ -3582,6 +3608,53 @@ async fn failed_letter(
     id
 }
 
+/// T-0279: [`EosIds::loan_months`].
+async fn loan_months(db: &TestDb, tenant: TenantContext, entity: Uuid) -> (Uuid, Uuid) {
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let t = *tenant.tenant_id.as_uuid();
+    let loan: Uuid = sqlx::query_scalar(
+        "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+           family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         VALUES ($1, 'LNM01', 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2022-01-01', $2) \
+         RETURNING id) \
+         INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+         SELECT $1, id, 'LOAN', 200000, 2, DATE '2032-01-01' FROM e RETURNING id",
+    )
+    .bind(t)
+    .bind(entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let skip: Uuid = sqlx::query_scalar(
+        "INSERT INTO loan_skipped_months (tenant_id, loan_id, month, amount, counted) \
+         VALUES ($1, $2, DATE '2032-01-01', 100000, false) RETURNING id",
+    )
+    .bind(t)
+    .bind(loan)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount, added_by_skip_id) \
+         VALUES ($1, $2, 1, DATE '2032-02-01', 100000, NULL), ($1, $2, 2, DATE '2032-03-01', 100000, $3)",
+    )
+    .bind(t)
+    .bind(loan)
+    .bind(skip)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    for sql in [
+        "UPDATE loans SET status = 'ACTIVE', decided_at = now() WHERE id = $1",
+        "UPDATE loans SET disbursed_on = CURRENT_DATE, disbursement_method = 'CASH', \
+         disbursement_recorded_at = now() WHERE id = $1",
+    ] {
+        sqlx::query(sql).bind(loan).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    (loan, skip)
+}
+
 async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: Uuid) -> EosIds {
     let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
     let t = *tenant.tenant_id.as_uuid();
@@ -3762,6 +3835,7 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         unpaid_request,
         awaiting_payout: awaiting[0],
         loan_to_cancel: awaiting[1],
+        loan_months: loan_months(db, tenant, entity).await,
         draft: drafts[0],
         to_cancel: drafts[1],
         to_pay: confirmed[0],
@@ -6582,6 +6656,7 @@ fn the_matrix_lists_every_documented_operation() {
             unpaid_request: Uuid::nil(),
             awaiting_payout: Uuid::nil(),
             loan_to_cancel: Uuid::nil(),
+            loan_months: (Uuid::nil(), Uuid::nil()),
             draft: Uuid::nil(),
             to_cancel: Uuid::nil(),
             to_pay: Uuid::nil(),

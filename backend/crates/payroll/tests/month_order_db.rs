@@ -184,7 +184,7 @@ async fn loan_of(w: &World, months: &[NaiveDate]) -> Uuid {
 async fn installments(w: &World, loan: Uuid) -> Vec<(NaiveDate, Option<Uuid>)> {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let rows = sqlx::query_as(
-        "SELECT due_month, payroll_run_id FROM loan_installments WHERE loan_id = $1 ORDER BY seq",
+        "SELECT due_month, payroll_run_id FROM loan_installments WHERE loan_id = $1 ORDER BY due_month, seq",
     )
     .bind(loan)
     .fetch_all(&mut *tx)
@@ -347,7 +347,7 @@ async fn months_close_in_order_and_a_skipped_month_moves_the_loans_on() {
         .await,
         0
     );
-    // January's installment and every later one moved one month on, free for the next run.
+    // January's installment moved to one month added at the end, free; the others keep their months (T-0279).
     assert_eq!(
         installments(&w, loan).await,
         vec![
@@ -363,8 +363,8 @@ async fn months_close_in_order_and_a_skipped_month_moves_the_loans_on() {
     assert_eq!(
         scalar_i64(
             &w,
-            "SELECT count(*) FROM loan_events WHERE loan_id = $1 AND kind = 'SHIFTED' \
-             AND month = DATE '2027-01-01' AND to_month = DATE '2027-02-01' AND count = 1",
+            "SELECT count(*) FROM loan_events WHERE loan_id = $1 AND kind = 'MONTH_SKIPPED' \
+             AND month = DATE '2027-01-01' AND to_month = DATE '2027-04-01'",
             loan
         )
         .await,
@@ -391,7 +391,7 @@ async fn months_close_in_order_and_a_skipped_month_moves_the_loans_on() {
     )
     .await;
 
-    // February may start now, and deducts one installment: its own place in the moved schedule.
+    // February may start now, and deducts one installment: its own.
     let february = calculated(&w, "2027-02").await;
     let held: Vec<_> = installments(&w, loan)
         .await
