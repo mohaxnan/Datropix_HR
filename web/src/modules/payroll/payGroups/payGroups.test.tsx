@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ROUTE_PERMISSIONS } from '@/app/routePermissions';
 import { callApi } from '@/lib/apiResult';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { ThemeScopeProvider } from '@/lib/themeScope';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { addPayGroup, defaultGroupOf, payGroupsOf, placeInGroup } from '@/mocks/payGroupsMock';
@@ -449,7 +450,7 @@ describe('a run that pays nobody (T-0250 S1)', () => {
     const api = setup();
     const run = await emptyRun(api);
     expect(run).toMatchObject({ status: 'CALCULATED', employee_count: 0, nobody_to_pay: true });
-    const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client: api.client, permissions: HR });
+    const { user } = renderScreen(<ThemeScopeProvider value="payroll"><PayrollRunPage runId={run.id} /></ThemeScopeProvider>, { client: api.client, permissions: HR });
     await screen.findByRole('heading', { level: 1 });
     const notes = await openNotes(user);
     expect(notes.getByText(NOBODY)).toBeInTheDocument();
@@ -467,7 +468,7 @@ describe('a run that pays nobody (T-0250 S1)', () => {
     trackRun(api.payroll, paying);
     const permissions = grantedPermissions([...MANAGE, PERMISSION.payrollRunLock, PERMISSION.payrollRunExport]);
 
-    const empty = renderScreen(<PayrollRunPage runId={run.id} />, { client: api.client, permissions });
+    const empty = renderScreen(<ThemeScopeProvider value="payroll"><PayrollRunPage runId={run.id} /></ThemeScopeProvider>, { client: api.client, permissions });
     await screen.findByRole('heading', { level: 1 });
     const notes = await openNotes(empty.user);
     expect(notes.getByText(NOBODY)).toBeInTheDocument();
@@ -481,7 +482,7 @@ describe('a run that pays nobody (T-0250 S1)', () => {
     expect(offered).not.toContain('كشف تسليم الرواتب');
     empty.unmount();
 
-    const other = renderScreen(<PayrollRunPage runId={paying.id} />, { client: api.client, permissions });
+    const other = renderScreen(<ThemeScopeProvider value="payroll"><PayrollRunPage runId={paying.id} /></ThemeScopeProvider>, { client: api.client, permissions });
     await screen.findByRole('heading', { level: 1 });
     const ways = await screen.findAllByRole('link', { name: 'صرف الرواتب' });
     expect(ways.some((link) => link.getAttribute('href') === PAYROLL_PATHS.payments(paying.id))).toBe(true);

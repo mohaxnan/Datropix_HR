@@ -3,6 +3,7 @@
 import { CheckIcon } from 'lucide-react';
 import { DropdownMenu as DropdownMenuPrimitive } from 'radix-ui';
 import type { ComponentProps } from 'react';
+import { useThemeScope } from '@/lib/themeScope';
 import { cn } from '@/lib/utils';
 
 /**
@@ -26,6 +27,7 @@ export function DropdownMenuContent({
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content
         data-slot="dropdown-menu-content"
+        data-theme-scope={useThemeScope()}
         sideOffset={sideOffset}
         className={cn(
           'z-50 min-w-40 overflow-hidden rounded-card border border-border bg-popover p-1 text-popover-foreground shadow-md',

@@ -56,7 +56,7 @@ export function RowNote({ name, notes: { money, general, facts } }: { name: stri
         </button>
       </Tooltip.Trigger>
       <Tooltip.Portal>
-        <Tooltip.Content sideOffset={4} collisionPadding={16} className="z-50 max-w-80 rounded-card border border-border bg-popover p-3 text-sm text-popover-foreground shadow-lg">
+        <Tooltip.Content data-theme-scope="payroll" sideOffset={4} collisionPadding={16} className="z-50 max-w-80 rounded-card border border-border bg-popover p-3 text-sm text-popover-foreground shadow-lg">
           <ul className="flex flex-col gap-1.5">
             {list(money, 'font-semibold text-danger-fg')}
             {list(general)}

@@ -65,7 +65,7 @@ describe('ApiStatus', () => {
     release(jsonResponse(200, { status: 'OK', version: '1' }));
     await waitFor(() => expect(status).toHaveAttribute('data-state', 'ok'));
     expect(status).toHaveTextContent('متصل');
-    expect(status.className).toMatch(/bg-chip-success/);
+    expect(status.className).toMatch(/bg-success-bg/);
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
@@ -78,7 +78,7 @@ describe('ApiStatus', () => {
 
     await waitFor(() => expect(status).toHaveAttribute('data-state', 'down'));
     expect(status).toHaveTextContent('System connection: Unavailable');
-    expect(status.className).toMatch(/bg-chip-danger/);
+    expect(status.className).toMatch(/bg-danger-bg/);
 
     await userEvent.setup().click(screen.getByRole('button', { name: 'Check the connection again' }));
     await waitFor(() => expect(status).toHaveAttribute('data-state', 'ok'));

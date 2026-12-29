@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { SectionTabs } from './SectionTabs';
+import { ThemeScopeProvider, themeScopeOf } from '@/lib/themeScope';
+import { cn } from '@/lib/utils';
+import { PayrollTabs } from './PayrollTabs';
 import { SideNav } from './SideNav';
 import { TopBar } from './TopBar';
 
@@ -12,11 +14,12 @@ type AppShellProps = {
   currentPath?: string;
 };
 
-/** Layout every screen lives in: top bar, under it the side nav (inline-start, md+; a drawer below md) + the page. */
+/** Layout every screen lives in: side nav (inline-start, md+) or drawer (below md) + top bar + main content. */
 export function AppShell({ children, currentPath = window.location.pathname }: AppShellProps) {
   const { t } = useTranslation();
+  const scope = themeScopeOf(currentPath);
   return (
-    <div className="flex min-h-dvh flex-col bg-background text-foreground">
+    <div className="flex min-h-dvh bg-background text-foreground">
       <a
         href={`#${MAIN_CONTENT_ID}`}
         className="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-50 focus:rounded-input focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
@@ -25,20 +28,29 @@ export function AppShell({ children, currentPath = window.location.pathname }: A
       </a>
       {/* Not printed: a printed page (payslip) is the content only. */}
       <div className="contents print:hidden">
-        <TopBar currentPath={currentPath} />
+        <SideNav currentPath={currentPath} />
       </div>
-      <div className="flex flex-1">
+      <div className="flex min-w-0 flex-1 flex-col">
         <div className="contents print:hidden">
-          <SideNav currentPath={currentPath} />
+          <TopBar currentPath={currentPath} />
         </div>
-        <main id={MAIN_CONTENT_ID} tabIndex={-1} className="min-w-0 flex-1 p-4 outline-none md:px-8 md:pt-5 md:pb-12">
-          <div className="mx-auto w-full max-w-(--content-max-width)">
-            <div className="contents print:hidden">
-              <SectionTabs currentPath={currentPath} />
+        <ThemeScopeProvider value={scope}>
+          <main
+            id={MAIN_CONTENT_ID}
+            tabIndex={-1}
+            data-theme-scope={scope}
+            className={cn('flex-1 p-4 outline-none', scope ? 'bg-background md:px-8 md:pt-5 md:pb-12' : 'md:p-6')}
+          >
+            <div className="mx-auto w-full max-w-(--content-max-width)">
+              {scope ? (
+                <div className="contents print:hidden">
+                  <PayrollTabs currentPath={currentPath} />
+                </div>
+              ) : null}
+              {children}
             </div>
-            {children}
-          </div>
-        </main>
+          </main>
+        </ThemeScopeProvider>
       </div>
     </div>
   );

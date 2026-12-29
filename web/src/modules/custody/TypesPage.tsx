@@ -1,7 +1,6 @@
 import { HistoryIcon, PencilIcon, PlusIcon } from 'lucide-react';
 import { useState } from 'react';
 import { PageHeader } from '@/components/common/PageHeader';
-import { badgeVariants } from '@/components/ui/badge';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
@@ -110,7 +109,7 @@ function TypeCard({ type, onEdit }: { type: CustodyType; onEdit: (() => void) | 
             {type.name_en}
           </p>
         </div>
-        {type.active ? null : <span className={badgeVariants()}>{t('types.archived')}</span>}
+        {type.active ? null : <span className="rounded-badge border border-border bg-muted px-2 py-0.5 text-xs font-medium">{t('types.archived')}</span>}
       </div>
       <p className="text-muted-foreground">{facts.join(' · ')}</p>
       {type.accessories.length > 0 ? (

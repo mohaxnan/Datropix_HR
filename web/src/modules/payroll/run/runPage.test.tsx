@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { ThemeScopeProvider } from '@/lib/themeScope';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { type PayrollDb, approveRun, calculate, createPayrollDb, createPayrollHandlers, runColumnsOf, runSummaryOf, sendRun } from '@/mocks/payrollHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
@@ -44,7 +45,7 @@ function setup({ count = 8, extra }: { count?: number; extra?: (db: PayrollDb) =
   calculate(db, run);
   const client = createMockApiClient([...(extra?.(db) ?? []), ...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
   const slips = () => db.payslips.get(run.id)!;
-  return { db, people, run, slips, totals: () => runColumnsOf(db, run.id, slips()).totals, show: (permissions = HR, locale: 'ar' | 'en' = 'ar') => renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions, locale }) };
+  return { db, people, run, slips, totals: () => runColumnsOf(db, run.id, slips()).totals, show: (permissions = HR, locale: 'ar' | 'en' = 'ar') => renderScreen(<ThemeScopeProvider value="payroll"><PayrollRunPage runId={run.id} /></ThemeScopeProvider>, { client, permissions, locale }) };
 }
 
 const figures = () => screen.findByRole('region', { name: 'إجماليات المسير' });

@@ -6,6 +6,7 @@
 import { XIcon } from 'lucide-react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import type { ComponentProps, ReactNode } from 'react';
+import { useThemeScope } from '@/lib/themeScope';
 import { cn } from '@/lib/utils';
 
 export const Dialog = DialogPrimitive.Root;
@@ -18,7 +19,7 @@ type ContentProps = ComponentProps<typeof DialogPrimitive.Content> & {
 };
 
 function Overlay() {
-  return <DialogPrimitive.Overlay data-slot="dialog-overlay" className="fixed inset-0 z-40 bg-foreground/40" />;
+  return <DialogPrimitive.Overlay data-theme-scope={useThemeScope()} data-slot="dialog-overlay" className="fixed inset-0 z-40 bg-foreground/40" />;
 }
 
 function CloseButton({ label }: { label: string }) {
@@ -40,6 +41,7 @@ export function DialogContent({ className, children, closeLabel, ...props }: Con
       <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4">
         <DialogPrimitive.Content
           data-slot="dialog-content"
+          data-theme-scope={useThemeScope()}
           className={cn(
             'pointer-events-auto relative flex max-h-full w-full max-w-lg flex-col gap-4 overflow-y-auto rounded-card border border-border bg-card p-6 text-card-foreground shadow-lg outline-none',
             className,
@@ -60,6 +62,7 @@ export function DrawerContent({ className, children, closeLabel, ...props }: Con
       <Overlay />
       <DialogPrimitive.Content
         data-slot="drawer-content"
+        data-theme-scope={useThemeScope()}
         data-side="end"
         className={cn(
           'fixed inset-y-0 end-0 z-50 flex w-full max-w-xl flex-col border-s border-border bg-card text-card-foreground shadow-lg outline-none',

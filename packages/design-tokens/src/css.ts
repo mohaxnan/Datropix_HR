@@ -4,7 +4,9 @@ import {
   fonts,
   layout,
   motion,
+  payrollScope,
   radius,
+  scopeColorTokenNames,
   spacingBase,
   themes,
   touchTargets,
@@ -62,6 +64,27 @@ function touchTargetOverrides(): string {
   return `@media (pointer: coarse) {\n  ${inner}\n}`;
 }
 
+const SCOPE = '[data-theme-scope="payroll"]';
+
+/** The payroll look (T-0278): its values, only inside its scope. After the root blocks: the same names win by nearness. */
+function payrollScopeCss(): string {
+  const { themes: colors, density: heights } = payrollScope;
+  const touch = block(`${SCOPE},\n  [data-density="compact"] ${SCOPE}`, prefixed('', payrollScope.touchTargets)).replace(/\n/g, '\n  ');
+  return [
+    block(SCOPE, {
+      ...prefixed('', colors.light),
+      // The root's `--color-*` hold the root's values already; here they must follow the scope.
+      ...Object.fromEntries(Object.keys(colors.light).map((name) => [`--color-${name}`, `var(--${name})`])),
+      ...prefixed('radius-', payrollScope.radius),
+      ...prefixed('', payrollScope.layout),
+      ...prefixed('', heights.comfortable),
+    }),
+    block(`.dark ${SCOPE}`, prefixed('', colors.dark)),
+    block(`[data-density="compact"] ${SCOPE}`, prefixed('', heights.compact)),
+    `@media (pointer: coarse) {\n  ${touch}\n}`,
+  ].join('\n\n');
+}
+
 /**
  * Type scale as a non-inline @theme so utilities read the variables at runtime
  * (`text-sm` → `var(--text-sm--line-height)`), which lets `:lang(ar)` override them.
@@ -79,10 +102,10 @@ function typographyTheme(): string {
  * then maps utilities (bg-primary, rounded-card, font-sans, ...) onto the runtime CSS variables.
  */
 function tailwindTheme(): string {
-  const reset = block('@theme', { '--color-*': 'initial', '--radius-*': 'initial' });
+  // The radii are not inlined, so that the payroll scope can set its own.
+  const reset = block('@theme', { '--color-*': 'initial', '--radius-*': 'initial', ...prefixed('radius-', radius) });
   const mapped: Declarations = {
-    ...Object.fromEntries(colorTokenNames.map((name) => [`--color-${name}`, `var(--${name})`])),
-    ...prefixed('radius-', radius),
+    ...Object.fromEntries([...colorTokenNames, ...scopeColorTokenNames].map((name) => [`--color-${name}`, `var(--${name})`])),
     '--font-sans': fonts.sans.join(', '),
     '--font-mono': fonts.mono.join(', '),
     '--spacing': spacingBase,
@@ -128,6 +151,7 @@ export function buildTokensCss(): string {
     block('[data-density="compact"]', prefixed('', density.compact)),
     touchTargetOverrides(),
     arabicTypography(),
+    payrollScopeCss(),
     tailwindTheme(),
     typographyTheme(),
     '',

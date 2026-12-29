@@ -116,7 +116,7 @@ export function NewRequestPage() {
     <>
       <PageHeader title={t('rd.picker.title')} subtitle={t('rd.picker.subtitle')} />
       {mayOnBehalf ? <OnBehalfPicker subject={subject} /> : null}
-      <div className="sticky top-(--topbar-height) z-10 mb-4 bg-background py-2">
+      <div className="sticky top-0 z-10 mb-4 bg-background py-2">
         <Field label={t('rd.picker.search')}>
           {(control) => (
             <div className="relative">

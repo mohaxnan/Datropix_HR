@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
+import { useThemeScope } from '@/lib/themeScope';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { entryRefusalOf } from './entryMonth';
@@ -54,11 +55,14 @@ export function RunStatusBadge({ status }: { status: RunStatus }) {
 export function Sar({ halalas, unit = false, signed = false }: { halalas: number; unit?: boolean; signed?: boolean }) {
   const { t } = usePayrollTranslation();
   const amount = formatSar(halalas, { signed });
-  if (unit) return <Riyal amount={amount} unit={t('common.sar')} />;
+  const scope = useThemeScope();
+  // The riyal symbol belongs to the payroll pages; an amount of ours on another page keeps the letters.
+  if (unit && scope) return <Riyal amount={amount} unit={t('common.sar')} />;
   return (
-    <bdi dir="ltr" className="whitespace-nowrap tabular-nums">
-      {amount}
-    </bdi>
+    <span className="whitespace-nowrap tabular-nums">
+      <bdi dir="ltr">{amount}</bdi>
+      {unit ? <> {t('common.sar')}</> : null}
+    </span>
   );
 }
 

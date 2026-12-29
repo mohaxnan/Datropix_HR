@@ -4,7 +4,6 @@ import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 're
 import { currentLocale } from '@/app/i18n';
 import { Link, navigate, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
-import { Riyal } from '@/components/common/Riyal';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
@@ -32,12 +31,11 @@ export function usePickName() {
 /** Amount in SAR from halalas: "12,345.67 ريال" (digits kept left-to-right inside Arabic text). */
 export function Sar({ halalas, unit = true }: { halalas: number; unit?: boolean }) {
   const { t } = useReportsTranslation();
-  const amount = formatSar(halalas);
-  if (unit) return <Riyal amount={amount} unit={t('sar')} />;
   return (
-    <bdi dir="ltr" className="whitespace-nowrap tabular-nums">
-      {amount}
-    </bdi>
+    <span className="whitespace-nowrap tabular-nums">
+      <bdi dir="ltr">{formatSar(halalas)}</bdi>
+      {unit ? <> {t('sar')}</> : null}
+    </span>
   );
 }
 

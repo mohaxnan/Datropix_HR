@@ -1,7 +1,6 @@
 import type { Schemas } from '@datropix/api-client';
 import { useEffect } from 'react';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
-import { badgeVariants } from '@/components/ui/badge';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
@@ -26,7 +25,7 @@ function share(numerator: number, denominator: number): string {
 
 function VerifyBadge({ label }: { label: string }) {
   return (
-    <span className={badgeVariants({ tone: 'warning' })}>
+    <span className="rounded-badge border border-warning-border bg-warning-bg px-2 py-0.5 text-xs font-medium text-warning-fg">
       {label}
     </span>
   );
@@ -126,7 +125,7 @@ export function EosRulesPage({ def }: { def: SectionDef }) {
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="font-semibold">{t('hub.eos.version', { date: dates.civil(effective_from) })}</h3>
               {id === inForce ? (
-                <span className={badgeVariants({ tone: 'success' })}>
+                <span className="rounded-badge border border-success-border bg-success-bg px-2 py-0.5 text-xs font-medium text-success-fg">
                   {t('hub.eos.current')}
                 </span>
               ) : null}

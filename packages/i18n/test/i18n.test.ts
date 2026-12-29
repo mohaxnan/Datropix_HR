@@ -106,7 +106,6 @@ describe('resources', () => {
     'people:list.chips.range',
     'people:list.filter.groupOption',
     'common:app.productName',
-    'common:nav.maker',
     'common:language.en',
     'admin:audit.detail.title',
     'admin:settings.value.digits.WESTERN',
