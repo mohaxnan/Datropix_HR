@@ -495,9 +495,11 @@ describe('one amount', () => {
   });
 
   it.each([
-    ['a change', 'تعديل', 'احفظ التعديل', 'لم يُحفظ تعديل'],
-    ['a deletion', 'حذف', 'حذف', 'لم يُحذف'],
-  ])('%s refused while he left the run: the drawer closes, and the page says what was not saved (q974-13)', async (_case, open, save, title) => {
+    ['a change', 'تعديل', 'احفظ التعديل', 'لم يُحفظ تعديل', 'amount'],
+    ['a deletion', 'حذف', 'حذف', 'لم يُحذف', 'amount'],
+    // From his details (q977-1).
+    ['a change in his details', 'تعديل', 'احفظ التعديل', 'لم يُحفظ تعديل', 'details'],
+  ])('%s refused while he left the run: the drawer closes, and the page says what was not saved (q974-13)', async (_case, open, save, title, from) => {
     const refuse = (db: PayrollDb) => {
       const run = db.runs.find((one) => one.month === monthOf(todayCivilDate()))!;
       run.status = 'LOCKED';
@@ -506,10 +508,12 @@ describe('one amount', () => {
       return HttpResponse.json({ error: { code: 'CONFLICT', message: 'x', request_id: null, details: [{ field: 'status', code: 'RUN_NOT_OPEN' }] } }, { status: 409 });
     };
     const api = await setup({ entries: [{ who: 1 }], extra: (db) => [http.patch('*/v1/payroll/runs/:id/entries/:entry', () => refuse(db)), http.delete('*/v1/payroll/runs/:id/entries/:entry', () => refuse(db))] });
+    if (from === 'details') old();
     const { user } = api.show();
-    await user.click((await api.row(1)).getByRole('button', { name: /^50\.00 .*\(فاتورة هاتف، / }));
-    const panel = await drawer('فاتورة هاتف');
-    await user.click(panel.getByRole('button', { name: open }));
+    if (from === 'amount') await user.click((await api.row(1)).getByRole('button', { name: /^50\.00 .*\(فاتورة هاتف، / }));
+    else await user.click((await openMenu(user, await api.row(1))).getByRole('menuitem', { name: 'تفاصيل' }));
+    const panel = within(await screen.findByRole('dialog'));
+    await user.click(panel.getByRole('button', { name: from === 'amount' ? open : /^تعديل/ }));
     const form = within(screen.getAllByRole('dialog').at(-1)!);
     if (open === 'تعديل') {
       await user.clear(form.getByLabelText(/^المبلغ/));

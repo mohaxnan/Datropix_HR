@@ -11,7 +11,7 @@ import { formatSar } from '../payrollModel';
 import type { PayrollRun, RunEntry } from '../payrollTypes';
 import { useLineLabel } from '../payrollUi';
 import { LineButton, RunLine } from '../run/RunLine';
-import { RiyalText } from '../RiyalText';
+import { RiyalText, typed } from '../RiyalText';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type HalfMove, finishPlan, halfMoves, loweredNote, pointsTo, wholeOf } from './sendingModel';
 
@@ -353,7 +353,7 @@ function Found({ halves, onOpen }: { halves: LoadedHalves; onOpen: (laterId: str
         {halves.found.map(({ entry, later, laterRun }) => (
           <li key={later.id} className="flex flex-col gap-2">
             <p className="wrap-anywhere">
-              <RiyalText>{t('move.block.item', { name: lineLabel(entry), person: nameOf(entry.employee_id), rest: say(later), month: monthLabel(laterRun.month), amount: say(entry) })}</RiyalText>
+              <RiyalText>{t('move.block.item', { name: typed(lineLabel(entry)), person: typed(nameOf(entry.employee_id)), rest: say(later), month: monthLabel(laterRun.month), amount: say(entry) })}</RiyalText>
             </p>
             <div>
               <Button type="button" size="sm" variant="outline" className="max-md:h-11" onClick={() => onOpen(later.id)}>

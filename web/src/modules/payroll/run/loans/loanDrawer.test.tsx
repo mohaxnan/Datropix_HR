@@ -510,6 +510,39 @@ describe('what is not saved is never claimed', () => {
     });
   });
 
+  /** He leaves the run with an answer that never comes, or for a loan that is gone. */
+  async function leaving(answer: () => Response, only = false) {
+    let sent = false;
+    const api = await setup({
+      extra: ({ payroll }) => [
+        http.get('*/v1/loans/:id', () => (sent ? (only ? HttpResponse.error() : refuse(404, 'NOT_FOUND', [])) : undefined)),
+        http.post('*/v1/loans/:id/change-amount', () => {
+          const run = payroll.runs.find((one) => one.month === NOW)!;
+          run.calculated_at = '2031-01-01T00:00:00Z';
+          payroll.payslips.set(run.id, payroll.payslips.get(run.id)!.filter((one) => one.employee_id !== api.person.id));
+          sent = true;
+          return answer();
+        }),
+      ],
+    });
+    const { user, panel } = await three(api);
+    await user.click(panel.getByRole('button', { name: 'حفظ 3 تغييرات' }));
+    return waitFor(() => (expect(document.querySelector('[data-unread]')).not.toBeNull(), document.querySelector<HTMLElement>('[data-unread]')!));
+  }
+
+  it('a lost answer: the title does not say more than is known (q977-2)', async () => {
+    const message = await leaving(() => HttpResponse.error(), true);
+    expect(message).toHaveTextContent('لا يُعرف هل حُفظت كل التغييرات');
+    expect(message).not.toHaveTextContent('لم تُحفظ كل التغييرات');
+  });
+
+  it('a loan that is gone: nobody is sent to its page (q977-3)', async () => {
+    const message = await leaving(() => refuse(404, 'NOT_FOUND', []));
+    expect(message).toHaveTextContent('لم تعد هذه السلفة متاحة لك');
+    expect(message).toHaveTextContent('اسأل من يدير السلف');
+    expect(within(message).queryByRole('link')).toBeNull();
+  });
+
   it('read in the drawer and closed by hand: the page does not repeat it', async () => {
     const api = await setup({ extra: () => [http.post('*/v1/loans/:id/change-amount', () => refuse(409, 'CONFLICT', [{ field: 'month', code: 'PAYROLL_BUSY' }]))] });
     const { user, panel } = await three(api);

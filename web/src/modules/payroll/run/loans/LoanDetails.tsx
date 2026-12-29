@@ -41,6 +41,8 @@ interface Partly {
   whyOnPage: string;
   /** No answer came, and the loan could not be read since: whether this one was saved is not known. */
   doubt?: LoanChange;
+  /** The loan is not there any more, or not for this reader: nobody is sent to its page. */
+  gone?: boolean;
 }
 
 const REASON_MAX = 300;
@@ -107,18 +109,21 @@ export function LoanDetails({
 
   /** For the page, if the run is read again without this person and the drawer closes by itself (q974-13). */
   const forPage = (message: Partly): Unread => ({
-    title: t('unread.loan.title', { name }),
+    // Only when nothing else is left is it unknown whether everything was saved.
+    title: t(message.doubt && message.rest.length === 0 ? 'unread.loan.doubt' : 'unread.loan.title', { name }),
     body: (
       <>
         <p>{message.whyOnPage}</p>
         <Lists {...message} />
-        <p>{t('unread.loan.next')}</p>
-        <Button asChild variant="outline" size="sm" className="w-fit max-md:h-11">
-          <Link href={LOANS_PATHS.loan(loan.id)}>
-            {t('unread.loan.open')}
-            <ExternalLinkIcon aria-hidden="true" />
-          </Link>
-        </Button>
+        <p>{t(message.gone ? 'unread.loan.nextGone' : 'unread.loan.next')}</p>
+        {message.gone ? null : (
+          <Button asChild variant="outline" size="sm" className="w-fit max-md:h-11">
+            <Link href={LOANS_PATHS.loan(loan.id)}>
+              {t('unread.loan.open')}
+              <ExternalLinkIcon aria-hidden="true" />
+            </Link>
+          </Button>
+        )}
       </>
     ),
   });
@@ -157,7 +162,7 @@ export function LoanDetails({
     const kept = !['stale', 'unknown', 'gone'].includes(result.stop.reason) && applyAll(planOf(result.loan), result.rest).ok;
     setWaiting(kept ? result.rest : []);
     const doubt = result.stop.reason === 'unknown' ? result.rest[0] : undefined;
-    const message: Partly = { saved: result.saved, rest: doubt ? result.rest.slice(1) : result.rest, kept, ...whyText(result), doubt };
+    const message: Partly = { saved: result.saved, rest: doubt ? result.rest.slice(1) : result.rest, kept, ...whyText(result), doubt, gone: result.stop.reason === 'gone' };
     setPartly(message);
     setReadFailed(null);
     unread.late(forPage(message));
@@ -171,7 +176,11 @@ export function LoanDetails({
     setReadFailed(null);
     const fresh = await callApi(() => loansApi.get(client, loan.id));
     setSaving(false);
-    if (!fresh.ok) return setReadFailed(t(fresh.failure.code === 'NOT_FOUND' ? 'runLoans.why.gone' : 'runLoans.readAgainFailed'));
+    if (!fresh.ok) {
+      const gone = fresh.failure.code === 'NOT_FOUND';
+      if (gone) setPartly((prev) => prev && { ...prev, gone });
+      return setReadFailed(t(gone ? 'runLoans.readAgainGone' : 'runLoans.readAgainFailed'));
+    }
     onLoan(fresh.data);
     onSaved(null);
     setRevision((n) => n + 1);
@@ -320,13 +329,13 @@ function Lists({ saved, rest, doubt }: Pick<Partly, 'saved' | 'rest' | 'doubt'>)
   );
 }
 
-function NotAllSaved({ kept, why, doubt, readFailed, onReadAgain, ...lists }: Partly & { readFailed: string | null; onReadAgain: (() => void) | null }) {
+function NotAllSaved({ kept, why, doubt, readFailed, onReadAgain, saved, rest }: Partly & { readFailed: string | null; onReadAgain: (() => void) | null }) {
   const { t } = usePayrollTranslation();
   return (
     <InlineMessage tone="danger" role="alert">
       <div className="flex flex-col gap-2">
         <p>{why}</p>
-        <Lists {...lists} doubt={doubt} />
+        <Lists saved={saved} rest={rest} doubt={doubt} />
         {kept ? <p>{t('runLoans.keptHint')}</p> : null}
         {doubt ? (
           <Button type="button" size="sm" variant="outline" className="w-fit max-md:h-11" disabled={onReadAgain === null} onClick={() => onReadAgain?.()}>

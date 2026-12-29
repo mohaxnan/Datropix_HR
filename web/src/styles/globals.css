@@ -107,6 +107,13 @@
   }
 }
 
+@layer components {
+  /* The drawn riyal symbol in a line of text: as deep as the digits beside it need, in every size (q977-5). */
+  .riyal-sign {
+    vertical-align: -0.125em;
+  }
+}
+
 /* Printing (payslips, T-0121w): one A4 page, the app shell hidden by `print:hidden` on its parts. */
 @media print {
   @page {

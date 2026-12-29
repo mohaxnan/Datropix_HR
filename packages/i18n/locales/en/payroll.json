@@ -3801,7 +3801,8 @@
     },
     "doubtList": "Not known whether saved:",
     "readAgain": "Load the loan again",
-    "readAgainFailed": "The loan could not be loaded again. Try once more."
+    "readAgainFailed": "The loan could not be loaded again. Try once more.",
+    "readAgainGone": "This loan is not available to you any more: it was deleted, or your permissions changed."
   },
   "unread": {
     "done": "I have read this",
@@ -3812,7 +3813,9 @@
       "unknown": "No answer came for one of the changes, so we do not know whether it was saved.",
       "moved": "The loan closed before you saved, because the run changed or could not be read.",
       "next": "Open the page of the loan to see its schedule now, then repeat what was not saved if it is still needed.",
-      "open": "Open the page of the loan"
+      "open": "Open the page of the loan",
+      "doubt": "Loan of {{name}}: we do not know whether every change was saved",
+      "nextGone": "Ask whoever manages the loans before you repeat anything."
     },
     "entry": {
       "add": "“{{item}}” was not added for {{name}}",

@@ -48,7 +48,7 @@ import { MAX_PEOPLE_AN_ENTRY, peopleAt } from './runSelectionModel';
 import { entryText, useLineLabel } from './payrollUi';
 import { useSheetOvertime } from './runAttendance';
 import { useClearedErrors } from './useClearedErrors';
-import { RiyalText } from './RiyalText';
+import { RiyalText, typed as asTyped } from './RiyalText';
 import { type Unread, useUnread } from './unread';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
@@ -477,7 +477,7 @@ export function EntryDialog({
   if (run && overtime && minutes !== null) preview = t('pre.overtime', { hours: formatHours(minutes), month });
   else if (run && days !== null) preview = t(`pre.days.${values.kind}`, { days: t('payslip.days', { count: days }), month });
   else if (run && !overtime && shownName && amount !== null) {
-    preview = t(values.kind === 'DEDUCTION' ? 'pre.deduction' : 'pre.addition', { amount: formatSar(amount), month, type: shownName });
+    preview = t(values.kind === 'DEDUCTION' ? 'pre.deduction' : 'pre.addition', { amount: formatSar(amount), month, type: asTyped(shownName) });
   }
   const sameFor = (employee_id: string) =>
     findSameEntry(
@@ -575,7 +575,7 @@ export function EntryDialog({
           ) : null}
           {editing && meanwhile ? (
             <InlineMessage tone="warning" role="alert">
-              {meanwhile === 'gone' ? t('edit.gone') : <RiyalText>{t('edit.changed', { item: [lineLabel(editing), entryText(editing, t), editing.note].filter(Boolean).join(t('common.comma')) })}</RiyalText>}
+              {meanwhile === 'gone' ? t('edit.gone') : <RiyalText>{t('edit.changed', { item: [asTyped(lineLabel(editing)), entryText(editing, t), editing.note && asTyped(editing.note)].filter(Boolean).join(t('common.comma')) })}</RiyalText>}
             </InlineMessage>
           ) : null}
           {refusal?.reason === 'closed' ? (

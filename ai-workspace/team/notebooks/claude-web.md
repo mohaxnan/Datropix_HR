@@ -2172,5 +2172,5 @@
 ## 2026-12-30 — T-0279 S2: messages that outlive their drawer (branch `task/T-0279-s2c-loan-messages`)
 - A drawer inside the table can close by itself: after a reread the person is gone or the payslips fail. What says "not saved" calls `useUnread` (`payroll/unread.tsx`); the page then shows it until it is read. Its own text there: nothing may refer to the closed form.
 - Money inside a translated sentence: `<RiyalText>{t(...)}</RiyalText>`; an aria-label keeps the letters. A test then reads such a sentence with `toHaveTextContent`, not `getByText`.
-- A flex box with the icon first takes its baseline from the icon: the number has `self-baseline` in `Riyal`.
+- `Riyal` is plain inline text (no flex: copying a sentence then breaks its line). Typed text inside a `RiyalText` sentence goes through `typed(...)`.
 - The mock API runs in the page: for pictures of a failure, change the served `loansApi.ts` with a Playwright route (add a line break first, the file ends in a comment).

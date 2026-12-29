@@ -77,6 +77,8 @@ export function useUnread(message: Unread | null) {
       },
       late: (answer: Unread) => {
         if (gone.current) keep?.(answer);
+        // The drawer may close before this answer was drawn.
+        else now.current = answer;
       },
     }),
     [keep],
