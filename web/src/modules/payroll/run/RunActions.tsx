@@ -158,6 +158,11 @@ export function RunActions({
   useEffect(() => setSendRefused(0), [run.calculated_at]);
 
   const known = attendance.state.status === 'ready' ? attendance.state.data : null;
+  const sheetState = known?.state;
+  // The sheet is not open any more: if it is opened again, nothing was refused for it yet.
+  useEffect(() => {
+    if (sheetState && sheetState !== 'OPEN') setSheetRefused(0);
+  }, [sheetState]);
   const refusedLate = late?.step === 'refused' ? late : null;
   /** Refused, and the sheet is open: calculating again comes after confirming it. */
   const waitsForSheet = known ? known.state === 'OPEN' && (sheetRefused > 0 || refusedLate?.sheet === true) : sheetRefused > 0;

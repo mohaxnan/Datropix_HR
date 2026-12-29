@@ -65,7 +65,7 @@ import { useIdSearch } from '../useIdSearch';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { hasDayChanges, paidDaysText } from '../WorkDays';
 import { Pager } from './Pager';
-import { ownWarnings } from './payNotes';
+import { ownWarnings, signWarnings } from './payNotes';
 import { type Person, PersonButton, PickAll, PickBar, PickOne, type Picking } from './picking';
 import { RowNote, RowNoteProvider, type RowNotes } from './RowNote';
 import type { RunData } from './runData';
@@ -375,10 +375,10 @@ export function EmployeesTable({
     ...(moneyOnly || inDoubt > 0 ? [{ name: 'money', label: t('money.only', { n: inDoubt }), on: moneyOnly, set: setMoneyOnly }] : []),
   ];
 
-  /** Everything to know about one pay before its figures; the person's panel says it in full. */
+  /** What to know about one pay before its figures; the person's panel says everything. */
   const notesOf = (payslip: Payslip): RowNotes => {
     const id = payslip.employee_id;
-    const own = ownWarnings(payslip);
+    const own = signWarnings(payslip);
     const money = moneyWarnings(payslip);
     const noBank = people.get(id)?.payment_method === 'NO_BANK_ACCOUNT' && !own.includes('NO_IBAN') && !factColumns.includes('payment') ? factOf(id, 'payment') : null;
     const days = payslip.work_days && hasDayChanges(payslip.work_days) && !factColumns.includes('workDays') ? daysOf(payslip) : null;

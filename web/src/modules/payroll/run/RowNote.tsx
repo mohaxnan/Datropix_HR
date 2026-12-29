@@ -18,8 +18,8 @@ export interface RowNotes {
 export const RowNoteProvider = ({ children }: { children: ReactNode }) => <Tooltip.Provider delayDuration={150}>{children}</Tooltip.Provider>;
 
 /**
- * Everything the calculation says about one person, behind one small sign beside his name: under the pointer, at the
- * keyboard's focus and at a tap. His panel says the same in full.
+ * What the calculation says about one person's pay, behind one small sign beside his name: under the pointer, at the
+ * keyboard's focus and at a tap. His panel says everything.
  */
 export function RowNote({ name, notes: { money, general, facts } }: { name: string; notes: RowNotes }) {
   const { t } = usePayrollTranslation();

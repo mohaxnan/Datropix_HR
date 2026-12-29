@@ -3126,7 +3126,7 @@
       "OPEN": "Waiting",
       "CONFIRMED": "Confirmed",
       "CHANGED": "Changed",
-      "LIVE": "Not confirmed",
+      "LIVE": "No confirmation",
       "NONE": "No effect",
       "details": "Attendance details in this run",
       "titles": {

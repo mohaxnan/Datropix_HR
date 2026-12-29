@@ -1,5 +1,5 @@
 import { ArrowRightIcon, CalculatorIcon, CalendarDaysIcon, InfoIcon, LandmarkIcon, ListChecksIcon, ListIcon, PlusIcon, Trash2Icon, UploadIcon } from 'lucide-react';
-import { type RefObject, Suspense, lazy, useRef, useState } from 'react';
+import { type RefObject, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { useApiClient } from '@/lib/api';
@@ -90,6 +90,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const [calculating, setCalculating] = useState(false);
   const [calculateFailure, setCalculateFailure] = useState<ApiFailure | null>(null);
   const [lateChanges, setLate] = useState<LateChanges | null>(null);
+  // Calculated again, also by somebody else: a later change must not bring the old refusal back.
+  useEffect(() => setLate((prev) => (prev?.step === 'refused' ? null : prev)), [run.calculated_at]);
   const late = lateNow(lateChanges, run);
   const refused = late?.step === 'refused' ? late : null;
   const request = useRunRequest(run);

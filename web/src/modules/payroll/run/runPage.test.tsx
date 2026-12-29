@@ -333,6 +333,24 @@ describe('the rows (T-0278 S2)', () => {
     expect(await rowNote(user, row(second!.employee_id))).toHaveTextContent(/آيبان|بنك/);
   });
 
+  it('no sign for a warning that changed no pay; every other one keeps it, a code nobody knows too', async () => {
+    const api = setup();
+    const [quiet, unknown, left, both] = api.slips();
+    api.slips().forEach((slip) => (slip.warnings = []));
+    quiet!.warnings = ['ATTENDANCE_NOT_PRICED'];
+    unknown!.warnings = ['A_NEW_WARNING'];
+    left!.warnings = ['ATTENDANCE_LEFT_OUT'];
+    both!.warnings = ['ATTENDANCE_NOT_PRICED', 'NO_IBAN'];
+    const { user } = api.show();
+    await table();
+    const signs = ({ employee_id }: { employee_id: string }) => within(document.querySelector<HTMLElement>(`tr[data-employee="${employee_id}"]`)!).queryAllByRole('button', { name: /تنبيه/ });
+    expect(signs(quiet!)).toEqual([]);
+    for (const one of [unknown!, left!, both!]) expect(signs(one)).toHaveLength(1);
+    // It is still said before sending.
+    await user.click(await screen.findByRole('button', { name: 'إرسال المسير للموافقة' }));
+    expect(await within(await screen.findByRole('dialog')).findByText(/في الحضور ما لم يغيّر الرواتب/)).toBeVisible();
+  });
+
   it('an item somebody does not have is 0.00; amounts that were withheld are never shown as nothing', async () => {
     const api = setup();
     const [first, second] = api.slips();

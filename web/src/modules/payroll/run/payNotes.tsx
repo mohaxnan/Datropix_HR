@@ -15,6 +15,15 @@ const SAID_BY_CHIP = 'ATTENDANCE_NOT_CONFIRMED';
 export const ownWarnings = ({ warnings }: Pick<Payslip, 'warnings'>): string[] =>
   warnings.filter((code) => code !== SAID_BY_CHIP && !ABOUT_THE_MONTH.some((one) => one === code));
 
+/**
+ * Warnings about something that moved no pay: no sign in the table. The run notes, the dialog before sending and the
+ * person's panel say them. Only what is listed here: a code this version does not know keeps its sign.
+ */
+const CHANGED_NO_PAY: ReadonlySet<string> = new Set(['ATTENDANCE_NOT_PRICED']);
+
+/** The warnings that put a sign beside the name. */
+export const signWarnings = (payslip: Pick<Payslip, 'warnings'>): string[] => ownWarnings(payslip).filter((code) => !CHANGED_NO_PAY.has(code));
+
 /** What the calculation says about the run as a whole; each is said once, never per person. */
 export interface PayNotesOfRun {
   /** Where attendance came from, or that there was none: behind the attendance chip and before sending. */

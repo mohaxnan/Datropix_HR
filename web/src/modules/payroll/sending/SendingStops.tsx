@@ -65,6 +65,11 @@ export function useSendingStops({ id, status, calculated_at, needs_recalculation
   }, [refresh, calculated, status, calculated_at, needs_recalculation]);
   // Calculated again: the refusal was about the old numbers.
   useEffect(() => setRefused(null), [calculated_at]);
+  // Nobody stops it any more: whoever stops it later was not the reason of that refusal.
+  const nobody = items?.length === 0;
+  useEffect(() => {
+    if (nobody) setRefused(null);
+  }, [nobody]);
   const refuse = useCallback((at: 'send' | 'lock') => setRefused((prev) => ({ at, count: (prev?.count ?? 0) + 1 })), []);
   return { items, allowed, failed, refused, refresh, refuse };
 }
