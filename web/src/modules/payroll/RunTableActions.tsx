@@ -235,7 +235,7 @@ export function RunTableActions({
       {/* The tabs, the pages and the last row show how many there are; a search or a filter is said to everybody. */}
       <p className={partTotal && shown.length > 0 ? 'mb-3 text-sm text-muted-foreground' : 'sr-only'} role="status">
         <span>{t('table.count', { shown: shown.length, total: all.length })}</span>
-        {partTotal && shown.length > 0 ? <> <span>{t('view.partNote')}</span></> : null}
+        {partTotal && shown.length > 0 ? <>{'. '}<span>{t('view.partNote')}</span></> : null}
       </p>
       <div role="status" className="text-sm not-empty:mb-3">
         {answer && 'done' in answer ? (

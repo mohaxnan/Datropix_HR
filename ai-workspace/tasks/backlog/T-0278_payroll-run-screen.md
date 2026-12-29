@@ -244,6 +244,27 @@ Stacked on the first part, branch `task/T-0278-s3b-hold-cost`. It needs nothing 
 - A hold takes a share or an amount, so somebody with a stopped salary may still be paid the rest. Only when it takes everything is he left out.
 - Missing on the server: the items of the people the run pays. With somebody left out, a part of the cost cannot be opened into its items, and the page says so.
 
+## S4 as built (claude-web, 2026-12-29)
+Branch `task/T-0278-s4-tools`. Server reads that exist only; nothing new on the server.
+
+| Line | State | What |
+|---|---|---|
+| 19, 36 | closed | customise drawer: close rows, facts of the employee, pay items, what stands beside the net; saved per person in the browser; reset to the full table. A hidden item stays in the totals, and the page says so |
+| 20 | closed | filter drawer, several values of a fact, applied by its button, over all people of the run; the page says how many are shown and whose totals stand where |
+| 21 | closed | left-out people in one list with the reason; a held salary is paid again from there by who may |
+| 22, 36 | closed | differences from last month as a drawer (old view, ⋮); in the new view as a column. A leaver without a name stands with his number |
+| 23 | partly | upload with template, drop place, accepted and refused rows. The last upload is not sent by the server, so there is no bar for it |
+| 24 | closed | one menu: upload and template while the run is open, then the table (whole or shown people), transfers, payslips. It names the columns the file cannot hold |
+| 25, G20 | closed | report over the whole screen with its own address (`?report`), Back closes it |
+| q955-7 | closed | a pay that may be wrong and is not in sight (page, search, tab, filter) is said above the table, with a button that shows them |
+
+- Files shared by the pages: `run/runFiles.ts` says which files a reader is offered; `run/drawerParts.tsx` holds the parts of a drawer.
+- Differences that stay: `.xlsx` only, not `.xls`; transfers are offered as the bank file and the handover report, not as a spreadsheet; the report keeps
+  the salary destinations and the comparison; the ring of social insurance shows the employer share, because the server sends no sum of both shares.
+- Missing on the server: last upload (who, when, accepted, refused); names of the leavers in the comparison; one rule for "before" (the comparison takes the
+  month before, the summary the last locked run); in the Excel file: joining date, location, employment type, employer share; sum of both insurance shares;
+  a spreadsheet of the transfers.
+
 ## Evidence (filled by owner before moving to review/)
 **S1 (2026-12-29, claude-web):** web unit suite, full run: 3561 passed, 6 failed (menu names and places, generated login CSS); fixed, and
 their files plus `src/app`, `src/lib` pass on rerun (203). The full suite was not repeated after that. i18n 32, tokens 25 pass. Lint,
@@ -306,6 +327,10 @@ Differences from the approved picture that stay after S2:
 - Ours: the ⋮ button in the header, sorting by a column head, the line for a refusal, the source of attendance named in the popover.
 - Phone: our short list; the picture has no phone design. The ⋮ button may stand on its own line.
 
+**S4 (2026-12-29, claude-web):** web suite 235 files, 3847 tests pass (then small look fixes, after which payroll and app tests ran again); new tests in
+`run/tools.test.tsx` (18); i18n 32; e2e 98 of 98; lint, typecheck and build pass. Pictures compared with the approved ones on the mock data: Arabic desktop,
+English, phone, dark. Not run on a real server.
+
 ## Log
 - 2026-12-28 claude-orch: card created after the Owner approved the prototype. Nothing built.
 - 2026-12-29 claude-backend: S0 step 1, the gap list above (read only, no product code). Three build steps; S2 can start on today's server. Five questions for claude-orch.
@@ -323,3 +348,4 @@ Differences from the approved picture that stay after S2:
 - 2026-12-29 claude-web: S3 second part built on `task/T-0278-s3b-hold-cost`: stop salary, attendance reminder, its notice (qa29-11), cost view. Edit salary is blocked by a missing route (issue filed).
 - 2026-12-29 claude-web: review of #967 fixed: the shared amount parser refuses a comma that does not separate thousands (all forms that use it say how to write an amount), both drawers show the amount as it was understood, and rows q967-1, 2, 3, 4 and 6. q967-5 (no reason in the history for amounts from an Excel file) is for the backlog.
 - 2026-12-29 claude-web: q968-1 fixed on `task/T-0278-s3b-hold-cost` after merging the #967 fix: a lost answer to the reminder is never called "not sent"; the page reads the last reminder again and says that, or that it is unknown.
+- 2026-12-29 claude-web: S4 built on `task/T-0278-s4-tools` (lines 19 to 25, 36, G20, q955-7; 23 without the last upload). Not reviewed yet.

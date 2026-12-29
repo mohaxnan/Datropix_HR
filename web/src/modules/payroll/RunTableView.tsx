@@ -1,4 +1,4 @@
-import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon, EllipsisVerticalIcon, FunnelIcon, SlidersHorizontalIcon, XIcon } from 'lucide-react';
+import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon, Columns3Icon, EllipsisVerticalIcon, FileDiffIcon, FunnelIcon, SlidersHorizontalIcon, XIcon } from 'lucide-react';
 import { type ReactNode, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -175,8 +175,8 @@ export function TableTools({
               }}
             >
               {/* A phone has one column: there is nothing to choose. */}
-              {wide ? <DropdownMenuItem onSelect={() => { next.current = onCustomise; }}>{t('tools.moreColumns')}</DropdownMenuItem> : null}
-              <DropdownMenuItem onSelect={() => { next.current = onDifferences; }}>{t('tools.differences.open')}</DropdownMenuItem>
+              {wide ? <DropdownMenuItem onSelect={() => { next.current = onCustomise; }}><Columns3Icon aria-hidden="true" />{t('tools.moreColumns')}</DropdownMenuItem> : null}
+              <DropdownMenuItem onSelect={() => { next.current = onDifferences; }}><FileDiffIcon aria-hidden="true" />{t('tools.differences.open')}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         ) : wide ? (

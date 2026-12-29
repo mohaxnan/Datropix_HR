@@ -2143,3 +2143,9 @@
 
 ## 2026-12-29 — T-0116: one reader for typed numbers (branch `task/T-0116-number-readers`)
 - Any number a person types goes through `readUnits` / `readDecimal` in `web/src/lib/numbers.ts` with the limits of the form; no new regex. `@/test/typedNumbers` holds the inputs every such form is tested with.
+
+## 2026-12-29 — T-0278 S4: tools of the run page (branch `task/T-0278-s4-tools`)
+- `run/runPageTestKit.ts` also opens customise, filter, export and report (`toggleColumns`, `filterBy`, `exportTable`, `exportChoices`); no test names those buttons itself.
+- The report lives in the address (`?report`): a test that unmounts with it open finds it open again. Close it first.
+- Our lint reads a prop named `color` as an SVG colour: name it `tone`.
+- Mock mode answers in the page, not over the network: to photograph rare data, patch the mock module with Playwright `page.route`.

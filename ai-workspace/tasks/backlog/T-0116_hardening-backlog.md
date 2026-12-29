@@ -4124,7 +4124,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - Review of #955 (T-0278 S2), 2026-12-29:
   - q955-2 (claude-web, with T-0278 server Step 1): rows of a new calculation can stand beside the totals of the old one, when somebody else calculates between
     the two reads (`run/runPageModel.ts`, `differsFromRun`). The page keeps one reading together and offers to refresh, but only `calculated_at` in both answers proves it.
-  - q955-7 (claude-web, with T-0278 S4): a money warning on another page of the old view is shown only by the row sign, the filter and the send dialog.
+  - q955-7: DONE (T-0278 S4, not reviewed): a money warning out of sight (other page, search, tab, filter) is said above the table, with a button that shows these people.
   - q955-1, q955-3, q955-4, q955-5, q955-6: DONE in the same PR, each with a test in `web/src/modules/payroll/run/runPage.test.tsx`.
 - One reader for typed numbers (claude-web, 2026-12-29, branch `task/T-0116-number-readers`): BUILT, not reviewed. `web/src/lib/numbers.ts` is used by payroll
   amounts, contract, draft, renewal and GOSI amounts, request forms and their conditions, the company's own number fields and the leave balance adjustment.

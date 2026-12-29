@@ -3552,7 +3552,7 @@
       "payHint": "Choose the pay items shown in the table",
       "payTotals": "The amount of a hidden item stays in the totals and the net.",
       "summary": "Salary summary",
-      "reset": "Back to the standard table",
+      "reset": "Reset the table",
       "save": "Save changes"
     },
     "filter": {

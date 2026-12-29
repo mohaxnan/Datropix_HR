@@ -278,7 +278,7 @@ function Shares({ summary }: { summary: RunSummaryData }) {
         group="GOSI"
         title={t('tools.report.gosi')}
         tone="purple"
-        slices={[...employer, ...employee.map((item) => ({ ...sliceOf(item), label: t('tools.report.gosiEmployee') }))]}
+        slices={[...(employer.length === 1 ? employer.map((slice) => ({ ...slice, label: t('runSummary.group.EMPLOYER') })) : employer), ...employee.map((item) => ({ ...sliceOf(item), label: t('tools.report.gosiEmployee') }))]}
         total={totals.employer}
         totalLabel={t('runSummary.group.EMPLOYER')}
       />
@@ -340,7 +340,7 @@ function Ring({ group, title, tone, slices, total, totalLabel }: { group: Summar
             <li key={key} className="flex items-center gap-2.5 py-2.5">
               <span className={cn('size-2.5 shrink-0 rounded-badge', RING[tone].dot, shade(index))} aria-hidden="true" />
               <span className="min-w-0 grow wrap-anywhere">
-                {label} <span className="text-xs text-muted-foreground">{t('amount.people', { count: people })}</span>
+                {label} <span className="text-xs whitespace-nowrap text-muted-foreground">{t('amount.people', { count: people })}</span>
               </span>{' '}
               <span className="font-semibold">
                 <Sar halalas={amount} />
@@ -361,7 +361,7 @@ const cellClasses = 'px-1.5 py-2.5 text-start tabular-nums';
 function ReportTable({ caption, heads, children }: { caption: string; heads: readonly string[]; children: ReactNode }) {
   return (
     <div className="overflow-x-auto">
-      <table data-own-rows="" className="w-full text-sm">
+      <table data-own-rows="" className="w-full text-sm max-sm:text-xs">
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr className="border-b border-border">
