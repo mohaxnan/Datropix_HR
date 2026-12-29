@@ -810,3 +810,32 @@ async fn an_opened_month_still_keeps_its_people_in_their_pay_group() {
     refused(placed, "from_month", "MONTH_OPENED");
     w.db.drop_database().await;
 }
+
+/// A reschedule can still put an installment into the month of a sent run (T-0116, l951-1). Nothing is lost or taken
+/// twice: the lock is refused and says whose loan changed, the run goes back, and calculated and sent again it takes the
+/// installment once.
+#[tokio::test]
+async fn a_reschedule_into_a_sent_month_is_calculated_again_and_taken_once() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let plan = loan(&w, 3, "2027-01").await;
+    let now = skip(&w, &plan, "2027-01").await.unwrap();
+    let run = calculated_run(&w, "2027-01").await;
+    let sent = payroll::runs::review(&w.payroll, &hr, &meta(), run).await;
+    let request = sent.unwrap().approval_request_id.unwrap();
+    // What this slice adds is refused while the run is sent.
+    refused(undo(&w, &now, "2027-01").await, "month", "MONTH_CLOSED");
+    let now = reschedule_from(&w, &now, "2027-01").await.unwrap();
+    assert_eq!(first_open(&now), "2027-01");
+    decide_all(&w.payroll.attendance.approvals, &w, request, &[&w.owner]).await;
+    drain(&w).await;
+    let locked = payroll::runs::lock(&w.payroll, &hr, &meta(), run).await;
+    assert_inputs_changed(&locked.unwrap_err());
+    assert_eq!(run_status(&w, run).await, RunStatus::Calculated);
+    assert_eq!(loan_of(&w, plan.id).await.outstanding.halalas(), 150_000);
+    assert_eq!(recalculate_and_lock(&w, run).await, Some(50_000));
+    assert_eq!(loan_of(&w, plan.id).await.outstanding.halalas(), 100_000);
+    let months = ["2027-02", "2027-03", "2027-04"];
+    assert_eq!(deducted(&w, plan.id, &months).await, [500, 500, 0]);
+    w.db.drop_database().await;
+}

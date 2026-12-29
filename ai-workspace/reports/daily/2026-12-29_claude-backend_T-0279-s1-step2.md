@@ -14,8 +14,8 @@ the payroll port that locks the runs first, API, contract, client, texts of the 
 migration 0124, `contracts/openapi.yaml`, the generated client, `payroll.json` in both languages, `tests/isolation`, the db fixtures, the restore-drill seed.
 
 ## Test numbers (local, PostgreSQL 17)
-loans 39 · eos 162 (55 in `loans_lifecycle_db`, 28 of them new) · payroll 201 unit and 263 database · db `isolation`, `catalog`, `sql_text_scan`, `roles` 27 ·
-isolation suite 38 · api permission matrix 9, money types 1, loan and payroll api 8 · contract ci green · i18n 32 · payroll skip pages 40.
+loans 39 · eos 174 (67 in `loans_lifecycle_db`, 40 of them new) · payroll 201 unit and 263 database · db `isolation`, `catalog`, `sql_text_scan`, `roles` 27 ·
+isolation suite 38 · api permission matrix 9, money types 1, loan and payroll api 8 · contract ci green · i18n 32 · payroll skip and delete pages 48.
 Twelve guards were switched off one by one; each time at least one test failed.
 Not run: the whole api and web suites, the restore drill, e2e.
 
@@ -27,6 +27,8 @@ A payroll month opened and skipped again also lists what its earlier skip moved 
 recorded and was deducted again. The same run is not deleted while such an installment waits (409 SKIP_MOVED_LOANS), for the same reason.
 `eos/tests/loan_months/sequences.rs` plays generated sequences of all these steps against a model of the money; it finds each of the three faults when its
 fix is switched off. One accepted gap: T-0116 l951-6.
+800 more seeds locally (24,934 steps, 14.4 minutes) found one more bug, fixed here: an early payment of a skipped amount was refused as too small when a
+new plan had put an installment into the skipped month.
 
 ## Issues Encountered
 Rows l951-1 and l951-2 in T-0116 (postpone / reschedule and a sent run; new plans and skipped months).

@@ -79,6 +79,14 @@ impl State {
         self.of(loan).filter(|r| r.status == "SCHEDULED").collect()
     }
 
+    /// What is due of `loan` by the month of `run` and `run` does not hold.
+    fn missed(&self, loan: Uuid, run: &Run) -> i64 {
+        let due = self.open(loan).into_iter().filter(|r| r.month <= run.month);
+        due.filter(|r| r.payroll_run_id != Some(run.id))
+            .map(|r| r.amount)
+            .sum()
+    }
+
     /// How many installments stand in a month that has one already.
     fn doubled(&self, loan: Uuid) -> usize {
         let stands = self.of(loan).filter(|r| r.status != "CANCELLED");
@@ -173,8 +181,6 @@ struct Game {
     /// Taken outside and on no list any more: a new plan and a deleted run (T-0116, l951-6), or settled on the loan
     /// before the month was skipped again.
     unlisted: (usize, usize),
-    /// A loan got a new plan since the run was calculated and sent.
-    planned_since_sent: bool,
     /// Locks that refused such a run, so it was calculated and sent again (T-0116, l951-1).
     sent_again: usize,
 }
@@ -218,10 +224,10 @@ impl Game {
         };
         let count = 2 + i32::try_from(dice.below(3)).unwrap();
         add(&loan(&w, count, "2027-01").await, w.senior);
-        if seed % 2 == 0 {
+        if seed.is_multiple_of(2) {
             add(&paid(&w, 90_000, 3, "2027-02").await, w.senior);
         }
-        if seed % 3 == 0 {
+        if seed.is_multiple_of(3) {
             let id = other_loan(&w).await;
             add(&loan_of(&w, id).await, w.junior);
         }
@@ -235,7 +241,6 @@ impl Game {
             skipped_again: 0,
             refunded: 0,
             unlisted: (0, 0),
-            planned_since_sent: false,
             sent_again: 0,
         }
     }
@@ -349,7 +354,6 @@ impl Game {
         counts.1 += usize::from(did.is_some());
         let line = self.log.last_mut().unwrap();
         line.push_str(if did.is_some() { ": done" } else { ": refused" });
-        self.planned_since_sent |= matches!(did, Some(Did::Replanned));
         let after = self.state().await;
         self.follow(loan, did, &before, &after)?;
         for (l, doubled) in self.loans.iter().zip(doubled) {
@@ -359,6 +363,15 @@ impl Game {
                 planned || after.doubled(l.id) <= doubled,
                 "a month got two installments"
             );
+            // A reschedule does not refuse the month of a sent run either (T-0116, l951-1). Every other step must.
+            let rescheduled = planned && step == Step::Reschedule;
+            for run in before.runs.iter().filter(|r| r.status == "REVIEWED") {
+                ensure!(
+                    rescheduled || after.missed(l.id, run) <= before.missed(l.id, run),
+                    "an installment came into {}, which was sent",
+                    month(run.month)
+                );
+            }
         }
         self.unmoved(&before, &after)?;
         self.balanced(&after).await?;
@@ -613,9 +626,7 @@ impl Game {
         if accepted(calculated)?.is_none() {
             return Ok(None);
         }
-        let sent = accepted(payroll::runs::review(&w.payroll, &hr, &meta(), run.id).await)?;
-        self.planned_since_sent &= sent.is_none();
-        Ok(sent)
+        accepted(payroll::runs::review(&w.payroll, &hr, &meta(), run.id).await)
     }
 
     /// Everyone approves the sent run and HR locks it; the refusal, or None when it is locked.
@@ -640,9 +651,10 @@ impl Game {
         }
         let state = self.state().await;
         let mut refused = self.approve_and_lock(run.id).await?;
-        // A new plan can put an installment into the month of a sent run (T-0116, l951-1). The lock refuses it and takes
-        // nothing; HR calculates and sends the run again, and then it locks.
-        if self.planned_since_sent && refused.as_deref() == Some("INPUTS_CHANGED") {
+        // A reschedule can put an installment into the month of a sent run (T-0116, l951-1; `turn` allows it to no other
+        // step). The lock refuses the run and takes nothing; HR calculates and sends it again, and then it locks.
+        let missed = self.loans.iter().any(|l| state.missed(l.id, run) > 0);
+        if missed && refused.as_deref() == Some("INPUTS_CHANGED") {
             let unchanged = self.state().await.rows == state.rows;
             ensure!(unchanged, "a refused lock changed the loans");
             ensure!(self.send(run).await?.is_some(), "not sent again");
@@ -981,12 +993,18 @@ async fn loan_lines(w: &World, run: Uuid, employee: Uuid) -> i64 {
 }
 
 /// Plays the seeds `first..last` and says how often each step was accepted.
+#[allow(
+    clippy::print_stdout,
+    reason = "how often each step was accepted, read with --nocapture"
+)]
 async fn play(first: u64, last: u64) {
     let started = std::time::Instant::now();
     let mut tally: BTreeMap<Step, (usize, usize)> = BTreeMap::new();
     let mut failed = Vec::new();
     let (mut again, mut refunded, mut steps, mut unlisted, mut sent) = (0, 0, 0, (0, 0), 0);
     for seed in first..last {
+        // Shown when the test fails: a panic below names no seed.
+        println!("playing seed {seed}");
         let mut game = Game::new(seed).await;
         let mut result = Ok(());
         for _ in 0..STEPS {
@@ -1018,7 +1036,8 @@ async fn play(first: u64, last: u64) {
     }
     println!(
         "seeds {first}..{last}: {steps} steps in {:?}; months skipped again {again}, seeds with money given back \
-         {refunded}; on no list any more (new plan and run deleted, settled on the loan) {unlisted:?}; runs sent again after a new plan {sent}; accepted/tried {tally:?}",
+         {refunded}; on no list any more (new plan and run deleted, settled on the \
+         loan) {unlisted:?}; runs sent again after a reschedule {sent}; accepted/tried {tally:?}",
         started.elapsed()
     );
     assert!(
