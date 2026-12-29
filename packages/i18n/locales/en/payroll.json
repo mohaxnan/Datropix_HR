@@ -100,7 +100,7 @@
     "point2": "A mistake found later is corrected from the employee's payslip, and its difference goes into the run of a later month.",
     "confirm": "Yes, lock the run",
     "refusedTitle": "The run was not locked and went back to Calculated.",
-    "point3": "Only someone with the right to reopen runs can reopen it, with a written reason. It is not reopened when a salary payment from it was recorded, a payslip of it was corrected, a later month's run of the same legal entity was sent for approval, or its lock deducted loan installments, penalties, custody charges or a court-ordered salary hold."
+    "point3": "Only someone with the right to reopen runs can reopen it, with a written reason. It is not reopened when a salary payment from it was recorded, a payslip of it was corrected, a later month's run of the same legal entity was sent for approval, or its lock deducted loan installments, penalties, custody charges or a court-ordered salary hold, or gave penalty amounts back."
   },
   "send": {
     "busy": "Data that affects the pay of this run is being changed right now, so it was not sent for approval and nothing in it changed. Wait a moment, then press “Yes, send for approval” again.",
@@ -2548,7 +2548,7 @@
     "laterRuns": "Open runs of later months need a new calculation.",
     "versionKept": "The payslips of the locked version are kept as they were and can be read later from the run page.",
     "whenNot": "When the run stays locked",
-    "whenNotText": "A run is not reopened when a salary payment from it was recorded, a payslip of it was corrected, a later month's run of the same legal entity was sent for approval, or its lock deducted loan installments, penalties, custody charges or a court-ordered salary hold. Then correct the wrong payslip instead.",
+    "whenNotText": "A run is not reopened when a salary payment from it was recorded, a payslip of it was corrected, a later month's run of the same legal entity was sent for approval, or its lock deducted loan installments, penalties, custody charges or a court-ordered salary hold, or gave penalty amounts back. Then correct the wrong payslip instead.",
     "reason": "Reason for reopening",
     "reasonHint": "Say what is wrong and what will be corrected. The reason is shown in the audit log only.",
     "reasonHintBank": "Say what is wrong and what will be corrected, and what happens to the bank file that was exported. The reason is shown in the audit log only.",
@@ -3882,8 +3882,8 @@
     "readAgainGone": "This loan is not available to you any more: it was deleted, or your permissions changed.",
     "keptClosed": "The rest cannot be saved from here now, because the run was sent or locked.",
     "noRight": "You do not have the right to manage loans, so you can read the loans here but not change them.",
-    "putOff": "This month's installment was not deducted: with it, the deductions would be more than half the wage due (Article 93), so it moves to the next run.",
-    "putOffPart": "Not everything due on this loan was deducted: with it, the deductions would be more than half the wage due (Article 93), so the rest moves to the next run.",
+    "putOff": "This month's installment was not deducted: installments are taken in order up to half the wage due (Article 93). The one that does not fit, and every one after it, moves to the next run.",
+    "putOffPart": "Not everything due on this loan was deducted: installments are taken in order up to half the wage due (Article 93). The one that does not fit, and every one after it, moves to the next run.",
     "titleAmount": "{{kind}} of {{amount}} SAR",
     "titleMonth": "{{title}}, from {{month}}",
     "noEmployee": "A user without an employee record"

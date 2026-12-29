@@ -283,7 +283,7 @@ describe('one person', () => {
     await user.click(total);
     expect(total).toHaveAttribute('aria-expanded', 'true');
     const parts = panel.getByText('الأجور والبدلات').closest('dl')!;
-    expect([...parts.querySelectorAll('dt')].map((one) => one.textContent)).toEqual(['الأجور والبدلات', 'الإضافات', 'الاستقطاعات']);
+    expect([...parts.querySelectorAll('dt')].map((one) => one.textContent)).toEqual(['الأجور والبدلات', 'الإضافات', 'الخصومات']);
     expect(parts).toHaveTextContent(formatSar(api.slip(0).deduction_amount));
 
     const data = panel.getByRole('region', { name: 'بيانات الموظف' });
@@ -724,7 +724,7 @@ describe('on a phone, where the table has no column for an item', () => {
   it('its add form says the amount that will be saved', async () => {
     const api = await setup();
     const { user } = api.show();
-    await user.click((await api.row(1)).getByRole('button', { name: /^أضف: استقطاع/ }));
+    await user.click((await api.row(1)).getByRole('button', { name: /^أضف: خصم/ }));
     const form = within(await screen.findByRole('dialog'));
     await user.type(form.getByLabelText(/^المبلغ/), '1250.5');
     expect(form.getByText(/^المبلغ الذي سيُحفظ/)).toHaveTextContent('المبلغ الذي سيُحفظ: 1,250.50 ر.س');

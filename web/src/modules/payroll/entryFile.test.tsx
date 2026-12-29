@@ -21,7 +21,7 @@ vi.setConfig({ testTimeout: 30_000 });
 const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 const READER = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead]);
 const FILE = '*/v1/payroll/runs/:runId/entries-excel';
-const OPEN = 'رفع إضافات واستقطاعات';
+const OPEN = 'رفع إضافات وخصومات';
 
 const refusal = (status: number, code: string, details: Array<{ field: string; code: string }> = []) =>
   HttpResponse.json({ error: { code, message: 'x', request_id: null, details } }, { status });
@@ -73,7 +73,7 @@ describe('entries from one Excel file', () => {
 
     await pick(user, file([0, 'إضافة,مكافأة نجاح,500,,'], [1, 'حسم,عجز الصندوق,150.5,,'], [2, 'وقت إضافي,,,90,'], ['X99', 'إضافة,مكافأة نجاح,1.234,,']));
     const ready = within(await dialog().findByRole('region', { name: '3 صفوف جاهزة للحفظ' }));
-    expect(ready.getByText(/^إضافات:/).parentElement).toHaveTextContent('إضافات: 500.00 ر.س · استقطاعات: 150.50 ر.س · عمل إضافي: 1:30 ساعة');
+    expect(ready.getByText(/^إضافات:/).parentElement).toHaveTextContent('إضافات: 500.00 ر.س · خصومات: 150.50 ر.س · عمل إضافي: 1:30 ساعة');
     expect(ready.getByText(paid[0]!.full_name_ar)).toBeInTheDocument();
     expect(ready.getAllByText(/اسم جديد/)).toHaveLength(2);
     const refused = within(dialog().getByRole('region', { name: 'صف واحد مرفوض' }));

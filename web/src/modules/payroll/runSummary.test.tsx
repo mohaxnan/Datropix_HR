@@ -183,7 +183,7 @@ describe('the run summary states', () => {
     const client = createMockApiClient([http.get(`*${SUMMARY}`, () => HttpResponse.json(withheld))]);
     renderScreen(<Panel run={api.run} outdated={false} />, { client });
     const totals = within(await screen.findByRole('region', { name: 'الإجماليات' }));
-    expect(totals.getByText('إجمالي الاستقطاعات').nextSibling).toHaveTextContent(sar(data.totals.deductions));
+    expect(totals.getByText('إجمالي الخصومات').nextSibling).toHaveTextContent(sar(data.totals.deductions));
     expect(document.querySelector('[data-report-figure="net"]')).toHaveTextContent(sar(data.totals.net));
     // The cost is a figure of the payroll right: the server left it out.
     expect(document.querySelector('[data-report-figure="cost"]')).toBeNull();

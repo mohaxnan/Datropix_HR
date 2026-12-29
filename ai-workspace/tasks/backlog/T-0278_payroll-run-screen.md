@@ -283,6 +283,11 @@ Branch `task/T-0278-s6-edit-salary`, on main with #970. Closes line 17. The row 
 - While it is being saved every field is locked; nothing is sent when the pay on the screen is not of the date in the field (B2).
 - Every payroll form in the side drawer asks before typed values are dropped by Escape, a press outside or its buttons (q978-1). The centred dialogs do not ask.
 - Pasted amounts: full-width digits, hidden marks around the number and the riyal on one side are read; anything doubtful is refused (q978-3, `lib/numbers.ts`).
+  What is taken is what the field shows (B3): an ordinary space only in plain Latin digits without marks or riyal, no digits of two kinds, no point that touches
+  the first digit.
+- An allowance that goes on with another amount from the next day is not said to end (q978-4).
+- The word is «الخصومات» again, as in the approved design; «الاستقطاعات» only over the ring of the report. The loan drawer is «خصومات القروض».
+- The review rows q979-1 to -4 and -6 are fixed in #979, together with these words.
 - After saving: his row has a sign, and the run asks for a calculation. Later dates that moved and other runs to calculate are listed.
 - A lost answer: his pay is read again. Seen there = saved; not seen or not readable = "not known", with "check again". Saving again never records twice, because
   the version of the first try is gone.
@@ -410,3 +415,4 @@ file of the server was not made. Not run on a real server.
 - 2026-12-30 claude-web: S4 review rows fixed after merging main (#971, #973) and #975, see "S4 as built".
 - 2026-12-30 claude-web: S6 (edit salary, line 17, q970-8) built on `task/T-0278-s6-edit-salary`. Not reviewed yet.
 - 2026-12-30 claude-web: review of #978: B1, B2, q978-1, q978-2, q978-3 fixed, see "S6 as built"; main with #976 and #977 merged. Second look needed.
+- 2026-12-30 claude-web: second look: B3, q978-4, q978-5 fixed (`526628b85`). #978 merged (07ab67550). Words of the approved design and q979-1, -2, -3, -4, -6 go into #979.

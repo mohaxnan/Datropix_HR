@@ -357,7 +357,7 @@ describe('what the request itself says since T-0185', () => {
     expect(await shown.findByText(/لا يظهر هنا ما لم يُحفظ في الطلب نفسه/)).toBeInTheDocument();
     expect(shown.getByText(riyals(api.run.net_total))).toBeInTheDocument();
     expect(shown.queryByText('إجمالي الاستحقاقات')).toBeNull();
-    expect(shown.queryByText('إجمالي الاستقطاعات')).toBeNull();
+    expect(shown.queryByText('إجمالي الخصومات')).toBeNull();
     expect(shown.queryByText(/تغيّر المسير بعد هذا الطلب/)).toBeNull();
     expect(shown.getByRole('link', { name: 'افتح المسير' })).toBeInTheDocument();
   });

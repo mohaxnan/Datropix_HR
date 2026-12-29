@@ -291,7 +291,7 @@ describe('the pay groups screen (T-0250 S1)', () => {
     const links = await screen.findAllByRole('link', { name: /^الذهاب إلى الإعدادات/ });
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
       ['الذهاب إلى الإعدادات الأجور المتغيرة', '/admin/settings/pay-components?tab=additions'],
-      ['الذهاب إلى الإعدادات الاستقطاعات', '/admin/settings/pay-components?tab=deductions'],
+      ['الذهاب إلى الإعدادات الخصومات', '/admin/settings/pay-components?tab=deductions'],
       ['الذهاب إلى الإعدادات مخالصة الإجازة', '/admin/settings/eos?tab=leave'],
       ['الذهاب إلى الإعدادات تسوية نهاية الخدمة', '/admin/settings/eos?tab=eos'],
     ]);

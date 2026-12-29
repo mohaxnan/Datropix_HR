@@ -178,7 +178,7 @@ describe('Payroll run', () => {
     await user.click(within(dialog).getByRole('option', { name: 'مخالفة مرورية' }));
     expect(type).toHaveValue('مخالفة مرورية');
     await confirmWith(user, within(dialog), 'حفظ');
-    const table = await screen.findByRole('table', { name: 'الإضافات والاستقطاعات والعمل الإضافي لهذا الشهر' });
+    const table = await screen.findByRole('table', { name: 'الإضافات والخصومات والعمل الإضافي لهذا الشهر' });
     expect(within(table).getByText('مخالفة مرورية')).toBeInTheDocument();
     expect(within(table).queryByText('TRAFFIC_FINE')).toBeNull();
     expect(db.entries[0]).toMatchObject({ kind: 'DEDUCTION', code: 'TRAFFIC_FINE', amount: 15_000, note: null });
@@ -205,7 +205,7 @@ describe('Payroll run', () => {
     const { unmount } = renderScreen(<PayslipPage runId={run.id} employeeId={first.id} />, { client });
     const earnings = await screen.findByRole('table', { name: 'الاستحقاقات' });
     expect(within(earnings).getByRole('rowheader', { name: 'إضافة أخرى' })).toBeInTheDocument();
-    const deductions = screen.getByRole('table', { name: 'الاستقطاعات' });
+    const deductions = screen.getByRole('table', { name: 'الخصومات' });
     expect(within(deductions).getByRole('rowheader', { name: 'مخالفة مرورية' })).toBeInTheDocument();
     // The HR note is not on the payslip.
     expect(screen.queryByText('بدل زي')).toBeNull();
@@ -399,7 +399,7 @@ describe('Payslip', () => {
     const earnings = screen.getByRole('table', { name: 'الاستحقاقات' });
     expect(within(earnings).getByRole('rowheader', { name: 'الراتب الأساسي' })).toBeInTheDocument();
     expect(within(earnings).getByRole('rowheader', { name: 'بدل النقل' })).toBeInTheDocument();
-    const deductions = screen.getByRole('table', { name: 'الاستقطاعات' });
+    const deductions = screen.getByRole('table', { name: 'الخصومات' });
     expect(within(deductions).getByText(/التأمينات الاجتماعية \(حصة الموظف\)/)).toBeInTheDocument();
     expect(within(deductions).getByText(/نسبة 9\.75٪/)).toBeInTheDocument();
     expect(screen.getByText('صافي الراتب')).toBeInTheDocument();
@@ -418,7 +418,7 @@ describe('Payslip', () => {
     const deduction = (code: string) => ({ code, kind: 'DEDUCTION' as const, amount: 1_000, quantity: null, unit: null, rate_bp: null });
     slip.lines.push(deduction('LOAN_INSTALLMENT'), deduction('DISCIPLINARY_DEDUCTION'), deduction('ADVANCE_RECOVERY'), deduction('OLD_FREE_CODE'));
     renderScreen(<PayslipPage runId={previous.id} employeeId={employee.id} />, { client });
-    const deductions = await screen.findByRole('table', { name: 'الاستقطاعات' });
+    const deductions = await screen.findByRole('table', { name: 'الخصومات' });
     for (const name of ['قسط سلفة', 'جزاء تأديبي', 'استرداد سلفة على الراتب', 'OLD FREE CODE']) {
       expect(within(deductions).getByRole('rowheader', { name })).toBeInTheDocument();
     }
@@ -435,7 +435,7 @@ describe('Payslip', () => {
     Object.assign(slip.facts, { early_leave_minutes: 120, short_minutes: 45, missing_punch_days: 3, attendance: null });
     slip.warnings = ['ATTENDANCE_NOT_PRICED'];
     const payslip = renderScreen(<PayslipPage runId={previous.id} employeeId={employee.id} />, { client });
-    const deductions = await screen.findByRole('table', { name: 'الاستقطاعات' });
+    const deductions = await screen.findByRole('table', { name: 'الخصومات' });
     const partly = within(deductions).getByRole('row', { name: /حسم الإجازة المرضية.*25\.00/ });
     expect(partly).toHaveTextContent('6 أيام');
     expect(partly).toHaveTextContent('450.00');

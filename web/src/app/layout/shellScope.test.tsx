@@ -92,7 +92,7 @@ const MENU: [string | null, [string, string][]][] = [
     ['شهر الرواتب', '/payroll/month'],
     ['مسيرات الرواتب', '/payroll/runs'],
     ['تصحيحات القسائم', '/payroll/corrections'],
-    ['أسماء الإضافات والاستقطاعات', '/payroll/names'],
+    ['أسماء الإضافات والخصومات', '/payroll/names'],
     ['السلف', '/loans/manage'],
     ['مستحقات نهاية الخدمة', '/eos/settlements'],
   ]],

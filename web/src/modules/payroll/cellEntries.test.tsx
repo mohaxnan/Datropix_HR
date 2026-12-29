@@ -58,7 +58,7 @@ describe('taking a wrong entry back from the table', () => {
     await api.add({ note: 'فاتورة أكتوبر' });
     const { user } = api.show();
     await user.click(await screen.findByRole('button', { name: `+5,000.00 لم يُحسب بعد عدّل أو احذف (${api.name})` }));
-    const list = within(await screen.findByRole('dialog', { name: `استقطاعات هذا الشهر: ${api.name}` }));
+    const list = within(await screen.findByRole('dialog', { name: `خصومات هذا الشهر: ${api.name}` }));
     const [item] = list.getAllByRole('listitem');
     expect(item).toHaveTextContent('5,000.00 ر.س');
     expect(item).toHaveTextContent('فاتورة أكتوبر');
@@ -71,7 +71,7 @@ describe('taking a wrong entry back from the table', () => {
     expect(api.db.entries).toEqual([]);
     expect(screen.queryByText('+5,000.00')).toBeNull();
     // The right amount comes next.
-    await waitFor(() => expect(screen.getByRole('button', { name: `أضف: استقطاع (${api.name})` })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('button', { name: `أضف: خصم (${api.name})` })).toHaveFocus());
   });
 
   it('after a recalculation the cell still says what was entered, and opens it', async () => {
@@ -177,7 +177,7 @@ describe('taking a wrong entry back from the table', () => {
     const api = setup();
     await api.add();
     const { user } = api.show();
-    await user.click(await screen.findByRole('button', { name: `استقطاع +5,000.00 لم يُحسب بعد عدّل أو احذف (${api.name})` }));
+    await user.click(await screen.findByRole('button', { name: `خصم +5,000.00 لم يُحسب بعد عدّل أو احذف (${api.name})` }));
     expect(within(await screen.findByRole('dialog')).getAllByRole('listitem')).toHaveLength(1);
   });
 });

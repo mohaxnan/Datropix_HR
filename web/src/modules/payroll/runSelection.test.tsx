@@ -238,14 +238,14 @@ describe('one entry for the ticked employees', () => {
     await page.tick(0);
     await page.tick(1);
     await page.tick(2);
-    await page.user.click(within(page.bar()!).getByRole('button', { name: /^أضف: استقطاع/ }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'استقطاع من رواتب 3 موظفين' }));
+    await page.user.click(within(page.bar()!).getByRole('button', { name: /^أضف: خصم/ }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'خصم من رواتب 3 موظفين' }));
     await page.user.type(dialog.getByRole('combobox', { name: /^النوع/ }), 'كسر جهاز');
     await page.user.type(dialog.getByLabelText(/المبلغ بالريال/), '75');
     await page.user.type(dialog.getByLabelText(/^ملاحظة/), 'اتفاق مكتوب');
     expect(dialog.getByText(/يُحفظ لكل واحد من 3 موظفين/)).toHaveTextContent('المجموع 225.00 ر.س.');
     expect(dialog.getByText('أسماء الموظفين (3)').closest('details')).toHaveTextContent(page.name(2));
-    await confirmWith(page.user, dialog, 'احفظ الاستقطاع');
+    await confirmWith(page.user, dialog, 'احفظ الخصم');
     expect(await screen.findByText('حُفظ البند لـ 3 موظفين.')).toBeInTheDocument();
     expect(page.db.entries.map(({ employee_id, amount, note }) => ({ employee_id, amount, note }))).toEqual(
       [0, 1, 2].map((n) => ({ employee_id: page.paid[n]!.id, amount: 7_500, note: 'اتفاق مكتوب' })),
