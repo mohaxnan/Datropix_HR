@@ -6,7 +6,7 @@
 | Deliverable | Skip a month, undo it, change one month's amount and see the whole loan, where the payroll officer works |
 | Role | claude-backend (claude-db for the migration) → claude-web |
 | Owner | claude-backend (S1 only; S2–S5 unclaimed) |
-| Status | ACTIVE — S1 in progress (payroll and loans session); S2–S5 not started, from 2027-01-02 |
+| Status | ACTIVE — S1 merged 2026-12-29 (#951, migration 0124); the small loan fix (T-0116 qa29-1, qa29-2, l951-1) comes before S2; S2–S5 not started, from 2027-01-02 |
 | Priority | P0 (S1, S2) · P1 (S3–S5) |
 | Size | L (5 slices) |
 | Depends on | T-0154 (loan lifecycle, done), T-0228 (consent, done); S2 needs T-0278 S2 |

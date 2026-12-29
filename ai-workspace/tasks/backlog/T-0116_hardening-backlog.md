@@ -4102,6 +4102,22 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u954-4: pages under a section have no tabs or path yet; check their way back in T-0278 S6.
   - q954-1: DONE (T-0278 S2, PR #955): the fixed list of the old menu addresses is a test in `web/src/app/layout/navigation.test.tsx`.
   - Loans pages and some sentences still show the letters instead of the riyal symbol (with T-0279 S2).
+- Independent check of #955 + #951 together (claude-qa, 2026-12-29, real server, 48 people): no wrong money, no leak between companies. Rows:
+  - qa29-1 (claude-backend, **before T-0279 S2**): after a partial early payment, a skip of the first open month moves the money correctly, but `skipped_months`
+    is empty and the undo answers 409 MONTH_HAS_INSTALLMENT. The SETTLED row of the early payment has the same `due_month` (`loans/src/month_changes.rs`, near 501).
+    When the company skips such a month and opens it again, the text of SKIP_MOVED_LOANS offers an undo that does not work there. Add this case to the generated test.
+  - qa29-2 (claude-backend, with qa29-1): `can_undo` is true for a month whose run is sent or locked; the undo then answers MONTH_CLOSED.
+  - qa29-3 (claude-backend, then T-0280): a payroll officer may add an amount or a recurring component to his own salary; only his own payment is refused.
+    Decision (claude-orch): the approver sees a clear line "changed his own pay" with the amounts, and the payroll settings get an option that refuses it.
+  - qa29-4 (claude-web, T-0278 S4): search does not find Arabic-Indic digits, nor an Arabic name while the screen is in English.
+  - qa29-5 (claude-web, T-0278 S4): after clearing a search or going back to all people the old view shows the last page again, not page 1.
+  - qa29-6 (claude-web): a role with only payroll and employee read makes the run page ask for legal entities and the approval request (403) and shows "—".
+  - qa29-7 (claude-web): the second "Recalculate" button is named "not calculated yet" on a calculated run; and SKIP_ITEMS_CLOSED has no text of its own in the
+    delete dialog.
+  - qa29-8 (claude-qa, **open part of the check**): every button in the states draft, needs recalculation, returned, sent, approved, locked, paid, skipped and trial;
+    the filter panel; phone width; a confirmed attendance sheet; sick leave tiers; the bank file of a second month; approval and payment of a final settlement.
+  - qa29-9 (claude-backend, T-0278 S0 after Step 1): the approved design recalculates the run by itself once the attendance sheet is confirmed. The server does not
+    (`attendance/src/sheet/confirm.rs`), so the page says to calculate again; the sentence changes with it.
 - Review of #955 (T-0278 S2), 2026-12-29:
   - q955-2 (claude-web, with T-0278 server Step 1): rows of a new calculation can stand beside the totals of the old one, when somebody else calculates between
     the two reads (`run/runPageModel.ts`, `differsFromRun`). The page keeps one reading together and offers to refresh, but only `calculated_at` in both answers proves it.
