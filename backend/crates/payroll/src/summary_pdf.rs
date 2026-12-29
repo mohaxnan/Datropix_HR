@@ -451,6 +451,7 @@ mod tests {
             deductions: halalas(deductions),
             net: halalas(gross - deductions),
             employer: halalas(120_000),
+            net_plus_employer: Some(halalas(gross - deductions + 120_000)),
         }
     }
 
@@ -468,7 +469,9 @@ mod tests {
             run_id: Uuid::nil(),
             month: "2027-01".to_owned(),
             status: RunStatus::Calculated,
+            calculated_at: None,
             totals: totals(1_000_000, 100_000),
+            in_run: Some(totals(1_000_000, 100_000)),
             by_item: vec![
                 item(
                     "BASIC",
@@ -516,6 +519,7 @@ mod tests {
                 month: "2026-12".to_owned(),
                 included: 2,
                 totals: totals(800_000, 80_000),
+                in_run: totals(800_000, 80_000),
             }),
             change: previous.then_some(RunSummaryChange {
                 gross: halalas(200_000),

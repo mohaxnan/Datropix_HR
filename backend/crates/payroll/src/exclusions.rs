@@ -198,16 +198,26 @@ pub(crate) async fn store(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), App
     Ok(())
 }
 
-/// How many people `run_id` leaves out.
-pub(crate) async fn count_of(tx: &mut TenantTx, run_id: Uuid) -> Result<i64, AppError> {
-    sqlx::query_scalar(
-        "SELECT count(*) FROM payroll_run_exclusions WHERE tenant_id = $1 AND run_id = $2",
+/// Whom `run_id` leaves out, and why.
+pub(crate) async fn reasons_of(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+) -> Result<HashMap<Uuid, PayrollExclusionReason>, AppError> {
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT employee_id, reason_code FROM payroll_run_exclusions WHERE tenant_id = $1 AND run_id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
-    .fetch_one(&mut **tx)
+    .fetch_all(&mut **tx)
     .await
-    .map_err(query_failed("count the people left out of a run"))
+    .map_err(query_failed("read why a run leaves people out"))?;
+    rows.into_iter()
+        .map(|(employee, code)| {
+            PayrollExclusionReason::from_db(&code)
+                .map(|reason| (employee, reason))
+                .ok_or_else(AppError::internal)
+        })
+        .collect()
 }
 
 /// How many people `run_id` leaves out for each reason, in the order of the reasons; a reason nobody has is not
