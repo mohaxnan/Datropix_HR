@@ -111,7 +111,7 @@ export const payrollApi = {
     }),
   listRuns: (
     client: ApiClient,
-    query: { legal_entity_id?: string; /** Only the runs of this pay group (T-0250 S1). */ pay_group_id?: string; status?: RunStatus; limit?: number; cursor?: string } = {},
+    query: { legal_entity_id?: string; /** Only the runs of this pay group (T-0250 S1). */ pay_group_id?: string; month?: string; status?: RunStatus; limit?: number; cursor?: string } = {},
   ) =>
     draft(client).GET<PayrollRunPage>('/v1/payroll/runs', {
       params: { query: compact({ limit: PAYROLL_PAGE_SIZE, ...query }) },
@@ -250,6 +250,8 @@ export const payrollApi = {
   /** Costs the server a whole calculation: only when somebody looks (T-0202). */
   monthCheck: (client: ApiClient, query: { legal_entity_id: string; month: string }) =>
     client.GET('/v1/payroll/months/check', { params: { query } }),
+  /** Every pay group that is on in one month, on one page (T-0278). */
+  monthOverview: (client: ApiClient, query: { month: string }) => client.GET('/v1/payroll/months/overview', { params: { query } }),
   monthState: (client: ApiClient, query: { legal_entity_id: string; month: string }) =>
     client.GET('/v1/payroll/months/state', { params: { query } }),
   underpaidSickLeave: (client: ApiClient) => client.GET('/v1/payroll/underpaid-sick-leave'),

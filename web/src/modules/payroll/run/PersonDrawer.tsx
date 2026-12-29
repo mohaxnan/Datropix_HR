@@ -45,6 +45,8 @@ export function PersonDrawer({
   lineLabel,
   onAdd,
   onItem,
+  onLoans,
+  listItems,
   onClose,
 }: {
   month: RunMonth;
@@ -61,6 +63,10 @@ export function PersonDrawer({
   lineLabel: (line: PayLine) => string;
   onAdd: ((kind: EntryKind) => void) | null;
   onItem: (item: string, label: string) => void;
+  /** Opens his loans, also when this run takes none; null = not for this reader. */
+  onLoans: (() => void) | null;
+  /** The table shows no column per item (a phone): his items stand here in both looks, each leading to its history. */
+  listItems: boolean;
   onClose: () => void;
 }) {
   const { t } = usePayrollTranslation();
@@ -98,6 +104,7 @@ export function PersonDrawer({
       ) : (
         <>
           <Total payslip={payslip} split={split} paid={leftOut === null} />
+          {listItems ? <ItemLists payslip={payslip} groups={groups} split={split} lineLabel={lineLabel} onItem={onItem} /> : null}
           <EmployeeData facts={facts} code={person.code} legalEntityId={run.legal_entity_id} />
           <FileButton employeeId={person.id} />
         </>
@@ -107,6 +114,11 @@ export function PersonDrawer({
         <Link href={PAYROLL_PATHS.payslip(run.id, person.id)} className="w-fit text-sm text-primary underline-offset-4 hover:underline max-md:py-3">
           {t('panel.payslip')}
         </Link>
+        {onLoans ? (
+          <Button type="button" variant="outline" className="w-fit max-md:h-11" aria-haspopup="dialog" onClick={onLoans}>
+            {t('runLoans.title')}
+          </Button>
+        ) : null}
         {old ? null : <PayLines {...pay} lineLabel={lineLabel} />}
         <PayDetails {...pay} />
       </More>

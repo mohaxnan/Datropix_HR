@@ -626,6 +626,37 @@ describe('adding in the column of an item', () => {
   });
 });
 
+describe('on a phone, where the table has no column for an item', () => {
+  beforeEach(() => {
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+    );
+  });
+
+  it('the menu of the row stops a salary and opens the details; from there the history of an amount', async () => {
+    const api = await setup({ entries: [{ who: 0 }] });
+    const { user } = api.show();
+    const menu = await openMenu(user, await api.row(0));
+    expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['تفاصيل', 'عرض ملف الموظف', 'إيقاف الراتب']);
+    await user.click(menu.getByRole('menuitem', { name: 'تفاصيل' }));
+    await user.click((await drawer(api.name(0))).getByRole('button', { name: /^فاتورة هاتف 50\.00/ }));
+    const panel = await drawer('فاتورة هاتف');
+    await waitFor(() => expect(trail(panel)[0]).toMatch(/أُضيف بمبلغ 50\.00: فاتورة الشهر/));
+  });
+
+  it('its add form says the amount that will be saved', async () => {
+    const api = await setup();
+    const { user } = api.show();
+    await user.click((await api.row(1)).getByRole('button', { name: /^أضف: حسم/ }));
+    const form = within(await screen.findByRole('dialog'));
+    await user.type(form.getByLabelText(/^المبلغ/), '1250.5');
+    expect(form.getByText('المبلغ الذي سيُحفظ: 1,250.50 ر.س')).toBeInTheDocument();
+    await user.clear(form.getByLabelText(/^المبلغ/));
+    await user.type(form.getByLabelText(/^المبلغ/), '12,50');
+    expect(form.queryByText(/^المبلغ الذي سيُحفظ/)).toBeNull();
+  });
+});
+
 describe('the history of an item', () => {
   const values = (code: string, amount: number) => ({ code, name_ar: null, name_en: null, amount, overtime_minutes: null, days: null, consent_on: null });
   const event = (at: string, action: 'ADDED' | 'CHANGED' | 'DELETED', before: ReturnType<typeof values> | null, after: ReturnType<typeof values> | null) => ({ at, action, actor_kind: 'USER' as const, by: null, source: null, before, after, note_changed: false, reason: null });

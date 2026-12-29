@@ -1,34 +1,20 @@
-import type { ApiClient } from '@datropix/api-client';
+import type { ApiClient, Schemas } from '@datropix/api-client';
 import { useApiClient } from '@/lib/api';
+import { readAllPages } from '@/lib/apiPages';
 import { type ClientResult, callApi, useApiLoad } from '@/lib/apiResult';
 import { payGroupsApi } from '../payGroups/payGroupsApi';
 import { type PayGroup, type PayGroupUnrunMonth, hasOwnGroups, unrunGroupsOf } from '../payGroups/payGroupsModel';
 import { PAYROLL_MAX_PAGE, payrollApi } from '../payrollApi';
 import type { PayrollRun } from '../payrollTypes';
+import type { StepPeople } from './landingModel';
 
-// Everything the landing page and the page of a group read, in one place: one "month overview" of the server can take the
-// place of these reads without a change to the pages.
+// Everything the landing page and the page of a group read, in one place. The month overview of the server gives the
+// figures only: it leaves out a group that is off but has a run in the month, a later run and a month never run, so the
+// rows still come from all groups and all runs (q965-1).
 
-/**
- * Every run, page after page. A month is spread over pages as soon as the company has many groups or years, and a run on
- * a page not read would look like a group without a run, to be made twice. So it is all of them or a failure, never a part.
- */
-export async function readAllRuns(client: ApiClient, query: { pay_group_id?: string } = {}): Promise<ClientResult<PayrollRun[]>> {
-  const found = new Map<string, PayrollRun>();
-  const seen = new Set<string>();
-  let cursor: string | undefined;
-  for (;;) {
-    const page = await payrollApi.listRuns(client, { ...query, limit: PAYROLL_MAX_PAGE, cursor });
-    if (!page.response.ok || !page.data) return { error: page.error, response: page.response };
-    for (const run of page.data.items) found.set(run.id, run);
-    if (!page.data.page.has_more) return { data: [...found.values()], response: page.response };
-    const next = page.data.page.next_cursor;
-    // More is promised without a way to it: the list is not complete, and must not look so.
-    if (!next || seen.has(next)) throw new Error('payroll runs: no way to the next page');
-    seen.add(next);
-    cursor = next;
-  }
-}
+/** Every run: one that is not read would look like a group without a run, to be made twice. */
+export const readAllRuns = (client: ApiClient, query: { pay_group_id?: string } = {}): Promise<ClientResult<PayrollRun[]>> =>
+  readAllPages((cursor) => payrollApi.listRuns(client, { ...query, limit: PAYROLL_MAX_PAGE, cursor }));
 
 export interface LandingData {
   groups: PayGroup[];
@@ -46,30 +32,85 @@ export function useLandingData(groupId?: string) {
   }, [client, groupId]);
 }
 
+/** How many people each group pays in the month, by group; known without a run. Only groups that are on. `people` is never of another month. */
+export function useGroupPeople(month: string) {
+  const client = useApiClient();
+  const { state, reload } = useApiLoad<{ month: string; people: ReadonlyMap<string, number> }>(async () => {
+    const answer = await payrollApi.monthOverview(client, { month });
+    if (!answer.response.ok || !answer.data) return { error: answer.error, response: answer.response };
+    return { data: { month, people: new Map(answer.data.items.map((item) => [item.pay_group_id, item.people_count])) }, response: answer.response };
+  }, [client, month]);
+  return { people: state.status === 'ready' && state.data.month === month ? state.data.people : null, failed: state.status === 'failed', reload };
+}
+
+type MonthState = Schemas['PayrollMonthState'];
+
 /** `failed`: the legal entities whose answer could not be read. */
-interface UnrunMonths {
-  months: PayGroupUnrunMonth[];
+interface MonthStates {
+  /** The question answered: an answer to another one is not shown. */
+  key: string;
+  states: MonthState[];
   failed: string[];
 }
 
-const NONE: UnrunMonths = { months: [], failed: [] };
+const NONE: Omit<MonthStates, 'key'> = { states: [], failed: [] };
+const AT_ONCE = 6;
+
+/** Where the month stands in each legal entity; a few are asked at a time. */
+function useMonthStates(entities: readonly string[], month: string) {
+  const client = useApiClient();
+  const key = `${month} ${entities.join(' ')}`;
+  const { state, reload } = useApiLoad<MonthStates>(async () => {
+    const found: MonthStates = { key, states: [], failed: [] };
+    for (let from = 0; from < entities.length; from += AT_ONCE) {
+      const asked = entities.slice(from, from + AT_ONCE);
+      const answers = await Promise.all(asked.map((id) => callApi(() => payrollApi.monthState(client, { legal_entity_id: id, month }))));
+      answers.forEach((answer, index) => {
+        if (answer.ok) found.states.push(answer.data);
+        else found.failed.push(asked[index]!);
+      });
+    }
+    return { data: found, response: new Response() };
+  }, [client, key]);
+  const answer = state.status === 'ready' && state.data.key === key ? state.data : null;
+  return { states: (answer ?? NONE).states, failed: (answer ?? NONE).failed, loading: !answer && entities.length > 0, reload };
+}
+
+const entitiesOf = (groups: readonly PayGroup[]) => [...new Set(groups.map((group) => group.legal_entity_id))];
+
+interface UnrunMonths {
+  months: PayGroupUnrunMonth[];
+  failed: string[];
+  /** The legal entities whose answer is not here, not yet or not at all. */
+  unread: string[];
+  /** The answer is not here yet: whether an earlier month comes first is not known. */
+  loading: boolean;
+  /** The month of the legal entities asked. */
+  states: MonthState[];
+  reload: () => void;
+}
 
 /**
  * The groups with people in a month they never ran, up to `month`. Asked only where a legal entity has groups of its own:
  * nobody can be placed elsewhere. An answer that cannot be read is named, never taken for "no such month".
  */
-export function useUnrunMonths(groups: readonly PayGroup[], month: string): UnrunMonths & { /** The answer is not here yet: whether an earlier month comes first is not known. */ loading: boolean; reload: () => void } {
-  const client = useApiClient();
-  const entities = [...new Set(groups.map((group) => group.legal_entity_id))].filter((id) => hasOwnGroups(groups, id));
-  const { state, reload } = useApiLoad<UnrunMonths>(async () => {
-    const answers = await Promise.all(entities.map((id) => callApi(() => payrollApi.monthState(client, { legal_entity_id: id, month }))));
-    return {
-      data: {
-        months: answers.flatMap((answer) => (answer.ok ? unrunGroupsOf(answer.data) : [])),
-        failed: entities.filter((_, index) => !answers[index]!.ok),
-      },
-      response: new Response(),
-    };
-  }, [client, entities.join(' '), month]);
-  return { ...(state.status === 'ready' ? state.data : NONE), loading: state.status === 'loading' && entities.length > 0, reload };
+export function useUnrunMonths(groups: readonly PayGroup[], month: string): UnrunMonths {
+  const asked = entitiesOf(groups).filter((id) => hasOwnGroups(groups, id));
+  const read = useMonthStates(asked, month);
+  return { ...read, unread: read.loading ? asked : read.failed, months: read.states.flatMap(unrunGroupsOf) };
+}
+
+/**
+ * Whom the step to do now waits for, by group. The server says it for the default group of a legal entity only
+ * (`months/state`). `known` were read already. An answer that cannot be read leaves the person of the step out.
+ */
+export function useStepPeople(groups: readonly PayGroup[], month: string, known: readonly MonthState[]) {
+  const { states, reload } = useMonthStates(entitiesOf(groups).filter((id) => !hasOwnGroups(groups, id)), month);
+  const byGroup = new Map<string, StepPeople>();
+  for (const state of [...known, ...states]) {
+    const group = groups.find((item) => item.is_default && item.legal_entity_id === state.legal_entity_id);
+    const now = state.steps.find((step) => step.state === 'NOW');
+    if (group && state.month === month && now && now.waits_for.length > 0) byGroup.set(group.id, { runId: state.run?.id ?? null, people: now.waits_for, count: now.waits_for_count });
+  }
+  return { of: byGroup as ReadonlyMap<string, StepPeople>, reload };
 }

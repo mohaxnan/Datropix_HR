@@ -145,8 +145,8 @@
     "reading": "Reading the employee's requests: a payment is recorded on the approved request if there is one."
   },
   "conflict": {
-    "PAYROLL_BUSY": "A payroll run for this month is being processed right now, so nothing was saved. Wait a moment, then try again.",
-    "LOCKED_MONTH": "This month's payroll is already approved or locked, so no installment can be placed in it. Choose a later month."
+    "PAYROLL_BUSY": "Another change is being saved right now, so nothing was saved here. Wait a moment, then try again.",
+    "LOCKED_MONTH": "No installment can be placed in this month: its payroll, or that of a later month, was sent, approved, locked or skipped. Choose a later month."
   },
   "stage": {
     "AWAITING_APPROVAL": "Waiting for approval",
@@ -242,7 +242,23 @@
     "CORRECTED_MEANWHILE": "Someone else corrected the payout record after you opened it, so nothing was saved. What you see beside \"Now\" is the latest correction. Check it, then save if the correction is still needed.",
     "TOO_MANY_CORRECTIONS": "This payout record was corrected too many times and accepts no more corrections.",
     "CONSENT_REQUIRED": "The employee's consent to this deduction is missing, and it is above the limit from which it is asked for, so nothing was saved. Attach a paper the employee signed to agree, then try again once the file is checked.",
-    "CONSENT_REFUSED": "The employee said no to this deduction, so nothing was saved, and a paper attached now does not change that. The loan is cancelled, then a new request with a smaller installment is sent."
+    "CONSENT_REFUSED": "The employee said no to this deduction, so nothing was saved, and a paper attached now does not change that. The loan is cancelled, then a new request with a smaller installment is sent.",
+    "MONTH_NOT_OPEN": "This month is no longer waiting to be deducted, so it cannot change.",
+    "MONTH_CLOSED": "The payroll of this month was sent, approved, locked or skipped, so no installment in it can change.",
+    "MONTH_CLOSED_SETTLE": "This amount includes an installment that was left over by a payroll run which was sent and is not locked yet, so nothing was saved. Record the payment once that run is locked or sent back, or record a smaller amount now.",
+    "MONTH_CLOSED_POSTPONE": "One of the chosen installments was left over by a payroll run which was sent and is not locked yet, so nothing was postponed. Postpone it once that run is locked or sent back, or choose other installments.",
+    "MONTH_PASSED": "This month has passed, so the installment cannot return to it.",
+    "MONTH_HAS_INSTALLMENT": "This month already has another installment of the same loan, so the skipped one cannot return to it.",
+    "MONTH_SKIPPED": "This month is skipped. Undo the skip first.",
+    "LAST_INSTALLMENT": "This is the last month of the loan. No later month can take the difference.",
+    "LAST_INSTALLMENT_TOO_SMALL": "With this amount nothing is left for the last month. Enter a smaller amount.",
+    "ZERO_IS_SKIP": "An installment cannot be zero. Skip the month instead.",
+    "ABOVE_BALANCE": "This is more than what is left of the loan.",
+    "AMOUNT_RANGE": "Enter an amount greater than zero.",
+    "SAME_AMOUNT": "This is already the amount of the month.",
+    "ALREADY_UNDONE": "The skip of this month was undone before.",
+    "UNDO_LATER_FIRST": "A later month is skipped too. Undo the skip of the later month first.",
+    "UNDO_TOO_LATE": "This skip cannot be undone: the month added for it is no longer waiting to be deducted."
   },
   "cancel": {
     "open": "Cancel the loan",
@@ -295,16 +311,17 @@
       "POSTPONE_LIMIT": "The schedule did not change: the loan reached its yearly postponement limit.",
       "AFTER_EXIT": "The schedule did not change: an installment would fall after the end of service date.",
       "NOT_REPAYING": "Nothing changed: the loan was no longer being repaid.",
-      "LOCKED_MONTH": "The schedule did not change: the payroll of the requested month is approved or locked.",
+      "LOCKED_MONTH": "The schedule did not change: the payroll of the requested month, or of a later one, was sent, approved, locked or skipped.",
       "IN_THE_PAST": "The schedule did not change: the first month of the requested plan had passed by the time of the decision.",
       "NOT_OPEN": "The schedule did not change: one of the requested installments was no longer open.",
       "NOTHING_TO_RESCHEDULE": "The schedule did not change: every remaining installment was in a calculated payroll run.",
-      "PAYROLL_BUSY": "The schedule did not change: payroll was being processed when the decision was applied.",
+      "PAYROLL_BUSY": "The schedule did not change: another change was being saved when the decision was applied.",
       "OTHER": "The request was approved but could not be applied, and the schedule did not change. Ask HR.",
       "PAID_MEANWHILE": "No payment is left to record for this request: an early payment of the loan was recorded after it was sent and before the decision.",
       "NOT_PAID": "HR closed the request because the amount was not paid. No payment was recorded, and the schedule did not change.",
       "WITHDRAWN": "The employee withdrew the request before paying. No payment was recorded, and the schedule did not change.",
-      "CONSENT_REQUIRED": "The schedule did not change: in one month more than before would be deducted, above the limit from which the employee's consent is asked for, and there is none. Attach a signed paper and ask again, or ask for another change."
+      "CONSENT_REQUIRED": "The schedule did not change: in one month more than before would be deducted, above the limit from which the employee's consent is asked for, and there is none. Attach a signed paper and ask again, or ask for another change.",
+      "MONTH_CLOSED": "The schedule did not change: the payroll of one of the months was sent, approved, locked or skipped by the time of the decision."
     },
     "what": {
       "RESCHEDULE_AMOUNT": "Reschedule at {{amount}} SAR a month from {{month}}",
@@ -381,6 +398,9 @@
     "RESCHEDULED_other": "{{amount}} SAR was rescheduled to {{count}} installments from {{to}}.",
     "DISBURSEMENT_CORRECTED": "The payout record was corrected. The amount and the schedule did not change.",
     "CHANGE_CLOSED": "The approved early-payment request ended without a payment.",
+    "MONTH_SKIPPED": "{{month}} was skipped: its {{amount}} SAR moved to {{to}}.",
+    "SKIP_UNDONE": "The skip of {{month}} was undone: its {{amount}} SAR came back, and {{to}} was removed from the end of the schedule.",
+    "AMOUNT_CHANGED": "The {{month}} installment changed from {{before}} to {{amount}} SAR. {{to}} takes the difference.",
     "OTHER": "Another change to the loan was recorded."
   },
   "correct": {

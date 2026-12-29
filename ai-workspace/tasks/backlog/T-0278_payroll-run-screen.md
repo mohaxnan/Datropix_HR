@@ -296,6 +296,16 @@ Not checked: a real run with more than 30 people (paging past page 1 was checked
 - The skip mock judged later runs per legal entity; the server does it per pay group (`month_order.rs`, `refuse_later`). Corrected.
 - Checked: lint, typecheck, build (entry 97.3 of 101 kB), web 3661 tests, i18n 32, tokens 28, e2e 98; pictures on sample data (desktop, phone, dark, English). Not checked: a real server.
 
+**S5b, landing page closer to the reference (2026-12-29, claude-web, branch `task/T-0278-s5b-landing-parity`).**
+- Avatar above the step name (desktop): whom the step waits for, names at a press, from `months/state`. The server says it for the default group only; any other row, or a step without a name, shows a neutral figure.
+- "Number of employees" over the groups shown and in the list: the calculated run, else `people_count` of `months/overview`. "—" and a retry when the overview cannot be read; a group nobody can count is left out by name, a skipped month adds nobody, a number of an old calculation is called so (q973-2, q973-3).
+- Asked for late groups, the page waits for `months/state`; after a failure it keeps the groups in question with a retry (q973-1).
+- Filter button: legal entity (as before) and state (`?state=`: words of the chip, and "earlier month not closed"). The choice of filters is ours.
+- The alert, the row buttons by state and the hover words were there since S5; now each has a test. In the list a group and its alert are one table body. The row actions stay in sight while their panel is open.
+- All legal entities are read, page after page (`useLegalEntities`, q964-6). Rows still come from all groups and all runs, the overview gives figures only (q965-1).
+- Missing server reads: (1) search of the groups of a month by employee, for example `months/overview?q=`: the groups that pay in the month somebody whose name or code matches, also without a run; until then the search is by group name.
+  (2) In the overview, per group: `waits_for`, `waits_for_count`; `later_run`, `unrun_month`; and the groups that are off but have a run in the month. Then the page needs neither all runs nor `months/state`.
+
 Differences from the approved picture that stay after S2:
 - Hidden until server Step 1: cost view, attendance reminder with its person. The popover text is ours.
 - Figures and footer are the server's totals of the whole run, left-out people included, and a line says so when somebody is left out.
@@ -327,3 +337,4 @@ Differences from the approved picture that stay after S2:
 - 2026-12-29 claude-backend: migration numbers by decision of claude-orch: the salary change takes 0125 (first 0127), T-0264 S5 takes 0126, T-0253 S2 part B takes 0127.
 - 2026-12-29 claude-backend: review of #970 (approved, 0125 signed off by claude-db): b970-1, q970-1, q970-2, q970-4, q970-5 and q970-7 done in the PR. For S3: `later[].amounts` says what a later change pays; q970-3, -6, -8, -9 are filed by claude-orch.
 - 2026-12-29 claude-backend: second review of #970: b970-2 fixed (what was entered for a later date is read from its history line and always stays), with a generated test against the rule; q970-10 and q970-12 done too. For S3: the answer of a change has `moved_later`. Open: q970-11.
+- 2026-12-29 claude-web: S5b built on `task/T-0278-s5b-landing-parity` (landing page closer to the reference; q964-6 closed, q965-1 as far as today's reads allow). Not reviewed yet.

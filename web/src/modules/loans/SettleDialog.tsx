@@ -6,7 +6,7 @@ import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { sarInputValue } from '@/modules/payroll/payrollModel';
 import { Refused } from './ChangeFields';
 import { loansApi } from './loansApi';
-import { EMPTY_PAYMENT, type PaymentValues, type SettleValues, validatePayment, validateSettle } from './loansModel';
+import { EMPTY_PAYMENT, type PaymentValues, type SettleValues, closedFor, validatePayment, validateSettle } from './loansModel';
 import { Money } from './loansUi';
 import type { LoadState } from '@/lib/apiResult';
 import type { EarlySettlement, Loan, LoanChangeRequest } from './loanTypes';
@@ -83,7 +83,7 @@ export function SettleDialog({
       <SettleFields values={amounts} error={errors.amount} onChange={(change) => setAmounts((current) => ({ ...current, ...change }))} />
       <PaymentFields values={payment} errors={errors} today={today} onChange={(key, value) => setPayment((current) => ({ ...current, [key]: value }))} />
       <p className="text-sm text-muted-foreground">{t('settle.outside')}</p>
-      <Refused text={refused} />
+      <Refused text={closedFor(refused, 'SETTLE')} />
       {reading ? <InlineMessage tone="info">{t('settle.reading')}</InlineMessage> : null}
       {unread ? (
         <InlineMessage tone="danger" role="alert">
