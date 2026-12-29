@@ -2175,3 +2175,11 @@
 - Placing is one call per person: NETWORK / INTERNAL = not known; after that, ALREADY_IN_GROUP counts as moved.
 - The scratchpad is shared between sessions: a pid file there can be overwritten. Before a kill, check the process by its working directory; keep own files in an own folder.
 - zsh does not split a command kept in a variable: use a script.
+- The people list of a group is history (its latest calculated run). Anything done from it checks later runs of other groups first, and reads `previous_pay_group_id` of the answer.
+- Python started in the shared scratchpad imports files lying there (`nt.py`): use `python3 -I` from another folder.
+
+## 2026-12-30 — T-0279 S2: messages that outlive their drawer (branch `task/T-0279-s2c-loan-messages`)
+- A drawer inside the table can close by itself: after a reread the person is gone or the payslips fail. What says "not saved" calls `useUnread` (`payroll/unread.tsx`); the page then shows it until it is read. Its own text there: nothing may refer to the closed form.
+- Money inside a translated sentence: `<RiyalText>{t(...)}</RiyalText>`; an aria-label keeps the letters. A test then reads such a sentence with `toHaveTextContent`, not `getByText`.
+- `Riyal` is plain inline text (no flex: copying a sentence then breaks its line). Typed text inside a `RiyalText` sentence goes through `typed(...)`.
+- The mock API runs in the page: for pictures of a failure, change the served `loansApi.ts` with a Playwright route (add a line break first, the file ends in a comment).

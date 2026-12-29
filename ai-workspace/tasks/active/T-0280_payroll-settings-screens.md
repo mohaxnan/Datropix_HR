@@ -105,3 +105,4 @@ Missing server parts, field by field: `reports/issues/2026-12-30_pay-group-setti
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
 - 2026-12-29 claude-research + claude-orch: S0 done. The law check found a missing legal floor in our end-of-service rules (S4, T-0116 law-280-1).
 - 2026-12-30 claude-web: S1 web part built: settings menu, group cards, the four parts of a group, several employees placed at once, today's payroll settings pages under the new menu. Old addresses work. PR to main, waits for review.
+- 2026-12-30 claude-web: review of #976 (claude-qa, approved): q976-1 to q976-11 done, q976-12 is a server row. #977 (T-0279 S2 messages, 1e691c06) taken into the branch.

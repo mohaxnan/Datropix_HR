@@ -126,6 +126,7 @@ export function LoanDrawer({
           loan={current}
           run={run}
           whose={<PersonHead name={person.name} code={person.code} job={person.job} />}
+          name={person.name}
           own={own}
           editable={editable && current.stage === 'REPAYING'}
           firstTab={opened.tab}

@@ -12,6 +12,7 @@ import { payrollApi } from '../payrollApi';
 import { formatSar } from '../payrollModel';
 import type { PayrollRun } from '../payrollTypes';
 import { Sar } from '../payrollUi';
+import { RiyalText } from '../RiyalText';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type CarriedSalary, reasonProblem } from './paymentsModel';
 
@@ -72,7 +73,7 @@ export function CarriedSalaries({ run, readOnly = false, className }: { run: Pic
         </p>
         {items.length > 0 ? (
           <>
-            <p className="mt-1 text-sm">{t('payments.earlier.info', { amount: formatSar(amount), n: people })}</p>
+            <p className="mt-1 text-sm"><RiyalText>{t('payments.earlier.info', { amount: formatSar(amount), n: people })}</RiyalText></p>
             {outside.length > 0 ? (
               <InlineMessage tone="warning" className="mt-3">
                 {t(run.status === 'DRAFT' || run.status === 'CALCULATED' ? 'payments.earlier.outsideOpen' : 'payments.earlier.outside', { n: outside.length })}

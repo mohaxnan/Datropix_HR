@@ -145,7 +145,7 @@
     "reading": "Reading the employee's requests: a payment is recorded on the approved request if there is one."
   },
   "conflict": {
-    "PAYROLL_BUSY": "Another change is being saved right now, so nothing was saved here. Wait a moment, then try again.",
+    "PAYROLL_BUSY": "Another change is being saved right now, so this change was not saved. Wait a moment, then try again.",
     "LOCKED_MONTH": "No installment can be placed in this month: its payroll, or that of a later month, was sent, approved, locked or skipped. Choose a later month."
   },
   "stage": {

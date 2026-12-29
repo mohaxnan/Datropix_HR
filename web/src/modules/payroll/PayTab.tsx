@@ -17,6 +17,7 @@ import { type ComponentErrors, type ComponentValues, serverErrors, validateCompo
 import type { EmployeePay, PayComponent } from './payrollTypes';
 import { Sar, moneyClasses, tdClasses, thClasses } from './payrollUi';
 import { useClearedErrors } from './useClearedErrors';
+import { RiyalText } from './RiyalText';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 /**
@@ -81,7 +82,7 @@ function MonthlyPay({ employeeId, pay }: { employeeId: string; pay: ReturnType<t
               <thead className="bg-muted text-muted-foreground">
                 <tr>
                   <th scope="col" className={thClasses}>{t('pay.component')}</th>
-                  <th scope="col" className={moneyClasses}>{t('pay.monthlySar')}</th>
+                  <th scope="col" className={moneyClasses}><RiyalText>{t('pay.monthlySar')}</RiyalText></th>
                 </tr>
               </thead>
               <tbody>
@@ -120,7 +121,7 @@ function MonthlyPay({ employeeId, pay }: { employeeId: string; pay: ReturnType<t
               <thead className="bg-muted text-muted-foreground">
                 <tr>
                   <th scope="col" className={thClasses}>{t('pay.component')}</th>
-                  <th scope="col" className={moneyClasses}>{t('pay.monthlySar')}</th>
+                  <th scope="col" className={moneyClasses}><RiyalText>{t('pay.monthlySar')}</RiyalText></th>
                   <th scope="col" className={thClasses}>{t('pay.from')}</th>
                   <th scope="col" className={thClasses}>{t('pay.to')}</th>
                   {mayManage ? <th scope="col" className={thClasses}><span className="sr-only">{t('col.actions')}</span></th> : null}

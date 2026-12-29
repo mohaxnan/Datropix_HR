@@ -16,6 +16,7 @@ import { ENTRY_KINDS, type EntryKind, type PayLine, type Payslip, type RunEntry 
 import { Sar } from './payrollUi';
 import { AddEntryButton } from './RunTableEntries';
 import type { UncalculatedChanges } from './runEntries';
+import { RiyalText } from './RiyalText';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { WorkDaysSection } from './WorkDays';
 
@@ -147,7 +148,7 @@ export function PayDetails({ employeeId, name, payslip, onAdd, items, ...list }:
           {fromSheet > 0 ? <p className="mb-2 text-sm">{t('runAttendance.inPanel', { h: t('payslip.hours', { h: formatHours(fromSheet) }) })}</p> : null}
           {mine.length === 0 ? <p className="text-sm text-muted-foreground">{t('panel.nothingEntered')}</p> : null}
           {mine.some((entry) => entry.kind === 'OVERTIME') ? <p className="text-sm text-muted-foreground">{t('cell.overtimeRate')}</p> : null}
-          <EntryList {...list} items={items} entries={mine} kinds onEmptied={() => entered.current?.focus()} />
+          <EntryList {...list} name={name} items={items} entries={mine} kinds onEmptied={() => entered.current?.focus()} />
           {onAdd ? (
             <div className="mt-2 flex flex-wrap gap-2">
               {ENTRY_KINDS.map((kind) => (
@@ -229,7 +230,7 @@ export function Lines({
         <thead className="sr-only">
           <tr>
             <th scope="col">{t('payslip.item')}</th>
-            <th scope="col">{t('payslip.amount')}</th>
+            <th scope="col"><RiyalText>{t('payslip.amount')}</RiyalText></th>
           </tr>
         </thead>
         <tbody>
