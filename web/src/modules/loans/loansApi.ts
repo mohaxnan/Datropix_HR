@@ -1,5 +1,5 @@
 import type { ApiClient } from '@datropix/api-client';
-import type { CancelLoanInput, CorrectDisbursementInput, DisburseInput, LoanChangeInput, LoanConsentInput, LoanInput, LoanStage, PlanInput, PostponeInput, RescheduleInput, SettleInput } from './loanTypes';
+import type { CancelLoanInput, ChangeLoanMonthAmountInput, CorrectDisbursementInput, DisburseInput, LoanChangeInput, LoanConsentInput, LoanInput, LoanStage, PlanInput, PostponeInput, RescheduleInput, SettleInput, SkipLoanMonthInput, UndoLoanSkipInput } from './loanTypes';
 
 const one = (id: string) => ({ path: { loan_id: id } });
 const oneRequest = (id: string, requestId: string) => ({ path: { loan_id: id, request_id: requestId } });
@@ -62,5 +62,11 @@ export const loansApi = {
   /** The employee takes back his own approved early payment; the reason is optional. */
   withdrawChange: (client: ApiClient, id: string, requestId: string, reason: string | null) =>
     client.POST('/v1/loans/{loan_id}/change-requests/{request_id}/withdraw', { params: oneRequest(id, requestId), body: { reason } }),
+  /** One month of the plan (T-0279): it takes 0, and its amount comes after the last month. Each answers the changed loan. */
+  skipMonth: (client: ApiClient, id: string, body: SkipLoanMonthInput) => client.POST('/v1/loans/{loan_id}/skipped-months', { params: one(id), body }),
+  undoSkip: (client: ApiClient, id: string, skipId: string, body: UndoLoanSkipInput) =>
+    client.POST('/v1/loans/{loan_id}/skipped-months/{skip_id}/undo', { params: { path: { loan_id: id, skip_id: skipId } }, body }),
+  /** Another amount for one month; the last one takes the difference. */
+  changeAmount: (client: ApiClient, id: string, body: ChangeLoanMonthAmountInput) => client.POST('/v1/loans/{loan_id}/change-amount', { params: one(id), body }),
   timeline: (client: ApiClient, id: string) => client.GET('/v1/loans/{loan_id}/timeline', { params: one(id) }),
 };

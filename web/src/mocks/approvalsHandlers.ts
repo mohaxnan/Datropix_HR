@@ -498,6 +498,14 @@ export function seedOnBehalf(db: ApprovalsDb, { loan, letter }: { loan: SeedLoan
   };
 }
 
+/** The request behind a loan that is repaid already (T-0279 S2): who asked and who approved it. After {@link seedOnBehalf}. */
+export function seedApprovedLoanRequest(db: ApprovalsDb, { id, employee_id, kind, principal, installment_count, first_month }: SeedLoan & { employee_id: string }) {
+  const request = submit(db, MOCK_HR, { request_type_code: 'loan', subject_ref: employee_id, entity_ref: id, facts: asApiObject({ kind, principal, installment_count, first_month }) }, '2026-12-01T07:00:00Z');
+  Object.assign(request, { status: 'APPROVED', decided_at: '2026-12-01T09:00:00Z', current_step: null, assignee: null, assignee_membership_id: null });
+  addHistory(db, request, 'APPROVE', MOCK_ME, '2026-12-01T09:00:00Z');
+  return request;
+}
+
 /** Connects the file store; the files of a sent request change only with its answers. */
 export function linkRequestFiles(db: ApprovalsDb, files: FilesDb) {
   db.files = files;

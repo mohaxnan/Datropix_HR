@@ -45,6 +45,7 @@ export function AmountDrawer({
   before,
   after,
   onPerson,
+  onLoans,
   back = false,
   onClose,
 }: {
@@ -60,6 +61,8 @@ export function AmountDrawer({
   before: string | null;
   after: string | null;
   onPerson: (id: string) => void;
+  /** Opens the loans behind the item. */
+  onLoans?: () => void;
   back?: boolean;
   onClose: () => void;
 }) {
@@ -171,7 +174,7 @@ export function AmountDrawer({
           </Button>
         </InlineMessage>
       ) : null}
-      <SourceButtons run={run} payslip={payslip} code={line.code} source={source} whose={whose} />
+      <SourceButtons run={run} payslip={payslip} code={line.code} source={source} whose={whose} onLoans={onLoans} />
       <EntryTrail
         // The history of one person is never shown under the name of the next.
         key={`${person.id} ${item}`}
