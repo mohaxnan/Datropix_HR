@@ -4158,6 +4158,13 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     adjustment and a proration difference) instead of only a new basic amount. Seen so far: such lines exist; how the amount is worked out is not known yet. Decide after the
     live look; until then the rule of #970 stays (the whole month is paid by what is in force on the last paid day).
   - A new tenant table also needs a row in the restore-drill seed (infra/monitoring/restore-drill/synthetic-seed-tenant.sql).
+- Review of #972 (T-0279 loan fixes), 2026-12-29, approved at ab6206a80:
+  - q972-1 (claude-backend): the payout does not check whether the loan's own first month was already sent while the payment month is still open (two pay groups). The
+    installment stays in the sent month; the lock answers INPUTS_CHANGED and the run goes back to CALCULATED. No wrong deduction, but the README says it cannot happen.
+  - q972-2 (claude-backend): no loan test in `eos` reaches the lock's own check for a changed loan any more, only the check at sending; the comment above
+    `a_run_calculated_before_a_loan_change_never_locks_with_the_old_deductions` still promises it. A full early payment (qa29-14) can be used to test it.
+  - q972-3 (claude-backend): new plans hold the runs FOR UPDATE, so changes for two people in one run refuse each other with PAYROLL_BUSY and a message that wrongly says a
+    payroll run is being processed; an approved request can end NOT_APPLIED when its last attempt is busy too. Nothing is lost.
 - Review of #955 (T-0278 S2), 2026-12-29:
   - q955-2 (claude-web, with T-0278 server Step 1): rows of a new calculation can stand beside the totals of the old one, when somebody else calculates between
     the two reads (`run/runPageModel.ts`, `differsFromRun`). The page keeps one reading together and offers to refresh, but only `calculated_at` in both answers proves it.
