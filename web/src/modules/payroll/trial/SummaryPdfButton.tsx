@@ -20,13 +20,8 @@ export function summaryFileName(run: Pick<PayrollRun, 'month' | 'is_trial'>, lan
   return `payroll-summary-${run.month}${isTrial(run) ? '-trial' : ''}${language === 'EN' ? '-en' : ''}.pdf`;
 }
 
-/**
- * The run summary as a PDF for approvers and files (T-0244 S9): totals and counts, no employee named; a run not locked
- * says DRAFT on every page, a trial run TRIAL. In Arabic or English, the screen's language first. Its own chunk: only
- * a calculated run and a holder of payroll.run.export load it. Every download is audited by the server.
- */
-export function SummaryPdfButton({ run, disabled = false }: { run: PayrollRun; disabled?: boolean }) {
-  const { t } = usePayrollTranslation();
+/** Makes the summary and hands it to the browser; `languages`: the screen's language first. */
+export function useSummaryPdf(run: PayrollRun) {
   const client = useApiClient();
   const first = usePdfLanguage();
   const [busy, setBusy] = useState(false);
@@ -43,7 +38,30 @@ export function SummaryPdfButton({ run, disabled = false }: { run: PayrollRun; d
     else setFailure(outcome.failure);
   }
 
-  const notCalculated = failure?.details.some(({ field, code }) => field === 'status' && code === 'NOT_CALCULATED') ?? false;
+  return { busy, failure, languages, download };
+}
+
+/** Why there is no summary. */
+export function SummaryPdfFailure({ failure }: { failure: ApiFailure }) {
+  const { t } = usePayrollTranslation();
+  if (failure.details.some(({ field, code }) => field === 'status' && code === 'NOT_CALCULATED')) {
+    return (
+      <InlineMessage tone="danger" role="alert">
+        {t('summaryPdf.notCalculated')}
+      </InlineMessage>
+    );
+  }
+  return <SaveFailureMessage failure={failure} denied={t('summaryPdf.denied')} />;
+}
+
+/**
+ * The run summary as a PDF for approvers and files (T-0244 S9): totals and counts, no employee named; a run not locked
+ * says DRAFT on every page, a trial run TRIAL. In Arabic or English, the screen's language first. Its own chunk: only
+ * a calculated run and a holder of payroll.run.export load it. Every download is audited by the server.
+ */
+export function SummaryPdfButton({ run, disabled = false }: { run: PayrollRun; disabled?: boolean }) {
+  const { t } = usePayrollTranslation();
+  const { busy, failure, languages, download } = useSummaryPdf(run);
 
   return (
     <>
@@ -66,13 +84,7 @@ export function SummaryPdfButton({ run, disabled = false }: { run: PayrollRun; d
       </DropdownMenu>
       {failure ? (
         <div className="basis-full">
-          {notCalculated ? (
-            <InlineMessage tone="danger" role="alert">
-              {t('summaryPdf.notCalculated')}
-            </InlineMessage>
-          ) : (
-            <SaveFailureMessage failure={failure} denied={t('summaryPdf.denied')} />
-          )}
+          <SummaryPdfFailure failure={failure} />
         </div>
       ) : null}
     </>

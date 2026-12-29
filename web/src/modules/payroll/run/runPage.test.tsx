@@ -12,7 +12,6 @@ import { leaveOut } from '@/mocks/salaryHoldsMock';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
 import { todayCivilDate } from '@datropix/date-utils';
-import { PAYROLL_PATHS } from '../paths';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { formatSar } from '../payrollModel';
 import { inPayOrder } from './runPageModel';
@@ -74,7 +73,9 @@ describe('the head and the stages', () => {
     api.show();
     expect(await screen.findByRole('heading', { level: 1, name: /^مسير / })).toBeInTheDocument();
     const path = within(screen.getByRole('navigation', { name: 'مسار الصفحة' }));
-    expect(path.getByRole('link', { name: 'مسير الرواتب' })).toHaveAttribute('href', PAYROLL_PATHS.runs);
+    expect(path.getByRole('link', { name: 'مسير الرواتب' })).toHaveAttribute('href', expect.stringMatching(/^\/payroll\/runs\?month=\d{4}-\d{2}$/));
+    // Then the group of the run, with its own runs.
+    expect(path.getAllByRole('link')[1]).toHaveAttribute('href', expect.stringMatching(/^\/payroll\/runs\/groups\//));
     expect(path.getAllByRole('link')).toHaveLength(2);
     expect(screen.getByText(/^من 0?1 .* إلى \d+ /)).toBeInTheDocument();
     const stages = within(screen.getByRole('list', { name: 'مراحل المسير' })).getAllByRole('listitem');

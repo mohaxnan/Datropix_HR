@@ -22,13 +22,13 @@ export function RunHeader({ run, entityName, actions }: { run: PayrollRun; entit
   // The days of the run without the year, which the title says.
   const day = (date: string) => new Intl.DateTimeFormat(locale, { day: '2-digit', month: 'long', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
   const groupName = useGroupName();
-  // A run of a group of its own belongs to that group's list; the default group is the legal entity itself.
+  // The default group carries the name of its legal entity.
   const own = run.pay_group && !run.pay_group.is_default ? run.pay_group : null;
   return (
     <PageHeader
       path={[
-        { label: t('runPage.path'), href: PAYROLL_PATHS.runs },
-        { label: own ? groupName(own) : entityName, href: PAYROLL_PATHS.runsOf(run.legal_entity_id, own ? run.pay_group_id : null) },
+        { label: t('runPage.path'), href: PAYROLL_PATHS.monthRuns({ month: run.month }) },
+        { label: own ? groupName(own) : entityName, href: run.pay_group_id ? PAYROLL_PATHS.groupRuns(run.pay_group_id) : PAYROLL_PATHS.monthRuns({ entity: run.legal_entity_id, month: run.month }) },
         { label: monthLabel(run.month) },
       ]}
       title={t('run.title', { month: monthLabel(run.month) })}

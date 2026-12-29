@@ -324,19 +324,18 @@ describe('placing an employee in a pay group (T-0250 S1)', () => {
 describe('pay groups on the runs (T-0250 S1)', () => {
   beforeEach(() => window.history.replaceState(null, '', '/payroll/runs'));
 
-  it('a company with default groups only sees no group, no filter and no choice', async () => {
+  it('a company with default groups only sees its legal entities, and no choice of a group', async () => {
     const api = setup();
     const { user } = renderScreen(<PayrollRunsPage />, { client: api.client, permissions: HR });
-    const table = within(await screen.findByRole('table'));
-    await waitFor(() => expect(api.seen.groups).toBeGreaterThan(0));
-    await screen.findByRole('option', { name: FRESH.name_ar });
-    expect(table.queryByText(MAIN)).toBeNull();
-    expect(screen.queryByRole('combobox', { name: 'مجموعة الرواتب' })).toBeNull();
+    const rows = await screen.findAllByRole('heading', { level: 4 });
+    await screen.findByRole('link', { name: FRESH.name_ar });
+    expect(rows).toHaveLength(2);
+    expect(screen.queryByText(MAIN)).toBeNull();
 
-    await user.selectOptions(screen.getByRole('combobox', { name: 'الكيان النظامي' }), FRESH.id);
-    // The entity has no run yet: the header and the empty list both offer a new one.
-    await waitFor(() => expect(screen.queryByRole('table')).toBeNull());
-    await user.click((await screen.findAllByRole('button', { name: 'مسير جديد' }))[0]!);
+    await user.click(screen.getByRole('button', { name: 'تصفية' }));
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'الكيان النظامي' }), FRESH.id);
+    await waitFor(() => expect(screen.getAllByRole('heading', { level: 4 })).toHaveLength(1));
+    await user.click(screen.getByRole('button', { name: `بدء إعداد كشف الرواتب (${FRESH.name_ar})` }));
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByRole('combobox', { name: /الكيان النظامي/ })).toHaveValue(FRESH.id);
     expect(dialog.queryByRole('combobox', { name: /مجموعة الرواتب/ })).toBeNull();
@@ -346,35 +345,28 @@ describe('pay groups on the runs (T-0250 S1)', () => {
     expect(api.payroll.runs.at(-1)).toMatchObject({ legal_entity_id: FRESH.id, pay_group_id: defaultGroupOf(api.payroll, FRESH.id).id });
   });
 
-  it('names the group of each run and filters the list by it', async () => {
+  it('names each group with what tells it apart, and leads to its own runs', async () => {
     const api = setup();
     const factory = factoryOf(api);
-    const run = await groupRun(api, factory.id);
+    await groupRun(api, factory.id);
     renderScreen(<PayrollRunsPage />, { client: api.client, permissions: grantedPermissions(READ) });
-    const table = within(await screen.findByRole('table'));
-    expect(await table.findByText(FACTORY)).toBeInTheDocument();
-    // The default group is named once the groups are read: its entity has another group.
-    await waitFor(() => expect(table.getAllByText(MAIN)).toHaveLength(2));
-    await screen.findByRole('option', { name: FRESH.name_ar });
-    expect(table.getAllByRole('row')).toHaveLength(4);
-    expect(screen.getByRole('link', { name: 'مجموعات الرواتب' })).toHaveAttribute('href', '/payroll/pay-groups');
+    await waitFor(() => expect(screen.getAllByRole('heading', { level: 4 }).map((row) => row.textContent)).toEqual([`${LIVE.name_ar}${MAIN}`, FACTORY, FRESH.name_ar]));
+    expect(screen.getByRole('link', { name: FACTORY })).toHaveAttribute('href', PAYROLL_PATHS.groupRuns(factory.id));
+  });
 
-    const filter = screen.getByRole('combobox', { name: 'مجموعة الرواتب' }) as HTMLSelectElement;
-    // Without a chosen entity the entity tells two groups of one name apart.
-    expect([...filter.options].map(({ text }) => text)).toContain(`${MAIN} · ${FRESH.name_ar}`);
-    fireEvent.change(filter, { target: { value: factory.id } });
-    await waitFor(() => expect(new URLSearchParams(window.location.search).get('group')).toBe(factory.id));
-    await waitFor(() => expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2));
-    expect(within(screen.getByRole('table')).getByRole('link')).toHaveAttribute('href', PAYROLL_PATHS.run(run.id));
+  it('a link to the runs of one group opens the page of that group', async () => {
+    const api = setup();
+    const factory = factoryOf(api);
+    window.history.replaceState(null, '', `/payroll/runs?entity=${LIVE.id}&group=${factory.id}`);
+    renderScreen(<PayrollRunsPage />, { client: api.client, permissions: HR });
+    await waitFor(() => expect(window.location.pathname).toBe(PAYROLL_PATHS.groupRuns(factory.id)));
   });
 
   it('a new run asks for the group where there is a choice and makes the run of that group', async () => {
     const api = setup();
     const factory = factoryOf(api);
-    window.history.replaceState(null, '', PAYROLL_PATHS.runsOf(LIVE.id));
+    window.history.replaceState(null, '', PAYROLL_PATHS.newRun(LIVE.id, api.thisMonth));
     const { user } = renderScreen(<PayrollRunsPage />, { client: api.client, permissions: HR });
-    await screen.findByRole('table');
-    await user.click(screen.getByRole('button', { name: 'مسير جديد' }));
     const dialog = within(await screen.findByRole('dialog'));
     const group = (await dialog.findByRole('combobox', { name: /مجموعة الرواتب/ })) as HTMLSelectElement;
     expect([...group.options].map(({ value }) => value)).toEqual([defaultGroupOf(api.payroll, LIVE.id).id, factory.id]);
@@ -406,10 +398,14 @@ describe('pay groups on the runs (T-0250 S1)', () => {
   it('a trial run is offered for the group that never locked a run, in an entity whose default group did', async () => {
     const api = setup();
     const factory = factoryOf(api);
-    window.history.replaceState(null, '', PAYROLL_PATHS.runsOf(LIVE.id));
     const { user } = renderScreen(<PayrollRunsPage />, { client: api.client, permissions: HR });
-    await screen.findByRole('table');
-    await user.click(await screen.findByRole('button', { name: 'إنشاء مسير تجريبي' }));
+    // The default group has a run of this month and locked one before: its menu has no trial run.
+    await user.click(await screen.findByRole('button', { name: `إجراءات مجموعة ${LIVE.name_ar}` }));
+    expect(screen.getByRole('menuitem', { name: 'عرض جميع المسيرات' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'إنشاء مسير تجريبي' })).toBeNull();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: `إجراءات مجموعة ${FACTORY}` }));
+    await user.click(await screen.findByRole('menuitem', { name: 'إنشاء مسير تجريبي' }));
     const dialog = within(await screen.findByRole('dialog'));
     const group = dialog.getByRole('combobox', { name: /مجموعة الرواتب/ }) as HTMLSelectElement;
     expect([...group.options].map(({ value }) => value)).toEqual([factory.id]);
@@ -457,7 +453,7 @@ describe('a run that pays nobody (T-0250 S1)', () => {
     expect(notes.getByText(/ليس له خطوة صرف ولا ملف بنك\. أرسله للاعتماد وأقفله كأي مسير، ليمكن إنشاء مسير الشهر التالي لمجموعته\./)).toBeInTheDocument();
     await closePanel(user);
     // Its own list in the path, not the default group's.
-    expect(await screen.findByRole('link', { name: FACTORY })).toHaveAttribute('href', PAYROLL_PATHS.runsOf(run.legal_entity_id, run.pay_group_id));
+    expect(await screen.findByRole('link', { name: FACTORY })).toHaveAttribute('href', PAYROLL_PATHS.groupRuns(run.pay_group_id!));
   });
 
   it('has no payment step once it is locked, while a locked run that pays people has one', async () => {
@@ -495,7 +491,7 @@ describe('a run that pays nobody (T-0250 S1)', () => {
     const api = setup();
     const run = await emptyRun(api);
     lock(api, run);
-    window.history.replaceState(null, '', '/payroll/runs');
+    window.history.replaceState(null, '', PAYROLL_PATHS.monthRuns({ month: run.month, view: 'list' }));
     renderScreen(<PayrollRunsPage />, { client: api.client, permissions: HR });
     const table = await screen.findByRole('table');
     const row = (await within(table).findByText(FACTORY)).closest('tr')!;

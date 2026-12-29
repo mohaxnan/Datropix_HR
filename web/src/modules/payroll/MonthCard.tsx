@@ -1,12 +1,13 @@
-import { ClipboardCheckIcon } from 'lucide-react';
+import { useState } from 'react';
 import { Link } from '@/app/router';
 import { Button } from '@/components/ui/button';
-import { useDateFormatters } from '@/lib/date';
+import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
+import { useMyMembershipId } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
-import { CheckFailure } from './MonthCheckList';
-import { unrunGroupsOf } from './payGroups/payGroupsModel';
+import { isPutOff, putOff } from './landing/landingModel';
+import { type PayGroup, hasOwnGroups, unrunGroupsOf } from './payGroups/payGroupsModel';
 import { PAYROLL_PATHS } from './paths';
-import { useMonthCheck } from './useMonthCheck';
+import { isPayrollBusy, useMonthChecks } from './useMonthCheck';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 interface Entity {
@@ -15,66 +16,107 @@ interface Entity {
 }
 
 /**
- * On the payroll page: how many salaries of this month are stopped, per legal entity, and the way to
- * the list. The number is the last one of this visit; a new one costs a calculation and is asked for.
+ * On the payroll page: one sentence on how many salaries of the month are stopped, and the way to the list. The
+ * number is the last one of this visit; a new one costs a calculation and is asked for. "Remind me later" folds the
+ * card until tomorrow, for this reader.
  */
-export function MonthCard({ month, entities }: { month: string; entities: readonly Entity[] }) {
+export function MonthCard({ month, entities, groups }: { month: string; entities: readonly Entity[]; /** Null: not known. */ groups: readonly PayGroup[] | null }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
+  const today = useTodayCivilDate();
+  const me = useMyMembershipId();
+  /** What was chosen on this page; before that, what is remembered. */
+  const [chosen, setChosen] = useState<boolean | null>(null);
   if (entities.length === 0) return null;
+
+  function fold(later: boolean) {
+    putOff(me, later ? today : null);
+    setChosen(later);
+  }
+
+  if (chosen ?? isPutOff(me, today)) {
+    return (
+      <div className="mb-3.5">
+        <Button type="button" variant="ghost" className="max-md:h-11" autoFocus={chosen !== null} onClick={() => fold(false)}>
+          {t('landing.health.show')}
+        </Button>
+      </div>
+    );
+  }
   return (
-    <section aria-labelledby="month-card" className="mb-6 rounded-card border border-border bg-card p-4">
-      <h2 id="month-card" className="flex items-center gap-2 font-semibold">
-        <ClipboardCheckIcon className="size-5 shrink-0 text-primary" aria-hidden="true" />
-        {t('payMonth.card.title', { month: monthLabel(month) })}
-      </h2>
-      <p className="text-sm text-muted-foreground">{t('payMonth.card.hint')}</p>
-      <ul className="mt-2 divide-y divide-border">
-        {entities.map((entity) => <EntityRow key={`${entity.id}/${month}`} entity={entity} month={month} />)}
-      </ul>
+    <section aria-labelledby="month-card" className="mb-3.5 rounded-card border border-border bg-card px-5 py-4 max-md:px-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="month-card" className="text-base font-semibold">
+          {t('landing.health.title')} <span className="text-sm font-normal text-muted-foreground">· {monthLabel(month)}</span>
+        </h2>
+        <Button type="button" variant="ghost" className="max-md:h-11" autoFocus={chosen !== null} onClick={() => fold(true)}>
+          {t('landing.health.later')}
+        </Button>
+      </div>
+      <Health entities={entities} month={month} groups={groups} />
     </section>
   );
 }
 
-function EntityRow({ entity, month }: { entity: Entity; month: string }) {
+/** One sentence for the whole page. An entity that was not checked, or could not be, is named and never counted as fine. */
+function Health({ entities, month, groups }: { entities: readonly Entity[]; month: string; groups: readonly PayGroup[] | null }) {
   const { t } = usePayrollTranslation();
   const dates = useDateFormatters();
-  const { last, busy, failure, check } = useMonthCheck(entity.id, month, false);
-  const stopped = last?.data.stopped_count ?? 0;
-  const others = (last?.data.items.length ?? 0) - stopped;
-  const waiting = last?.data.open_differences?.length ?? 0;
-  const unrun = unrunGroupsOf(last?.data).length;
+  const { results, busy, checkAll } = useMonthChecks(entities.map(({ id }) => id), month);
+  const nameOf = (id: string) => entities.find((entity) => entity.id === id)?.name ?? '—';
+  // After a failed check an older answer would pass for the new one.
+  const checked = results.flatMap(({ entity, last, failure }) => (last && !failure ? [{ entity, last }] : []));
+  const sum = (count: (data: (typeof checked)[number]['last']['data']) => number) => checked.reduce((total, { last }) => total + count(last.data), 0);
+  const stopped = sum((data) => data.stopped_count);
+  const changed = sum((data) => data.items.length - data.stopped_count);
+  const waiting = sum((data) => data.open_differences?.length ?? 0);
+  const unrun = sum((data) => unrunGroupsOf(data).length);
+  // The check calculates the default group of an entity; its other groups are not in the numbers.
+  const mainOnly = checked.filter(({ entity }) => !groups || hasOwnGroups(groups, entity)).map(({ entity }) => nameOf(entity));
+  const oldest = checked.map(({ last }) => last.at).sort()[0];
+  const missing = (['busy', 'denied', 'failed', 'unchecked'] as const).flatMap((why) => {
+    const names = results.filter(({ last, failure }) => (failure ? (isPayrollBusy(failure) ? 'busy' : failure.kind === 'denied' ? 'denied' : 'failed') : last ? null : 'unchecked') === why).map(({ entity }) => nameOf(entity));
+    return names.length ? [{ why, names }] : [];
+  });
+  const asked = results.some(({ last, failure }) => last || failure);
+  const single = entities.length === 1 ? entities[0]!.id : null;
+  const worst = checked.find(({ last }) => last.data.stopped_count > 0)?.entity ?? null;
   return (
-    <li className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
-      <div className="min-w-0 flex-1 basis-60">
-        <p className="font-medium">{entity.name}</p>
-        <div role="status">
-          {busy ? (
-            <p className="text-muted-foreground">{t('payMonth.check.running')}</p>
-          ) : last ? (
-            <>
-              <p className={stopped > 0 ? 'font-semibold text-danger-fg' : undefined}>{t('payMonth.stopped', { count: stopped })}</p>
-              {others > 0 ? <p>{t('payMonth.changed', { count: others })}</p> : null}
-              {waiting > 0 ? <p>{t('waiting.diff.monthTitle', { count: waiting })}</p> : null}
-              {unrun > 0 ? <p className="font-semibold text-warning-fg">{t('groups.unrun.title', { count: unrun })}</p> : null}
-              <p className="text-xs text-muted-foreground">{t('payMonth.check.at', { time: dates.instant(last.at) })}</p>
-            </>
-          ) : (
-            <p className="text-muted-foreground">{t('payMonth.card.unknown')}</p>
-          )}
-        </div>
-        {failure ? <div className="mt-2"><CheckFailure failure={failure} /></div> : null}
+    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3 rounded-card border border-border px-5 py-4 text-sm max-md:px-3.5">
+      <div role="status" className="min-w-0 flex-1 basis-60">
+        {busy ? (
+          <p className="text-muted-foreground">{t('payMonth.check.running')}</p>
+        ) : !asked ? (
+          <p className="text-muted-foreground">{t('payMonth.card.unknown')}</p>
+        ) : (
+          <>
+            {checked.length > 0 ? (
+              <p className={stopped > 0 ? 'font-semibold text-danger-fg' : 'font-semibold'}>
+                {checked.length < entities.length ? `${t('landing.health.partial', { checked: checked.length, all: entities.length })} ` : null}
+                {[
+                  t('payMonth.stopped', { count: stopped }),
+                  ...(changed > 0 ? [t('payMonth.changed', { count: changed })] : []),
+                  ...(waiting > 0 ? [t('waiting.diff.monthTitle', { count: waiting })] : []),
+                  ...(unrun > 0 ? [t('groups.unrun.title', { count: unrun })] : []),
+                ].join(t('landing.health.join'))}
+              </p>
+            ) : null}
+            {mainOnly.length > 0 ? <p>{t('landing.health.mainOnly', { names: mainOnly.join(t('landing.health.join')) })}</p> : null}
+            {missing.map(({ why, names }) => (
+              <p key={why} className="font-medium text-warning-fg">{t(`landing.health.${why}`, { names: names.join(t('landing.health.join')) })}</p>
+            ))}
+            {oldest ? <p className="text-xs text-muted-foreground">{t('payMonth.check.at', { time: dates.instant(oldest) })}</p> : null}
+          </>
+        )}
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" size="sm" className="max-md:h-11" disabled={busy} onClick={() => void check()}>
-          {t(last ? 'payMonth.check.again' : 'payMonth.card.count')} <span className="sr-only">({entity.name})</span>
+        <Button type="button" variant="ghost" className="max-md:h-11" aria-disabled={busy || undefined} onClick={() => (busy ? undefined : void checkAll())}>
+          {t(asked ? 'payMonth.check.again' : 'landing.health.check')}
         </Button>
-        <Button asChild size="sm" className="max-md:h-11">
-          <Link href={PAYROLL_PATHS.month(entity.id, month)}>
-            {t('payMonth.card.open')} <span className="sr-only">({entity.name})</span>
-          </Link>
+        <Button asChild variant="outline" className="max-md:h-11">
+          <Link href={PAYROLL_PATHS.month(single ?? worst, month)}>{t('landing.health.details')}</Link>
         </Button>
       </div>
-    </li>
+    </div>
   );
 }

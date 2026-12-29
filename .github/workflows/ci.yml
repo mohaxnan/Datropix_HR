@@ -654,6 +654,8 @@ jobs:
           fi
           exit "$code"
 
+  # Lint, typecheck and build of every npm workspace; the tests run beside it in node-test (T-0116 qa29-10, CI.md
+  # "Time budget").
   node:
     name: node
     needs: changes
@@ -680,8 +682,8 @@ jobs:
           count=$(npm query .workspace | jq 'length')
           echo "count=$count" >> "$GITHUB_OUTPUT"
           if [ "$count" -eq 0 ]; then
-            echo "::notice title=Node checks SKIPPED::no npm workspace has a package.json yet (web lands with T-0011). lint/test/build did NOT run."
-            echo "### Node lint/test/build: SKIPPED (no workspaces yet)" >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice title=Node checks SKIPPED::no npm workspace has a package.json yet (web lands with T-0011). lint/typecheck/build did NOT run."
+            echo "### Node lint/typecheck/build: SKIPPED (no workspaces yet)" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "Workspaces ($count): $names"
           fi
@@ -694,13 +696,46 @@ jobs:
         if: steps.ws.outputs.count != '0'
         run: npm run typecheck --workspaces --if-present
 
-      - name: Test
-        if: steps.ws.outputs.count != '0'
-        run: npm test --workspaces --if-present
-
       - name: Build
         if: steps.ws.outputs.count != '0'
         run: npm run build --workspaces --if-present
+
+  # The npm workspace tests (T-0116 qa29-10). Vitest puts each web test file in exactly one shard (n comes from
+  # strategy.job-total, so the matrix and n cannot disagree). The other workspaces are small (Vitest refuses more
+  # shards than test files): shard 1 runs them whole, listed from the tree so a new workspace is never left out.
+  node-test:
+    name: node-test (${{ matrix.shard }})
+    needs: changes
+    if: needs.changes.outputs.node == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install (exactly the lockfile)
+        run: npm ci
+
+      - name: Test web (this shard)
+        run: npm test --workspace=@datropix/web -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+      - name: Test every other workspace (shard 1 only)
+        if: matrix.shard == 1
+        run: |
+          others=$(npm query .workspace | jq -r '.[].name | select(. != "@datropix/web") | "--workspace=\(.)"')
+          test -n "$others"
+          mapfile -t args <<<"$others"
+          npm test "${args[@]}" --if-present
 
   # Browser E2E (T-0051, Phase 1 gate G4): the Playwright suite in tests/e2e (owner claude-qa) on chromium.
   # The suite starts the web dev server itself (playwright.config.ts, 127.0.0.1:5199); the API is not needed.
@@ -1587,12 +1622,12 @@ jobs:
           fi
 
   # The single check to mark as "required" in branch protection. Every job must succeed, except that
-  # rust / isolation / node / contract may be SKIPPED when — and only when — the changes job succeeded and said they are
+  # rust / isolation / node / node-test / contract may be SKIPPED when — and only when — the changes job succeeded and said they are
   # not needed (docs-only PR). Those are printed as NOT NEEDED, never as PASS. Anything else fails the gate.
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [changes, rust, rust-test, isolation, node, e2e, contract, iac, iac-guardrails, keycloak-live, restore-drill, supply-chain, repo-guards, private-paths, secret-scan, commit-identity, touched-areas]
+    needs: [changes, rust, rust-test, isolation, node, node-test, e2e, contract, iac, iac-guardrails, keycloak-live, restore-drill, supply-chain, repo-guards, private-paths, secret-scan, commit-identity, touched-areas]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -1613,13 +1648,13 @@ jobs:
             | to_entries[]
             | .key as $job | .value.result as $result
             | if $result == "success" then "\($job)\tPASS"
-              elif $result == "skipped" and $docs_only and ($job | IN("rust", "rust-test", "isolation", "node", "contract"))
+              elif $result == "skipped" and $docs_only and ($job | IN("rust", "rust-test", "isolation", "node", "node-test", "contract"))
                 then "\($job)\tNOT NEEDED (docs-only change: ai-workspace/ or *.md)"
               elif $result == "skipped" and $no_rust and ($job | IN("rust", "rust-test", "isolation"))
                 then "\($job)\tNOT NEEDED (frontend-only change: web/, packages/, tests/e2e/, root npm files)"
               elif $result == "skipped" and $no_contract and $job == "contract"
                 then "\($job)\tNOT NEEDED (frontend-only change; packages/api-client/ and root npm files untouched)"
-              elif $result == "skipped" and $no_node and $job == "node"
+              elif $result == "skipped" and $no_node and ($job | IN("node", "node-test"))
                 then "\($job)\tNOT NEEDED (backend-only change; no backend file read by web/packages code)"
               elif $result == "skipped" and $no_infra and ($job | IN("iac", "iac-guardrails"))
                 then "\($job)\tNOT NEEDED (infra/ untouched)"

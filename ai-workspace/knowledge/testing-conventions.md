@@ -18,7 +18,7 @@ CONSTRAINTS/QUALITY or with another knowledge file is fixed, never left silent (
 
 | Layer | Where | Runs against | Runner | In CI |
 |-------|-------|--------------|--------|-------|
-| Unit (logic) | next to the code: Rust `#[cfg(test)] mod tests` in the same file; TS `test/*.test.ts` (packages) or `src/**/*.test.tsx` (web) | nothing external | `cargo test`, Vitest | yes (`rust` / `node` jobs) |
+| Unit (logic) | next to the code: Rust `#[cfg(test)] mod tests` in the same file; TS `test/*.test.ts` (packages) or `src/**/*.test.tsx` (web) | nothing external | `cargo test`, Vitest | yes (`rust-test` / `node-test` jobs) |
 | DB integration | `backend/crates/<crate>/tests/*.rs` | a **real PostgreSQL 17.6** through `db::testing::TestDb` | `cargo test -p db` | yes (CI Postgres service, never skipped) |
 | API (in-process) | `backend/bins/api/tests/*.rs` (shared helpers in `tests/common/mod.rs`) | the Axum router in-process; DB through `TestDb` when needed | `cargo test -p api` | yes |
 | Process smoke | `.github/workflows/ci.yml` step "Smoke test" | the real `api` binary + CI Postgres as `app_user` | bash + curl + jq | yes |
@@ -134,8 +134,8 @@ npm --prefix tests/e2e ci && npm --prefix tests/e2e exec -- playwright install c
   from quarantine or deleted within that card.
 
 ## 12. CI and the merge gate
-- `ci-gate` is the single required check (`.github/CI.md`): `changes`, `rust`, `node`, `contract`, `private-paths`,
-  `touched-areas` must succeed; only on docs-only PRs (`ai-workspace/**` or `*.md`) may rust/node/contract be
+- `ci-gate` is the single required check (`.github/CI.md`): `changes`, `rust`, `node`, `node-test`, `contract`, `private-paths`,
+  `touched-areas` must succeed; only on docs-only PRs (`ai-workspace/**` or `*.md`) may rust/node/node-test/contract be
   "NOT NEEDED" — shown as such, never as PASS.
 - Rust: `fmt --check`, `clippy -D warnings --all-targets --all-features`, `test --workspace --locked`, the catalog test and the
   api smoke test. Node: lint, typecheck, test, build for every workspace.
