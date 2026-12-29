@@ -16794,7 +16794,7 @@ export interface components {
         };
         /** @description A month of the schedule that takes 0 (T-0279): the payroll officer or the company skipped it, or it was postponed. */
         LoanSkippedMonth: {
-            /** @description The month added for it is still open. The undo can still be refused by the payroll of the month. */
+            /** @description The undo would be saved now, for this reader: he may change the loan, the added month can go, and neither the month's run nor a run that holds a moved installment was sent, approved, locked or skipped. The consent rule counts only for a reader who may see the employee's pay; for others the undo can still answer CONSENT_REQUIRED. */
             can_undo: boolean;
             /** @description It used the yearly postponement limit; undone, it gives its count back. */
             counted: boolean;
@@ -33899,7 +33899,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Moves free SCHEDULED installments to the months after the last one (balance unchanged). Needs `loans.loan.manage`; never one's own loan. 409 IN_PAYROLL / POSTPONE_LIMIT / AFTER_EXIT / STALE. Audited. */
+            /** @description Moves free SCHEDULED installments to the months after the last one (balance unchanged). Needs `loans.loan.manage`; never one's own loan. Months whose payroll run was sent, approved, locked or skipped are passed over. 409 IN_PAYROLL / POSTPONE_LIMIT / AFTER_EXIT / STALE, `month` MONTH_CLOSED (a run that is sent and not locked yet left the installment for later) / PAYROLL_BUSY. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -33934,7 +33934,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Cancels the free installments (RESCHEDULED) and appends a new schedule version for the same free balance; principal and repaid unchanged. Needs `loans.loan.manage`; never one's own loan. Audited. */
+            /** @description Cancels the free installments (RESCHEDULED) and appends a new schedule version for the same free balance; principal and repaid unchanged. The plan goes round months whose payroll run was sent, approved, locked or skipped; 400 `from_month` LOCKED_MONTH when it would start in one, 409 `month` PAYROLL_BUSY (try again). Needs `loans.loan.manage`; never one's own loan. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -33969,7 +33969,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The free installments before and the new plan after, with the policy checks. Nothing is written. Needs `loans.loan.read` on the employee. */
+            /** @description The free installments before and the new plan after (round closed payroll months, as it would be saved), with the policy checks. Nothing is written. Needs `loans.loan.read` on the employee. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -34004,7 +34004,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Early settlement (needs `loans.loan.manage`, never one's own loan, only a paid-out loan): without a body the installments no payroll run holds are settled as before; with a body the payment (date, method, reference) is recorded and a partial amount settles the last installments first or lowers the remaining ones. While an approved SETTLE request of the loan waits for its payment, only a payment with its `change_request_id` is taken (409 `change_request_id` APPROVED_REQUEST_OPEN). The loan is COMPLETED (EARLY_SETTLEMENT) when nothing is left. Audited. */
+            /** @description Early settlement (needs `loans.loan.manage`, never one's own loan, only a paid-out loan): without a body the installments no payroll run holds are settled as before; with a body the payment (date, method, reference) is recorded and a partial amount settles the last installments first or lowers the remaining ones. While an approved SETTLE request of the loan waits for its payment, only a payment with its `change_request_id` is taken (409 `change_request_id` APPROVED_REQUEST_OPEN). The new plan of a partial amount goes round months whose payroll run was sent, approved, locked or skipped; 409 `month` MONTH_CLOSED when the amount would also take what a run that is sent and not locked yet left for later (record it once that run is locked or comes back), 409 `month` PAYROLL_BUSY (try again). The loan is COMPLETED (EARLY_SETTLEMENT) when nothing is left. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
