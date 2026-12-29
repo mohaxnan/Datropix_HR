@@ -85,7 +85,7 @@ function TimelineRow({ row, name, beside, month, today, days, tasks }: { row: Gr
       </div>
       <div className="relative flex min-w-0 flex-1 flex-col justify-end">
         <Track days={days} row={row} month={month} text={t(`landing.bar.${status}`)} />
-        {alert ? <MonthAlert id={alertId} alert={alert} group={group} name={name} month={month} onTask={tasks.open} className="relative m-1.5 max-md:mx-3.5 md:mt-14" /> : null}
+        {alert ? <MonthAlert id={alertId} alert={alert} group={group} name={name} month={month} tasks={tasks} className="relative m-1.5 max-md:mx-3.5 md:mt-14" /> : null}
       </div>
       <div className="flex w-45 shrink-0 flex-col items-center gap-2 border-border px-3 py-3.5 text-center max-md:w-full max-md:items-stretch md:border-s">
         <GroupMenu group={group} name={name} month={month} tasks={tasks} trial={start === 'open'} className="absolute end-2 top-2.5 border border-border" />

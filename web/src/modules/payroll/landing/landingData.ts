@@ -1,6 +1,6 @@
 import type { ApiClient } from '@datropix/api-client';
 import { useApiClient } from '@/lib/api';
-import { type ClientResult, useApiLoad } from '@/lib/apiResult';
+import { type ClientResult, callApi, useApiLoad } from '@/lib/apiResult';
 import { payGroupsApi } from '../payGroups/payGroupsApi';
 import { type PayGroup, type PayGroupUnrunMonth, hasOwnGroups, unrunGroupsOf } from '../payGroups/payGroupsModel';
 import { PAYROLL_MAX_PAGE, payrollApi } from '../payrollApi';
@@ -46,19 +46,30 @@ export function useLandingData(groupId?: string) {
   }, [client, groupId]);
 }
 
-const NONE: PayGroupUnrunMonth[] = [];
+/** `failed`: the legal entities whose answer could not be read. */
+interface UnrunMonths {
+  months: PayGroupUnrunMonth[];
+  failed: string[];
+}
+
+const NONE: UnrunMonths = { months: [], failed: [] };
 
 /**
  * The groups with people in a month they never ran, up to `month`. Asked only where a legal entity has groups of its own:
- * nobody can be placed elsewhere. When it cannot be read the page says nothing of it, and the server still refuses the
- * next run with the month in the way.
+ * nobody can be placed elsewhere. An answer that cannot be read is named, never taken for "no such month".
  */
-export function useUnrunMonths(groups: readonly PayGroup[], month: string): PayGroupUnrunMonth[] {
+export function useUnrunMonths(groups: readonly PayGroup[], month: string): UnrunMonths & { reload: () => void } {
   const client = useApiClient();
   const entities = [...new Set(groups.map((group) => group.legal_entity_id))].filter((id) => hasOwnGroups(groups, id));
-  const { state } = useApiLoad<PayGroupUnrunMonth[]>(async () => {
-    const answers = await Promise.all(entities.map((id) => payrollApi.monthState(client, { legal_entity_id: id, month }).catch(() => null)));
-    return { data: answers.flatMap((answer) => unrunGroupsOf(answer?.data)), response: new Response() };
+  const { state, reload } = useApiLoad<UnrunMonths>(async () => {
+    const answers = await Promise.all(entities.map((id) => callApi(() => payrollApi.monthState(client, { legal_entity_id: id, month }))));
+    return {
+      data: {
+        months: answers.flatMap((answer) => (answer.ok ? unrunGroupsOf(answer.data) : [])),
+        failed: entities.filter((_, index) => !answers[index]!.ok),
+      },
+      response: new Response(),
+    };
   }, [client, entities.join(' '), month]);
-  return state.status === 'ready' ? state.data : NONE;
+  return { ...(state.status === 'ready' ? state.data : NONE), reload };
 }

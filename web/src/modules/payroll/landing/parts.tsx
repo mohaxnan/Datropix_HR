@@ -5,9 +5,8 @@ import { useTranslation } from 'react-i18next';
 import { Link } from '@/app/router';
 import { type BadgeTone, badgeVariants } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Field, Select, focusRingClasses } from '@/components/ui/field';
+import { Field, InlineMessage, Select, focusRingClasses } from '@/components/ui/field';
 import { currentLocale } from '@/app/i18n';
-import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import type { PayGroup } from '../payGroups/payGroupsModel';
@@ -21,7 +20,7 @@ import { maySkip } from '../skip/skipModel';
 import { TrialBadge } from '../trial/TrialUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type GroupRow, type RowAlert, type RowStatus, monthSteps, startOf, statusOf } from './landingModel';
-import type { GroupTask, GroupTasks } from './useGroupTasks';
+import type { GroupTasks } from './useGroupTasks';
 
 export const textLinkClasses = cn('cursor-pointer rounded-input underline underline-offset-4 hover:no-underline', focusRingClasses);
 /** A panel beside its button; it opens outside the page and carries the payroll look itself. */
@@ -36,6 +35,21 @@ export function useRowName(entities: ReturnType<typeof useLegalEntities>, groups
     if (group.is_default) return { name: entity ?? groupName(group), beside: entity && hasOwnGroups(groups, group.legal_entity_id) ? groupName(group) : null };
     return { name: groupName(group), beside: entities.list.length > 1 ? entity : null };
   };
+}
+
+/** The legal entities could not be read: two groups may then look the same, so nothing is started until they can be named. */
+export function EntitiesFailure({ entities }: { entities: ReturnType<typeof useLegalEntities> }) {
+  const { t } = usePayrollTranslation();
+  const { state, reload } = entities.load;
+  if (state.status !== 'failed') return null;
+  return (
+    <InlineMessage tone="danger" role="alert" className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
+      <p className="min-w-0 flex-1 basis-60">{t(state.failure.kind === 'denied' ? 'landing.entities.denied' : 'landing.entities.failed')}</p>
+      <Button type="button" variant="outline" className="max-md:h-11" onClick={reload}>
+        {t('landing.retry')}
+      </Button>
+    </InlineMessage>
+  );
 }
 
 const TONE: Record<RowStatus, BadgeTone> = {
@@ -96,10 +110,9 @@ export function RunFacts({ run, className }: { run: PayrollRun; className?: stri
  * The earlier month that must be finished first, with the way to it and, where the server may take it, the skip of that
  * month (its own dialog asks for the reason). `id` describes the start button that waits for it.
  */
-export function MonthAlert({ id, alert, group, name, month, onTask, ownPage = false, className }: { id: string; alert: RowAlert; group: PayGroup; name: string; month: string; onTask: (task: GroupTask) => void; /** All runs of the group stand below already. */ ownPage?: boolean; className?: string }) {
+export function MonthAlert({ id, alert, group, name, month, tasks, ownPage = false, className }: { id: string; alert: RowAlert; group: PayGroup; name: string; month: string; tasks: GroupTasks; /** All runs of the group stand below already. */ ownPage?: boolean; className?: string }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
-  const mayManage = usePermissions().can(PERMISSION.payrollRunManage);
   const whose = (
     <>
       {' '}
@@ -112,7 +125,9 @@ export function MonthAlert({ id, alert, group, name, month, onTask, ownPage = fa
       <p id={id} className="min-w-0 flex-1 basis-60 font-semibold">
         {alert.kind === 'unfinished'
           ? t('landing.alert.unfinished', { open: monthLabel(alert.run.month), month: monthLabel(month) })
-          : t('landing.alert.unrun', { open: monthLabel(alert.month) })}
+          : alert.kind === 'unrun'
+            ? t('landing.alert.unrun', { open: monthLabel(alert.month) })
+            : t('landing.alert.unknown', { month: monthLabel(month) })}
         {alert.kind === 'unrun' && alert.closed ? <span className="mt-1 block text-xs font-normal">{t('groups.unrun.laterRun', { month: monthLabel(alert.month) })}</span> : null}
       </p>
       <div className="flex flex-wrap items-center gap-2">
@@ -124,9 +139,14 @@ export function MonthAlert({ id, alert, group, name, month, onTask, ownPage = fa
             </Link>
           </Button>
         )}
-        {!mayManage ? null : alert.kind === 'unfinished' ? (
+        {alert.kind === 'unknown' ? (
+          <Button type="button" variant="ghost" className="max-md:h-11" onClick={tasks.retryMonths}>
+            {t('landing.retry')}
+            {whose}
+          </Button>
+        ) : !tasks.mayRun(group) ? null : alert.kind === 'unfinished' ? (
           maySkip(alert.run) ? (
-            <Button type="button" variant="ghost" className="max-md:h-11" aria-haspopup="dialog" onClick={() => onTask({ what: 'skip', run: alert.run })}>
+            <Button type="button" variant="ghost" className="max-md:h-11" aria-haspopup="dialog" onClick={() => tasks.open({ what: 'skip', run: alert.run })}>
               {t('landing.alert.skip')}
               {' '}
               <span className="sr-only">{monthLabel(alert.run.month)}</span>
@@ -134,7 +154,7 @@ export function MonthAlert({ id, alert, group, name, month, onTask, ownPage = fa
             </Button>
           ) : null
         ) : alert.closed ? null : (
-          <Button type="button" variant="ghost" className="max-md:h-11" aria-haspopup="dialog" onClick={() => onTask({ what: 'start', group, month: alert.month })}>
+          <Button type="button" variant="ghost" className="max-md:h-11" aria-haspopup="dialog" onClick={() => tasks.open({ what: 'start', group, month: alert.month })}>
             {t('groups.unrun.create', { month: monthLabel(alert.month) })}
             {whose}
           </Button>
@@ -147,9 +167,8 @@ export function MonthAlert({ id, alert, group, name, month, onTask, ownPage = fa
 /** Starts the run of the month; it waits, and says for what, while an earlier month is open. Nothing where no run can be started. */
 export function StartButton({ row, name, month, today, alertId, tasks }: { row: GroupRow; name: string; month: string; today: string; alertId: string; tasks: GroupTasks }) {
   const { t } = usePayrollTranslation();
-  const mayManage = usePermissions().can(PERMISSION.payrollRunManage);
   const start = startOf(row, month, today);
-  if (!mayManage || (start !== 'open' && start !== 'blocked')) return null;
+  if (!tasks.mayRun(row.group) || (start !== 'open' && start !== 'blocked')) return null;
   const blocked = start === 'blocked';
   return (
     <Button

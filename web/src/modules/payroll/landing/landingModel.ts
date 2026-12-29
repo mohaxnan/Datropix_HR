@@ -17,28 +17,31 @@ export interface GroupRow {
   unfinished: PayrollRun | null;
   /** The oldest month people of the group have no run for, as the server names it; `closed`: a later run stands in its way. */
   unrun: { month: string; closed: boolean } | null;
+  /** The months never run could not be read: an earlier one may be open, and the page cannot tell. */
+  unknown: boolean;
   /** The group has a run of a later month: a run of this month would be refused. */
   later: boolean;
 }
 
 /** One row for a group and month. `runs` are all runs of the group. */
-export function rowOf(group: PayGroup, runs: readonly PayrollRun[], month: string, unrun: string | null = null): GroupRow {
+export function rowOf(group: PayGroup, runs: readonly PayrollRun[], month: string, unrun: string | null = null, unknown = false): GroupRow {
   const open = runs.filter((run) => run.month < month && !run.is_trial && isUnfinished(run)).sort((a, b) => a.month.localeCompare(b.month));
   return {
     group,
     run: runs.find((run) => run.month === month) ?? null,
     unfinished: open[0] ?? null,
     unrun: unrun ? { month: unrun, closed: hasLaterRun(runs, unrun) } : null,
+    unknown,
     later: hasLaterRun(runs, month),
   };
 }
 
 /** The groups as the page shows them. A group that is off is named only for a month it has a run of. */
-export function rowsOf(groups: readonly PayGroup[], runs: readonly PayrollRun[], month: string, unrun: readonly PayGroupUnrunMonth[] = []): GroupRow[] {
+export function rowsOf(groups: readonly PayGroup[], runs: readonly PayrollRun[], month: string, unrun: readonly PayGroupUnrunMonth[] = [], unknownEntities: readonly string[] = []): GroupRow[] {
   const byGroup = new Map<string, PayrollRun[]>();
   for (const run of runs) if (run.pay_group_id) byGroup.set(run.pay_group_id, [...(byGroup.get(run.pay_group_id) ?? []), run]);
   return groups
-    .map((group) => rowOf(group, byGroup.get(group.id) ?? [], month, unrun.find(({ pay_group_id: id }) => id === group.id)?.month ?? null))
+    .map((group) => rowOf(group, byGroup.get(group.id) ?? [], month, unrun.find(({ pay_group_id: id }) => id === group.id)?.month ?? null, unknownEntities.includes(group.legal_entity_id)))
     .filter(({ group, run }) => group.active || run !== null);
 }
 
@@ -49,15 +52,16 @@ export function byEntity(rows: readonly GroupRow[]): Array<{ entity: string; row
   return [...found].map(([entity, own]) => ({ entity, rows: own }));
 }
 
-export type RowAlert = { kind: 'unfinished'; run: PayrollRun } | { kind: 'unrun'; month: string; closed: boolean };
+export type RowAlert = { kind: 'unfinished'; run: PayrollRun } | { kind: 'unrun'; month: string; closed: boolean } | { kind: 'unknown' };
 
-/** The earlier month in the way, the oldest first; nothing once the group has its run of the month. */
-export function alertOf({ run, unfinished, unrun, later }: GroupRow, month: string): RowAlert | null {
+/** The earlier month in the way, the oldest first, or that it is not known whether there is one; nothing once the group has its run of the month. */
+export function alertOf({ group, run, unfinished, unrun, unknown, later }: GroupRow, month: string): RowAlert | null {
   if (run) return null;
   const missed = unrun && (unrun.month < month || (unrun.month === month && later)) ? unrun : null;
   // With a later run the month cannot be started any more, finished or not.
   if (unfinished && !later && !(missed && missed.month < unfinished.month)) return { kind: 'unfinished', run: unfinished };
-  return missed ? { kind: 'unrun', ...missed } : null;
+  if (missed) return { kind: 'unrun', ...missed };
+  return unknown && group.active && !later ? { kind: 'unknown' } : null;
 }
 
 /**

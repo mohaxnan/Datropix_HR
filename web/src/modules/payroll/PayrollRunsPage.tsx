@@ -4,7 +4,7 @@ import { Link, navigate, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/field';
+import { InlineMessage, Input } from '@/components/ui/field';
 import { useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { Notice } from '@/modules/approvals/approvalsUi';
@@ -15,7 +15,7 @@ import { useDeletedRun } from './DeleteRun';
 import { GroupList } from './landing/GroupList';
 import { useLandingData, useUnrunMonths } from './landing/landingData';
 import { type GroupRow, rowsOf } from './landing/landingModel';
-import { EntityFilter, FormSwitch, MonthSwitch, useRowName } from './landing/parts';
+import { EntitiesFailure, EntityFilter, FormSwitch, MonthSwitch, useRowName } from './landing/parts';
 import { Timeline } from './landing/Timeline';
 import { useGroupTasks } from './landing/useGroupTasks';
 import { MonthCard } from './MonthCard';
@@ -64,9 +64,10 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view } }: { 
     // The link asked for the dialog once; a reload must not open it again.
     onFirstDone: () => navigate(group ? PAYROLL_PATHS.groupRuns(group) : PAYROLL_PATHS.monthRuns({ entity, month: newMonth, view }), { replace: true }),
     onChanged: reload,
+    retryMonths: unrun.reload,
   });
 
-  const rows = data ? rowsOf(groups, data.runs, month, unrun) : [];
+  const rows = data ? rowsOf(groups, data.runs, month, unrun.months, unrun.failed) : [];
   const words = normalize(typed);
   const rowName = (row: GroupRow) => nameOf(row.group);
   const shown = words
@@ -82,7 +83,7 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view } }: { 
       <PageHeader
         title={t('landing.title')}
         actions={
-          can(PERMISSION.payrollRunManage) ? (
+          can(PERMISSION.payrollRunManage) && entities.load.state.status !== 'failed' ? (
             <Button asChild variant="outline" className="max-md:h-11">
               <Link href={PAYROLL_PATHS.newGroup}>{t('landing.newGroup')}</Link>
             </Button>
@@ -90,8 +91,10 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view } }: { 
         }
       />
       <Notice text={deleted ? t('drop.done', { month: monthLabel(deleted.month), entity: entities.name(deleted.legal_entity_id) }) : null} />
+      <EntitiesFailure entities={entities} />
+      {tasks.lostGroup ? <InlineMessage tone="warning" role="alert" className="mb-3.5">{t('landing.lostGroup')}</InlineMessage> : null}
       {can(PERMISSION.payrollRunRead) && month <= monthOf(today) ? (
-        <MonthCard key={`${entity ?? ''}/${month}`} month={month} entities={entities.list.filter(({ id }) => !entity || id === entity).map(({ id }) => ({ id, name: entities.name(id) }))} />
+        <MonthCard key={`${entity ?? ''}/${month}`} month={month} groups={data?.groups ?? null} entities={entities.list.filter(({ id }) => !entity || id === entity).map(({ id }) => ({ id, name: entities.name(id) }))} />
       ) : null}
       {/* Money of earlier months, whatever month is shown and also while the card is folded. */}
       {can(PERMISSION.payrollRunRead) ? (
@@ -124,7 +127,7 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view } }: { 
         />
       </div>
       <h2 className="sr-only">{t('landing.groups', { month: monthLabel(month) })}</h2>
-      {state.status === 'loading' ? (
+      {state.status === 'loading' || entities.load.state.status === 'loading' ? (
         <LoadingState lines={6} />
       ) : state.status === 'failed' ? (
         <ApiFailureState failure={state.failure} onRetry={reload} />

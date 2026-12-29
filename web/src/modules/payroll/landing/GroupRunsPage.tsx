@@ -6,7 +6,6 @@ import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useTodayCivilDate } from '@/lib/date';
-import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { TableRegion } from '@/modules/approvals/approvalsUi';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
 import { useMonthLabel } from '@/modules/time/timeUi';
@@ -20,22 +19,26 @@ import { ExportMenu } from './ExportMenu';
 import { bodyCell, headCell } from './GroupList';
 import { GroupMenu } from './GroupMenu';
 import { useLandingData, useUnrunMonths } from './landingData';
-import { RUNS_FILTERS, RUNS_PER_PAGE, type RunsFilter, alertOf, currentMonthOf, filterRuns, rowOf, startOf } from './landingModel';
-import { IconHint, MonthAlert, RunFacts, StatusChips, TextPopover, usePeriod, useRowName } from './parts';
+import { type GroupRow, RUNS_FILTERS, RUNS_PER_PAGE, type RunsFilter, alertOf, currentMonthOf, filterRuns, rowOf, startOf } from './landingModel';
+import { EntitiesFailure, IconHint, MonthAlert, RunFacts, StatusChips, TextPopover, usePeriod, useRowName } from './parts';
 import { RunLinks } from './Timeline';
 import { type GroupTasks, useGroupTasks } from './useGroupTasks';
 
 const NO_GROUPS: PayGroup[] = [];
+const NO_RUNS: PayrollRun[] = [];
 
 /** `/payroll/runs/groups/<group>`: the run to work on now, and every run the group has had. */
 export function GroupRunsPage({ groupId }: { groupId: string }) {
   const { t } = usePayrollTranslation();
+  const today = useTodayCivilDate();
   const { state, reload } = useLandingData(groupId);
   const entities = useLegalEntities();
   const data = state.status === 'ready' ? state.data : null;
   const group = data?.groups.find(({ id }) => id === groupId) ?? null;
   const nameOf = useRowName(entities, data?.groups ?? NO_GROUPS);
-  const tasks = useGroupTasks({ data, entities, onChanged: reload });
+  const month = currentMonthOf(data?.runs ?? NO_RUNS, today);
+  const unrun = useUnrunMonths((data?.groups ?? NO_GROUPS).filter((item) => item.legal_entity_id === group?.legal_entity_id), month);
+  const tasks = useGroupTasks({ data, entities, onChanged: reload, retryMonths: unrun.reload });
   if (data && !group) return <NotFoundPage />;
   const { name, beside } = group ? nameOf(group) : { name: '', beside: null };
   return (
@@ -52,14 +55,15 @@ export function GroupRunsPage({ groupId }: { groupId: string }) {
           ) : null
         }
       />
+      <EntitiesFailure entities={entities} />
       <div className="mx-auto flex max-w-215 flex-col gap-8 pt-4">
-        {state.status === 'loading' ? (
+        {state.status === 'loading' || entities.load.state.status === 'loading' ? (
           <LoadingState lines={6} />
         ) : state.status === 'failed' ? (
           <ApiFailureState failure={state.failure} onRetry={reload} />
         ) : group ? (
           <>
-            <CurrentRun group={group} groups={state.data.groups} runs={state.data.runs} name={name} tasks={tasks} />
+            <CurrentRun row={rowOf(group, state.data.runs, month, unrun.months.find(({ pay_group_id: id }) => id === group.id)?.month ?? null, unrun.failed.length > 0)} month={month} name={name} tasks={tasks} />
             <AllRuns runs={state.data.runs} tasks={tasks} />
           </>
         ) : null}
@@ -69,17 +73,13 @@ export function GroupRunsPage({ groupId }: { groupId: string }) {
   );
 }
 
-function CurrentRun({ group, groups, runs, name, tasks }: { group: PayGroup; groups: readonly PayGroup[]; runs: readonly PayrollRun[]; name: string; tasks: GroupTasks }) {
+function CurrentRun({ row, month, name, tasks }: { row: GroupRow; month: string; name: string; tasks: GroupTasks }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const today = useTodayCivilDate();
   const headingId = useId();
   const alertId = useId();
-  const mayManage = usePermissions().can(PERMISSION.payrollRunManage);
-  const month = currentMonthOf(runs, today);
-  const unrun = useUnrunMonths(groups.filter((item) => item.legal_entity_id === group.legal_entity_id), month);
-  const row = rowOf(group, runs, month, unrun.find(({ pay_group_id: id }) => id === group.id)?.month ?? null);
-  const { run } = row;
+  const { group, run } = row;
   const alert = alertOf(row, month);
   const start = startOf(row, month, today);
   return (
@@ -94,7 +94,7 @@ function CurrentRun({ group, groups, runs, name, tasks }: { group: PayGroup; gro
               <Button asChild variant="outline" className="max-md:h-11">
                 <Link href={PAYROLL_PATHS.run(run.id)}>{t('landing.group.go')}</Link>
               </Button>
-            ) : mayManage && start === 'open' ? (
+            ) : tasks.mayRun(group) && start === 'open' ? (
               <Button type="button" className="max-md:h-11" aria-haspopup="dialog" onClick={() => tasks.open({ what: 'start', group, month })}>
                 {t('landing.start')}
               </Button>
@@ -114,7 +114,7 @@ function CurrentRun({ group, groups, runs, name, tasks }: { group: PayGroup; gro
             <RunFacts run={run} className="basis-full" />
           </div>
         ) : null}
-        {alert ? <MonthAlert id={alertId} alert={alert} group={group} name={name} month={month} onTask={tasks.open} ownPage /> : null}
+        {alert ? <MonthAlert id={alertId} alert={alert} group={group} name={name} month={month} tasks={tasks} ownPage /> : null}
       </div>
     </section>
   );

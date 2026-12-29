@@ -77,7 +77,7 @@ function ListRow({ row, name, beside, month, today, tasks }: { row: GroupRow; na
       {alert ? (
         <tr>
           <td colSpan={4} className="px-1.5 pb-1.5">
-            <MonthAlert id={alertId} alert={alert} group={group} name={name} month={month} onTask={tasks.open} className="max-md:sticky max-md:start-1.5 max-md:w-80" />
+            <MonthAlert id={alertId} alert={alert} group={group} name={name} month={month} tasks={tasks} className="max-md:sticky max-md:start-1.5 max-md:w-80" />
           </td>
         </tr>
       ) : null}

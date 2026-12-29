@@ -5,7 +5,7 @@ import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { useMyMembershipId } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { isPutOff, putOff } from './landing/landingModel';
-import { unrunGroupsOf } from './payGroups/payGroupsModel';
+import { type PayGroup, hasOwnGroups, unrunGroupsOf } from './payGroups/payGroupsModel';
 import { PAYROLL_PATHS } from './paths';
 import { isPayrollBusy, useMonthChecks } from './useMonthCheck';
 import { usePayrollTranslation } from './usePayrollTranslation';
@@ -20,7 +20,7 @@ interface Entity {
  * number is the last one of this visit; a new one costs a calculation and is asked for. "Remind me later" folds the
  * card until tomorrow, for this reader.
  */
-export function MonthCard({ month, entities }: { month: string; entities: readonly Entity[] }) {
+export function MonthCard({ month, entities, groups }: { month: string; entities: readonly Entity[]; /** Null: not known. */ groups: readonly PayGroup[] | null }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const today = useTodayCivilDate();
@@ -53,13 +53,13 @@ export function MonthCard({ month, entities }: { month: string; entities: readon
           {t('landing.health.later')}
         </Button>
       </div>
-      <Health entities={entities} month={month} />
+      <Health entities={entities} month={month} groups={groups} />
     </section>
   );
 }
 
 /** One sentence for the whole page. An entity that was not checked, or could not be, is named and never counted as fine. */
-function Health({ entities, month }: { entities: readonly Entity[]; month: string }) {
+function Health({ entities, month, groups }: { entities: readonly Entity[]; month: string; groups: readonly PayGroup[] | null }) {
   const { t } = usePayrollTranslation();
   const dates = useDateFormatters();
   const { results, busy, checkAll } = useMonthChecks(entities.map(({ id }) => id), month);
@@ -71,6 +71,8 @@ function Health({ entities, month }: { entities: readonly Entity[]; month: strin
   const changed = sum((data) => data.items.length - data.stopped_count);
   const waiting = sum((data) => data.open_differences?.length ?? 0);
   const unrun = sum((data) => unrunGroupsOf(data).length);
+  // The check calculates the default group of an entity; its other groups are not in the numbers.
+  const mainOnly = checked.filter(({ entity }) => !groups || hasOwnGroups(groups, entity)).map(({ entity }) => nameOf(entity));
   const oldest = checked.map(({ last }) => last.at).sort()[0];
   const missing = (['busy', 'denied', 'failed', 'unchecked'] as const).flatMap((why) => {
     const names = results.filter(({ last, failure }) => (failure ? (isPayrollBusy(failure) ? 'busy' : failure.kind === 'denied' ? 'denied' : 'failed') : last ? null : 'unchecked') === why).map(({ entity }) => nameOf(entity));
@@ -99,6 +101,7 @@ function Health({ entities, month }: { entities: readonly Entity[]; month: strin
                 ].join(t('landing.health.join'))}
               </p>
             ) : null}
+            {mainOnly.length > 0 ? <p>{t('landing.health.mainOnly', { names: mainOnly.join(t('landing.health.join')) })}</p> : null}
             {missing.map(({ why, names }) => (
               <p key={why} className="font-medium text-warning-fg">{t(`landing.health.${why}`, { names: names.join(t('landing.health.join')) })}</p>
             ))}

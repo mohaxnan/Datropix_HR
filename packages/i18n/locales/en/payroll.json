@@ -3305,7 +3305,8 @@
       "unfinished": "Close the {{open}} payroll run before starting {{month}}.",
       "unrun": "The group has employees in {{open}} without a run for that month, so its run comes first.",
       "all": "Show all",
-      "skip": "Skip"
+      "skip": "Skip",
+      "unknown": "It could not be checked whether an earlier month of the group is open, so {{month}} cannot be started now."
     },
     "month": {
       "previous": "Previous month",
@@ -3364,7 +3365,8 @@
       "unchecked": "Not checked yet: {{names}}.",
       "failed": "Could not be checked: {{names}}.",
       "denied": "You may not check: {{names}}.",
-      "busy": "Being calculated now, check again in a moment: {{names}}."
+      "busy": "Being calculated now, check again in a moment: {{names}}.",
+      "mainOnly": "The check covers only the default group, not the other groups, of: {{names}}."
     },
     "group": {
       "title": "Payroll of {{group}}",
@@ -3411,6 +3413,12 @@
     "filter": {
       "button": "Filter",
       "on": "Filter on: {{name}}"
+    },
+    "retry": "Try again",
+    "lostGroup": "The group in the link does not exist or is turned off, so no new run was opened. Start the run from the row of the group you want.",
+    "entities": {
+      "failed": "The legal entities could not be read, so their names and the payroll status are not shown. No run can be started, no month skipped and no group created until they are.",
+      "denied": "You may not see the legal entities, so their names and the payroll status are not shown. Without them no run can be started, no month skipped and no group created."
     }
   }
 }

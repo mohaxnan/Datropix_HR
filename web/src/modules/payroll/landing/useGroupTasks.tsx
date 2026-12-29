@@ -30,6 +30,12 @@ export type GroupTask =
 
 export interface GroupTasks {
   open: (task: GroupTask) => void;
+  /** Runs may be started and months skipped: he has the right, and the legal entity of the group can be named to him. */
+  mayRun: (group: PayGroup) => boolean;
+  /** The link asks for a run of a group that is gone or off: nothing was opened. */
+  lostGroup: boolean;
+  /** Reads the months never run again. */
+  retryMonths: () => void;
   /** A trial run may still be made for the group, as far as the page knows. */
   mayTry: (group: PayGroup) => boolean;
   /** The settings of the groups are worth opening: there is something to read, or he may change them. */
@@ -41,7 +47,7 @@ export interface GroupTasks {
 const NONE: LandingData = { groups: [], runs: [] };
 
 /** What can be done with a group and its runs from the landing page and from the page of the group: one set of dialogs for both. */
-export function useGroupTasks({ data, entities, first = null, onFirstDone, onChanged }: { data: LandingData | null; entities: ReturnType<typeof useLegalEntities>; /** Open at once. */ first?: GroupTask | null; onFirstDone?: () => void; /** The runs are read again. */ onChanged: () => void }): GroupTasks {
+export function useGroupTasks({ data, entities, first = null, onFirstDone, onChanged, retryMonths }: { data: LandingData | null; entities: ReturnType<typeof useLegalEntities>; /** Open at once. */ first?: GroupTask | null; onFirstDone?: () => void; /** The runs are read again. */ onChanged: () => void; retryMonths: () => void }): GroupTasks {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const { can } = usePermissions();
@@ -61,20 +67,35 @@ export function useGroupTasks({ data, entities, first = null, onFirstDone, onCha
     setTask(null);
   }
 
-  const creating = task && (task.what === 'start' || task.what === 'trial' || task.what === 'startAny') ? task : null;
-  const wanted = creating ? (creating.what === 'startAny' ? { entity: creating.entity, group: creating.group } : { entity: creating.group.legal_entity_id, group: creating.group.id }) : null;
   const allEntities = entities.list.map(({ id }) => ({ id, name: entities.name(id) }));
+  const isNamed = (entityId: string | null) => allEntities.some(({ id }) => id === entityId);
+  const mayRun = (group: PayGroup) => mayManage && isNamed(group.legal_entity_id);
+
+  // A link is followed before anything is read. Its dialog waits for all of it: without the groups the run would be made
+  // for the default group, without a word.
+  const linked = task?.what === 'startAny' ? task : null;
+  const ready = data !== null && entities.load.state.status === 'ready';
+  const linkedGroup = linked?.group ? (groups.find((group) => group.id === linked.group && group.active && isNamed(group.legal_entity_id)) ?? null) : null;
+  const lostGroup = ready && !!linked?.group && !linkedGroup;
+  const creating = task && (task.what === 'start' || task.what === 'trial' || (task.what === 'startAny' && ready && !lostGroup)) ? task : null;
+  const wanted = !creating
+    ? null
+    : creating.what === 'startAny'
+      ? { entity: linkedGroup?.legal_entity_id ?? (isNamed(creating.entity) ? creating.entity : null), group: linkedGroup?.id ?? null }
+      : { entity: creating.group.legal_entity_id, group: creating.group.id };
 
   return {
     open: (next) => setTask(next),
-    mayTry: (group) => mayManage && group.active && !lockedGroups.has(group.id) && !refusedTrial.includes(group.id),
+    mayRun,
+    lostGroup,
+    retryMonths,
+    mayTry: (group) => mayRun(group) && group.active && !lockedGroups.has(group.id) && !refusedTrial.includes(group.id),
     maySettings: mayManage || hasOwnGroups(groups),
     dialogs: (
       <>
         <RunToast said={said} />
         {creating && wanted ? (
           <NewRunDialog
-            // A link is followed before the groups are read: the dialog then learns of them as they come.
             trial={creating.what === 'trial'}
             entities={creating.what === 'startAny' ? allEntities : allEntities.filter(({ id }) => id === wanted.entity)}
             // With several entities HR chooses: a run of the wrong one is easy to miss (walk 8).

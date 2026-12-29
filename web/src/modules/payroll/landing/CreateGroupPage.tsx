@@ -2,7 +2,7 @@ import { CheckIcon, UserPlusIcon } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Link, navigate } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
-import { DeniedState, SaveFailureMessage } from '@/components/states';
+import { ApiFailureState, DeniedState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
@@ -24,8 +24,14 @@ export function CreateGroupPage() {
 }
 
 function Steps() {
-  const { t } = usePayrollTranslation();
   const entities = useLegalEntities();
+  const { state, reload } = entities.load;
+  // A group belongs to a legal entity: without their names there is nothing to choose from.
+  return state.status === 'failed' ? <ApiFailureState failure={state.failure} onRetry={reload} /> : <StepsForm entities={entities} />;
+}
+
+function StepsForm({ entities }: { entities: ReturnType<typeof useLegalEntities> }) {
+  const { t } = usePayrollTranslation();
   const [group, setGroup] = useState<PayGroup | null>(null);
   const [tried, setTried] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
