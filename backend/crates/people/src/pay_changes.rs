@@ -1,4 +1,4 @@
-//! The pay of a contract on a day (T-0278 S0, migration 0127). A contract row keeps the pay of its FIRST day; every later
+//! The pay of a contract on a day (T-0278 S0, migration 0125). A contract row keeps the pay of its FIRST day; every later
 //! salary change is a row of `contract_pay_changes` with the day it starts, so a past month reads the pay it had, and the
 //! contract stays one contract: its type, dates, probation, renewals and reviews do not notice the change.
 //!

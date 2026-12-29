@@ -278,7 +278,7 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  left(p.marker, 500), now() FROM c, p"
         ),
     },
-    // T-0278 S0 (0127): a salary change of its own contract (marker in the reason).
+    // T-0278 S0 (0125): a salary change of its own contract (marker in the reason).
     TenantTable {
         name: "public.contract_pay_changes",
         insert: with_params!(

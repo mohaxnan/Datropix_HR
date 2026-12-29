@@ -1,5 +1,5 @@
 //! T-0278 S0 against a real PostgreSQL: the end-of-service wage is the pay of the last working day, before, on and after
-//! a salary change from a date (migration 0127); the liability report reads the same pay. Synthetic data only.
+//! a salary change from a date (migration 0125); the liability report reads the same pay. Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use access::testing::{member_with_role, tenant_with_roles};

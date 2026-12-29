@@ -1,4 +1,4 @@
--- 0127 — T-0278 S0: the pay of a contract changes from a date, and what was paid before stays readable.
+-- 0125 — T-0278 S0: the pay of a contract changes from a date, and what was paid before stays readable.
 --
 -- (1) contract_pay_changes (new, insert-only): from `effective_from` on, the contract pays these three amounts instead of
 --     the ones on the contract row. `contracts` keeps the pay of its FIRST day, its type, dates, probation and renewal:
@@ -16,8 +16,7 @@
 -- does not read the table: during the roll it pays a contract that already has a change from its first-day amounts, so no
 -- salary change is entered until every service runs this release. No new permission.
 --
--- Written by claude-backend (card T-0278 S0; 0127 given by claude-orch, 0125 and 0126 are reserved for open work, so the
--- gapless test stays red until they merge), claude-db sign-off needed.
+-- Written by claude-backend (card T-0278 S0; 0125 given by claude-orch), claude-db sign-off needed.
 
 -- (1) ---------------------------------------------------------------------------------------------------------------
 

@@ -76,7 +76,7 @@ contract block in `contracts/openapi.yaml`).
 - `drafts` (T-0210, migration 0053): half-entered people, sealed as one JSON, deleted 30 days after the last save. Never read that table elsewhere.
   A new field of `EmployeeInput` also belongs in `EmployeeDraftData`.
 
-## The pay of a contract on a day (`pay_changes`, T-0278 S0, migration 0127)
+## The pay of a contract on a day (`pay_changes`, T-0278 S0, migration 0125)
 - `contracts` holds the pay of the contract's FIRST day. A change from a date is a row of `contract_pay_changes` (insert-only, with
   its reason). The pay on a day = the latest row that started by then; on the same date the later row (`change_no`) wins.
 - **Never read `basic_salary`, `housing_allowance` or `other_allowances` of `contracts` directly**: use the macros `join_pay_on!`,

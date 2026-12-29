@@ -2,7 +2,7 @@
 //! recurring allowances, in one transaction, with a reason. [`salary_on`] reads the pay of a day to fill the form.
 //!
 //! - **Past months keep their amounts.** The contract row is not changed: `people::pay_changes` writes the new pay with its
-//!   first day (migration 0127). A recurring allowance ends the day before and goes on as a new row.
+//!   first day (migration 0125). A recurring allowance ends the day before and goes on as a new row.
 //! - **A change inside a month** is paid by the rule of this module (`people::payroll::employees_for_period`,
 //!   [`crate::components::recurring_on`]): the month is paid by what is in force on the person's last paid day of it, so
 //!   the WHOLE month gets the new pay. Nothing is split by days.
@@ -53,7 +53,7 @@ pub const LATER_PAY_EXISTS: &str = "LATER_PAY_EXISTS";
 /// 409 detail code (field `expected_version`).
 pub const STALE_VERSION: &str = "STALE_VERSION";
 
-/// Characters of the reason (migration 0127 CHECK).
+/// Characters of the reason (migration 0125 CHECK).
 const REASON: std::ops::RangeInclusive<usize> = 3..=300;
 /// More allowances than anybody has.
 const MAX_ALLOWANCES: usize = 50;

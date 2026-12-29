@@ -1,4 +1,4 @@
-//! T-0278 S0 against a real PostgreSQL: a salary changes from a date (`payroll::salary`, migration 0127). A raise and a
+//! T-0278 S0 against a real PostgreSQL: a salary changes from a date (`payroll::salary`, migration 0125). A raise and a
 //! cut from the first day of a month and inside one, allowances added, changed and removed, a locked month that keeps
 //! every halala, closed months, pay recorded for later, two people at once, rights, one's own record, another company,
 //! a renewal and an edit of the contract after a change. Synthetic data only.

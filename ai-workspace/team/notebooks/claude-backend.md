@@ -37,7 +37,7 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
-- 2026-12-29 T-0278 S0 salary from a date (branch `task/T-0278-s0-salary-change`, migration 0127). Trap: the amounts on `contracts` are only those of
+- 2026-12-29 T-0278 S0 salary from a date (branch `task/T-0278-s0-salary-change`, migration 0125). Trap: the amounts on `contracts` are only those of
   its first day; every reader goes through the macros of `people::pay_changes` with a day. Audit columns are `before_data` / `after_data`.
 - 2026-12-29 T-0278 S0 Step 2 (branch `task/T-0278-s0-step2`, on top of #965): entry history from the audit log, `reason`, `facts.sources[]`. Trap: an audit row of a
   change holds only changed fields, so a history is read backwards from the last state; `RunEntryInput` has no default, a new field touches ~25 test literals.

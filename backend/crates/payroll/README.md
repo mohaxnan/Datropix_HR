@@ -81,7 +81,7 @@ deleted one, with its events oldest first: time, who (his employee record; null 
   Leave: on a confirmed day the request the sheet has, else the one approved now (`RunMonth::leaves_behind`, the rules of `leave_as_confirmed`);
   the amount is null when several requests share the line. Overtime, absence and lateness have no record here: see `facts.attendance`.
 
-## Change a salary from a date (src/salary.rs, T-0278 S0, migration 0127)
+## Change a salary from a date (src/salary.rs, T-0278 S0, migration 0125)
 `GET /v1/payroll/employees/{employee_id}/salary?on=` (the pay of a day, to fill the form) and
 `POST /v1/payroll/employees/{employee_id}/salary-changes` (contract pay + every recurring allowance from a date, reason 3-300).
 - One transaction: a row of `contract_pay_changes` (`people::pay_changes`), a SALARY_CHANGE line in the employment history, the
