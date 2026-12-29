@@ -12,7 +12,7 @@ import { useOpenSections } from './useOpenSections';
 
 /** One style for every link of the menu: hover, a visible keyboard focus ring and the two looks of the current one. */
 export const navItemVariants = cva(
-  'flex items-center gap-2.5 rounded-card border py-1 text-sm leading-snug outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar pointer-coarse:min-h-11',
+  ['flex items-center gap-2.5 rounded-card border py-1 text-sm leading-snug transition-colors pointer-coarse:min-h-11', focusRingClasses],
   {
     variants: {
       look: {

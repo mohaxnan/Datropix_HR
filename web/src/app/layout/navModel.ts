@@ -38,9 +38,25 @@ export type NavEntry = {
 /** The entries, and the foot that stays in sight below them. */
 export type NavMenu = { entries: readonly NavEntry[]; foot: readonly NavEntry[] };
 
-/** Address -> name, in the order of the list. */
+/** Address -> name (a key under `nav` of the common strings), in the order of the list. */
 const pagesAt = (names: Readonly<Record<string, string>>): NavPage[] =>
-  Object.entries(names).map(([href, labelKey]) => ({ href, labelKey }));
+  Object.entries(names).map(([href, name]) => ({ href, labelKey: `nav.${name}` }));
+
+// The reader's own pages: in the company menu and in that of an employee alike.
+const MY_REQUESTS = pagesAt({ '/requests': 'approvals.mine' });
+const MY_THINGS = pagesAt({
+  '/letters/mine': 'approvals.letters',
+  '/custody/mine': 'approvals.custody',
+  '/loans/mine': 'approvals.loans',
+});
+const MY_TIME = pagesAt({
+  '/leave/mine': 'leave.mine',
+  '/time/attendance': 'time.mine',
+  '/me/schedule': 'me.schedule',
+  '/time/short-absences': 'time.short',
+  '/time/overtime-requests': 'time.overtime',
+});
+const MY_ACCOUNT = pagesAt({ '/me/access': 'me.access', '/me/email': 'me.email' });
 
 /**
  * The company menu in the approved order (T-0281). A section that has no page yet is not listed; its place is in the
@@ -56,63 +72,57 @@ export const COMPANY_NAV: NavMenu = {
       pages: [
         { href: '/tasks', labelKey: 'nav.tasks', badge: 'tasks' },
         ...pagesAt({
-          '/me': 'nav.me.home',
-          '/me/payslips': 'nav.me.payslips',
-          '/me/violations': 'nav.me.violations',
-          '/me/access': 'nav.me.access',
-          '/me/email': 'nav.me.email',
+          '/me': 'me.home',
+          '/me/payslips': 'me.payslips',
+          '/me/violations': 'me.violations',
         }),
+        ...MY_ACCOUNT,
       ],
     },
     {
       labelKey: 'nav.approvals.group',
       icon: InboxIcon,
-      pages: pagesAt({
-        '/requests': 'nav.approvals.mine',
-        '/approvals': 'nav.approvals.inbox',
-        '/all-requests': 'nav.approvals.all',
-        '/letters/mine': 'nav.approvals.letters',
-        '/custody/mine': 'nav.approvals.custody',
-        '/loans/mine': 'nav.approvals.loans',
-      }),
+      pages: [
+        ...MY_REQUESTS,
+        ...pagesAt({ '/approvals': 'approvals.inbox', '/all-requests': 'approvals.all' }),
+        ...MY_THINGS,
+      ],
       also: ['/letters'],
     },
     {
       labelKey: 'nav.people.group',
       icon: UsersIcon,
       pages: pagesAt({
-        '/people/employees': 'nav.people.employees',
-        '/people/org': 'nav.people.org',
-        '/people/structure': 'nav.people.structure',
-        '/people/chart': 'nav.people.chart',
-        '/people/positions': 'nav.people.positions',
-        '/people/job-changes': 'nav.people.jobChanges',
-        '/people/expiring-documents': 'nav.people.expiring',
-        '/people/contract-reviews': 'nav.people.contractReviews',
-        '/letters/manage': 'nav.people.letters',
-        '/discipline/violations': 'nav.people.discipline',
-        '/custody/assets': 'nav.people.custody',
-        '/custody/requests': 'nav.people.custodyRequests',
+        '/people/employees': 'people.employees',
+        '/people/org': 'people.org',
+        '/people/structure': 'people.structure',
+        '/people/chart': 'people.chart',
+        '/people/positions': 'people.positions',
+        '/people/job-changes': 'people.jobChanges',
+        '/people/expiring-documents': 'people.expiring',
+        '/people/contract-reviews': 'people.contractReviews',
+        '/letters/manage': 'people.letters',
+        '/discipline/violations': 'people.discipline',
+        '/custody/assets': 'people.custody',
+        '/custody/requests': 'people.custodyRequests',
       }),
       also: ['/people', '/custody', '/discipline'],
     },
     {
       labelKey: 'nav.time.group',
       icon: CalendarDaysIcon,
-      pages: pagesAt({
-        '/time/board': 'nav.time.board',
-        '/time/issues': 'nav.time.issues',
-        '/time/sheet': 'nav.time.sheet',
-        '/time/roster': 'nav.time.roster',
-        '/time/punches': 'nav.time.punches',
-        '/leave/calendar': 'nav.leave.calendar',
-        '/leave/balances': 'nav.leave.balances',
-        '/leave/mine': 'nav.leave.mine',
-        '/time/attendance': 'nav.time.mine',
-        '/me/schedule': 'nav.me.schedule',
-        '/time/short-absences': 'nav.time.short',
-        '/time/overtime-requests': 'nav.time.overtime',
-      }),
+      pages: [
+        ...pagesAt({
+          '/time/board': 'time.board',
+          '/time/issues': 'time.issues',
+          '/time/sheet': 'time.sheet',
+          '/time/roster': 'time.roster',
+          '/time/punches': 'time.punches',
+          '/leave/calendar': 'leave.calendar',
+          '/leave/balances': 'leave.balances',
+        }),
+        ...MY_TIME,
+      ],
       also: ['/time', '/leave'],
     },
     {
@@ -120,12 +130,12 @@ export const COMPANY_NAV: NavMenu = {
       icon: BanknoteIcon,
       alwaysOpen: true,
       pages: pagesAt({
-        '/payroll/runs': 'nav.payroll.run',
-        '/eos/settlements': 'nav.payroll.eos',
-        '/payroll/month': 'nav.payroll.month',
-        '/payroll/corrections': 'nav.payroll.corrections',
-        '/payroll/names': 'nav.payroll.names',
-        '/loans/manage': 'nav.payroll.loans',
+        '/payroll/runs': 'payroll.run',
+        '/eos/settlements': 'payroll.eos',
+        '/payroll/month': 'payroll.month',
+        '/payroll/corrections': 'payroll.corrections',
+        '/payroll/names': 'payroll.names',
+        '/loans/manage': 'payroll.loans',
       }),
       also: ['/payroll', '/eos', '/loans'],
     },
@@ -159,36 +169,15 @@ export const COMPANY_NAV: NavMenu = {
  */
 const selfServiceNav = (approves: boolean): NavMenu => ({
   entries: [
-    {
-      labelKey: 'nav.me.home',
-      icon: HomeIcon,
-      href: '/',
-      pages: pagesAt({ '/me/access': 'nav.me.access', '/me/email': 'nav.me.email' }),
-    },
+    { labelKey: 'nav.me.home', icon: HomeIcon, href: '/', pages: MY_ACCOUNT },
     {
       labelKey: 'nav.approvals.group',
       icon: InboxIcon,
-      pages: pagesAt({
-        '/requests': 'nav.approvals.mine',
-        '/letters/mine': 'nav.approvals.letters',
-        '/custody/mine': 'nav.approvals.custody',
-        '/loans/mine': 'nav.approvals.loans',
-      }),
+      pages: [...MY_REQUESTS, ...MY_THINGS],
       also: ['/letters', '/custody', '/loans'],
     },
     ...(approves ? [{ labelKey: 'nav.approvals.inbox', icon: UserRoundCheckIcon, href: '/approvals' }] : []),
-    {
-      labelKey: 'nav.time.group',
-      icon: CalendarDaysIcon,
-      pages: pagesAt({
-        '/leave/mine': 'nav.leave.mine',
-        '/time/attendance': 'nav.time.mine',
-        '/me/schedule': 'nav.me.schedule',
-        '/time/short-absences': 'nav.time.short',
-        '/time/overtime-requests': 'nav.time.overtime',
-      }),
-      also: ['/time', '/leave'],
-    },
+    { labelKey: 'nav.time.group', icon: CalendarDaysIcon, pages: MY_TIME, also: ['/time', '/leave'] },
     { labelKey: 'nav.me.payslips', icon: ReceiptTextIcon, href: '/me/payslips' },
     { labelKey: 'nav.me.violations', icon: GavelIcon, href: '/me/violations' },
     { labelKey: 'nav.tasks', icon: ListTodoIcon, href: '/tasks', badge: 'tasks' },
