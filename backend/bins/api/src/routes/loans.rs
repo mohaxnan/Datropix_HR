@@ -298,7 +298,7 @@ pub async fn get_loan(
     params(LoanPath),
     request_body = Option<SettleInput>,
     responses(
-        (status = 200, description = "Early settlement (needs `loans.loan.manage`, never one's own loan, only a paid-out loan): without a body the installments no payroll run holds are settled as before; with a body the payment (date, method, reference) is recorded and a partial amount settles the last installments first or lowers the remaining ones. While an approved SETTLE request of the loan waits for its payment, only a payment with its `change_request_id` is taken (409 `change_request_id` APPROVED_REQUEST_OPEN). The loan is COMPLETED (EARLY_SETTLEMENT) when nothing is left. Audited.", body = EarlySettlement),
+        (status = 200, description = "Early settlement (needs `loans.loan.manage`, never one's own loan, only a paid-out loan): without a body the installments no payroll run holds are settled as before; with a body the payment (date, method, reference) is recorded and a partial amount settles the last installments first or lowers the remaining ones. While an approved SETTLE request of the loan waits for its payment, only a payment with its `change_request_id` is taken (409 `change_request_id` APPROVED_REQUEST_OPEN). The new plan of a partial amount goes round months whose payroll run was sent, approved, locked or skipped; 409 `month` MONTH_CLOSED when the amount would also take what a run that is sent and not locked yet left for later (record it once that run is locked or comes back), 409 `month` PAYROLL_BUSY (try again). The loan is COMPLETED (EARLY_SETTLEMENT) when nothing is left. Audited.", body = EarlySettlement),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -382,7 +382,7 @@ pub async fn correct_loan_disbursement(
     params(LoanPath),
     request_body = PostponeInput,
     responses(
-        (status = 200, description = "Moves free SCHEDULED installments to the months after the last one (balance unchanged). Needs `loans.loan.manage`; never one's own loan. 409 IN_PAYROLL / POSTPONE_LIMIT / AFTER_EXIT / STALE. Audited.", body = Loan),
+        (status = 200, description = "Moves free SCHEDULED installments to the months after the last one (balance unchanged). Needs `loans.loan.manage`; never one's own loan. Months whose payroll run was sent, approved, locked or skipped are passed over. 409 IN_PAYROLL / POSTPONE_LIMIT / AFTER_EXIT / STALE, `month` MONTH_CLOSED (a run that is sent and not locked yet left the installment for later) / PAYROLL_BUSY. Audited.", body = Loan),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -483,7 +483,7 @@ pub async fn change_loan_month_amount(
     params(LoanPath),
     request_body = RescheduleInput,
     responses(
-        (status = 200, description = "Cancels the free installments (RESCHEDULED) and appends a new schedule version for the same free balance; principal and repaid unchanged. Needs `loans.loan.manage`; never one's own loan. Audited.", body = Loan),
+        (status = 200, description = "Cancels the free installments (RESCHEDULED) and appends a new schedule version for the same free balance; principal and repaid unchanged. The plan goes round months whose payroll run was sent, approved, locked or skipped; 400 `from_month` LOCKED_MONTH when it would start in one, 409 `month` PAYROLL_BUSY (try again). Needs `loans.loan.manage`; never one's own loan. Audited.", body = Loan),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -508,7 +508,7 @@ pub async fn reschedule_loan(
     params(LoanPath),
     request_body = ReschedulePlanInput,
     responses(
-        (status = 200, description = "The free installments before and the new plan after, with the policy checks. Nothing is written. Needs `loans.loan.read` on the employee.", body = ReschedulePreview),
+        (status = 200, description = "The free installments before and the new plan after (round closed payroll months, as it would be saved), with the policy checks. Nothing is written. Needs `loans.loan.read` on the employee.", body = ReschedulePreview),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

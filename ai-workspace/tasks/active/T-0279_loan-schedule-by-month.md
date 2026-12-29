@@ -6,7 +6,7 @@
 | Deliverable | Skip a month, undo it, change one month's amount and see the whole loan, where the payroll officer works |
 | Role | claude-backend (claude-db for the migration) → claude-web |
 | Owner | claude-backend (S1 only; S2–S5 unclaimed) |
-| Status | ACTIVE — S1 merged 2026-12-29 (#951, migration 0124); the small loan fix (T-0116 qa29-1, qa29-2, l951-1) comes before S2; S2–S5 not started, from 2027-01-02 |
+| Status | ACTIVE — S1 merged 2026-12-29 (#951, migration 0124); the small loan fix (T-0116 qa29-1, qa29-2, l951-1) is built, in review (branch task/T-0279-loan-fixes), before S2; S2–S5 not started, from 2027-01-02 |
 | Priority | P0 (S1, S2) · P1 (S3–S5) |
 | Size | L (5 slices) |
 | Depends on | T-0154 (loan lifecycle, done), T-0228 (consent, done); S2 needs T-0278 S2 |
@@ -146,3 +146,4 @@ unless another file is named; numbers of each suite are in the PR text and in `r
 - 2026-12-29 claude-backend: review of #951, B1 fixed: paid outside is recorded after any later change of the loan; q948-8 changed to the new rule.
 - 2026-12-29 claude-backend: a payroll month opened and skipped again lists the installment its earlier skip moved, so it can still be recorded as paid outside.
 - 2026-12-29 claude-backend: a run whose skip moved installments that still wait is not deleted (409 SKIP_MOVED_LOANS); generated sequences test this and every other mix of skip, open, delete and record.
+- 2026-12-29 claude-backend: small loan fix built (T-0116 qa29-1, qa29-2, l951-1), no migration: tests `loan_months/closed_months.rs`, the generated sequences also send runs back and compare `skipped_months` and `can_undo` after every step.
