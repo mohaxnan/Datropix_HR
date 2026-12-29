@@ -104,6 +104,13 @@ export function movedParts(before: Salary, now: Salary): Moved[] {
   });
 }
 
+/** Allowances that are still paid, but until another day: one that was taken away and given back has no end (q970-14). */
+export const movedEnds = (before: Salary, now: Salary): Part[] =>
+  partsOf(now).filter(({ key, allowance }) => {
+    const was = partsOf(before).find((part) => part.key === key)?.allowance;
+    return !!was && !!allowance && (was.effective_to ?? null) !== (allowance.effective_to ?? null);
+  });
+
 export const sameLater = (a: Salary, b: Salary) => JSON.stringify(a.later) === JSON.stringify(b.later);
 
 /** Dates with something to say: a change of allowances alone has its own item for them, and an empty one for itself. */

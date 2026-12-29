@@ -223,6 +223,8 @@ describe('before it is saved', () => {
     });
     const { user, form } = await open(api);
     expect(form.getByText(/^ينتهي في .+، وينتهي معه المبلغ الجديد/)).toBeInTheDocument();
+    await type(user, form, /^بدل النقل/, '0');
+    expect(form.getByText(/^له تاريخ انتهاء: .+ صار بلا تاريخ انتهاء\.$/)).toBeInTheDocument();
     await type(user, form, /^بدل النقل/, '700');
     at(form, api.next);
     expect(await form.findByText(/^لا يُصرف له في .+: بدل النقل\. ما كتبته لذلك لن يُحفظ/)).toBeInTheDocument();
@@ -328,7 +330,7 @@ describe('saving', () => {
     api.other(api.next, { housing_allowance: 300_000 });
     const { user, form } = await open(api);
     const item = form.getByText(/^تعديل راتب من/);
-    expect(plain(item.textContent)).toMatch(/بدل السكن 3,000\.00$/);
+    expect(plain(item.textContent)).toMatch(/بدل السكن 3,000\.00 ر\.س$/);
     await raise(user, form);
     await save(user, form);
     expect(await form.findByText('أكّد أن المسجَّل من تاريخ لاحق يبقى، ثم احفظ.')).toBeInTheDocument();
@@ -394,12 +396,26 @@ describe('the server refuses', () => {
     api.other(api.run.period_start, { housing_allowance: 250_000 });
     await save(user, form);
     expect(await form.findByText(/^تغيّر راتبه المسجّل بعد أن فتحت هذه النافذة/)).toBeInTheDocument();
-    expect(form.getByText('بدل السكن: كان 2,000.00 وصار 2,500.00')).toBeInTheDocument();
+    expect(form.getAllByRole('listitem').map((line) => plain(line.textContent))).toEqual(['بدل السكن: كان 2,000.00 ر.س وصار 2,500.00 ر.س']);
+    expect(form.getAllByRole('listitem')[0]!.querySelectorAll('[data-slot="riyal"]')).toHaveLength(2);
     expect(form.getByLabelText(/^بدل السكن/)).toHaveValue('2,500.00');
     expect(form.getByLabelText(/^الراتب الأساسي/)).toHaveValue('9000');
     await save(user, form);
     await gone();
     expect(salaryOn(api.db, api.him.id, api.run.period_start)).toMatchObject({ basic_salary: 900_000, housing_allowance: 250_000 });
+  });
+
+  it('an allowance taken away and given back meanwhile has lost its last day: said (q970-14)', async () => {
+    const mine = (db: PayrollDb) => db.components.find((one) => one.employee_id === db.people.employees[0]!.id)!;
+    const api = setup({ prepare: (db) => (mine(db).effective_to = addDays(`${shiftMonth(monthOf(todayCivilDate()), 6)}-01`, -1)) });
+    const { user, form } = await open(api);
+    expect(form.queryByText('بلا تاريخ انتهاء.')).toBeNull();
+    await raise(user, form);
+    mine(api.db).effective_to = null;
+    await save(user, form);
+    expect(await form.findByText('بدل النقل: صار بلا تاريخ انتهاء')).toBeInTheDocument();
+    expect(form.queryByText(/لم يتغير؛ التغيير في تاريخ آخر/)).toBeNull();
+    expect(form.getByLabelText(/^بدل النقل/)).toHaveAccessibleDescription('بلا تاريخ انتهاء.');
   });
 
   it('a later change that came meanwhile must be agreed to', async () => {

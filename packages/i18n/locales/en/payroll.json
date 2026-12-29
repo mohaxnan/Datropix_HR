@@ -3483,6 +3483,8 @@
     "reading": "Loading the pay on this date…",
     "onDay": "This is the monthly pay on {{date}}. Change what is different.",
     "endsOn": "Ends on {{date}}; the new amount ends with it.",
+    "noEnd": "No end date.",
+    "endLost": "It has an end date: {{date}}. If you stop it and give it back later, it will have no end date.",
     "newAllowance": "An allowance that is not listed here is added in the employee file. The amount 0 ends an allowance from the start date.",
     "noAllowances": "You don't have the right to change monthly allowances, so they stay as they are.",
     "notPaidThen": "Not paid on {{date}}: {{names}}. What you typed for it will not be saved.",
@@ -3551,9 +3553,11 @@
     "stale": {
       "text": "The recorded pay changed after you opened this window, and your change was not saved. What you typed is still here: check it, then save again.",
       "afterLost": "No answer came to the save, and the recorded pay is not what you entered. What you typed is still here: check it, and save again if needed.",
-      "moved": "{{item}}: was {{was}}, now {{now}}",
-      "added": "{{item}}: added with {{now}}",
-      "gone": "{{item}}: was {{was}}, no longer paid",
+      "moved": "{{item}}: was SAR {{was}}, now SAR {{now}}",
+      "added": "{{item}}: added with SAR {{now}}",
+      "gone": "{{item}}: was SAR {{was}}, no longer paid",
+      "endsOn": "{{item}}: now ends on {{date}}",
+      "noEnd": "{{item}}: now has no end date",
       "later": "What is recorded from a later date changed too. Check it above.",
       "other": "The pay on {{date}} is the same. The change is on another date or in the contract."
     },

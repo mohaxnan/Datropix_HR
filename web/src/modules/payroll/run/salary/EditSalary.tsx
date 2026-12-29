@@ -10,6 +10,7 @@ import { usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel, useMyEmployee } from '@/modules/time/timeUi';
 import { formatSar, reasonError } from '../../payrollModel';
 import type { PayrollRun } from '../../payrollTypes';
+import { RiyalText } from '../../RiyalText';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import type { DrawerPerson } from '../AmountDrawer';
 import { DrawerForm, PersonHead, SideDrawer } from '../SideDrawer';
@@ -18,11 +19,13 @@ import { type Salary, type SalaryChange, salaryApi } from './salaryApi';
 import {
   type FieldKey,
   type Moved,
+  type Part,
   type PartKey,
   type Said,
   type Typed,
   isChanged,
   laterShown,
+  movedEnds,
   movedParts,
   newParts,
   readAmount,
@@ -34,7 +37,7 @@ import { type Lost, type SaveResult, lookFor, readFirst, saveSalary } from './sa
 
 /** The answer to the last press on "save", when it was not saved. */
 type Problem =
-  | { kind: 'stale'; moved: Moved[]; on: string; laterMoved: boolean; afterLost: boolean }
+  | { kind: 'stale'; moved: Moved[]; ends: Part[]; on: string; laterMoved: boolean; afterLost: boolean }
   | { kind: 'unknown'; seen: boolean }
   | { kind: 'said'; said: Said }
   | { kind: 'failed'; failure: ApiFailure };
@@ -164,7 +167,7 @@ export function EditSalary({
       const { now } = result;
       if (now) show(now);
       else readFailed(result.failure.kind === 'error' ? { ...result.failure, details: [] } : result.failure);
-      setProblem(now ? { kind: 'stale', moved: movedParts(sent.before, now), on: now.on, laterMoved: !sameLater(sent.before, now), afterLost: result.afterLost } : null);
+      setProblem(now ? { kind: 'stale', moved: movedParts(sent.before, now), ends: movedEnds(sent.before, now), on: now.on, laterMoved: !sameLater(sent.before, now), afterLost: result.afterLost } : null);
       return;
     }
     if (refusal?.fields.effective_from) {
@@ -234,6 +237,9 @@ export function EditSalary({
       </SideDrawer>
     );
   }
+  /** Stopped and given back later, an allowance has no last day any more (q970-14): said before it is stopped. */
+  const endOf = ({ effective_to }: Salary['allowances'][number], next: number | null) =>
+    effective_to ? t(next === 0 ? 'editSalary.endLost' : 'editSalary.endsOn', { date: dates.civil(effective_to) }) : t('editSalary.noEnd');
   const errorOf = (key: FieldKey) => {
     const said = errors[key];
     if (!said) return undefined;
@@ -265,13 +271,13 @@ export function EditSalary({
           <p role="status" className="text-sm text-muted-foreground">
             {reading ? t('editSalary.reading') : t('editSalary.onDay', { date: dates.civil(salary.on) })}
           </p>
-          {parts.map(({ key, amount, allowance }) =>
+          {parts.map(({ key, amount, allowance, next }) =>
             allowance && !salary.can_change_allowances ? null : (
               <Field
                 key={key}
                 label={partName({ key, allowance })}
                 required
-                hint={allowance?.effective_to ? t('editSalary.endsOn', { date: dates.civil(allowance.effective_to) }) : undefined}
+                hint={allowance ? endOf(allowance, next) : undefined}
                 error={errorOf(key)}
               >
                 {(control) => (
@@ -351,14 +357,19 @@ export function EditSalary({
           <ul className="mt-1 list-disc ps-5">
             {problem.moved.map(({ part, was, now }) => (
               <li key={part.key}>
-                {t(was === null ? 'editSalary.stale.added' : now === null ? 'editSalary.stale.gone' : 'editSalary.stale.moved', {
+                <RiyalText>{t(was === null ? 'editSalary.stale.added' : now === null ? 'editSalary.stale.gone' : 'editSalary.stale.moved', {
                   item: partName(part),
                   was: formatSar(was ?? 0),
                   now: formatSar(now ?? 0),
-                })}
+                })}</RiyalText>
               </li>
             ))}
-            {problem.moved.length === 0 || problem.laterMoved ? <li>{t(problem.laterMoved ? 'editSalary.stale.later' : 'editSalary.stale.other', { date: dates.civil(problem.on) })}</li> : null}
+            {problem.ends.map((part) => (
+              <li key={`end ${part.key}`}>
+                {t(part.allowance?.effective_to ? 'editSalary.stale.endsOn' : 'editSalary.stale.noEnd', { item: partName(part), date: dates.civil(part.allowance?.effective_to ?? problem.on) })}
+              </li>
+            ))}
+            {problem.moved.length + problem.ends.length === 0 || problem.laterMoved ? <li>{t(problem.laterMoved ? 'editSalary.stale.later' : 'editSalary.stale.other', { date: dates.civil(problem.on) })}</li> : null}
           </ul>
         </InlineMessage>
       ) : null}

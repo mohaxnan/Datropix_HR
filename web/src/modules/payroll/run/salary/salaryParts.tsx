@@ -7,6 +7,7 @@ import { useMonthLabel } from '@/modules/time/timeUi';
 import { formatSar } from '../../payrollModel';
 import type { PayrollRun } from '../../payrollTypes';
 import { Sar } from '../../payrollUi';
+import { RiyalText } from '../../RiyalText';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import type { LaterSalary, Salary, SalaryChange } from './salaryApi';
 import { type NewPart, type Part, effectOf, newTotal } from './salaryModel';
@@ -115,7 +116,11 @@ export function LaterPay({ later, checked, error, onChange }: { later: readonly 
         {later.map((item) => (
           <li key={`${item.effective_from} ${item.kind}`}>
             {t(`editSalary.later.kind.${item.kind}`, { date: dates.civil(item.effective_from) })}{' '}
-            {item.amounts.map((one) => `${nameOf(one)} ${one.amount === 0 && one.part === 'ALLOWANCE' ? t('editSalary.later.ends') : formatSar(one.amount)}`).join(t('common.comma'))}
+            <RiyalText>
+              {item.amounts
+                .map((one) => `${nameOf(one)} ${one.amount === 0 && one.part === 'ALLOWANCE' ? t('editSalary.later.ends') : `${formatSar(one.amount)} ${t('common.sar')}`}`)
+                .join(t('common.comma'))}
+            </RiyalText>
           </li>
         ))}
       </ul>
@@ -164,7 +169,9 @@ export function Saved({ change, now }: { change: SalaryChange | null; now: Salar
             {moved.map((item) => (
               <li key={item.effective_from}>
                 {t('editSalary.saved.from', { date: dates.civil(item.effective_from) })}{' '}
-                {(Object.keys(OWN_LINE) as Array<keyof typeof OWN_LINE>).map((key) => `${t(OWN_LINE[key])} ${formatSar(item[key])}`).join(t('common.comma'))}
+                <RiyalText>
+                  {(Object.keys(OWN_LINE) as Array<keyof typeof OWN_LINE>).map((key) => `${t(OWN_LINE[key])} ${formatSar(item[key])} ${t('common.sar')}`).join(t('common.comma'))}
+                </RiyalText>
               </li>
             ))}
           </ul>
