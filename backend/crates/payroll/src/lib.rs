@@ -14,6 +14,7 @@
 //!   approvals engine, request type `payroll_run`) → APPROVED (a human decision, applied by the job
 //!   in [`decision`]) → LOCKED (a manual human click). One-off entries live on the run;
 //! - [`entry_files`] — who may attach, open and remove the files of an entry (T-0111 F3);
+//! - [`entry_history`] — who added, changed or deleted the entries of a person, and why, from the log (T-0278);
 //! - [`company_names`] — the company's own entry names: rename, stop, use again, legal basis (T-0170);
 //! - [`run_table`] — the salary table of a run as an Excel workbook: the people and columns on the screen (T-0201);
 //! - [`entry_import`] — the entries of an open run from one Excel file: template, check, save, refused
@@ -72,6 +73,7 @@ pub mod decision;
 pub mod deduction_limit;
 pub mod demo;
 pub mod entry_files;
+pub mod entry_history;
 pub mod entry_import;
 pub mod entry_names;
 pub mod exclusions;

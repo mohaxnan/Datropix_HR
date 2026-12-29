@@ -9,6 +9,7 @@ use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{Datelike, Months, NaiveDate};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, Money, PageInfo, PageRequest, Timestamp};
+use people::contracts::EmploymentKind;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
@@ -81,6 +82,39 @@ pub struct PayslipFacts {
     /// before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deduction_limit: Option<PayslipDeductionLimit>,
+    /// The records behind the amounts that the calculation took from other modules (T-0278): written with the
+    /// payslip, so they stay when the record is closed later. For the page of a run only; no amount follows from them.
+    /// Not sent when there are none, and for payslips calculated before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<PayslipSource>,
+}
+
+/// What kind of record an amount came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PayslipSourceKind {
+    /// A disciplinary violation: its penalty, or money of it given back.
+    Violation,
+    Loan,
+    /// A charge for a custody item.
+    CustodyCharge,
+    LeaveRequest,
+}
+
+/// One record behind a line of a payslip (T-0278).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipSource {
+    /// The code of the line: DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID, DISCIPLINARY_REFUND, LOAN_INSTALLMENT,
+    /// SALARY_ADVANCE, CUSTODY_DAMAGE, UNPAID_LEAVE, SICK_LEAVE_REDUCED.
+    pub code: String,
+    pub record_kind: PayslipSourceKind,
+    pub record_id: Uuid,
+    /// Its part of the line (halalas). Null when several leave requests share one line: the month is priced in days,
+    /// not request by request.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub amount: Option<i64>,
 }
 
 impl PayslipFacts {
@@ -374,6 +408,15 @@ pub struct PayslipEmployee {
     /// stay valid).
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub salary_destination: PaymentDestination,
+    /// The first day of his employment (T-0278). Always sent, as the three below (not required in the contract, for
+    /// older mocks).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub hire_date: CivilDate,
+    /// His work location; null when none is set.
+    pub work_location_name_ar: Option<String>,
+    pub work_location_name_en: Option<String>,
+    /// Full time or part time, by his latest contract that has started; null without one.
+    pub employment_kind: Option<EmploymentKind>,
 }
 
 impl From<people::payroll::PayrollRowFacts> for PayslipEmployee {
@@ -381,6 +424,7 @@ impl From<people::payroll::PayrollRowFacts> for PayslipEmployee {
         let destination = PaymentDestination::of(facts.salary_destination, facts.account_complete);
         let (org_unit_name_ar, org_unit_name_en) = facts.org_unit.unzip();
         let (job_title_ar, job_title_en) = facts.job_title.unzip();
+        let (work_location_name_ar, work_location_name_en) = facts.work_location.unzip();
         PayslipEmployee {
             employee_id: facts.employee_id,
             employee_code: facts.employee_code,
@@ -393,6 +437,10 @@ impl From<people::payroll::PayrollRowFacts> for PayslipEmployee {
             nationality: facts.nationality,
             payment_method: destination.method(),
             salary_destination: destination,
+            hire_date: CivilDate::from_naive(facts.hire_date),
+            work_location_name_ar,
+            work_location_name_en,
+            employment_kind: facts.employment_kind,
         }
     }
 }
@@ -1317,6 +1365,7 @@ mod tests {
                 overtime_minutes: 0,
                 attendance_computed_to: None,
                 carried_forward: vec![],
+                sources: Vec::new(),
             },
             warnings: vec![],
             component_names: vec![],

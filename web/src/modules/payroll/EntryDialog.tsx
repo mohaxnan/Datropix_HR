@@ -364,20 +364,25 @@ export function EntryDialog({
     return false;
   }
 
+  /** The form as it would be sent. */
+  function check() {
+    const reason = values.reason.trim();
+    // Of a named item only the reason is asked; where the entry must also say what it is, the reason says it.
+    const says = item && !values.note.trim() ? { note: inDays || isOtherEntryCode(code) ? reason.slice(0, 200) : '' } : {};
+    return validateEntry({ ...values, ...says, code, name_en: asksEnglish ? values.name_en : '' });
+  }
+  // The server keeps no reason of a change that changes nothing: then there is nothing to save (q966-6).
+  const wouldBe = editing ? check().body : undefined;
+  const unchanged = !!editing && !!wouldBe && !changesOf(editing, wouldBe);
+
   async function submit() {
     if (saved) {
       await leave(saved.entry, saved.run);
       return false;
     }
     const reason = values.reason.trim();
-    // Of a named item only the reason is asked; where the entry must also say what it is, the reason says it.
-    const says = item && !values.note.trim() ? { note: inDays || isOtherEntryCode(code) ? reason.slice(0, 200) : '' } : {};
-    const checked = validateEntry({ ...values, ...says, code, name_en: asksEnglish ? values.name_en : '' });
-    // Saved as it is: nothing to say why.
-    if (editing && checked.body && !changesOf(editing, checked.body)) {
-      onClose(false);
-      return false;
-    }
+    const checked = check();
+    if (unchanged) return false;
     const unclear = reasonError(reason, editing ? 'edit' : 'add');
     const wrong: EntryErrors = { ...checked.errors, ...(unclear ? { reason: unclear } : {}) };
     if (item) delete wrong.note;
@@ -489,6 +494,7 @@ export function EntryDialog({
       onClose={() => (saved ? void leave(saved.entry, saved.run) : onClose(lost !== null || unsure))}
       hideCancel={saved !== null}
       onSubmit={submit}
+      submitDisabled={unchanged}
       submitLabel={saved ? t('files.done') : found ? t('lost.saveAnother') : submitLabel?.(values.kind)}
       stickyActions
     >
@@ -674,9 +680,14 @@ export function EntryDialog({
               </Field>
             )
           ) : null}
-          <Field label={t(editing ? 'reason.editLabel' : 'reason.label')} hint={item ? undefined : t('reason.hint')} required error={errors.reason ? t(errors.reason) : undefined}>
+          <Field label={t(editing ? 'reason.editLabel' : 'reason.label')} hint={t('reason.hint')} required error={errors.reason ? t(errors.reason) : undefined}>
             {(control) => <Input {...control} value={values.reason} maxLength={300} onChange={(event) => set('reason', event.target.value)} />}
           </Field>
+          {unchanged && values.reason.trim() ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {t('edit.nothing')}
+            </p>
+          ) : null}
           {item ? null : <Field
             label={t('col.note')}
             hint={t(inDays ? 'entries.noteDaysHint' : other ? 'entries.noteOtherHint' : 'entries.noteHint')}
@@ -872,7 +883,7 @@ export function DeleteEntryDialog({
         </InlineMessage>
       ) : null}
       {changed ? null : (
-        <Field label={t('reason.deleteLabel')} required error={error ? t(error) : undefined}>
+        <Field label={t('reason.deleteLabel')} hint={t('reason.hint')} required error={error ? t(error) : undefined}>
           {(control) => (
             <Input
               {...control}

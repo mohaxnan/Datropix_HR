@@ -37,6 +37,8 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-29 T-0278 S0 Step 2 (branch `task/T-0278-s0-step2`, on top of #965): entry history from the audit log, `reason`, `facts.sources[]`. Trap: an audit row of a
+  change holds only changed fields, so a history is read backwards from the last state; `RunEntryInput` has no default, a new field touches ~25 test literals.
 - 2026-12-28 DRAFT PR #916 T-0176 S2 server (branch `task/T-0176-s2-request-by-kind`, worktree `~/dev/wt-rep-letters-s2`,
   migration 0122 given by orch (first 0124), stacked on #895 (0121) which is APPROVED). A letter is requested by kind
   code with answers; the issue job stores version, classes and the company number and audits each issue; `ISSUE_FAILED` +

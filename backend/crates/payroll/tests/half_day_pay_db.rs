@@ -20,7 +20,7 @@ use db::testing::TestDb;
 use kernel::{FakeClock, TenantContext};
 use payroll::Payroll;
 use payroll::calc::DaysX100;
-use payroll::payslips::Payslip;
+use payroll::payslips::{Payslip, PayslipFacts};
 use payroll::runs::PayrollRunInput;
 use payroll::work_days::UnpaidReason;
 use uuid::Uuid;
@@ -456,7 +456,17 @@ async fn a_pay_run_reads_half_day_leaves() {
     let day_off = payslip_of(&w, run, whole).await;
     assert_eq!(days_line(&slip, "UNPAID_LEAVE"), Some((DAY, Some(1), None)));
     assert_eq!(slip.lines, day_off.lines);
-    assert_eq!(slip.facts, day_off.facts);
+    // The same facts, but for the requests behind the line: two that share it, or one with its amount (T-0278).
+    let but_sources = |slip: &Payslip| PayslipFacts {
+        sources: Vec::new(),
+        ..slip.facts.clone()
+    };
+    assert_eq!(but_sources(&slip), but_sources(&day_off));
+    let amounts = |slip: &Payslip| -> Vec<Option<i64>> {
+        slip.facts.sources.iter().map(|s| s.amount).collect()
+    };
+    assert_eq!(amounts(&slip), [None, None]);
+    assert_eq!(amounts(&day_off), [Some(DAY)]);
     assert_eq!(slip.work_days, day_off.work_days);
     assert_eq!(net(&slip), net(&full) - DAY);
     assert_eq!(

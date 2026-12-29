@@ -261,6 +261,7 @@ async fn add(w: &World, employee_id: Uuid, name: &str, amount: i64, note: &str) 
         note: Some(note.to_owned()),
         idempotency_key: None,
         consent_on: None,
+        reason: None,
     };
     payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), w.run, &input)
         .await
@@ -382,6 +383,20 @@ async fn the_rows_shown_are_saved_and_the_refused_ones_are_corrected_alone() {
     assert_eq!(audited(&w, "payroll.entry.create").await, 3);
     // T-0244 S3: each says it came from an Excel file.
     assert_eq!(audited(&w, r#""source": "EXCEL""#).await, 3);
+    // T-0278: and so does the history of the person.
+    let history = payroll::entry_history::of_person(&w.module, &caller(&w.hr), w.run, w.people[1])
+        .await
+        .unwrap();
+    assert_eq!(history.entries.len(), 1);
+    let events = &history.entries[0].events;
+    assert_eq!(events.len(), 1);
+    assert_eq!(
+        (events[0].source, events[0].reason.as_deref()),
+        (Some(payroll::runs::EntrySource::Excel), None)
+    );
+    let after = events[0].after.as_ref().unwrap();
+    assert_eq!(after.amount, Some(Money::from_halalas(15_050)));
+    assert_eq!(after.name_ar.as_deref(), Some(NAME));
     assert_eq!(audited(&w, "payroll.entry_file.save").await, 1);
     assert_eq!(audited(&w, NAME).await + audited(&w, NOTE).await, 0);
 

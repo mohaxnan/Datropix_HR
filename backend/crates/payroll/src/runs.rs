@@ -36,7 +36,7 @@ use crate::deduction_limit::{self, Consents, PayslipDeductionLimit, hold_differe
 use crate::entry_files::{ENTRY_OWNER_TYPE, count_files};
 use crate::entry_names::{self, EntryItem, KnownName};
 use crate::gosi::{GosiRegime, terms_on};
-use crate::payslips::{CarriedLine, CarryReason, PayslipFacts};
+use crate::payslips::{CarriedLine, CarryReason, PayslipFacts, PayslipSource, PayslipSourceKind};
 use crate::work_days::Employment;
 use crate::{
     APPROVAL_TYPE_CODE, Payroll, RUN_EDIT_AMOUNTS, RUN_LOCK, RUN_MANAGE, RUN_READ, conflict,
@@ -57,7 +57,8 @@ pub const ENTRY_UPDATED: Action = Action::new("payroll.entry.update");
 pub const ENTRY_DELETED: Action = Action::new("payroll.entry.delete");
 
 /// Where an entry was added, changed or deleted: `source` in the entry's audit row (T-0244 S3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum EntrySource {
     /// A cell of the run table.
@@ -406,6 +407,9 @@ pub struct RunEntryInput {
     /// agreed to give this amount back, not in the future (IN_THE_FUTURE). The entry is saved without it, but the
     /// run cannot be sent for approval until it is recorded (T-0229).
     pub consent_on: Option<CivilDate>,
+    /// Why it is added, 3–300 characters after trimming (else 400 `reason` LENGTH). For HR only: kept in the audit row and shown
+    /// in the history of the entry (T-0278). Optional here; the page asks for it.
+    pub reason: Option<String>,
 }
 
 // --- create / read ------------------------------------------------------------------------------
@@ -920,6 +924,8 @@ pub struct RunEntriesInput {
     /// content or other employees, for another run, or when one of the entries was deleted since: 409
     /// `idempotency_key` KEY_REUSED.
     pub idempotency_key: Option<Uuid>,
+    /// As in RunEntryInput; kept with each entry.
+    pub reason: Option<String>,
 }
 
 /// Employees one call of [`add_entries`] takes.
@@ -1000,6 +1006,7 @@ pub async fn add_entries(
             idempotency_key: keys.as_ref().map(|keys| keys[index]),
             // Each person's own paper: recorded entry by entry.
             consent_on: None,
+            reason: input.reason.clone(),
         })
         .collect();
     let item = check_entry(&wanted[0])?;
@@ -1053,6 +1060,24 @@ pub async fn add_entries(
     mark_stale(&mut tx, &run).await?;
     tx.commit().await?;
     Ok(RunEntryList::of(items))
+}
+
+/// Characters of a reason, after trimming.
+const REASON: std::ops::RangeInclusive<usize> = 3..=300;
+
+/// The reason as it is kept: trimmed. `None` when none was sent.
+fn reason_of(reason: Option<&str>) -> Result<Option<&str>, FieldError> {
+    let Some(reason) = reason.map(str::trim) else {
+        return Ok(None);
+    };
+    if !REASON.contains(&reason.chars().count()) {
+        return Err(field_error("reason", "LENGTH"));
+    }
+    // PostgreSQL stores no NUL character.
+    if reason.contains('\0') {
+        return Err(field_error("reason", "INVALID_VALUE"));
+    }
+    Ok(Some(reason))
 }
 
 /// The note as it is stored: trimmed, `None` when nothing is left.
@@ -1153,6 +1178,14 @@ pub(crate) async fn insert_entry(
         }
     })?;
     let created = to_entry(&row).map_err(query_failed("decode payroll entry"))?;
+    let mut after = json!({
+        "run_id": run_id, "employee_id": input.employee_id, "kind": input.kind, "code": code,
+        "amount": amount, "overtime_minutes": input.overtime_minutes, "days": input.days,
+        "consent_on": input.consent_on, "source": source,
+    });
+    if let Some(reason) = reason_of(input.reason.as_deref()).map_err(one_problem)? {
+        after["reason"] = json!(reason);
+    }
     audit::record(
         tx,
         &Actor::from_principal(&caller.principal),
@@ -1162,11 +1195,7 @@ pub(crate) async fn insert_entry(
             entity_type: "payroll_run_entry",
             entity_id: Some(created.id),
             before: None,
-            after: Some(json!({
-                "run_id": run_id, "employee_id": input.employee_id, "kind": input.kind, "code": code,
-                "amount": amount, "overtime_minutes": input.overtime_minutes, "days": input.days,
-                "consent_on": input.consent_on, "source": source,
-            })),
+            after: Some(after),
         },
     )
     .await?;
@@ -1237,6 +1266,10 @@ fn check_consent_date(consent_on: Option<CivilDate>, today: NaiveDate) -> Result
     }
 }
 
+fn one_problem(problem: FieldError) -> AppError {
+    AppError::validation(vec![problem])
+}
+
 /// What a valid entry is; its amount fits its kind.
 fn check_entry(input: &RunEntryInput) -> Result<EntryItem, AppError> {
     entry_problems(input).map_err(AppError::validation)
@@ -1300,6 +1333,7 @@ pub(crate) fn entry_problems(input: &RunEntryInput) -> Result<EntryItem, Vec<Fie
     {
         problems.push(field_error("note", "REQUIRED"));
     }
+    problems.extend(reason_of(input.reason.as_deref()).err());
     let overpaid = matches!(&item, Ok(EntryItem::Code(code)) if code == PRIOR_OVERPAYMENT);
     if input.consent_on.is_some() && !overpaid {
         problems.push(field_error("consent_on", "NOT_ALLOWED"));
@@ -1369,6 +1403,19 @@ pub struct RunEntryUpdate {
     /// PRIOR_OVERPAYMENT: the date of the employee's written consent, as in RunEntryInput. It belongs to the amount:
     /// another amount without it removes the recorded date.
     pub consent_on: Option<CivilDate>,
+    /// Why it changes, 3–300 characters after trimming (else 400 `reason` LENGTH). For HR only: kept in the audit row and shown
+    /// in the history of the entry (T-0278). Optional here; the page asks for it.
+    pub reason: Option<String>,
+}
+
+/// What goes with the deletion of an entry.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct RunEntryDeletion {
+    /// Why it goes, 3–300 characters after trimming (else 400 `reason` LENGTH). For HR only: kept in the audit row and shown
+    /// in the history of the entry (T-0278). Optional here; the page asks for it.
+    pub reason: Option<String>,
 }
 
 /// What `stored` would be as a new entry after `change`: it is then checked like one.
@@ -1410,6 +1457,7 @@ fn changed(stored: &RunEntry, change: &RunEntryUpdate) -> RunEntryInput {
         note: change.note.clone().or_else(|| stored.note.clone()),
         idempotency_key: None,
         consent_on,
+        reason: None,
     }
 }
 
@@ -1449,6 +1497,7 @@ pub async fn update_entry_from(
     source: EntrySource,
 ) -> Result<RunEntry, AppError> {
     check_consent_date(change.consent_on, module.today())?;
+    let reason = reason_of(change.reason.as_deref()).map_err(one_problem)?;
     let mut tx = module
         .database()
         .begin_tenant(&caller.principal.tenant)
@@ -1524,6 +1573,9 @@ pub async fn update_entry_from(
     let mut after = audited(&entry);
     after["note_changed"] = json!(!same_note);
     after["source"] = json!(source);
+    if let Some(reason) = reason {
+        after["reason"] = json!(reason);
+    }
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -1573,14 +1625,14 @@ pub async fn delete_entry(
     entry_id: Uuid,
     expected_version: i32,
 ) -> Result<(), AppError> {
-    let source = EntrySource::EntryList;
+    let (reason, source) = (None, EntrySource::EntryList);
     delete_entry_from(
         module,
         caller,
         meta,
-        run_id,
-        entry_id,
+        (run_id, entry_id),
         expected_version,
+        reason,
         source,
     )
     .await
@@ -1588,16 +1640,17 @@ pub async fn delete_entry(
 
 /// Needs `payroll.run.edit_amounts`. 404 unknown run or entry; 409 RUN_NOT_OPEN; 409 STALE_VERSION when
 /// someone else changed it since it was read (as [`update_entry`]). The entry's files go with it, in the
-/// same transaction. Audited (the entry before, `source` after).
+/// same transaction. Audited (the entry before, `source` and the reason after).
 pub async fn delete_entry_from(
     module: &Payroll,
     caller: &Caller<'_>,
     meta: &RequestMeta,
-    run_id: Uuid,
-    entry_id: Uuid,
+    (run_id, entry_id): (Uuid, Uuid),
     expected_version: i32,
+    reason: Option<&str>,
     source: EntrySource,
 ) -> Result<(), AppError> {
+    let reason = reason_of(reason).map_err(one_problem)?;
     let mut tx = module
         .database()
         .begin_tenant(&caller.principal.tenant)
@@ -1648,6 +1701,10 @@ pub async fn delete_entry_from(
         .map_err(query_failed("keep deleted entry key"))?;
     }
     mark_stale(&mut tx, &run).await?;
+    let mut after = json!({ "source": source });
+    if let Some(reason) = reason {
+        after["reason"] = json!(reason);
+    }
     files::lifecycle::remove_of_record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -1670,7 +1727,7 @@ pub async fn delete_entry_from(
                 "code": deleted.code, "amount": deleted.amount, "overtime_minutes": deleted.overtime_minutes,
                 "days": deleted.days, "consent_on": deleted.consent_on,
             })),
-            after: Some(json!({ "source": source })),
+            after: Some(after),
         },
     )
     .await?;
@@ -1996,6 +2053,7 @@ pub(crate) async fn months_of(
             employment: None,
             attendance: None,
             deduction_limit: None,
+            sources: Vec::new(),
         };
         let work_days_per_week = own_work_days
             .get(&employee.id)
@@ -2097,6 +2155,15 @@ pub(crate) async fn calculate_up_to(
     let decisions = deduction_limit::allowances(tx, &ids).await?;
     // T-0244: what a court hold orders to keep back this month.
     let held = crate::holds::orders_of(tx, &ids, from).await?;
+
+    let spans: HashMap<Uuid, (NaiveDate, NaiveDate)> = prepared
+        .iter()
+        .map(|p| {
+            let last = p.employee.end_date.map_or(to, |end| end.min(to));
+            (p.employee.id, (p.employee.hire_date.max(from), last))
+        })
+        .collect();
+    let mut leaves = month_read.leaves_behind(tx, &spans).await?;
 
     // Pass 1 (T-0125): each employee's month with the run's own entries only, to find the wage
     // due and the legal room for loans and penalties — Labour Law Art. 93 (all deductions, the
@@ -2269,6 +2336,7 @@ pub(crate) async fn calculate_up_to(
                 (Vec::new(), None)
             }
             Some(mut month) => {
+                facts.sources = held_sources(&loans, &penalties, &damage);
                 month.deductions.extend(loans.lines);
                 month.deductions.extend(penalties.lines);
                 month
@@ -2289,6 +2357,8 @@ pub(crate) async fn calculate_up_to(
                     warnings.extend(crate::holds::withhold(*order, own, &mut result, decision));
                 }
                 warnings.extend(result.warnings.iter().copied());
+                let leaves = leaves.remove(&employee.id).unwrap_or_default();
+                facts.sources.extend(leave_sources(&leaves, &result.lines));
                 (result.lines.clone(), Some(result))
             }
         };
@@ -2359,6 +2429,54 @@ pub(crate) async fn calculate_up_to(
     .await
     .map_err(query_failed("update run totals"))?;
     load(tx, run_id).await?.ok_or_else(AppError::internal)
+}
+
+/// The records behind what the run holds of one person: each with its amount in the line of its code (T-0278).
+fn held_sources(
+    loans: &loans::payroll::Held,
+    penalties: &discipline::payroll::Held,
+    damage: &custody::payroll::Held,
+) -> Vec<PayslipSource> {
+    let source = |code: &str, record_kind, record_id, amount| PayslipSource {
+        code: code.to_owned(),
+        record_kind,
+        record_id,
+        amount: Some(amount),
+    };
+    let loans = loans.loans.iter();
+    let violations = penalties.violations.iter();
+    let charges = damage.charges.iter();
+    loans
+        .map(|(id, code, amount)| source(code, PayslipSourceKind::Loan, *id, *amount))
+        .chain(violations.map(|(id, code, amount)| {
+            let kind = PayslipSourceKind::Violation;
+            source(code, kind, *id, *amount)
+        }))
+        .chain(charges.map(|(id, amount)| {
+            let kind = PayslipSourceKind::CustodyCharge;
+            source(custody::payroll::LINE_CODE, kind, *id, *amount)
+        }))
+        .collect()
+}
+
+/// The leave requests behind the leave lines of a payslip. One request alone has the amount of its line, several
+/// share it (T-0278).
+fn leave_sources(leaves: &[(&'static str, Uuid)], lines: &[PayLine]) -> Vec<PayslipSource> {
+    let taken = |code: &str| -> i64 {
+        let of_code = lines.iter().filter(|line| line.code == code);
+        of_code.map(|line| line.amount).sum()
+    };
+    leaves
+        .iter()
+        .filter(|(code, _)| taken(code) > 0)
+        .map(|&(code, id)| PayslipSource {
+            code: code.to_owned(),
+            record_kind: PayslipSourceKind::LeaveRequest,
+            record_id: id,
+            amount: (leaves.iter().filter(|(other, _)| *other == code).count() == 1)
+                .then(|| taken(code)),
+        })
+        .collect()
 }
 
 /// The open runs of months after `month_start`, row-locked by id, as a changed entry name locks them, for the
@@ -2793,6 +2911,7 @@ mod tests {
             note: None,
             idempotency_key: None,
             consent_on: None,
+            reason: None,
         }
     }
 

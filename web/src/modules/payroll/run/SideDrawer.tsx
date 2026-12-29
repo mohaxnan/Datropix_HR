@@ -177,6 +177,7 @@ export function DrawerForm({
   onClose,
   onSubmit,
   submitLabel,
+  submitDisabled = false,
   hideCancel = false,
   children,
 }: {
@@ -190,6 +191,7 @@ export function DrawerForm({
   /** True when a field was wrong: the first one gets the focus. */
   onSubmit: () => Promise<boolean> | boolean;
   submitLabel?: string;
+  submitDisabled?: boolean;
   /** It is saved already: nothing is left to cancel. */
   hideCancel?: boolean;
   children?: ReactNode;
@@ -211,7 +213,7 @@ export function DrawerForm({
       <form ref={form} noValidate onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
         {failure ? <SaveFailureMessage failure={failure} denied={denied} /> : null}
         {children}
-        <Button type="submit" className="mt-1 w-full max-md:h-11" disabled={saving}>
+        <Button type="submit" className="mt-1 w-full max-md:h-11" disabled={saving || submitDisabled}>
           {saving ? (savingLabel ?? t('drawer.saving')) : submitLabel}
         </Button>
       </form>

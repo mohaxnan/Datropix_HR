@@ -4496,6 +4496,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/employees/{employee_id}/entry-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Who added, changed or deleted each amount entered for this person in this run: when, from what to what, where and why. Deleted entries are listed too. Amounts that the calculation writes itself are not entries: see `facts.sources` of the payslip.
+         *     Needs `payroll.run.read`. 404 unknown run or employee, also of another company.
+         */
+        get: operations["getPayrollEntryHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/entries": {
         parameters: {
             query?: never;
@@ -13338,6 +13358,25 @@ export interface components {
          * @enum {string}
          */
         EntryRowStatus: "READY" | "REFUSED" | "ALREADY_SAVED";
+        /**
+         * @description Where an entry was added, changed or deleted (T-0244 S3). TABLE_CELL = a cell of the run table · ENTRY_LIST = the
+         *     run's list of entries (also a client that names no place) · BULK = one entry for several employees · EXCEL = an Excel file.
+         * @enum {string}
+         */
+        EntrySource: "TABLE_CELL" | "ENTRY_LIST" | "BULK" | "EXCEL";
+        /** @description What an entry said at one time. `amount`, `overtime_minutes` and `days`: exactly one is set. */
+        EntryValues: {
+            amount: components["schemas"]["Money"] | null;
+            code: string;
+            consent_on: components["schemas"]["CivilDate"] | null;
+            /** Format: int32 */
+            days: number | null;
+            /** @description The free name of `code` as the company has it today; null for a listed type and OVERTIME. */
+            name_ar: string | null;
+            name_en: string | null;
+            /** Format: int32 */
+            overtime_minutes: number | null;
+        };
         EosLiabilityReport: {
             as_of: components["schemas"]["CivilDate"];
             award_total: components["schemas"]["Money"];
@@ -18665,6 +18704,42 @@ export interface components {
             /** @description `YYYY-MM`: the month of the changed days, as in `waiting_differences` of the run's attendance. */
             month: string;
         };
+        /** @enum {string} */
+        PayrollEntryAction: "ADDED" | "CHANGED" | "DELETED";
+        /** @description One change of an entry. */
+        PayrollEntryEvent: {
+            action: components["schemas"]["PayrollEntryAction"];
+            /** @description USER, or SYSTEM / PLATFORM when no member of the company did it. */
+            actor_kind: components["schemas"]["ActorKind"];
+            after: components["schemas"]["EntryValues"] | null;
+            at: components["schemas"]["Timestamp"];
+            before: components["schemas"]["EntryValues"] | null;
+            by: components["schemas"]["EmployeeRef"] | null;
+            /** @description CHANGED: the note is another one. Its text is not kept. */
+            note_changed: boolean;
+            /** @description As it was given; null when none was. */
+            reason: string | null;
+            source: components["schemas"]["EntrySource"] | null;
+        };
+        /** @description The amounts entered for one person of a run, with everything that happened to them (T-0278). */
+        PayrollEntryHistory: {
+            /** Format: uuid */
+            employee_id: string;
+            /** @description By the time of their first event, also those that were deleted. Empty when nothing was entered for him. */
+            entries: components["schemas"]["PayrollEntryRecord"][];
+            /** Format: uuid */
+            run_id: string;
+        };
+        /** @description One entry and its events. */
+        PayrollEntryRecord: {
+            /** @description It is no longer in the run. */
+            deleted: boolean;
+            /** Format: uuid */
+            entry_id: string;
+            /** @description Oldest first. Empty for an entry whose changes were not recorded (demo data). */
+            events: components["schemas"]["PayrollEntryEvent"][];
+            kind: components["schemas"]["EntryKind"];
+        };
         /** @description One person a run does not pay. */
         PayrollExcludedPerson: {
             employee: components["schemas"]["PayslipEmployee"];
@@ -19541,9 +19616,15 @@ export interface components {
             employee_code: string;
             /** Format: uuid */
             employee_id: string;
+            employment_kind?: components["schemas"]["EmploymentKind"] | null;
             /** @description His name: the list of employees is read in pages, so a larger run must not depend on it. */
             full_name_ar?: string;
             full_name_en?: string;
+            /**
+             * @description The first day of his employment (T-0278). Always sent, as the three below (not required in the contract, for
+             *     older mocks).
+             */
+            hire_date?: components["schemas"]["CivilDate"];
             /** @description The job title; null when none is set. */
             job_title_ar: string | null;
             job_title_en: string | null;
@@ -19555,6 +19636,9 @@ export interface components {
             /** @description Never with a bank number. */
             payment_method: components["schemas"]["PaymentMethod"];
             salary_destination?: components["schemas"]["PaymentDestination"];
+            /** @description His work location; null when none is set. */
+            work_location_name_ar?: string | null;
+            work_location_name_en?: string | null;
         };
         /** @description What a payslip was calculated from. */
         PayslipFacts: {
@@ -19602,6 +19686,12 @@ export interface components {
              *     calculated before T-0169.
              */
             short_minutes?: number;
+            /**
+             * @description The records behind the amounts that the calculation took from other modules (T-0278): written with the
+             *     payslip, so they stay when the record is closed later. For the page of a run only; no amount follows from them.
+             *     Not sent when there are none, and for payslips calculated before.
+             */
+            sources?: components["schemas"]["PayslipSource"][];
             /**
              * Format: int64
              * @description Approved unpaid leave days in the month (leave).
@@ -19682,6 +19772,29 @@ export interface components {
             /** Format: int32 */
             version_no: number | null;
         };
+        /** @description One record behind a line of a payslip (T-0278). */
+        PayslipSource: {
+            /**
+             * Format: int64
+             * @description Its part of the line (halalas). Null when several leave requests share one line: the month is priced in days,
+             *     not request by request.
+             */
+            amount: number | null;
+            /**
+             * @description The code of the line: DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID, DISCIPLINARY_REFUND, LOAN_INSTALLMENT,
+             *     SALARY_ADVANCE, CUSTODY_DAMAGE, UNPAID_LEAVE, SICK_LEAVE_REDUCED.
+             */
+            code: string;
+            /** Format: uuid */
+            record_id: string;
+            record_kind: components["schemas"]["PayslipSourceKind"];
+        };
+        /**
+         * @description What kind of record an amount came from. VIOLATION = a disciplinary violation: its penalty, or money of it given
+         *     back · CUSTODY_CHARGE = a charge for a custody item.
+         * @enum {string}
+         */
+        PayslipSourceKind: "VIOLATION" | "LOAN" | "CUSTODY_CHARGE" | "LEAVE_REQUEST";
         /**
          * @description Whose payslips go into one PDF (card T-0198). One file holds at most 200 people: 400 `employee_ids`
          *     TOO_MANY above it (also when the whole run is asked for and has more): ask again in parts. 400
@@ -21734,6 +21847,8 @@ export interface components {
              * @description OVERTIME: 1–20000 minutes for each employee.
              */
             overtime_minutes?: number | null;
+            /** @description As in RunEntryInput; kept with each entry. */
+            reason?: string | null;
         };
         /** @description A one-off entry of an employee in a run. */
         RunEntry: {
@@ -21781,6 +21896,14 @@ export interface components {
              * @description Grows by one on every change; sent back as `expected_version`.
              */
             version?: number;
+        };
+        /** @description What goes with the deletion of an entry. */
+        RunEntryDeletion: {
+            /**
+             * @description Why it goes, 3–300 characters after trimming (else 400 `reason` LENGTH). For HR only: kept in the audit row and shown
+             *     in the history of the entry (T-0278). Optional here; the page asks for it.
+             */
+            reason?: string | null;
         };
         /** @description A new one-off entry. */
         RunEntryInput: {
@@ -21838,6 +21961,11 @@ export interface components {
              * @description OVERTIME: 1–20000 minutes.
              */
             overtime_minutes?: number | null;
+            /**
+             * @description Why it is added, 3–300 characters after trimming (else 400 `reason` LENGTH). For HR only: kept in the audit row and shown
+             *     in the history of the entry (T-0278). Optional here; the page asks for it.
+             */
+            reason?: string | null;
         };
         RunEntryList: {
             /** @description Oldest first. */
@@ -21882,6 +22010,11 @@ export interface components {
              * @description OVERTIME: the new minutes, 1–20000.
              */
             overtime_minutes?: number | null;
+            /**
+             * @description Why it changes, 3–300 characters after trimming (else 400 `reason` LENGTH). For HR only: kept in the audit row and shown
+             *     in the history of the entry (T-0278). Optional here; the page asks for it.
+             */
+            reason?: string | null;
         };
         /** @description The sums of the groups (T-0235). `fixed_pay` + `additions` = `gross`; `gross` − `deductions` = `net`. */
         RunGroupTotals: {
@@ -36814,6 +36947,38 @@ export interface operations {
             };
         };
     };
+    getPayrollEntryHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every entry of this person with its events, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollEntryHistory"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listPayrollEntries: {
         parameters: {
             query?: never;
@@ -37037,9 +37202,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["RunEntryDeletion"];
+            };
+        };
         responses: {
-            /** @description Deleted, with its files. Needs payroll.run.edit_amounts. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again). Audited with `source`. */
+            /** @description Deleted, with its files. The body may be left out. Needs payroll.run.edit_amounts. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again). Audited with `source` and the reason. */
             204: {
                 headers: {
                     [name: string]: unknown;

@@ -441,6 +441,7 @@ fn by_hand(
         note: Some("Synthetic note".to_owned()),
         idempotency_key: None,
         consent_on: None,
+        reason: None,
     }
 }
 
@@ -728,6 +729,7 @@ async fn a_leave_after_the_confirmation_takes_no_day_twice() {
     // The sheet has him at work that day: the change is a difference, not a deduction now.
     let present = payslip(&w, run, w.extra).await;
     assert_eq!(line(&present, "UNPAID_LEAVE"), None);
+    assert!(absent.facts.sources.is_empty() && present.facts.sources.is_empty());
     w.db.drop_database().await;
 }
 
@@ -1134,6 +1136,13 @@ async fn sick_leave_taken_back_changes_pay_only_with_its_difference() {
         let slip = payslip(&w, november, employee).await;
         let quarter = line(&slip, "SICK_LEAVE_REDUCED");
         assert_eq!(quarter, Some((Some(1), 5_000)), "{}", slip.employee_code);
+        // T-0278: the leave that the sheet has, although it was taken back; not the one of May.
+        let sources = &slip.facts.sources;
+        assert_eq!(sources.len(), 1, "{}", slip.employee_code);
+        assert_eq!(
+            (sources[0].code.as_str(), sources[0].amount),
+            ("SICK_LEAVE_REDUCED", Some(5_000))
+        );
     }
 
     // He was at work that day. Left alone: he keeps what the sheet said and gets nothing more.
