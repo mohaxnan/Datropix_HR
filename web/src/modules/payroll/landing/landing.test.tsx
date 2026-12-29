@@ -500,3 +500,148 @@ describe('a new group', () => {
     expect(window.location.pathname).toMatch(/^\/payroll\/runs\/groups\/.+/);
   });
 });
+
+describe('the row of a group', () => {
+  it.each(['time', 'list'] as const)('%s: the alert of a late group stands inside its own row, and in no other', async (view) => {
+    const api = setup();
+    const factory = factoryOf(api);
+    await payGroupsApi.createRun(api.client, factory.id, { month: api.lastMonth, is_trial: false });
+    show(api, HR, PAYROLL_PATHS.monthRuns({ view }));
+    const alert = await screen.findByText(/^يرجى إغلاق مسير رواتب/);
+    expect(alert.closest('[data-group-row]')).toHaveAttribute('data-group-row', factory.id);
+    expect(screen.getAllByText(/^يرجى إغلاق مسير رواتب/)).toHaveLength(1);
+  });
+
+  it('above the step stands whom it waits for; the names open by the keyboard', async () => {
+    const api = setup();
+    factoryOf(api);
+    const [first, second] = api.people.employees as [(typeof api.people.employees)[number], (typeof api.people.employees)[number]];
+    api.payroll.month = { waitsFor: [first, second] };
+    const { user } = show(api);
+    const person = await screen.findByRole('button', { name: `بانتظار (${LIVE.name_ar})` });
+    expect(person).toHaveTextContent('+1');
+    expect(person.compareDocumentPosition((await rowOf(LIVE.name_ar)).getByText('خطوة الاحتساب'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    person.focus();
+    await user.keyboard('{Enter}');
+    const names = within(await screen.findByRole('dialog', { name: 'بانتظار' }));
+    expect(names.getAllByRole('listitem').map((item) => item.textContent)).toEqual([first.full_name_ar, second.full_name_ar]);
+    // An entity without groups of its own is asked too; the server names nobody for a group of the company's own.
+    expect(screen.getByRole('button', { name: `بانتظار (${FRESH.name_ar})` })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: `بانتظار (${FACTORY})` })).toBeNull();
+  });
+
+  it.each([
+    ['DRAFT', {}, ['فتح المسير']],
+    ['REVIEWED', {}, ['فتح المسير']],
+    ['APPROVED', {}, ['فتح المسير']],
+    ['SKIPPED', {}, ['فتح المسير']],
+    ['LOCKED', {}, ['عرض حساب المسير', 'عرض الدفع للمسير']],
+    // Nobody is paid: there is no payment page behind a button.
+    ['LOCKED', { nobody_to_pay: true }, ['عرض حساب المسير']],
+  ] as const)('list, a %s run %o: %j, the same for a reader', async (status, over, texts) => {
+    const api = setup();
+    const run = api.payroll.runs.find((one) => one.month === api.thisMonth)!;
+    if (status === 'LOCKED') Object.assign(run, { calculated_at: run.created_at });
+    Object.assign(run, { status, ...over });
+    if (status === 'LOCKED' && !('nobody_to_pay' in over)) trackRun(api.payroll, run);
+    for (const permissions of [HR, READER]) {
+      const view = show(api, permissions, '/payroll/runs?view=list');
+      const own = within((await screen.findByRole('rowheader', { name: new RegExp(LIVE.name_ar) })).closest('tr')!);
+      const buttons = own.getAllByRole('link').filter((link) => link.textContent?.includes(`(${LIVE.name_ar})`));
+      expect(buttons.map((link) => link.textContent)).toEqual(texts.map((text) => `${text} (${LIVE.name_ar})`));
+      expect(buttons[0]).toHaveAttribute('href', PAYROLL_PATHS.run(run.id));
+      if (buttons[1]) expect(buttons[1]).toHaveAttribute('href', PAYROLL_PATHS.payments(run.id));
+      view.unmount();
+    }
+  });
+});
+
+it('the actions of a run on the page of its group say their word at the keyboard, as under the pointer', async () => {
+  const api = setup();
+  const { user } = show(api, HR, PAYROLL_PATHS.groupRuns(defaultGroupOf(api.payroll, LIVE.id).id));
+  const row = within(within(await screen.findByRole('table')).getAllByRole('row').at(-1)!);
+  for (const [role, name] of [['link', 'عرض'], ['button', 'فترة الدفع'], ['button', 'تصدير']] as const) {
+    await user.hover(row.getByRole(role, { name }));
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(name));
+  }
+});
+
+describe('the bar over the groups', () => {
+  const count = () => screen.getByText(/^عدد الموظفين/);
+
+  it('the number of employees follows what is shown; a group without a run has one too', async () => {
+    const api = setup();
+    const factory = factoryOf(api);
+    const [one, two] = api.people.employees.filter((person) => person.legal_entity_id === LIVE.id);
+    for (const person of [one!, two!]) placeInGroup(api.payroll, person.id, factory, api.thisMonth);
+    const all = api.people.employees.filter((person) => person.status === 'ACTIVE').length;
+    const { user } = show(api, HR, '/payroll/runs?view=list');
+    await waitFor(() => expect(count()).toHaveTextContent(`عدد الموظفين: ${all}`));
+    expect(within((await screen.findByRole('rowheader', { name: new RegExp(FACTORY) })).closest('tr')!).getByRole('cell', { name: '2' })).toBeInTheDocument();
+    await user.type(screen.getByRole('searchbox'), 'المصنع');
+    expect(count()).toHaveTextContent('عدد الموظفين: 2');
+  });
+
+  it('a count that cannot be read is said with a retry, never shown as a smaller number', async () => {
+    let failing = true;
+    const api = setup([http.get('*/v1/payroll/months/overview', () => (failing ? HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: 'r', details: [] } }, { status: 500 }) : undefined))]);
+    const { user } = show(api);
+    expect(await screen.findByText(/^تعذّرت قراءة عدد موظفي المجموعات/)).toBeInTheDocument();
+    expect(count()).toHaveTextContent('عدد الموظفين: —');
+    // The rows do not wait for it.
+    expect(screen.getByRole('link', { name: LIVE.name_ar })).toBeInTheDocument();
+    failing = false;
+    await user.click(screen.getByRole('button', { name: 'إعادة المحاولة' }));
+    await waitFor(() => expect(count()).toHaveTextContent(/: \d+$/));
+    expect(screen.queryByText(/^تعذّرت قراءة عدد/)).toBeNull();
+  });
+
+  it('filters by a state that occurs, keeps it in the address, and says when nothing has it', async () => {
+    const api = setup();
+    const factory = factoryOf(api);
+    await payGroupsApi.createRun(api.client, factory.id, { month: api.lastMonth, is_trial: false });
+    const { user } = show(api);
+    await rowOf(FACTORY);
+    await user.click(screen.getByRole('button', { name: 'تصفية' }));
+    const state = await screen.findByRole('combobox', { name: 'الحالة' });
+    expect(within(state).getAllByRole('option').map((option) => option.textContent)).toEqual(['كل الحالات', 'شهر سابق لم يُغلق', 'لم تبدأ', 'تحت الإنشاء']);
+    await user.selectOptions(state, 'late');
+    expect(screen.getAllByRole('heading', { level: 4 }).map((heading) => heading.textContent)).toEqual([FACTORY]);
+    expect(new URLSearchParams(window.location.search).get('state')).toBe('late');
+    expect(screen.getByRole('button', { name: 'تصفية مفعّلة: شهر سابق لم يُغلق' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    await user.click(screen.getByRole('button', { name: 'الشهر السابق' }));
+    expect(await screen.findByRole('heading', { name: 'لا مجموعات بهذه الحالة' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'إلغاء تصفية الحالة' }));
+    await rowOf(FACTORY);
+    expect(new URLSearchParams(window.location.search).get('state')).toBeNull();
+  });
+});
+
+describe('nothing is cut off in silence', () => {
+  it('a legal entity on a later page has its name and its start button (q964-6)', async () => {
+    const asked: Array<string | null> = [];
+    const api = setup([
+      http.get('*/v1/tenancy/legal-entities', ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get('cursor');
+        asked.push(cursor);
+        return HttpResponse.json({ items: [cursor ? FRESH : LIVE], page: { has_more: !cursor, next_cursor: cursor ? null : 'next' } });
+      }),
+    ]);
+    show(api);
+    expect(await screen.findByRole('button', { name: `بدء إعداد كشف الرواتب (${FRESH.name_ar})` })).toBeInTheDocument();
+    expect(asked).toEqual([null, 'next']);
+  });
+
+  it('a group that is off keeps its row in a month it ran, though the month overview leaves it out (q965-1)', async () => {
+    const api = setup();
+    const off = addPayGroup(api.payroll, { legal_entity_id: LIVE.id, name_ar: FACTORY, active: false });
+    const base = api.payroll.runs.find((run) => run.status === 'LOCKED')!;
+    api.payroll.runs.push({ ...base, id: '90000000-0000-4000-8000-000000000777', pay_group_id: off.id, employee_count: 3 });
+    show(api, HR, `/payroll/runs?view=list&month=${api.lastMonth}`);
+    const row = within((await screen.findByRole('rowheader', { name: new RegExp(FACTORY) })).closest('tr')!);
+    expect(row.getByRole('cell', { name: '3' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(/^عدد الموظفين/)).toHaveTextContent(/: \d+$/));
+  });
+});

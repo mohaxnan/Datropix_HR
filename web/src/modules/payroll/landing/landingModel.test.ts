@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { PayGroup } from '../payGroups/payGroupsModel';
 import type { PayrollRun } from '../payrollTypes';
-import { alertOf, barOf, currentMonthOf, daysOf, filterRuns, isPutOff, isWeekend, monthSteps, putOff, rowOf, rowsOf, startOf, statusOf } from './landingModel';
+import { GROUP_STATES, type StepPeople, alertOf, barOf, currentMonthOf, daysOf, employeesIn, employeesOf, filterRuns, hasState, isPutOff, isWeekend, monthSteps, putOff, readGroupState, rowOf, rowsOf, startOf, statusOf, stepPeopleOf } from './landingModel';
 
 const TODAY = '2026-12-29';
 const group = (id: string, active = true) => ({ id, legal_entity_id: 'e', name_ar: id, name_en: null, is_default: false, active }) as PayGroup;
@@ -92,4 +92,53 @@ describe('"remind me later"', () => {
     putOff(null, TODAY);
     expect(isPutOff(null, TODAY)).toBe(false);
   });
+});
+
+describe('the filter by state', () => {
+  const statesOf = (...args: Parameters<typeof row>) => GROUP_STATES.filter((state) => hasState(row(...args), args[1] ?? '2026-12', state));
+
+  it('takes the word of the chip, and beside it an earlier month that is not finished', () => {
+    expect(statesOf([])).toEqual(['none']);
+    expect(statesOf([run('2026-11', { status: 'DRAFT' })])).toEqual(['late', 'none']);
+    expect(statesOf([], '2026-12', '2026-11')).toEqual(['late', 'none']);
+    expect(statesOf([run('2026-12', { status: 'CALCULATED' })])).toEqual(['preparing']);
+    expect(statesOf([run('2026-12', { status: 'APPROVED' })])).toEqual(['review']);
+    // Three states behind one word.
+    expect(statesOf([run('2026-12')])).toEqual(['confirmed']);
+    expect(statesOf([run('2026-12', { nobody_to_pay: true })])).toEqual(['confirmed']);
+    expect(statesOf([run('2026-12', { status: 'SKIPPED' })])).toEqual(['skipped']);
+    expect(statesOf([run('2026-12')], '2026-10')).toEqual(['missing']);
+  });
+
+  it('a month that could not be read is not called late', () => {
+    expect(hasState(rowOf(group('g'), [], '2026-12', null, true), '2026-12', 'late')).toBe(false);
+  });
+
+  it('is read from the address; an unknown one is none', () => {
+    expect(readGroupState('?state=review')).toBe('review');
+    expect(readGroupState('?state=x')).toBeNull();
+    expect(readGroupState('')).toBeNull();
+  });
+});
+
+it('the people of a group: the calculation, else the count of the month; a sum only when every part is known', () => {
+  const people = new Map([['g', 7]]);
+  expect(employeesOf(row([]), people)).toBe(7);
+  expect(employeesOf(row([run('2026-12', { status: 'DRAFT', calculated_at: null, employee_count: 0 })]), people)).toBe(7);
+  expect(employeesOf(row([run('2026-12', { employee_count: 5 })]), people)).toBe(5);
+  expect(employeesOf(row([]), null)).toBeNull();
+  expect(employeesIn([row([]), row([run('2026-12', { employee_count: 5 })])], people)).toBe(12);
+  expect(employeesIn([row([]), rowOf(group('off', false), [], '2026-12')], people)).toBeNull();
+  expect(employeesIn([], null)).toBe(0);
+});
+
+it('the person of a step is named only for the run the server speaks of, and where something can be done', () => {
+  const of = (runId: string | null) => new Map<string, StepPeople>([['g', { runId, people: [], count: 1 }]]);
+  const draft = run('2026-12', { status: 'DRAFT' });
+  expect(stepPeopleOf(row([]), '2026-12', TODAY, of(null))).not.toBeNull();
+  expect(stepPeopleOf(row([draft]), '2026-12', TODAY, of(draft.id))).not.toBeNull();
+  expect(stepPeopleOf(row([draft]), '2026-12', TODAY, of('another'))).toBeNull();
+  expect(stepPeopleOf(row([{ ...draft, is_trial: true }]), '2026-12', TODAY, of(draft.id))).toBeNull();
+  expect(stepPeopleOf(row([run('2026-11', { status: 'DRAFT' })]), '2026-12', TODAY, of(null))).toBeNull();
+  expect(stepPeopleOf(row([]), '2026-12', TODAY, new Map())).toBeNull();
 });

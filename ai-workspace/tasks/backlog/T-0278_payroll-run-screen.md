@@ -296,6 +296,15 @@ Not checked: a real run with more than 30 people (paging past page 1 was checked
 - The skip mock judged later runs per legal entity; the server does it per pay group (`month_order.rs`, `refuse_later`). Corrected.
 - Checked: lint, typecheck, build (entry 97.3 of 101 kB), web 3661 tests, i18n 32, tokens 28, e2e 98; pictures on sample data (desktop, phone, dark, English). Not checked: a real server.
 
+**S5b, landing page closer to the reference (2026-12-29, claude-web, branch `task/T-0278-s5b-landing-parity`).**
+- Avatar above the step name (desktop): whom the step waits for, names at a press, from `months/state`. The server says it for the default group only; any other row, or a step without a name, shows a neutral figure.
+- "Number of employees" over the groups shown and in the list: the calculated run, else `people_count` of `months/overview`. "—" and a retry when a part is not known.
+- Filter button: legal entity (as before) and state (`?state=`: words of the chip, and "earlier month not closed"). The choice of filters is ours.
+- The alert, the row buttons by state and the hover words were there since S5; now each has a test. In the list a group and its alert are one table body. The row actions stay in sight while their panel is open.
+- All legal entities are read, page after page (`useLegalEntities`, q964-6). Rows still come from all groups and all runs, the overview gives figures only (q965-1).
+- Missing server reads: (1) search of the groups of a month by employee, for example `months/overview?q=`: the groups that pay in the month somebody whose name or code matches, also without a run; until then the search is by group name.
+  (2) In the overview, per group: `waits_for`, `waits_for_count`; `later_run`, `unrun_month`; and the groups that are off but have a run in the month. Then the page needs neither all runs nor `months/state`.
+
 Differences from the approved picture that stay after S2:
 - Hidden until server Step 1: cost view, attendance reminder with its person. The popover text is ours.
 - Figures and footer are the server's totals of the whole run, left-out people included, and a line says so when somebody is left out.
@@ -323,3 +332,4 @@ Differences from the approved picture that stay after S2:
 - 2026-12-29 claude-web: S3 second part built on `task/T-0278-s3b-hold-cost`: stop salary, attendance reminder, its notice (qa29-11), cost view. Edit salary is blocked by a missing route (issue filed).
 - 2026-12-29 claude-web: review of #967 fixed: the shared amount parser refuses a comma that does not separate thousands (all forms that use it say how to write an amount), both drawers show the amount as it was understood, and rows q967-1, 2, 3, 4 and 6. q967-5 (no reason in the history for amounts from an Excel file) is for the backlog.
 - 2026-12-29 claude-web: q968-1 fixed on `task/T-0278-s3b-hold-cost` after merging the #967 fix: a lost answer to the reminder is never called "not sent"; the page reads the last reminder again and says that, or that it is unknown.
+- 2026-12-29 claude-web: S5b built on `task/T-0278-s5b-landing-parity` (landing page closer to the reference; q964-6 closed, q965-1 as far as today's reads allow). Not reviewed yet.

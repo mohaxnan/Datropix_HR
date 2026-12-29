@@ -2143,3 +2143,9 @@
 
 ## 2026-12-29 — T-0116: one reader for typed numbers (branch `task/T-0116-number-readers`)
 - Any number a person types goes through `readUnits` / `readDecimal` in `web/src/lib/numbers.ts` with the limits of the form; no new regex. `@/test/typedNumbers` holds the inputs every such form is tested with.
+
+## 2026-12-29 — T-0278 S5b: landing page closer to the reference (branch `task/T-0278-s5b-landing-parity`)
+- `readAllPages` in `web/src/lib/apiPages.ts` reads a list to its end or fails; `useLegalEntities` and `readAllRuns` use it.
+- `months/overview` gives figures only; rows come from all groups and all runs. `months/state` speaks of the default pay group only (the mock too, now).
+- A `Tooltip.Trigger asChild` around a menu or popover trigger overwrites its `data-state`: style by `aria-expanded`.
+- Sample groups for pictures: a temporary seed in `createDemoApiClient`, never committed; the mock data has default groups only.
