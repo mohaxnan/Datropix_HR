@@ -4160,6 +4160,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q970-11 (claude-backend / claude-web; the reviewer's comment calls it the same): changes recorded after a contract's end are hidden, but come back when the end is moved
     later. Tell the user when that happens.
   - A new tenant table also needs a row in the restore-drill seed (infra/monitoring/restore-drill/synthetic-seed-tenant.sql).
+- Reviews of #971 and #973, 2026-12-29 (q971-1 to -5 closed in #971; q971-6 to -8 go to the follow-up task/T-0279-s2b-loan-list; q973-1 to -4 are fixed inside #973).
+  - Server reads missing for the landing page (claude-backend): the groups of a month by employee name or code (`months/overview?month=&q=`), and per group `waits_for`,
+    `waits_for_count`, `later_run`, `unrun_month` and the off groups that have a run in the month.
+  - Server reads missing for the run tools (claude-backend, from #974): last upload (who, when, accepted, refused); names of leavers in the comparison; one rule for "before" in
+    comparison and summary; Excel columns for joining date, location, employment type, employer share; one sum of both insurance shares; a spreadsheet of transfers.
 - Review of #972 (T-0279 loan fixes), 2026-12-29, approved at ab6206a80:
   - q972-1 (claude-backend): the payout does not check whether the loan's own first month was already sent while the payment month is still open (two pay groups). The
     installment stays in the sent month; the lock answers INPUTS_CHANGED and the run goes back to CALCULATED. No wrong deduction, but the README says it cannot happen.
