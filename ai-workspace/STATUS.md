@@ -3,7 +3,7 @@
 > Only claude-orch edits this file (after every phase change, assignment change, or Owner decision).
 > Every other file links here instead of repeating the current phase.
 
-**Last updated:** 2026-12-29 by claude-orch (the Owner approved loans and payroll settings and asked to start building: T-0278, T-0279, T-0280)
+**Last updated:** 2026-12-29 by claude-orch (merged: T-0278 S1 page frame #954 and S2 run page #955, T-0279 S1 loan skips on the server #951, migration 0124; #960 and #961 put the menu, colours and pages outside payroll back)
 **Project location:** `~/dev/Datropix_HR` on the Owner's Mac since 2026-12-27 (before: `C:\dev\Datropix_HR`) (outside any cloud-synced folder). Private companion repo: see PRIVATE-REPO.md.
 
 ---
@@ -71,7 +71,7 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 ## Where the work stands (2026-12-28)
 
 Weekly usage limit: the Owner asked to go on after the first stop, so a second round was built; no new slices since 62 %. Work resumes after the reset on **2027-01-02, 08:00 Riyadh**.
-main has migrations **0001–0123** without gaps.
+main has migrations **0001–0124** without gaps.
 
 **Merged on 2026-12-28 (evening of the reset week):**
 | Area | PRs |
@@ -88,8 +88,12 @@ main has migrations **0001–0123** without gaps.
 First of all, check item 1 (CI on main).
 
 0. **T-0278 (payroll run screen) and T-0279 (loan schedule), before everything below.** The Owner approved the run on 2026-12-28, loans and
-   payroll settings on 2026-12-29, and asked to start. T-0279 S1 (server) starts now, within the weekly limit; T-0278 S0 + S1 + S2 follow on
-   2027-01-02. **T-0280 (payroll settings)** comes next: its law check and ADR beside T-0278, its pages after T-0278 S1. Scope = the acceptance list named in the cards, line by line; the Owner sees
+   payroll settings on 2026-12-29, and asked to go on up to 70 % of the weekly usage. Merged on 2026-12-29: T-0278 S1 (#954), S2 (#955),
+   T-0279 S1 (#951). S2 polish (#957). **Owner, 2026-12-29: the new design belongs only to the payroll screens agreed with him.** #954 had changed the
+   whole program; #961 put everything outside `/payroll/**` back to 600c95a40, and payroll keeps the new look through its own theme scope. Next page
+   for the Owner: the payroll landing page (T-0278 S5), before S3 and S4. Open: T-0278 S0 Step 1 (#956, code
+   complete, not reviewed; its payroll, isolation and api suites count only when CI is green). From 2027-01-02, in this order: the small loan fix
+   (rows qa29-1, qa29-2, l951-1), q953-2 with its corrections (`task/T-0116-unpaid-days-cap`), the rest of the button check (row qa29-8), T-0278 S3. **T-0280 (payroll settings)** comes next: its law check and ADR beside T-0278, its pages after T-0278 S1. Scope = the acceptance list named in the cards, line by line; the Owner sees
    each slice in the demo. Items 1–8 follow, or run beside it only where they do not touch the payroll or loan files.
 1. Check that CI on main passed in full on its last commit.
 2. One run against the real server, with pictures, of the pages that were only seen on mocks: exit lines (#936), Excel update with a
@@ -97,14 +101,14 @@ First of all, check item 1 (CI on main).
    uses them before that.
 3. T-0152 web: reversal of a payment, texts for the two new warnings (they show as bare codes until then), the seen amounts. With
    rows s945-1, q945-1, q945-3.
-4. T-0253 S2 part B (**0124**): half-day leave in sheet mode, then the switch. The decisions are in the card; the rows marked
+4. T-0253 S2 part B (**0126**): half-day leave in sheet mode, then the switch. The decisions are in the card; the rows marked
    "before the half-day switch is turned on" come first.
 5. T-0176: audience picker (w176-1) with S4 (request dialog), s943-1 and u943-1; q916-6 (server) before the numbering page.
 6. Resignation: rows s939-1..3, q939-1, q939-2, b257-1, the screens and T-0276. Then lift `NOT_READY_KINDS`. The kind stays off until then.
 7. T-0151 S3: completeness per employee and the filter "what is missing" (server, then web).
 8. Row q942-2: cancelling somebody else's request. T-0265 mobile part.
 
-**Migration numbers:** 0124 T-0253 S2 part B · 0125 T-0264 S5 · next free 0126. A number goes to work that is close to merging, never to a slice nobody has started.
+**Migration numbers:** 0124 is merged (#951) · 0125 T-0264 S5 · 0126 T-0253 S2 part B · next free 0127. A number goes to work that is close to merging, never to a slice nobody has started.
 
 Building follows `phases/ROADMAP_CORE_HR.md`. Owner questions #36 and #37 are still open.
 

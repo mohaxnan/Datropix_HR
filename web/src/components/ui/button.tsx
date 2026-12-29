@@ -1,4 +1,4 @@
-// shadcn/ui Button (new-york), adapted: token colors/radius only, control height and label size from tokens.
+// shadcn/ui Button (new-york), adapted: token colors/radius only, height, padding and label size from tokens (a theme scope sets its own).
 import { cva, type VariantProps } from 'class-variance-authority';
 import { Slot } from 'radix-ui';
 import type { ComponentProps } from 'react';
@@ -17,8 +17,8 @@ export const buttonVariants = cva(
         link: 'text-primary underline-offset-4 hover:underline',
       },
       size: {
-        default: 'h-(--button-height) px-3',
-        sm: 'h-(--control-height-sm) px-2.5',
+        default: 'h-(--button-height) px-(--button-padding)',
+        sm: 'h-(--control-height-sm) px-(--button-padding-sm)',
         lg: 'h-11 px-6',
         icon: 'size-(--control-height)',
       },

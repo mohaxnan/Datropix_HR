@@ -2110,3 +2110,8 @@
 - Run page: nothing is put between the stages and the table. Say it with `RunToast` (done), `RunLine` (refused or needed), `RowNote` (one person) or `RunNotes` (the rest).
 - A message shown over an open panel takes its Escape key (radix gives it to the newest layer): the page keeps quiet while a panel is open.
 - `run/runPageTestKit.ts` opens menu, notes, lines and rows for every payroll test. Run `tsc` after scripted test edits: a file that does not parse is easy to miss in a summary.
+
+## 2026-12-29 — T-0278: new look for payroll only (branch `task/T-0278-old-shell`)
+- The Owner agreed on the payroll screens, not on a new look for the program: change shared parts only behind `useThemeScope()`, never for everybody.
+- In a scope the `--color-*` names must be declared again: at the root they already hold the root's values.
+- A test that needs the payroll look (path above the title, riyal symbol, chips) wraps the page in `ThemeScopeProvider value="payroll"`.

@@ -35,14 +35,15 @@ of T-0244 ("our own design"); the server rules of T-0244 stay as they are.
   first. To check: who added an amount, when, and each change of it (audit rows exist, a read may not); the personal
   columns and filters of the table; the figures of the summary and the report; the landing page. Build only the missing reads,
   each with an isolation test and a permission matrix row.
-- **S1 — page frame:** side navigation, page header, colours, sizes and buttons, as shared parts for all pages.
+- **S1 — page frame:** side navigation, page header, colours, sizes and buttons. Merged for all pages (#954); since #961 (Owner, 2026-12-29) only for `/payroll/**`,
+  through the theme scope. The menu and every other page keep their earlier look; no slice changes them without the Owner's agreement.
 - **S2 — run page:** header, stages, attendance state, summaries, both table views with the switch, tabs, search, page sizes, totals.
 - **S3 — people and amounts:** row menu, details of a person, details of an amount, add / edit / delete an amount, edit salary, hold.
 - **S4 — tools:** customise, filter, left-out people, differences from last month, file upload, export, run report.
 - **S5 — payroll landing:** groups, timeline and list, month change, runs of a group, create and set up a group.
 - **S6 — closing check:** every button pressed on the real server, every line of the list closed, the Owner's walk through the demo.
 
-Order: S0 + S1 + S2 first, then S3 and S4 side by side, then S5, S6. T-0279 S1 (server) runs beside S0.
+Order (changed 2026-12-29): S0 + S1 + S2, then S5 (landing page), then S3 and S4 side by side, then S6. T-0279 S1 (server) runs beside S0.
 
 ## Files / areas locked
 - `web/src/modules/payroll/**`, `web/src/app/layout/**` (S1 only), `web/src/mocks/payroll*.ts`, `packages/i18n/locales/{ar,en}/payroll.json`
@@ -261,3 +262,6 @@ Differences from the approved picture that stay after S2:
 - 2026-12-29 claude-web: S1 claimed and built on `task/T-0278-s1-frame` (draft PR); waits for the placement answer and review.
 - 2026-12-29 claude-web: S2 claimed and built on `task/T-0278-s2-run-page` (draft PR). Lines 4, 7, 8, 9, 11, 26 (run page) closed; 3, 5, 6, 10 partly, waiting for server Step 1 or S4.
 - 2026-12-29 claude-web: S2 second round after the visual comparison and the review of #955; line 3 closed. PR #955 ready for review.
+- 2026-12-29 claude-web: S2 polish on `task/T-0278-s2-polish`: summary items in table order, a refusal is said only after a refusal, no row sign for attendance that was only not deducted (unpaid overtime keeps it; the run notes lead to the people), English chip text for LIVE. PR #957, with the fixes q957-1 and q957-2.
+- 2026-12-29 claude-web: on `task/T-0278-menu-links`, by the Owner's request: the menu lists the pages of each section again (sections fold, kept per device); my services moved into the scrolling part, tasks and settings stay in sight; loans also linked under payroll.
+- 2026-12-29 claude-web: Owner's decision: the new design is only for the agreed screens, which are all payroll pages (`/payroll/**`); menu, top bar and every other section look and work as before S1 (`600c95a40`). Done on `task/T-0278-old-shell` with a theme scope.

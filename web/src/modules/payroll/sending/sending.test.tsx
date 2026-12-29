@@ -17,6 +17,7 @@ import { PayrollRunPage } from '../PayrollRunPage';
 import { payrollApi } from '../payrollApi';
 import type { RunEntryInput } from '../payrollTypes';
 import { CourtDecisionsSection } from './CourtDecisions';
+import { SendingStopsLine, useSendingStops } from './SendingStops';
 import { restOf } from './sendingModel';
 import { closePanel, openNotes, openAttendance } from '../run/runPageTestKit';
 
@@ -88,6 +89,56 @@ describe('more than half of the wage', () => {
     await waitFor(() => expect(refused).toHaveFocus());
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(api.run.status).toBe('CALCULATED');
+  });
+
+  it('"was not sent" is said only after a refusal, and goes with its reason', async () => {
+    const api = await setup();
+    await api.tooMuch();
+    const NOT_SENT = 'The run was not sent for approval.';
+    const { user } = api.show();
+    // First look: it cannot be sent yet, but nobody tried.
+    expect(await screen.findByText(STOPPED, {}, { timeout: 10_000 })).toBeVisible();
+    expect(screen.queryByText(NOT_SENT)).toBeNull();
+    await user.click(await sendButton());
+    expect(await screen.findByText(NOT_SENT)).toBeVisible();
+    // Repaired elsewhere: the next press asks again, finds nobody, and goes on to the question.
+    const typed = api.typed()[0]!;
+    api.db.entries.splice(api.db.entries.indexOf(typed), 1);
+    await api.calculate();
+    await user.click(await sendButton());
+    await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByText(NOT_SENT)).toBeNull();
+  });
+
+  it('a new reason after the old one is gone was not refused yet', async () => {
+    const api = await setup();
+    await api.tooMuch();
+    const found = (await payrollApi.sendingStops(api.client, api.run.id)).data!;
+    let items = found.items;
+    const client = createMockApiClient([http.get('*/v1/payroll/runs/:run/sending-stops', () => HttpResponse.json({ ...found, items }))]);
+    const Probe = () => {
+      const loaded = useSendingStops(api.run);
+      return (
+        <>
+          <SendingStopsLine stops={loaded} run={api.run} onOpen={() => {}} />
+          <button type="button" onClick={() => loaded.refuse('send', api.run.calculated_at)}>refuse</button>
+          <button type="button" onClick={() => void loaded.refresh()}>read</button>
+        </>
+      );
+    };
+    const { user } = renderScreen(<Probe />, { client, permissions: ALL, locale: 'en' });
+    await screen.findByText(STOPPED);
+    await user.click(screen.getByRole('button', { name: 'refuse' }));
+    expect(screen.getByText('The run was not sent for approval.')).toBeVisible();
+    items = [];
+    await user.click(screen.getByRole('button', { name: 'read' }));
+    await waitFor(() => expect(screen.queryByText('The run was not sent for approval.')).toBeNull());
+    items = found.items;
+    await user.click(screen.getByRole('button', { name: 'read' }));
+    expect(await screen.findByText(STOPPED)).toBeVisible();
+    expect(screen.queryByText('The run was not sent for approval.')).toBeNull();
   });
 
   it('a part stays, the rest goes to the next month; then the run can be sent', async () => {

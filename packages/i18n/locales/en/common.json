@@ -27,10 +27,12 @@
     "label": "Main navigation",
     "openMenu": "Menu",
     "close": "Close",
-    "home": "Home",
+    "path": "Page path",
+    "sectionPages": "{{section}} pages",
+    "home": "Today",
     "tasks": "Tasks",
     "tasksBadge": "({{n}} overdue or due today)",
-    "reports": "Analytics",
+    "reports": "Reports",
     "me": {
       "group": "My self-service",
       "home": "My page",
@@ -53,9 +55,7 @@
       "custody": "Custody",
       "custodyRequests": "Custody requests",
       "discipline": "Violations and penalties",
-      "letters": "Employee letters",
-      "list": "Employee list",
-      "loans": "Loans"
+      "letters": "Employee letters"
     },
     "approvals": {
       "group": "Requests",
@@ -75,7 +75,7 @@
       "admin": "Leave types and holidays"
     },
     "time": {
-      "group": "Attendance and leave",
+      "group": "Attendance",
       "mine": "My attendance",
       "board": "Daily attendance",
       "punches": "Punches",
@@ -88,12 +88,13 @@
       "overtime": "Overtime requests"
     },
     "payroll": {
-      "group": "Payroll run",
+      "group": "Payroll",
       "month": "Payroll month",
       "runs": "Payroll runs",
       "corrections": "Payslip corrections",
       "names": "Addition and deduction names",
-      "eos": "Final settlement"
+      "loans": "Loans",
+      "eos": "End of service"
     },
     "admin": {
       "group": "Company admin",
@@ -104,13 +105,7 @@
       "letterTemplates": "Letter templates",
       "alerts": "Alert settings",
       "roles": "Roles and permissions"
-    },
-    "collapse": "Collapse the menu",
-    "expand": "Expand the menu",
-    "sectionPages": "{{section}} pages",
-    "poweredBy": "Powered by",
-    "maker": "Datropix",
-    "path": "Page path"
+    }
   },
   "notifications": {
     "bell": "Notifications",
@@ -194,8 +189,5 @@
     "movedTo": "{{name}}: column {{n}} of {{of}}",
     "shownNow": "Column {{name}} is shown",
     "hiddenNow": "Column {{name}} is hidden"
-  },
-  "money": {
-    "sar": "SAR"
   }
 }

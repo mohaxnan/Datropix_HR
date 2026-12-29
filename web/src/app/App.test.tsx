@@ -88,7 +88,7 @@ describe('App shell — Arabic first', () => {
 
   it('gives nav links one style with a visible focus ring and marks the current page', async () => {
     await renderApp();
-    const home = within(screen.getByTestId('side-nav')).getByRole('link', { name: 'الرئيسية' });
+    const home = within(screen.getByTestId('side-nav')).getByRole('link', { name: 'اليوم' });
     expect(home).toHaveAttribute('aria-current', 'page');
     expect(home.className).toMatch(/focus-visible:ring-2/);
     expect(home.className).toMatch(/focus-visible:ring-ring/);
@@ -199,7 +199,7 @@ describe('Mobile navigation drawer (UX review finding 1)', () => {
     const { user } = await renderApp();
     await user.click(menuButton('القائمة'));
     let drawer = await screen.findByRole('dialog');
-    await user.click(within(drawer).getByRole('link', { name: 'الرئيسية' }));
+    await user.click(within(drawer).getByRole('link', { name: 'اليوم' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
     await user.click(menuButton('القائمة'));

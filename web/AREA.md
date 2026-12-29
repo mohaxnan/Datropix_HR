@@ -15,12 +15,9 @@ data; every rule lives in the API. It reaches the API only through the generated
 | `src/app/App.tsx` | `ROUTES` path → page (each page a `lazy()` chunk), `routeFor` (unknown path → NotFoundPage), `LoadingState` as the chunk fallback | routing tests |
 | `src/app/router.tsx` | minimal History-API router (T-0096): `usePathname`, `navigate(path, { replace })`, `Link`, `isCurrentPath` — no router dependency | App, NavLinks, pages |
 | `src/app/i18n.ts` | `createI18n()`, `LOCALE_STORAGE_KEY` (`datropix.locale`), keeps `<html lang dir>` in step | tests, LanguageSwitcher |
-| `src/app/layout/navModel.ts` | The navigation as data (T-0278 S1): `COMPANY_NAV` (approved order), its foot, the self-service menu; a section's `pages` are its tabs, `also` = other addresses that mark it, `sub` = entries always open under it; `positionOf` (the longest address wins), `visibleGroups` (rights). A section without a page is not listed, never shown dead | NavLinks, SectionTabs |
-| `src/app/layout/SectionTabs.tsx` | The pages of the current section as tabs above the page; only on those pages themselves, not on a page under one of them | AppShell |
-| `src/components/ui/badge.tsx` | The one chip: `badgeVariants({ tone })`, `Badge`; module badges are built on it (T-0278 S1) | all modules |
-| `src/components/common/Riyal.tsx` | An amount with the Saudi riyal symbol, left of the number in both languages; the word stays for screen readers and copy (T-0278 S1). Exports, PDFs and amounts inside sentences keep the letters | money parts of the modules |
-| `src/components/common/PageHeader.tsx` | Head of a page: `path` (from the section to here), title, line below, actions | every page |
-| `src/app/layout/` | AppShell, SideNav (inline-start; its round button closes it to icons, kept in `datropix.nav`), MobileNav drawer (today's date below `sm`, T-0060), NavLinks, TopBar (TodayDate from `sm` + ApiStatus + LanguageSwitcher), `deferredControls` (the top-bar menus + drawer load as their own chunk after the start-up JS, a same-size placeholder meanwhile; `deferredControl`: a failed load hides only that control, retried on the next navigation) | every page |
+| `src/app/layout/` | AppShell, SideNav (inline-start), MobileNav drawer (today's date below `sm`, T-0060), NavLinks, TopBar (TodayDate from `sm` + ApiStatus + LanguageSwitcher), `deferredControls` (the top-bar menus + drawer load as their own chunk after the start-up JS, a same-size placeholder meanwhile; `deferredControl`: a failed load hides only that control, retried on the next navigation) | every page |
+| `src/lib/themeScope.tsx` | The look agreed for payroll only (T-0278): `AppShell` sets the scope on the page area for `/payroll/**`; dialogs, drawers and menus carry it (`useThemeScope`). Values: `payrollScope` in `packages/design-tokens`. Chip, page head and riyal symbol (`ui/badge.tsx`, `PageHeader`, `Riyal`) follow it. No other page changes; a new one joins only when the Owner agreed on it | shell, `components/ui`, payroll |
+| `src/app/layout/PayrollTabs.tsx` | The payroll lists as tabs above the page, inside that scope only | AppShell |
 | `src/components/ui/` | shadcn primitives adapted to tokens + logical CSS; `dialog.tsx` (centered `DialogContent`, inline-end `DrawerContent`), `field.tsx` (`Field`, `Input`, `Select`, `InlineMessage`) (T-0096) | all components |
 | `src/components/states/` | `LoadingState`, `EmptyState`, `ErrorState`, `DeniedState`, `StaleNotice`, `errorMessage` (T-0038); `ApiFailureState` (403 → denied, else error) + `SaveFailureMessage` (T-0096) | every future screen |
 | `src/components/attachments/` | `Attachments` (T-0111 F2): the one attachment control of every record, lazy; use and rules in README "Attachments" | modules that attach files (first: payroll entry, F3) |
@@ -66,7 +63,7 @@ data; every rule lives in the API. It reaches the API only through the generated
 | W11 | A crash shows a translated message, never a blank page | `src/app/AppErrorBoundary.test.tsx` → `shows an Arabic message instead of a blank page, and reloads on request` |
 
 ## 4. How to change things safely
-- **Add a page:** folder in `src/modules/<module>/`, `lazy()` import in `App.tsx`, its section in `layout/navModel.ts`,
+- **Add a page:** folder in `src/modules/<module>/`, `lazy()` import in `App.tsx`, nav entry in `layout/NavLinks`,
   strings in the module's LAZY namespace (`packages/i18n/AREA.md` §4; only nav labels in `common`), all states from
   `src/components/states/`. Never import a module file from the shell (`app/`, `layout/`, `components/`) — anything
   the shell imports lands in the start-up JS. Run test + lint + build (bundle budget). A shell control that needs a
@@ -75,9 +72,6 @@ data; every rule lives in the API. It reaches the API only through the generated
 - **Call a new endpoint:** the contract changes first (claude-backend, `contracts/openapi.yaml`), regenerate
   `packages/api-client`, then call it via `useApiClient()`; test with `createStubApiClient` (`src/test/apiStub.ts`) —
   a real client with a stubbed network layer, never a mock of the client.
-- **Tables:** `<thead className="bg-muted …">` gives a list the shared header and row heights (`styles/globals.css`); a table with
-  sizes of its own sets `data-own-rows` on `<table>`. Buttons take `--button-height`, fields `--control-height`.
-- **Something sticky at the top of a page** sits under the top bar: `top-(--topbar-height)`.
 - **Add a string:** add the same key to `packages/i18n/locales/ar/<ns>.json` and `en/<ns>.json` (`common` shell, `admin` company admin, `auth` sign-in) (the i18n test fails
   if they differ); Arabic copy reviewed by claude-ux.
 - **Add a shadcn component:** copy from shadcn new-york, replace `pl/pr/left/right` with `ps/pe/start/end`, radius with

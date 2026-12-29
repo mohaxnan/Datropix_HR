@@ -1,7 +1,6 @@
 import { CircleCheckIcon, CircleMinusIcon, ClockIcon, FileEditIcon, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from '@/app/router';
-import { Riyal } from '@/components/common/Riyal';
 import { InlineMessage } from '@/components/ui/field';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
@@ -21,12 +20,11 @@ export const moneyClasses = 'px-3 py-2.5 text-end align-top tabular-nums whitesp
 /** An amount in SAR from halalas, kept left-to-right inside Arabic text; `unit` adds "ر.س" / "SAR". */
 export function Money({ halalas, unit = false, negative = false }: { halalas: number; unit?: boolean; negative?: boolean }) {
   const { t } = useEosTranslation();
-  const amount = formatSar(negative ? -halalas : halalas);
-  if (unit) return <Riyal amount={amount} unit={t('common.sar')} />;
   return (
-    <bdi dir="ltr" className="whitespace-nowrap tabular-nums">
-      {amount}
-    </bdi>
+    <span className="whitespace-nowrap tabular-nums">
+      <bdi dir="ltr">{formatSar(negative ? -halalas : halalas)}</bdi>
+      {unit ? <> {t('common.sar')}</> : null}
+    </span>
   );
 }
 

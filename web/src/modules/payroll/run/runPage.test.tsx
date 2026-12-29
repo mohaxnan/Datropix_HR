@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { ThemeScopeProvider } from '@/lib/themeScope';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { type PayrollDb, approveRun, calculate, createPayrollDb, createPayrollHandlers, runColumnsOf, runSummaryOf, sendRun } from '@/mocks/payrollHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
@@ -15,7 +16,7 @@ import { PAYROLL_PATHS } from '../paths';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { formatSar } from '../payrollModel';
 import { inPayOrder } from './runPageModel';
-import { openSheetState, openSummary, pickPeople, rowNote, runAction, runActions } from './runPageTestKit';
+import { openFilters, openNotes, openSheetState, openSummary, pickPeople, rowNote, runAction, runActions } from './runPageTestKit';
 
 // The run page as approved for T-0278 S2: head, stages, figures, both looks of the table, tabs and pages.
 vi.setConfig({ testTimeout: 40_000 });
@@ -44,7 +45,7 @@ function setup({ count = 8, extra }: { count?: number; extra?: (db: PayrollDb) =
   calculate(db, run);
   const client = createMockApiClient([...(extra?.(db) ?? []), ...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
   const slips = () => db.payslips.get(run.id)!;
-  return { db, people, run, slips, totals: () => runColumnsOf(db, run.id, slips()).totals, show: (permissions = HR, locale: 'ar' | 'en' = 'ar') => renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions, locale }) };
+  return { db, people, run, slips, totals: () => runColumnsOf(db, run.id, slips()).totals, show: (permissions = HR, locale: 'ar' | 'en' = 'ar') => renderScreen(<ThemeScopeProvider value="payroll"><PayrollRunPage runId={run.id} /></ThemeScopeProvider>, { client, permissions, locale }) };
 }
 
 const figures = () => screen.findByRole('region', { name: 'إجماليات المسير' });
@@ -331,6 +332,56 @@ describe('the rows (T-0278 S2)', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
     expect(await rowNote(user, row(second!.employee_id))).toHaveTextContent(/آيبان|بنك/);
+  });
+
+  it('no sign for attendance that was only not deducted; unpaid overtime, any other warning and an unknown one keep it (q957-1)', async () => {
+    const api = setup();
+    const [quiet, owed, unknown, left, both] = api.slips();
+    api.slips().forEach((slip) => (slip.warnings = []));
+    const unpriced = (slip: typeof quiet, not_priced: ('SHORT_HOURS' | 'OVERTIME')[]) => {
+      slip!.warnings = ['ATTENDANCE_NOT_PRICED'];
+      Object.assign(slip!.facts, { short_minutes: 45, attendance: { ...slip!.facts.attendance, overtime_waiting_minutes: 60, differences: [], waiting: [], not_priced } });
+    };
+    unpriced(quiet, ['SHORT_HOURS']);
+    unpriced(owed, ['SHORT_HOURS', 'OVERTIME']);
+    unpriced(both, ['SHORT_HOURS']);
+    both!.warnings.push('NO_IBAN');
+    unknown!.warnings = ['A_NEW_WARNING'];
+    left!.warnings = ['ATTENDANCE_LEFT_OUT'];
+    const { user } = api.show();
+    await table();
+    const signs = ({ employee_id }: { employee_id: string }) => within(document.querySelector<HTMLElement>(`tr[data-employee="${employee_id}"]`)!).queryAllByRole('button', { name: /تنبيه/ });
+    expect(signs(quiet!)).toEqual([]);
+    for (const one of [owed!, unknown!, left!, both!]) expect(signs(one)).toHaveLength(1);
+    // It is still said before sending.
+    await user.click(await screen.findByRole('button', { name: 'إرسال المسير للموافقة' }));
+    expect(await within(await screen.findByRole('dialog')).findByText(/في الحضور ما لم يغيّر الرواتب/)).toBeVisible();
+  });
+
+  it('the run notes lead to the people whose attendance changed no pay, and his panel says why (q957-1)', async () => {
+    const api = setup();
+    api.slips().forEach((slip) => (slip.warnings = []));
+    const quiet = api.slips()[2]!;
+    quiet.warnings = ['ATTENDANCE_NOT_PRICED'];
+    Object.assign(quiet.facts, { short_minutes: 45, attendance: null });
+    const { user } = api.show();
+    await table();
+    // A search that would hide him.
+    await user.type(screen.getByRole('searchbox'), 'zzz');
+    await waitFor(() => expect(shownPeople()).toEqual([]));
+    await user.click((await openNotes(user)).getByRole('button', { name: 'عرض الموظفين' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(shownPeople()).toEqual([quiet.employee_id]));
+    // The filter that did it is the usual one, and can be turned off there.
+    await openFilters(user);
+    const only = screen.getByRole('checkbox', { name: 'مَن لديهم تنبيهات فقط' });
+    expect(only).toBeChecked();
+    const row = document.querySelector<HTMLElement>(`tr[data-employee="${quiet.employee_id}"]`)!;
+    await user.click(within(row).getAllByRole('button')[0]!);
+    expect(await within(await screen.findByRole('dialog')).findByText(/في الحضور ما لم يغيّر الراتب.*45/)).toBeVisible();
+    await user.keyboard('{Escape}');
+    await user.click(only);
+    await waitFor(() => expect(shownPeople()).toHaveLength(api.slips().length));
   });
 
   it('an item somebody does not have is 0.00; amounts that were withheld are never shown as nothing', async () => {

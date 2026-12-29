@@ -1,6 +1,5 @@
 import { Fragment, type ReactNode, Suspense, lazy } from 'react';
 import { Link, navigate } from '@/app/router';
-import { Riyal } from '@/components/common/Riyal';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -37,7 +36,11 @@ function useFactText() {
   return (value: Exclude<FactValue, { kind: 'violation' }>): ReactNode => {
     switch (value.kind) {
       case 'money':
-        return <Riyal amount={formatSar(value.halalas)} unit={t('fact.sar')} />;
+        return (
+          <span className="whitespace-nowrap tabular-nums">
+            <bdi dir="ltr">{formatSar(value.halalas)}</bdi> {t('fact.sar')}
+          </span>
+        );
       case 'count':
         return <span className="tabular-nums">{value.n}</span>;
       case 'percent':

@@ -73,12 +73,16 @@ export const isRunBusy = (failure: ApiFailure | null) =>
  * calculation changed; `differences` is null when it could not be read.
  */
 export type LateChanges =
-  | { step: 'refused'; at: 'send' | 'lock'; people: LatePerson[]; count: number; sheet?: boolean }
+  | { step: 'refused'; at: 'send' | 'lock'; people: LatePerson[]; count: number; sheet?: boolean; /** The calculation that was refused. */ calculatedAt: string | null }
   | { step: 'compared'; differences: LateDifference[] | null; netBefore: number; calculatedAt: string | null };
+
+/** A refusal is about one calculation: true once the run on screen holds a newer one. */
+export const calculatedSince = (run: Pick<PayrollRun, 'calculated_at'>, refusedAt: string | null): boolean =>
+  run.calculated_at !== null && run.calculated_at !== undefined && (refusedAt === null || Date.parse(run.calculated_at) > Date.parse(refusedAt));
 
 /** What still fits the run as it is now: not after somebody else calculated it, changed an entry or sent it. */
 export function lateNow(late: LateChanges | null, run: PayrollRun): LateChanges | null {
   if (!late || run.status !== 'CALCULATED') return null;
-  if (late.step === 'refused') return run.needs_recalculation ? late : null;
+  if (late.step === 'refused') return run.needs_recalculation && !calculatedSince(run, late.calculatedAt) ? late : null;
   return run.calculated_at === late.calculatedAt && !run.needs_recalculation ? late : null;
 }

@@ -21,7 +21,7 @@ export const palette = {
     900: '#0F3F45',
     950: '#06262B',
   },
-  /** Neutral scale of the light theme: near-black ink, cool greys (T-0278 S1). */
+  /** Neutral scale of the payroll look, light theme: near-black ink, cool greys (T-0278 S1). */
   ink: {
     0: '#FFFFFF',
     25: '#F8F8FB',
@@ -46,7 +46,7 @@ export const palette = {
     900: '#0F172A',
     950: '#020617',
   },
-  /** Status colours of the light theme: a pale fill for messages, a stronger one for chips. */
+  /** Status colours of the payroll look, light theme: a pale fill for messages, a stronger one for chips. */
   status: {
     success: { pale: '#EFFAF3', chip: '#D9F7E3', line: '#58B07B', text: '#17653A' },
     warning: { pale: '#FFF6DC', chip: '#FBDC9A', line: '#DFA839', text: '#6B4300' },
@@ -85,8 +85,6 @@ export const colorTokenNames = [
   'border',
   'input',
   'ring',
-  /** The product name; everything else that calls for attention uses `primary`. */
-  'brand',
   'sidebar',
   'sidebar-foreground',
   'sidebar-accent',
@@ -104,15 +102,6 @@ export const colorTokenNames = [
   'info-bg',
   'info-fg',
   'info-border',
-  // Chips (status badges) carry a stronger fill than a message box of the same status; text and line are shared.
-  'chip-success',
-  'chip-warning',
-  'chip-danger',
-  'chip-info',
-  'chip-neutral',
-  // Table header rows of lists.
-  'table-head',
-  'table-head-foreground',
   // Work-pattern colours (T-0144w): a square next to the pattern name, never the only cue.
   'shift-1',
   'shift-2',
@@ -122,6 +111,19 @@ export const colorTokenNames = [
   'shift-6',
   'shift-7',
   'shift-8',
+] as const;
+
+/** Colours only the payroll look has; no other page may use them. */
+export const scopeColorTokenNames = [
+  // Chips (status badges) carry a stronger fill than a message box of the same status; text and line are shared.
+  'chip-success',
+  'chip-warning',
+  'chip-danger',
+  'chip-info',
+  'chip-neutral',
+  // Table header rows of lists.
+  'table-head',
+  'table-head-foreground',
 ] as const;
 
 export type ColorTokenName = (typeof colorTokenNames)[number];
@@ -138,50 +140,42 @@ function shiftTokens(colors: readonly string[]): Record<`shift-${1 | 2 | 3 | 4 |
 
 export const themes: Record<ThemeName, ThemeColors> = {
   light: {
-    background: ink[0],
-    foreground: ink[900],
-    card: ink[0],
-    'card-foreground': ink[900],
-    popover: ink[0],
-    'popover-foreground': ink[900],
-    primary: ink[900],
-    'primary-foreground': ink[0],
-    secondary: ink[100],
-    'secondary-foreground': ink[900],
-    muted: ink[25],
-    'muted-foreground': ink[600],
-    accent: ink[100],
-    'accent-foreground': ink[900],
+    background: slate[50],
+    foreground: slate[900],
+    card: white,
+    'card-foreground': slate[900],
+    popover: white,
+    'popover-foreground': slate[900],
+    primary: teal[700],
+    'primary-foreground': white,
+    secondary: slate[100],
+    'secondary-foreground': slate[900],
+    muted: slate[100],
+    'muted-foreground': slate[600],
+    accent: teal[50],
+    'accent-foreground': teal[900],
     destructive: red[700],
     'destructive-foreground': white,
-    border: ink[300],
-    input: ink[500],
-    ring: ink[900],
-    brand: teal[700],
-    sidebar: ink[0],
-    'sidebar-foreground': ink[900],
-    'sidebar-accent': ink[100],
-    'sidebar-accent-foreground': ink[900],
-    'sidebar-border': ink[200],
-    'success-bg': status.success.pale,
-    'success-fg': status.success.text,
-    'success-border': status.success.line,
-    'warning-bg': status.warning.pale,
-    'warning-fg': status.warning.text,
-    'warning-border': status.warning.line,
-    'danger-bg': status.danger.pale,
-    'danger-fg': status.danger.text,
-    'danger-border': status.danger.line,
-    'info-bg': status.info.pale,
-    'info-fg': status.info.text,
-    'info-border': status.info.line,
-    'chip-success': status.success.chip,
-    'chip-warning': status.warning.chip,
-    'chip-danger': status.danger.chip,
-    'chip-info': status.info.chip,
-    'chip-neutral': ink[200],
-    'table-head': ink[50],
-    'table-head-foreground': ink[900],
+    border: slate[200],
+    input: slate[500],
+    ring: teal[600],
+    sidebar: white,
+    'sidebar-foreground': slate[700],
+    'sidebar-accent': teal[50],
+    'sidebar-accent-foreground': teal[800],
+    'sidebar-border': slate[200],
+    'success-bg': green[50],
+    'success-fg': green[800],
+    'success-border': green[200],
+    'warning-bg': amber[50],
+    'warning-fg': amber[800],
+    'warning-border': amber[200],
+    'danger-bg': red[50],
+    'danger-fg': red[800],
+    'danger-border': red[200],
+    'info-bg': blue[50],
+    'info-fg': blue[800],
+    'info-border': blue[200],
     ...shiftTokens(shift.light),
   },
   dark: {
@@ -191,24 +185,23 @@ export const themes: Record<ThemeName, ThemeColors> = {
     'card-foreground': slate[100],
     popover: slate[900],
     'popover-foreground': slate[100],
-    primary: slate[100],
-    'primary-foreground': slate[950],
+    primary: teal[300],
+    'primary-foreground': teal[950],
     secondary: slate[800],
     'secondary-foreground': slate[100],
     muted: slate[800],
     'muted-foreground': slate[400],
-    accent: slate[800],
-    'accent-foreground': slate[100],
+    accent: teal[950],
+    'accent-foreground': teal[100],
     destructive: red[700],
     'destructive-foreground': white,
     border: slate[800],
     input: slate[500],
-    ring: slate[300],
-    brand: teal[300],
+    ring: teal[400],
     sidebar: slate[900],
     'sidebar-foreground': slate[300],
-    'sidebar-accent': slate[800],
-    'sidebar-accent-foreground': slate[100],
+    'sidebar-accent': teal[950],
+    'sidebar-accent-foreground': teal[100],
     'sidebar-border': slate[800],
     'success-bg': green[950],
     'success-fg': green[300],
@@ -222,26 +215,125 @@ export const themes: Record<ThemeName, ThemeColors> = {
     'info-bg': blue[950],
     'info-fg': blue[300],
     'info-border': blue[800],
-    'chip-success': green[950],
-    'chip-warning': amber[950],
-    'chip-danger': red[950],
-    'chip-info': blue[950],
-    'chip-neutral': slate[800],
-    'table-head': slate[800],
-    'table-head-foreground': slate[300],
     ...shiftTokens(shift.dark),
   },
 };
+
+type ScopeColorName = Exclude<ColorTokenName, `sidebar${string}` | `shift-${string}`> | (typeof scopeColorTokenNames)[number];
+
+/**
+ * The look agreed with the Owner for the payroll pages only (T-0278): it replaces these values inside
+ * `[data-theme-scope="payroll"]`. Menu, top bar and every other page keep the values of `themes`.
+ */
+export const payrollScope = {
+  themes: {
+    light: {
+      background: ink[0],
+      foreground: ink[900],
+      card: ink[0],
+      'card-foreground': ink[900],
+      popover: ink[0],
+      'popover-foreground': ink[900],
+      primary: ink[900],
+      'primary-foreground': ink[0],
+      secondary: ink[100],
+      'secondary-foreground': ink[900],
+      muted: ink[25],
+      'muted-foreground': ink[600],
+      accent: ink[100],
+      'accent-foreground': ink[900],
+      destructive: red[700],
+      'destructive-foreground': white,
+      border: ink[300],
+      input: ink[500],
+      ring: ink[900],
+      'success-bg': status.success.pale,
+      'success-fg': status.success.text,
+      'success-border': status.success.line,
+      'warning-bg': status.warning.pale,
+      'warning-fg': status.warning.text,
+      'warning-border': status.warning.line,
+      'danger-bg': status.danger.pale,
+      'danger-fg': status.danger.text,
+      'danger-border': status.danger.line,
+      'info-bg': status.info.pale,
+      'info-fg': status.info.text,
+      'info-border': status.info.line,
+      'chip-success': status.success.chip,
+      'chip-warning': status.warning.chip,
+      'chip-danger': status.danger.chip,
+      'chip-info': status.info.chip,
+      'chip-neutral': ink[200],
+      'table-head': ink[50],
+      'table-head-foreground': ink[900],
+    },
+    dark: {
+      background: slate[950],
+      foreground: slate[100],
+      card: slate[900],
+      'card-foreground': slate[100],
+      popover: slate[900],
+      'popover-foreground': slate[100],
+      primary: slate[100],
+      'primary-foreground': slate[950],
+      secondary: slate[800],
+      'secondary-foreground': slate[100],
+      muted: slate[800],
+      'muted-foreground': slate[400],
+      accent: slate[800],
+      'accent-foreground': slate[100],
+      destructive: red[700],
+      'destructive-foreground': white,
+      border: slate[800],
+      input: slate[500],
+      ring: slate[300],
+      'success-bg': green[950],
+      'success-fg': green[300],
+      'success-border': green[800],
+      'warning-bg': amber[950],
+      'warning-fg': amber[300],
+      'warning-border': amber[800],
+      'danger-bg': red[950],
+      'danger-fg': red[300],
+      'danger-border': red[800],
+      'info-bg': blue[950],
+      'info-fg': blue[300],
+      'info-border': blue[800],
+      'chip-success': green[950],
+      'chip-warning': amber[950],
+      'chip-danger': red[950],
+      'chip-info': blue[950],
+      'chip-neutral': slate[800],
+      'table-head': slate[800],
+      'table-head-foreground': slate[300],
+    },
+  } satisfies Record<ThemeName, Record<ScopeColorName, string>>,
+  radius: { card: '12px', input: '8px' },
+  layout: {
+    'content-max-width': '120rem',
+    /** The highest a table with its own scroll box may be. */
+    'below-topbar-height': 'calc(100dvh - var(--topbar-height))',
+    'button-padding': '0.75rem',
+    'button-padding-sm': '0.625rem',
+    'text-control': '0.8125rem',
+  },
+  /** A field is a little higher than the button beside it. */
+  density: {
+    comfortable: { 'button-height': '2.125rem', 'tab-height': '2.25rem', 'table-head-height': '3.5rem', 'row-height': '3.625rem' },
+    compact: { 'button-height': '2rem', 'tab-height': '2rem', 'table-head-height': '2.25rem', 'row-height': '2.625rem' },
+  },
+  touchTargets: { 'button-height': '2.75rem', 'tab-height': '2.75rem' },
+} as const;
 
 export const fonts = {
   sans: ['"IBM Plex Sans Arabic"', 'system-ui', 'sans-serif'],
   mono: ['"IBM Plex Mono"', 'ui-monospace', 'monospace'],
 } as const;
 
-/** Radius: 12px cards, 8px inputs/buttons, full for badges. */
+/** Radius: 8px cards, 6px inputs/buttons, full for badges. */
 export const radius = {
-  card: '12px',
-  input: '8px',
+  card: '8px',
+  input: '6px',
   badge: '9999px',
 } as const;
 
@@ -250,36 +342,17 @@ export const spacingBase = '0.25rem';
 
 /** Layout sizes used by the app shell. */
 export const layout = {
-  'sidebar-width': '15.5rem',
-  /** The closed side navigation: icons only. */
-  'sidebar-width-closed': '4rem',
+  'sidebar-width': '16rem',
   'topbar-height': '3.5rem',
-  'below-topbar-height': 'calc(100dvh - var(--topbar-height))',
-  /** Pages use the whole width beside the navigation; the limit only holds back very wide screens. */
-  'content-max-width': '120rem',
+  'content-max-width': '80rem',
+  'button-padding': '1rem',
+  'button-padding-sm': '0.75rem',
 } as const;
 
-/**
- * Density (user setting): height of fields (`control-height`), buttons, entries of the side navigation and the rows
- * of list tables. A field is a little higher than the button beside it.
- */
+/** Density (user setting): height of interactive controls and table rows. */
 export const density = {
-  comfortable: {
-    'control-height': '2.5rem',
-    'control-height-sm': '2rem',
-    'button-height': '2.125rem',
-    'nav-item-height': '2.25rem',
-    'table-head-height': '3.5rem',
-    'row-height': '3.625rem',
-  },
-  compact: {
-    'control-height': '2rem',
-    'control-height-sm': '1.75rem',
-    'button-height': '2rem',
-    'nav-item-height': '2rem',
-    'table-head-height': '2.25rem',
-    'row-height': '2.625rem',
-  },
+  comfortable: { 'control-height': '2.5rem', 'control-height-sm': '2rem', 'button-height': '2.5rem', 'row-height': '3rem' },
+  compact: { 'control-height': '2rem', 'control-height-sm': '1.75rem', 'button-height': '2rem', 'row-height': '2.25rem' },
 } as const;
 
 export type DensityName = keyof typeof density;
@@ -288,12 +361,7 @@ export type DensityName = keyof typeof density;
  * Touch screens (`pointer: coarse`): every control is at least 44px (design-system.md §1.5),
  * whatever the density setting.
  */
-export const touchTargets = {
-  'control-height': '2.75rem',
-  'control-height-sm': '2.75rem',
-  'button-height': '2.75rem',
-  'nav-item-height': '2.75rem',
-} as const;
+export const touchTargets = { 'control-height': '2.75rem', 'control-height-sm': '2.75rem', 'button-height': '2.75rem' } as const;
 
 type TypeStep = 'xs' | 'control' | 'sm' | 'base' | 'lg' | 'xl' | '2xl';
 
@@ -303,7 +371,7 @@ type TypeStep = 'xs' | 'control' | 'sm' | 'base' | 'lg' | 'xl' | '2xl';
  * `control` = the label of a button. Weights: 400 body, 500 labels + navigation, 600 headings. No 700 (heavy for long Arabic text).
  */
 export const typography = {
-  size: { xs: '0.75rem', control: '0.8125rem', sm: '0.875rem', base: '1rem', lg: '1.125rem', xl: '1.25rem', '2xl': '1.5rem' },
+  size: { xs: '0.75rem', control: '0.875rem', sm: '0.875rem', base: '1rem', lg: '1.125rem', xl: '1.25rem', '2xl': '1.5rem' },
   lineHeight: {
     latin: { xs: '1.5', control: '1.5', sm: '1.5', base: '1.5', lg: '1.5', xl: '1.4', '2xl': '1.33' },
     arabic: { xs: '1.6', control: '1.6', sm: '1.6', base: '1.7', lg: '1.6', xl: '1.4', '2xl': '1.4' },

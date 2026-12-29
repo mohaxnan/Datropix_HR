@@ -21,6 +21,7 @@ import { type BadgeTone, badgeVariants } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { InlineMessage, focusRingClasses } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
+import { useThemeScope } from '@/lib/themeScope';
 import { cn } from '@/lib/utils';
 import { type Attachment, AttachmentQueue, type AttachmentState } from './attachmentQueue';
 import { createFilesApi } from './filesApi';
@@ -91,7 +92,21 @@ const ICONS: Readonly<Record<AttachmentState, LucideIcon>> = {
   check_failed: ShieldQuestionIcon,
 };
 
-const TONES: Readonly<Record<AttachmentState, BadgeTone>> = {
+const TONES: Readonly<Record<AttachmentState, string>> = {
+  preparing: 'border-border bg-muted text-foreground',
+  waiting: 'border-border bg-muted text-foreground',
+  uploading: 'border-info-border bg-info-bg text-info-fg',
+  not_uploaded: 'border-warning-border bg-warning-bg text-warning-fg',
+  refused: 'border-danger-border bg-danger-bg text-danger-fg',
+  incomplete: 'border-warning-border bg-warning-bg text-warning-fg',
+  checking: 'border-info-border bg-info-bg text-info-fg',
+  ready: 'border-success-border bg-success-bg text-success-fg',
+  harmful: 'border-danger-border bg-danger-bg text-danger-fg',
+  check_failed: 'border-warning-border bg-warning-bg text-warning-fg',
+};
+
+/** The same states in the payroll look. */
+const SCOPED_TONES: Readonly<Record<AttachmentState, BadgeTone>> = {
   preparing: 'muted',
   waiting: 'muted',
   uploading: 'info',
@@ -358,6 +373,7 @@ interface RowProps {
 
 function AttachmentRow({ item, queue, max, readOnly, removal, mayCheckAgain, saved, checkPaused, confirming, onConfirming, onChooseAgain }: RowProps) {
   const { t, i18n } = useAttachmentsTranslation();
+  const scope = useThemeScope();
   const keep = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (confirming) keep.current?.focus();
@@ -413,7 +429,11 @@ function AttachmentRow({ item, queue, max, readOnly, removal, mayCheckAgain, sav
           </p>
           <p className="text-xs text-muted-foreground">{size}</p>
         </div>
-        <span className={badgeVariants({ tone: TONES[state] })}>
+        <span
+          className={
+            scope ? badgeVariants({ tone: SCOPED_TONES[state] }) : cn('inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium', TONES[state])
+          }
+        >
           <Icon aria-hidden="true" className="size-3.5 shrink-0" />
           {status}
         </span>

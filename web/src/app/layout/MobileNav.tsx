@@ -24,11 +24,13 @@ export function MobileNav({ currentPath }: { currentPath: string }) {
       </SheetTrigger>
       <SheetContent closeLabel={t('nav.close')} aria-describedby={undefined}>
         <div className="flex h-(--topbar-height) items-center border-b border-sidebar-border px-4">
-          <SheetTitle className="text-lg font-semibold text-brand">{t('app.productName')}</SheetTitle>
+          <SheetTitle className="text-base font-semibold text-primary">{t('app.productName')}</SheetTitle>
         </div>
         <TodayDate placement="menu" />
-        {/* As high as the window: a longer menu scrolls inside, under the title. */}
-        <NavLinks currentPath={currentPath} onNavigate={() => setOpen(false)} />
+        {/* The drawer is as high as the window and the menu is longer: it scrolls here, under the title. */}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <NavLinks currentPath={currentPath} onNavigate={() => setOpen(false)} />
+        </div>
       </SheetContent>
     </Sheet>
   );

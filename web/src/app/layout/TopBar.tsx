@@ -11,9 +11,9 @@ import { AccountMenu, LanguageSwitcher, MobileNav, NotificationBell } from './de
 export function TopBar({ currentPath }: { currentPath: string }) {
   const { t } = useTranslation();
   return (
-    <header className="sticky top-0 z-30 flex h-(--topbar-height) min-w-0 shrink-0 items-center gap-1 border-b border-border bg-card px-2 sm:gap-2 sm:px-6">
+    <header className="flex h-(--topbar-height) min-w-0 shrink-0 items-center gap-1 border-b border-border bg-card px-2 sm:gap-2 sm:px-4">
       <MobileNav currentPath={currentPath} />
-      <span className="hidden truncate text-lg font-semibold text-brand sm:inline">{t('app.productName')}</span>
+      <span className="hidden truncate text-base font-semibold text-primary sm:inline md:hidden">{t('app.productName')}</span>
       <div className="ms-auto flex min-w-0 items-center gap-1 sm:gap-2">
         <TodayDate />
         <ApiStatus />
