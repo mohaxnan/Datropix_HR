@@ -129,6 +129,20 @@ describe('an employee asks for a change to their own loan', () => {
   });
 
   it.each([
+    ['MONTH_CLOSED', 'لم يتغير الجدول: رواتب أحد الأشهر أُرسلت أو اعتُمدت أو أُقفلت أو تُخطّيت قبل صدور القرار.', /^The schedule did not change: the payroll of one of the months was sent/],
+    ['LOCKED_MONTH', 'لم يتغير الجدول: رواتب الشهر المطلوب أو شهر بعده أُرسلت أو اعتُمدت أو أُقفلت أو تُخطّيت.', /^The schedule did not change: the payroll of the requested month, or of a later one, was sent/],
+    ['PAYROLL_BUSY', 'لم يتغير الجدول: كان تغيير آخر يُحفظ عند تطبيق القرار.', /^The schedule did not change: another change was being saved/],
+  ])('an approved request that was not applied says why: %s', async (code, ar, en) => {
+    for (const [locale, text] of [['ar', ar], ['en', en]] as const) {
+      const api = mockApi();
+      Object.assign(await filed(api, { kind: 'POSTPONE', installment_seqs: [4] }, true), { status: 'NOT_APPLIED', outcome_code: code });
+      const { unmount } = open(api, locale);
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it.each([
     ['without the permission to request', 0, grantedPermissions([PERMISSION.loansRead])],
     ['on the loan of someone else', 7, EMPLOYEE],
   ])('is not offered %s', async (_case, meIndex, permissions) => {

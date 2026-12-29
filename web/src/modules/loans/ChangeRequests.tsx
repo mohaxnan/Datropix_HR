@@ -27,6 +27,7 @@ const OUTCOMES: readonly string[] = [
   'AFTER_EXIT',
   'NOT_REPAYING',
   'LOCKED_MONTH',
+  'MONTH_CLOSED',
   'IN_THE_PAST',
   'NOT_OPEN',
   'NOTHING_TO_RESCHEDULE',

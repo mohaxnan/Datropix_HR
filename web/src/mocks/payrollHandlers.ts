@@ -41,8 +41,10 @@ import { createCalcSettingsHandlers, dayRulesOf } from './calcSettingsMock';
 import { createPayGroupHandlers, defaultGroupOf, groupIdOfRun, payGroupsOf, refuseAfterUnrunMonth, runGroupFields, runPaysEmployee } from './payGroupsMock';
 import { createTrialHandlers } from './payrollTrialHandlers';
 import { type EntryHistoryMock, createEntryHistoryMock, entryHistoryHandlers, noteEntry, reasonProblem } from './payrollEntryHistoryMock';
-import { createPayrollExportHandlers, peopleShares } from './payrollExportMock';
+import { createPayrollExportHandlers, paidTo, peopleShares } from './payrollExportMock';
+import { createSalaryChangeHandlers, payOn } from './salaryChangeMock';
 import { createSkipHandlers } from './payrollSkipHandlers';
+import type { RunLoans } from './runLoans';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import { type ApprovalsDb, submitMockRequest } from './approvalsHandlers';
@@ -119,6 +121,8 @@ export interface PayrollDb {
   reopen: ReopenMock;
   /** Who entered, changed and deleted what, and the records behind the amounts of other modules (T-0278 S3). */
   history: EntryHistoryMock;
+  /** The loans of the people (T-0279, `linkRunLoans`); unset = no run deducts one. */
+  loans?: RunLoans;
 }
 
 function newRun(db: PayrollDb, legalEntityId: string, month: string): PayrollRun {
@@ -321,22 +325,24 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
   const slips: Payslip[] = [];
   const employees = paidIn(db, run);
   for (const employee of employees) {
-    const contract = contractOf(db, employee.id);
-    if (!contract) continue;
+    const stored = contractOf(db, employee.id);
+    if (!stored) continue;
+    // The month is paid whole by what is in force on its last day (T-0278 S0).
+    const contract = { ...stored, ...payOn(db.people, stored, run.period_end) };
     const lines: PayLine[] = [];
     const earn = (code: string, amount: number, quantity: number | null = null, unit: PayLine['unit'] = null, name = {}) =>
       amount > 0 && lines.push({ code, kind: 'EARNING', ...name, amount, quantity, unit, rate_bp: null });
     earn('BASIC', contract.basic_salary);
     earn('HOUSING', contract.housing_allowance);
     earn('OTHER', contract.other_allowances);
-    for (const component of componentsIn(db, employee.id, run.period_start, run.period_end)) earn(component.code, component.amount);
+    for (const component of componentsIn(db, employee.id, run.period_end, run.period_end)) earn(component.code, component.amount);
     const entries = db.entries.filter((entry) => entry.run_id === run.id && entry.employee_id === employee.id);
     let overtimeMinutes = 0;
     const monthly =
       contract.basic_salary +
       contract.housing_allowance +
       contract.other_allowances +
-      componentsIn(db, employee.id, run.period_start, run.period_end).reduce((sum, component) => sum + component.amount, 0);
+      componentsIn(db, employee.id, run.period_end, run.period_end).reduce((sum, component) => sum + component.amount, 0);
     const byHand = { ADDITION: { days: 0, amount: 0 }, DEDUCTION: { days: 0, amount: 0 } };
     for (const entry of entries) {
       const name = freeName(entry);
@@ -378,7 +384,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     }
     lines.push(...attended.lines, ...correctionLines(db, run, employee.id));
     // The amounts of other modules, each with its record (T-0278 S3).
-    const sources = db.history.sources.get(employee.id) ?? [];
+    const sources = [...(db.history.sources.get(employee.id) ?? []), ...(db.loans?.take(run, employee.id) ?? [])];
     for (const code of new Set(sources.map((source) => source.code))) {
       const amount = sources.reduce((sum, source) => sum + (source.code === code ? (source.amount ?? 0) : 0), 0);
       lines.push({ code, kind: code === 'DISCIPLINARY_REFUND' ? 'EARNING' : 'DEDUCTION', amount, quantity: null, unit: null, rate_bp: null });
@@ -874,7 +880,8 @@ function rowFacts(db: PayrollDb, slip: Payslip): PayslipEmployee {
     job_title_ar: position?.title_ar ?? null,
     job_title_en: position?.title_en ?? null,
     nationality: employee?.nationality ?? 'SAU',
-    payment_method: employee?.iban ? 'BANK_TRANSFER' : 'NO_BANK_ACCOUNT',
+    payment_method: ['CASH', 'MISSING_ACCOUNT'].includes(paidTo(db, slip.employee_id)) ? 'NO_BANK_ACCOUNT' : 'BANK_TRANSFER',
+    salary_destination: paidTo(db, slip.employee_id),
     hire_date: employee?.hire_date,
     work_location_name_ar: 'المكتب الرئيسي',
     work_location_name_en: 'Head office',
@@ -911,6 +918,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     ...createReopenHandlers(db),
     ...entryHistoryHandlers(db),
     ...createSkipHandlers(db),
+    ...createSalaryChangeHandlers(db),
     ...createSalaryHoldHandlers(db, { facts: (slip) => rowFacts(db, slip) }),
     http.get('*/v1/payroll/employees/:employeeId/pay', ({ params }) => {
       const id = String(params.employeeId);
@@ -965,8 +973,9 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       const entity = url.searchParams.get('legal_entity_id');
       const status = url.searchParams.get('status');
       const group = url.searchParams.get('pay_group_id');
+      const month = url.searchParams.get('month');
       const items = db.runs
-        .filter((run) => (!entity || run.legal_entity_id === entity) && (!status || run.status === status) && (!group || groupIdOfRun(db, run) === group))
+        .filter((run) => (!month || run.month === month) && (!entity || run.legal_entity_id === entity) && (!status || run.status === status) && (!group || groupIdOfRun(db, run) === group))
         .sort((a, b) => b.month.localeCompare(a.month));
       return HttpResponse.json(paged(items, url, (run) => run.id));
     }),
@@ -1005,6 +1014,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       db.entries = db.entries.filter((entry) => !mine.has(entry.id));
       db.payslips.delete(run.id);
       db.held?.delete(run.id);
+      db.loans?.free(run.id);
       db.runs.splice(db.runs.indexOf(run), 1);
       return new HttpResponse(null, { status: 204 });
     }),
@@ -1110,6 +1120,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       }
       Object.assign(run, { status: 'LOCKED', locked_at: new Date().toISOString() });
       trackRun(db, run);
+      db.loans?.deduct(run);
       return HttpResponse.json(run);
     }),
     ...companyNameHandlers(db),

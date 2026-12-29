@@ -1,6 +1,5 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-28 (T-0237 web review follow-ups, branch `task/T-0237-policy-web-followups`, PR open)
 > Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-28 (T-0254 S5 web 2: the team calendar reads `GET /v1/leave/calendar`, stacked on #901)
 
 ## 1. My area (what I own, what I must not touch)
@@ -2140,3 +2139,58 @@
 - `parseSar`: a comma or a space only separates groups of three; every form that uses it must say how an amount is written. A form that hides the preview must show the understood amount in another way.
 - A drawer that asks one value sends that value only (`changesOf(..., valueOnly)`), so nobody's other change is put back.
 - A Radix toast that appears after a dialog is the top layer and takes the first Escape: `RunToast` passes the press on.
+
+## 2026-12-29 — T-0116: one reader for typed numbers (branch `task/T-0116-number-readers`)
+- Any number a person types goes through `readUnits` / `readDecimal` in `web/src/lib/numbers.ts` with the limits of the form; no new regex. `@/test/typedNumbers` holds the inputs every such form is tested with.
+
+## 2026-12-29 — T-0278 S5b: landing page closer to the reference (branch `task/T-0278-s5b-landing-parity`)
+- `readAllPages` in `web/src/lib/apiPages.ts` reads a list to its end or fails; `useLegalEntities` and `readAllRuns` use it.
+- `months/overview` gives figures only; rows come from all groups and all runs. `months/state` speaks of the default pay group only (the mock too, now).
+- A `Tooltip.Trigger asChild` around a menu or popover trigger overwrites its `data-state`: style by `aria-expanded`.
+- Sample groups for pictures: a temporary seed in `createDemoApiClient`, never committed; the mock data has default groups only.
+- A filter on something read later needs a third answer: yes, no, not known yet. `useApiLoad` shows the old answer for one render after its question changes: keep the question with the answer.
+## 2026-12-29 — T-0279 S2: loans inside the run (branch `task/T-0279-s2-loans-in-run`)
+- `payroll/run/loans/loanPlan.ts` is the web copy of `loans/src/month_plan.rs`, for the preview only. A change of the server's rule changes its tests here too (same names).
+- A change names its installment by `row` (the `seq`, or the id of the change that wrote it), never by month: two can stand in one month. Every saved change gives new `seq`; `onNewRows` carries the waiting changes over.
+- `LoanChange.month` is only for words: `named` sets it from the installment after every adding and removing. Never look a change up by it.
+- Only an error body of our own server says that nothing was saved (`isOurs` in `saveLoan.ts`); a request id in a header does not.
+- A `SETTLED` row can be only the money of an early payment: `isEarlyPayment`.
+- `added_by_skip_id` and `can_undo` come from the server; trust them. Only months from the run's month on can change.
+- The drawer is a lazy chunk (bundle budget). Dark has no switch: for pictures add the class `dark` to `html`.
+- The e2e server and a second `vite` in the same worktree refuse each other: stop your own first. The whole vitest run needs the background.
+
+## 2026-12-29 — T-0278 S4: tools of the run page (branch `task/T-0278-s4-tools`)
+- `run/runPageTestKit.ts` also opens customise, filter, export and report (`toggleColumns`, `filterBy`, `exportTable`, `exportChoices`); no test names those buttons itself.
+- The report lives in the address (`?report`): a test that unmounts with it open finds it open again. Close it first.
+- Our lint reads a prop named `color` as an SVG colour: name it `tone`.
+- Mock mode answers in the page, not over the network: to photograph rare data, patch the mock module with Playwright `page.route`.
+- Something that lies over the page prints its first screen on every page: hide the rest of `body` in print and give body its natural height. Check with `page.pdf()`.
+- A test that mocks `requestAnimationFrame` clears its timers and restores it in `onTestFinished`, or a toast frame fires after the page is gone.
+- Unit tests render without the theme scope, so they show "ر.س" where the page shows the riyal symbol: check the symbol in the browser.
+
+## 2026-12-30 — T-0278 S6: edit salary (branch `task/T-0278-s6-edit-salary`, on main with #970)
+- `run/salary/`: `salaryModel.ts` (typed amounts, effects, refusals), `saveSalary.ts` (saving and lost answers), `EditSalary.tsx` (drawer). Allowances are keyed by code: a change gives them a new id.
+- `src/mocks/salaryChangeMock.ts` holds the rules of the server; `changeSalary` there is "somebody else saves meanwhile" in a test.
+- The contract shows today's pay. For another day ask `GET /v1/payroll/employees/{id}/salary?on=`; a renewal uses the contract's last day.
+- The scratchpad is shared by sessions that run at once: keep pid files, logs and pictures in a folder of your own, and check port and folder of a process before stopping it.
+- What a dated amount does to a month is decided per part (`countsInRun`, `effectsOf`), on the last paid day; test such sentences against a port of the server's rule, with generated cases, not examples.
+- A typed number is stored in one order and drawn in another: a space between digits beside right-to-left text or marks swaps the groups. `lib/numbers.test.ts` holds a port of the bidi rules for such questions.
+- Payroll says «الخصومات» (approved design); «الاستقطاعات» only as the title of the ring in the run report.
+- `DrawerForm` asks before typed values are dropped; pass `unsaved` when "something changed" is not enough. A `fieldset disabled` takes the focus away: it is given back there.
+- After editing a locale file by script, look at the diff: the same key name exists in several blocks.
+
+## 2026-12-30 — T-0280 S1: payroll settings menu and pay group pages (branch `task/T-0280-s1-settings-menu`)
+- `isPaySettingsPath` decides both the look and the menu; a new payroll settings page goes there and in `menuModel.partOf`.
+- `/v1/payroll/months/overview` counts only groups that are on: an off group has no number, say so. The names of a group come from its latest calculated run.
+- Placing is one call per person: NETWORK / INTERNAL = not known; after that, ALREADY_IN_GROUP counts as moved.
+- The scratchpad is shared between sessions: a pid file there can be overwritten. Before a kill, check the process by its working directory; keep own files in an own folder.
+- zsh does not split a command kept in a variable: use a script.
+- The people list of a group is history (its latest calculated run). Anything done from it checks later runs of other groups first, and reads `previous_pay_group_id` of the answer.
+- Python started in the shared scratchpad imports files lying there (`nt.py`): use `python3 -I` from another folder.
+
+## 2026-12-30 — T-0279 S2: messages that outlive their drawer (branch `task/T-0279-s2c-loan-messages`)
+- A drawer inside the table can close by itself: after a reread the person is gone or the payslips fail. What says "not saved" calls `useUnread` (`payroll/unread.tsx`); the page then shows it until it is read. Its own text there: nothing may refer to the closed form.
+- Money inside a translated sentence: `<RiyalText>{t(...)}</RiyalText>`; an aria-label keeps the letters. A test then reads such a sentence with `toHaveTextContent`, not `getByText`.
+- `Riyal` is plain inline text (no flex: copying a sentence then breaks its line). Typed text inside a `RiyalText` sentence goes through `typed(...)`.
+- The mock API runs in the page: for pictures of a failure, change the served `loansApi.ts` with a Playwright route (add a line break first, the file ends in a comment).
+- 2026-12-30 T-0279 S2d: a refusal text can stand above a list of saved changes, so it speaks of "this change", never of "nothing" (test over all codes in `loansModel.test.ts`). Warnings of a payslip go through `warningText(…, open)`: a closed run has its own wording (`warningClosed`). Cash = `payMethodOf`, not `payment_method`.

@@ -445,8 +445,10 @@ async fn move_to_the_end(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("lock installments of a skipped month"))?;
+    // Not the row of an early payment (`LoanInstallment::early_payment`): it is no installment of its month.
     let mut last: Option<NaiveDate> = sqlx::query_scalar(
-        "SELECT max(due_month) FROM loan_installments WHERE tenant_id = $1 AND loan_id = $2 AND status <> 'CANCELLED'",
+        "SELECT max(due_month) FROM loan_installments WHERE tenant_id = $1 AND loan_id = $2 AND status <> 'CANCELLED' \
+         AND NOT (payment_id IS NOT NULL AND created_at = closed_at)",
     )
     .bind(tenant)
     .bind(loan)

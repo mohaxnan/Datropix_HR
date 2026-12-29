@@ -1,4 +1,4 @@
-import { CalendarDaysIcon, ChevronLeftIcon, ChevronRightIcon, CircleAlertIcon, FilterIcon } from 'lucide-react';
+import { CalendarDaysIcon, ChevronLeftIcon, ChevronRightIcon, CircleAlertIcon, FilterIcon, UserIcon } from 'lucide-react';
 import { Popover, Tooltip } from 'radix-ui';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,9 +8,10 @@ import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Select, focusRingClasses } from '@/components/ui/field';
 import { currentLocale } from '@/app/i18n';
 import { cn } from '@/lib/utils';
+import { usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import type { PayGroup } from '../payGroups/payGroupsModel';
-import { hasOwnGroups } from '../payGroups/payGroupsModel';
+import { hasOwnGroups, isRenamedDefault } from '../payGroups/payGroupsModel';
 import { isNobodyToPay, useGroupName } from '../payGroups/PayGroupUi';
 import { PAYROLL_PATHS } from '../paths';
 import { RunPaymentState } from '../payments/paymentsUi';
@@ -19,7 +20,7 @@ import type { useLegalEntities } from '../payrollUi';
 import { maySkip } from '../skip/skipModel';
 import { TrialBadge } from '../trial/TrialUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
-import { type GroupRow, type RowAlert, type RowStatus, monthSteps, startOf, statusOf } from './landingModel';
+import { GROUP_STATES, type GroupRow, type GroupState, type RowAlert, type RowStatus, type StepPeople, monthSteps, startOf, statusOf } from './landingModel';
 import type { GroupTasks } from './useGroupTasks';
 
 export const textLinkClasses = cn('cursor-pointer rounded-input underline underline-offset-4 hover:no-underline', focusRingClasses);
@@ -32,7 +33,8 @@ export function useRowName(entities: ReturnType<typeof useLegalEntities>, groups
   const groupName = useGroupName();
   return (group: PayGroup): { name: string; beside: string | null } => {
     const entity = entities.list.some(({ id }) => id === group.legal_entity_id) ? entities.name(group.legal_entity_id) : null;
-    if (group.is_default) return { name: entity ?? groupName(group), beside: entity && hasOwnGroups(groups, group.legal_entity_id) ? groupName(group) : null };
+    // A name the company chose for its default group is shown; else the legal entity says more than "main group" (q976-4).
+    if (group.is_default && !isRenamedDefault(group)) return { name: entity ?? groupName(group), beside: entity && hasOwnGroups(groups, group.legal_entity_id) ? groupName(group) : null };
     return { name: groupName(group), beside: entities.list.length > 1 ? entity : null };
   };
 }
@@ -185,34 +187,41 @@ export function StartButton({ row, name, month, today, alertId, tasks }: { row: 
   );
 }
 
-/** The filters of the page behind one button, which says when one is on. */
-export function EntityFilter({ entity, entities, onChange }: { entity: string | null; entities: ReturnType<typeof useLegalEntities>; onChange: (entity: string) => void }) {
+/** The filters of the page behind one button, which says what is on. A state is offered while a group of the month has it. */
+export function GroupFilter({ entity, entities, state, states, onChange }: { entity: string | null; entities: ReturnType<typeof useLegalEntities>; state: GroupState | null; states: readonly GroupState[]; onChange: (next: { entity: string | null; state: GroupState | null }) => void }) {
   const { t } = usePayrollTranslation();
-  const [open, setOpen] = useState(false);
+  const on = [...(entity ? [entities.name(entity)] : []), ...(state ? [t(`landing.filter.states.${state}`)] : [])];
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root>
       <Popover.Trigger asChild>
-        <Button type="button" variant="outline" className={cn('max-md:h-11', entity ? 'border-foreground font-semibold' : undefined)}>
+        <Button type="button" variant="outline" className={cn('max-md:h-11', on.length > 0 ? 'border-foreground font-semibold' : undefined)}>
           <FilterIcon aria-hidden="true" />
-          {entity ? t('landing.filter.on', { name: entities.name(entity) }) : t('landing.filter.button')}
+          {on.length > 0 ? t('landing.filter.on', { name: on.join(t('landing.health.join')) }) : t('landing.filter.button')}
         </Button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content data-theme-scope="payroll" align="start" sideOffset={6} collisionPadding={16} aria-label={t('landing.filter.button')} className={cn(popoverClasses, 'w-72')}>
-          <Field label={t('landing.entity')}>
+        <Popover.Content data-theme-scope="payroll" align="start" sideOffset={6} collisionPadding={16} aria-label={t('landing.filter.button')} className={cn(popoverClasses, 'flex w-72 flex-col gap-3')}>
+          {entities.list.length > 1 || entity ? (
+            <Field label={t('landing.entity')}>
+              {(control) => (
+                <Select {...control} value={entity ?? ''} onChange={(event) => onChange({ entity: event.target.value || null, state })}>
+                  <option value="">{t('runs.allEntities')}</option>
+                  {entities.list.map(({ id }) => (
+                    <option key={id} value={id}>
+                      {entities.name(id)}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          ) : null}
+          <Field label={t('landing.col.status')}>
             {(control) => (
-              <Select
-                {...control}
-                value={entity ?? ''}
-                onChange={(event) => {
-                  setOpen(false);
-                  onChange(event.target.value);
-                }}
-              >
-                <option value="">{t('runs.allEntities')}</option>
-                {entities.list.map(({ id }) => (
-                  <option key={id} value={id}>
-                    {entities.name(id)}
+              <Select {...control} value={state ?? ''} onChange={(event) => onChange({ entity, state: GROUP_STATES.find((item) => item === event.target.value) ?? null })}>
+                <option value="">{t('landing.filter.anyState')}</option>
+                {GROUP_STATES.filter((item) => item === state || states.includes(item)).map((item) => (
+                  <option key={item} value={item}>
+                    {t(`landing.filter.states.${item}`)}
                   </option>
                 ))}
               </Select>
@@ -221,6 +230,46 @@ export function EntityFilter({ entity, entities, onChange }: { entity: string | 
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+  );
+}
+
+const avatarClasses = 'relative flex size-9 items-center justify-center rounded-full bg-chip-neutral text-sm text-foreground';
+
+/** Above the name of a step: whom it waits for, all names at a press. Without a name from the server a figure that says nothing. */
+export function StepAvatar({ step, group }: { step: StepPeople | null; /** Tells the buttons of two rows apart. */ group: string }) {
+  const { t } = usePayrollTranslation();
+  const pick = usePick();
+  if (!step) {
+    return (
+      <span className={avatarClasses} aria-hidden="true">
+        <UserIcon className="size-4.5 text-muted-foreground" />
+      </span>
+    );
+  }
+  const names = step.people.map((person) => ({ id: person.id, name: pick(person.full_name_ar, person.full_name_en || person.full_name_ar) }));
+  const more = step.count - names.length;
+  return (
+    <TextPopover
+      label={t('landing.waitsFor')}
+      trigger={
+        <button type="button" aria-label={`${t('landing.waitsFor')} (${group})`} className={cn(avatarClasses, 'cursor-pointer', focusRingClasses)}>
+          <span aria-hidden="true">{[...names[0]!.name.trim()][0]}</span>
+          {step.count > 1 ? (
+            <span aria-hidden="true" className="absolute -end-2.5 -bottom-1 rounded-full border border-border bg-card px-1 text-xs leading-4 tabular-nums">
+              <bdi dir="ltr">+{step.count - 1}</bdi>
+            </span>
+          ) : null}
+        </button>
+      }
+    >
+      <p className="mb-1 font-semibold">{t('landing.waitsFor')}</p>
+      <ul>
+        {names.map(({ id, name }) => (
+          <li key={id}>{name}</li>
+        ))}
+        {more > 0 ? <li>{t('landing.waitsForMore', { n: more })}</li> : null}
+      </ul>
+    </TextPopover>
   );
 }
 

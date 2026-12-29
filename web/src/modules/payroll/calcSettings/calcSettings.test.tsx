@@ -11,6 +11,7 @@ import { MOCK_LEGAL_ENTITIES, createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { SECTIONS } from '@/modules/settings/settingsSections';
 import { renderScreen } from '@/test/fakeApi';
+import { GroupSettingsPage } from '../payGroups/GroupSettingsPage';
 import { PayGroupsPage } from '../payGroups/PayGroupsPage';
 import { PAYROLL_PATHS } from '../paths';
 import { PayrollRunPage } from '../PayrollRunPage';
@@ -57,8 +58,8 @@ type Api = ReturnType<typeof setup>;
 
 /** The page of the company (no group) or of one pay group, shown once its settings are read. */
 async function open(api: Api, { group, permissions = OFFICER, locale = 'ar' as 'ar' | 'en' }: { group?: string; permissions?: typeof OFFICER; locale?: 'ar' | 'en' } = {}) {
-  window.history.replaceState(null, '', PAYROLL_PATHS.calculationSettings(group));
-  const view = renderScreen(<CalculationSettingsPage />, { client: api.client, permissions, locale });
+  window.history.replaceState(null, '', group ? PAYROLL_PATHS.payGroup(group) : PAYROLL_PATHS.calculationSettings);
+  const view = renderScreen(group ? <GroupSettingsPage /> : <CalculationSettingsPage />, { client: api.client, permissions, locale });
   await screen.findByRole('heading', { level: 2, name: locale === 'ar' ? DAY_BASIS : 'Day wage basis' });
   return view;
 }
@@ -83,9 +84,15 @@ describe('where the payroll calculation settings are found', () => {
     const api = setup();
     window.history.replaceState(null, '', PAYROLL_PATHS.payGroups);
     renderScreen(<PayGroupsPage />, { client: api.client, permissions: READER });
-    const row = within((await screen.findByRole('rowheader', { name: new RegExp(FACTORY) })).closest('tr')!);
-    expect(row.getByRole('link', { name: `إعدادات الحساب ${FACTORY}` })).toHaveAttribute('href', PAYROLL_PATHS.calculationSettings(api.factory.id));
+    expect(await screen.findByRole('link', { name: `الإعدادات ${FACTORY}` })).toHaveAttribute('href', PAYROLL_PATHS.payGroup(api.factory.id));
     expect(screen.getByRole('link', { name: 'إعدادات حساب الرواتب' })).toHaveAttribute('href', '/payroll/calculation-settings');
+  });
+
+  it('the old address of a group leads to its settings', async () => {
+    const api = setup();
+    window.history.replaceState(null, '', `/payroll/calculation-settings?group=${api.factory.id}`);
+    renderScreen(<CalculationSettingsPage />, { client: api.client, permissions: READER });
+    await waitFor(() => expect(window.location.pathname).toBe(PAYROLL_PATHS.payGroup(api.factory.id)));
   });
 });
 
@@ -161,7 +168,7 @@ describe('the company settings', () => {
   it('without the right to read: the no-right state, and no value', async () => {
     const api = setup();
     api.store.readAllowed = false;
-    window.history.replaceState(null, '', PAYROLL_PATHS.calculationSettings());
+    window.history.replaceState(null, '', PAYROLL_PATHS.calculationSettings);
     renderScreen(<CalculationSettingsPage />, { client: api.client, permissions: OFFICER });
     expect(await screen.findByText('لا تملك صلاحية لعرض هذه الصفحة')).toBeInTheDocument();
     expect(screen.queryByText(DAYS_30)).toBeNull();
@@ -230,8 +237,7 @@ describe('the settings of one pay group', () => {
     offerBoth(api);
     api.store.company = { day_basis: 'CALENDAR_DAYS', proration: null };
     const { user } = await open(api, { group: api.factory.id });
-    expect(screen.getByRole('heading', { level: 1, name: 'إعدادات حساب مجموعة الرواتب' })).toBeInTheDocument();
-    expect(await screen.findByText(FACTORY)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: `إعدادات مسير رواتب (${FACTORY} — ${MOCK_LEGAL_ENTITIES[0]!.name_ar})` })).toBeInTheDocument();
 
     // It states nothing: the company's value holds, and is named in the choice.
     const day = () => card(DAY_BASIS);
@@ -300,9 +306,9 @@ describe('the settings of one pay group', () => {
 
   it('a group that does not exist is said so, with the way to the groups', async () => {
     const api = setup();
-    window.history.replaceState(null, '', PAYROLL_PATHS.calculationSettings('9d100000-0000-4000-8000-00000000dead'));
-    renderScreen(<CalculationSettingsPage />, { client: api.client, permissions: OFFICER });
-    expect(await screen.findByText('هذه المجموعة غير موجودة')).toBeInTheDocument();
+    window.history.replaceState(null, '', PAYROLL_PATHS.payGroup('9d100000-0000-4000-8000-00000000dead'));
+    renderScreen(<GroupSettingsPage />, { client: api.client, permissions: OFFICER });
+    expect(await screen.findByRole('heading', { level: 1, name: 'هذه المجموعة غير موجودة' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 2, name: DAY_BASIS })).toBeNull();
   });
 
@@ -310,8 +316,7 @@ describe('the settings of one pay group', () => {
     const api = setup();
     api.store.groups.set(api.factory.id, { day_basis: 'DAYS_30', proration: null });
     await open(api, { group: api.factory.id, locale: 'en' });
-    expect(screen.getByRole('heading', { level: 1, name: 'Calculation settings of the pay group' })).toBeInTheDocument();
-    expect(await screen.findByText('Factory workers')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: /Factory workers/ })).toBeInTheDocument();
     expect(card('Day wage basis').getByText('Own value of this group')).toBeInTheDocument();
     expect(card('Day wage basis').getByRole('button', { name: 'Follow the company setting (Day wage basis)' })).toBeInTheDocument();
     expect(card('Pay of a part month').getByText('Same as the company setting')).toBeInTheDocument();
@@ -343,6 +348,6 @@ describe('the day rules of a run, on its page', () => {
     expect(note.getByText(`${DAY_BASIS}: في هذا المسير «${DAYS_30}»، وفي الإعداد الآن «${MONTH_DAYS}».`)).toBeInTheDocument();
     expect(note.getAllByRole('listitem')).toHaveLength(1);
     expect(note.getByText(/لحسابه بالإعداد الحالي احذفه ثم أنشئه من جديد\./)).toBeInTheDocument();
-    expect(note.getByRole('link', { name: 'إعدادات حساب الرواتب' })).toHaveAttribute('href', PAYROLL_PATHS.calculationSettings(run.pay_group_id));
+    expect(note.getByRole('link', { name: 'إعدادات حساب الرواتب' })).toHaveAttribute('href', PAYROLL_PATHS.payGroup(run.pay_group_id!));
   });
 });

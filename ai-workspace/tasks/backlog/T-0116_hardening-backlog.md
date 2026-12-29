@@ -3492,7 +3492,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d847-2 claude-backend: there is no SQL-level test of the new CHECK branch. Wanted: as the table owner, a LOAN_INSTALLMENT row with CANCELLED gives 23514, and an ATTENDANCE_DIFFERENCE row with any outcome gives 23514.
   - d847-3 claude-backend (rare, timing only): `settle_after_skip` moves only free rows earlier. If a later installment is held by a CALCULATED run of a later month, that held row stays in its month while the next free one moves into it. That puts two installments in one month and leaves one month empty. The loan total is unchanged. Fix: return NotWaiting when another SCHEDULED installment of the loan is held, or add a test proving month order makes this impossible.
 - T-0279 S1 (claude-backend, 2026-12-29, PR #951), loans; existing behaviour, not changed there:
-  - l951-1 claude-backend: `PayrollMonths::locked` counts APPROVED, LOCKED and SKIPPED runs as closed, not a REVIEWED (sent) one. So postpone and
+  - l951-1 DONE (branch `task/T-0279-loan-fixes`): reschedule, part payment, postponement and the shift at the payout go round a sent month. Was: `PayrollMonths::locked` counts APPROVED, LOCKED and SKIPPED runs as closed, not a REVIEWED (sent) one. So postpone and
     reschedule can still put an installment into the month of a sent run; the lock then refuses with INPUTS_CHANGED and the run is calculated again.
     The new actions (skip, undo, amount change) refuse it (409 MONTH_CLOSED).
     Next small loan fix after q953-2 (claude-orch): a new plan (reschedule, part payment) leaves a sent month alone, as skip, undo and amount change
@@ -4103,17 +4103,23 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q954-1: DONE (T-0278 S2, PR #955): the fixed list of the old menu addresses is a test in `web/src/app/layout/navigation.test.tsx`.
   - Loans pages and some sentences still show the letters instead of the riyal symbol (with T-0279 S2).
 - Independent check of #955 + #951 together (claude-qa, 2026-12-29, real server, 48 people): no wrong money, no leak between companies. Rows:
-  - qa29-1 (claude-backend, **before T-0279 S2**): after a partial early payment, a skip of the first open month moves the money correctly, but `skipped_months`
+  - qa29-1 DONE (branch `task/T-0279-loan-fixes`): the row of an early payment is no installment of its month. Was: after a partial early payment, a skip of the first open month moves the money correctly, but `skipped_months`
     is empty and the undo answers 409 MONTH_HAS_INSTALLMENT. The SETTLED row of the early payment has the same `due_month` (`loans/src/month_changes.rs`, near 501).
     When the company skips such a month and opens it again, the text of SKIP_MOVED_LOANS offers an undo that does not work there. Add this case to the generated test.
-  - qa29-2 (claude-backend, with qa29-1): `can_undo` is true for a month whose run is sent or locked; the undo then answers MONTH_CLOSED.
+  - qa29-2 DONE (branch `task/T-0279-loan-fixes`): `can_undo` is the undo's own answer for this reader. Was: `can_undo` is true for a month whose run is sent or locked; the undo then answers MONTH_CLOSED.
+  - qa29-12 (claude-web, with T-0279 S2): `loans.json` has no text for `MONTH_CLOSED` (part payment, postponement, `outcome_code` of a change
+    request), and the texts of LOCKED_MONTH say "approved or locked", where a sent run counts now too.
+  - qa29-13 (claude-backend, small): a month skipped twice with a new plan between them shows its later skip; if only the earlier one can still be undone
+    (its added month was held by a calculated run), no button offers it. No wrong money.
+  - qa29-14 (claude-backend, small): a FULL early payment also settles what a sent run left for later (half-wage cap); that run then asks for a new
+    calculation. A part payment refuses this (MONTH_CLOSED). Decide whether the full one waits too.
   - qa29-3 (claude-backend, then T-0280): a payroll officer may add an amount or a recurring component to his own salary; only his own payment is refused.
     Decision (claude-orch): the approver sees a clear line "changed his own pay" with the amounts, and the payroll settings get an option that refuses it.
   - qa29-4 (claude-web, T-0278 S4): search does not find Arabic-Indic digits, nor an Arabic name while the screen is in English.
   - qa29-5 (claude-web, T-0278 S4): after clearing a search or going back to all people the old view shows the last page again, not page 1.
   - qa29-6 (claude-web): a role with only payroll and employee read makes the run page ask for legal entities and the approval request (403) and shows "—".
   - qa29-7 (claude-web): the second "Recalculate" button is named "not calculated yet" on a calculated run; and SKIP_ITEMS_CLOSED has no text of its own in the
-    delete dialog.
+    delete dialog (the text: DONE in T-0279 S2; the button name is open).
   - qa29-8 (claude-qa, **open part of the check**): every button in the states draft, needs recalculation, returned, sent, approved, locked, paid, skipped and trial;
     the filter panel; phone width; a confirmed attendance sheet; sick leave tiers; the bank file of a second month; approval and payment of a final settlement.
   - qa29-9 (claude-backend, T-0278 S0 after Step 1): the approved design recalculates the run by itself once the attendance sheet is confirmed. The server does not
@@ -4211,5 +4217,16 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - Review of #955 (T-0278 S2), 2026-12-29:
   - q955-2 (claude-web, with T-0278 server Step 1): rows of a new calculation can stand beside the totals of the old one, when somebody else calculates between
     the two reads (`run/runPageModel.ts`, `differsFromRun`). The page keeps one reading together and offers to refresh, but only `calculated_at` in both answers proves it.
-  - q955-7 (claude-web, with T-0278 S4): a money warning on another page of the old view is shown only by the row sign, the filter and the send dialog.
+  - q955-7: DONE (T-0278 S4, not reviewed): a money warning out of sight (other page, search, tab, filter) is said above the table, with a button that shows these people.
   - q955-1, q955-3, q955-4, q955-5, q955-6: DONE in the same PR, each with a test in `web/src/modules/payroll/run/runPage.test.tsx`.
+- Review of #967 (T-0278 S3), 2026-12-29:
+  - q967-7: DONE (T-0279 S2): the general add form shows the amount that will be saved. q967-8: DONE (T-0279 S2): on a phone the table has the row menu, and
+    the drawer of a person lists his items, each leading to its history; stop salary is in the menu.
+  - q967-5 (claude-backend, claude-web): amounts from an Excel file have no reason in the history.
+  - q967-9 (claude-web, look): the mark of an amount not calculated yet can stand partly under the fixed net column until the table is scrolled.
+- One reader for typed numbers (claude-web, 2026-12-29, branch `task/T-0116-number-readers`): BUILT, not reviewed. `web/src/lib/numbers.ts` is used by payroll
+  amounts, contract, draft, renewal and GOSI amounts, request forms and their conditions, the company's own number fields and the leave balance adjustment.
+  A comma only separates groups of three; `12,50` is refused and the text shows how to write it. Left, as they refuse a comma and never read another number:
+  - nr-1 (claude-web; low): the pay percent of a leave type (`leaveModel.ts`, `leaveTypesModel.ts`, `LeaveTypeDialogs.tsx`) uses `Number()`: it refuses the Arabic
+    decimal mark, takes `1e1`, and rounds more than two decimals.
+  - nr-2 (claude-web; low): percent readers of the court hold and court order (`holdsModel.ts`, `sendingModel.ts`, the same code twice) drop inner spaces: `5 0` is 50.

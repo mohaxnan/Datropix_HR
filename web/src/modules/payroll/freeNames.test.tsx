@@ -14,7 +14,7 @@ import { PayrollRunPage } from './PayrollRunPage';
 import { PayslipPage } from './PayslipPage';
 import { PayTab } from './PayTab';
 import type { RunEntryInput } from './payrollTypes';
-import { confirmWith, customise, openEntries, openSheetState } from './run/runPageTestKit';
+import { confirmWith, customise, openEntries, openSheetState, saveView } from './run/runPageTestKit';
 
 // Free names of additions and deductions, the run's item columns, lost answers (T-0180, T-0182).
 vi.setConfig({ testTimeout: 30_000 });
@@ -51,7 +51,7 @@ function setup(extra: (db: PayrollDb) => RequestHandler[] = () => []) {
 
 type Setup = ReturnType<typeof setup>;
 
-async function openDialog(api: Setup, name = 'إضافة حسم', index = 0) {
+async function openDialog(api: Setup, name = 'إضافة خصم', index = 0) {
   const view = renderScreen(<PayTab employee={api.file(index)} />, { client: api.client, permissions: ALL });
   await view.user.click(await screen.findByRole('button', { name }));
   const dialog = await screen.findByRole('dialog');
@@ -85,7 +85,7 @@ describe('the name of an addition or a deduction', () => {
     expect(first.amount).toHaveFocus();
     await first.user.type(first.amount, '50');
     expect(await within(first.dialog).findByText(/^اسم جديد/)).toBeInTheDocument();
-    expect(within(first.dialog).getByText(/الاسم وحده لا يجعل الحسم نظاميًا/)).toBeInTheDocument();
+    expect(within(first.dialog).getByText(/الاسم وحده لا يجعل الخصم نظاميًا/)).toBeInTheDocument();
     expect(within(first.dialog).getByText('ملاحظة داخلية للموارد البشرية، لا تظهر للموظف ولا في قسيمته.')).toBeInTheDocument();
     expect(within(first.dialog).getByText(/سيُحسم 50.00/)).toHaveTextContent(`باسم «${TILL}»`);
     await first.user.type(within(first.dialog).getByLabelText(/الاسم بالإنجليزية/), 'Till shortage');
@@ -94,7 +94,7 @@ describe('the name of an addition or a deduction', () => {
     expect(api.db.entries[0]).toMatchObject({ kind: 'DEDUCTION', name_ar: TILL, name_en: 'Till shortage', amount: 5_000 });
     first.unmount();
 
-    const next = await openDialog(api, 'إضافة حسم', 1);
+    const next = await openDialog(api, 'إضافة خصم', 1);
     await next.user.type(next.type, 'عج');
     const option = await within(next.dialog).findByRole('option', { name: new RegExp(TILL) });
     expect(option).toHaveTextContent('اسم محفوظ');
@@ -120,7 +120,7 @@ describe('the name of an addition or a deduction', () => {
     await api.add({ name_ar: TILL });
     const { user, dialog, type, amount } = await openDialog(api, 'إضافة مبلغ');
     await user.type(type, TILL);
-    expect(await within(dialog).findByText(`«${TILL}» محفوظ عندكم كحسم. سيُحفظ هنا كإضافة، ويبقى كل منهما اسمًا مستقلًا.`)).toBeInTheDocument();
+    expect(await within(dialog).findByText(`«${TILL}» محفوظ عندكم كخصم. سيُحفظ هنا كإضافة، ويبقى كل منهما اسمًا مستقلًا.`)).toBeInTheDocument();
     expect(offers(dialog)).toEqual([]);
     await user.type(amount, '10');
     await confirmWith(user, within(dialog), /^احفظ/);
@@ -228,7 +228,7 @@ describe('a save without an answer (q406-1) and the message after a save (q406-2
     expect(keys[1]).toBe(keys[0]);
     expect(api.db.entries).toHaveLength(1);
 
-    await first.user.click(screen.getByRole('button', { name: 'إضافة حسم' }));
+    await first.user.click(screen.getByRole('button', { name: 'إضافة خصم' }));
     const again = await screen.findByRole('dialog');
     await within(again).findByText(/ · مسودة$/);
     await first.user.type(within(again).getByRole('combobox', { name: /^النوع/ }), TILL);
@@ -306,15 +306,16 @@ describe('the run page', () => {
     await screen.findByRole('table', tableName);
     // The totals with their chevrons are the compact table (T-0235).
     await customise(user);
-    await user.click(screen.getByRole('button', { name: 'المجاميع فقط' }));
+    await user.click(screen.getByRole('radio', { name: 'المجاميع فقط' }));
+    await saveView(user);
     const table = screen.getByRole('table', tableName);
     const heads = () => within(table).getAllByRole('columnheader').map((head) => head.textContent!.trim());
     expect(heads()).toHaveLength(8);
-    const toggle = within(table).getByRole('button', { name: 'الحسميات بندًا بندًا' });
+    const toggle = within(table).getByRole('button', { name: 'الخصومات بندًا بندًا' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await user.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    await waitFor(() => expect(heads().filter((head) => head.startsWith('من الحسميات:'))).toEqual([`من الحسميات: ${TILL}`, 'من الحسميات: بطاقة دخول']));
+    await waitFor(() => expect(heads().filter((head) => head.startsWith('من الخصومات:'))).toEqual([`من الخصومات: ${TILL}`, 'من الخصومات: بطاقة دخول']));
     // The calculated amount of a cell, without the button below it that opens what was entered.
     const cells = (row: HTMLElement) =>
       within(row).getAllByRole('cell').map((cell) => (cell.querySelector('bdi') ?? cell).textContent!.trim());
@@ -331,7 +332,7 @@ describe('the run page', () => {
     // The company's own component by its name, not PHONE.
     expect(added).toEqual(expect.arrayContaining(['بدل السكن', 'بدل النقل', 'بدل الاتصال', 'مكافأة']));
     await user.click(toggle);
-    expect(heads().some((head) => head.startsWith('من الحسميات:'))).toBe(false);
+    expect(heads().some((head) => head.startsWith('من الخصومات:'))).toBe(false);
   });
 
   it('a phone shows the totals only', async () => {
@@ -358,7 +359,8 @@ describe('the run page', () => {
     expect(await within(table).findByRole('columnheader', { name: /Phone allowance$/ })).toBeInTheDocument();
     // The compact table says the same when its items are opened.
     await customise(user);
-    await user.click(screen.getByRole('button', { name: 'Totals only' }));
+    await user.click(screen.getByRole('radio', { name: 'Totals only' }));
+    await saveView(user);
     await user.click(within(table).getByRole('button', { name: 'Allowances and additions item by item' }));
     expect(await within(table).findByRole('columnheader', { name: /Phone allowance$/ })).toBeInTheDocument();
   });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiFailure } from '@/lib/apiResult';
+import { TYPED_HUNDREDTHS } from '@/test/typedNumbers';
 import type { Contract } from '../peopleTypes';
 import type { ReviewRow } from './reviewsApi';
 import {
@@ -165,6 +166,14 @@ describe('decision form', () => {
     expect(validateDecision(open, contractRow, { today: TODAY })).toEqual({ contract_type: 'review.error.nonSaudiFixed' });
     const early = { ...values, reason: 'x', renewal: { ...values.renewal, end_date: '2026-12-31' } };
     expect(validateDecision(early, contractRow, { today: TODAY })).toEqual({ end_date: 'review.error.renewalBeforeStart' });
+  });
+
+  it.each(TYPED_HUNDREDTHS)('a renewal salary typed as %s is read right or refused', (typed, halalas) => {
+    const ending = row({ subject: 'CONTRACT_END' });
+    const values = { ...emptyDecision(null, 'RENEW'), reason: 'Good work' };
+    values.renewal = { ...values.renewal, basic_salary: typed };
+    expect(validateDecision(values, ending, { today: TODAY }).basic_salary).toBe(halalas === null ? 'contractForm.error.money' : undefined);
+    if (halalas !== null) expect(toDecisionInput(ending, values, null).renewal?.basic_salary).toBe(halalas);
   });
 
   it('sends only the terms that change; empty boxes keep the current contract (no probation field: R-PR-12)', () => {

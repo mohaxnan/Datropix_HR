@@ -889,7 +889,7 @@
       "leave_types": "أنواع الإجازات",
       "leave_entitlements": "استحقاق الإجازة السنوية",
       "gosi_rates": "نسب التأمينات",
-      "entry_names": "أسماء الإضافات والحسميات",
+      "entry_names": "أسماء الإضافات والخصومات",
       "pay_groups": "مجموعات الرواتب",
       "pay_calculation": "إعدادات حساب الرواتب",
       "eos_rules": "قواعد نهاية الخدمة",
@@ -940,7 +940,7 @@
       "leave_types": "الإجازة المرضية، الأمومة، الحج، الإجازة السنوية، sick leave, maternity, hajj, annual",
       "leave_entitlements": "استحقاق الإجازة السنوية، 21 يومًا، 30 يومًا، إعادة احتساب، annual entitlement, recalculate",
       "gosi_rates": "التأمينات الاجتماعية، gosi, social insurance",
-      "entry_names": "أسماء الإضافات والحسميات، خصم، بدل، مكافأة، deduction names, addition names, payroll items",
+      "entry_names": "أسماء الإضافات والخصومات، حسميات، استقطاعات، خصم، بدل، مكافأة، deduction names, addition names, payroll items",
       "pay_groups": "مجموعات الرواتب، مجموعة رواتب، مسير مستقل، أكثر من مسير، pay groups, pay schedule, several runs",
       "pay_calculation": "إعدادات حساب الرواتب، أساس أجر اليوم، 30 يومًا، أيام الشهر، راتب الشهر غير المكتمل، الالتحاق خلال الشهر، day basis, proration, daily wage",
       "eos_rules": "مكافأة نهاية الخدمة، المادة 84، gratuity, article 84, article 85",
@@ -1167,7 +1167,9 @@
         "RESIGNATION_TIERS": "حسب شرائح الاستقالة"
       },
       "empty": "لا توجد قواعد نهاية خدمة بعد.",
-      "edit_later": "إضافة إصدار جديد للقواعد من هذه الشاشة تأتي في تحديث لاحق."
+      "edit_later": "إضافة إصدار جديد للقواعد من هذه الشاشة تأتي في تحديث لاحق.",
+      "leave_title": "أجر الإجازة عند صرفها",
+      "leave_intro": "الأجر الذي يُحسب به رصيد الإجازة عند صرفه. يسري الإصدار الجديد على التسويات من تاريخه."
     }
   }
 }

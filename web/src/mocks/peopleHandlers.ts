@@ -539,8 +539,12 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
       if (!employee || !base) return notFound();
       const input = (await request.json()) as ContractInput;
       if (input.contract_type === 'INDEFINITE' && employee.nationality !== 'SAU') return errorBody(400, 'VALIDATION_FAILED', [{ field: 'contract_type', code: 'NON_SAUDI_FIXED_ONLY' }]);
+      // `refuse_other_pay`: once the pay changes from a date, the amounts are not edited on the contract (T-0278 S0).
+      const other = base.pay_is_dated ? (['basic_salary', 'housing_allowance', 'other_allowances'] as const).find((field) => input[field] !== base[field]) : undefined;
+      if (other) return errorBody(409, 'CONFLICT', [{ field: other, code: 'PAY_CHANGED_FROM_DATE' }]);
       const contract = toContract(base.employee_id, base.id, input, base.created_at, base);
       if (contract instanceof Response) return contract;
+      if (base.pay_is_dated) contract.pay_is_dated = true;
       db.contracts.set(base.employee_id, list.map((c) => (c.id === base.id ? contract : c)));
       // `contracts::update` forgets the named probation periods when the start or the probation end changes.
       const terms = reviews.terms.get(base.id);

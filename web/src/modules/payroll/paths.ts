@@ -1,9 +1,13 @@
+/** The parts of the settings page of a pay group, in the order of its menu. */
+export const PAY_GROUP_PARTS = ['data', 'people', 'roles', 'calc'] as const;
+export type PayGroupPart = (typeof PAY_GROUP_PARTS)[number];
+
 /** Payroll screen paths (one place; the app routes and every link use these). */
 export const PAYROLL_PATHS = {
   runs: '/payroll/runs',
-  /** The groups of one month, of one legal entity or all; without a month this one. */
-  monthRuns: ({ entity, month, view }: { entity?: string | null; month?: string | null; view?: 'time' | 'list' }) => {
-    const query = new URLSearchParams({ ...(entity ? { entity } : {}), ...(month ? { month } : {}), ...(view === 'list' ? { view } : {}) }).toString();
+  /** The groups of one month, of one legal entity or all, in one state or any; without a month this one. */
+  monthRuns: ({ entity, month, view, state }: { entity?: string | null; month?: string | null; view?: 'time' | 'list'; state?: string | null }) => {
+    const query = new URLSearchParams({ ...(entity ? { entity } : {}), ...(month ? { month } : {}), ...(view === 'list' ? { view } : {}), ...(state ? { state } : {}) }).toString();
     return query ? `/payroll/runs?${query}` : '/payroll/runs';
   },
   /** All runs of one pay group (T-0278 S5). */
@@ -12,9 +16,10 @@ export const PAYROLL_PATHS = {
   newGroup: '/payroll/runs/new-group',
   /** The pay groups of each legal entity (T-0250 S1). */
   payGroups: '/payroll/pay-groups',
-  /** How the wage of a day and a part month are calculated (T-0251 S1): the company's settings, or those of one pay group. */
-  calculationSettings: (group?: string | null) =>
-    group ? `/payroll/calculation-settings?${new URLSearchParams({ group }).toString()}` : '/payroll/calculation-settings',
+  /** How the wage of a day and a part month are calculated (T-0251 S1), for every group without a setting of its own. */
+  calculationSettings: '/payroll/calculation-settings',
+  /** The settings of one pay group (T-0280 S1); without a part, its data and how its wages are calculated. */
+  payGroup: (group: string, part?: PayGroupPart) => `/payroll/pay-groups/${encodeURIComponent(group)}${part && part !== 'data' ? `?part=${part}` : ''}`,
   /** The runs page with the dialog of a new run open (nothing is created before it is confirmed); `group` = for that pay group. */
   newRun: (entity: string, month: string, group?: string | null) =>
     `/payroll/runs?${new URLSearchParams({ entity, ...(group ? { group } : {}), new: month }).toString()}`,
@@ -67,6 +72,17 @@ export function readPaymentsPath(pathname: string): string | null {
 /** `/payroll/runs/groups/<group>` → the group id, else null. */
 export function readGroupRunsPath(pathname: string): string | null {
   return new RegExp(`^/payroll/runs/groups/(${ID})/*$`, 'i').exec(pathname)?.[1] ?? null;
+}
+
+/** `/payroll/pay-groups/<group>` → the group id, else null. */
+export function readPayGroupPath(pathname: string): string | null {
+  return new RegExp(`^/payroll/pay-groups/(${ID})/*$`, 'i').exec(pathname)?.[1] ?? null;
+}
+
+/** `?part=people` → the part; another value or none = the data of the group. */
+export function readPayGroupPart(search: string): PayGroupPart {
+  const part = new URLSearchParams(search).get('part');
+  return PAY_GROUP_PARTS.find((one) => one === part) ?? 'data';
 }
 
 /** `/payroll/runs/<run>` or `/payroll/runs/<run>/payslips/<employee>` → the ids (null when the path is neither). */

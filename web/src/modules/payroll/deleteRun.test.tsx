@@ -48,7 +48,7 @@ describe('deleting a run that was never sent (T-0226)', () => {
     const { user, dialog } = await openDialog(api);
 
     expect(await dialog.findByText(`الرواتب المحسوبة: ${api.run.employee_count}`)).toBeInTheDocument();
-    expect(dialog.getByText('الإضافات والحسميات والعمل الإضافي المدخلة في المسير: 1')).toBeInTheDocument();
+    expect(dialog.getByText('الإضافات والخصومات والعمل الإضافي المدخلة في المسير: 1')).toBeInTheDocument();
     expect(dialog.getByText('أقساط السلف واستردادها: 2')).toBeInTheDocument();
     expect(dialog.getByText('فروقات تصحيح قسائم سابقة: 1')).toBeInTheDocument();
     expect(dialog.queryByText(/^الجزاءات/)).toBeNull();
@@ -104,7 +104,7 @@ describe('deleting a run that was never sent (T-0226)', () => {
     await user.click(dialog.getByRole('checkbox', { name: SURE }));
     await user.click(dialog.getByRole('button', { name: CONFIRM }));
     expect(await dialog.findByText(/تغيّر المسير بعد عرض النتيجة/)).toBeInTheDocument();
-    expect(dialog.getByText('الإضافات والحسميات والعمل الإضافي المدخلة في المسير: 1')).toBeInTheDocument();
+    expect(dialog.getByText('الإضافات والخصومات والعمل الإضافي المدخلة في المسير: 1')).toBeInTheDocument();
     expect(dialog.getByRole('checkbox', { name: SURE })).not.toBeChecked();
     expect(api.payroll.runs).toContain(api.run);
   });
@@ -122,6 +122,16 @@ describe('deleting a run that was never sent (T-0226)', () => {
     expect((await openNotes(user)).getByText(/أُرسل المسير للاعتماد ولا يمكن تعديله/)).toBeInTheDocument();
     await closePanel(user);
     expect(await runActions(user)).not.toContain(BUTTON);
+  });
+
+  it('a month skipped before, with items settled since, keeps its run too', async () => {
+    const details = [{ field: 'run', code: 'SKIP_ITEMS_CLOSED' }];
+    const api = setup({
+      extra: [http.get('*/v1/payroll/runs/:runId/deletion', () => HttpResponse.json({ error: { code: 'CONFLICT', message: 'x', request_id: 'r-1', details } }, { status: 409 }))],
+    });
+    const { dialog } = await openDialog(api);
+    expect(await dialog.findByText(/سُجّلت تسوية لبعض بنوده أو تُنوزل عنها، ولذلك يبقى المسير/)).toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: CONFIRM })).toBeNull();
   });
 
   it('a month skipped before keeps its run while moved loan installments wait: why, and what to do', async () => {

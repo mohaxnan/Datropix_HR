@@ -1,13 +1,15 @@
-import { CalculatorIcon, DownloadIcon, FileUpIcon } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { CalculatorIcon, CircleCheckIcon, CircleXIcon, CloudUploadIcon, DownloadIcon, FileUpIcon } from 'lucide-react';
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from 'react';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
-import { InlineMessage } from '@/components/ui/field';
-import { usePick } from '@/modules/approvals/approvalsUi';
+import { InlineMessage, focusRingClasses } from '@/components/ui/field';
+import { cn } from '@/lib/utils';
+import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
-import { formatHours, formatSar } from './payrollModel';
+import { formatHours } from './payrollModel';
 import type { PayrollRun } from './payrollTypes';
+import { Sar } from './payrollUi';
 import { type EntryFile, type EntryFileCheck, type EntryFileRow, MAX_ENTRY_ROWS, useEntryFile } from './useEntryFile';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { trialRefusalOf } from './trial/trialModel';
@@ -49,15 +51,18 @@ export function EntryFileDialog({ run, onClose, onCalculate }: { run: PayrollRun
     <Dialog open onOpenChange={(open) => (open ? undefined : leave())}>
       <DialogContent
         closeLabel={t('common.close')}
-        className="max-w-3xl max-sm:min-h-full"
+        className={cn('max-sm:min-h-full', check || saved ? 'max-w-3xl' : 'max-w-2xl')}
+        // A file dropped beside its place must not open in the browser instead of the page.
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => event.preventDefault()}
         // Opened from state, not from a Radix trigger: the button that opened it gets the focus back here.
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
         }}
       >
-        <DialogTitle>{t('excel.title', { month: monthLabel(run.month) })}</DialogTitle>
-        <DialogDescription>{saved ? t('excel.savedFrom', { file: state.file?.name }) : t('excel.about')}</DialogDescription>
+        <DialogTitle>{t('tools.upload.title', { month: monthLabel(run.month) })}</DialogTitle>
+        <DialogDescription>{saved ? t('excel.savedFrom', { file: state.file?.name }) : check ? t('excel.about') : `${t('tools.upload.lead')} ${t('excel.about')}`}</DialogDescription>
         {closed ? (
           <InlineMessage tone="danger" role="alert">
             {t(saved ? 'excel.runClosedSaved' : unsure ? 'excel.runClosedUnsure' : 'excel.runClosed')}
@@ -67,7 +72,7 @@ export function EntryFileDialog({ run, onClose, onCalculate }: { run: PayrollRun
             {saved ? <SavedResult state={state} saved={saved} draft={draft} /> : <CheckResult state={state} check={check!} />}
           </div>
         ) : (
-          <Steps state={state} />
+          <Start state={state} />
         )}
         {/* Below a long list too, the answer to the last button is in view. */}
         <div className="sticky -bottom-6 -mx-6 -mb-6 mt-auto flex flex-col gap-3 border-t border-border bg-card px-6 py-3">
@@ -98,60 +103,98 @@ export function EntryFileDialog({ run, onClose, onCalculate }: { run: PayrollRun
   );
 }
 
-function Steps({ state }: { state: EntryFile }) {
+/** The template, and the place for the file: pressed to choose it, or the file is dropped there. */
+function Start({ state }: { state: EntryFile }) {
   const { t } = usePayrollTranslation();
   return (
-    <ol className="flex flex-col gap-4">
-      <Step n={1} title={t('excel.step1')} text={t('excel.step1Text')}>
-        <Button type="button" variant="outline" className="max-sm:h-11" disabled={!!state.busy} onClick={() => void state.download('template')}>
-          <DownloadIcon aria-hidden="true" />
-          {t('excel.template')}
-        </Button>
-      </Step>
-      <Step n={2} title={t('excel.step2')} text={t('excel.step2Text', { max: MAX_ENTRY_ROWS })}>
-        <FilePicker state={state} label={t('excel.choose')} primary />
-      </Step>
-    </ol>
+    <>
+      <section aria-label={t('tools.upload.template')} className="rounded-card border border-border bg-muted p-4 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="font-semibold">{t('tools.upload.template')}</p>
+            <p className="text-muted-foreground">{t('tools.upload.templateHint')}</p>
+          </div>
+          <Button type="button" variant="outline" className="max-sm:h-11" disabled={!!state.busy} onClick={() => void state.download('template')}>
+            <DownloadIcon aria-hidden="true" />
+            {t('excel.template')}
+          </Button>
+        </div>
+        <details className="mt-2">
+          <summary className={cn('w-fit cursor-pointer rounded-input font-medium max-sm:min-h-11', focusRingClasses)}>{t('tools.upload.how')}</summary>
+          <p className="mt-1 text-muted-foreground">{t('excel.step1Text')}</p>
+        </details>
+      </section>
+      <DropPlace state={state} />
+    </>
   );
 }
 
-function Step({ n, title, text, children }: { n: number; title: string; text: string; children: ReactNode }) {
+function DropPlace({ state }: { state: EntryFile }) {
+  const { t } = usePayrollTranslation();
+  const ref = useRef<HTMLInputElement>(null);
+  const [over, setOver] = useState(false);
   return (
-    <li className="flex gap-3 rounded-card border border-border p-4">
-      <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold tabular-nums">
-        {n}
-      </span>
-      <div className="flex min-w-0 flex-col items-start gap-2">
-        <p className="font-semibold">{title}</p>
-        <p className="text-sm text-muted-foreground">{text}</p>
-        {children}
-      </div>
-    </li>
+    <>
+      <button
+        type="button"
+        disabled={!!state.busy}
+        onClick={() => ref.current?.click()}
+        onDragOver={(event) => {
+          event.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(event) => {
+          event.preventDefault();
+          setOver(false);
+          const [dropped, ...more] = event.dataTransfer.files;
+          if (!dropped || state.busy) return;
+          if (more.length > 0) state.refuseMany();
+          else void state.choose(dropped);
+        }}
+        className={cn(
+          'flex w-full cursor-pointer flex-col items-center justify-center gap-1.5 rounded-card border border-dashed border-input px-4 py-9 text-sm hover:bg-muted disabled:cursor-default disabled:opacity-50',
+          over && 'border-foreground bg-muted',
+          focusRingClasses,
+        )}
+      >
+        <CloudUploadIcon className="size-5" aria-hidden="true" />
+        <span className="font-medium">{t('tools.upload.drop')}</span>{' '}
+        <span className="text-muted-foreground">{t('tools.upload.kind', { max: MAX_ENTRY_ROWS })}</span>
+      </button>
+      <FileInput ref={ref} state={state} label={t('excel.choose')} />
+    </>
+  );
+}
+
+function FileInput({ ref, state, label }: { ref: RefObject<HTMLInputElement | null>; state: EntryFile; label: string }) {
+  return (
+    <input
+      ref={ref}
+      type="file"
+      hidden
+      aria-label={label}
+      accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      onChange={(event) => {
+        const picked = event.target.files?.[0];
+        // The same file, corrected, can be chosen again.
+        event.target.value = '';
+        if (picked) void state.choose(picked);
+      }}
+    />
   );
 }
 
 /** A native file input under a button that stays a real button for the keyboard. */
-function FilePicker({ state, label, primary = false }: { state: EntryFile; label: string; primary?: boolean }) {
+function FilePicker({ state, label }: { state: EntryFile; label: string }) {
   const ref = useRef<HTMLInputElement>(null);
   return (
     <>
-      <Button type="button" variant={primary ? 'default' : 'outline'} className="max-sm:h-11" disabled={!!state.busy} onClick={() => ref.current?.click()}>
+      <Button type="button" variant="outline" className="max-sm:h-11" disabled={!!state.busy} onClick={() => ref.current?.click()}>
         <FileUpIcon aria-hidden="true" />
         {label}
       </Button>
-      <input
-        ref={ref}
-        type="file"
-        hidden
-        aria-label={label}
-        accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        onChange={(event) => {
-          const picked = event.target.files?.[0];
-          // The same file, corrected, can be chosen again.
-          event.target.value = '';
-          if (picked) void state.choose(picked);
-        }}
-      />
+      <FileInput ref={ref} state={state} label={label} />
     </>
   );
 }
@@ -201,14 +244,22 @@ function CheckResult({ state, check }: { state: EntryFile; check: EntryFileCheck
   const ready = of('READY');
   const minutes = check.ready_overtime_minutes ?? 0;
   const sums = [
-    check.ready_additions > 0 ? t('excel.sumAdditions', { amount: formatSar(check.ready_additions) }) : null,
-    check.ready_deductions > 0 ? t('excel.sumDeductions', { amount: formatSar(check.ready_deductions) }) : null,
-    minutes > 0 ? t('excel.sumOvertime', { amount: formatHours(minutes) }) : null,
-  ].filter(Boolean);
+    ...(check.ready_additions > 0 ? [{ key: 'additions', label: t('excel.sumAdditions'), amount: check.ready_additions }] : []),
+    ...(check.ready_deductions > 0 ? [{ key: 'deductions', label: t('excel.sumDeductions'), amount: check.ready_deductions }] : []),
+  ].map(({ key, label, amount }) => (
+    <span key={key}>
+      {label}: <Sar halalas={amount} unit />
+    </span>
+  ));
+  if (minutes > 0) sums.push(<span key="overtime">{t('excel.sumOvertime', { amount: formatHours(minutes) })}</span>);
   const allSaved = check.ready === 0 && check.refused === 0 && check.already_saved > 0;
   return (
     <>
-      <p className="text-sm">{t('excel.result', { file: state.file?.name })}</p>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <p>{t('excel.result', { file: state.file?.name })}</p>
+        <Badge tone="success" icon={CircleCheckIcon}>{t('tools.upload.accepted', { n: check.ready })}</Badge>
+        <Badge tone={check.refused > 0 ? 'danger' : 'muted'} icon={CircleXIcon}>{t('tools.upload.refused', { n: check.refused })}</Badge>
+      </div>
       {state.changed ? (
         <InlineMessage tone="warning" role="alert">
           {t(`excel.${state.changed}`)}
@@ -227,7 +278,7 @@ function CheckResult({ state, check }: { state: EntryFile; check: EntryFileCheck
           <RefusedActions state={state} />
         </RowGroup>
       ) : null}
-      {check.ready > 0 ? <RowGroup title={t('excel.ready', { count: check.ready })} text={sums.join(' · ')} rows={ready} /> : null}
+      {check.ready > 0 ? <RowGroup title={t('excel.ready', { count: check.ready })} text={sums.length > 0 ? sums.flatMap((sum, index) => (index > 0 ? [' · ', sum] : [sum])) : null} rows={ready} /> : null}
       {check.already_saved > 0 ? (
         <RowGroup title={t('excel.already', { count: check.already_saved })} text={t('excel.savedHint')} rows={of('ALREADY_SAVED')} />
       ) : null}
@@ -256,7 +307,7 @@ function RefusedActions({ state }: { state: EntryFile }) {
 /** Rows shown before "show all": the file may have a thousand. */
 const FIRST_ROWS = 20;
 
-function RowGroup({ title, text, rows, children }: { title: string; text: string; rows: readonly EntryFileRow[]; children?: ReactNode }) {
+function RowGroup({ title, text, rows, children }: { title: string; text: ReactNode; rows: readonly EntryFileRow[]; children?: ReactNode }) {
   const { t } = usePayrollTranslation();
   const heading = useId();
   const [all, setAll] = useState(false);
@@ -290,7 +341,7 @@ function FileRow({ row }: { row: EntryFileRow }) {
   const value =
     row.kind === 'OVERTIME'
       ? row.overtime_minutes !== null && `${formatHours(row.overtime_minutes)} ${t('cell.hours')}`
-      : row.amount !== null && `${formatSar(row.amount)} ${t('common.sar')}`;
+      : row.amount !== null && <Sar halalas={row.amount} unit />;
   const item = [row.kind ? t(`kind.${row.kind}`) : null, pick(row.name_ar, row.name_en ?? '')].filter(Boolean).join(' · ');
   return (
     <li className="flex flex-col gap-1 px-4 py-3">

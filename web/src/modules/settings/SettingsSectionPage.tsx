@@ -1,5 +1,5 @@
 import { HistoryIcon } from 'lucide-react';
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Link, useLocationSearch } from '@/app/router';
 import { ApiFailureState, DeniedState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -39,13 +39,23 @@ import { SectionHeader, SectionLinks, useChangerName, usePermissionLabel } from 
 /** How long a setting stays highlighted after arriving from search (spec 08 §1). */
 const HIGHLIGHT_MS = 2000;
 
+/** What a section shown elsewhere brings itself (the payroll settings, T-0280): its head, its headings and what stands at its end. */
+export interface SectionFrame {
+  head: (actions?: ReactNode) => ReactNode;
+  /** Headings with their keys, in order. A key that none of them names still comes, last and without a heading. */
+  parts: ReadonlyArray<{ title: string; about?: string; keys: readonly string[] }>;
+  /** In the place of the links to the managed lists. */
+  end: ReactNode;
+}
+
 /**
  * `/admin/settings/<section>` — the key/value page of one hub section (spec 08 §2.2): the keys of its
  * groups with default / changed / last change / "affects", a before → after review before saving,
  * the change history, read-only mode when the caller may only read, and links to the managed lists.
  */
-export function SettingsSectionPage({ def }: { def: SectionDef }) {
+export function SettingsSectionPage({ def, frame }: { def: SectionDef; frame?: SectionFrame }) {
   const { t } = useAdminTranslation();
+  const head = frame?.head ?? ((actions?: ReactNode) => <SectionHeader def={def} actions={actions} />);
   const client = useApiClient();
   const dates = useDateFormatters();
   const changerName = useChangerName();
@@ -110,7 +120,7 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
   if (state.status === 'loading') {
     return (
       <>
-        <SectionHeader def={def} />
+        {head()}
         <LoadingState lines={6} />
       </>
     );
@@ -118,7 +128,7 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
   if (state.status === 'failed') {
     return (
       <>
-        <SectionHeader def={def} />
+        {head()}
         <ApiFailureState failure={state.failure} onRetry={reload} />
       </>
     );
@@ -135,7 +145,7 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
   if (settings.length === 0 && !mayReadKeys) {
     return (
       <>
-        <SectionHeader def={def} />
+        {head()}
         <DeniedState />
       </>
     );
@@ -144,6 +154,13 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
   const weekStartSetting = state.data.settings.find((s) => s.key === 'work.week_start');
   const weekStart = weekStartSetting ? Number(shownValue(weekStartSetting, drafts)) : 7;
   const groups = def.groups.filter((group) => settings.some((s) => s.group === group));
+  const named = new Set(frame?.parts.flatMap(({ keys: own }) => own));
+  const blocks: Array<{ id: string; title: string | null; about?: string; items: SettingView[] }> = frame
+    ? [
+        ...frame.parts.map(({ title, about, keys: own }) => ({ id: title, title, about, items: shown.filter((s) => own.includes(s.key)) })),
+        { id: 'rest', title: null, items: shown.filter((s) => !named.has(s.key)) },
+      ].filter(({ items }) => items.length > 0)
+    : groups.map((group) => ({ id: group, title: groups.length > 1 ? t(`settings.group.${group}`) : null, items: shown.filter((s) => s.group === group) }));
 
   function setDraft(key: string, value: unknown) {
     setSaved(false);
@@ -218,7 +235,7 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
 
   return (
     <>
-      <SectionHeader def={def} actions={keys.length > 0 ? historyButton : undefined} />
+      {head(keys.length > 0 ? historyButton : undefined)}
       {def.changeCode ? (
         <p className="mb-4 text-xs text-muted-foreground">
           {t('settings.controlled_by', { permission: permissionLabel(def.changeCode) })}
@@ -247,27 +264,26 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
           {saved ? <InlineMessage tone="success">{t('settings.saved')}</InlineMessage> : null}
         </div>
         {contactWarning}
-        {groups.map((group) => (
-          <Fragment key={group}>
-            {groups.length > 1 ? <h3 className="text-lg font-semibold">{t(`settings.group.${group}`)}</h3> : null}
-            {shown
-              .filter((s) => s.group === group)
-              .map((setting) => (
-                <SettingControl
-                  key={setting.key}
-                  setting={setting}
-                  value={shownValue(setting, drafts)}
-                  isDefault={shownIsDefault(setting, drafts)}
-                  weekStart={weekStart}
-                  readOnly={!setting.can_change}
-                  busy={saving}
-                  errorCode={errors[setting.key]}
-                  onChange={(value) => setDraft(setting.key, value)}
-                  onRestoreDefault={() => setDraft(setting.key, null)}
-                  details={details(setting)}
-                  highlighted={highlight === setting.key}
-                />
-              ))}
+        {blocks.map(({ id, title, about, items }) => (
+          <Fragment key={id}>
+            {title ? <h3 className="text-lg font-semibold">{title}</h3> : null}
+            {about ? <p className="-mt-5 text-sm text-muted-foreground">{about}</p> : null}
+            {items.map((setting) => (
+              <SettingControl
+                key={setting.key}
+                setting={setting}
+                value={shownValue(setting, drafts)}
+                isDefault={shownIsDefault(setting, drafts)}
+                weekStart={weekStart}
+                readOnly={!setting.can_change}
+                busy={saving}
+                errorCode={errors[setting.key]}
+                onChange={(value) => setDraft(setting.key, value)}
+                onRestoreDefault={() => setDraft(setting.key, null)}
+                details={details(setting)}
+                highlighted={highlight === setting.key}
+              />
+            ))}
           </Fragment>
         ))}
         {failure ? <SaveFailureMessage failure={failure} /> : null}
@@ -289,7 +305,7 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
         ) : null}
       </form>
 
-      <SectionLinks def={def} />
+      {frame ? frame.end : <SectionLinks def={def} />}
 
       <Dialog open={reviewing} onOpenChange={setReviewing}>
         <DialogContent closeLabel={t('common.close')}>

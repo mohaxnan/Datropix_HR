@@ -86,6 +86,11 @@ export function useEntryFile(run: PayrollRun) {
     setSaved(null);
     setFile(null);
     setUnsure(false);
+    // Any file can be dropped; one that is no workbook is not sent at all.
+    if (!/\.xlsx$/i.test(picked.name)) {
+      setBusy(null);
+      return setRefusal({ code: 'NOT_XLSX', columns: [] });
+    }
     if (picked.size > MAX_ENTRY_FILE) {
       setBusy(null);
       return setRefusal({ code: 'TOO_LARGE', columns: [] });
@@ -100,6 +105,13 @@ export function useEntryFile(run: PayrollRun) {
     const chosen = { name: picked.name, content };
     setFile(chosen);
     await runCheck(chosen);
+  }
+
+  /** Several files at once: none is taken, so that nobody thinks all of them were (q974-12). */
+  function refuseMany() {
+    begin('check');
+    setBusy(null);
+    setRefusal({ code: 'ONE_FILE', columns: [] });
   }
 
   /** Checks the same file again, after a check that got no answer. */
@@ -144,7 +156,7 @@ export function useEntryFile(run: PayrollRun) {
     setDownloaded(what);
   }
 
-  return { file, check, saved, busy, downloaded, refusal, failure, changed, unsure, doubt, closed, total, choose, again, save, download };
+  return { file, check, saved, busy, downloaded, refusal, failure, changed, unsure, doubt, closed, total, choose, refuseMany, again, save, download };
 }
 
 export type EntryFile = ReturnType<typeof useEntryFile>;

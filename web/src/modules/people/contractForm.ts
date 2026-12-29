@@ -1,5 +1,6 @@
 import { addDays, isCivilDate } from '@datropix/date-utils';
 import { toLatinDigits } from '@/lib/digits';
+import { readUnits } from '@/lib/numbers';
 import type { Contract, ContractInput, ContractType, EmploymentKind } from './peopleTypes';
 
 /** Contract form (T-0117 `ContractInput`). Money is typed in riyals and sent as integer halalas. */
@@ -24,17 +25,8 @@ export const MAX_PROBATION_DAYS = 180;
 export const DEFAULT_WEEKLY_HOURS = '48';
 const MONEY_FIELDS = ['basic_salary', 'housing_allowance', 'other_allowances'] as const;
 
-/** Riyals with up to 2 decimals → halalas (integer, no floating point): `8,000.5` → 800050. Null when not a amount. */
-export function parseRiyals(raw: string): number | null {
-  const value = toLatinDigits(raw)
-    .replace(/[\s,٬]/g, '')
-    .replace(/٫/g, '.');
-  const match = /^([0-9]{1,10})(?:\.([0-9]{1,2}))?$/.exec(value);
-  if (!match) return null;
-  const whole = Number(match[1]);
-  const fraction = Number((match[2] ?? '').padEnd(2, '0'));
-  return whole * 100 + fraction;
-}
+/** Riyals with up to 2 decimals → halalas (integer, no floating point): `8,000.5` → 800050. Null when not an amount. */
+export const parseRiyals = (raw: string): number | null => readUnits(raw, { decimals: 2, digits: 10, money: true });
 
 /** Halalas → the riyal text the form shows (`800050` → `8000.50`, `800000` → `8000`). */
 export function halalasToRiyals(halalas: number): string {
@@ -133,24 +125,23 @@ export function contractTotal(values: ContractValues): number | null {
   return total;
 }
 
+const CONTRACT_REFUSALS: Readonly<Record<string, string>> = {
+  REQUIRED: 'people:form.error.required',
+  BEFORE_START_DATE: 'people:contractForm.error.beforeStart',
+  TOO_LONG: 'people:contractForm.error.probationTooLong',
+  NON_SAUDI_FIXED_ONLY: 'people:contractForm.error.nonSaudiFixed',
+  PART_TIME_FIXED_ONLY: 'people:contractForm.error.partTimeFixed',
+  // A salary change from a date is recorded for it (T-0278): the contract keeps its amounts.
+  PAY_CHANGED_FROM_DATE: 'people:contractForm.error.payDated',
+};
+
 /** Server `details` → contract field errors. */
 export function contractServerErrors(details: ReadonlyArray<{ field: string; code: string }>): ContractErrors {
   const errors: ContractErrors = {};
   const known: ReadonlySet<string> = new Set(CONTRACT_FIELDS);
   for (const { field, code } of details) {
     if (!known.has(field)) continue;
-    errors[field as ContractField] =
-      code === 'REQUIRED'
-        ? 'people:form.error.required'
-        : code === 'BEFORE_START_DATE'
-          ? 'people:contractForm.error.beforeStart'
-          : code === 'TOO_LONG'
-            ? 'people:contractForm.error.probationTooLong'
-            : code === 'NON_SAUDI_FIXED_ONLY'
-              ? 'people:contractForm.error.nonSaudiFixed'
-              : code === 'PART_TIME_FIXED_ONLY'
-                ? 'people:contractForm.error.partTimeFixed'
-                : 'people:form.error.invalid';
+    errors[field as ContractField] = CONTRACT_REFUSALS[code] ?? 'people:form.error.invalid';
   }
   return errors;
 }

@@ -14,12 +14,13 @@ import { payrollApi } from './payrollApi';
 import { carriedOf, itemKey, linesOfKind } from './payrollModel';
 import type { ComparisonItem, PayLine, PayrollRun, Payslip, RunComparison, RunEntry } from './payrollTypes';
 import { Sar } from './payrollUi';
+import { RiyalText } from './RiyalText';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { WorkDaysSection } from './WorkDays';
 
 /** An amount of the table as the button that opens its parts. Nothing is in a zero, so it stays a figure. */
-export function AmountButton({ halalas, signed, about, quiet = false, info = false, onOpen }: { halalas: number; signed?: boolean; /** Column and person. */ about: string; /** Underlined only under the pointer or the keyboard: a table full of amounts. */ quiet?: boolean; /** With the sign that says there is more behind it. */ info?: boolean; onOpen: () => void }) {
-  if (halalas === 0) return quiet ? <span className="font-normal text-muted-foreground"><Sar halalas={0} /></span> : <Sar halalas={0} />;
+export function AmountButton({ halalas, signed, about, quiet = false, info = false, zero = false, onOpen }: { halalas: number; signed?: boolean; /** Column and person. */ about: string; /** Underlined only under the pointer or the keyboard: a table full of amounts. */ quiet?: boolean; /** With the sign that says there is more behind it. */ info?: boolean; /** Something stands behind a 0.00 too: a skipped installment. */ zero?: boolean; onOpen: () => void }) {
+  if (halalas === 0 && !zero) return quiet ? <span className="font-normal text-muted-foreground"><Sar halalas={0} /></span> : <Sar halalas={0} />;
   return (
     <button
       type="button"
@@ -28,6 +29,7 @@ export function AmountButton({ halalas, signed, about, quiet = false, info = fal
       className={cn(
         'cursor-pointer rounded-input underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11',
         info && 'inline-flex items-center gap-1.5',
+        halalas === 0 && 'font-normal text-muted-foreground',
         quiet ? 'hover:underline focus-visible:underline' : 'underline decoration-dotted hover:decoration-solid',
       )}
       onClick={onOpen}
@@ -261,7 +263,7 @@ export function TotalPanel({
           <thead className="sr-only">
             <tr>
               <th scope="col">{t('payslip.item')}</th>
-              <th scope="col">{t('payslip.amount')}</th>
+              <th scope="col"><RiyalText>{t('payslip.amount')}</RiyalText></th>
             </tr>
           </thead>
           <tbody>

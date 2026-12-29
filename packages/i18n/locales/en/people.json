@@ -562,7 +562,8 @@
       "beforeStart": "This date is before the start date.",
       "probationTooLong": "Probation can last at most 180 days.",
       "hours": "Enter a number from 1 to 72.",
-      "money": "Enter an amount, e.g. 8000 or 8000.50.",
+      "money": "Enter an amount with at most two decimals, such as 1,250.50 or 12.50.",
+      "payDated": "The pay of this contract changes from a date, so it isn't edited here. Put the amount back, and enter the new salary in the payroll run: the employee's menu, then “Edit salary”.",
       "nonSaudiFixed": "A non-Saudi's contract is always fixed term (Art. 37). Choose fixed term.",
       "partTimeFixed": "A part-time contract is always fixed term. Choose fixed term.",
       "workDays": "Enter a number from 1 to 7.",
@@ -1518,7 +1519,7 @@
       "refused": "This value is not accepted.",
       "oneChoice": "Choose one option.",
       "textLong": "The text is longer than 500 characters.",
-      "number": "Enter a number such as 12 or 12.5, with at most 3 digits after the point.",
+      "number": "Enter a number with at most 3 decimals, such as 1,250 or 12.5.",
       "date": "Enter a valid date.",
       "required": "This field is required, so it cannot be left empty.",
       "gone": "This field no longer exists.",
@@ -2499,7 +2500,9 @@
       "endByClause": "Empty: {{date}}, by the renewal clause ({{months}} months).",
       "endSameLength": "Empty: {{date}}, the same length as the current contract.",
       "endUnknown": "Empty: the same length as the current contract.",
-      "now": "Now: {{value}}"
+      "now": "Now: {{value}}",
+      "onLastDay": "Pay on the last day of this contract: {{value}}",
+      "lastDayUnknown": "The pay changes from a date, and the pay of the contract's last day can't be shown here. Empty: that pay is kept."
     },
     "error": {
       "nonSaudiFixed": "A non-Saudi's contract is always fixed term (Art. 37). Choose fixed term.",

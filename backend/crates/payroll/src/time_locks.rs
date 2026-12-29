@@ -158,46 +158,14 @@ fn sheet_state(status: &str) -> SheetPayRunState {
     }
 }
 
-/// [`loans::PayrollMonths`] (card T-0154; T-0164): a loan schedule change never puts an installment
-/// into a CLOSED payroll month of the employee's legal entity: its run is APPROVED or LOCKED.
+/// [`loans::PayrollMonths`] (card T-0154; T-0164): the runs a change of a loan must respect.
 ///
-/// T-0164 (s394-1): the run rows of that month are read `FOR SHARE NOWAIT`. Every payroll
-/// transition (calculate, review, the approval job, lock) holds its run `FOR UPDATE` for its whole
-/// transaction, so a loan change and a transition never pass each other: while the change runs,
-/// the transition waits and then sees the change (a lock then refuses with `INPUTS_CHANGED`); while
-/// a transition runs, the change is refused at once (409 `PAYROLL_BUSY`, try again). The change
-/// never waits: it already holds the loan's installment rows, which a calculation or a lock needs
-/// next, so waiting could deadlock.
+/// T-0164 (s394-1): held `FOR UPDATE NOWAIT`. Every payroll transition (calculate, review, the approval job, lock) holds
+/// its run `FOR UPDATE` for its whole transaction, so a loan change and a transition never pass each other: while the
+/// change runs, the transition waits and then sees the change (it then refuses with `INPUTS_CHANGED`); while a transition
+/// runs, the change is refused at once (409 `PAYROLL_BUSY`, try again). The change never waits: it may already hold the
+/// loan's installment rows, which a calculation or a lock needs next, so waiting could deadlock.
 impl loans::PayrollMonths for LockedMonths {
-    fn locked<'a>(
-        &'a self,
-        tx: &'a mut TenantTx,
-        legal_entity_id: Uuid,
-        month: NaiveDate,
-    ) -> loans::MonthsFuture<'a> {
-        Box::pin(async move {
-            let statuses: Vec<String> = sqlx::query_scalar(
-                "SELECT status FROM payroll_runs WHERE tenant_id = $1 \
-                 AND legal_entity_id = $2 AND period_start <= $3 AND period_end >= $3 FOR SHARE NOWAIT",
-            )
-            .bind(tx.tenant().tenant_id.as_uuid())
-            .bind(legal_entity_id)
-            .bind(month)
-            .fetch_all(&mut **tx)
-            .await
-            .map_err(|error| {
-                if is_lock_not_available(&error) {
-                    busy()
-                } else {
-                    query_failed("read closed payroll month")(error)
-                }
-            })?;
-            Ok(statuses.iter().any(|status| closed(status)))
-        })
-    }
-
-    /// T-0279. `FOR UPDATE`, as every payroll transition takes its run; `NOWAIT`, so a change behind a long calculation
-    /// answers at once.
     fn hold_runs<'a>(
         &'a self,
         tx: &'a mut TenantTx,
@@ -205,31 +173,17 @@ impl loans::PayrollMonths for LockedMonths {
         from: NaiveDate,
         holders: &'a [Uuid],
     ) -> loans::MonthsFuture<'a, Vec<loans::PayRun>> {
-        Box::pin(async move {
-            let rows: Vec<(Uuid, NaiveDate, String, bool)> = sqlx::query_as(RUNS_OF_LOAN)
-                .bind(tx.tenant().tenant_id.as_uuid())
-                .bind(employee)
-                .bind(from)
-                .bind(holders)
-                .fetch_all(&mut **tx)
-                .await
-                .map_err(|error| {
-                    if is_lock_not_available(&error) {
-                        busy()
-                    } else {
-                        query_failed("hold the payroll runs of a loan")(error)
-                    }
-                })?;
-            Ok(rows
-                .into_iter()
-                .map(|(id, month, status, trial)| loans::PayRun {
-                    id,
-                    month,
-                    open: matches!(status.as_str(), "DRAFT" | "CALCULATED"),
-                    trial,
-                })
-                .collect())
-        })
+        Box::pin(runs_of_loan(tx, true, employee, from, holders))
+    }
+
+    fn read_runs<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employee: Uuid,
+        from: NaiveDate,
+        holders: &'a [Uuid],
+    ) -> loans::MonthsFuture<'a, Vec<loans::PayRun>> {
+        Box::pin(runs_of_loan(tx, false, employee, from, holders))
     }
 
     /// The trial runs with his payslip too, unless somebody works on one right now: nothing is paid from it.
@@ -265,16 +219,95 @@ impl loans::PayrollMonths for LockedMonths {
 
 /// The runs `$4`, and the runs from the month `$3` on that pay the employee `$2`: of his legal entity and of his pay
 /// group in that month, or with his payslip. Trial runs only when they are in `$4`.
-const RUNS_OF_LOAN: &str = concat!(
-    "SELECT r.id, r.period_start, r.status, r.is_trial FROM payroll_runs r WHERE r.tenant_id = $1 \
-       AND (r.id = ANY($4) OR (r.period_start >= $3 AND NOT r.is_trial AND ( \
-            EXISTS (SELECT 1 FROM payroll_payslips p WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id \
-                    AND p.employee_id = $2) \
-            OR (EXISTS (SELECT 1 FROM employees e WHERE e.tenant_id = r.tenant_id AND e.id = $2 \
-                        AND e.legal_entity_id = r.legal_entity_id) AND",
-    crate::pay_groups::run_pays!("r", "$2"),
-    ")))) ORDER BY r.id FOR UPDATE OF r NOWAIT"
-);
+macro_rules! runs_of_person {
+    () => {
+        concat!(
+            "SELECT r.id, r.period_start, r.status, r.is_trial FROM payroll_runs r WHERE r.tenant_id = $1 \
+               AND (r.id = ANY($4) OR (r.period_start >= $3 AND NOT r.is_trial AND ( \
+                    EXISTS (SELECT 1 FROM payroll_payslips p WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id \
+                            AND p.employee_id = $2) \
+                    OR (EXISTS (SELECT 1 FROM employees e WHERE e.tenant_id = r.tenant_id AND e.id = $2 \
+                                AND e.legal_entity_id = r.legal_entity_id) AND",
+            crate::pay_groups::run_pays!("r", "$2"),
+            ")))) ORDER BY r.id"
+        )
+    };
+}
+
+const RUNS_OF_PERSON: &str = runs_of_person!();
+/// The same, held until the transaction ends.
+const HOLD_RUNS_OF_PERSON: &str = concat!(runs_of_person!(), " FOR UPDATE OF r NOWAIT");
+
+/// A run that pays a person: (id, first day of its month, status).
+pub(crate) type PersonRun = (Uuid, NaiveDate, String);
+
+/// The runs that pay `employee` in the month starting `from` and later, never a trial run; with `hold` locked until the
+/// transaction ends, as a loan change holds them (409 `month` PAYROLL_BUSY, never waits). T-0278.
+pub(crate) async fn runs_paying(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    from: NaiveDate,
+    hold: bool,
+) -> Result<Vec<PersonRun>, AppError> {
+    let rows = runs_of_person(tx, hold, employee, from, &[]).await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, month, status, _)| (id, month, status))
+        .collect())
+}
+
+async fn runs_of_loan(
+    tx: &mut TenantTx,
+    hold: bool,
+    employee: Uuid,
+    from: NaiveDate,
+    holders: &[Uuid],
+) -> Result<Vec<loans::PayRun>, AppError> {
+    let rows = runs_of_person(tx, hold, employee, from, holders).await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, month, status, trial)| loan_run(id, month, &status, trial))
+        .collect())
+}
+
+/// (id, first day of the month, status, trial) of [`RUNS_OF_PERSON`].
+async fn runs_of_person(
+    tx: &mut TenantTx,
+    hold: bool,
+    employee: Uuid,
+    from: NaiveDate,
+    holders: &[Uuid],
+) -> Result<Vec<(Uuid, NaiveDate, String, bool)>, AppError> {
+    let read = if hold {
+        sqlx::query_as(HOLD_RUNS_OF_PERSON)
+    } else {
+        sqlx::query_as(RUNS_OF_PERSON)
+    };
+    read.bind(tx.tenant().tenant_id.as_uuid())
+        .bind(employee)
+        .bind(from)
+        .bind(holders)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|error| {
+            if is_lock_not_available(&error) {
+                busy()
+            } else {
+                query_failed("read the payroll runs of a person")(error)
+            }
+        })
+}
+
+/// A run as a loan sees it. A status this code does not know closes the month.
+fn loan_run(id: Uuid, month: NaiveDate, status: &str, trial: bool) -> loans::PayRun {
+    loans::PayRun {
+        id,
+        month,
+        open: matches!(status, "DRAFT" | "CALCULATED"),
+        sent: matches!(status, "REVIEWED" | "APPROVED"),
+        trial,
+    }
+}
 
 /// The runs with a day of somebody's leave: those that hold a payslip of his, and those of the legal
 /// entities ($3) he belonged to on these days, also before they are calculated.
@@ -358,12 +391,6 @@ fn is_lock_not_available(error: &sqlx::Error) -> bool {
         .is_some_and(|code| code == "55P03")
 }
 
-/// An APPROVED run counts as closed for loan changes, like a LOCKED one (T-0164). A SKIPPED month takes no
-/// installment either: nobody deducts it (T-0244 S5).
-fn closed(status: &str) -> bool {
-    matches!(status, "APPROVED" | "LOCKED" | "SKIPPED")
-}
-
 /// 409 `PAYROLL_BUSY` (field `month`): a payroll run of that month is being processed right now.
 fn busy() -> AppError {
     conflict(
@@ -412,12 +439,18 @@ mod tests {
     }
 
     #[test]
-    fn approved_and_locked_runs_close_the_month() {
-        assert!(closed("APPROVED"));
-        assert!(closed("LOCKED"));
-        assert!(closed("SKIPPED"));
-        for open in ["DRAFT", "CALCULATED", "REVIEWED"] {
-            assert!(!closed(open), "{open}");
+    fn only_a_run_that_was_never_sent_is_open_for_a_loan() {
+        for (status, open, sent) in [
+            ("DRAFT", true, false),
+            ("CALCULATED", true, false),
+            ("REVIEWED", false, true),
+            ("APPROVED", false, true),
+            ("LOCKED", false, false),
+            ("SKIPPED", false, false),
+            ("SOMETHING_NEW", false, false),
+        ] {
+            let run = loan_run(Uuid::nil(), NaiveDate::MIN, status, false);
+            assert_eq!((run.open, run.sent), (open, sent), "{status}");
         }
         let error = busy();
         assert_eq!(error.code, kernel::ErrorCode::Conflict);

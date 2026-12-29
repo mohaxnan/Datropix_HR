@@ -1,10 +1,11 @@
+import type { Schemas } from '@datropix/api-client';
 import { monthOf, monthRange, shiftMonth } from '@/modules/leave/leaveModel';
 import { type PayGroup, type PayGroupUnrunMonth, hasLaterRun } from '../payGroups/payGroupsModel';
 import type { PayrollRun } from '../payrollTypes';
 import { stagesOf } from '../run/runPageModel';
 
 // The payroll landing page (T-0278 S5): the pay groups in one month. Pure: no React, no client. What a row says comes
-// from the runs the server sent; nothing is worked out that the server does not know (no pay day, no head count without a run).
+// from what the server sent; nothing is worked out that the server does not know (no pay day).
 
 /** Something is left to do for the run: until then no later month of its group can start. */
 export const isUnfinished = (run: Pick<PayrollRun, 'status'>): boolean => run.status !== 'LOCKED' && run.status !== 'SKIPPED';
@@ -86,6 +87,68 @@ export function statusOf(run: PayrollRun | null, later = false): RowStatus {
   const last = stagesOf(run).at(-1)!;
   // Locked without a payment to follow: nothing is claimed about it.
   return last.stage !== 'pay' ? 'locked' : last.state === 'done' ? 'confirmed' : 'toPay';
+}
+
+/** What the groups can be filtered by: the words of the chip, and an earlier month that is not finished. */
+export const GROUP_STATES = ['late', 'none', 'preparing', 'review', 'confirmed', 'skipped', 'missing'] as const;
+export type GroupState = (typeof GROUP_STATES)[number];
+
+export function hasState(row: GroupRow, month: string, state: GroupState): boolean {
+  if (state === 'late') {
+    const kind = alertOf(row, month)?.kind;
+    return kind === 'unfinished' || kind === 'unrun';
+  }
+  const status = statusOf(row.run, row.later);
+  return state === (status === 'toPay' || status === 'locked' ? 'confirmed' : status);
+}
+
+/** `?state=` of the landing page; an unknown one is no filter. */
+export const readGroupState = (search: string): GroupState | null => GROUP_STATES.find((state) => state === new URLSearchParams(search).get('state')) ?? null;
+
+/**
+ * Whether the row is late is not known: the months never run of its legal entity are still read, or could not be. Every
+ * other state comes from the runs alone, and those are all here or the page shows no rows.
+ */
+export const mayBeLate = (row: GroupRow, month: string, unread: readonly string[]): boolean =>
+  !row.run && unread.includes(row.group.legal_entity_id) && !hasState(row, month, 'late');
+
+/**
+ * The people of a group in the month: those the calculated run covers, else those it pays as the month overview counts
+ * them. Null = nobody can say (a group that is off has no count without a calculation), or the month was skipped and
+ * pays nobody.
+ */
+export const employeesOf = ({ group, run }: Pick<GroupRow, 'group' | 'run'>, people: ReadonlyMap<string, number> | null): number | null =>
+  run?.status === 'SKIPPED' ? null : run?.calculated_at ? run.employee_count : (people?.get(group.id) ?? null);
+
+/** The number is that of a calculation that is out of date. */
+export const isOldCount = ({ run }: Pick<GroupRow, 'run'>): boolean => !!run?.calculated_at && run.status !== 'SKIPPED' && run.needs_recalculation;
+
+/** The people of several groups, and what the number leaves out or takes from an old calculation. */
+export function employeesIn(rows: readonly GroupRow[], people: ReadonlyMap<string, number> | null) {
+  const paying = rows.filter(({ run }) => run?.status !== 'SKIPPED');
+  const missing = paying.filter((row) => employeesOf(row, people) === null);
+  return {
+    /** Null when no group has a known number. */
+    count: paying.length > 0 && missing.length === paying.length ? null : paying.reduce((sum, row) => sum + (employeesOf(row, people) ?? 0), 0),
+    missing,
+    old: paying.filter(isOldCount).length,
+    skipped: rows.length - paying.length,
+  };
+}
+
+/** Whom the step to do now waits for: at most ten by name, `count` of them all. */
+export interface StepPeople {
+  /** The run it was said about; null = the month has none. */
+  runId: string | null;
+  people: Array<Schemas['EmployeeRef']>;
+  count: number;
+}
+
+/** Whom the row waits for; null when nothing can be done in it now, or the server speaks of another run. */
+export function stepPeopleOf(row: GroupRow, month: string, today: string, of: ReadonlyMap<string, StepPeople>): StepPeople | null {
+  const found = of.get(row.group.id);
+  if (!found || found.runId !== (row.run?.id ?? null)) return null;
+  return row.run ? (row.run.is_trial ? null : found) : startOf(row, month, today) === 'open' ? found : null;
 }
 
 // --- the days ----------------------------------------------------------------------------------------

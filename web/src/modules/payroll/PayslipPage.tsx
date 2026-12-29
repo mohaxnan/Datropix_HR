@@ -19,9 +19,11 @@ import { EarlierSalaries } from './payments/paymentsUi';
 import { payrollApi } from './payrollApi';
 import { AttendanceFacts } from './AttendanceFacts';
 import { CarriedForwardSection, DamageLineNote } from './CarriedForward';
+import { isOpenRun } from './entryMonth';
 import { carriedOf, formatHours, linesOfKind, warningText } from './payrollModel';
 import type { PayLine } from './payrollTypes';
 import { Sar, useLegalEntities, useLineLabel } from './payrollUi';
+import { RiyalText } from './RiyalText';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { CorrectionPaperButton, PayslipCorrectionsSection } from './PayslipCorrections';
 import { useLeftPayslip } from './returnToRow';
@@ -92,7 +94,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
           <tr>
             <th scope="col" className="py-1.5 text-start font-medium">{t('payslip.item')}</th>
             <th scope="col" className="py-1.5 text-start font-medium">{t('payslip.quantity')}</th>
-            <th scope="col" className="py-1.5 text-end font-medium">{t('payslip.amount')}</th>
+            <th scope="col" className="py-1.5 text-end font-medium"><RiyalText>{t('payslip.amount')}</RiyalText></th>
           </tr>
         </thead>
         <tbody>
@@ -287,7 +289,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
             <h2 className="mb-2 text-sm font-semibold">{t('payslip.warnings')}</h2>
             <ul className="list-disc ps-5 text-sm text-warning-fg">
               {slip.warnings.map((warning) => (
-                <li key={warning}>{warningText(t, slip, warning)}</li>
+                <li key={warning}>{warningText(t, slip, warning, isOpenRun(current))}</li>
               ))}
             </ul>
           </section>

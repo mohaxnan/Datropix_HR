@@ -201,6 +201,24 @@ describe('stopping a salary (T-0278 S3)', () => {
     expect(await bar()).toBeInTheDocument();
   });
 
+  it('paid again from the list of those left out: the list closes, and the page says it', async () => {
+    const api = await setup();
+    await order(api);
+    calculate(api.db, api.run);
+    leaveOut(api.db, api.run.id, api.paid[1]!.id, 'SALARY_HELD');
+    const { user } = api.show();
+    await user.click(await screen.findByRole('button', { name: /^الموظفون المستبعدون/ }));
+    const list = await drawer('الموظفون المستبعدون');
+    await user.click(await list.findByRole('button', { name: `إعادة (${api.name(1)})` }));
+    const release = await drawer('إنهاء الحجز على الراتب');
+    await user.type(release.getByRole('textbox', { name: /^السبب|^سبب/ }), 'انتهى أمر المحكمة');
+    await waitFor(() => expect(release.getByRole('button', { name: 'أوقف الحجز' })).toBeEnabled());
+    await user.click(release.getByRole('button', { name: 'أوقف الحجز' }));
+    await user.click((await drawer('إنهاء الحجز على الراتب')).getByRole('button', { name: 'إغلاق' }));
+    expect(await screen.findByText(/^انتهى الحجز\. ما حجزته/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
   it('held since the calculation: no second form, and the way to end the one there is', async () => {
     const api = await setup();
     await order(api);
@@ -368,6 +386,28 @@ describe('one amount', () => {
     expect(panel.getByText(/تغيّر ما أُدخل بعد آخر حساب/)).toBeInTheDocument();
   });
 
+  it('closing a form asks before typed values are dropped, and only then (q978-1)', async () => {
+    const api = await setup({ entries: [{ who: 0 }] });
+    const { user } = api.show();
+    await user.click((await api.row(0)).getByRole('button', { name: /^50\.00 .*\(فاتورة هاتف، / }));
+    const panel = await drawer('فاتورة هاتف');
+    await user.click(panel.getByRole('button', { name: 'تعديل' }));
+    await drawer('تعديل: فاتورة هاتف');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'تعديل: فاتورة هاتف' })).toBeNull());
+    await user.click(panel.getByRole('button', { name: 'تعديل' }));
+    const form = await drawer('تعديل: فاتورة هاتف');
+    await user.type(form.getByLabelText(/^سبب التعديل/), 'سبب');
+    await user.keyboard('{Escape}');
+    const question = within(await screen.findByRole('dialog', { name: 'إغلاق دون حفظ؟' }));
+    await user.click(question.getByRole('button', { name: 'متابعة الكتابة' }));
+    expect(form.getByLabelText(/^سبب التعديل/)).toHaveValue('سبب');
+    await user.keyboard('{Escape}');
+    await user.click(within(await screen.findByRole('dialog', { name: 'إغلاق دون حفظ؟' })).getByRole('button', { name: 'إغلاق دون حفظ' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'تعديل: فاتورة هاتف' })).toBeNull());
+    expect(await drawer('فاتورة هاتف')).toBeTruthy();
+  });
+
   it('the edit form reads a comma only between thousands, and says what it understood', async () => {
     const api = await setup({ entries: [{ who: 0 }] });
     const { user } = api.show();
@@ -474,6 +514,43 @@ describe('one amount', () => {
     await waitFor(() => expect(trail(panel)).toEqual([expect.stringMatching(/حُذف مبلغ 50\.00: أُدخلت مرتين$/), expect.stringMatching(/أُضيف بمبلغ 50\.00/)]));
     expect(panel.queryByRole('button', { name: /^(تعديل|حذف)/ })).toBeNull();
     expect(screen.getByRole('dialog', { name: 'فاتورة هاتف' })).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it.each([
+    ['a change', 'تعديل', 'احفظ التعديل', 'لم يُحفظ تعديل', 'amount'],
+    ['a deletion', 'حذف', 'حذف', 'لم يُحذف', 'amount'],
+    // From his details (q977-1).
+    ['a change in his details', 'تعديل', 'احفظ التعديل', 'لم يُحفظ تعديل', 'details'],
+  ])('%s refused while he left the run: the drawer closes, and the page says what was not saved (q974-13)', async (_case, open, save, title, from) => {
+    const refuse = (db: PayrollDb) => {
+      const run = db.runs.find((one) => one.month === monthOf(todayCivilDate()))!;
+      run.status = 'LOCKED';
+      run.calculated_at = '2031-01-01T00:00:00Z';
+      db.payslips.set(run.id, db.payslips.get(run.id)!.filter((one) => !one.lines.some(({ code }) => code === 'PHONE_BILL')));
+      return HttpResponse.json({ error: { code: 'CONFLICT', message: 'x', request_id: null, details: [{ field: 'status', code: 'RUN_NOT_OPEN' }] } }, { status: 409 });
+    };
+    const api = await setup({ entries: [{ who: 1 }], extra: (db) => [http.patch('*/v1/payroll/runs/:id/entries/:entry', () => refuse(db)), http.delete('*/v1/payroll/runs/:id/entries/:entry', () => refuse(db))] });
+    if (from === 'details') old();
+    const { user } = api.show();
+    if (from === 'amount') await user.click((await api.row(1)).getByRole('button', { name: /^50\.00 .*\(فاتورة هاتف، / }));
+    else await user.click((await openMenu(user, await api.row(1))).getByRole('menuitem', { name: 'تفاصيل' }));
+    const panel = within(await screen.findByRole('dialog'));
+    await user.click(panel.getByRole('button', { name: from === 'amount' ? open : /^تعديل/ }));
+    const form = within(screen.getAllByRole('dialog').at(-1)!);
+    if (open === 'تعديل') {
+      await user.clear(form.getByLabelText(/^المبلغ/));
+      await user.type(form.getByLabelText(/^المبلغ/), '70');
+    }
+    await user.type(form.getByLabelText(/^سبب|^السبب/), 'خطأ في الإدخال');
+    await user.click(form.getByRole('button', { name: save }));
+    const message = await waitFor(() => (expect(document.querySelector('[data-unread]')).not.toBeNull(), document.querySelector<HTMLElement>('[data-unread]')!));
+    expect(message).toHaveTextContent(title);
+    expect(message).toHaveTextContent(api.name(1));
+    expect(message).toHaveTextContent('تغيّرت حالة المسير');
+    expect(message).toHaveTextContent('راجع بنود المسير كما هي الآن');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.click(within(message).getByRole('button', { name: 'قرأتها' }));
+    expect(document.querySelector('[data-unread]')).toBeNull();
   });
 
   it('a penalty is not changed here: it opens its violation, for who may read it', async () => {
@@ -623,6 +700,37 @@ describe('adding in the column of an item', () => {
     const panel = await drawer(/^Phone bill$/i);
     expect(panel.getByText('Who added and changed it')).toBeInTheDocument();
     await waitFor(() => expect(trail(panel)[0]).toMatch(/Added with the amount 50\.00: /));
+  });
+});
+
+describe('on a phone, where the table has no column for an item', () => {
+  beforeEach(() => {
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+    );
+  });
+
+  it('the menu of the row stops a salary and opens the details; from there the history of an amount', async () => {
+    const api = await setup({ entries: [{ who: 0 }] });
+    const { user } = api.show();
+    const menu = await openMenu(user, await api.row(0));
+    expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['تفاصيل', 'عرض ملف الموظف', 'إيقاف الراتب']);
+    await user.click(menu.getByRole('menuitem', { name: 'تفاصيل' }));
+    await user.click((await drawer(api.name(0))).getByRole('button', { name: /^فاتورة هاتف 50\.00/ }));
+    const panel = await drawer('فاتورة هاتف');
+    await waitFor(() => expect(trail(panel)[0]).toMatch(/أُضيف بمبلغ 50\.00: فاتورة الشهر/));
+  });
+
+  it('its add form says the amount that will be saved', async () => {
+    const api = await setup();
+    const { user } = api.show();
+    await user.click((await api.row(1)).getByRole('button', { name: /^أضف: خصم/ }));
+    const form = within(await screen.findByRole('dialog'));
+    await user.type(form.getByLabelText(/^المبلغ/), '1250.5');
+    expect(form.getByText(/^المبلغ الذي سيُحفظ/)).toHaveTextContent('المبلغ الذي سيُحفظ: 1,250.50 ر.س');
+    await user.clear(form.getByLabelText(/^المبلغ/));
+    await user.type(form.getByLabelText(/^المبلغ/), '12,50');
+    expect(form.queryByText(/^المبلغ الذي سيُحفظ/)).toBeNull();
   });
 });
 

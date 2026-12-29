@@ -23,6 +23,9 @@ export const reviewsApi = {
     client.GET('/v1/people/employees/{employee_id}/contracts/{contract_id}/end-terms', {
       params: { path: { employee_id: employeeId, contract_id: contractId } },
     }),
+  /** What is paid to him on a day (T-0278): a renewal goes on with the pay of the contract's last day. */
+  payOn: (client: ApiClient, employeeId: string, day: string) =>
+    client.GET('/v1/payroll/employees/{employee_id}/salary', { params: { path: { employee_id: employeeId }, query: { on: day } } }),
   setEndTerms: (client: ApiClient, employeeId: string, contractId: string, body: ContractEndTerms) =>
     client.PUT('/v1/people/employees/{employee_id}/contracts/{contract_id}/end-terms', {
       params: { path: { employee_id: employeeId, contract_id: contractId } },

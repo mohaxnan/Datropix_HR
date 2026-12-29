@@ -8,14 +8,14 @@ import { type PayGroup, hasGroupChoice, hasOwnGroups } from '../payGroups/payGro
 import { PAYROLL_PATHS } from '../paths';
 import type { PayrollRun } from '../payrollTypes';
 import type { useLegalEntities } from '../payrollUi';
-import { RunDrawer } from '../run/RunDrawer';
+import { SideDrawer } from '../run/SideDrawer';
 import { RunToast, type Said } from '../run/RunToast';
 import { wasLocked } from '../trial/trialModel';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import type { LandingData } from './landingData';
 import { RunPeople } from './RunPeople';
 
-const PlaceMemberDialog = lazy(() => import('../payGroups/PlaceMemberDialog').then((module) => ({ default: module.PlaceMemberDialog })));
+const PeoplePicker = lazy(() => import('../payGroups/PeoplePicker').then((module) => ({ default: module.PeoplePicker })));
 const SkipRunDialog = lazy(() => import('../skip/SkipRunDialog').then((module) => ({ default: module.SkipRunDialog })));
 const BankFileDialog = lazy(() => import('../bankFile/BankFileDialog').then((module) => ({ default: module.BankFileDialog })));
 
@@ -117,7 +117,7 @@ export function useGroupTasks({ data, entities, first = null, onFirstDone, onCha
         ) : null}
         <Suspense fallback={null}>
           {task?.what === 'place' ? (
-            <PlaceMemberDialog
+            <PeoplePicker
               group={task.group}
               entity={entities.name(task.group.legal_entity_id)}
               onClose={close}
@@ -145,7 +145,7 @@ export function useGroupTasks({ data, entities, first = null, onFirstDone, onCha
             <BankFileDialog run={task.run} onClose={close} />
           ) : null}
         </Suspense>
-        {task?.what === 'people' ? <RunPeople run={task.run} group={task.name} settings={mayManage || hasOwnGroups(groups)} onClose={close} /> : null}
+        {task?.what === 'people' ? <RunPeople run={task.run} group={task.name} groupId={task.run.pay_group_id ?? null} settings={mayManage || hasOwnGroups(groups)} onClose={close} /> : null}
         {task?.what === 'leftOut' ? <LeftOut run={task.run} onClose={close} /> : null}
       </>
     ),
@@ -157,8 +157,9 @@ function LeftOut({ run, onClose }: { run: PayrollRun; onClose: () => void }) {
   const { t } = usePayrollTranslation();
   const exclusions = useRunExclusions(run);
   return (
-    <RunDrawer title={exclusions.total ? t('exclusions.title', { count: exclusions.total }) : t('exclusions.titleBare')} description={exclusions.total ? t('exclusions.lead') : undefined} onClose={onClose}>
-      <RunExclusions run={run} exclusions={exclusions} outdated={run.needs_recalculation} />
-    </RunDrawer>
+    <SideDrawer title={t('runPage.leftOut')} description={exclusions.total ? t('exclusions.lead') : undefined} onClose={onClose}>
+      {/* A held salary is paid again on the page of the run, where its figures are. */}
+      <RunExclusions run={run} exclusions={exclusions} outdated={run.needs_recalculation} onPayAgain={null} />
+    </SideDrawer>
   );
 }

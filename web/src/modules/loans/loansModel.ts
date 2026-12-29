@@ -187,8 +187,9 @@ export function validateCorrection(
 
 /**
  * A loan change refused by payroll (T-0164) → the loans i18n key of the sentence saying what
- * happened and what to do: PAYROLL_BUSY (a run of that month is being processed right now, try
- * again in a moment) and LOCKED_MONTH (the month's run is APPROVED or LOCKED). Null otherwise.
+ * happened and what to do: PAYROLL_BUSY (a run, or another loan it holds, is being changed right
+ * now: try again in a moment) and LOCKED_MONTH (the run of the month, or of a later one, was sent, approved, locked or
+ * skipped). Null otherwise.
  */
 export const PAYROLL_CONFLICT_KEYS: Readonly<Record<string, string>> = {
   PAYROLL_BUSY: 'conflict.PAYROLL_BUSY',
@@ -289,7 +290,7 @@ const FIELD_ERRORS: Readonly<Record<string, string>> = {
 };
 
 /** Refusals of the loan's state, not of a field → a sentence saying what happened and what to do. */
-const REFUSALS: readonly string[] = [
+export const REFUSALS: readonly string[] = [
   'OWN_LOAN',
   'CONSENT_REQUIRED',
   'CONSENT_REFUSED',
@@ -311,16 +312,36 @@ const REFUSALS: readonly string[] = [
   'NOTHING_TO_SETTLE',
   'NOTHING_TO_RESCHEDULE',
   'TOO_MANY_CHANGES',
+  // One month of the plan (T-0279).
+  'MONTH_CLOSED',
+  'MONTH_PASSED',
+  'MONTH_HAS_INSTALLMENT',
+  'MONTH_SKIPPED',
+  'LAST_INSTALLMENT',
+  'LAST_INSTALLMENT_TOO_SMALL',
+  'ZERO_IS_SKIP',
+  'ABOVE_BALANCE',
+  'ALREADY_UNDONE',
+  'UNDO_LATER_FIRST',
+  'UNDO_TOO_LATE',
 ];
 
 /** The same code means something else on these fields: the request or the payout record, not the schedule. */
-const ABOUT: Readonly<Record<string, string>> = {
+export const ABOUT: Readonly<Record<string, string>> = {
   // A payment answers a request that is not approved any more.
   'change_request_id NOT_APPROVED': 'refused.REQUEST_NOT_APPROVED',
   'status NOT_OPEN': 'refused.REQUEST_ENDED',
   'corrections_seen STALE': 'refused.CORRECTED_MEANWHILE',
   'corrections_seen TOO_MANY': 'refused.TOO_MANY_CORRECTIONS',
+  // One month of the plan, not several chosen installments: the run that holds it was sent.
+  'installment_seq NOT_OPEN': 'refused.MONTH_NOT_OPEN',
+  'installment_seq IN_PAYROLL': 'refused.MONTH_CLOSED',
+  'amount NOTHING_CHANGED': 'refused.SAME_AMOUNT',
+  'amount OUT_OF_RANGE': 'refused.AMOUNT_RANGE',
 };
+
+/** `month` MONTH_CLOSED says more where it is about an installment that a sent run left over, not about a chosen month. */
+export const closedFor = (refused: string | null, action: 'SETTLE' | 'POSTPONE'): string | null => (refused === 'refused.MONTH_CLOSED' ? `${refused}_${action}` : refused);
 
 /** The sentence for a refused action; null = no known code (the general failure message is shown). */
 export function refusalKey(failure: Pick<ApiFailure, 'details'>): string | null {

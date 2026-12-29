@@ -37,6 +37,10 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-29 T-0278 S0 salary from a date (branch `task/T-0278-s0-salary-change`, migration 0125). Trap: the amounts on `contracts` are only those of
+  its first day; every reader goes through the macros of `people::pay_changes` with a day. Audit columns are `before_data` / `after_data`.
+  Lesson (b970-2): "unchanged" guessed from equal amounts lost a raise; read what was entered, and test a rule over time with generated
+  sequences against a model. Put the fault back once to see that the generator finds it.
 - 2026-12-29 T-0278 S0 Step 2 (branch `task/T-0278-s0-step2`, on top of #965): entry history from the audit log, `reason`, `facts.sources[]`. Trap: an audit row of a
   change holds only changed fields, so a history is read backwards from the last state; `RunEntryInput` has no default, a new field touches ~25 test literals.
 - 2026-12-28 DRAFT PR #916 T-0176 S2 server (branch `task/T-0176-s2-request-by-kind`, worktree `~/dev/wt-rep-letters-s2`,
@@ -1609,6 +1613,11 @@
 - Bench: `DEMO_EMPLOYEE_COUNT` (demo-seed-people), CI only.
 
 ## 7. Next steps (ordered)
+- T-0279 small loan fix (2026-12-29, branch `task/T-0279-loan-fixes`, no migration): `PayrollMonths::locked` is gone; `hold_runs` (locked) and
+  `read_runs` (shown only) give the runs that pay the employee, `month_plan` decides (`takes_installments`, `round_closed_months`, `left_by_a_sent_run`).
+  `can_undo` needs the reader, so `load` leaves it false: every service answer with a loan goes through `month_changes::fill_for_reader`.
+  LESSONS: "would this call succeed?" is tested without saving by a DEFERRABLE constraint trigger that raises at the commit (`sequences.rs`, `DRY_RUN`).
+  A row written and settled in one transaction has `created_at = closed_at` (both `now()`): no new column needed to know it. Old tests can assert the fault: read them.
 - T-0278 S0 (2026-12-29): the gap list and three build steps are in the card. Build Step 1 from `main` after PR #951 (T-0279 S1), once claude-orch has answered the five questions there.
 - T-0156: answer the #385 review; get #386 (measurement) closed by orch after the numbers are in the card.
 - T-0130 in REVIEW (claude-qa fast lane; claude-db sign-off on 0028 + db registry; claude-qa isolation registry;

@@ -14,6 +14,7 @@ import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage, focusRingClasses } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
+import { readAllPages } from '@/lib/apiPages';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useThemeScope } from '@/lib/themeScope';
 import { cn } from '@/lib/utils';
@@ -180,11 +181,14 @@ export function RecalculateNotice({
   );
 }
 
-/** The company's legal entities (a run is per entity). Failure leaves the list empty. */
+/** All legal entities of the company (a run is per entity). Failure leaves the list empty. */
 export function useLegalEntities() {
   const client = useApiClient();
   const pick = usePick();
-  const load = useApiLoad(() => client.GET('/v1/tenancy/legal-entities', { params: { query: { limit: 50 } } }), [client]);
+  const load = useApiLoad(async () => {
+    const all = await readAllPages((cursor) => client.GET('/v1/tenancy/legal-entities', { params: { query: { limit: 200, cursor } } }));
+    return all.data ? { data: { items: all.data }, response: all.response } : { error: all.error, response: all.response };
+  }, [client]);
   const list = load.state.status === 'ready' ? load.state.data.items : [];
   const name = (id: string | null | undefined) => {
     const entity = list.find((candidate) => candidate.id === id);

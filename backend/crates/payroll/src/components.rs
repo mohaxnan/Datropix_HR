@@ -23,7 +23,7 @@ use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, field_error, is_code, query_fai
 pub const COMPONENT_CREATED: Action = Action::new("payroll.component.create");
 pub const COMPONENT_DELETED: Action = Action::new("payroll.component.delete");
 /// Highest monthly amount of one component: 1 000 000 000 SAR.
-const MAX_AMOUNT: i64 = 100_000_000_000;
+pub(crate) const MAX_AMOUNT: i64 = 100_000_000_000;
 /// The code of the transport allowance: it has a printed name of ours ([`label`]).
 const TRANSPORT: &str = "TRANSPORT";
 
@@ -142,7 +142,7 @@ pub async fn employee_pay(
     })
 }
 
-fn valid_on(component: &PayComponent, date: NaiveDate) -> bool {
+pub(crate) fn valid_on(component: &PayComponent, date: NaiveDate) -> bool {
     component.effective_from.as_naive() <= date
         && component
             .effective_to
@@ -173,10 +173,8 @@ pub async fn create(
     }
     for (field, value) in [("name_ar", Some(name_ar)), ("name_en", name_en.as_deref())] {
         let Some(value) = value else { continue };
-        if !(1..=100).contains(&value.chars().count()) {
-            problems.push(field_error(field, "INVALID_VALUE"));
-        } else if is_reserved_name(value) {
-            problems.push(field_error(field, "RESERVED_NAME"));
+        if let Some(code) = name_problem(value) {
+            problems.push(field_error(field, code));
         }
     }
     if !(1..=MAX_AMOUNT).contains(&input.amount.halalas()) {
@@ -203,27 +201,19 @@ pub async fn create(
         return Err(AppError::not_found());
     }
     let known = known_allowances(&mut tx).await?;
-    let code = code.unwrap_or_else(|| code_for(name_ar, &known));
-    let name_en = name_en
-        .or_else(|| same_name(name_ar, &known).map(|known| known.name_en.clone()))
-        .unwrap_or_else(|| name_ar.to_owned());
-    let row = sqlx::query(
-        "INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, \
-         effective_from, effective_to) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
-         RETURNING id, employee_id, code, name_ar, name_en, amount, effective_from, effective_to, created_at",
+    let mut named = named(name_ar, name_en, &known);
+    if let Some(code) = code {
+        named.code = code;
+    }
+    let created = insert(
+        &mut tx,
+        employee_id,
+        &named,
+        input.amount.halalas(),
+        input.effective_from.as_naive(),
+        input.effective_to.map(|d| d.as_naive()),
     )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(employee_id)
-    .bind(&code)
-    .bind(name_ar)
-    .bind(&name_en)
-    .bind(input.amount.halalas())
-    .bind(input.effective_from.as_naive())
-    .bind(input.effective_to.map(|d| d.as_naive()))
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(query_failed("insert pay component"))?;
-    let created = to_component(&row).map_err(query_failed("decode pay component"))?;
+    .await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -242,6 +232,96 @@ pub async fn create(
     .await?;
     tx.commit().await?;
     Ok(created)
+}
+
+/// Why `value` cannot name an allowance.
+pub(crate) fn name_problem(value: &str) -> Option<&'static str> {
+    if !(1..=100).contains(&value.chars().count()) {
+        Some("INVALID_VALUE")
+    } else if is_reserved_name(value) {
+        Some("RESERVED_NAME")
+    } else {
+        None
+    }
+}
+
+/// The code and the names of an allowance called `name_ar`: the code the company already uses for it, else a new one;
+/// the English name as given, else the one the company gave it, else the Arabic name.
+pub(crate) fn named(name_ar: &str, name_en: Option<String>, known: &[Known]) -> Named {
+    Named {
+        code: code_for(name_ar, known),
+        name_ar: name_ar.to_owned(),
+        name_en: name_en
+            .or_else(|| same_name(name_ar, known).map(|known| known.name_en.clone()))
+            .unwrap_or_else(|| name_ar.to_owned()),
+    }
+}
+
+/// What a component is called.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Named {
+    pub code: String,
+    pub name_ar: String,
+    pub name_en: String,
+}
+
+/// Writes one component (the caller checked it and audits).
+pub(crate) async fn insert(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    named: &Named,
+    amount: i64,
+    from: NaiveDate,
+    to: Option<NaiveDate>,
+) -> Result<PayComponent, AppError> {
+    let row = sqlx::query(
+        "INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, \
+         effective_from, effective_to) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+         RETURNING id, employee_id, code, name_ar, name_en, amount, effective_from, effective_to, created_at",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .bind(&named.code)
+    .bind(&named.name_ar)
+    .bind(&named.name_en)
+    .bind(amount)
+    .bind(from)
+    .bind(to)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("insert pay component"))?;
+    to_component(&row).map_err(query_failed("decode pay component"))
+}
+
+/// Ends `component` on the day before `from`; one that starts on `from` never paid and goes (T-0278).
+pub(crate) async fn end_before(
+    tx: &mut TenantTx,
+    component: &PayComponent,
+    from: NaiveDate,
+) -> Result<(), AppError> {
+    let last = from.pred_opt().ok_or_else(AppError::internal)?;
+    let query = if last < component.effective_from.as_naive() {
+        sqlx::query(
+            "DELETE FROM payroll_pay_components WHERE tenant_id = $1 AND id = $2 AND effective_from > $3",
+        )
+    } else {
+        sqlx::query(
+            "UPDATE payroll_pay_components SET effective_to = $3 WHERE tenant_id = $1 AND id = $2",
+        )
+    };
+    let done = query
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(component.id)
+        .bind(last)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("end pay component"))?
+        .rows_affected();
+    if done == 1 {
+        Ok(())
+    } else {
+        Err(AppError::internal())
+    }
 }
 
 /// Needs `payroll.component.manage`. 404 for an unknown component. Audited. (Past payslips keep
@@ -289,7 +369,7 @@ pub async fn delete(
 
 /// A code and the names it has in the company.
 #[derive(sqlx::FromRow)]
-struct Known {
+pub(crate) struct Known {
     code: String,
     name_ar: String,
     name_en: String,
@@ -297,7 +377,7 @@ struct Known {
 
 /// The allowances of the whole company, oldest first. Held until the transaction ends: two people who
 /// add allowances at the same moment do it one after the other, so each sees the other's code.
-async fn known_allowances(tx: &mut TenantTx) -> Result<Vec<Known>, AppError> {
+pub(crate) async fn known_allowances(tx: &mut TenantTx) -> Result<Vec<Known>, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('pay_components:' || $1::text, 0))")
         .bind(tenant)
@@ -360,7 +440,10 @@ fn code_for(name_ar: &str, known: &[Known]) -> String {
         .unwrap_or_else(|| format!("PAY_{}", &hex[..26]))
 }
 
-async fn list_of(tx: &mut TenantTx, employee_id: Uuid) -> Result<Vec<PayComponent>, AppError> {
+pub(crate) async fn list_of(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+) -> Result<Vec<PayComponent>, AppError> {
     let rows = sqlx::query(
         "SELECT id, employee_id, code, name_ar, name_en, amount, effective_from, effective_to, created_at \
          FROM payroll_pay_components WHERE tenant_id = $1 AND employee_id = $2 \

@@ -1,7 +1,7 @@
 import { type RunItem, itemKey, runItems } from './payrollModel';
 import type { Payslip, RunColumn, RunColumns, RunGroupTotals } from './payrollTypes';
 import type { RowFact } from './runSelectionModel';
-import { type ColumnId, EXTRA_COLUMNS, type ExtraColumn, type TotalColumn, isItemColumn } from './tableView';
+import { type ColumnId, EXTRA_COLUMNS, type ExtraColumn, type ItemColumn, type TotalColumn, isItemColumn } from './tableView';
 
 // The run's table as a payroll officer reads it (T-0235): one column per item of the run, grouped under its bands.
 // Which earning is salary and which an addition is the server's word (`RunColumn.group`, slice 2 server): never guessed here.
@@ -42,18 +42,20 @@ export function groupedItems(
   };
 }
 
-const EXTRA_BAND: readonly ExtraColumn[] = ['gross', 'diff', 'payment'];
+const EXTRA_BAND: readonly ExtraColumn[] = ['gross', 'employer', 'diff'];
 
 /**
  * The bands with their columns, in the order they stand: each band of amounts ends with its total, and the net stands
  * last, alone, so that it can stay in view. `added` is what the reader wants beside the items, in his order: facts about
- * the employee stand first, the gross, the difference from last month and the payment method before the net.
+ * the employee stand first; the gross, the employer's share and the difference from last month before the net. `hidden`
+ * items have no column; the total of their band stays and holds them.
  */
 export function groupedColumns(
   items: Pick<GroupedItems, 'earnings' | 'deductions'> & { split?: GroupedItems['split'] },
   added: readonly ExtraColumn[],
+  hidden: readonly ItemColumn[] = [],
 ): BandColumns[] {
-  const keys = (list: readonly RunItem[]) => list.map((item) => itemKey(item)).filter(isItemColumn);
+  const keys = (list: readonly RunItem[]) => list.map((item) => itemKey(item)).filter(isItemColumn).filter((id) => !hidden.includes(id));
   const earnings: BandColumns[] = items.split
     ? [
         { band: 'fixedPay', columns: [...keys(items.split.fixedPay), 'fixedPay'] },
@@ -76,8 +78,8 @@ export function groupedColumns(
  * (`split`: not a column already), and the difference from last month, unless the run is known to have no month to
  * compare with. `previous` null = not known yet (loading or failed): the place stays, so nothing jumps.
  */
-export function extraOffered(facts: readonly RowFact[], previous: boolean | null, split = true): ExtraColumn[] {
-  return EXTRA_COLUMNS.filter((id) => (id === 'diff' ? previous !== false : id === 'gross' ? split : facts.includes(id)));
+export function extraOffered(facts: readonly RowFact[], previous: boolean | null, split = true, employer = split): ExtraColumn[] {
+  return EXTRA_COLUMNS.filter((id) => (id === 'diff' ? previous !== false : id === 'gross' ? split : id === 'employer' ? split && employer : facts.includes(id)));
 }
 
 /**
@@ -98,6 +100,7 @@ const GROUP_OF: Readonly<Record<TotalColumn, keyof RunGroupTotals>> = {
   additionTotal: 'additions',
   gross: 'gross',
   deductionTotal: 'deductions',
+  employer: 'employer',
 };
 
 /** A total column of the server's sums (of the run, or of one payslip). */

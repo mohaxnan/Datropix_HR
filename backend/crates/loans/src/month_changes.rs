@@ -17,7 +17,7 @@
 
 use std::collections::BTreeSet;
 
-use access::Caller;
+use access::{Caller, Target};
 use audit::{Action, Actor, RequestMeta};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
@@ -189,7 +189,7 @@ impl Held {
         let mut after = load(tx, self.loan.id)
             .await?
             .ok_or_else(AppError::internal)?;
-        fill_people(tx, caller, std::slice::from_mut(&mut after)).await?;
+        fill_for_reader(module, tx, caller, std::slice::from_mut(&mut after)).await?;
         self.tx.commit().await?;
         Ok(after)
     }
@@ -443,8 +443,9 @@ pub(crate) async fn shift_with_payout(
 }
 
 /// Fills [`Loan::skipped_months`], the months that read 0, and [`Loan::last_month_change`], both without names
-/// ([`fill_people`]). A month that has an installment again (a reschedule put one there) shows the installment, never
-/// a 0 beside it, and nothing is shown after the last month.
+/// ([`fill_people`]) and with `can_undo` false ([`fill_undo`]). A month that has an installment again (a reschedule put
+/// one there) shows the installment, never a 0 beside it, and nothing is shown after the last month. The money of an early
+/// payment is no installment of the month it stands in (T-0116 qa29-1).
 pub(crate) async fn fill_skipped(tx: &mut TenantTx, loans: &mut [Loan]) -> Result<(), AppError> {
     type SkipRow = (
         Uuid,
@@ -482,7 +483,7 @@ pub(crate) async fn fill_skipped(tx: &mut TenantTx, loans: &mut [Loan]) -> Resul
         let stands: Vec<&LoanInstallment> = loan
             .installments
             .iter()
-            .filter(|i| i.status != InstallmentStatus::Cancelled)
+            .filter(|i| i.status != InstallmentStatus::Cancelled && !i.early_payment)
             .collect();
         let of_loan = skips.iter().filter(|row| row.0 == loan.id);
         let skipped = of_loan
@@ -491,9 +492,7 @@ pub(crate) async fn fill_skipped(tx: &mut TenantTx, loans: &mut [Loan]) -> Resul
                 month: format_month(*month),
                 skipped_amount: Money::from_halalas(*amount),
                 counted: *counted,
-                can_undo: stands.iter().any(|i| {
-                    i.status == InstallmentStatus::Scheduled && i.added_by_skip_id == Some(*id)
-                }),
+                can_undo: false,
                 skipped_at: Timestamp::from_datetime(*at),
                 skipped_by: None,
                 skipped_by_membership_id: *by,
@@ -519,9 +518,105 @@ pub(crate) async fn fill_skipped(tx: &mut TenantTx, loans: &mut [Loan]) -> Resul
     Ok(())
 }
 
+/// What [`load`] leaves open because it depends on who reads: the names and `can_undo`. For every answer that holds loans.
+pub(crate) async fn fill_for_reader(
+    module: &Loans,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    loans: &mut [Loan],
+) -> Result<(), AppError> {
+    fill_people(tx, caller, loans).await?;
+    fill_undo(module, tx, caller, loans).await
+}
+
+/// Fills [`LoanSkippedMonth::can_undo`]: the rules of [`undo_skip`] on what is there now, without a lock. Two queries for
+/// each loan that has a skipped month whose added one is open, none for the others.
+async fn fill_undo(
+    module: &Loans,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    loans: &mut [Loan],
+) -> Result<(), AppError> {
+    let added = |loan: &Loan, skip: Uuid| {
+        let mut rows = loan.installments.iter();
+        rows.any(|i| i.status == InstallmentStatus::Scheduled && i.added_by_skip_id == Some(skip))
+    };
+    let mut open: Vec<&mut Loan> = loans
+        .iter_mut()
+        .filter(|loan| require_repaying(loan).is_ok())
+        .filter(|loan| loan.skipped_months.iter().any(|skip| added(loan, skip.id)))
+        .collect();
+    if open.is_empty() {
+        return Ok(());
+    }
+    // Not `Caller::grants`: holding it nowhere is an answer here, not a 403.
+    let manage = caller
+        .access
+        .grants(tx, &caller.principal, LOAN_MANAGE)
+        .await?;
+    if manage.is_empty() {
+        return Ok(());
+    }
+    let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
+    open.retain(|loan| own != Some(loan.employee_id));
+    let employees: BTreeSet<Uuid> = open.iter().map(|loan| loan.employee_id).collect();
+    let employees: Vec<Uuid> = employees.into_iter().collect();
+    let today = module.today();
+    let mut consents = consent::read(tx, &employees, today).await?;
+    let pay_seen = consent::PayView::of(tx, caller)
+        .await?
+        .sees_each(tx, caller, &employees)
+        .await?;
+    for loan in open {
+        let Some(subject) = people::directory::subject_of_employee(tx, loan.employee_id).await?
+        else {
+            continue;
+        };
+        if !manage.covers(&caller.principal, &Target::Subject(subject)) {
+            continue;
+        }
+        let skipped = loan.skipped_months.iter();
+        let months = skipped.map(|skip| &skip.month);
+        let rows = loan.installments.iter();
+        let rows = rows.filter(|i| i.status == InstallmentStatus::Scheduled);
+        let holders: BTreeSet<Uuid> = rows.clone().filter_map(|i| i.payroll_run_id).collect();
+        let holders: Vec<Uuid> = holders.into_iter().collect();
+        let months = months.chain(rows.map(|i| &i.due_month));
+        let from = months.filter_map(|month| parse_month(month)).min();
+        let from = from.ok_or_else(AppError::internal)?;
+        let runs = module
+            .payroll_months
+            .read_runs(tx, loan.employee_id, from, &holders)
+            .await?;
+        let schedule = Schedule::of(loan, runs)?;
+        let mut can_undo = Vec::new();
+        for skip in &loan.skipped_months {
+            let stored = Skip {
+                id: skip.id,
+                month: parse_month(&skip.month).ok_or_else(AppError::internal)?,
+                amount: skip.skipped_amount.halalas(),
+                counted: skip.counted,
+                // These two change what is written or which refusal is given, not whether it is one.
+                source: None,
+                skipped_again: false,
+            };
+            let undone = schedule.undo(&stored, today).ok();
+            can_undo.push(undone.is_some_and(|(change, _)| {
+                let after = schedule.open_after(&change);
+                // T-0233c: nothing that turns on the wage for a reader who may not see it.
+                !pay_seen.contains(&loan.employee_id) || !consents.with_open(loan, after).1
+            }));
+        }
+        for (skip, can_undo) in loan.skipped_months.iter_mut().zip(can_undo) {
+            skip.can_undo = can_undo;
+        }
+    }
+    Ok(())
+}
+
 /// The names of who skipped and changed months, for readers with loan rights. In the employee's view of his own loan
 /// they stay out (T-0279); so does a user without an employee record.
-pub(crate) async fn fill_people(
+async fn fill_people(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     loans: &mut [Loan],

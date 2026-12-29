@@ -11,6 +11,7 @@ import { entryRefusalOf, newEntryKey } from '../entryMonth';
 import { PAYROLL_MAX_PAGE, payrollApi } from '../payrollApi';
 import { PRIOR_OVERPAYMENT, entryServerErrors, formatSar, sarInputValue } from '../payrollModel';
 import type { PayrollRun, RunEntry, StopEntry } from '../payrollTypes';
+import { RiyalText } from '../RiyalText';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { FinishPanel, type Pending, finishLabel, seenOf, useFinishMove } from './HalfMoves';
 import { cameFrom, couldStay, laterMonths, partOf, restOf, unfinishedSource } from './sendingModel';
@@ -140,7 +141,7 @@ export function MoveEntryDialog({
   return (
     <FormDialog
       title={t('move.title', { name: label })}
-      description={half ? undefined : t('move.lead', { amount: say(whole), month: monthLabel(run.month) })}
+      description={half ? undefined : <RiyalText>{t('move.lead', { amount: say(whole), month: monthLabel(run.month) })}</RiyalText>}
       saving={saving || finishing.saving}
       failure={half ? finishing.failure : failure}
       denied={t('amountsRight.denied')}
@@ -211,8 +212,12 @@ export function MoveEntryDialog({
           {target && 'stays' in typed ? (
             <InlineMessage tone="info">
               <ul className="flex list-disc flex-col gap-1 ps-5">
-                <li>{part ? t('move.effect.stays', { amount: say(typed.stays), month: monthLabel(run.month) }) : t('move.effect.nothing', { month: monthLabel(run.month) })}</li>
-                <li>{t('move.effect.rest', { amount: say(whole - typed.stays), month: monthLabel(target.month) })}</li>
+                <li>
+                  <RiyalText>{part ? t('move.effect.stays', { amount: say(typed.stays), month: monthLabel(run.month) }) : t('move.effect.nothing', { month: monthLabel(run.month) })}</RiyalText>
+                </li>
+                <li>
+                  <RiyalText>{t('move.effect.rest', { amount: say(whole - typed.stays), month: monthLabel(target.month) })}</RiyalText>
+                </li>
                 {hasFiles(entry) ? <li>{t(part ? 'move.effect.filesPart' : 'move.effect.filesAll')}</li> : null}
                 {entry.code === PRIOR_OVERPAYMENT ? <li>{t('move.effect.consent')}</li> : null}
               </ul>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MOCK_ORG_UNITS } from '@/mocks/peopleData';
+import { TYPED_HUNDREDTHS } from '@/test/typedNumbers';
 import {
   contractServerErrors,
   contractTotal,
@@ -24,6 +25,15 @@ describe('contract form', () => {
     expect(parseRiyals('abc')).toBeNull();
     expect(halalasToRiyals(800050)).toBe('8000.50');
     expect(halalasToRiyals(800000)).toBe('8000');
+  });
+
+  it.each(TYPED_HUNDREDTHS)('a salary typed as %s is read right or refused', (typed, halalas) => {
+    for (const field of ['basic_salary', 'housing_allowance', 'other_allowances'] as const) {
+      const values = { ...emptyContractValues('2026-01-01'), basic_salary: '9000', [field]: typed };
+      expect(validateContract(values)[field]).toBe(halalas === null ? 'people:contractForm.error.money' : undefined);
+      if (halalas !== null) expect(toContractInput(values)[field]).toBe(halalas);
+      else expect(contractTotal(values)).toBeNull();
+    }
   });
 
   it('checks type/end date, probation, hours and amounts like the server', () => {
@@ -61,6 +71,8 @@ describe('contract form', () => {
       end_date: 'people:form.error.invalid',
       probation_end_date: 'people:contractForm.error.probationTooLong',
     });
+    // Its pay changes from a date (T-0278): the sentence says where the new salary is entered.
+    expect(contractServerErrors([{ field: 'housing_allowance', code: 'PAY_CHANGED_FROM_DATE' }])).toEqual({ housing_allowance: 'people:contractForm.error.payDated' });
   });
 });
 

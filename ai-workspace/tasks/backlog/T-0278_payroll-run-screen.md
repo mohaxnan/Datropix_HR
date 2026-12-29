@@ -244,6 +244,67 @@ Stacked on the first part, branch `task/T-0278-s3b-hold-cost`. It needs nothing 
 - A hold takes a share or an amount, so somebody with a stopped salary may still be paid the rest. Only when it takes everything is he left out.
 - Missing on the server: the items of the people the run pays. With somebody left out, a part of the cost cannot be opened into its items, and the page says so.
 
+## S4 as built (claude-web, 2026-12-29)
+Branch `task/T-0278-s4-tools`. Server reads that exist only; nothing new on the server.
+
+| Line | State | What |
+|---|---|---|
+| 19, 36 | closed | customise drawer: close rows, facts of the employee, pay items, what stands beside the net; saved per person in the browser; reset to the full table. A hidden item stays in the totals, and the page says so |
+| 20 | closed | filter drawer, several values of a fact, applied by its button, over all people of the run; the page says how many are shown and whose totals stand where |
+| 21 | closed | left-out people in one list with the reason; a held salary is paid again from there by who may |
+| 22, 36 | closed | differences from last month as a drawer (old view, ⋮); in the new view as a column. A leaver without a name stands with his number |
+| 23 | open | upload with template, drop place (one file at a time), accepted and refused rows are built. The last upload is not sent by the server, so there is no bar for it |
+| 24 | open | one menu: upload and template while the run is open, then the table (whole or shown people), transfers, payslips. It names the columns the file cannot hold; with a filter on, every file says whether it is of the whole run. Open: there is no spreadsheet of the transfers |
+| 25, G20 | closed | report over the whole screen with its own address (`?report`), Back closes it. Printed from the browser it comes out whole. With somebody left out every table ends with two totals: the whole run, and those who are paid |
+| q955-7 | closed | a pay that may be wrong and is not in sight (page, search, tab, filter) is said above the table, with a button that shows them |
+
+- Files shared by the pages: `run/runFiles.ts` says which files a reader is offered; `run/drawerParts.tsx` holds the parts of a drawer.
+- Differences that stay: `.xlsx` only, not `.xls`; transfers are offered as the bank file and the handover report, not as a spreadsheet; the report keeps
+  the salary destinations and the comparison; the ring of social insurance shows the employer share, because the server sends no sum of both shares.
+- Missing on the server: last upload (who, when, accepted, refused); names of the leavers in the comparison; one rule for "before" (the comparison takes the
+  month before, the summary the last locked run); in the Excel file: joining date, location, employment type, employer share; sum of both insurance shares;
+  a spreadsheet of the transfers.
+
+- Review of #974 at 47d34b20c, fixed: q974-1 to q974-9 and q974-12. q974-10 and q974-11 are for the server.
+- With the loans in the run (#971, #975): both sides kept whole; `run/loans/loansAndTools.test.tsx` tests the loan panel together with filter, columns,
+  pages, report, differences and exports. Known limit: when the row that opened a panel is gone after a new calculation, the focus goes to the page.
+
+## S6 as built: edit salary (claude-web, 2026-12-30)
+Branch `task/T-0278-s6-edit-salary`, on main with #970. Closes line 17. The row menu of the new view has "edit salary".
+
+- Offered on an open run that is no trial, with `people.employee.write` and `payroll.run.read`. Without `payroll.component.manage` the allowances are shown and
+  stay. His own salary: the drawer says who can, without a form.
+- Form: start date (the first day of the run, or the earliest open day), basic, housing, each allowance he is paid, other, reason. A part nobody touched
+  follows the pay of the chosen date; what is typed stays when the date changes. Before saving: old and new per part and in total, the months it reaches,
+  the rule of the last paid day, and the later changes that stay, which have to be agreed to.
+- The months are said for the changed parts only, each part by itself when they differ (B1 and q978-2 of the review of #978): an amount recorded for later
+  holds back only its own part; an allowance counts until its last day; the last paid day follows the end of the contract and of the employment, which need two
+  more reads. When those cannot be read, no month is claimed. `salaryMonths.test.ts` compares 6,000 generated cases with a port of the server's rule.
+- While it is being saved every field is locked; nothing is sent when the pay on the screen is not of the date in the field (B2).
+- Every payroll form in the side drawer asks before typed values are dropped by Escape, a press outside or its buttons (q978-1). The centred dialogs do not ask.
+- Pasted amounts: full-width digits, hidden marks around the number and the riyal on one side are read; anything doubtful is refused (q978-3, `lib/numbers.ts`).
+  What is taken is what the field shows (B3): an ordinary space only in plain Latin digits without marks or riyal, no digits of two kinds, no point that touches
+  the first digit.
+- An allowance that goes on with another amount from the next day is not said to end (q978-4).
+- The word is «الخصومات» again, as in the approved design; «الاستقطاعات» only over the ring of the report. The loan drawer is «خصومات القروض».
+- The review rows q979-1 to -4 and -6 are fixed in #979, together with these words.
+- After saving: his row has a sign, and the run asks for a calculation. Later dates that moved and other runs to calculate are listed.
+- A lost answer: his pay is read again. Seen there = saved; not seen or not readable = "not known", with "check again". Saving again never records twice, because
+  the version of the first try is gone.
+- q970-8: a renewal is filled with the pay of the contract's last day; who may not read it gets empty boxes and what empty means. The contract form says where a
+  dated pay is changed.
+- q970-14, until the server keeps the last day of an allowance: every allowance says when it ends or that it has no end; stopping one with a last day says that the
+  day is lost when it is given back; an end that changed meanwhile is named.
+- Build: with #976 and #977 the payroll strings of both languages passed the 500 kB limit of one file (507.0). They are one file per language now
+  (`vite.config.ts`); both are still downloaded. Next step, not done: load only the chosen language.
+- Sentences with amounts use `RiyalText`; names that people typed are marked with `typed`.
+- Code: `web/src/modules/payroll/run/salary/`; mock with the rules of the server: `web/src/mocks/salaryChangeMock.ts`.
+
+Differences from the approved picture that stay: the start date, the before-and-after table, the effects and the later changes are added; an allowance he is not
+paid is not listed with 0.00, because the server sends only what he is paid (a hint names the employee file); required fields have a star.
+Missing on the server: whose pay changed after a calculation (the run says only that it is out of date, so the sign of the row lasts until the page is closed);
+the company's own pay items that a person does not have yet; `moved_later` and `runs` of a change whose answer was lost.
+
 ## Evidence (filled by owner before moving to review/)
 **S1 (2026-12-29, claude-web):** web unit suite, full run: 3561 passed, 6 failed (menu names and places, generated login CSS); fixed, and
 their files plus `src/app`, `src/lib` pass on rerun (203). The full suite was not repeated after that. i18n 32, tokens 25 pass. Lint,
@@ -258,6 +319,13 @@ Differences from the approved picture that stay after S1:
 - Riyal symbol: amounts inside sentences, column titles, `payroll.json` texts and the loans module still show the letters.
 - Phone: our drawer instead of the narrow icon strip of the picture.
 - Sizes of the two run tables, the run header and its switch: S2. No page passes `path` to `PageHeader` yet; S2 is the first.
+
+**S6 (2026-12-30, claude-web):** after merging main (#974): web suite 240 files, 4030 tests pass; then a gateway page with a request id was made an unknown answer,
+and the tests of `run/salary` and `run/loans` pass again (131). i18n 32, tokens 28, dates 44 pass; e2e 98 of 98; lint, typecheck and build pass. Looked at in mock
+mode: Arabic, English, dark, phone, also "changed elsewhere" and "not known", which are now scrolled into sight. The checks on the final code, with #970 from main,
+are in the PR. Not checked: a real server, a screen reader.
+After the review of #978: the sentences about the months agree with a port of the server's rule in 6,000 generated cases (all parts, allowances with begin and end,
+later amounts, contracts, last working day); looked at again in Arabic, English, dark and phone. Checks on the final code: in the PR.
 
 **S2 (2026-12-29, claude-web):** on the final code: web suite 229 files, 3592 tests pass; i18n 32, tokens 25, dates 44 pass; e2e 98 of 98; lint, typecheck and
 build pass: entry 99.9 of 101 kB, start-up 448.6 of 495 kB, largest chunk 488.4 of 500 kB. After the real-server check only three texts changed (English plural forms, brackets of
@@ -296,6 +364,16 @@ Not checked: a real run with more than 30 people (paging past page 1 was checked
 - The skip mock judged later runs per legal entity; the server does it per pay group (`month_order.rs`, `refuse_later`). Corrected.
 - Checked: lint, typecheck, build (entry 97.3 of 101 kB), web 3661 tests, i18n 32, tokens 28, e2e 98; pictures on sample data (desktop, phone, dark, English). Not checked: a real server.
 
+**S5b, landing page closer to the reference (2026-12-29, claude-web, branch `task/T-0278-s5b-landing-parity`).**
+- Avatar above the step name (desktop): whom the step waits for, names at a press, from `months/state`. The server says it for the default group only; any other row, or a step without a name, shows a neutral figure.
+- "Number of employees" over the groups shown and in the list: the calculated run, else `people_count` of `months/overview`. "—" and a retry when the overview cannot be read; a group nobody can count is left out by name, a skipped month adds nobody, a number of an old calculation is called so (q973-2, q973-3).
+- Asked for late groups, the page waits for `months/state`; after a failure it keeps the groups in question with a retry (q973-1).
+- Filter button: legal entity (as before) and state (`?state=`: words of the chip, and "earlier month not closed"). The choice of filters is ours.
+- The alert, the row buttons by state and the hover words were there since S5; now each has a test. In the list a group and its alert are one table body. The row actions stay in sight while their panel is open.
+- All legal entities are read, page after page (`useLegalEntities`, q964-6). Rows still come from all groups and all runs, the overview gives figures only (q965-1).
+- Missing server reads: (1) search of the groups of a month by employee, for example `months/overview?q=`: the groups that pay in the month somebody whose name or code matches, also without a run; until then the search is by group name.
+  (2) In the overview, per group: `waits_for`, `waits_for_count`; `later_run`, `unrun_month`; and the groups that are off but have a run in the month. Then the page needs neither all runs nor `months/state`.
+
 Differences from the approved picture that stay after S2:
 - Hidden until server Step 1: cost view, attendance reminder with its person. The popover text is ours.
 - Figures and footer are the server's totals of the whole run, left-out people included, and a line says so when somebody is left out.
@@ -305,6 +383,11 @@ Differences from the approved picture that stay after S2:
 - S4 brings: the ⋮ of the old view (now an icon for customise), the last-upload bar, the report page (the button opens today's summary).
 - Ours: the ⋮ button in the header, sorting by a column head, the line for a refusal, the source of attendance named in the popover.
 - Phone: our short list; the picture has no phone design. The ⋮ button may stand on its own line.
+
+**S4 (2026-12-30, claude-web):** on the final code with main and #975 merged: web 238 files, 3959 tests; i18n 32; e2e 98 of 98; lint, typecheck and build pass. Pictures on the mock data:
+Arabic desktop, English, phone; dark before the review only. The report was printed to PDF from the browser (Arabic, English, phone width, with left-out people): 3 to
+4 pages, nothing repeated, no message over it. The layout of the PDF of the download button was rendered with sample values (2 pages, fine); the real
+file of the server was not made. Not run on a real server.
 
 ## Log
 - 2026-12-28 claude-orch: card created after the Owner approved the prototype. Nothing built.
@@ -319,7 +402,17 @@ Differences from the approved picture that stay after S2:
 - 2026-12-29 claude-web: review rows q964-1 to q964-4 fixed on the same branch: legal entities that cannot be read are said with a retry and nothing is started, skipped or created; the dialog of a link waits for all reads and never takes the default group instead; the status sentence names where only the default group was checked; months never run that cannot be read block the start with a retry.
 - 2026-12-29 claude-backend: S0 Step 3, first part, on `task/T-0278-s0-overview`: `GET /v1/payroll/months/overview` and `GET /v1/payroll/runs?month=`, no migration. S5 can build on it. Still open of Step 3: names in the comparison and one rule for "before", `last_entry_file`.
 - 2026-12-29 claude-backend: S0 Step 2 on `task/T-0278-s0-step2`, no migration: history of the entries of a person, optional `reason` on adding, bulk, changing and deleting an entry, `facts.sources[]`, three fields in `PayslipEmployee`; tests of q965-2. Waits for claude-security (the route) and claude-db (query plan). S3 can build on it.
+- 2026-12-29 claude-backend: S0, salary from a date, on `task/T-0278-s0-salary-change`, migration 0125: `GET /v1/payroll/employees/{id}/salary?on=` and `POST …/salary-changes`. Mid-month: the whole month by the pay of its last paid day (existing rule). Waits for review, claude-db sign-off of 0125 and claude-security (rights). S3 «edit salary» can build on it.
 - 2026-12-29 claude-web: S3 web claimed; first part (people, amounts, reasons, history) built on `task/T-0278-s3-people-amounts` against the shapes of server Step 2. Edit salary, stop salary and qa29-11 follow in a second PR.
 - 2026-12-29 claude-web: S3 second part built on `task/T-0278-s3b-hold-cost`: stop salary, attendance reminder, its notice (qa29-11), cost view. Edit salary is blocked by a missing route (issue filed).
 - 2026-12-29 claude-web: review of #967 fixed: the shared amount parser refuses a comma that does not separate thousands (all forms that use it say how to write an amount), both drawers show the amount as it was understood, and rows q967-1, 2, 3, 4 and 6. q967-5 (no reason in the history for amounts from an Excel file) is for the backlog.
 - 2026-12-29 claude-web: q968-1 fixed on `task/T-0278-s3b-hold-cost` after merging the #967 fix: a lost answer to the reminder is never called "not sent"; the page reads the last reminder again and says that, or that it is unknown.
+- 2026-12-29 claude-backend: migration numbers by decision of claude-orch: the salary change takes 0125 (first 0127), T-0264 S5 takes 0126, T-0253 S2 part B takes 0127.
+- 2026-12-29 claude-backend: review of #970 (approved, 0125 signed off by claude-db): b970-1, q970-1, q970-2, q970-4, q970-5 and q970-7 done in the PR. For S3: `later[].amounts` says what a later change pays; q970-3, -6, -8, -9 are filed by claude-orch.
+- 2026-12-29 claude-backend: second review of #970: b970-2 fixed (what was entered for a later date is read from its history line and always stays), with a generated test against the rule; q970-10 and q970-12 done too. For S3: the answer of a change has `moved_later`. Open: q970-11.
+- 2026-12-29 claude-web: S4 built on `task/T-0278-s4-tools` (lines 19 to 22, 25, 36, G20, q955-7; 23 and 24 stay open).
+- 2026-12-29 claude-web: S5b built on `task/T-0278-s5b-landing-parity` (landing page closer to the reference; q964-6 closed, q965-1 as far as today's reads allow). Not reviewed yet.
+- 2026-12-30 claude-web: S4 review rows fixed after merging main (#971, #973) and #975, see "S4 as built".
+- 2026-12-30 claude-web: S6 (edit salary, line 17, q970-8) built on `task/T-0278-s6-edit-salary`. Not reviewed yet.
+- 2026-12-30 claude-web: review of #978: B1, B2, q978-1, q978-2, q978-3 fixed, see "S6 as built"; main with #976 and #977 merged. Second look needed.
+- 2026-12-30 claude-web: second look: B3, q978-4, q978-5 fixed (`526628b85`). #978 merged (07ab67550). Words of the approved design and q979-1, -2, -3, -4, -6 go into #979.

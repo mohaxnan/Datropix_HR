@@ -29,6 +29,17 @@ type Task = { what: 'edit' | 'stop' | 'resume' | 'join'; name: CompanyEntryName;
  */
 export function EntryNamesPage() {
   const { t } = usePayrollTranslation();
+  return (
+    <>
+      <PageHeader title={t('names.title')} subtitle={t('names.subtitle')} />
+      <EntryNames />
+    </>
+  );
+}
+
+/** The names themselves; with `kind` those of one kind only, in cards, for the payroll settings (T-0280 S1). */
+export function EntryNames({ kind }: { kind?: 'ADDITION' | 'DEDUCTION' }) {
+  const { t } = usePayrollTranslation();
   const client = useApiClient();
   const { state, reload, setData } = useApiLoad(() => payrollApi.companyNames(client), [client]);
   const [shown, setShown] = useState<Shown>('current');
@@ -70,8 +81,9 @@ export function EntryNamesPage() {
   }
 
   const all = state.status === 'ready' ? state.data.items : [];
+  const listed = kind ? all.filter((item) => item.kind === kind) : all;
   const key = nameKey(search);
-  const found = all.filter((item) => nameContains(item, key));
+  const found = listed.filter((item) => nameContains(item, key));
   const lists = { current: found.filter((item) => !item.stopped_at), stopped: found.filter((item) => item.stopped_at) };
   const rows = lists[shown];
   /** The names `name` can be joined into: the server takes one of the same kind that is in use. */
@@ -79,7 +91,6 @@ export function EntryNamesPage() {
 
   return (
     <>
-      <PageHeader title={t('names.title')} subtitle={t('names.subtitle')} />
       <div ref={doneRef} role="status" aria-live="polite" tabIndex={-1} className="outline-none">
         {done ? (
           <InlineMessage tone="success" className="mb-4">
@@ -87,47 +98,55 @@ export function EntryNamesPage() {
           </InlineMessage>
         ) : null}
       </div>
-      {state.status === 'loading' ? (
-        <LoadingState lines={6} />
-      ) : state.status === 'failed' ? (
-        <ApiFailureState failure={state.failure} onRetry={reload} />
-      ) : all.length === 0 ? (
-        <EmptyState
-          icon={TagsIcon}
-          title={t('names.emptyTitle')}
-          description={t('names.empty')}
-          action={
-            <Button asChild variant="outline">
-              <Link href={PAYROLL_PATHS.runs}>{t('names.openRuns')}</Link>
-            </Button>
-          }
-        />
-      ) : (
-        <>
-          <Field label={t('names.search')} className="mb-4 max-w-sm">
-            {(control) => <Input {...control} type="search" value={search} onChange={(event) => setSearch(event.target.value)} />}
-          </Field>
-          <FilterTabs
-            label={t('names.filter')}
-            tabs={(['current', 'stopped'] as const).map((tab) => ({ key: tab, label: t(`names.${tab}`, { n: lists[tab].length }) }))}
-            value={shown}
-            onChange={setShown}
+      <div className={kind ? 'flex flex-col rounded-card border border-border bg-card p-4 md:p-6' : 'contents'}>
+        {kind ? (
+          <div className="mb-4">
+            <h2 className="text-lg font-semibold">{t(`paySettings.items.${kind}`)}</h2>
+            <p className="text-sm text-muted-foreground">{t('paySettings.items.about')}</p>
+          </div>
+        ) : null}
+        {state.status === 'loading' ? (
+          <LoadingState lines={6} />
+        ) : state.status === 'failed' ? (
+          <ApiFailureState failure={state.failure} onRetry={reload} />
+        ) : listed.length === 0 ? (
+          <EmptyState
+            icon={TagsIcon}
+            title={t('names.emptyTitle')}
+            description={t('names.empty')}
+            action={
+              <Button asChild variant="outline">
+                <Link href={PAYROLL_PATHS.runs}>{t('names.openRuns')}</Link>
+              </Button>
+            }
           />
-          {rows.length > 0 ? (
-            <NamesTable rows={rows} all={all} mayJoin={(name) => othersOf(name).length > 0} onTask={open} />
-          ) : (
-            <EmptyState
-              icon={TagsIcon}
-              title={t('names.noneTitle')}
-              description={t(key ? 'names.noneSearch' : shown === 'stopped' ? 'names.noneStopped' : 'names.noneCurrent')}
+        ) : (
+          <>
+            <Field label={t('names.search')} className="mb-4 max-w-sm">
+              {(control) => <Input {...control} type="search" value={search} onChange={(event) => setSearch(event.target.value)} />}
+            </Field>
+            <FilterTabs
+              label={t('names.filter')}
+              tabs={(['current', 'stopped'] as const).map((tab) => ({ key: tab, label: t(`names.${tab}`, { n: lists[tab].length }) }))}
+              value={shown}
+              onChange={setShown}
             />
-          )}
-          {rows.some((item) => item.kind === 'DEDUCTION') ? (
-            <p className="mt-3 max-w-prose text-sm text-muted-foreground">{t('names.basis')}</p>
-          ) : null}
-        </>
-      )}
-      {state.status === 'ready' ? <ListedNames /> : null}
+            {rows.length > 0 ? (
+              <NamesTable rows={rows} all={all} showKind={!kind} mayJoin={(name) => othersOf(name).length > 0} onTask={open} />
+            ) : (
+              <EmptyState
+                icon={TagsIcon}
+                title={t('names.noneTitle')}
+                description={t(key ? 'names.noneSearch' : shown === 'stopped' ? 'names.noneStopped' : 'names.noneCurrent')}
+              />
+            )}
+            {rows.some((item) => item.kind === 'DEDUCTION') ? (
+              <p className="mt-3 max-w-prose text-sm text-muted-foreground">{t('names.basis')}</p>
+            ) : null}
+          </>
+        )}
+      </div>
+      {state.status === 'ready' ? <ListedNames kind={kind} /> : null}
       {task?.what === 'edit' ? (
         <EditNameDialog
           name={task.name}
@@ -164,12 +183,15 @@ export function EntryNamesPage() {
 function NamesTable({
   rows,
   all,
+  showKind,
   mayJoin,
   onTask,
 }: {
   rows: readonly CompanyEntryName[];
   /** Every name, to say into which one a joined name went. */
   all: readonly CompanyEntryName[];
+  /** false: every row is of one kind, and the page says which. */
+  showKind: boolean;
   mayJoin: (name: CompanyEntryName) => boolean;
   onTask: (task: Task) => void;
 }) {
@@ -182,7 +204,7 @@ function NamesTable({
         <thead className="bg-muted text-muted-foreground">
           <tr>
             <th scope="col" className={thClasses}>{t('names.col.name')}</th>
-            <th scope="col" className={`${thClasses} max-md:hidden`}>{t('names.col.kind')}</th>
+            {showKind ? <th scope="col" className={`${thClasses} max-md:hidden`}>{t('names.col.kind')}</th> : null}
             <th scope="col" className={`${thClasses} max-md:hidden`}>{t('names.col.used')}</th>
             <th scope="col" className={`${thClasses} max-md:hidden`}>{t('names.col.last')}</th>
             <th scope="col" className={thClasses}>{t('names.col.actions')}</th>
@@ -213,12 +235,16 @@ function NamesTable({
                   ) : null}
                   {/* The columns that a phone has no room for. */}
                   <span className="mt-1 block font-normal text-muted-foreground md:hidden">
-                    {t(`kind.${name.kind}`)}
-                    <br />
+                    {showKind ? (
+                      <>
+                        {t(`kind.${name.kind}`)}
+                        <br />
+                      </>
+                    ) : null}
                     {month ? t('names.usedPhone', { n: name.entry_count, month }) : t('names.notUsed')}
                   </span>
                 </th>
-                <td className={`${tdClasses} max-md:hidden`}>{t(`kind.${name.kind}`)}</td>
+                {showKind ? <td className={`${tdClasses} max-md:hidden`}>{t(`kind.${name.kind}`)}</td> : null}
                 <td className={`${tdClasses} tabular-nums max-md:hidden`}>{name.entry_count}</td>
                 <td className={`${tdClasses} max-md:hidden`}>{month ?? t('names.notUsed')}</td>
                 <td className={tdClasses}>
@@ -245,11 +271,11 @@ function NamesTable({
 }
 
 /** The types every company has: shown, so that nobody writes one of them again. */
-function ListedNames() {
+function ListedNames({ kind }: { kind?: 'ADDITION' | 'DEDUCTION' }) {
   const { t } = usePayrollTranslation();
   const lineLabel = useLineLabel();
   return (
-    <section aria-labelledby="listed-names" className="mt-8 flex flex-col gap-3">
+    <section aria-labelledby="listed-names" className={kind ? 'mt-7 flex flex-col gap-3 rounded-card border border-border bg-card p-4 md:p-6' : 'mt-8 flex flex-col gap-3'}>
       <div>
         <h2 id="listed-names" className="text-lg font-semibold">
           {t('names.listed.title')}
@@ -257,7 +283,7 @@ function ListedNames() {
         <p className="text-sm text-muted-foreground">{t('names.listed.hint')}</p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:max-w-3xl">
-        {(['ADDITION', 'DEDUCTION'] as const).map((kind) => (
+        {(kind ? [kind] : (['ADDITION', 'DEDUCTION'] as const)).map((kind) => (
           <div key={kind} className="rounded-card border border-border bg-card p-4">
             <h3 id={`listed-${kind}`} className="text-sm font-semibold">
               {t(`names.listed.${kind}`)}

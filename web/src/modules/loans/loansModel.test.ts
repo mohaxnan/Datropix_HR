@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PERMISSION } from '@/lib/permissions';
-import { EMPTY_LOAN_FORM, EMPTY_PAYMENT, installmentPlan, loanActions, parseCount, refusalKey, repaidPercent, validateLoan, validatePayment } from './loansModel';
+import { loansResources } from '@datropix/i18n/loans';
+import { ABOUT, EMPTY_LOAN_FORM, EMPTY_PAYMENT, installmentPlan, loanActions, parseCount, REFUSALS, refusalKey, repaidPercent, validateLoan, validatePayment } from './loansModel';
 import type { LoanInstallment, LoanStage } from './loanTypes';
 
 describe('installment plan', () => {
@@ -82,6 +83,19 @@ describe('helpers', () => {
     expect(refusalKey({ details: [{ field: 'status', code: 'ALREADY_DISBURSED' }] })).toBe('refused.ALREADY_DISBURSED');
     expect(refusalKey({ details: [{ field: 'month', code: 'PAYROLL_BUSY' }] })).toBe('conflict.PAYROLL_BUSY');
     expect(refusalKey({ details: [{ field: 'x', code: 'SOMETHING_NEW' }] })).toBeNull();
+  });
+
+  // Several changes are saved one after the other: a sentence may stand above a list of what was saved (T-0279 S2d F1).
+  it('no refusal says that nothing was saved, whatever its code', () => {
+    const keys = [...REFUSALS.map((code) => `refused.${code}`), ...Object.values(ABOUT), 'refused.MONTH_CLOSED_SETTLE', 'refused.MONTH_CLOSED_POSTPONE', 'conflict.PAYROLL_BUSY', 'conflict.LOCKED_MONTH'];
+    const claims = /لم (يُحفظ|يُسجَّل|يُؤجَّل|يتغيّر) (أي )?شيء|لم تُحفظ أي|nothing (new )?(was|has been) |not anything|no change was/i;
+    for (const texts of Object.values(loansResources) as Array<Record<string, unknown>>)
+      for (const key of keys) {
+        const [part, code] = key.split('.') as [string, string];
+        const text = (texts[part] as Record<string, string>)[code];
+        expect(text, key).toBeTruthy();
+        expect(text, key).not.toMatch(claims);
+      }
   });
 });
 

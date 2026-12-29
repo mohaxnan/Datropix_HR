@@ -7,6 +7,7 @@ import { focusRingClasses } from '@/components/ui/field';
 import type { ApiFailure } from '@/lib/apiResult';
 import { useThemeScope } from '@/lib/themeScope';
 import { cn } from '@/lib/utils';
+import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 
 // The narrow drawer of the run page (T-0278 S3): a person, one amount, and the forms that change it. One opened from
@@ -22,6 +23,7 @@ export function SideDrawer({
   onClose,
   locked = false,
   action,
+  footer,
   children,
 }: {
   title: string;
@@ -36,6 +38,8 @@ export function SideDrawer({
   locked?: boolean;
   /** Beside the last button. */
   action?: ReactNode;
+  /** Its own buttons instead of the last one. */
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = usePayrollTranslation();
@@ -71,8 +75,9 @@ export function SideDrawer({
           }}
         >
           <OverAnother.Provider value>
-            <div className="flex min-h-0 grow flex-col gap-4 overflow-y-auto *:shrink-0 px-5.5 py-4.5">
-              <div className="flex items-start justify-between gap-3">
+            <div className="flex min-h-0 grow flex-col gap-4 overflow-y-auto *:shrink-0 px-5.5 pb-4.5">
+              {/* The title and the way out stay while a long list is scrolled. */}
+              <div className="sticky top-0 z-10 -mx-5.5 flex items-start justify-between gap-3 bg-card px-5.5 pt-4.5 pb-2">
                 <div className={cn('min-w-0 pt-0.5', hideTitle && !description && 'sr-only')}>
                   <DialogPrimitive.Title className={cn('text-lg font-semibold wrap-anywhere', hideTitle && 'sr-only')}>{title}</DialogPrimitive.Title>
                   {description ? <DialogPrimitive.Description className="mt-1 text-sm text-muted-foreground">{description}</DialogPrimitive.Description> : null}
@@ -88,10 +93,14 @@ export function SideDrawer({
               {children}
             </div>
             <div className="flex flex-wrap items-center gap-2 border-t border-border px-5.5 py-4.5">
-              <Button type="button" variant="outline" className="max-md:h-11" disabled={locked} onClick={onClose}>
-                {t(back ? 'drawer.back' : 'drawer.close')}
-              </Button>
-              {action}
+              {footer ?? (
+                <>
+                  <Button type="button" variant="outline" className="max-md:h-11" disabled={locked} onClick={onClose}>
+                    {t(back ? 'drawer.back' : 'drawer.close')}
+                  </Button>
+                  {action}
+                </>
+              )}
             </div>
           </OverAnother.Provider>
         </DialogPrimitive.Content>
@@ -179,6 +188,7 @@ export function DrawerForm({
   submitLabel,
   submitDisabled = false,
   hideCancel = false,
+  unsaved,
   children,
 }: {
   title: string;
@@ -194,14 +204,28 @@ export function DrawerForm({
   submitDisabled?: boolean;
   /** It is saved already: nothing is left to cancel. */
   hideCancel?: boolean;
+  /** Something typed would be lost by closing. Left out: anything that was typed or chosen since it opened. */
+  unsaved?: boolean;
   children?: ReactNode;
 }) {
   const { t } = usePayrollTranslation();
   const form = useRef<HTMLFormElement>(null);
   const over = useContext(OverAnother);
+  const [touched, setTouched] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const asks = !hideCancel && (unsaved ?? touched);
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!(await onSubmit())) return;
+    const at = document.activeElement;
+    const wrong = await onSubmit();
+    if (!wrong) {
+      // The fields are locked while it is saved, and a locked field loses the focus: it goes back to where it was.
+      requestAnimationFrame(() => {
+        const lost = document.activeElement === document.body || document.activeElement?.contains(form.current);
+        if (lost && at instanceof HTMLElement && form.current?.contains(at)) at.focus({ preventScroll: true });
+      });
+      return;
+    }
     const from = document.activeElement;
     requestAnimationFrame(() => {
       const moved = document.activeElement !== from && form.current?.contains(document.activeElement);
@@ -209,14 +233,32 @@ export function DrawerForm({
     });
   }
   return (
-    <SideDrawer title={title} description={description} back={over && !hideCancel} locked={saving} onClose={onClose}>
-      <form ref={form} noValidate onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
+    <SideDrawer title={title} description={description} back={over && !hideCancel} locked={saving} onClose={() => (asks ? setLeaving(true) : onClose())}>
+      <form ref={form} noValidate onChange={() => setTouched(true)} onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
         {failure ? <SaveFailureMessage failure={failure} denied={denied} /> : null}
         {children}
         <Button type="submit" className="mt-1 w-full max-md:h-11" disabled={saving || submitDisabled}>
           {saving ? (savingLabel ?? t('drawer.saving')) : submitLabel}
         </Button>
       </form>
+      {leaving ? (
+        <FormDialog
+          title={t('drawer.leave.title')}
+          description={t('drawer.leave.text')}
+          saving={false}
+          failure={null}
+          hasErrors={false}
+          dismissLabel={t('drawer.leave.stay')}
+          submitLabel={t('drawer.leave.go')}
+          submitVariant="destructive"
+          onClose={() => setLeaving(false)}
+          onSubmit={() => {
+            setLeaving(false);
+            onClose();
+            return false;
+          }}
+        />
+      ) : null}
     </SideDrawer>
   );
 }

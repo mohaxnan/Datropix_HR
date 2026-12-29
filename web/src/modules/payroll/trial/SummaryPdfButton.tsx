@@ -59,7 +59,7 @@ export function SummaryPdfFailure({ failure }: { failure: ApiFailure }) {
  * says DRAFT on every page, a trial run TRIAL. In Arabic or English, the screen's language first. Its own chunk: only
  * a calculated run and a holder of payroll.run.export load it. Every download is audited by the server.
  */
-export function SummaryPdfButton({ run, disabled = false }: { run: PayrollRun; disabled?: boolean }) {
+export function SummaryPdfButton({ run, label }: { run: PayrollRun; /** Its name where the summary is on screen already. */ label?: string }) {
   const { t } = usePayrollTranslation();
   const { busy, failure, languages, download } = useSummaryPdf(run);
 
@@ -68,9 +68,9 @@ export function SummaryPdfButton({ run, disabled = false }: { run: PayrollRun; d
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           {/* Not disabled while busy: the menu gives focus back to this button as it closes (WCAG 2.4.3). */}
-          <Button type="button" variant="outline" disabled={disabled} aria-disabled={busy || undefined} aria-busy={busy || undefined}>
+          <Button type="button" variant="outline" className="max-md:h-11" aria-disabled={busy || undefined} aria-busy={busy || undefined}>
             <FileDownIcon aria-hidden="true" />
-            {busy ? t('summaryPdf.busy') : t('summaryPdf.button')}
+            {busy ? t('summaryPdf.busy') : (label ?? t('summaryPdf.button'))}
             <ChevronDownIcon aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>

@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next';
 import { toLatinDigits } from '@/lib/digits';
+import { readUnits } from '@/lib/numbers';
 import { nameProblem } from './entryName';
 import type { CarriedLine, CarryReason, ComparisonItem, EntryKind, PayLine, Payslip, RunColumn, RunComparison, RunEntryInput, RunStatus } from './payrollTypes';
 
@@ -20,20 +21,13 @@ export function formatSar(halalas: number, { signed = false }: { signed?: boolea
   return `${sign}${grouped}.${cents.toString().padStart(2, '0')}`;
 }
 
-const RIYALS = /^(\d{1,8}|[1-9]\d{0,2}([,،٬\s])\d{3}(?:\2\d{3})*)(?:[.٫](\d{1,2}))?$/;
-
 /**
  * A typed amount in riyals ("1,250.5", "١٢٥٠٫٥٠", "1250") → halalas, or null when it is not a
  * positive amount with at most 2 decimals (≤ 10 million SAR).
- *
- * A comma or a space only separates thousands, in groups of three: "12,50" is refused, never read as 1,250. Every form
- * that uses this shows how an amount is written when it is refused.
  */
 export function parseSar(input: string): number | null {
-  const match = RIYALS.exec(toLatinDigits(input).trim());
-  if (!match) return null;
-  const halalas = Number(match[1]!.replace(/\D/g, '')) * HALALAS_PER_SAR + Number((match[3] ?? '').padEnd(2, '0'));
-  return halalas > 0 && halalas <= 1_000_000_000 ? halalas : null;
+  const halalas = readUnits(input, { decimals: 2, digits: 8, money: true });
+  return halalas !== null && halalas > 0 && halalas <= 1_000_000_000 ? halalas : null;
 }
 
 /** Halalas → the riyal text a form starts with ("1250.50"). */
@@ -296,9 +290,23 @@ export function notPricedText(t: TFunction, { early, short, missing, overtime }:
     .join(' · ');
 }
 
-/** A warning of a payslip in words; an unknown code is shown as it is, never dropped. */
-export function warningText(t: TFunction, payslip: Pick<Payslip, 'facts'>, code: string): string {
-  return t(`warning.${code}`, { defaultValue: code, items: code === 'ATTENDANCE_NOT_PRICED' ? notPricedText(t, notPricedOf(payslip)) : '' });
+/** Said once the run is sent or locked: the same without what to do before that. */
+const SAID_CLOSED: ReadonlySet<string> = new Set([
+  'ATTENDANCE_NOT_PRICED',
+  'NO_ATTENDANCE_RECORDED',
+  'ATTENDANCE_PARTIAL',
+  'ATTENDANCE_NOT_CONFIRMED',
+  'ATTENDANCE_SOURCE_CHANGED',
+  'OVERTIME_TWICE',
+  'NET_NEGATIVE',
+  'MANUAL_DEDUCTIONS_OVER_HALF_WAGE',
+  'ATTENDANCE_DIFFERENCE_NEEDS_CONSENT',
+]);
+export const warningKey = (code: string, open: boolean): string => `${!open && SAID_CLOSED.has(code) ? 'warningClosed' : 'warning'}.${code}`;
+
+/** A warning of a payslip in words; an unknown code is shown as it is, never dropped. `open` = the run can still be changed. */
+export function warningText(t: TFunction, payslip: Pick<Payslip, 'facts'>, code: string, open: boolean): string {
+  return t(warningKey(code, open), { defaultValue: code, items: code === 'ATTENDANCE_NOT_PRICED' ? notPricedText(t, notPricedOf(payslip)) : '' });
 }
 
 /** The run's totals over the payslips with that warning, or null when there is none. */

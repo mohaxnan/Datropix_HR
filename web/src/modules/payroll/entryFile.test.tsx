@@ -67,13 +67,13 @@ describe('entries from one Excel file', () => {
     const { user } = await start();
     await openDialog(user);
     expect(dialog().getByText(/لا يُحفظ شيء قبل أن تضغط زر الحفظ/)).toBeInTheDocument();
-    await user.click(dialog().getByRole('button', { name: 'نزّل النموذج' }));
-    expect(await dialog().findByText(/نُزّل النموذج\. املأه/)).toBeInTheDocument();
+    await user.click(dialog().getByRole('button', { name: 'تنزيل القالب' }));
+    expect(await dialog().findByText(/نُزّل القالب\. املأه/)).toBeInTheDocument();
     expect(files).toEqual([`payroll-items-${run.month}-template.xlsx`]);
 
     await pick(user, file([0, 'إضافة,مكافأة نجاح,500,,'], [1, 'حسم,عجز الصندوق,150.5,,'], [2, 'وقت إضافي,,,90,'], ['X99', 'إضافة,مكافأة نجاح,1.234,,']));
     const ready = within(await dialog().findByRole('region', { name: '3 صفوف جاهزة للحفظ' }));
-    expect(ready.getByText('إضافات: 500.00 ر.س · حسميات: 150.50 ر.س · عمل إضافي: 1:30 ساعة')).toBeInTheDocument();
+    expect(ready.getByText(/^إضافات:/).parentElement).toHaveTextContent('إضافات: 500.00 ر.س · خصومات: 150.50 ر.س · عمل إضافي: 1:30 ساعة');
     expect(ready.getByText(paid[0]!.full_name_ar)).toBeInTheDocument();
     expect(ready.getAllByText(/اسم جديد/)).toHaveLength(2);
     const refused = within(dialog().getByRole('region', { name: 'صف واحد مرفوض' }));
@@ -351,7 +351,7 @@ describe('entries from one Excel file', () => {
     ]);
     const { user } = await start();
     await openDialog(user);
-    await user.click(dialog().getByRole('button', { name: 'نزّل النموذج' }));
+    await user.click(dialog().getByRole('button', { name: 'تنزيل القالب' }));
     expect(await dialog().findByText(/صلاحية/)).toBeInTheDocument();
     expect(files).toEqual([]);
     await pick(user, file([0, 'إضافة,مكافأة نجاح,500,,']));

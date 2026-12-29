@@ -242,7 +242,7 @@ describe('who sees it', () => {
     expect(mayListRoute('/payroll/month', nobody.can)).toBe(false);
     page.unmount();
     renderScreen(<PayrollRunsPage />, { client: api.client, permissions: nobody });
-    await screen.findByRole('region', { name: /^الجدول الزمني/ });
+    expect(await screen.findByText('لا تملك صلاحية لعرض هذه الصفحة')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: /^حالة مسير الرواتب/ })).toBeNull();
   });
 

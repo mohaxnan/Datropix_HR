@@ -2,10 +2,11 @@ import { CalendarDaysIcon, ChevronLeftIcon, ChevronRightIcon, EyeIcon, FilterIco
 import { useId, useState } from 'react';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
-import { ApiFailureState, LoadingState } from '@/components/states';
+import { ApiFailureState, DeniedState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useTodayCivilDate } from '@/lib/date';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { TableRegion } from '@/modules/approvals/approvalsUi';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
 import { useMonthLabel } from '@/modules/time/timeUi';
@@ -29,6 +30,10 @@ const NO_RUNS: PayrollRun[] = [];
 
 /** `/payroll/runs/groups/<group>`: the run to work on now, and every run the group has had. */
 export function GroupRunsPage({ groupId }: { groupId: string }) {
+  return usePermissions().can(PERMISSION.payrollRunRead) ? <GroupRuns groupId={groupId} /> : <DeniedState />;
+}
+
+function GroupRuns({ groupId }: { groupId: string }) {
   const { t } = usePayrollTranslation();
   const today = useTodayCivilDate();
   const { state, reload } = useLandingData(groupId);
@@ -50,7 +55,7 @@ export function GroupRunsPage({ groupId }: { groupId: string }) {
         actions={
           data && tasks.maySettings ? (
             <Button asChild variant="outline" className="max-md:h-11">
-              <Link href={PAYROLL_PATHS.payGroups}>{t('landing.menu.settings')}</Link>
+              <Link href={PAYROLL_PATHS.payGroup(groupId)}>{t('landing.menu.settings')}</Link>
             </Button>
           ) : null
         }
@@ -182,7 +187,7 @@ function AllRuns({ runs, tasks }: { runs: readonly PayrollRun[]; tasks: GroupTas
                   <td className={`${bodyCell} whitespace-nowrap`}>{run.calculated_at ? <Sar halalas={run.net_total} unit /> : '—'}</td>
                   <td className={bodyCell}>
                     {/* A mouse sees them on the row it is on; a finger and the keyboard always reach them. */}
-                    <span className="flex min-w-35 flex-wrap items-center justify-end gap-1 pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100 pointer-fine:has-data-[state=open]:opacity-100 pointer-fine:has-[[role=alert]]:opacity-100">
+                    <span className="flex min-w-35 flex-wrap items-center justify-end gap-1 pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100 pointer-fine:has-aria-expanded:opacity-100 pointer-fine:has-[[role=alert]]:opacity-100">
                       <IconHint text={t('landing.group.view')}>
                         <Button asChild variant="ghost" size="icon" className="max-md:size-11">
                           <Link href={PAYROLL_PATHS.run(run.id)} aria-label={t('landing.group.view')} aria-describedby={`run-month-${run.id}`}>
