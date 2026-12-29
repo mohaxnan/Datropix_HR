@@ -187,8 +187,9 @@ export function validateCorrection(
 
 /**
  * A loan change refused by payroll (T-0164) → the loans i18n key of the sentence saying what
- * happened and what to do: PAYROLL_BUSY (a run of that month is being processed right now, try
- * again in a moment) and LOCKED_MONTH (the month's run is APPROVED or LOCKED). Null otherwise.
+ * happened and what to do: PAYROLL_BUSY (a run, or another loan it holds, is being changed right
+ * now: try again in a moment) and LOCKED_MONTH (the run of the month, or of a later one, was sent, approved, locked or
+ * skipped). Null otherwise.
  */
 export const PAYROLL_CONFLICT_KEYS: Readonly<Record<string, string>> = {
   PAYROLL_BUSY: 'conflict.PAYROLL_BUSY',
@@ -338,6 +339,9 @@ const ABOUT: Readonly<Record<string, string>> = {
   'amount NOTHING_CHANGED': 'refused.SAME_AMOUNT',
   'amount OUT_OF_RANGE': 'refused.AMOUNT_RANGE',
 };
+
+/** `month` MONTH_CLOSED says more where it is about an installment that a sent run left over, not about a chosen month. */
+export const closedFor = (refused: string | null, action: 'SETTLE' | 'POSTPONE'): string | null => (refused === 'refused.MONTH_CLOSED' ? `${refused}_${action}` : refused);
 
 /** The sentence for a refused action; null = no known code (the general failure message is shown). */
 export function refusalKey(failure: Pick<ApiFailure, 'details'>): string | null {

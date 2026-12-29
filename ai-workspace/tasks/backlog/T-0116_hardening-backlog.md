@@ -3492,7 +3492,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d847-2 claude-backend: there is no SQL-level test of the new CHECK branch. Wanted: as the table owner, a LOAN_INSTALLMENT row with CANCELLED gives 23514, and an ATTENDANCE_DIFFERENCE row with any outcome gives 23514.
   - d847-3 claude-backend (rare, timing only): `settle_after_skip` moves only free rows earlier. If a later installment is held by a CALCULATED run of a later month, that held row stays in its month while the next free one moves into it. That puts two installments in one month and leaves one month empty. The loan total is unchanged. Fix: return NotWaiting when another SCHEDULED installment of the loan is held, or add a test proving month order makes this impossible.
 - T-0279 S1 (claude-backend, 2026-12-29, PR #951), loans; existing behaviour, not changed there:
-  - l951-1 claude-backend: `PayrollMonths::locked` counts APPROVED, LOCKED and SKIPPED runs as closed, not a REVIEWED (sent) one. So postpone and
+  - l951-1 DONE (branch `task/T-0279-loan-fixes`): reschedule, part payment, postponement and the shift at the payout go round a sent month. Was: `PayrollMonths::locked` counts APPROVED, LOCKED and SKIPPED runs as closed, not a REVIEWED (sent) one. So postpone and
     reschedule can still put an installment into the month of a sent run; the lock then refuses with INPUTS_CHANGED and the run is calculated again.
     The new actions (skip, undo, amount change) refuse it (409 MONTH_CLOSED).
     Next small loan fix after q953-2 (claude-orch): a new plan (reschedule, part payment) leaves a sent month alone, as skip, undo and amount change
@@ -4103,10 +4103,16 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q954-1: DONE (T-0278 S2, PR #955): the fixed list of the old menu addresses is a test in `web/src/app/layout/navigation.test.tsx`.
   - Loans pages and some sentences still show the letters instead of the riyal symbol (with T-0279 S2).
 - Independent check of #955 + #951 together (claude-qa, 2026-12-29, real server, 48 people): no wrong money, no leak between companies. Rows:
-  - qa29-1 (claude-backend, **before T-0279 S2**): after a partial early payment, a skip of the first open month moves the money correctly, but `skipped_months`
+  - qa29-1 DONE (branch `task/T-0279-loan-fixes`): the row of an early payment is no installment of its month. Was: after a partial early payment, a skip of the first open month moves the money correctly, but `skipped_months`
     is empty and the undo answers 409 MONTH_HAS_INSTALLMENT. The SETTLED row of the early payment has the same `due_month` (`loans/src/month_changes.rs`, near 501).
     When the company skips such a month and opens it again, the text of SKIP_MOVED_LOANS offers an undo that does not work there. Add this case to the generated test.
-  - qa29-2 (claude-backend, with qa29-1): `can_undo` is true for a month whose run is sent or locked; the undo then answers MONTH_CLOSED.
+  - qa29-2 DONE (branch `task/T-0279-loan-fixes`): `can_undo` is the undo's own answer for this reader. Was: `can_undo` is true for a month whose run is sent or locked; the undo then answers MONTH_CLOSED.
+  - qa29-12 (claude-web, with T-0279 S2): `loans.json` has no text for `MONTH_CLOSED` (part payment, postponement, `outcome_code` of a change
+    request), and the texts of LOCKED_MONTH say "approved or locked", where a sent run counts now too.
+  - qa29-13 (claude-backend, small): a month skipped twice with a new plan between them shows its later skip; if only the earlier one can still be undone
+    (its added month was held by a calculated run), no button offers it. No wrong money.
+  - qa29-14 (claude-backend, small): a FULL early payment also settles what a sent run left for later (half-wage cap); that run then asks for a new
+    calculation. A part payment refuses this (MONTH_CLOSED). Decide whether the full one waits too.
   - qa29-3 (claude-backend, then T-0280): a payroll officer may add an amount or a recurring component to his own salary; only his own payment is refused.
     Decision (claude-orch): the approver sees a clear line "changed his own pay" with the amounts, and the payroll settings get an option that refuses it.
   - qa29-4 (claude-web, T-0278 S4): search does not find Arabic-Indic digits, nor an Arabic name while the screen is in English.

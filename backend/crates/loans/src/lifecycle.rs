@@ -26,14 +26,17 @@ use crate::loans::{
     LoanStage, LoanStatus, PayoutMethod, complete_if_done, format_month, load, lock, parse_month,
     require_manage, require_repaying, settle_free_installments,
 };
-use crate::month_changes::{NewSkip, given_back, shift_with_payout, store_skip};
+use crate::month_changes::{NewSkip, fill_for_reader, given_back, shift_with_payout, store_skip};
+use crate::month_plan::{
+    first_open_month, left_by_a_sent_run, month_closed, round_closed_months, takes_installments,
+};
 use crate::policy::{
     CheckOutcome, EligibilityCheck, EligibilityCode, PlannedInstallment, share_bp, with_balances,
 };
 use crate::schedule::{Planned, add_months, month_start, months_between, plan, plan_by_amount};
 use crate::{
-    LOAN_DISBURSE, LOAN_DISBURSED_EVENT, Loans, PayrollMonths, conflict, field_error, invalid,
-    notices, query_failed, require_on_employee,
+    LOAN_DISBURSE, LOAN_DISBURSED_EVENT, Loans, PayRun, PayrollMonths, conflict, field_error,
+    invalid, notices, query_failed, require_on_employee,
 };
 
 pub const LOAN_DISBURSED: Action = Action::new("loans.loan.disburse");
@@ -51,8 +54,6 @@ pub(crate) const MAX_POSTPONE: usize = 12;
 const MAX_SEQ: i32 = 2000;
 /// Corrections one payout record may ever have (migration 0047 CHECK on `seq`).
 const MAX_CORRECTIONS: usize = 100;
-/// How far ahead a locked payroll month is skipped.
-const LOCK_SEARCH_MONTHS: u32 = 24;
 
 // --- inputs -------------------------------------------------------------------------------------
 
@@ -247,27 +248,6 @@ pub(crate) fn check_version(loan: &Loan, seen: i32) -> Result<(), AppError> {
     }
 }
 
-/// The first month on or after `from` that is not LOCKED for the employee's legal entity.
-pub(crate) async fn first_open_month(
-    tx: &mut TenantTx,
-    months: &dyn PayrollMonths,
-    legal_entity_id: Uuid,
-    from: NaiveDate,
-) -> Result<NaiveDate, AppError> {
-    let mut month = month_start(from);
-    for _ in 0..LOCK_SEARCH_MONTHS {
-        if !months.locked(tx, legal_entity_id, month).await? {
-            return Ok(month);
-        }
-        month = add_months(month, 1);
-    }
-    Err(conflict(
-        "No open payroll month was found.",
-        "from_month",
-        "LOCKED_MONTH",
-    ))
-}
-
 /// One row of `loan_events` (the timeline).
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Event<'a> {
@@ -342,6 +322,40 @@ pub(crate) async fn lock_with_schedule(tx: &mut TenantTx, id: Uuid) -> Result<Lo
     load(tx, id).await?.ok_or_else(AppError::not_found)
 }
 
+/// The loan as the caller gets it back.
+async fn answer(
+    module: &Loans,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    id: Uuid,
+) -> Result<Loan, AppError> {
+    let mut loan = load(tx, id).await?.ok_or_else(AppError::internal)?;
+    fill_for_reader(module, tx, caller, std::slice::from_mut(&mut loan)).await?;
+    Ok(loan)
+}
+
+/// The free installments a new plan may replace, by month: without those a sent run left for later
+/// ([`left_by_a_sent_run`], T-0116 l951-1).
+fn free_for_a_plan<'a>(
+    loan: &'a Loan,
+    runs: &[PayRun],
+) -> Result<Vec<(&'a LoanInstallment, NaiveDate)>, AppError> {
+    let mut free = Vec::new();
+    for row in loan.free() {
+        let month = month_of(row)?;
+        if !left_by_a_sent_run(runs, month) {
+            free.push((row, month));
+        }
+    }
+    Ok(free)
+}
+
+/// The first month with a free installment, or `other` when that is earlier: from there on the runs matter.
+pub(crate) fn runs_from(loan: &Loan, other: NaiveDate) -> Result<NaiveDate, AppError> {
+    let first = loan.free().first().map(|row| month_of(row)).transpose()?;
+    Ok(first.map_or(other, |first| first.min(other)))
+}
+
 fn month_of(installment: &LoanInstallment) -> Result<NaiveDate, AppError> {
     parse_month(&installment.due_month).ok_or_else(AppError::internal)
 }
@@ -376,7 +390,7 @@ pub(crate) async fn audit_change(
 /// Records the payment of an approved loan (spec 13 §4.2). Needs `loans.loan.disburse` on the
 /// employee, never on one's own loan. 409 NOT_APPROVED / ALREADY_DISBURSED / NO_PAYOUT_NEEDED, and
 /// `consent` CONSENT_REQUIRED ([`crate::consent`], T-0228).
-/// When the first installment's month passed (or is locked), the schedule shifts by whole months
+/// When the first installment's month passed (or its run was sent, approved, locked or skipped), the schedule shifts by whole months
 /// to the first open month of the payment and the employee is told (LOAN_SHIFTED). Audited; event
 /// `loan.disbursed`; notice LOAN_DISBURSED.
 pub async fn disburse(
@@ -392,7 +406,7 @@ pub async fn disburse(
         .await?;
     caller.grants(&mut tx, LOAN_DISBURSE).await?;
     let loan = lock_with_schedule(&mut tx, id).await?;
-    let employee = require_on_employee(&mut tx, caller, LOAN_DISBURSE, loan.employee_id).await?;
+    require_on_employee(&mut tx, caller, LOAN_DISBURSE, loan.employee_id).await?;
     crate::forbid_own_loan(&mut tx, caller, loan.employee_id).await?;
     match loan.stage {
         LoanStage::AwaitingPayout => {}
@@ -455,7 +469,7 @@ pub async fn disburse(
         },
     )
     .await?;
-    let shifted = shift_after_payment(&mut tx, module, &loan, &employee, paid_on, actor).await?;
+    let shifted = shift_after_payment(&mut tx, module, &loan, paid_on, actor).await?;
     // With the months he will really pay in (T-0228).
     consent::require(&mut tx, loan.employee_id, id, module.today()).await?;
     audit_change(
@@ -481,7 +495,7 @@ pub async fn disburse(
     )
     .await?;
     notices::publish(&mut tx, LOAN_DISBURSED_EVENT, id, loan.employee_id, None).await?;
-    let after = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    let after = answer(module, &mut tx, caller, id).await?;
     tx.commit().await?;
     Ok(after)
 }
@@ -592,7 +606,7 @@ pub async fn correct_disbursement(
         }),
     )
     .await?;
-    let after = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    let after = answer(module, &mut tx, caller, id).await?;
     tx.commit().await?;
     Ok(after)
 }
@@ -603,7 +617,6 @@ async fn shift_after_payment(
     tx: &mut TenantTx,
     module: &Loans,
     loan: &Loan,
-    employee: &EmployeeFacts,
     paid_on: NaiveDate,
     actor: Option<Uuid>,
 ) -> Result<i64, AppError> {
@@ -612,13 +625,12 @@ async fn shift_after_payment(
         return Ok(0);
     };
     let first = month_of(first)?;
-    let target = first_open_month(
-        tx,
-        module.payroll_months.as_ref(),
-        employee.legal_entity_id,
-        paid_on,
-    )
-    .await?;
+    let from = month_start(paid_on);
+    let runs = module
+        .payroll_months
+        .hold_runs(tx, loan.employee_id, from, &[])
+        .await?;
+    let target = first_open_month(&runs, from);
     let months = months_between(first, target);
     if months <= 0 {
         return Ok(0);
@@ -730,7 +742,7 @@ pub async fn cancel(
         json!({ "stage": LoanStage::Cancelled }),
     )
     .await?;
-    let after = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    let after = answer(module, &mut tx, caller, id).await?;
     tx.commit().await?;
     Ok(after)
 }
@@ -748,7 +760,7 @@ pub(crate) struct ChangeBy<'a> {
 
 /// Moves free SCHEDULED installments to the months after the last one (balance unchanged). Needs
 /// `loans.loan.manage`; never one's own loan. 409 IN_PAYROLL / POSTPONE_LIMIT / AFTER_EXIT /
-/// STALE, and `consent` CONSENT_REQUIRED when the new months take more than before and the employee's
+/// STALE, `month` MONTH_CLOSED (a sent run left the installment for later) / PAYROLL_BUSY, and `consent` CONSENT_REQUIRED when the new months take more than before and the employee's
 /// consent is missing (T-0228). Audited.
 pub async fn postpone(
     module: &Loans,
@@ -794,7 +806,7 @@ pub async fn postpone(
         })).collect::<Vec<_>>() }),
     )
     .await?;
-    let after = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    let after = answer(module, &mut tx, caller, id).await?;
     tx.commit().await?;
     Ok(after)
 }
@@ -856,11 +868,16 @@ pub(crate) async fn apply_postpone(
             "POSTPONE_LIMIT",
         ));
     }
-    // After the current last month of the schedule (closed or open), skipping locked months.
+    let from = runs_from(loan, month_start(by.today))?;
+    let runs = months.hold_runs(tx, loan.employee_id, from, &[]).await?;
+    if chosen.iter().any(|(_, m)| left_by_a_sent_run(&runs, *m)) {
+        return Err(month_closed());
+    }
+    // After the current last month of the schedule (closed or open), round the closed months.
     let last = loan
         .installments
         .iter()
-        .filter(|i| i.status != InstallmentStatus::Cancelled)
+        .filter(|i| i.status != InstallmentStatus::Cancelled && !i.early_payment)
         .filter_map(|i| parse_month(&i.due_month))
         .max()
         .ok_or_else(AppError::internal)?;
@@ -869,7 +886,7 @@ pub(crate) async fn apply_postpone(
     let mut moved = Vec::new();
     for (row, from) in chosen {
         let seq = row.seq;
-        let to = first_open_month(tx, months, employee.legal_entity_id, next).await?;
+        let to = first_open_month(&runs, next);
         if employee.end_date.is_some_and(|end| to > month_start(end)) {
             return Err(conflict(
                 "No installment may fall after the end-of-service date.",
@@ -948,15 +965,12 @@ pub async fn preview_reschedule(
     let loan = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     let employee = require_on_employee(&mut tx, caller, crate::LOAN_READ, loan.employee_id).await?;
     require_repaying(&loan)?;
-    let plan = plan_reschedule(
-        &mut tx,
-        module.payroll_months.as_ref(),
-        &loan,
-        &employee,
-        input,
-        module.today(),
-    )
-    .await?;
+    let from = runs_from(&loan, month_start(module.today()))?;
+    let runs = module
+        .payroll_months
+        .read_runs(&mut tx, loan.employee_id, from, &[])
+        .await?;
+    let plan = plan_reschedule(&mut tx, &runs, &loan, &employee, input, module.today()).await?;
     let sees = consent::PayView::of(&mut tx, caller)
         .await?
         .sees(&mut tx, caller, loan.employee_id)
@@ -978,6 +992,8 @@ pub async fn preview_reschedule(
 /// A checked reschedule plan.
 pub(crate) struct ReschedulePlan {
     pub free_balance: i64,
+    /// The installments it replaces (seq), by month.
+    replaced: Vec<i32>,
     pub planned: Vec<Planned>,
     pub checks: Vec<EligibilityCheck>,
     pub consent_missing: bool,
@@ -987,7 +1003,11 @@ impl ReschedulePlan {
     fn preview(&self, loan: &Loan) -> ReschedulePreview {
         ReschedulePreview {
             free_balance: Money::from_halalas(self.free_balance),
-            before: loan.free().into_iter().cloned().collect(),
+            before: self
+                .replaced
+                .iter()
+                .filter_map(|seq| loan.installments.iter().find(|i| i.seq == *seq).cloned())
+                .collect(),
             after: with_balances(&self.planned),
             ok: self.checks.iter().all(|c| c.outcome != CheckOutcome::Fail),
             checks: self.checks.clone(),
@@ -1011,15 +1031,19 @@ impl ReschedulePlan {
     }
 }
 
+/// `runs` = the runs that pay the employee from [`runs_from`] today's month on. The plan does not start in a closed month
+/// (400 LOCKED_MONTH) and goes round the closed ones after it.
 pub(crate) async fn plan_reschedule(
     tx: &mut TenantTx,
-    months: &dyn PayrollMonths,
+    runs: &[PayRun],
     loan: &Loan,
     employee: &EmployeeFacts,
     input: &ReschedulePlanInput,
     today: NaiveDate,
 ) -> Result<ReschedulePlan, AppError> {
-    let free_balance: i64 = loan.free().iter().map(|i| i.amount.halalas()).sum();
+    let free = free_for_a_plan(loan, runs)?;
+    let free_balance: i64 = free.iter().map(|(row, _)| row.amount.halalas()).sum();
+    let replaced: Vec<i32> = free.iter().map(|(row, _)| row.seq).collect();
     if free_balance == 0 {
         return Err(conflict(
             "Every open installment is already in a payroll run.",
@@ -1032,7 +1056,7 @@ pub(crate) async fn plan_reschedule(
     if from < month_start(today) {
         return Err(invalid("from_month", "IN_THE_PAST"));
     }
-    if first_open_month(tx, months, employee.legal_entity_id, from).await? != from {
+    if !takes_installments(runs, from) {
         return Err(invalid("from_month", "LOCKED_MONTH"));
     }
     let policy = tenancy::settings::loan_policy(tx).await?;
@@ -1055,9 +1079,10 @@ pub(crate) async fn plan_reschedule(
     if planned.is_empty() {
         return Err(invalid("installment_count", "TOO_MANY_FOR_PRINCIPAL"));
     }
+    let planned = round_closed_months(planned, runs);
     let (together, consent_missing) = consent::read(tx, &[employee.id], today)
         .await?
-        .with_schedule(loan, &planned)?;
+        .with_schedule(loan, &planned, &replaced)?;
     let last = planned.last().map(|p| p.due_month);
     let mut checks = Vec::new();
     match people::directory::contract_terms_on(tx, employee.id, today).await? {
@@ -1089,6 +1114,7 @@ pub(crate) async fn plan_reschedule(
     }
     Ok(ReschedulePlan {
         free_balance,
+        replaced,
         planned,
         checks,
         consent_missing,
@@ -1145,7 +1171,7 @@ pub async fn reschedule(
         json!({ "from_month": input.from_month, "installments": count }),
     )
     .await?;
-    let after = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    let after = answer(module, &mut tx, caller, id).await?;
     tx.commit().await?;
     Ok(after)
 }
@@ -1160,14 +1186,16 @@ pub(crate) async fn apply_reschedule(
     by: ChangeBy<'_>,
 ) -> Result<usize, AppError> {
     crate::loans::lock_employee(tx, loan.employee_id).await?;
-    let plan = plan_reschedule(tx, months, loan, employee, input, by.today).await?;
+    let from = runs_from(loan, month_start(by.today))?;
+    let runs = months.hold_runs(tx, loan.employee_id, from, &[]).await?;
+    let plan = plan_reschedule(tx, &runs, loan, employee, input, by.today).await?;
     plan.refuse_failures()?;
     // His own request for this plan is his consent.
     if plan.consent_missing && by.change_request_id.is_none() {
         return Err(consent::required());
     }
     let first_old = loan.free().first().map(|i| month_of(i)).transpose()?;
-    replace_free(tx, loan, &plan.planned, None).await?;
+    replace_free(tx, loan, &plan.replaced, &plan.planned, None).await?;
     record_event(
         tx,
         loan.id,
@@ -1187,21 +1215,21 @@ pub(crate) async fn apply_reschedule(
     Ok(plan.planned.len())
 }
 
-/// Cancels the free installments (RESCHEDULED) and appends `planned` as the next schedule version;
+/// Cancels the free installments `cancel` (RESCHEDULED) and appends `planned` as the next schedule version;
 /// with `settled` = (payment, amount, month) a SETTLED row of that payment is appended first. The
-/// caller keeps the sum: settled + planned = the free balance.
+/// caller keeps the sum: settled + planned = what `cancel` had.
 async fn replace_free(
     tx: &mut TenantTx,
     loan: &Loan,
+    cancel: &[i32],
     planned: &[Planned],
     settled: Option<(Uuid, i64, NaiveDate)>,
 ) -> Result<(), AppError> {
-    let cancel: Vec<i32> = loan.free().iter().map(|i| i.seq).collect();
     let paid = settled.map(|(_, amount, month)| NewRow::plain(month, amount));
     let planned = planned.iter();
     let planned = planned.map(|row| NewRow::plain(row.due_month, row.amount));
     let rows: Vec<NewRow> = paid.into_iter().chain(planned).collect();
-    let first = rewrite(tx, loan, &cancel, &rows).await?;
+    let first = rewrite(tx, loan, cancel, &rows).await?;
     if let Some((payment, _, _)) = settled {
         sqlx::query(
             "UPDATE loan_installments SET status = 'SETTLED', closed_at = now(), payment_id = $4 \
@@ -1523,7 +1551,8 @@ pub async fn settle_after_skip(
         });
     }
     if moved {
-        replace_free(tx, &loan, &planned, None).await?;
+        let cancel: Vec<i32> = planned.iter().map(|row| row.seq).collect();
+        replace_free(tx, &loan, &cancel, &planned, None).await?;
     } else {
         bump_version(tx, loan_id).await?;
     }
@@ -1675,7 +1704,7 @@ pub async fn settle(
     )
     .await?;
     complete_if_done(&mut tx, &[id], CompletedVia::EarlySettlement).await?;
-    let after = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    let after = answer(module, &mut tx, caller, id).await?;
     audit_change(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -1707,11 +1736,14 @@ pub(crate) enum Spread {
     Replan(Vec<Planned>),
 }
 
-/// `free` = the free installments by month (seq, month, amount); `amount` < their sum.
+/// `free` = the free installments by month (seq, month, amount); `amount` ≤ their sum.
 pub(crate) fn spread(free: &[(i32, NaiveDate, i64)], amount: i64, effect: SettleEffect) -> Spread {
     let total: i64 = free.iter().map(|f| f.2).sum();
     let first = free.first().map(|f| f.1);
     let rest = total - amount;
+    if rest == 0 {
+        return Spread::Exact(free.iter().rev().map(|f| f.0).collect());
+    }
     if effect == SettleEffect::FewerInstallments {
         let mut sum = 0;
         let mut seqs = Vec::new();
@@ -1733,6 +1765,35 @@ pub(crate) fn spread(free: &[(i32, NaiveDate, i64)], amount: i64, effect: Settle
         .min(i32::try_from(rest).unwrap_or(1))
         .max(1);
     Spread::Replan(first.map_or_else(Vec::new, |m| plan(rest, count, m)))
+}
+
+/// How a partial payment changes the schedule beside `runs` (pure, T-0116 l951-1): what it replaces or settles, and how.
+/// It settles and plans the installments of the open months; what a closed month left over is touched only when the
+/// payment is larger than all of those, and never what a sent run left over (409 MONTH_CLOSED: once that run is locked or
+/// comes back, the payment is recorded). The new plan goes round closed months.
+fn part_payment(
+    free: &[(i32, NaiveDate, i64)],
+    runs: &[PayRun],
+    amount: i64,
+    effect: SettleEffect,
+) -> Result<(Vec<i32>, Spread), AppError> {
+    let keep = |wanted: &dyn Fn(NaiveDate) -> bool| -> (Vec<(i32, NaiveDate, i64)>, i64) {
+        let rows: Vec<_> = free.iter().filter(|row| wanted(row.1)).copied().collect();
+        let sum = rows.iter().map(|row| row.2).sum();
+        (rows, sum)
+    };
+    let (mut rows, mut sum) = keep(&|month| takes_installments(runs, month));
+    if amount > sum {
+        (rows, sum) = keep(&|month| !left_by_a_sent_run(runs, month));
+    }
+    if amount > sum {
+        return Err(month_closed());
+    }
+    let spread = match spread(&rows, amount, effect) {
+        Spread::Replan(planned) => Spread::Replan(round_closed_months(planned, runs)),
+        exact => exact,
+    };
+    Ok((rows.iter().map(|row| row.0).collect(), spread))
 }
 
 async fn settle_with_payment(
@@ -1786,6 +1847,21 @@ async fn settle_with_payment(
             .unwrap_or(SettleEffect::FewerInstallments)
             .db_value()
     };
+    let part = if amount == free {
+        None
+    } else {
+        let rows: Vec<(i32, NaiveDate, i64)> = free_rows
+            .iter()
+            .map(|i| Ok((i.seq, month_of(i)?, i.amount.halalas())))
+            .collect::<Result<_, AppError>>()?;
+        let from = runs_from(loan, month_start(module.today()))?;
+        let runs = module
+            .payroll_months
+            .hold_runs(tx, loan.employee_id, from, &[])
+            .await?;
+        let effect = input.effect.unwrap_or(SettleEffect::FewerInstallments);
+        Some(part_payment(&rows, &runs, amount, effect)?)
+    };
     if let Some(request) = input.change_request_id {
         crate::changes::mark_settle_applied(tx, loan.id, request).await?;
     }
@@ -1806,17 +1882,12 @@ async fn settle_with_payment(
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("record loan payment"))?;
-    if amount == free {
+    let Some((replaced, spread)) = part else {
         let settled = settle_free_installments(tx, &[loan.id], None, Some(payment)).await?;
         bump_version(tx, loan.id).await?;
         return Ok((settled, payment));
-    }
-    let rows: Vec<(i32, NaiveDate, i64)> = free_rows
-        .iter()
-        .map(|i| Ok((i.seq, month_of(i)?, i.amount.halalas())))
-        .collect::<Result<_, AppError>>()?;
-    let effect = input.effect.unwrap_or(SettleEffect::FewerInstallments);
-    match spread(&rows, amount, effect) {
+    };
+    match spread {
         Spread::Exact(seqs) => {
             sqlx::query(
                 "UPDATE loan_installments SET status = 'SETTLED', closed_at = now(), payment_id = $4 \
@@ -1833,8 +1904,9 @@ async fn settle_with_payment(
             bump_version(tx, loan.id).await?;
         }
         Spread::Replan(planned) => {
-            let month = rows.first().map(|r| r.1).ok_or_else(AppError::internal)?;
-            replace_free(tx, loan, &planned, Some((payment, amount, month))).await?;
+            let first = planned.first().ok_or_else(AppError::internal)?;
+            let paid = Some((payment, amount, first.due_month));
+            replace_free(tx, loan, &replaced, &planned, paid).await?;
         }
     }
     Ok((amount, payment))
@@ -1889,6 +1961,59 @@ mod tests {
         };
         assert_eq!(planned.len(), 7);
         assert_eq!(planned.iter().map(|p| p.amount).sum::<i64>(), 250_000);
+    }
+
+    #[test]
+    fn a_partial_payment_leaves_closed_months_alone() {
+        let run = |month: u32, open: bool, sent: bool| PayRun {
+            id: Uuid::from_u128(u128::from(month)),
+            month: d(2027, month),
+            open,
+            sent,
+            trial: false,
+        };
+        let (locked, sent) = (
+            |month| run(month, false, false),
+            |month| run(month, false, true),
+        );
+        let planned = |result: Result<(Vec<i32>, Spread), AppError>| {
+            let (replaced, spread) = result.unwrap();
+            let Spread::Replan(planned) = spread else {
+                panic!("expected a new plan");
+            };
+            let months = planned.iter().map(|p| (p.due_month, p.amount));
+            (replaced, months.collect::<Vec<_>>())
+        };
+        // January is locked and left its 500 over; February and March are open (seq 4, 5, 6).
+        let rows = free(3, 50_000);
+        let fewer = SettleEffect::FewerInstallments;
+        assert_eq!(
+            planned(part_payment(&rows, &[locked(1)], 70_000, fewer)),
+            (vec![5, 6], vec![(d(2027, 2), 30_000)])
+        );
+        assert_eq!(
+            planned(part_payment(
+                &rows,
+                &[locked(1)],
+                70_000,
+                SettleEffect::SmallerInstallments
+            )),
+            (vec![5, 6], vec![(d(2027, 2), 15_000), (d(2027, 3), 15_000)])
+        );
+        // More than the open months have: the rest of what January left over goes to the next open month.
+        assert_eq!(
+            planned(part_payment(&rows, &[locked(1)], 120_000, fewer)),
+            (vec![4, 5, 6], vec![(d(2027, 2), 30_000)])
+        );
+        // The same while January is only sent: refused. Exactly the open months: settled as they are.
+        let refusal = part_payment(&rows, &[sent(1)], 120_000, fewer).unwrap_err();
+        assert_eq!(refusal.details[0].code, "MONTH_CLOSED");
+        for effect in [fewer, SettleEffect::SmallerInstallments] {
+            assert_eq!(
+                part_payment(&rows, &[sent(1)], 100_000, effect).unwrap(),
+                (vec![5, 6], Spread::Exact(vec![6, 5]))
+            );
+        }
     }
 
     #[test]

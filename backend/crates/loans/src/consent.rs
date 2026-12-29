@@ -507,37 +507,53 @@ impl OpenLoans {
         })
     }
 
-    /// `planned` in place of the open installments of `loan` that no payroll run holds: what his loans then
+    /// `planned` in place of the installments `replaced` (seq) of `loan`: what his loans then
     /// take together, and whether that needs a consent that is not there. A plan that takes no more than
     /// today's schedule needs none: it helps him.
     pub fn with_schedule(
-        mut self,
+        &mut self,
         loan: &Loan,
         planned: &[Planned],
+        replaced: &[i32],
     ) -> Result<(i64, bool), AppError> {
-        let before = self.check(loan.employee_id, loan.id);
         let mut rows: Vec<(NaiveDate, i64)> = planned
             .iter()
             .map(|row| (row.due_month, row.amount))
             .collect();
         for row in &loan.installments {
-            if row.status == InstallmentStatus::Scheduled && row.payroll_run_id.is_some() {
+            if row.status == InstallmentStatus::Scheduled && !replaced.contains(&row.seq) {
                 let month = parse_month(&row.due_month).ok_or_else(AppError::internal)?;
                 rows.push((month, row.amount.halalas()));
             }
         }
-        if let Some(this) = self
-            .loans
-            .get_mut(&loan.employee_id)
-            .and_then(|all| all.iter_mut().find(|one| one.id == loan.id))
-        {
-            this.due = per_month(rows.into_iter());
-        }
-        let Some(after) = self.check(loan.employee_id, loan.id) else {
-            return Ok((0, false));
+        Ok(self.with_open(loan, rows))
+    }
+
+    /// [`Self::with_schedule`] for `open`, every open installment of `loan` after the change (month, amount). The
+    /// schedule of `loan` here stays as it is.
+    pub fn with_open(&mut self, loan: &Loan, open: Vec<(NaiveDate, i64)>) -> (i64, bool) {
+        let before = self.check(loan.employee_id, loan.id);
+        let due = per_month(open.into_iter());
+        let was = self.replace_due(loan, due);
+        let after = self.check(loan.employee_id, loan.id);
+        self.replace_due(loan, was);
+        let Some(after) = after else {
+            return (0, false);
         };
         let more = before.is_none_or(|before| after.together_halalas() > before.together_halalas());
-        Ok((after.together_halalas(), more && after.state.stops()))
+        (after.together_halalas(), more && after.state.stops())
+    }
+
+    /// Puts `due` in place of the open months of `loan` and returns what was there.
+    fn replace_due(
+        &mut self,
+        loan: &Loan,
+        due: BTreeMap<NaiveDate, i64>,
+    ) -> BTreeMap<NaiveDate, i64> {
+        let loans = self.loans.get_mut(&loan.employee_id);
+        let this = loans.and_then(|all| all.iter_mut().find(|one| one.id == loan.id));
+        this.map(|this| std::mem::replace(&mut this.due, due))
+            .unwrap_or_default()
     }
 }
 

@@ -26,12 +26,13 @@ use uuid::Uuid;
 
 use crate::lifecycle::{
     ChangeBy, Event, MAX_POSTPONE, ReschedulePlanInput, SettleEffect, apply_postpone,
-    apply_reschedule, check_reason, lock_with_schedule, plan_reschedule, record_event,
+    apply_reschedule, check_reason, lock_with_schedule, plan_reschedule, record_event, runs_from,
 };
 use crate::loans::{
     InstallmentStatus, Loan, format_month, load, lock, parse_month, require_manage,
     require_repaying,
 };
+use crate::schedule::month_start;
 use crate::{
     CHANGE_APPROVAL_TYPE_CODE, LOAN_CHANGE_DECIDED_EVENT, LOAN_MANAGE, LOAN_READ, LOAN_REQUEST,
     Loans, PayrollMonths, conflict, ensure_setup, invalid, notices, query_failed,
@@ -412,16 +413,13 @@ async fn check_request(
                 installment_count: input.installment_count,
                 monthly_amount: input.monthly_amount,
             };
-            let planned = plan_reschedule(
-                tx,
-                module.payroll_months.as_ref(),
-                loan,
-                employee,
-                &plan,
-                module.today(),
-            )
-            .await?
-            .planned;
+            let from = runs_from(loan, month_start(module.today()))?;
+            let runs = module
+                .payroll_months
+                .read_runs(tx, loan.employee_id, from, &[])
+                .await?;
+            let plan_now = plan_reschedule(tx, &runs, loan, employee, &plan, module.today());
+            let planned = plan_now.await?.planned;
             if let (Some(first), Some(last)) = (planned.first(), planned.last()) {
                 fact("from_month", json!(format_month(first.due_month)));
                 fact("last_month", json!(format_month(last.due_month)));

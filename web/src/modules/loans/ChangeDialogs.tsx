@@ -6,7 +6,7 @@ import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { InstallmentPicker, ReasonField, Refused } from './ChangeFields';
 import { goToPapers } from './LoanConsent';
 import { loansApi } from './loansApi';
-import { type ChangeField, checkReason, freeInstallments } from './loansModel';
+import { type ChangeField, checkReason, closedFor, freeInstallments } from './loansModel';
 import type { Loan } from './loanTypes';
 import { PlanFields, PlanPreview, usePlan } from './ReschedulePlan';
 import { useLoanSave } from './useLoanSave';
@@ -98,7 +98,7 @@ export function PostponeDialog({
       <InstallmentPicker loan={loan} value={seqs} error={errors.installment_seqs} onChange={setPicked} />
       <ReasonField value={reason} error={errors.reason} required onChange={setReason} />
       <Refused
-        text={refused}
+        text={closedFor(refused, 'POSTPONE')}
         onPapers={() => {
           onClose();
           goToPapers();
