@@ -167,6 +167,7 @@ export function AmountDrawer({
         runId={run.id}
         employeeId={person.id}
         line={line}
+        entryIds={entries.map(({ id }) => id)}
         version={mine.map(({ id, version }) => `${id}:${version}`).join()}
         calculated={!byHand && amount > 0 && !SALARY_SOURCES.includes(source) && run.calculated_at ? { at: run.calculated_at, amount } : null}
         lineLabel={lineLabel}

@@ -157,8 +157,6 @@ export type EntrySource = 'TABLE_CELL' | 'ENTRY_LIST';
 export type RunEntriesInput = Schemas['RunEntriesInput'] & {
   /** As in `RunEntryInput` (PR #447). */
   days?: number | null;
-  /** As in `RunEntryInput` (T-0278 S3). */
-  reason?: string | null;
 };
 
 /** A name an addition or a deduction can be saved with: a listed type or a remembered name. */
@@ -216,61 +214,16 @@ export type PayslipCorrectionCancelReason = Schemas['PayslipCorrectionCancelReas
 export type GosiRegime = 'SAUDI_LEGACY' | 'SAUDI_NEW' | 'NON_SAUDI';
 
 /** What a payslip was calculated from, incl. the amounts a legal cap carried to next month (T-0125). */
-export type PayslipFacts = Schemas['PayslipFacts'] & {
-  /** The records behind the amounts of other modules; absent when there are none, and on payslips calculated before (T-0278 S3). */
-  sources?: PayslipSource[];
-};
+export type PayslipFacts = Schemas['PayslipFacts'];
+/** A record behind an amount that the calculation took from another module (T-0278 S3). */
+export type PayslipSource = Schemas['PayslipSource'];
 
-// The next types are the server's of T-0278 step 2; they become `Schemas[…]` with its contract.
-export interface PayslipSource {
-  /** The code of the line. */
-  code: string;
-  record_kind: 'VIOLATION' | 'LOAN' | 'CUSTODY_CHARGE' | 'LEAVE_REQUEST';
-  record_id: string;
-  /** Its part of the line, in halalas; null when several leave requests share one line. */
-  amount: number | null;
-}
+/** Everything that happened to the amounts entered for one person of a run, and what an entry said at one time (T-0278 S3). */
+export type PayrollEntryHistory = Schemas['PayrollEntryHistory'];
+export type PayrollEntryRecord = Schemas['PayrollEntryRecord'];
+export type PayrollEntryEvent = Schemas['PayrollEntryEvent'];
+export type EntryValuesThen = Schemas['EntryValues'];
 
-/** What an entry said at one time. */
-export interface EntryValuesThen {
-  code: string;
-  name_ar: string | null;
-  name_en: string | null;
-  amount: number | null;
-  overtime_minutes: number | null;
-  days: number | null;
-  consent_on: string | null;
-}
-
-export interface PayrollEntryEvent {
-  at: string;
-  action: 'ADDED' | 'CHANGED' | 'DELETED';
-  /** USER, or SYSTEM / PLATFORM when nobody of the company did it. */
-  actor_kind: 'USER' | 'SYSTEM' | 'PLATFORM';
-  /** Null when the user has no employee record. */
-  by: Schemas['EmployeeRef'] | null;
-  source: string | null;
-  before: EntryValuesThen | null;
-  after: EntryValuesThen | null;
-  /** The note is another one; its text is not kept. */
-  note_changed: boolean;
-  reason: string | null;
-}
-
-export interface PayrollEntryRecord {
-  entry_id: string;
-  kind: EntryKind;
-  deleted: boolean;
-  /** Oldest first; empty for an entry whose changes were not recorded. */
-  events: PayrollEntryEvent[];
-}
-
-/** Everything that happened to the amounts entered for one person of a run. */
-export interface PayrollEntryHistory {
-  run_id: string;
-  employee_id: string;
-  entries: PayrollEntryRecord[];
-}
 /** Where the attendance of a run or of one payslip came from, and what of it counted (T-0149 part 3). */
 export type RunAttendance = Schemas['RunAttendance'];
 export type PayslipAttendance = Schemas['PayslipAttendance'];
@@ -334,12 +287,7 @@ export type PayHistory = Schemas['PayHistory'];
 export type PayHistoryMonth = Schemas['PayHistoryMonth'];
 
 /** A person of the run's table as recorded today (T-0198 item 5, PR #442). Never with a bank number. */
-export type PayslipEmployee = Schemas['PayslipEmployee'] & {
-  hire_date?: string;
-  work_location_name_ar?: string | null;
-  work_location_name_en?: string | null;
-  employment_kind?: 'FULL_TIME' | 'PART_TIME' | null;
-};
+export type PayslipEmployee = Schemas['PayslipEmployee'];
 
 export interface PayslipPage {
   items: Payslip[];

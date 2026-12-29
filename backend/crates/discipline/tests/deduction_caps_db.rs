@@ -515,6 +515,7 @@ async fn deduction_entries_over_half_the_wage_are_flagged_and_leave_no_room() {
             note: None,
             idempotency_key: None,
             consent_on: None,
+            reason: None,
         },
     )
     .await

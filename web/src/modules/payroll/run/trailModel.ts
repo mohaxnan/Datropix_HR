@@ -31,12 +31,13 @@ function whatOf({ action, before, after }: PayrollEntryEvent): TrailLine['what']
 
 /**
  * The changes of every entry that has, or once had, this item, the newest first: also of an entry that was deleted, or
- * that has another name now.
+ * that has another name now. `now` = the entries behind the item today: joining two names of the company leaves no event, so
+ * the history of such an entry knows only its old name.
  */
-export function trailOf(history: PayrollEntryHistory, code: string, kind: 'EARNING' | 'DEDUCTION'): TrailLine[] {
+export function trailOf(history: PayrollEntryHistory, code: string, kind: 'EARNING' | 'DEDUCTION', now: readonly string[] = []): TrailLine[] {
   return history.entries
     .filter((entry) => (entry.kind === 'DEDUCTION' ? 'DEDUCTION' : 'EARNING') === kind)
-    .filter((entry) => entry.events.some(({ before, after }) => before?.code === code || after?.code === code))
+    .filter((entry) => now.includes(entry.entry_id) || entry.events.some(({ before, after }) => before?.code === code || after?.code === code))
     .flatMap((entry) =>
       entry.events.map((event, index) => ({
         key: `${entry.entry_id}-${index}`,

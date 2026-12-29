@@ -757,6 +757,7 @@ mod tests {
                 overtime_minutes: 0,
                 attendance_computed_to: None,
                 carried_forward: vec![],
+                sources: Vec::new(),
             },
             warnings: vec![],
             component_names: vec![],

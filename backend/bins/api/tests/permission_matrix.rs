@@ -2259,6 +2259,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
+        // T-0278: who changed the amounts of a person: the right of the list above.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/employees/{employee_id}/entry-history",
+            format!("/v1/payroll/runs/{draft}/employees/{employee}/entry-history"),
+            None,
+            HR,
+        ),
         case(
             "POST",
             "/v1/payroll/runs/{run_id}/entries",
@@ -2296,7 +2304,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             format!(
                 "/v1/payroll/runs/{draft}/entries/{entry}?expected_version=2&source=ENTRY_LIST"
             ),
-            None,
+            Some(json!({"reason": "Synthetic reason"})),
             ADMINS,
         ),
         case(
@@ -2685,6 +2693,7 @@ async fn payroll_ids(
             note: None,
             idempotency_key: None,
             consent_on: None,
+            reason: None,
         };
         let entry = payroll::runs::add_entry(&module, &as_owner, &meta, draft.id, &input)
             .await

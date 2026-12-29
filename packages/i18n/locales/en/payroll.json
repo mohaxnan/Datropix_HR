@@ -3454,7 +3454,7 @@
     "loading": "Loading the history…",
     "failed": "The history of this amount couldn't be loaded.",
     "retry": "Try again",
-    "none": "No change of this amount is recorded in this run.",
+    "none": "There is no history of this amount in this run.",
     "system": "System",
     "someone": "A user without an employee file",
     "added": "Added: {{value}}",

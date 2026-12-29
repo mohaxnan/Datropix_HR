@@ -21,6 +21,7 @@ export function EntryTrail({
   runId,
   employeeId,
   line,
+  entryIds,
   version,
   calculated,
   lineLabel,
@@ -28,6 +29,8 @@ export function EntryTrail({
   runId: string;
   employeeId: string;
   line: Pick<PayLine, 'code' | 'kind'>;
+  /** The entries the item is made of now. */
+  entryIds: readonly string[];
   version: string;
   /** An amount the calculation brought in by itself: when, and how much. Null = nobody but a person writes it. */
   calculated: { at: string; amount: number } | null;
@@ -59,7 +62,7 @@ export function EntryTrail({
 
   const lines: Array<{ key: string; who: string; at: string; text: ReactNode }> =
     shown.status === 'ready'
-      ? trailOf(shown.data, line.code, line.kind === 'DEDUCTION' ? 'DEDUCTION' : 'EARNING').map((one) => ({
+      ? trailOf(shown.data, line.code, line.kind === 'DEDUCTION' ? 'DEDUCTION' : 'EARNING', entryIds).map((one) => ({
           key: one.key,
           who: one.who ? pick(one.who.full_name_ar, one.who.full_name_en) : t(one.bySystem ? 'trail.system' : 'trail.someone'),
           at: one.at,

@@ -152,7 +152,7 @@ describe('one person', () => {
     expect(basic.getByText('من العقد')).toBeInTheDocument();
     expect(basic.queryByRole('button', { name: /^(تعديل|حذف)/ })).toBeNull();
     expect(basic.getByRole('link', { name: 'راتب الموظف في ملفه' })).toBeInTheDocument();
-    expect(await basic.findByText('لم يُسجَّل تغيير لهذا المبلغ في هذا المسير.')).toBeInTheDocument();
+    expect(await basic.findByText('لا يوجد سجل لهذا المبلغ في هذا المسير.')).toBeInTheDocument();
   });
 
   it('somebody left out: why, nothing paid, and no way to add', async () => {
@@ -256,6 +256,26 @@ describe('one amount', () => {
     const other = api.show(grantedPermissions(READ));
     const seen = await open(other.user);
     expect(seen.queryByRole('button', { name: 'تفاصيل المخالفة' })).toBeNull();
+  });
+
+  it('done by a user without an employee record, without a reason or a place; a payslip without its records', async () => {
+    const values = { code: 'PHONE_BILL', name_ar: null, name_en: null, amount: 5_000, overtime_minutes: null, days: null, consent_on: null };
+    const event = { at: '2026-12-01T08:00:00Z', action: 'ADDED', actor_kind: 'USER', by: null, source: null, before: null, after: values, note_changed: false, reason: null };
+    let events: unknown[] = [event];
+    const api = await setup({
+      entries: [{ who: 0 }],
+      extra: () => [http.get('*/entry-history', ({ request }) => HttpResponse.json({ run_id: 'r', employee_id: request.url, entries: [{ entry_id: 'a', kind: 'DEDUCTION', deleted: false, events }] }))],
+    });
+    const first = api.show();
+    await first.user.click((await api.row(0)).getByRole('button', { name: /^50\.00.*هاتف/ }));
+    await waitFor(() => expect(trail(within(screen.getByRole('dialog')))).toHaveLength(1));
+    expect(trail(within(screen.getByRole('dialog')))[0]).toMatch(/^مستخدم بلا ملف موظف.*أُضيف بمبلغ 50\.00$/);
+    first.unmount();
+    // An entry from before the history was kept: that is said, and never "not changed".
+    events = [];
+    const second = api.show();
+    await second.user.click((await api.row(0)).getByRole('button', { name: /^50\.00.*هاتف/ }));
+    expect(await screen.findByText('لا يوجد سجل لهذا المبلغ في هذا المسير.')).toBeInTheDocument();
   });
 
   it('a history that cannot be read is said, and can be read again', async () => {
@@ -366,5 +386,8 @@ describe('the history of an item', () => {
     expect(trailOf(history, 'PHONE_BILL', 'DEDUCTION').map(({ what }) => what)).toEqual(['note', 'name', 'added']);
     expect(trailOf(history, 'PHONE_BILL', 'EARNING').map(({ what }) => what)).toEqual(['added']);
     expect(trailOf(history, 'BONUS', 'EARNING')).toEqual([]);
+    // Its name was joined into another one, which leaves no event; an old entry has no events at all.
+    expect(trailOf(history, 'BONUS', 'EARNING', ['b']).map(({ what }) => what)).toEqual(['added']);
+    expect(trailOf(history, 'OLD', 'DEDUCTION', ['c'])).toEqual([]);
   });
 });
