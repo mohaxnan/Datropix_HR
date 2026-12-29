@@ -118,6 +118,13 @@ without it (no contract), the next one takes it. The employee is told when the r
 `GET /v1/payroll/runs/{id}/attendance` (`payroll.run.read`) is the block of the run page: source, state (LIVE, NONE, OPEN, READY, USED, CHANGED), sheets,
 overtime from the sheet beside the entered one, people left out, differences.
 
+**Who can confirm the sheet, and the reminder (T-0278 S0).** While the state is OPEN, `waits_for` / `waits_for_count` / `waits_for_you` say whom the
+run waits for, from the rights only, never an assumed manager: the holders of `time.sheet.confirm` for the legal entity, or, for a sheet its
+approval chain reviews, whoever decides the request now (`attendance::sheet::waits_for`). `POST …/attendance/remind` (`payroll.run.manage`) tells
+them, never the one who presses: `ATTENDANCE_SHEET_REMINDER`, or `APPROVAL_REMINDER` through `approvals::remind::press`. Once a Saudi day for a
+sheet: the notices are the record, read under the lock of the sheet's row. Audited `payroll.run.remind_attendance`, listed in
+`inputs::NO_INPUT_ACTIONS`. Confirming the sheet never calculates the run: a person presses "calculate".
+
 **Waiting differences (src/open_differences.rs, T-0231).** `GET /v1/payroll/open-differences` (`payroll.run.read`) and `open_differences` of the
 month check name every difference until a LOCKED payslip holds it: person, day, amount, salary month, and `state` = what it waits for. It only
 reads; the amount is `attendance_difference::worth`, the arithmetic of the line. A month without a run passes nothing on: a person makes that
@@ -354,6 +361,12 @@ code of a listed entry type (e.g. BONUS) makes that whole column FIXED_PAY: the 
 **Facts of a table row (T-0198).** The payslip list of a run carries `employees`: number, department, job title and payment method of the
 people on that page, as recorded today (`people::payroll::row_facts`). `BANK_TRANSFER` = an IBAN is on file, `NO_BANK_ACCOUNT` = none;
 nothing else is known about how a person is paid. Never a bank number.
+
+**In the run, cost, one calculation (T-0278 S0).** `rows[].left_out` is the reason of `payroll_run_exclusions`; `totals_in_run` sums the rows without
+one, so `totals_in_run` + the left-out rows = `totals`. `net_plus_employer` = net + the employer's share, set in one place (`columns::cost_of`).
+The summary's `in_run` and `previous.in_run` are the same sums; a party to the approval without the payroll right gets neither. The payslips, the
+left-out people and `calculated_at` are read by `one_calculation.rs`: `calculated_at` before and after the figures, again when it moved, 409 `run`
+PAYROLL_BUSY after five attempts. Whoever reads figures of a run in several statements uses it.
 
 ## The salary table as Excel (src/run_table.rs, T-0201)
 `POST /v1/payroll/runs/{id}/table/xlsx` (`payroll.run.read`): the people and the columns on the screen, in their order, with the total of

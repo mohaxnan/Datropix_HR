@@ -38403,7 +38403,7 @@ components:
       type: string
       description: The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster
         publish batch (T-0144; the employee opens `/me/schedule`). ATTENDANCE_SHEET = his month (`period`);
-        of ATTENDANCE_SHEET_REMINDER: the sheet of the legal entity.
+        for ATTENDANCE_SHEET_REMINDER it is the sheet of the legal entity.
         EMAIL_SENDING = the company's e-mail sending (`entity_id` = the company; the UI opens the e-mail log).
       enum:
         - APPROVAL_REQUEST

@@ -4378,6 +4378,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/attendance/remind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["remindPayrollRunAttendance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/calculate": {
         parameters: {
             query?: never;
@@ -17336,15 +17352,15 @@ export interface components {
             id: string;
         };
         /**
-         * @description The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster publish batch (T-0144; the employee opens `/me/schedule`). ATTENDANCE_SHEET = his month (`period`). EMAIL_SENDING = the company's e-mail sending (`entity_id` = the company; the UI opens the e-mail log).
+         * @description The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster publish batch (T-0144; the employee opens `/me/schedule`). ATTENDANCE_SHEET = his month (`period`); for ATTENDANCE_SHEET_REMINDER it is the sheet of the legal entity. EMAIL_SENDING = the company's e-mail sending (`entity_id` = the company; the UI opens the e-mail log).
          * @enum {string}
          */
         NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST" | "CUSTODY_DAMAGE_CASE" | "EMAIL_SENDING";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month, or the company skipped its payroll month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request), REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence, `due_date` = its day). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month, or the company skipped its payroll month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request), REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence, `due_date` = its day). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`). Attendance sheet (T-0278): ATTENDANCE_SHEET_REMINDER (to whoever can confirm the monthly attendance sheet of a legal entity: payroll waits for it; at most once per Saudi day; `entity_type` ATTENDANCE_SHEET, `period` = the month, `legal_entity` = whose sheet).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "REQUEST_CLOSED_SHIFT_REMOVED" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "REQUEST_CLOSED_SHIFT_REMOVED" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER" | "ATTENDANCE_SHEET_REMINDER";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
@@ -17376,7 +17392,7 @@ export interface components {
             given_to_employee_id?: string | null;
             /**
              * Format: uuid
-             * @description The approval kinds of a `payroll_run` (T-0191): the legal entity of the run; its name is the
+             * @description The approval kinds of a `payroll_run` (T-0191): the legal entity of the run; ATTENDANCE_SHEET_REMINDER: of the sheet; its name is the
              *     notification's `legal_entity`, read live.
              */
             legal_entity_id?: string | null;
@@ -19560,6 +19576,12 @@ export interface components {
          */
         PayslipLanguage: "AR" | "EN";
         PayslipPage: {
+            /**
+             * @description When the payslips were calculated (T-0278), as in getPayrollRunColumns; null before the first calculation. The page
+             *     is of this one calculation; another page with another value (compare for equality) is of another one: read from the
+             *     first page again. Always sent.
+             */
+            calculated_at?: components["schemas"]["Timestamp"] | null;
             /** @description The people of `items`, by employee code: what the payroll table shows next to the amounts. */
             employees?: components["schemas"]["PayslipEmployee"][];
             /** @description By employee code. */
@@ -21427,6 +21449,12 @@ export interface components {
              */
             overtime: components["schemas"]["RunAttendanceOvertime"][];
             /**
+             * @description When they were last reminded (remindPayrollRunAttendance, or the reminder of the review's request); null when
+             *     `waits_for_count` is 0, when nobody was, or when one of several open sheets had no reminder yet (T-0278).
+             *     Always sent.
+             */
+            reminded_at?: components["schemas"]["Timestamp"] | null;
+            /**
              * @description The mark of who may be paid twice in the last calculation, for what and how much: sent back as
              *     `accept_repeats` when HR finds this list right. Null when nobody is.
              */
@@ -21441,6 +21469,20 @@ export interface components {
             state: components["schemas"]["RunAttendanceState"];
             /** @description Differences against employees that this run does not take yet, by employee code (T-0229). */
             waiting_differences?: components["schemas"]["RunWaitingDifference"][];
+            /**
+             * @description While `state` is OPEN and the run can still be calculated: who can confirm the open sheets (T-0278), as the
+             *     rights say: those who hold `time.sheet.confirm` for the legal entity, or, for a sheet its approval chain
+             *     reviews, those who decide the request now. By employee code, at most 10, without users who have no employee
+             *     record. Empty otherwise, and when nobody can. Always sent.
+             */
+            waits_for?: components["schemas"]["EmployeeRef"][];
+            /**
+             * Format: int64
+             * @description All of them, also those not named in `waits_for` (T-0278). Always sent.
+             */
+            waits_for_count?: number;
+            /** @description The caller is one of them (T-0278). Always sent. */
+            waits_for_you?: boolean;
         };
         /** @description A difference of an earlier month in the last calculation. */
         RunAttendanceDifference: {
@@ -21467,6 +21509,17 @@ export interface components {
              * @description Entered by hand in this run; paid on top.
              */
             entered_minutes: number;
+        };
+        /** @description The reminder to confirm the attendance sheet of a run (T-0278). */
+        RunAttendanceReminder: {
+            /**
+             * Format: int64
+             * @description How many people were told; somebody told about two sheets counts twice.
+             */
+            recipient_count: number;
+            reminded_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            run_id: string;
         };
         /** @description A sheet of the run's month. */
         RunAttendanceSheet: {
@@ -21541,6 +21594,12 @@ export interface components {
          */
         RunColumns: {
             /**
+             * @description When the figures were calculated (T-0278); null before the first calculation. The whole answer is of this one
+             *     calculation. An answer of listPayslips or getPayrollRunSummary with another value (compare for equality) is of
+             *     another calculation: read both again. Always sent.
+             */
+            calculated_at?: components["schemas"]["Timestamp"] | null;
+            /**
              * @description Earnings (FIXED_PAY before ADDITION), then deductions, then the employer's share; in each the system's
              *     own lines first, the others in payslip order.
              */
@@ -21554,6 +21613,11 @@ export interface components {
             run_id: string;
             /** @description The sums of the groups over the run (T-0235): equal to the run's totals. Always sent. */
             totals?: components["schemas"]["RunGroupTotals"];
+            /**
+             * @description The sums of the groups over the people the run pays (T-0278): the `rows` without `left_out`. With the rows that
+             *     have it they add up to `totals`; equal to the summary's `in_run`. Always sent.
+             */
+            totals_in_run?: components["schemas"]["RunGroupTotals"];
         };
         /** @description This run against the same legal entity's run of the previous month. */
         RunComparison: {
@@ -21772,6 +21836,12 @@ export interface components {
             gross: components["schemas"]["Money"];
             /** @description The payslip's `net_amount` (may be negative). */
             net: components["schemas"]["Money"];
+            /**
+             * @description The cost (T-0278): `fixed_pay` + `additions` − `deductions` + `employer`, that is `net` + `employer`. The
+             *     employee's own share of the social insurance is one of the deductions, so it is not in this figure although
+             *     the company pays it to the insurance. Left out only when the summary is `breakdown_withheld`.
+             */
+            net_plus_employer?: components["schemas"]["Money"];
         };
         /** @description The group a run belongs to, as shown on the run. */
         RunPayGroup: {
@@ -21878,6 +21948,8 @@ export interface components {
         RunRowTotals: {
             /** Format: uuid */
             employee_id: string;
+            /** @description Why the run does not pay him (T-0278), as in listPayrollRunExclusions; null for somebody it pays. Always sent. */
+            left_out?: components["schemas"]["PayrollExclusionReason"] | null;
             totals: components["schemas"]["RunGroupTotals"];
         };
         /** @enum {string} */
@@ -21887,7 +21959,8 @@ export interface components {
             /**
              * @description True when the caller reads the run only as a party to its approval request (no `payroll.run.read`): then
              *     `by_item` and `by_payment_method` are empty and `previous` and `change` null, as an item or a method held by
-             *     few people would show what one person is paid. `totals` and `counts` are always sent.
+             *     few people would show what one person is paid. `in_run` is null and `net_plus_employer` left out for the same
+             *     reason. `totals` and `counts` are always sent.
              */
             breakdown_withheld: boolean;
             by_employment_kind?: components["schemas"]["RunSummaryEmploymentKind"][];
@@ -21902,8 +21975,18 @@ export interface components {
              */
             by_payment_method: components["schemas"]["RunSummaryPaymentMethod"][];
             by_salary_destination?: components["schemas"]["RunSummaryDestination"][];
+            /**
+             * @description When the figures were calculated (T-0278), as in getPayrollRunColumns: the whole answer is of this one calculation.
+             *     Always sent.
+             */
+            calculated_at?: components["schemas"]["Timestamp"] | null;
             change: components["schemas"]["RunSummaryChange"] | null;
             counts: components["schemas"]["RunSummaryCounts"];
+            /**
+             * @description The totals of the people the run pays (T-0278): `counts.included` − `counts.left_out` people. `totals` also has the
+             *     people it leaves out: a held salary keeps its gross there. Null when `breakdown_withheld`. Always sent.
+             */
+            in_run?: components["schemas"]["RunGroupTotals"] | null;
             /** @description `YYYY-MM`. */
             month: string;
             previous: components["schemas"]["RunSummaryPrevious"] | null;
@@ -21982,8 +22065,10 @@ export interface components {
              */
             people: number;
         };
-        /** @description The previous locked run of the same legal entity. */
+        /** @description The previous locked run of the same legal entity and pay group. */
         RunSummaryPrevious: {
+            /** @description The totals of the people it paid (T-0278), as the summary's `in_run`. Always sent. */
+            in_run?: components["schemas"]["RunGroupTotals"];
             /**
              * Format: int64
              * @description Its people with a payslip.
@@ -36408,6 +36493,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    remindPayrollRunAttendance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whoever can confirm the open attendance sheet of the run (`waits_for` of getPayrollRunAttendance) was told, except the caller (T-0278): ATTENDANCE_SHEET_REMINDER, or APPROVAL_REMINDER for a sheet its approval chain reviews. One notice each for a sheet. Needs payroll.run.manage. At most once a day (Saudi time) for a sheet, whoever presses and from whichever run: 409 `reminder` REMINDED_RECENTLY. 409 `sheet` SHEET_CONFIRMED; `sheet` SHEET_NOT_USED (the company does not pay from the confirmed sheet); `month` NOT_OVER (its days are not over, so nobody can confirm it yet); `reminder` NOBODY_TO_REMIND (nobody, or only the caller); `status` RUN_NOT_OPEN. 404 unknown run. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunAttendanceReminder"];
                 };
             };
             /** @description Any error, in the standard error format. */
