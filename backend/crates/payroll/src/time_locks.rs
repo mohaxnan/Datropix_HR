@@ -173,7 +173,7 @@ impl loans::PayrollMonths for LockedMonths {
         from: NaiveDate,
         holders: &'a [Uuid],
     ) -> loans::MonthsFuture<'a, Vec<loans::PayRun>> {
-        Box::pin(runs_of_loan(tx, HOLD_RUNS_OF_LOAN, employee, from, holders))
+        Box::pin(runs_of_loan(tx, true, employee, from, holders))
     }
 
     fn read_runs<'a>(
@@ -183,7 +183,7 @@ impl loans::PayrollMonths for LockedMonths {
         from: NaiveDate,
         holders: &'a [Uuid],
     ) -> loans::MonthsFuture<'a, Vec<loans::PayRun>> {
-        Box::pin(runs_of_loan(tx, RUNS_OF_LOAN, employee, from, holders))
+        Box::pin(runs_of_loan(tx, false, employee, from, holders))
     }
 
     /// The trial runs with his payslip too, unless somebody works on one right now: nothing is paid from it.
@@ -240,12 +240,17 @@ const HOLD_RUNS_OF_LOAN: &str = concat!(runs_of_loan!(), " FOR UPDATE OF r NOWAI
 
 async fn runs_of_loan(
     tx: &mut TenantTx,
-    query: &'static str,
+    hold: bool,
     employee: Uuid,
     from: NaiveDate,
     holders: &[Uuid],
 ) -> Result<Vec<loans::PayRun>, AppError> {
-    let rows: Vec<(Uuid, NaiveDate, String, bool)> = sqlx::query_as(query)
+    let read = if hold {
+        sqlx::query_as(HOLD_RUNS_OF_LOAN)
+    } else {
+        sqlx::query_as(RUNS_OF_LOAN)
+    };
+    let rows: Vec<(Uuid, NaiveDate, String, bool)> = read
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(employee)
         .bind(from)

@@ -695,6 +695,8 @@ async fn busy_trial_and_other_group_runs() {
     // Nor to a new plan: it does not go round April (T-0116, l951-1).
     let loan = reschedule_from(&w, &loan, "2027-04").await.unwrap();
     assert_eq!(first_open(&loan), "2027-04");
+    let loan = reschedule_from(&w, &loan, "2027-03").await.unwrap();
+    assert_eq!(first_open(&loan), "2027-03");
     busy.commit().await.unwrap();
 
     // Case F: his own run is being worked on: an answer at once, nothing saved.
