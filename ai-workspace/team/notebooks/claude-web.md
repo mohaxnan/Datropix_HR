@@ -2129,3 +2129,9 @@
 - A list that shows data of one person needs a `key` with his id when it keeps the last answer (`useKept`), or the next person shows it.
 - The i18n test refuses an Arabic text without an Arabic letter: join `a: b` in code, not in a key.
 - A child of a scrolling flex column with `overflow-hidden` shrinks to nothing: `*:shrink-0` on the column.
+
+## 2026-12-29 — T-0278 S3, second part (branch `task/T-0278-s3b-hold-cost`, stacked on `task/T-0278-s3-people-amounts`)
+- Nothing pushed: the first part sends a reason and reads the history, which need server Step 2.
+- The cost view reads only the summary (`in_run`, `net_plus_employer`); the net reads `/columns`. Compare their `calculated_at` before showing them on one page.
+- One dialog that replaces another loses the element the focus came from: keep the opener yourself (`SalaryStop`).
+- In the mocks the first employee is the signed-in user: a hold on him is refused as his own payslip. Use another one in tests.

@@ -279,7 +279,7 @@ function Equation({
           const card = cn(key === 'cost' && 'max-lg:col-span-2', 'flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-card border border-input bg-card px-4 py-3 text-start');
           const content = (
             <>
-              <span className="text-sm text-muted-foreground">{labelOf(key)}</span>
+              <span className="min-w-0 flex-1 text-sm text-muted-foreground">{labelOf(key)}</span>
               <span className={cn(figureClasses, 'order-last basis-full text-lg', outdated && 'text-muted-foreground')}>
                 <Sar halalas={amount} unit />
               </span>

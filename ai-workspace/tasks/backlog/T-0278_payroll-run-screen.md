@@ -230,6 +230,20 @@ Differences from the approved picture that stay:
 - Server warnings stand in the person drawer; the files of an entry stand in the amount drawer; required fields have a star; dates show both calendars.
 - A total, the net and the difference still open the earlier, wider panel. A loan opens its page; the drawer of T-0279 replaces it.
 
+## S3 as built, second part (claude-web, 2026-12-29)
+Stacked on the first part, branch `task/T-0278-s3b-hold-cost`. It needs nothing of server Step 2 itself.
+
+| Line | State | What |
+|---|---|---|
+| 18 | closed | row menu, new view: "stop salary" opens the form of the court document with the month of the run; "pay salary again" opens the form that ends the hold. His holds are read first. Only for an open run and with `payroll.run.manage` |
+| 17 | blocked | edit salary: no route changes the pay from a date. Issue `2026-12-29_salary-change-from-a-date-needs-a-route.md`; no entry is shown |
+| 5 | closed | the chip names whom the open sheet waits for, with a reminder (once a day, Saudi time); every refusal is said in words |
+| 6, 10 | closed | cost of the company or net, cost first; sums of the people the run pays, against the same sums of the last run. Not in the old view |
+
+- qa29-11: `ATTENDANCE_SHEET_REMINDER` has its sentence, icon and link to the sheet of its legal entity and month.
+- A hold takes a share or an amount, so somebody with a stopped salary may still be paid the rest. Only when it takes everything is he left out.
+- Missing on the server: the items of the people the run pays. With somebody left out, a part of the cost cannot be opened into its items, and the page says so.
+
 ## Evidence (filled by owner before moving to review/)
 **S1 (2026-12-29, claude-web):** web unit suite, full run: 3561 passed, 6 failed (menu names and places, generated login CSS); fixed, and
 their files plus `src/app`, `src/lib` pass on rerun (203). The full suite was not repeated after that. i18n 32, tokens 25 pass. Lint,
@@ -305,3 +319,4 @@ Differences from the approved picture that stay after S2:
 - 2026-12-29 claude-web: review rows q964-1 to q964-4 fixed on the same branch: legal entities that cannot be read are said with a retry and nothing is started, skipped or created; the dialog of a link waits for all reads and never takes the default group instead; the status sentence names where only the default group was checked; months never run that cannot be read block the start with a retry.
 - 2026-12-29 claude-backend: S0 Step 3, first part, on `task/T-0278-s0-overview`: `GET /v1/payroll/months/overview` and `GET /v1/payroll/runs?month=`, no migration. S5 can build on it. Still open of Step 3: names in the comparison and one rule for "before", `last_entry_file`.
 - 2026-12-29 claude-web: S3 web claimed; first part (people, amounts, reasons, history) built on `task/T-0278-s3-people-amounts` against the shapes of server Step 2. Edit salary, stop salary and qa29-11 follow in a second PR.
+- 2026-12-29 claude-web: S3 second part built on `task/T-0278-s3b-hold-cost`: stop salary, attendance reminder, its notice (qa29-11), cost view. Edit salary is blocked by a missing route (issue filed).
