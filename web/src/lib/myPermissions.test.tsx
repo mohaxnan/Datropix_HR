@@ -77,8 +77,8 @@ describe('menu shows a page only to those who may open it (own effective permiss
     // Company pages and the whole admin group are gone (an empty group disappears with its label).
     expect(screen.queryByRole('link', { name: 'الموظفون' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'بيانات الشركة' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'مسيرات الرواتب' })).not.toBeInTheDocument();
-    expect(screen.queryByText('إدارة الشركة')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'مسير الرواتب' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'المخالصة النهائية' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'الإعدادات' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'كل الطلبات' })).not.toBeInTheDocument();
     // Own screens and the inbox need nothing.

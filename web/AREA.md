@@ -27,6 +27,7 @@ data; every rule lives in the API. It reaches the API only through the generated
 | `src/lib/apiResult.ts` | `callApi` (folds HTTP + network failures into `ApiFailure`: unauthenticated / denied / error), `useApiLoad` (loading → ready / failed, reload) (T-0096) | every screen that loads data |
 | `src/lib/myPermissions.tsx` | `MyPermissionsProvider` (around the shell): the caller's own effective permissions → `usePermissions()`; nav items with `requires` hide when a code is KNOWN missing (T-0145w) | shell |
 | `src/lib/permissions.tsx` | `PermissionsProvider`, `usePermissions().can(code)`, `PERMISSION` codes; unknown = allowed, server decides (UI hiding is convenience only) (T-0096) | admin screens |
+| `src/lib/menuPlace.ts` | `useTellMenuPlace(href)` — a page whose address does not say where it belongs in the menu tells it (a loan: the reader's own or not, q981-2) | menu, loan page |
 | `src/lib/useIsWide.ts` | `useIsWide()` — wide layout from 768 px by media query (T-0180) | payroll run table, tasks |
 | `src/modules/approvals/allRequests.ts` | Filters of `/all-requests` (address, server question), whom a request waits for, the way back from a request (T-0206) | the list of all requests, request page |
 | `src/modules/approvals/stepRecord.tsx` | What happened on a request in words, by `acted_as` (T-0236 S6 A3): `eventKey`, `useHistoryLine`, `StepRecord` under a step of the path | request page, inbox (decided) |

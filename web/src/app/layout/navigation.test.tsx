@@ -1,6 +1,8 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { useTellMenuPlace } from '@/lib/menuPlace';
 import { PermissionsProvider } from '@/lib/permissions';
 import { SessionProvider } from '@/modules/auth/session';
 import { createStubApiClient, healthyApiClient, jsonResponse, testSession } from '@/test/apiStub';
@@ -8,7 +10,7 @@ import { createI18n } from '../i18n';
 import { AppProviders } from '../providers';
 import { ROUTE_PERMISSIONS, mayListRoute } from '../routePermissions';
 import { AppShell } from './AppShell';
-import { COMPANY_NAV, positionOf } from './navModel';
+import { COMPANY_NAV, menuFor, positionOf } from './navModel';
 import { NAV_STORAGE_KEY } from './SideNav';
 import { SECTIONS_STORAGE_KEY } from './useOpenSections';
 
@@ -129,6 +131,51 @@ describe('the side menu (T-0281)', () => {
     expect(open('/').rail).toHaveAttribute('data-state', 'collapsed');
   });
 
+  it('says "page" on a collapsed icon only when it leads to the page shown', () => {
+    window.localStorage.setItem(NAV_STORAGE_KEY, 'collapsed');
+    const time = open('/time/sheet');
+    const icon = within(time.rail).getByRole('link', { name: 'الحضور والإجازات' });
+    expect(icon).toHaveAttribute('href', '/time/board');
+    expect(icon).toHaveAttribute('aria-current', 'true');
+    expect(icon).toHaveClass('bg-nav-active');
+    time.view.unmount();
+    expect(within(open('/admin/roles').rail).getByRole('link', { name: 'الإعدادات' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it("marks the reader's own loan under his requests, and the management of loans under payroll (q981-2)", () => {
+    const LOAN = '/loans/a0000000-0000-4000-8000-000000000001';
+    const marked = (path: string, may: (href: string) => boolean = () => true) => {
+      const position = positionOf(menuFor({ selfService: false, approves: false, may }), path);
+      return [position?.entry.labelKey, position?.href];
+    };
+    const own = ['nav.approvals.group', '/loans/mine'];
+    expect(marked('/loans')).toEqual(own);
+    expect(marked(`${LOAN}/consent`)).toEqual(own);
+    expect(marked(LOAN, (href) => href !== '/loans/manage')).toEqual(own);
+    // Who manages loans: until the page says that it is his own.
+    expect(marked(LOAN)).toEqual(['nav.payroll.section', undefined]);
+    expect(marked('/loans/manage')).toEqual(['nav.payroll.section', '/loans/manage']);
+    expect(marked('/loans/missing-consent')).toEqual(['nav.payroll.section', undefined]);
+  });
+
+  it('marks the place a page tells for as long as it is shown (q981-2)', () => {
+    function OwnLoan() {
+      useTellMenuPlace('/loans/mine');
+      return null;
+    }
+    const shell = (page: ReactNode) => (
+      <AppProviders i18n={createI18n()} apiClient={healthyApiClient()}>
+        <AppShell currentPath="/loans/a0000000-0000-4000-8000-000000000001">{page}</AppShell>
+      </AppProviders>
+    );
+    const { rerender } = render(shell(<OwnLoan />));
+    const rail = within(screen.getByTestId('side-nav'));
+    expect(rail.getByRole('link', { current: 'page' })).toHaveTextContent('سلفي');
+    rerender(shell(null));
+    expect(rail.queryByRole('link', { current: 'page' })).toBeNull();
+    expect(rail.getByRole('link', { current: true })).toHaveTextContent('مسير الرواتب');
+  });
+
   it('gives an employee a short menu, his own services first', async () => {
     const { rail } = await openAsEmployee();
     expect(names(entries(rail))).toEqual(['صفحتي', 'الطلبات', 'الحضور والإجازات', 'قسائم راتبي', 'مخالفاتي', 'المهام']);
@@ -140,7 +187,6 @@ describe('the side menu (T-0281)', () => {
     expect(section('/people/grades')).toBe('nav.admin.settings');
     expect(section('/people/employees/1')).toBe('nav.people.group');
     expect(section('/loans/mine')).toBe('nav.approvals.group');
-    expect(section('/loans/some-loan')).toBe('nav.payroll.section');
     expect(section('/payroll/runs/some-run')).toBe('nav.payroll.section');
     expect(section('/me/schedule')).toBe('nav.time.group');
     expect(section('/nowhere')).toBeUndefined();

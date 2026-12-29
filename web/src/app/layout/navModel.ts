@@ -201,9 +201,15 @@ export const hrefOf = ({ href, pages }: NavEntry): string => href ?? pages?.[0]?
 /** `href`: the link that covers the shown page; none for a page that only belongs to the entry (`also`). */
 export type NavPosition = { entry: NavEntry; href?: string };
 
+/** `/loans` and the question to the employee are always about his own loan; so is a loan opened by who manages none. */
+const OWN_LOAN = /^\/loans(\/[^/]+\/consent)?$/;
+const ONE_LOAN = /^\/loans\/[0-9a-f-]{36}$/i;
+
 /** The place of a page: the longest address that covers it wins (`/people/grades` is a setting, not a list). */
 export function positionOf({ entries, foot }: NavMenu, path: string): NavPosition | null {
-  const at = path.replace(/\/+$/, '') || '/';
+  const shown = path.replace(/\/+$/, '') || '/';
+  const managesLoans = entries.some(({ pages }) => pages?.some(({ href }) => href === '/loans/manage'));
+  const at = OWN_LOAN.test(shown) || (ONE_LOAN.test(shown) && !managesLoans) ? '/loans/mine' : shown;
   let best: NavPosition | null = null;
   let length = 0;
   for (const entry of [...entries, ...foot]) {

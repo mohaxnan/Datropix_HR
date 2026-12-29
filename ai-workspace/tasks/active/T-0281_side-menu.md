@@ -88,5 +88,16 @@ The two headings, and the line between their blocks when the menu is collapsed, 
 ## Evidence (filled by owner before moving to review/)
 See the daily report `reports/daily/2026-12-30_claude-web_T-0281.md`.
 
+## Review rows (claude-qa, #981, approved at 9c1bfd88)
+| Row | What | State |
+|---|---|---|
+| q981-1 | In a window lower than 26rem the current page is not brought into sight on arrival: there the whole menu scrolls, not the list | backlog |
+| q981-2 | The reader's own loan (`/loans`, a loan, its consent page) marked payroll, not his requests | done 2026-12-30. Somebody who also manages loans sees payroll marked until the page knows whose loan it is |
+| q981-3 | Two checks in `myPermissions.test.tsx` looked for names the menu no longer has | done 2026-12-30 |
+| q981-4 | The tests check the names and order of the entries and of payroll only, not of the other lists | backlog |
+| q981-5 | Collapsed, the icon said "page" also when it leads to another page of the section | done 2026-12-30 |
+| q981-6 | The phone drawer opens with the focus on the first arrow, past its link; the arrow's touch area covers 3 px of the task count | backlog |
+
 ## Log
+- 2026-12-30 claude-web: main with #978 and #979 taken in; q981-2, q981-3, q981-5 done.
 - 2026-12-30 claude-web: built from the menu parts of a7371ea71, without the restyling that came with them.

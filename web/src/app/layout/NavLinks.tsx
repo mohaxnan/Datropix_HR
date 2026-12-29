@@ -3,6 +3,7 @@ import { ChevronLeftIcon } from 'lucide-react';
 import { useId, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { focusRingClasses } from '@/components/ui/field';
+import { useMenuPlace } from '@/lib/menuPlace';
 import { cn } from '@/lib/utils';
 import { TaskNavBadge } from '@/modules/tasks/TaskNavBadge';
 import { Link } from '../router';
@@ -56,14 +57,15 @@ function Entry({ entry, position, collapsed, opened, onToggle, onNavigate }: Ent
   const hasList = !collapsed && pages.length > 0;
   const listShown = hasList && (mustOpen || opened.includes(entry.labelKey));
   const look = !current ? 'none' : collapsed || (own && !entry.outlined) || (!own && !listShown) ? 'filled' : 'outlined';
+  // The entry leads to another page than the one shown: with the list in sight, or collapsed on a later page of it.
+  const elsewhere = pages.length > 0 && !own && (listShown || position?.href !== hrefOf(entry));
   const badge = entry.badge ?? (listShown ? undefined : pages.find((page) => page.badge)?.badge);
   return (
     <li>
       <div className="relative">
         <Link
           href={hrefOf(entry)}
-          // With its pages in sight, the page itself is one of them.
-          aria-current={current ? (listShown && !own ? 'true' : 'page') : undefined}
+          aria-current={current ? (elsewhere ? 'true' : 'page') : undefined}
           title={collapsed ? label : undefined}
           className={cn(navItemVariants({ look }), hasList && !mustOpen && 'pe-10')}
           onClick={onNavigate}
@@ -135,19 +137,19 @@ function showInBox(box: HTMLElement, item: Element): void {
 export function NavLinks({ currentPath, collapsed = false, onNavigate }: NavLinksProps) {
   const { t } = useTranslation();
   const menu = useNavMenu(currentPath);
-  const position = positionOf(menu, currentPath);
+  const position = positionOf(menu, useMenuPlace() ?? currentPath);
   const [opened, onToggle] = useOpenSections();
   const shared = { position, collapsed, opened, onToggle, onNavigate };
   const list = useRef<HTMLUListElement>(null);
   useLayoutEffect(() => {
     // The current page is in sight in a list longer than the window.
-    const item = list.current?.querySelector('[aria-current="page"]');
+    const item = list.current?.querySelector('[aria-current="page"], [data-collapsed] [aria-current]');
     if (list.current && item) showInBox(list.current, item);
   }, [currentPath, collapsed]);
   return (
     // The list scrolls above the foot, which stays in sight. In a very low window (`short`) all of it scrolls.
     <nav aria-label={t('nav.label')} className="flex min-h-0 flex-1 flex-col short:overflow-y-auto">
-      <ul ref={list} className="nav-list min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 pt-4.5 pb-2 short:flex-none short:overflow-visible">
+      <ul ref={list} data-collapsed={collapsed || undefined} className="nav-list min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 pt-4.5 pb-2 short:flex-none short:overflow-visible">
         {menu.entries.map((entry) => (
           <Entry key={entry.labelKey} entry={entry} {...shared} />
         ))}
