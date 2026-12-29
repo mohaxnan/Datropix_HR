@@ -70,6 +70,33 @@ async function setup({ entries = [], extra, prepare }: { entries?: Array<Partial
   };
 }
 
+const HOW = 'اكتب مبلغًا أكبر من صفر بخانتين عشريتين كحد أقصى، مثل 1,250.50 أو 12.50.';
+/** What is typed, and the halalas it means; null = refused (S3 review, B1). */
+const TYPED: Array<[string, number | null]> = [
+  ['12,50', null],
+  ['1,250', 125_000],
+  ['1,2500', null],
+  ['12,500.50', 1_250_050],
+  [',50', null],
+  ['١٢٫٥٠', 1_250],
+  ['١٬٢٥٠', 125_000],
+];
+/** Types each of them, and checks what the form says before anything is saved. */
+async function typeEach(user: { clear: (at: Element) => Promise<void>; type: (at: Element, text: string) => Promise<void>; click: (at: Element) => Promise<void> }, form: ReturnType<typeof within>, save: string) {
+  const amount = form.getByLabelText(/^المبلغ/);
+  for (const [typed, halalas] of TYPED) {
+    await user.clear(amount);
+    await user.type(amount, typed);
+    const understood = form.queryByText(/^المبلغ الذي سيُحفظ/);
+    if (halalas === null) {
+      expect(understood).toBeNull();
+      await user.click(form.getByRole('button', { name: save }));
+      expect(await form.findByText(HOW)).toBeInTheDocument();
+    } else if (typed === formatSar(halalas)) expect(understood).toBeNull();
+    else expect(understood).toHaveTextContent(`المبلغ الذي سيُحفظ: ${formatSar(halalas)} ر.س`);
+  }
+}
+
 const old = () => saveView('member-1', { ...DEFAULT_VIEW, design: 'old' });
 const drawer = async (name: string | RegExp) => within(await screen.findByRole('dialog', { name }));
 const openMenu = async (user: Awaited<ReturnType<typeof setup>>['show'] extends (...args: never[]) => { user: infer U } ? U : never, row: ReturnType<typeof within>) => {
@@ -321,7 +348,7 @@ describe('one amount', () => {
     await user.clear(amount);
     await user.type(amount, '0');
     await user.click(form.getByRole('button', { name: 'احفظ التعديل' }));
-    expect(form.getByText('اكتب مبلغًا أكبر من صفر.')).toBeInTheDocument();
+    expect(form.getByText(HOW)).toBeInTheDocument();
     expect(form.getByText('اكتب سبب التعديل.')).toBeInTheDocument();
     await waitFor(() => expect(amount).toHaveFocus());
     await user.clear(amount);
@@ -339,6 +366,97 @@ describe('one amount', () => {
     // The calculated figure stays what it is, and says so.
     expect(panel.getByText('إجمالي فاتورة هاتف').parentElement).toHaveTextContent('-50.00');
     expect(panel.getByText(/تغيّر ما أُدخل بعد آخر حساب/)).toBeInTheDocument();
+  });
+
+  it('the edit form reads a comma only between thousands, and says what it understood', async () => {
+    const api = await setup({ entries: [{ who: 0 }] });
+    const { user } = api.show();
+    await user.click((await api.row(0)).getByRole('button', { name: /^50\.00 .*\(فاتورة هاتف، / }));
+    await user.click((await drawer('فاتورة هاتف')).getByRole('button', { name: 'تعديل' }));
+    const form = await drawer('تعديل: فاتورة هاتف');
+    expect(form.queryByText(/^المبلغ الذي سيُحفظ/)).toBeNull();
+    await user.type(form.getByLabelText(/^سبب التعديل/), 'قراءة المبلغ');
+    await typeEach(user, form, 'احفظ التعديل');
+    expect(api.db.entries[0]!.amount).toBe(5_000);
+    await user.click(form.getByRole('button', { name: 'احفظ التعديل' }));
+    await waitFor(() => expect(api.db.entries[0]!.amount).toBe(125_000));
+  });
+
+  it('a change sends the amount alone: the note somebody else wrote meanwhile stays (q967-1)', async () => {
+    const sent: unknown[] = [];
+    const api = await setup({
+      entries: [{ who: 0, note: 'ملاحظة أولى' }],
+      extra: () => [http.patch('*/v1/payroll/runs/:runId/entries/:id', async ({ request }) => void sent.push(await request.clone().json()))],
+    });
+    const { user } = api.show();
+    await user.click((await api.row(0)).getByRole('button', { name: /^50\.00 .*\(فاتورة هاتف، / }));
+    await user.click((await drawer('فاتورة هاتف')).getByRole('button', { name: 'تعديل' }));
+    const form = await drawer('تعديل: فاتورة هاتف');
+    Object.assign(api.db.entries[0]!, { note: 'ملاحظة شخص آخر', version: (api.db.entries[0]!.version ?? 0) + 1 });
+    await user.clear(form.getByLabelText(/^المبلغ/));
+    await user.type(form.getByLabelText(/^المبلغ/), '80');
+    await user.type(form.getByLabelText(/^سبب التعديل/), 'فاتورة أصح');
+    await user.click(form.getByRole('button', { name: 'احفظ التعديل' }));
+    // Refused once, as somebody changed it; the second press is on what he sees now.
+    expect(await form.findByText(/ملاحظة شخص آخر/)).toBeInTheDocument();
+    await user.click(form.getByRole('button', { name: 'احفظ التعديل' }));
+    await waitFor(() => expect(api.db.entries[0]).toMatchObject({ amount: 8_000, note: 'ملاحظة شخص آخر' }));
+    expect(sent).toHaveLength(2);
+    for (const body of sent) expect(Object.keys(body as object).sort()).toEqual(['amount', 'expected_version', 'reason']);
+  });
+
+  it('a court hold says where it comes from, with the way to his pay (q967-2)', async () => {
+    const api = await setup({ entries: [{ who: 0 }] });
+    api.slip(0).lines.push({ code: 'SALARY_HELD', kind: 'DEDUCTION', amount: 40_000, quantity: null, unit: null, rate_bp: null });
+    const { user } = api.show();
+    await user.click((await api.row(0)).getByRole('button', { name: /^400\.00 .*\(حجز بأمر قضائي، / }));
+    const panel = await drawer('حجز بأمر قضائي');
+    expect(panel.getByText('من حجز الراتب بأمر قضائي')).toBeInTheDocument();
+    expect(panel.getByRole('link', { name: 'راتب الموظف في ملفه' })).toHaveAttribute('href', `/people/employees/${api.paid[0]!.id}?tab=pay`);
+    expect(panel.queryByRole('button', { name: /^(تعديل|حذف)/ })).toBeNull();
+  });
+
+  it('entries that cannot be read: why nothing can be changed here, and a way to read them again (q967-3)', async () => {
+    let broken = true;
+    const api = await setup({
+      entries: [{ who: 0 }],
+      extra: () => [http.get('*/v1/payroll/runs/:runId/entries', () => (broken ? HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: 'r', details: [] } }, { status: 500 }) : undefined))],
+    });
+    const first = api.show();
+    const open = async (user: typeof first.user) => {
+      await user.click((await api.row(0)).getByRole('button', { name: /^50\.00 .*\(فاتورة هاتف، / }));
+      return drawer('فاتورة هاتف');
+    };
+    const panel = await open(first.user);
+    expect(await panel.findByText(/فلا يمكن تعديل المبلغ أو حذفه الآن/)).toBeInTheDocument();
+    expect(panel.queryByRole('button', { name: /^(تعديل|حذف)/ })).toBeNull();
+    broken = false;
+    await first.user.click(panel.getByRole('button', { name: /مرة أخرى|المحاولة/ }));
+    expect(await panel.findByRole('button', { name: 'تعديل' })).toBeInTheDocument();
+    expect(panel.queryByText(/فلا يمكن تعديل المبلغ أو حذفه الآن/)).toBeNull();
+    first.unmount();
+    // A reader never could change it: nothing is said to him.
+    broken = true;
+    const reader = api.show(grantedPermissions(READ));
+    expect((await open(reader.user)).queryByText(/فلا يمكن تعديل/)).toBeNull();
+  });
+
+  it('the first Escape closes the drawer, also while a message is on the screen (q967-6)', async () => {
+    const api = await setup({ entries: [{ who: 0 }] });
+    const { user } = api.show();
+    const message = () => document.querySelector('[data-run-toast]');
+    await user.click((await api.row(0)).getByRole('button', { name: /^50\.00 .*\(فاتورة هاتف، / }));
+    await user.click((await drawer('فاتورة هاتف')).getByRole('button', { name: 'تعديل' }));
+    const form = await drawer('تعديل: فاتورة هاتف');
+    await user.clear(form.getByLabelText(/^المبلغ/));
+    await user.type(form.getByLabelText(/^المبلغ/), '80');
+    await user.type(form.getByLabelText(/^سبب التعديل/), 'فاتورة أصح');
+    await user.click(form.getByRole('button', { name: 'احفظ التعديل' }));
+    await waitFor(() => expect(message()).not.toBeNull());
+    await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(message()).toBeNull();
   });
 
   it('deleting asks why; the drawer stays with the history and without the buttons', async () => {
@@ -440,6 +558,18 @@ describe('adding in the column of an item', () => {
     expect(plus).toHaveFocus();
   });
 
+  it('reads a comma only between thousands, and says what it understood', async () => {
+    const api = await setup({ entries: [{ who: 0 }] });
+    const { user } = api.show();
+    await user.click((await api.row(1)).getByRole('button', { name: `أضف: فاتورة هاتف (${api.name(1)})` }));
+    const form = await drawer('إضافة: فاتورة هاتف');
+    await user.type(form.getByLabelText(/^السبب/), 'مكالمات دولية');
+    await typeEach(user, form, 'إضافة إلى المسير');
+    expect(api.db.entries).toHaveLength(1);
+    await user.click(form.getByRole('button', { name: 'إضافة إلى المسير' }));
+    await waitFor(() => expect(api.db.entries.at(-1)).toMatchObject({ employee_id: api.paid[1]!.id, amount: 125_000 }));
+  });
+
   it('"other" and days say with the reason what they are; an automatic item has no "+"', async () => {
     const api = await setup({ entries: [{ who: 0, kind: 'ADDITION', code: 'OTHER_ADDITION', note: 'بدل ندوة' }, { who: 0, code: undefined, amount: undefined, days: 1, note: 'خصم يوم' }] });
     const { user } = api.show();
@@ -449,6 +579,9 @@ describe('adding in the column of an item', () => {
     await user.click(row.getByRole('button', { name: /^أضف: إضافة أخرى/ }));
     const form = await drawer(/^إضافة: إضافة أخرى/);
     await user.type(form.getByLabelText(/^المبلغ/), '10');
+    // The reason is kept in two places here, and that is said; none of it is cut (q967-4).
+    expect(form.getByLabelText(/^السبب/)).toHaveAccessibleDescription(/ويُحفظ أيضًا ملاحظةً للبند/);
+    expect(form.getByLabelText(/^السبب/)).toHaveAttribute('maxlength', '200');
     await user.type(form.getByLabelText(/^السبب/), 'ندوة الرياض');
     await user.click(form.getByRole('button', { name: 'إضافة إلى المسير' }));
     await waitFor(() => expect(api.db.entries.at(-1)).toMatchObject({ code: 'OTHER_ADDITION', note: 'ندوة الرياض' }));

@@ -2135,3 +2135,8 @@
 - The cost view reads only the summary (`in_run`, `net_plus_employer`); the net reads `/columns`. Compare their `calculated_at` before showing them on one page.
 - One dialog that replaces another loses the element the focus came from: keep the opener yourself (`SalaryStop`).
 - In the mocks the first employee is the signed-in user: a hold on him is refused as his own payslip. Use another one in tests.
+
+### Review of S3 (2026-12-29)
+- `parseSar`: a comma or a space only separates groups of three; every form that uses it must say how an amount is written. A form that hides the preview must show the understood amount in another way.
+- A drawer that asks one value sends that value only (`changesOf(..., valueOnly)`), so nobody's other change is put back.
+- A Radix toast that appears after a dialog is the top layer and takes the first Escape: `RunToast` passes the press on.

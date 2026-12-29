@@ -50,7 +50,7 @@ export function SourceButtons({ run, payslip, code, source, whose }: { run: Payr
   if ((source === 'attendance' || source === 'sheet' || source === 'sheetAndEntered') && can(PERMISSION.timeAttendanceRead)) {
     for (const sheet of payslip.facts.attendance?.sheets ?? []) buttons.push(link(sheet.legal_entity_id, TIME_PATHS.sheet(sheet.legal_entity_id, run.month), t('record.open.sheet')));
   }
-  if ((source === 'contract' || source === 'component') && can(PERMISSION.employeeRead)) {
+  if ((source === 'contract' || source === 'component' || source === 'hold') && can(PERMISSION.employeeRead)) {
     buttons.push(link('pay', PEOPLE_PATHS.employeePay(payslip.employee_id), t('record.open.pay')));
   }
   if (buttons.length === 0) return null;

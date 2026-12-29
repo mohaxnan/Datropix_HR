@@ -6,6 +6,7 @@ import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, NETWORK_FAILURE, callApi } from '@/lib/apiResult';
 import { useTodayCivilDate } from '@/lib/date';
+import { toLatinDigits } from '@/lib/digits';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { EmployeeSelect, useMonthLabel } from '@/modules/time/timeUi';
 import { sameName } from './entryName';
@@ -28,6 +29,7 @@ import {
   PRIOR_OVERPAYMENT,
   parseSar,
   reasonError,
+  sarInputValue,
   validateEntry,
 } from './payrollModel';
 import {
@@ -78,8 +80,11 @@ function valuesOf(entry: RunEntry, label: string): EntryValues {
   };
 }
 
-/** Only what differs from the stored entry; null = nothing does. */
-function changesOf(entry: RunEntry, next: RunEntryInput): Omit<RunEntryUpdate, 'expected_version'> | null {
+/**
+ * Only what differs from the stored entry; null = nothing does. `valueOnly`: the form asks the amount and nothing else, so
+ * a name or a note that somebody changed meanwhile is not put back (q967-1).
+ */
+function changesOf(entry: RunEntry, next: RunEntryInput, valueOnly: boolean): Omit<RunEntryUpdate, 'expected_version'> | null {
   const out: Omit<RunEntryUpdate, 'expected_version'> = {};
   if (entry.kind === 'OVERTIME') {
     if (next.overtime_minutes !== entry.overtime_minutes) out.overtime_minutes = next.overtime_minutes;
@@ -87,12 +92,12 @@ function changesOf(entry: RunEntry, next: RunEntryInput): Omit<RunEntryUpdate, '
     if (next.days !== entry.days) out.days = next.days;
   } else {
     if (next.amount !== entry.amount) out.amount = next.amount;
-    if (!next.code) Object.assign(out, { name_ar: next.name_ar, name_en: next.name_en });
-    else if (next.code !== entry.code) out.code = next.code;
+    if (!valueOnly && !next.code) Object.assign(out, { name_ar: next.name_ar, name_en: next.name_en });
+    else if (!valueOnly && next.code !== entry.code) out.code = next.code;
   }
   // The stored date belongs to the stored amount: with another one it is sent again.
   if (next.consent_on && (next.consent_on !== entry.consent_on || 'amount' in out || 'code' in out)) out.consent_on = next.consent_on;
-  if ((next.note ?? '') !== (entry.note ?? '')) out.note = next.note ?? '';
+  if (!valueOnly && (next.note ?? '') !== (entry.note ?? '')) out.note = next.note ?? '';
   return Object.keys(out).length > 0 ? out : null;
 }
 
@@ -251,7 +256,7 @@ export function EntryDialog({
   }
 
   async function submitEdit(before: RunEntry, next: RunEntryInput, target: PayrollRun): Promise<boolean> {
-    const change = changesOf(before, next);
+    const change = changesOf(before, next, !!item);
     if (!change) {
       onClose(false);
       return false;
@@ -364,16 +369,19 @@ export function EntryDialog({
     return false;
   }
 
+  /** The server wants a note that says what this item is; a form without a note field takes the reason, and says so. */
+  const reasonIsNote = !!item && !editing && !overtime && (inDays || isOtherEntryCode(code));
+
   /** The form as it would be sent. */
   function check() {
     const reason = values.reason.trim();
     // Of a named item only the reason is asked; where the entry must also say what it is, the reason says it.
-    const says = item && !values.note.trim() ? { note: inDays || isOtherEntryCode(code) ? reason.slice(0, 200) : '' } : {};
+    const says = item && !values.note.trim() ? { note: reasonIsNote ? reason : '' } : {};
     return validateEntry({ ...values, ...says, code, name_en: asksEnglish ? values.name_en : '' });
   }
   // The server keeps no reason of a change that changes nothing: then there is nothing to save (q966-6).
   const wouldBe = editing ? check().body : undefined;
-  const unchanged = !!editing && !!wouldBe && !changesOf(editing, wouldBe);
+  const unchanged = !!editing && !!wouldBe && !changesOf(editing, wouldBe, !!item);
 
   async function submit() {
     if (saved) {
@@ -452,6 +460,8 @@ export function EntryDialog({
   const other = !overtime && !inDays && isOtherEntryCode(code);
   const shownName = known ? labelOf(known) : values.name.trim();
   const amount = inDays ? null : parseSar(values.amount);
+  const typed = toLatinDigits(values.amount.trim());
+  const understood = amount === null || typed === formatSar(amount) || typed === sarInputValue(amount) ? null : formatSar(amount);
   const days = inDays ? parseDays(values.days) : null;
   const minutes = parseOvertime(values.hours);
   const month = run ? monthLabel(run.month) : '';
@@ -480,7 +490,7 @@ export function EntryDialog({
   const namesOf = (ids: readonly string[]) => ids.map((id) => people?.get(id) ?? '').join(t('common.comma'));
 
   const Form = drawer ? DrawerForm : FormDialog;
-  const amountError = errors.amount ? t(item ? 'drawer.amountError' : errors.amount) : undefined;
+  const amountError = errors.amount ? t(item && !values.amount.trim() ? 'drawer.amountError' : errors.amount) : undefined;
   return (
     <Form
       title={title(values.kind)}
@@ -648,6 +658,12 @@ export function EntryDialog({
               {(control) => <Input {...control} ref={valueRef} inputMode="decimal" dir="ltr" placeholder={item ? '0.00' : undefined} value={values.amount} onChange={(event) => setAmount(event.target.value)} />}
             </Field>
           )}
+          {/* What was understood, before it is saved. Always mounted, so a screen reader announces it. */}
+          {item && !overtime && !inDays ? (
+            <p role="status" className="-mt-2 text-sm text-muted-foreground empty:hidden">
+              {understood === null ? null : t('drawer.understood', { amount: understood })}
+            </p>
+          ) : null}
           {/*
             Beside the hours, before saving (walk 10, fault 5): at the end of the dialog it stood below the files and
             the preview, out of sight. Always mounted, so a screen reader announces it when the answer comes.
@@ -680,8 +696,8 @@ export function EntryDialog({
               </Field>
             )
           ) : null}
-          <Field label={t(editing ? 'reason.editLabel' : 'reason.label')} hint={t('reason.hint')} required error={errors.reason ? t(errors.reason) : undefined}>
-            {(control) => <Input {...control} value={values.reason} maxLength={300} onChange={(event) => set('reason', event.target.value)} />}
+          <Field label={t(editing ? 'reason.editLabel' : 'reason.label')} hint={t(reasonIsNote ? 'reason.hintNote' : 'reason.hint')} required error={errors.reason ? t(errors.reason) : undefined}>
+            {(control) => <Input {...control} value={values.reason} maxLength={reasonIsNote ? 200 : 300} onChange={(event) => set('reason', event.target.value)} />}
           </Field>
           {unchanged && values.reason.trim() ? (
             <p role="status" className="text-sm text-muted-foreground">

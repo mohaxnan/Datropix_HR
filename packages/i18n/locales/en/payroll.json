@@ -299,7 +299,7 @@
   "form": {
     "required": "This field is required.",
     "tooLong": "The text is too long.",
-    "amount": "Enter an amount above zero with at most 2 decimals.",
+    "amount": "Enter an amount above zero with at most 2 decimals, such as 1,250.50 or 12.50.",
     "date": "Enter a valid date.",
     "duplicate": "This value is already used.",
     "invalid": "This value isn't valid."
@@ -1278,7 +1278,7 @@
     "valueError": {
       "DAYS": "Enter whole days, 31 at most.",
       "MINUTES": "Enter hours like 2:30, 200 hours at most.",
-      "AMOUNT": "Enter the amount as a number with at most two decimals."
+      "AMOUNT": "Enter the amount as a number with at most two decimals, such as 1,250.50 or 12.50."
     },
     "refused": {
       "OWN_PAYSLIP": "This is your own payslip. Somebody else who may both manage payroll runs and change the amounts in the run table corrects it.",
@@ -1491,6 +1491,7 @@
       "loan": "From loans",
       "penalty": "From violations and penalties",
       "custody": "From damage and loss of custody items",
+      "hold": "From a court-order salary hold",
       "gosi": "Social insurance",
       "entered": "Entered this month",
       "sheet": "From the attendance sheet",
@@ -3168,7 +3169,8 @@
         "NOT_OVER": "The days of the month aren't over, so nobody can confirm the sheet yet. Remind them when it ends.",
         "NOBODY_TO_REMIND": "Nobody but you can confirm this sheet.",
         "RUN_NOT_OPEN": "The run was sent for approval or locked. No reminder is needed.",
-        "other": "The reminder wasn't sent. Try again."
+        "unknown": "The answer was lost, so we don't know whether the reminder was sent. You will see the last reminder here when the connection is back.",
+      "other": "The reminder wasn't sent. Try again."
       }
     },
     "figures": {
@@ -3455,6 +3457,7 @@
     "editLabel": "Reason for the change",
     "deleteLabel": "Reason for deleting",
     "hint": "For HR only. It stays in the history of the amount. Leave out health and other sensitive details.",
+    "hintNote": "For HR only. Say what this item is: it stays in the history of the amount and is also saved as the note of the item. Leave out health and other sensitive details.",
     "error": {
       "add": "Write the reason.",
       "edit": "Write the reason for the change.",
@@ -3472,6 +3475,8 @@
     "totalOf": "Total of {{item}}",
     "amount": "Amount",
     "amountError": "Enter an amount above zero.",
+    "understood": "Amount to save: SAR {{amount}}",
+    "entriesFailed": "What was entered this month couldn't be loaded, so this amount can't be changed or deleted now.",
     "source": "Source",
     "byHand": "Entered by hand in the run",
     "days": "Days",

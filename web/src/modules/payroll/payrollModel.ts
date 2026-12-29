@@ -20,15 +20,19 @@ export function formatSar(halalas: number, { signed = false }: { signed?: boolea
   return `${sign}${grouped}.${cents.toString().padStart(2, '0')}`;
 }
 
+const RIYALS = /^(\d{1,8}|[1-9]\d{0,2}([,،٬\s])\d{3}(?:\2\d{3})*)(?:[.٫](\d{1,2}))?$/;
+
 /**
  * A typed amount in riyals ("1,250.5", "١٢٥٠٫٥٠", "1250") → halalas, or null when it is not a
  * positive amount with at most 2 decimals (≤ 10 million SAR).
+ *
+ * A comma or a space only separates thousands, in groups of three: "12,50" is refused, never read as 1,250. Every form
+ * that uses this shows how an amount is written when it is refused.
  */
 export function parseSar(input: string): number | null {
-  const text = toLatinDigits(input).replace(/[٫]/g, '.').replace(/[,٬\s]/g, '');
-  const match = /^(\d{1,8})(?:\.(\d{1,2}))?$/.exec(text);
+  const match = RIYALS.exec(toLatinDigits(input).trim());
   if (!match) return null;
-  const halalas = Number(match[1]) * HALALAS_PER_SAR + Number((match[2] ?? '').padEnd(2, '0'));
+  const halalas = Number(match[1]!.replace(/\D/g, '')) * HALALAS_PER_SAR + Number((match[3] ?? '').padEnd(2, '0'));
   return halalas > 0 && halalas <= 1_000_000_000 ? halalas : null;
 }
 
