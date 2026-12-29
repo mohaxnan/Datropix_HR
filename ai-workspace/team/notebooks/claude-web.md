@@ -2122,3 +2122,15 @@
 - In a flex button write `{text}{' '}<span className="sr-only">(…)</span>`: a space inside the span is lost in the accessible name.
 - A dialog opened from a menu item opens in `onCloseAutoFocus`, so that the focus comes back to the menu button.
 - A new worktree needs `npm run tokens` in `web/` before `vite`, and `npm ci` in `tests/e2e`.
+
+## 2026-12-29 — T-0278 S3 part 1: people and amounts (branch `task/T-0278-s3-people-amounts`)
+- `run/SideDrawer.tsx` is the narrow drawer; `DrawerForm` takes the props of `FormDialog`, so one form serves both. One drawer inside another gets "back".
+- Entry forms ask for a reason. In tests use `confirmWith(user, area, button)` of `run/runPageTestKit.ts`: it gives one and presses.
+- A list that shows data of one person needs a `key` with his id when it keeps the last answer (`useKept`), or the next person shows it.
+- The i18n test refuses an Arabic text without an Arabic letter: join `a: b` in code, not in a key.
+- A child of a scrolling flex column with `overflow-hidden` shrinks to nothing: `*:shrink-0` on the column.
+
+### Review of S3 (2026-12-29)
+- `parseSar`: a comma or a space only separates groups of three; every form that uses it must say how an amount is written. A form that hides the preview must show the understood amount in another way.
+- A drawer that asks one value sends that value only (`changesOf(..., valueOnly)`), so nobody's other change is put back.
+- A Radix toast that appears after a dialog is the top layer and takes the first Escape: `RunToast` passes the press on.

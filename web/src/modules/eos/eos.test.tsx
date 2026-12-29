@@ -413,7 +413,7 @@ describe('exit lines of a settlement (T-0152 S2)', () => {
     const amount = screen.getByRole('textbox', { name: 'Compensation fixed in the contract (SAR)' });
     await user.type(amount, '12x');
     await user.click(screen.getByRole('button', { name: 'Save confirmation' }));
-    expect(await screen.findByText('Type an amount above zero with at most 2 decimals.')).toBeInTheDocument();
+    expect(await screen.findByText('Type an amount above zero with at most 2 decimals, such as 1,250.50 or 12.50.')).toBeInTheDocument();
     await waitFor(() => expect(amount).toHaveFocus());
     await user.clear(amount);
     await user.type(amount, '30000.50');

@@ -122,3 +122,17 @@ export async function exportChoices(user: UserEvent): Promise<string[]> {
 /** Opens (or closes) the panel with the layout and the columns, or the one with the filters. */
 export const customise = async (user: UserEvent) => user.click(await screen.findByRole('button', CUSTOMISE));
 export const openFilters = async (user: UserEvent) => user.click(await screen.findByRole('button', FILTER));
+
+/** Why an amount is added, changed or deleted: the form asks for it (T-0278 S3). What was typed before stays. */
+export async function giveReason(user: UserEvent, area: { queryByRole: typeof screen.queryByRole }, reason = 'طلب الإدارة') {
+  const field = area.queryByRole('textbox', { name: /^(السبب|سبب التعديل|سبب الحذف|Reason)/ });
+  if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) || field.value !== '') return;
+  await user.click(field);
+  await user.paste(reason);
+}
+
+/** Saves or deletes an entry as a person does: the reason first, then the button. */
+export async function confirmWith(user: UserEvent, area: { queryByRole: typeof screen.queryByRole; getByRole: typeof screen.getByRole }, name: string | RegExp) {
+  await giveReason(user, area);
+  await user.click(area.getByRole('button', { name }));
+}

@@ -214,10 +214,14 @@ export const payrollApi = {
       body,
     }),
   /** `expectedVersion` = the entry's `version` as it was read: one changed since is refused (409 STALE_VERSION). */
-  deleteEntry: (client: ApiClient, runId: string, entryId: string, expectedVersion: number, source: EntrySource = 'ENTRY_LIST') =>
-    draft(client).DELETE<unknown>('/v1/payroll/runs/{run_id}/entries/{entry_id}', {
+  deleteEntry: (client: ApiClient, runId: string, entryId: string, expectedVersion: number, reason: string, source: EntrySource = 'ENTRY_LIST') =>
+    client.DELETE('/v1/payroll/runs/{run_id}/entries/{entry_id}', {
       params: { path: { run_id: runId, entry_id: entryId }, query: { expected_version: expectedVersion, source } },
+      body: { reason },
     }),
+  /** Who added, changed or deleted the amounts entered for one person, and why (T-0278 S3). */
+  entryHistory: (client: ApiClient, runId: string, employeeId: string) =>
+    client.GET('/v1/payroll/runs/{run_id}/employees/{employee_id}/entry-history', { params: ofPayslip(runId, employeeId) }),
   listPayslips: (client: ApiClient, runId: string, query: { limit?: number; cursor?: string } = {}) =>
     draft(client).GET<PayslipPage>('/v1/payroll/runs/{run_id}/payslips', {
       params: { ...run(runId), query: compact({ limit: PAYROLL_MAX_PAGE, ...query }) },

@@ -50,13 +50,9 @@ export function EmployeePayPanel({
 }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
-  const bodyRef = useRef<HTMLDivElement>(null);
   const [opener] = useState(() => document.activeElement);
-  const { run, isNew } = list;
-  const mine = items.filter((entry) => entry.employee_id === employeeId);
-  const calculated = mine.filter((entry) => !isNew(entry));
-  const pending = mine.some(isNew) || ENTRY_KINDS.some((kind) => changes.of(employeeId, kind));
-  const fromSheet = payslip?.facts.attendance?.overtime_minutes ?? 0;
+  const { run } = list;
+  const pay = { ...list, items, employeeId, name, payslip, changes, onAdd };
   const link = 'text-sm text-primary underline-offset-4 hover:underline';
 
   return (
@@ -85,14 +81,8 @@ export function EmployeePayPanel({
             </Link>
           </p>
         </div>
-        <div ref={bodyRef} tabIndex={-1} className="flex min-h-0 grow flex-col gap-6 overflow-y-auto px-4 py-4 outline-none sm:px-6">
-          {!payslip ? (
-            <InlineMessage tone="info">{t('panel.notCalculated')}</InlineMessage>
-          ) : pending ? (
-            <InlineMessage tone="warning">{t('panel.pending')}</InlineMessage>
-          ) : run.needs_recalculation ? (
-            <InlineMessage tone="warning">{t('panel.runChanged')}</InlineMessage>
-          ) : null}
+        <div className="flex min-h-0 grow flex-col gap-6 overflow-y-auto px-4 py-4 outline-none sm:px-6">
+          <PayNotice {...pay} />
           {payslip ? (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-card bg-muted p-4">
@@ -101,43 +91,94 @@ export function EmployeePayPanel({
                   <Sar halalas={payslip.net_amount} unit />
                 </span>
               </div>
-              <Lines title={t('payslip.earnings')} lines={linesOfKind(payslip.lines, 'EARNING')} facts={payslip.facts} total={payslip.gross_amount} entries={calculated} lineLabel={lineLabel} />
-              <Lines title={t('payslip.deductions')} lines={linesOfKind(payslip.lines, 'DEDUCTION')} total={payslip.deduction_amount} entries={calculated} lineLabel={lineLabel} />
+              <PayLines {...pay} payslip={payslip} lineLabel={lineLabel} />
             </>
           ) : null}
-          {payslip && run.status === 'LOCKED' ? <PaymentBlock run={run} payslipId={payslip.id} /> : null}
-          <Section title={t('panel.entered')}>
-            {fromSheet > 0 ? <p className="mb-2 text-sm">{t('runAttendance.inPanel', { h: t('payslip.hours', { h: formatHours(fromSheet) }) })}</p> : null}
-            {mine.length === 0 ? <p className="text-sm text-muted-foreground">{t('panel.nothingEntered')}</p> : null}
-            {mine.some((entry) => entry.kind === 'OVERTIME') ? <p className="text-sm text-muted-foreground">{t('cell.overtimeRate')}</p> : null}
-            <EntryList {...list} items={items} entries={mine} kinds onEmptied={() => bodyRef.current?.focus()} />
-            {onAdd ? (
-              <div className="mt-2 flex flex-wrap gap-2">
-                {ENTRY_KINDS.map((kind) => (
-                  <AddEntryButton key={kind} kind={kind} name={name} onAdd={onAdd} />
-                ))}
-              </div>
-            ) : null}
-          </Section>
-          {payslip?.work_days ? <WorkDaysSection days={payslip.work_days} /> : null}
-          {payslip?.facts.attendance ? (
-            <Section title={t('fact.title')}>
-              <AttendanceFacts payslip={payslip} />
-            </Section>
-          ) : null}
-          {payslip ? <CarriedForwardSection lines={carriedOf(payslip)} /> : null}
-          {payslip && payslip.warnings.length > 0 ? (
-            <Section title={t('payslip.warnings')}>
-              <ul className="list-disc ps-5 text-sm text-warning-fg">
-                {payslip.warnings.map((warning) => (
-                  <li key={warning}>{warningText(t, payslip, warning)}</li>
-                ))}
-              </ul>
-            </Section>
-          ) : null}
+          <PayDetails {...pay} />
+          {payslip ? <PayWarnings payslip={payslip} /> : null}
         </div>
       </DrawerContent>
     </Dialog>
+  );
+}
+
+/** What the parts of a person's pay are made from; `payslip` null = before the first calculation. */
+type PersonPay = Omit<EntryListProps, 'entries' | 'onEmptied' | 'kinds'> & {
+  employeeId: string;
+  name: string;
+  payslip: Payslip | null;
+  changes: UncalculatedChanges;
+  onAdd: ((kind: EntryKind) => void) | null;
+};
+
+/** The figures are not those of now: nothing calculated yet, or something changed since. */
+export function PayNotice({ run, items, isNew, employeeId, payslip, changes }: Pick<PersonPay, 'run' | 'items' | 'isNew' | 'employeeId' | 'payslip' | 'changes'>) {
+  const { t } = usePayrollTranslation();
+  if (!payslip) return <InlineMessage tone="info">{t('panel.notCalculated')}</InlineMessage>;
+  const pending = items.some((entry) => entry.employee_id === employeeId && isNew(entry)) || ENTRY_KINDS.some((kind) => changes.of(employeeId, kind));
+  if (pending) return <InlineMessage tone="warning">{t('panel.pending')}</InlineMessage>;
+  return run.needs_recalculation ? <InlineMessage tone="warning">{t('panel.runChanged')}</InlineMessage> : null;
+}
+
+/** Every item with its source, the earnings and then the deductions. */
+export function PayLines({ items, isNew, employeeId, payslip, lineLabel }: Pick<PersonPay, 'items' | 'isNew' | 'employeeId'> & { payslip: Payslip; lineLabel: (line: PayLine) => string }) {
+  const { t } = usePayrollTranslation();
+  const entries = items.filter((entry) => entry.employee_id === employeeId && !isNew(entry));
+  return (
+    <>
+      <Lines title={t('payslip.earnings')} lines={linesOfKind(payslip.lines, 'EARNING')} facts={payslip.facts} total={payslip.gross_amount} entries={entries} lineLabel={lineLabel} />
+      <Lines title={t('payslip.deductions')} lines={linesOfKind(payslip.lines, 'DEDUCTION')} total={payslip.deduction_amount} entries={entries} lineLabel={lineLabel} />
+    </>
+  );
+}
+
+/** What stands beside the figures: how he is paid, what was entered (and the way to add), his days, attendance and what was carried. */
+export function PayDetails({ employeeId, name, payslip, onAdd, items, ...list }: Omit<PersonPay, 'changes'>) {
+  const { t } = usePayrollTranslation();
+  const entered = useRef<HTMLDivElement>(null);
+  const { run } = list;
+  const mine = items.filter((entry) => entry.employee_id === employeeId);
+  const fromSheet = payslip?.facts.attendance?.overtime_minutes ?? 0;
+  return (
+    <>
+      {payslip && run.status === 'LOCKED' ? <PaymentBlock run={run} payslipId={payslip.id} /> : null}
+      <div ref={entered} tabIndex={-1} className="outline-none">
+        <Section title={t('panel.entered')}>
+          {fromSheet > 0 ? <p className="mb-2 text-sm">{t('runAttendance.inPanel', { h: t('payslip.hours', { h: formatHours(fromSheet) }) })}</p> : null}
+          {mine.length === 0 ? <p className="text-sm text-muted-foreground">{t('panel.nothingEntered')}</p> : null}
+          {mine.some((entry) => entry.kind === 'OVERTIME') ? <p className="text-sm text-muted-foreground">{t('cell.overtimeRate')}</p> : null}
+          <EntryList {...list} items={items} entries={mine} kinds onEmptied={() => entered.current?.focus()} />
+          {onAdd ? (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {ENTRY_KINDS.map((kind) => (
+                <AddEntryButton key={kind} kind={kind} name={name} onAdd={onAdd} />
+              ))}
+            </div>
+          ) : null}
+        </Section>
+      </div>
+      {payslip?.work_days ? <WorkDaysSection days={payslip.work_days} /> : null}
+      {payslip?.facts.attendance ? (
+        <Section title={t('fact.title')}>
+          <AttendanceFacts payslip={payslip} />
+        </Section>
+      ) : null}
+      {payslip ? <CarriedForwardSection lines={carriedOf(payslip)} /> : null}
+    </>
+  );
+}
+
+export function PayWarnings({ payslip }: { payslip: Payslip }) {
+  const { t } = usePayrollTranslation();
+  if (payslip.warnings.length === 0) return null;
+  return (
+    <Section title={t('payslip.warnings')}>
+      <ul className="list-disc ps-5 text-sm text-warning-fg">
+        {payslip.warnings.map((warning) => (
+          <li key={warning}>{warningText(t, payslip, warning)}</li>
+        ))}
+      </ul>
+    </Section>
   );
 }
 

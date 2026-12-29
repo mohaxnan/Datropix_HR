@@ -91,7 +91,7 @@ export function useFinishMove({
     setSaving(true);
     if ((start ? 'finish' : chosen) === 'undo') {
       // The rest as it was read: one changed since in its month is refused (STALE_VERSION) and stays.
-      const outcome = await callDelete(() => payrollApi.deleteEntry(client, half.laterRun.id, half.later.id, half.later.version ?? 0));
+      const outcome = await callDelete(() => payrollApi.deleteEntry(client, half.laterRun.id, half.later.id, half.later.version ?? 0, t('move.reasonUndo', { month: monthLabel(run.month) })));
       setSaving(false);
       if (outcome.ok || outcome.failure.code === 'NOT_FOUND') {
         onUndone?.(half.later);
@@ -104,7 +104,7 @@ export function useFinishMove({
     const done = () => onDone(t(steps.stays === null ? 'move.doneAll' : 'move.donePart', { name: label, month }));
     if (steps.stays === null) {
       // q552-2: only the entry HR saw is deleted, as a lowering sends the version it saw.
-      const outcome = await callDelete(() => payrollApi.deleteEntry(client, run.id, entry.id, sawLast.version));
+      const outcome = await callDelete(() => payrollApi.deleteEntry(client, run.id, entry.id, sawLast.version, t('move.noteTo', { month })));
       setSaving(false);
       if (outcome.ok || outcome.failure.code === 'NOT_FOUND') {
         onDeleted(entry);
@@ -120,7 +120,7 @@ export function useFinishMove({
     }
     const change = entry.days ? { days: steps.stays } : { amount: steps.stays };
     const note = loweredNote(entry, t('move.noteTo', { month }), half.later);
-    const outcome = await callApi(() => payrollApi.updateEntry(client, run.id, entry.id, { ...change, note, expected_version: sawLast.version }));
+    const outcome = await callApi(() => payrollApi.updateEntry(client, run.id, entry.id, { ...change, note, expected_version: sawLast.version, reason: t('move.noteTo', { month }) }));
     setSaving(false);
     if (outcome.ok) {
       onEdited(entry, { ...outcome.data, file_count: outcome.data.file_count ?? entry.file_count });

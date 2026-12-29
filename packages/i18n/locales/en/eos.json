@@ -150,7 +150,7 @@
     "outstandingBody": "Deduct the value of each item from the settlement, or write the reason for waiving it, then save and send again.",
     "goTo": "Go to the custody section",
     "error": {
-      "amount": "Type an amount above zero with at most 2 decimals.",
+      "amount": "Type an amount above zero with at most 2 decimals, such as 1,250.50 or 12.50.",
       "notOutstanding": "This item was returned after the calculation. Recalculate, then save.",
       "reasonRequired": "Write the reason for waiving the items not deducted.",
       "reasonShort": "The reason is too short: at least {{min}} characters.",
@@ -278,7 +278,7 @@
     "bothRefused": "The settlement was not sent: it has both the notice pay and the Article 77 compensation. Confirm that both are due and save, then send it. If you do not see both amounts, recalculate first.",
     "goTo": "Go to the exit amounts",
     "error": {
-      "amount": "Type an amount above zero with at most 2 decimals.",
+      "amount": "Type an amount above zero with at most 2 decimals, such as 1,250.50 or 12.50.",
       "outOfRange": "The amount is outside the allowed range.",
       "notForType": "A contract amount applies only to a termination without a valid reason (Article 77).",
       "nothingOwed": "By today's data the employee owes nothing for notice. Recalculate, then check the amounts.",

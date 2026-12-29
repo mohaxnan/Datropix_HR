@@ -117,7 +117,7 @@ export function MoveEntryDialog({
       else setRefused(t('move.sourceHalfWay', { month: monthLabel(source.run.month) }));
       return false;
     }
-    const body = { ...restOf(entry, typed.stays, t('move.noteFrom', { month: monthLabel(run.month) })), idempotency_key: key };
+    const body = { ...restOf(entry, typed.stays, t('move.noteFrom', { month: monthLabel(run.month) })), idempotency_key: key, reason: t('move.noteFrom', { month: monthLabel(run.month) }) };
     const outcome = await callApi(() => payrollApi.addEntry(client, target.id, body));
     if (!outcome.ok) {
       setSaving(false);

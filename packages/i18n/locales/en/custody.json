@@ -807,7 +807,7 @@
     },
     "error": {
       "short": "Write at least 10 characters.",
-      "amount": "Write an amount above zero, with at most two decimals.",
+      "amount": "Write an amount above zero, with at most two decimals, such as 1,250.50 or 12.50.",
       "aboveCost": "The amount is above the estimated cost.",
       "notReduced": "The new amount must be below the amount now.",
       "choose": "Choose one.",
