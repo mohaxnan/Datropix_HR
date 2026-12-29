@@ -157,7 +157,7 @@ describe('the bank file (WPS) of a locked run (T-0244 S9a)', () => {
 describe('the Mudad pre-check (T-0244 S9a)', () => {
   async function openCheck(api: ReturnType<typeof setup>, permissions = HR) {
     const view = renderScreen(<PayrollRunPage runId={api.locked.id} />, { client: api.client, permissions });
-    await view.user.click(await screen.findByText('فحص المسير قبل مُدد'));
+    await runAction(view.user, 'فحص المسير قبل مُدد');
     return view;
   }
 
@@ -230,9 +230,9 @@ describe('the Mudad pre-check (T-0244 S9a)', () => {
 
   it('is not shown without payroll.run.read', async () => {
     const api = setup();
-    renderScreen(<PayrollRunPage runId={api.locked.id} />, { client: api.client, permissions: grantedPermissions([PERMISSION.employeeRead]) });
+    const { user } = renderScreen(<PayrollRunPage runId={api.locked.id} />, { client: api.client, permissions: grantedPermissions([PERMISSION.employeeRead]) });
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
-    expect(screen.queryByText('فحص المسير قبل مُدد')).toBeNull();
+    expect(await runActions(user)).not.toContain('فحص المسير قبل مُدد');
   });
 });
 

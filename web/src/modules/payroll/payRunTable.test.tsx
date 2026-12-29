@@ -21,7 +21,7 @@ import { formatSar } from './payrollModel';
 import { type PayLine, RUN_STATUSES, type RunStatus } from './payrollTypes';
 import { requestPhase } from './ReturnedRun';
 import { TOTAL_COLUMNS, viewKey } from './tableView';
-import { customise } from './run/runPageTestKit';
+import { customise, openNotes } from './run/runPageTestKit';
 
 const line = (code: string, kind: PayLine['kind']) => ({ code, kind, amount: 1 }) as PayLine;
 
@@ -281,8 +281,7 @@ describe('the grouped table (wide screen, the default)', () => {
       return HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: null, details: [] } }, { status: 500 });
     })]);
     page.show();
-    await table();
-    const region = screen.getByRole('region', { name: 'إجماليات المسير' });
+    const region = await screen.findByRole('region', { name: 'إجماليات المسير' });
     const tiles = () => [...region.querySelectorAll('[data-tile]')].map((tile) => tile.getAttribute('data-tile'));
     // Never the gross under the name of the salaries, not even for a moment.
     expect(tiles()).toEqual([]);
@@ -291,6 +290,8 @@ describe('the grouped table (wide screen, the default)', () => {
     await waitFor(() => expect(tiles()).toEqual(['earnings', 'deductions', 'net']));
     expect(region.querySelector('[data-tile="earnings"]')).toHaveTextContent('إجمالي الاستحقاقات');
     expect(region.querySelector('[data-tile="earnings"]')).toHaveTextContent(formatSar(page.run.gross_total));
+    // The table does without the groups too.
+    await table();
     // Nothing to open: what the figures are made of is not known.
     expect(within(region).queryByRole('button', { pressed: true })).toBeNull();
   });
@@ -420,7 +421,8 @@ describe('approved by N of M', () => {
     const run = payroll.runs.find((candidate) => candidate.status === 'DRAFT')!;
     await payrollApi.calculate(client, run.id);
     sendRun(payroll, run);
-    const { unmount } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: HR });
+    const { unmount, user } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: HR });
+    await openNotes(user);
     const progress = within(await screen.findByRole('region', { name: 'اعتمده 0 من 1' }));
     expect(progress.getByText('مالك الشركة')).toBeInTheDocument();
     expect(progress.getByText('بانتظاره')).toBeInTheDocument();
@@ -434,7 +436,8 @@ describe('approved by N of M', () => {
       body: { decision: 'APPROVE', comment: null, activation: request.activation },
     });
     approvals.me = MOCK_ME;
-    renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: HR });
+    const again = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: HR });
+    await openNotes(again.user);
     const done = within(await screen.findByRole('region', { name: 'اعتمده 1 من 1' }));
     expect(done.getByText('اعتمد')).toBeInTheDocument();
   });
@@ -451,8 +454,9 @@ describe('approved by N of M', () => {
     const run = payroll.runs.find((candidate) => candidate.status === 'DRAFT')!;
     await payrollApi.calculate(client, run.id);
     sendRun(payroll, run);
-    renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: READER });
-    expect((await screen.findAllByText(/بانتظار الاعتماد|ينتظر الاعتماد/)).length).toBeGreaterThan(0);
+    const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: READER });
+    await openNotes(user);
+    expect((await screen.findAllByText(/أُرسل المسير للاعتماد/)).length).toBeGreaterThan(0);
     expect(screen.queryByRole('region', { name: /^اعتمده/ })).toBeNull();
   });
 });

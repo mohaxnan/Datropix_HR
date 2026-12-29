@@ -14,7 +14,7 @@ import { payrollApi } from './payrollApi';
 import type { RunEntriesInput } from './payrollTypes';
 import { payslipParts, peopleAt } from './runSelectionModel';
 import { DEFAULT_VIEW, saveView, viewKey } from './tableView';
-import { customise, exportTable, openFilters } from './run/runPageTestKit';
+import { customise, exportTable, openFilters, pickPeople, rowNote } from './run/runPageTestKit';
 
 // Ticking employees in the run's table (T-0197 part 2): payslips, one entry for many, facts in the row.
 vi.setConfig({ testTimeout: 30_000 });
@@ -44,6 +44,10 @@ async function setup(extra: RequestHandler[] = [], { count = 8, calculated = tru
   const paid = people.employees.filter((employee) => employee.legal_entity_id === run.legal_entity_id && employee.status === 'ACTIVE');
   const name = (index: number) => paid[index]!.full_name_ar;
   const view = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: HR });
+  // No boxes until somebody asks for them.
+  await screen.findByRole('table');
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  await pickPeople(view.user);
   await screen.findByRole('checkbox', { name: /^اختر كل الموظفين/ });
   return {
     ...view,
@@ -83,7 +87,8 @@ describe('payslips of a selection', () => {
         return pdf();
       }),
     ]);
-    expect(page.bar()).toBeNull();
+    expect(within(page.bar()!).getByText('اختر من الجدول الموظفين الذين تريد العمل عليهم.')).toBeInTheDocument();
+    expect(within(page.bar()!).queryByRole('button', { name: /طباعة|أضف/ })).toBeNull();
     await page.tick(2);
     await page.tick(0);
     const bar = within(page.bar()!);
@@ -96,8 +101,12 @@ describe('payslips of a selection', () => {
     // Another selection: the old answer is gone.
     await page.tick(1);
     expect(bar.queryByText(/نُزّل ملف/)).toBeNull();
-    await page.user.click(bar.getByRole('button', { name: 'ألغِ التحديد' }));
+    // Leaving clears the choice: nobody stays chosen out of sight.
+    await page.user.click(bar.getByRole('button', { name: 'إنهاء الاختيار' }));
     expect(page.bar()).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    await pickPeople(page.user);
+    expect(screen.queryAllByRole('checkbox', { checked: true })).toEqual([]);
   });
 
   it('prints the whole run without a selection, and says what the file does not have yet', async () => {
@@ -332,7 +341,7 @@ describe('who is ticked', () => {
     await page.tick(0);
     const search = screen.getByRole('searchbox', { name: 'ابحث بالاسم أو الرقم الوظيفي أو القسم أو المسمى أو رقم الهوية أو الإقامة' });
     await page.user.type(search, page.slips[1]!.employee_code);
-    expect(within(page.bar()!).getByText(/منهم واحد لا يظهر في البحث/)).toBeInTheDocument();
+    expect(within(page.bar()!).getByText(/^منهم واحد ليس في الجدول الظاهر أمامك/)).toBeInTheDocument();
     await page.user.click(screen.getByRole('checkbox', { name: 'اختر كل الموظفين الظاهرين (1)' }));
     expect(within(page.bar()!).getByText('موظفان محددان')).toBeInTheDocument();
     await page.user.clear(search);
@@ -345,10 +354,12 @@ describe('who is ticked', () => {
     const page = await setup();
     page.run.status = 'LOCKED';
     page.unmount();
-    renderScreen(<PayrollRunPage runId={page.run.id} />, {
+    const { user } = renderScreen(<PayrollRunPage runId={page.run.id} />, {
       client: createMockApiClient([...createPeopleHandlers(page.db.people), ...createPayrollHandlers(page.db)]),
       permissions: HR,
     });
+    await screen.findByRole('table');
+    await pickPeople(user);
     await screen.findByRole('checkbox', { name: /^اختر كل الموظفين/ });
     await page.tick(0);
     const bar = within(page.bar()!);
@@ -360,12 +371,11 @@ describe('who is ticked', () => {
 });
 
 describe('facts in the row', () => {
-  it('job and department stand under the name; as columns they move there, and the choice is remembered', async () => {
+  it('the department stands under the name; as a column it moves there, and the choice is remembered', async () => {
     const page = await setup();
     const unit = page.db.people.orgUnits.find((one) => one.id === page.paid[0]!.org_unit_id)!.name_ar;
-    const job = page.db.people.positions.find((one) => one.id === page.paid[0]!.position_id)!.title_ar;
     const row = () => within(screen.getByRole('row', { name: new RegExp(page.name(0)) }));
-    expect(row().getByText(`${job} · ${unit}`)).toBeInTheDocument();
+    expect(row().getByRole('rowheader')).toHaveTextContent(unit);
     await customise(page.user);
     await page.user.click(screen.getByRole('checkbox', { name: 'القسم' }));
     await page.user.click(screen.getByRole('checkbox', { name: 'طريقة الدفع' }));
@@ -373,7 +383,7 @@ describe('facts in the row', () => {
     expect(row().getByRole('cell', { name: unit })).toBeInTheDocument();
     expect(row().getByRole('cell', { name: 'تحويل بنكي' })).toBeInTheDocument();
     expect(screen.getAllByRole('cell', { name: 'لا حساب بنكي مسجل' }).length).toBeGreaterThan(0);
-    expect(row().getByText(job)).toBeInTheDocument();
+    expect(row().getByRole('rowheader')).not.toHaveTextContent(unit);
     // Every row has the same number of cells, the total too.
     const widths = within(screen.getByRole('table')).getAllByRole('row').map((one) => one.children.length);
     expect(new Set(widths).size).toBe(1);
@@ -392,7 +402,8 @@ describe('facts in the row', () => {
     const head = within(screen.getByRole('row', { name: new RegExp(page.name(0)) })).getByRole('rowheader');
     expect(head).toHaveTextContent(unit);
     expect(head).not.toHaveTextContent('تحويل بنكي');
-    expect(screen.getAllByText('لا حساب بنكي مسجل').length).toBeGreaterThan(0);
+    const noAccount = page.paid.findIndex((one) => !one.iban);
+    expect(await rowNote(page.user, screen.getByRole('row', { name: new RegExp(page.name(noAccount)) }))).toHaveTextContent(/آيبان|لا حساب بنكي مسجل/);
   });
 
   it('a server without the facts and the days: nothing to filter by, and only the amounts are columns', async () => {

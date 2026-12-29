@@ -11,7 +11,7 @@ import { isDeletable } from './DeleteRun';
 import { payrollApi } from './payrollApi';
 import { PayrollRunPage } from './PayrollRunPage';
 import { PayrollRunsPage } from './PayrollRunsPage';
-import { runAction, runActions } from './run/runPageTestKit';
+import { closePanel, openNotes, runAction, runActions } from './run/runPageTestKit';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -119,7 +119,8 @@ describe('deleting a run that was never sent (T-0226)', () => {
     expect(await dialog.findByText(/أُرسل المسير للاعتماد في هذه الأثناء/)).toBeInTheDocument();
     expect(dialog.queryByRole('button', { name: CONFIRM })).toBeNull();
     await user.click(dialog.getAllByRole('button', { name: 'إغلاق' })[0]!);
-    expect(await screen.findByText(/أُرسل المسير للاعتماد ولا يمكن تعديله/)).toBeInTheDocument();
+    expect((await openNotes(user)).getByText(/أُرسل المسير للاعتماد ولا يمكن تعديله/)).toBeInTheDocument();
+    await closePanel(user);
     expect(await runActions(user)).not.toContain(BUTTON);
   });
 

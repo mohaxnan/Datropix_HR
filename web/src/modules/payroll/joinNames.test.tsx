@@ -14,6 +14,7 @@ import { EntryNamesPage } from './EntryNamesPage';
 import { basisPatch } from './NameBasis';
 import { PayrollRunPage } from './PayrollRunPage';
 import type { EntryLegalWarning, RunEntryInput } from './payrollTypes';
+import { openNotes } from './run/runPageTestKit';
 
 // Joining two names, the legal basis of a deduction name, and the hints in the run (T-0170 server part 3).
 vi.setConfig({ testTimeout: 30_000 });
@@ -193,13 +194,13 @@ describe('the hints in the run', () => {
     return view;
   };
 
-  it('one quiet line leads to the entries; a recorded basis and a deleted entry take their hint away', async () => {
+  it('one quiet line of the notes leads to the entries; a recorded basis and a deleted entry take their hint away', async () => {
     const api = setup();
     await api.add({ code: 'NAME_DEMO1' });
     await api.add({ code: 'NAME_DEMO2' }, 1);
     api.db.entryNames[1]!.legal_basis = 'WRITTEN_CONSENT';
     const { user } = await open(api);
-    const line = await screen.findByText(/حسمان يستحقان التأكد/);
+    const line = await (await openNotes(user)).findByText(/حسمان يستحقان التأكد/);
     expect(line).toHaveTextContent('تذكير فقط، ولا يوقف المسير');
     expect(line.closest('[role="alert"]')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'اعرض البنود' }));
@@ -231,6 +232,7 @@ describe('the hints in the run', () => {
     ]);
     for (const index of [0, 1, 2, 0]) await api.add({ code: 'NAME_DEMO1', amount: 1_000 + index, note: `n${index}` }, index);
     const { user } = await open(api);
+    await openNotes(user);
     await user.click(await screen.findByRole('button', { name: 'اعرض البنود' }));
     const hints = within(await screen.findByRole('table')).getAllByText(/^للتأكد/).map((hint) => hint.textContent);
     expect(hints).toHaveLength(3);

@@ -17,7 +17,7 @@ import { PayTab } from '../PayTab';
 import type { PayrollRun } from '../payrollTypes';
 import { summaryFileName } from './SummaryPdfButton';
 import { lockedEntities, trialMonthOf, trialRefusalOf } from './trialModel';
-import { openSummary, runAction, runActions } from '../run/runPageTestKit';
+import { closePanel, openNotes, openSummary, runAction, runActions } from '../run/runPageTestKit';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -177,18 +177,20 @@ describe('a trial run on its page (T-0244 S9)', () => {
     const run = await trialRun(api);
     const { user } = await openRun(api, run, EXPORT);
     expect(screen.getByText('تجريبي')).toBeInTheDocument();
-    expect(screen.getByText('هذا مسير تجريبي')).toBeInTheDocument();
-    expect(screen.getByText(/يأخذ مكان مسير .*: احذفه قبل أن تنشئ المسير الحقيقي لهذا الشهر/)).toBeInTheDocument();
-    expect(screen.getByText('لا يُرسل المسير التجريبي للاعتماد ولا يُتخطى ولا يُقفل، لذلك لا تظهر أزرار الإرسال للاعتماد والتخطي والإقفال.')).toBeInTheDocument();
+    const notes = await openNotes(user);
+    expect(notes.getByText('هذا مسير تجريبي')).toBeInTheDocument();
+    expect(notes.getByText(/يأخذ مكان مسير .*: احذفه قبل أن تنشئ المسير الحقيقي لهذا الشهر/)).toBeInTheDocument();
+    expect(notes.getByText('لا يُرسل المسير التجريبي للاعتماد ولا يُتخطى ولا يُقفل، لذلك لا تظهر أزرار الإرسال للاعتماد والتخطي والإقفال.')).toBeInTheDocument();
+    // No entry form on a trial run, and one line says why.
+    expect(notes.getByText(/^لا تُدخل بنود في المسير التجريبي/)).toBeInTheDocument();
+    await closePanel(user);
     // Only the stage a trial run can reach.
     expect(within(screen.getByRole('list', { name: 'مراحل المسير' })).getAllByRole('listitem')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'إرسال المسير للموافقة' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'أقفل المسير' })).toBeNull();
-    expect(await runActions(user)).toEqual(['حذف المسير']);
+    expect((await runActions(user)).filter((name) => /الحساب|تخطّي|حذف/.test(name))).toEqual(['حذف المسير']);
     // To calculate again is all there is to do with it.
     expect(screen.getByRole('button', { name: 'أعد الحساب' })).toBeInTheDocument();
-    // No entry form on a trial run, and one line says why.
-    expect(screen.getByText(/^لا تُدخل بنود في المسير التجريبي/)).toBeInTheDocument();
 
     await runAction(user, 'حذف المسير');
     const dialog = within(await screen.findByRole('dialog'));

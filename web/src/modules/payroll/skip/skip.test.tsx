@@ -12,7 +12,7 @@ import { renderScreen } from '@/test/fakeApi';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { PayrollRunsPage } from '../PayrollRunsPage';
 import { payrollApi } from '../payrollApi';
-import { runAction, runActions } from '../run/runPageTestKit';
+import { openNotes, runAction, runActions } from '../run/runPageTestKit';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -412,7 +412,7 @@ describe('the skip safeguards (T-0244 S5, 0105)', () => {
   it('the run after a skipped month says its wage is not added', async () => {
     const api = setup();
     api.draft.previous_month_skipped = api.locked.month;
-    await openPage(api);
-    expect(await screen.findByText(/متخطًّى: هذا المسير لا يضيف أجره\. لكنه يأخذ ما أعاده التخطّي/)).toBeInTheDocument();
+    const { user } = await openPage(api);
+    expect((await openNotes(user)).getByText(/متخطًّى: هذا المسير لا يضيف أجره\. لكنه يأخذ ما أعاده التخطّي/)).toBeInTheDocument();
   });
 });

@@ -15,7 +15,7 @@ import { payrollApi } from './payrollApi';
 import { formatSar, payslipColumns } from './payrollModel';
 import type { PayLine, RunEntriesInput, RunEntryInput, RunTableInput } from './payrollTypes';
 import { DEFAULT_VIEW, saveView } from './tableView';
-import { customise, exportChoices, exportTable } from './run/runPageTestKit';
+import { customise, exportChoices, exportTable, pickPeople } from './run/runPageTestKit';
 
 // What an amount of the run's table is made of, and the table as a file (T-0201 slice 2).
 vi.setConfig({ testTimeout: 30_000 });
@@ -219,11 +219,12 @@ describe('a filter is on', () => {
 
   it('people ticked under one filter stay the ones who get the entry under another (q493-3)', async () => {
     const page = await setup();
+    await pickPeople(page.user);
     await filterBy(page.user, 'طريقة الدفع', 'لا حساب بنكي مسجل');
     await page.user.click(screen.getByRole('checkbox', { name: /^اختر كل الموظفين الظاهرين/ }));
     await filterBy(page.user, 'طريقة الدفع', 'تحويل بنكي');
     const bar = within(screen.getByRole('region', { name: 'الموظفون المحددون' }));
-    expect(bar.getByText(/لا يظهر/)).toBeInTheDocument();
+    expect(bar.getByText(/ليس في الجدول الظاهر أمامك|ليسوا في الجدول الظاهر أمامك/)).toBeInTheDocument();
     await page.user.click(bar.getByRole('button', { name: /^أضف: ساعات/ }));
     const dialog = within(await screen.findByRole('dialog'));
     await page.user.type(dialog.getByLabelText(/ساعات العمل الإضافي/), '2');

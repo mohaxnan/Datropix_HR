@@ -3242,6 +3242,8 @@
       "stops_one": "1 employee stops the run from being sent.",
       "stops_other": "{{count}} employees stop the run from being sent.",
       "reopened": "This run was sent for approval before, then opened again without being locked.",
+      "whoStops": "Who stops the run from being sent",
+      "unfinished": "Unfinished splits and moves",
       "noStops": "Nobody stops the run from being sent now.",
       "noHalves": "No split or move is unfinished now.",
       "returned": "The run came back from approval"

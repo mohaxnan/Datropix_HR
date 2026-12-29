@@ -13,6 +13,7 @@ import { PayrollRunPage } from './PayrollRunPage';
 import { payrollApi } from './payrollApi';
 import type { RunEntry, RunEntryInput } from './payrollTypes';
 import { uncalculatedChanges } from './runEntries';
+import { closePanel, openEmployees, openEntries, openNotes } from './run/runPageTestKit';
 
 // The run's table as the place to work (T-0197): add from a row, see it at once, one bar to recalculate.
 vi.setConfig({ testTimeout: 30_000 });
@@ -85,8 +86,8 @@ describe('adding from the row of an employee', () => {
     const pending = await waitFor(() => bar()!);
     expect(pending).toHaveTextContent('لم يُحسب بعد: بند جديد واحد');
 
-    // At the top the old totals say so, and the one main button calculates instead of sending (T-0230).
-    expect(screen.getByRole('region', { name: 'إجماليات المسير' })).toHaveTextContent('هذه الأرقام من قبل آخر تغيير');
+    // The bar says that the totals are old, and the one main button calculates instead of sending (T-0230).
+    expect(pending).toHaveTextContent('الصافي والإجماليات لا تشمل ما تغيّر');
     expect(screen.queryByRole('button', { name: 'إرسال المسير للموافقة' })).toBeNull();
     const calculate = screen.getAllByRole('button', { name: 'أعد الحساب' });
     expect(calculate).toHaveLength(1);
@@ -97,7 +98,6 @@ describe('adding from the row of an employee', () => {
     // In the sum of the column, and as what was entered.
     expect(within(row).getAllByText('75.00')).toHaveLength(2);
     expect(bar()).toBeNull();
-    expect(screen.queryByText(/من قبل آخر تغيير/)).toBeNull();
     expect(screen.getByRole('button', { name: 'إرسال المسير للموافقة' })).toBeInTheDocument();
   });
 
@@ -160,11 +160,11 @@ describe('the bar', () => {
     await api.calculate();
     const { user } = api.show();
     await rowOf(api);
-    await user.click(screen.getByRole('button', { name: 'الإضافات والحسميات والعمل الإضافي' }));
+    await openEntries(user);
     await user.click(await screen.findByRole('button', { name: /^حذف (?!المسير)/ }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'حذف' }));
     expect(await screen.findByText('لم يُحسب بعد: بند محذوف واحد')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'الموظفون' }));
+    await openEmployees(user);
     const row = await rowOf(api);
     expect(within(row).getByText('لم يُحسب بعد').parentElement).toHaveTextContent('-50.00 لم يُحسب بعد');
     await user.click(screen.getByRole('button', { name: 'أعد الحساب' }));
@@ -248,8 +248,10 @@ describe('a run that cannot be changed', () => {
     const api = setup();
     await api.calculate();
     api.run.status = status;
-    api.show();
-    expect(await screen.findByText(words)).toBeInTheDocument();
+    const { user } = api.show();
+    await rowOf(api);
+    expect((await openNotes(user)).getByText(words)).toBeInTheDocument();
+    await closePanel(user);
     // Only the name, the amounts, which open a panel to read, and the row's menu (it offers nothing to change: T-0235).
     expect(within(await rowOf(api)).getAllByRole('button').filter(readOnlyButtons).map((button) => button.textContent)).toEqual([api.name]);
     expect(screen.queryByText(/اضغط الزر «\+»/)).toBeNull();
@@ -258,8 +260,10 @@ describe('a run that cannot be changed', () => {
   it('an open run without the right to change it says who has it', async () => {
     const api = setup();
     await api.calculate();
-    api.show(grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead]));
-    expect(await screen.findByText(/لا تملك صلاحية تعديله/)).toBeInTheDocument();
+    const { user } = api.show(grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead]));
+    await rowOf(api);
+    expect((await openNotes(user)).getByText(/لا تملك صلاحية تعديله/)).toBeInTheDocument();
+    await closePanel(user);
     // Only the name, the amounts, which open a panel to read, and the row's menu.
     expect(within(await rowOf(api)).getAllByRole('button').filter(readOnlyButtons).map((button) => button.textContent)).toEqual([api.name]);
   });

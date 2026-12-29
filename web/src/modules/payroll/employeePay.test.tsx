@@ -14,6 +14,7 @@ import { PayrollRunPage } from './PayrollRunPage';
 import { PayslipPage } from './PayslipPage';
 import { PayTab } from './PayTab';
 import type { PayrollRun, RunEntryInput } from './payrollTypes';
+import { openEntries, openEmployees } from './run/runPageTestKit';
 
 vi.setConfig({ testTimeout: 30_000 });
 // One fixed day, mid-month in Riyadh, for the months below, the mock and the screens alike: a run near midnight at a
@@ -362,9 +363,9 @@ describe('the same guard on the run page', () => {
     // still on its way when the item below is added, it would return the new item: the page then counts it as not
     // calculated and takes the send button away, often between finding the button and clicking it, so no dialog
     // opens (the CI flake of T-0244). Wait until the items were read, before anything is added.
-    await user.click(screen.getByRole('button', { name: 'Additions, deductions and overtime' }));
+    await openEntries(user);
     await screen.findByRole('region', { name: 'Additions, deductions and overtime' }, DIALOG_WAIT);
-    await user.click(screen.getByRole('button', { name: 'Employees' }));
+    await openEmployees(user);
     expect(screen.queryByRole('region', { name: 'Not calculated yet' })).toBeNull();
     // Another tab adds an item meanwhile.
     await api.add('ADDITION', 'BONUS', 20_000);
@@ -399,7 +400,7 @@ describe('the same guard on the run page', () => {
     await api.add('DEDUCTION', 'PHONE_BILL', 5_000);
     await api.calculate();
     const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: ALL, locale: 'en' });
-    await user.click(await screen.findByRole('button', { name: 'Additions, deductions and overtime' }));
+    await openEntries(user);
     await user.click(await screen.findByRole('button', { name: /^Delete (?!the run)/ }));
     const confirm = await screen.findByRole('dialog', { name: `Delete “Phone bill” from the ${en(THIS)} salary?` });
     await user.click(within(confirm).getByRole('button', { name: 'Delete' }));

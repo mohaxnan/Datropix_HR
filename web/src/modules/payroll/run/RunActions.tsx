@@ -40,6 +40,7 @@ import { type LoadedRunAttendance, readRepeats, sheetRefusalOf, twiceRefusalOf }
 import { SheetLinks } from '../RunAttendanceBlock';
 import { CalculateFailure } from '../RunTableEntries';
 import { isOverHalfAtLock, isSendingStopped } from '../sending/sendingModel';
+import { AllowedByCourt } from '../sending/AllowedByCourt';
 import type { LoadedStops } from '../sending/SendingStops';
 import { maySkip } from '../skip/skipModel';
 import { isTrial, trialRefusalOf } from '../trial/trialModel';
@@ -561,6 +562,9 @@ export function RunActions({
               <li>{t('lock.point1')}</li>
               <li>{t('lock.point2')}</li>
             </ul>
+            <div className="*:my-0">
+              <AllowedByCourt items={stops.allowed} />
+            </div>
           </FormDialog>
         ) : null}
       </div>

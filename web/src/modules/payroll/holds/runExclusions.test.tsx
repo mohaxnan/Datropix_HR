@@ -181,7 +181,7 @@ describe('employees the run does not pay (T-0244 S7)', () => {
   it('nothing when nobody is left out, when the reader may not see it, and a retry when it fails', async () => {
     const empty = setup();
     const first = empty.show();
-    expect(await screen.findByRole('button', { name: 'View run summary' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'View payroll report' })).toBeVisible();
     await waitFor(() => expect(queryLeftOut()).toBeNull());
     first.unmount();
 
@@ -190,7 +190,7 @@ describe('employees the run does not pay (T-0244 S7)', () => {
     });
     leaveOut(refused.payroll, refused.run.id, refused.a.id, 'NO_CONTRACT');
     const second = refused.show();
-    expect(await screen.findByRole('button', { name: 'View run summary' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'View payroll report' })).toBeVisible();
     await waitFor(() => expect(queryLeftOut()).toBeNull());
     second.unmount();
 

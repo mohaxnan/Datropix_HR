@@ -116,7 +116,7 @@ export function ReturnLine({ run, returned, onDetails }: { run: PayrollRun; retu
     <RunLine
       tone="warning"
       actions={
-        <LineButton dialog about={title} onClick={onDetails}>
+        <LineButton dialog about={t('runPage.line.returned')} onClick={onDetails}>
           {t('runPage.line.details')}
         </LineButton>
       }

@@ -10,7 +10,7 @@ import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { renderScreen } from '@/test/fakeApi';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { formatSar } from '../payrollModel';
-import { runAction, runActions } from '../run/runPageTestKit';
+import { closePanel, openNotes, runAction, runActions } from '../run/runPageTestKit';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -84,6 +84,7 @@ describe('reopening a locked run (T-0244 S2)', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(await runActions(user)).not.toContain(BUTTON);
 
+    await openNotes(user);
     const history = within(await screen.findByRole('region', { name: /عدد مرات إعادة الفتح بعد القفل: 1/ }, { timeout: LATER }));
     expect(history.getByText('أُعيد فتح هذا المسير بعد قفله')).toBeInTheDocument();
     expect(await history.findByText(WHY)).toBeInTheDocument();
@@ -181,7 +182,9 @@ describe('reopening a locked run (T-0244 S2)', () => {
     await user.click(dialog.getByRole('button', { name: CONFIRM }));
     expect(await dialog.findByText(/غيّر شخص آخر هذا المسير بعد فتح الصفحة/)).toBeInTheDocument();
     await user.click(dialog.getAllByRole('button', { name: 'إغلاق' })[0]!);
+    await openNotes(user);
     expect(await screen.findByRole('region', { name: /عدد مرات إعادة الفتح بعد القفل: 1/ }, { timeout: LATER })).toBeInTheDocument();
+    await closePanel(user);
     expect(await runActions(user)).not.toContain(BUTTON);
   });
 
@@ -207,6 +210,7 @@ describe('reopening a locked run (T-0244 S2)', () => {
     // The recalculation changes the live payslips; the copy stays.
     api.payroll.payslips.set(api.locked.id, before.map((slip) => ({ ...slip, net_amount: slip.net_amount + 100 })));
     const { user } = await openPage(api);
+    await openNotes(user);
     const history = within(await screen.findByRole('region', { name: /عدد مرات إعادة الفتح بعد القفل: 1/ }, { timeout: LATER }));
     await user.click(history.getByRole('button', { name: 'عرض النسخة المقفلة 1' }));
     const dialog = within(await screen.findByRole('dialog'));
@@ -223,7 +227,8 @@ describe('reopening a locked run (T-0244 S2)', () => {
   it('without the audit right the page says where who and why are kept', async () => {
     const api = setup();
     reopenRun(api.payroll, api.locked, WHY);
-    await openPage(api, grantedPermissions(READ));
+    const { user } = await openPage(api, grantedPermissions(READ));
+    await openNotes(user);
     const history = within(await screen.findByRole('region', { name: /عدد مرات إعادة الفتح بعد القفل: 1/ }, { timeout: LATER }));
     expect(history.getByText(/من أعاد الفتح وسببه محفوظان في سجل التدقيق/)).toBeInTheDocument();
     expect(history.queryByText(WHY)).toBeNull();

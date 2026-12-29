@@ -52,7 +52,7 @@ describe('the run summary on the run page (T-0244 S1)', () => {
     const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: HR });
     await openSummary(user);
 
-    const totals = within(await screen.findByRole('region', { name: 'الإجماليات (ر.س)' }));
+    const totals = within(await screen.findByRole('region', { name: 'الإجماليات' }));
     expect(totals.getByText('صافي الرواتب').nextSibling).toHaveTextContent(sar(data.totals.net));
     expect(totals.getByText('الرواتب الثابتة').nextSibling).toHaveTextContent(sar(data.totals.fixed_pay));
     expect(totals.getByText('حصة المنشأة في التأمينات').nextSibling).toHaveTextContent(sar(data.totals.employer));
@@ -161,7 +161,7 @@ describe('the run summary states', () => {
     const { user } = renderScreen(<Panel run={api.run} outdated={false} />, { client: createMockApiClient([flaky]) });
     expect(await screen.findByRole('alert')).toHaveTextContent('تعذّر تحميل ملخص المسير.');
     await user.click(screen.getByRole('button', { name: 'حاول مرة أخرى' }));
-    expect(await screen.findByRole('region', { name: 'الإجماليات (ر.س)' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'الإجماليات' })).toBeInTheDocument();
     expect(calls).toBe(2);
   });
 
@@ -171,7 +171,7 @@ describe('the run summary states', () => {
     const withheld: Schemas['RunSummary'] = { ...data, breakdown_withheld: true, by_item: [], by_payment_method: [], previous: null, change: null };
     const client = createMockApiClient([http.get(`*${SUMMARY}`, () => HttpResponse.json(withheld))]);
     renderScreen(<Panel run={api.run} outdated={false} />, { client });
-    const totals = within(await screen.findByRole('region', { name: 'الإجماليات (ر.س)' }));
+    const totals = within(await screen.findByRole('region', { name: 'الإجماليات' }));
     expect(totals.getByText('صافي الرواتب').nextSibling).toHaveTextContent(sar(data.totals.net));
     expect(screen.getByRole('region', { name: 'الموظفون' })).toBeInTheDocument();
     expect(screen.getByText('التفاصيل تظهر لمن لديه صلاحية الرواتب فقط.')).toBeInTheDocument();
@@ -193,7 +193,7 @@ describe('the run summary states', () => {
     const api = setup();
     const client = createMockApiClient([http.get(`*${SUMMARY}`, () => HttpResponse.json(api.summary()))]);
     renderScreen(<Panel run={api.run} outdated={false} />, { client, locale: 'en' });
-    expect(await screen.findByRole('region', { name: 'Totals (SAR)' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Totals' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Compared with the last locked run' })).toBeInTheDocument();
     expect(document.documentElement.dir).toBe('ltr');
   });

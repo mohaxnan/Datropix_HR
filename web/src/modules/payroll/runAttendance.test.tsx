@@ -17,7 +17,7 @@ import { payrollApi } from './payrollApi';
 import { notPricedOf } from './payrollModel';
 import { readRepeats } from './runAttendance';
 import type { PayLine, Payslip } from './payrollTypes';
-import { openAttendance, openSheetState, sheetChip } from './run/runPageTestKit';
+import { closePanel, openAttendance, openNotes, openSheetState, sheetChip } from './run/runPageTestKit';
 
 // Payroll takes attendance from the confirmed sheet (T-0149 part 4b).
 vi.setConfig({ testTimeout: 30_000 });
@@ -142,7 +142,9 @@ describe('where the run takes attendance from', () => {
     const table = await region.findByRole('table', { name: 'What the same employee is paid with each choice' });
     expect(within(table).getAllByRole('row').map((row) => row.lastElementChild?.textContent)).toEqual(['Paid', '6,070.83', '5,800.00', '6,000.00']);
     expect(region.getByText('What changed for a company that already runs payroll here?')).toBeInTheDocument();
-    expect(await screen.findByText(/takes attendance from another place than the last locked run did/)).toBeInTheDocument();
+    await closePanel(user);
+    // Behind the chip, which turns to a warning.
+    expect((await openSheetState(user)).getByText(/takes attendance from another place than the last locked run did/)).toBeInTheDocument();
   });
 });
 
@@ -154,12 +156,7 @@ describe('sending', () => {
     await user.click(screen.getByRole('button', { name: 'Send run for approval' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveFocus();
-    expect(alert).toHaveTextContent("The run was not sent for approval.");
-    expect(within(alert).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      'Confirm the attendance sheet.',
-      'Recalculate the run to take the confirmed numbers.',
-      'Check the numbers, then send the run for approval.',
-    ]);
+    expect(alert).toHaveTextContent(/The run was not sent for approval\. The .* attendance sheet is not confirmed yet\. Confirm it, calculate the run again, then send it\./);
     expect(within(alert).getByRole('link', { name: 'Open the attendance sheet' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(api.sent).toEqual([]);
@@ -193,7 +190,7 @@ describe('sending', () => {
     api.reopen();
     await send(user);
     const alert = await screen.findByRole('alert');
-    await waitFor(() => expect(alert).toHaveTextContent('Confirm the attendance sheet.'));
+    await waitFor(() => expect(alert).toHaveTextContent('Confirm it, calculate the run again, then send it.'));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(api.run.status).toBe('CALCULATED');
   });
@@ -204,7 +201,7 @@ describe('sending', () => {
     await sheetSays("Can't be shown");
     await send(user);
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Confirm the attendance sheet.');
+    expect(alert).toHaveTextContent('Confirm it, calculate the run again, then send it.');
     expect(within(alert).getByRole('link', { name: 'Open the attendance sheet' })).toBeInTheDocument();
   });
 
@@ -390,11 +387,13 @@ describe('walk 10, the small ones', () => {
     Object.assign(slip.facts.attendance!, { not_priced: ['MISSING_PUNCH'] });
     slip.warnings = ['ATTENDANCE_NOT_PRICED'];
     const open = api.show();
-    expect(await screen.findByText(/^Some attendance changed no pay\. Employees: 1\..*Review it before sending the run for approval\.$/)).toBeInTheDocument();
+    await screen.findByRole('table');
+    expect((await openNotes(open.user)).getByText(/^Some attendance changed no pay\. Employees: 1\..*Review it before sending the run for approval\.$/)).toBeInTheDocument();
     open.unmount();
     sendRun(api.db, api.run);
-    api.show();
-    expect(await screen.findByText(/^Some attendance changed no pay\. Employees: 1\..*The run was sent without it.*settle it by hand\.$/)).toBeInTheDocument();
+    const closed = api.show();
+    await screen.findByRole('table');
+    expect((await openNotes(closed.user)).getByText(/^Some attendance changed no pay\. Employees: 1\..*The run was sent without it.*settle it by hand\.$/)).toBeInTheDocument();
     expect(screen.queryByText(/Review it before sending the run/)).toBeNull();
   });
 

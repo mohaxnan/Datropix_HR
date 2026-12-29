@@ -15,6 +15,7 @@ import { PayGroupsPage } from '../payGroups/PayGroupsPage';
 import { PAYROLL_PATHS } from '../paths';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { CalculationSettingsPage } from './CalculationSettingsPage';
+import { openNotes } from '../run/runPageTestKit';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -324,10 +325,10 @@ describe('the day rules of a run, on its page', () => {
     const api = setup();
     const run = api.payroll.runs.at(-1)!;
     expect(run.day_rules).toEqual({ day_basis: 'DAYS_30', proration: 'CALENDAR_DAYS' });
-    renderScreen(<PayrollRunPage runId={run.id} />, { client: api.client, permissions });
+    const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client: api.client, permissions });
     await screen.findByRole('heading', { level: 1 });
+    await openNotes(user);
     await waitFor(() => expect(api.seen.group).toBeGreaterThan(0));
-    await screen.findByRole('list', { name: 'مراحل المسير' });
     expect(screen.queryByText('هذا المسير يُحسب بغير الإعداد الحالي')).toBeNull();
   });
 
@@ -336,7 +337,8 @@ describe('the day rules of a run, on its page', () => {
     const run = api.payroll.runs.at(-1)!;
     // Changed after the run was opened: the run keeps its own.
     api.store.company = { day_basis: 'CALENDAR_DAYS', proration: null };
-    renderScreen(<PayrollRunPage runId={run.id} />, { client: api.client, permissions });
+    const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client: api.client, permissions });
+    await openNotes(user);
     const note = within(await screen.findByRole('region', { name: 'هذا المسير يُحسب بغير الإعداد الحالي' }));
     expect(note.getByText(`${DAY_BASIS}: في هذا المسير «${DAYS_30}»، وفي الإعداد الآن «${MONTH_DAYS}».`)).toBeInTheDocument();
     expect(note.getAllByRole('listitem')).toHaveLength(1);

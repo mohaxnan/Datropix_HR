@@ -10,6 +10,7 @@ import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
 import { PayrollRunPage } from './PayrollRunPage';
+import { formatSar } from './payrollModel';
 import { payrollApi } from './payrollApi';
 import type { RunEntryInput } from './payrollTypes';
 
@@ -106,10 +107,13 @@ describe('taking a wrong entry back from the table', () => {
     expect(list.getByText(/full hourly wage plus half the hourly basic salary/)).toBeInTheDocument();
     await user.click(list.getByRole('button', { name: 'Close' }));
     await user.click(screen.getByRole('button', { name: 'Recalculate' }));
-    // How the value came about: the hours, and what one of them was worth.
+    // How the value came about: the hours in the row; behind the amount, what one of them was worth.
     await screen.findByRole('button', { name: /^2:00 h entered this month/ });
     const line = api.db.payslips.get(api.run.id)!.find((slip) => slip.employee_id === api.db.entries[0]!.employee_id)!.lines.find((one) => one.code === 'OVERTIME')!;
-    expect(screen.getByText(/^×/)).toHaveTextContent(`× ${(Math.round(line.amount / 2) / 100).toFixed(2)}`);
+    await user.click(screen.getAllByRole('button', { name: new RegExp(`^${formatSar(line.amount)} \\(Overtime,`) })[0]!);
+    const parts = await screen.findByRole('dialog');
+    expect(parts).toHaveTextContent('2:00');
+    if (line.overtime) expect(parts).toHaveTextContent(formatSar(line.overtime.hour_amount));
   });
 
   it('the run was closed meanwhile: nothing is deleted and the words say why', async () => {

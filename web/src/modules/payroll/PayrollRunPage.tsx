@@ -80,7 +80,6 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const permissions = usePermissions();
   const [tab, setTab] = useState<Tab>('employees');
   const [said, setSaid] = useState<Said | null>(null);
-  const say = (text: string) => setSaid((prev) => ({ id: (prev?.id ?? 0) + 1, text }));
   const entries = useApiLoad(() => payrollApi.listEntries(client, run.id), [client, run.id]);
   const entriesTurn = useRef(0);
   const [changedEntries, setChangedEntries] = useState<ChangedEntry[]>([]);
@@ -106,6 +105,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const tableView = useTableView();
   const { design } = tableView.view;
   const [panel, setPanel] = useState<Panel | null>(null);
+  // An open panel says itself what was done in it; a message over it would also take its Escape key.
+  const say = (text: string) => (panel ? undefined : setSaid((prev) => ({ id: (prev?.id ?? 0) + 1, text })));
   const sectionsRef = useRef<HTMLDivElement>(null);
 
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
@@ -443,12 +444,12 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         </RunDrawer>
       ) : null}
       {panel?.kind === 'stops' ? (
-        <RunDrawer title={t(stops.refused?.at === 'lock' ? 'lock.refusedTitle' : stops.refused ? 'send.refusedTitle' : 'stops.title')} onClose={() => setPanel(null)}>
+        <RunDrawer title={t(stops.refused?.at === 'lock' ? 'lock.refusedTitle' : stops.refused ? 'send.refusedTitle' : 'runPage.line.whoStops')} onClose={() => setPanel(null)}>
           <SendingStops halves={halves} stops={stops} run={run} entries={items} editable={editable} onEdited={edited} onDeleted={removed} onStale={readAgain} />
         </RunDrawer>
       ) : null}
       {panel?.kind === 'halves' ? (
-        <RunDrawer title={t('move.block.title')} onClose={() => setPanel(null)}>
+        <RunDrawer title={t('runPage.line.unfinished')} onClose={() => setPanel(null)}>
           <HalfMoves halves={halves} run={run} onEdited={edited} onDeleted={removed} onStale={readAgain} />
         </RunDrawer>
       ) : null}

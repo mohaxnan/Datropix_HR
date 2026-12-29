@@ -1,6 +1,7 @@
 import { todayCivilDate } from '@datropix/date-utils';
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
+import type { UserEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
@@ -17,6 +18,7 @@ import { payrollApi } from '../payrollApi';
 import type { RunEntryInput } from '../payrollTypes';
 import { CourtDecisionsSection } from './CourtDecisions';
 import { restOf } from './sendingModel';
+import { closePanel, openNotes, openAttendance } from '../run/runPageTestKit';
 
 // The run cannot be sent while the law does not allow what it does to somebody (T-0229).
 vi.setConfig({ testTimeout: 40_000 });
@@ -51,8 +53,22 @@ async function setup({ extra = [] }: { extra?: RequestHandler[] } = {}) {
   return api;
 }
 
-/** The first look of a slow machine gets more time. */
-const stops = () => screen.findByRole('region', { name: 'The run cannot be sent for approval yet' }, { timeout: 10_000 });
+const STOPPED = 'The run cannot be sent for approval yet.';
+const STOPS = { name: 'Who stops the run from being sent' };
+/** The panel with the people who stop the run, opened from its line. The first look of a slow machine gets more time. */
+const stops = async (user: UserEvent) => {
+  if (!screen.queryByRole('dialog', STOPS)) {
+    await screen.findByText(STOPPED, {}, { timeout: 10_000 });
+    await user.click(screen.getByRole('button', { name: 'Show employees' }));
+  }
+  return screen.findByRole('dialog', STOPS);
+};
+const nothingStops = () => waitFor(() => expect(screen.queryByText(STOPPED)).toBeNull());
+/** The panel of what was left half-way, opened from its line. */
+const unfinished = async (user: UserEvent) => {
+  await user.click(await screen.findByRole('button', { name: 'Finish or take back' }, { timeout: 10_000 }));
+  return screen.findByRole('dialog', { name: 'Unfinished splits and moves' });
+};
 const sendButton = () => screen.findByRole('button', { name: 'Send run for approval' });
 
 beforeEach(() => window.history.replaceState(null, '', '/'));
@@ -62,11 +78,13 @@ describe('more than half of the wage', () => {
     const api = await setup();
     await api.tooMuch(12_345);
     const { user } = api.show();
-    const region = await stops();
-    expect(within(region).getByText(api.person.full_name_en!)).toBeVisible();
-    expect(within(region).getByText('123.45')).toBeVisible();
+    expect(await screen.findByText(/^1 employee stops the run from being sent/, {}, { timeout: 10_000 })).toBeVisible();
+    const panel = await stops(user);
+    expect(within(panel).getByText(api.person.full_name_en!)).toBeVisible();
+    expect(within(panel).getByText('123.45')).toBeVisible();
+    await closePanel(user);
     await user.click(await sendButton());
-    const refused = await screen.findByRole('region', { name: 'The run was not sent for approval.' });
+    const refused = (await screen.findByText('The run was not sent for approval.')).closest('[role="alert"]');
     await waitFor(() => expect(refused).toHaveFocus());
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(api.run.status).toBe('CALCULATED');
@@ -76,7 +94,7 @@ describe('more than half of the wage', () => {
     const api = await setup();
     const amount = await api.tooMuch(10_000);
     const { user } = api.show();
-    await user.click(within(await stops()).getByRole('button', { name: /^Split or move/ }));
+    await user.click(within(await stops(user)).getByRole('button', { name: /^Split or move/ }));
     const dialog = await screen.findByRole('dialog', { name: /^Split or move/ });
     expect(within(dialog).getByLabelText(/What stays in this month/)).toHaveValue(((amount - 10_000) / 100).toFixed(2));
     // No later month yet: it is created by its own button, not by saving.
@@ -89,9 +107,10 @@ describe('more than half of the wage', () => {
       [api.run.id, amount - 10_000],
       [next.id, 10_000],
     ]);
-    expect(within(await stops()).getByText(/Recalculate the run to see who is left/)).toBeVisible();
+    expect(within(await stops(user)).getByText(/Recalculate the run to see who is left/)).toBeVisible();
+    await closePanel(user);
     await user.click(screen.getAllByRole('button', { name: /[Rr]ecalculate/ })[0]!);
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'The run cannot be sent for approval yet' })).toBeNull());
+    await nothingStops();
     await user.click(await sendButton());
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Yes, send for approval' }));
     await waitFor(() => expect(api.run.status).toBe('REVIEWED'));
@@ -103,8 +122,8 @@ describe('more than half of the wage', () => {
     const amount = await api.tooMuch();
     await payrollApi.createRun(api.client, { legal_entity_id: api.run.legal_entity_id, month: shiftMonth(MONTH, 1) });
     const { user } = api.show();
-    await user.click(within(await stops()).getByRole('button', { name: /^Split or move/ }));
-    const dialog = await screen.findByRole('dialog');
+    await user.click(within(await stops(user)).getByRole('button', { name: /^Split or move/ }));
+    const dialog = await screen.findByRole('dialog', { name: /^Split or move/ });
     await user.click(await within(dialog).findByRole('button', { name: 'Split the entry' }));
     expect(await within(dialog).findByText(/the entry here is still whole/)).toBeVisible();
     expect(api.typed().map((one) => one.amount)).toEqual([amount, 10_000]);
@@ -127,18 +146,20 @@ describe('more than half of the wage', () => {
     const amount = await api.tooMuch();
     await payrollApi.createRun(api.client, { legal_entity_id: api.run.legal_entity_id, month: shiftMonth(MONTH, 1) });
     const { user } = api.show();
-    await user.click(within(await stops()).getByRole('button', { name: /^Split or move/ }));
-    const dialog = await screen.findByRole('dialog');
+    await user.click(within(await stops(user)).getByRole('button', { name: /^Split or move/ }));
+    const dialog = await screen.findByRole('dialog', { name: /^Split or move/ });
     lose = true;
     await user.click(await within(dialog).findByRole('button', { name: 'Split the entry' }));
     expect(await within(dialog).findByRole('alert')).toBeVisible();
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     // Both months hold it now; the page says so although the dialog never knew.
-    const half = await screen.findByRole('region', { name: 'A split or move was not finished' }, { timeout: 10_000 });
+    await screen.findByText('A split or move was not finished', {}, { timeout: 10_000 });
+    expect(within(await stops(user)).queryByRole('button', { name: /^Split or move/ })).toBeNull();
+    await closePanel(user);
+    const half = await unfinished(user);
     expect(within(half).getByText(/100\.00 SAR was entered in .*, and the entry here is still/)).toBeVisible();
-    expect(within(await stops()).queryByRole('button', { name: /^Split or move/ })).toBeNull();
     await user.click(within(half).getByRole('button', { name: /^Finish or take back/ }));
-    const resume = await screen.findByRole('dialog');
+    const resume = await screen.findByRole('dialog', { name: /^Split or move/ });
     expect(within(resume).getByRole('radio', { name: /^Finish: .* stays here$/ })).toBeChecked();
     await user.click(within(resume).getByRole('button', { name: 'Finish' }));
     await waitFor(() => expect(api.typed().map((one) => one.amount)).toEqual([amount - 10_000, 10_000]));
@@ -158,8 +179,8 @@ describe('more than half of the wage', () => {
     await payrollApi.calculate(api.client, next.id);
     const before = api.typed().map((one) => [one.run_id, one.amount]);
     const { user } = renderScreen(<PayrollRunPage runId={next.id} />, { client: api.client, permissions: ALL, locale: 'en' });
-    await user.click(within(await stops()).getByRole('button', { name: /^Split or move/ }));
-    const dialog = await screen.findByRole('dialog');
+    await user.click(within(await stops(user)).getByRole('button', { name: /^Split or move/ }));
+    const dialog = await screen.findByRole('dialog', { name: /^Split or move/ });
     await user.click(await within(dialog).findByRole('button', { name: /^(Split|Move) the entry$/ }));
     expect(await within(dialog).findByText(/is the rest of a split or move from .* that was not finished/)).toBeVisible();
     expect(api.typed().map((one) => [one.run_id, one.amount])).toEqual(before);
@@ -173,9 +194,9 @@ describe('more than half of the wage', () => {
     const here = api.typed()[0]!;
     await payrollApi.addEntry(api.client, next.id, { ...restOf(here, amount - 10_000, `from ${MONTH}`) });
     const { user } = api.show();
-    const half = await screen.findByRole('region', { name: 'A split or move was not finished' }, { timeout: 10_000 });
+    const half = await unfinished(user);
     await user.click(within(half).getByRole('button', { name: /^Finish or take back/ }));
-    const resume = await screen.findByRole('dialog');
+    const resume = await screen.findByRole('dialog', { name: /^Split or move/ });
     await user.click(within(resume).getByRole('radio', { name: /^Take back what was entered in/ }));
     await user.click(within(resume).getByRole('button', { name: 'Take the rest back' }));
     await waitFor(() => expect(api.typed().map((one) => [one.run_id, one.amount])).toEqual([[api.run.id, amount]]));
@@ -188,8 +209,8 @@ describe('more than half of the wage', () => {
     const amount = await api.tooMuch();
     await payrollApi.createRun(api.client, { legal_entity_id: api.run.legal_entity_id, month: shiftMonth(MONTH, 1) });
     const { user } = api.show();
-    await user.click(within(await stops()).getByRole('button', { name: /^Split or move/ }));
-    const dialog = await screen.findByRole('dialog');
+    await user.click(within(await stops(user)).getByRole('button', { name: /^Split or move/ }));
+    const dialog = await screen.findByRole('dialog', { name: /^Split or move/ });
     await user.click(await within(dialog).findByRole('button', { name: 'Split the entry' }));
     expect(await within(dialog).findByText(/the entry here is still whole/)).toBeVisible();
     broken = false;
@@ -210,27 +231,32 @@ describe('more than half of the wage', () => {
     const api = await setup();
     await api.tooMuch();
     const { user } = api.show();
-    await user.click(within(await stops()).getByRole('button', { name: /^Record a court decision/ }));
-    const dialog = await screen.findByRole('dialog');
+    await user.click(within(await stops(user)).getByRole('button', { name: /^Record a court decision/ }));
+    const dialog = await screen.findByRole('dialog', { name: /court decision/i });
     await user.click(within(dialog).getByRole('radio', { name: 'A share of the wage due' }));
     await user.type(within(dialog).getByLabelText(/^Number of the decision/), '44/1');
     await user.type(within(dialog).getByLabelText(/^Date of the decision/), today);
     await user.type(within(dialog).getByLabelText(/^Share of the wage due/), '75');
     await user.click(within(dialog).getByRole('button', { name: 'Record the decision' }));
     expect(await screen.findByText('The decision is recorded.')).toBeVisible();
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'The run cannot be sent for approval yet' })).toBeNull());
+    await nothingStops();
     expect(api.db.law.decisions[0]).toMatchObject({ share_bp: 7500, month_amount: null });
     // Nobody is stopped, and whoever sends or approves it still reads from whom more than half is taken.
-    expect(await screen.findByText(/by a recorded court decision$/)).toBeVisible();
-    expect(screen.getByText(/Date of the decision: /)).toBeVisible();
+    await closePanel(user);
+    const notes = await openNotes(user);
+    expect(await notes.findByText(/by a recorded court decision$/)).toBeVisible();
+    expect(notes.getByText(/Date of the decision: /)).toBeVisible();
+    await closePanel(user);
+    await user.click(await sendButton());
+    expect(within(await screen.findByRole('dialog')).getByText(/by a recorded court decision$/)).toBeVisible();
   });
 
   it('who may not change the run reads it without buttons', async () => {
     const api = await setup();
     await api.tooMuch();
-    api.show(grantedPermissions(READ));
-    const region = await stops();
-    expect(within(region).queryByRole('button')).toBeNull();
+    const { user } = api.show(grantedPermissions(READ));
+    const region = await stops(user);
+    expect(within(region).getAllByRole('button')).toEqual([within(region).getByRole('button', { name: 'Close' })]);
     expect(within(region).getByText(/Somebody who may change the amounts in the run table repairs these/)).toBeVisible();
   });
 });
@@ -244,10 +270,13 @@ describe('the lock', () => {
     approveRun(api.db, api.run.id);
     await payrollApi.endCourtDecision(api.client, api.db.law.decisions[0]!.id);
     const { user } = api.show();
-    expect(await screen.findByText(/The decision was ended after the run was sent/)).toBeVisible();
     await user.click(await screen.findByRole('button', { name: 'Lock run' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Yes, lock the run' }));
-    const region = await screen.findByRole('region', { name: /^The run was not locked/ });
+    const asked = within(await screen.findByRole('dialog'));
+    expect(await asked.findByText(/The decision was ended after the run was sent/)).toBeVisible();
+    await user.click(asked.getByRole('button', { name: 'Yes, lock the run' }));
+    await screen.findByText(/^The run was not locked/);
+    await user.click(screen.getByRole('button', { name: 'Show employees' }));
+    const region = await screen.findByRole('dialog', { name: /^The run was not locked/ });
     expect(await within(region).findByText(/no court decision in force allows it any more/)).toBeVisible();
     expect(api.run.status).toBe('CALCULATED');
   });
@@ -288,14 +317,14 @@ describe('written consent', () => {
     await payrollApi.addEntry(api.client, api.run.id, { employee_id: api.person.id, kind: 'DEDUCTION', code: 'PRIOR_OVERPAYMENT', amount: 5_000, note: 'n' });
     await api.calculate();
     const { user } = api.show();
-    await user.click(within(await stops()).getByRole('button', { name: /^Record the consent date/ }));
-    const dialog = await screen.findByRole('dialog');
+    await user.click(within(await stops(user)).getByRole('button', { name: /^Record the consent date/ }));
+    const dialog = await screen.findByRole('dialog', { name: /consent/i });
     expect(within(dialog).getByText('50.00')).toBeVisible();
     await user.click(within(dialog).getByRole('button', { name: 'Save the date' }));
     expect(api.typed()[0]!.consent_on).toBeUndefined();
     await user.type(within(dialog).getByLabelText(/^Date of his written consent/), today);
     await user.click(within(dialog).getByRole('button', { name: 'Save the date' }));
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'The run cannot be sent for approval yet' })).toBeNull());
+    await nothingStops();
     expect(api.typed()[0]).toMatchObject({ amount: 5_000, consent_on: today });
   });
 
@@ -305,11 +334,16 @@ describe('written consent', () => {
     api.db.attendance.differences.set(api.person.id, [{ month: shiftMonth(MONTH, -1), amount: -20_000 }]);
     await api.calculate();
     const { user } = api.show();
-    expect(await screen.findByText(/1 attendance difference against an employee is not taken/)).toBeVisible();
-    expect(screen.getByText(/This does not stop the run from being sent/)).toBeVisible();
-    expect(screen.queryByRole('region', { name: 'The run cannot be sent for approval yet' })).toBeNull();
+    // Named before sending too: it changes what is paid.
+    await user.click(await sendButton());
+    expect(await within(await screen.findByRole('dialog')).findByText(/1 attendance difference against an employee is not taken/)).toBeVisible();
+    await closePanel(user);
+    const attendance = await openAttendance(user);
+    expect(await attendance.findByText(/1 attendance difference against an employee is not taken/)).toBeVisible();
+    expect(attendance.getByText(/This does not stop the run from being sent/)).toBeVisible();
+    expect(screen.queryByText(STOPPED)).toBeNull();
     await user.click(screen.getByRole('button', { name: /^Record the consent date/ }));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('dialog', { name: /consent/i });
     await user.type(within(dialog).getByLabelText(/^Date of his written consent/), today);
     await user.click(within(dialog).getByRole('button', { name: 'Save the date' }));
     expect(await screen.findByText('The consent date is recorded. Recalculate the run.')).toBeVisible();
@@ -323,8 +357,8 @@ describe('a contract that ended', () => {
   it('renew or his last day; for a non-Saudi Art. 37 is named and nothing is advised', async () => {
     const api = await setup();
     api.db.law.ended.set(api.person.id, { on: '2026-10-31', article_37: true });
-    api.show();
-    const region = await stops();
+    const { user } = api.show();
+    const region = await stops(user);
     expect(within(region).getByText(/His last contract ended on/)).toBeVisible();
     expect(within(region).getByRole('link', { name: 'Open the contracts' })).toHaveAttribute('href', `/people/employees/${api.person.id}?tab=contract`);
     expect(within(region).getByRole('link', { name: 'Open end of service' })).toHaveAttribute('href', `/eos/new?employee=${api.person.id}`);

@@ -230,7 +230,8 @@ export function UncalculatedBar({
         className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-input border border-warning-border bg-warning-bg px-3 py-1.5 text-sm text-warning-fg shadow-md"
       >
         <div role="status" className="min-w-0 flex-1 basis-60">
-          <span className="font-semibold">{counts.length > 0 ? `${t('bar.label')}: ${counts.join(' · ')}.` : t('bar.changed')}</span>{' '}
+          <span className="font-semibold">{counts.length > 0 ? `${t('bar.label')}: ${counts.join(' · ')}` : t('bar.changed')}</span>
+          {counts.length > 0 ? '. ' : ' '}
           <span>{t(draft ? (mayManage ? 'bar.draft' : 'bar.draftOther') : mayManage ? 'bar.stale' : 'bar.staleOther')}</span>
         </div>
         {mayManage ? (

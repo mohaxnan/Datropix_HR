@@ -65,6 +65,16 @@ export async function openNotes(user: UserEvent) {
 /** Every entry of the month in one list, instead of the table. */
 export const openEntries = (user: UserEvent) => runAction(user, ENTRIES);
 
+/** Back from the list to the table. */
+export const openEmployees = async (user: UserEvent) =>
+  user.click(await screen.findByRole('button', { name: /^(العودة إلى جدول الموظفين|Back to the employee table)$/ }));
+
+/** What the sign beside a name says, where the tooltip says it. */
+export async function rowNote(user: UserEvent, row: HTMLElement) {
+  await user.click(within(row).getByRole('button', { name: /^(تنبيه|\d+ تنبيه|\d+ warning|معلومات عن هذا الراتب|About this pay)/ }));
+  return screen.findByRole('tooltip');
+}
+
 /** Turns on the boxes beside the names. */
 export const pickPeople = (user: UserEvent) => runAction(user, PICK);
 
@@ -82,10 +92,9 @@ export async function closePanel(user: UserEvent) {
 
 /** Opens the upload of an Excel file: from the table's menu, or before the calculation and in the list by its button. */
 export async function openUpload(user: UserEvent) {
-  const button = screen.queryByRole('button', { name: UPLOAD });
-  if (button) return user.click(button);
-  await user.click(await screen.findByRole('button', EXPORT));
-  await user.click(await screen.findByRole('menuitem', { name: UPLOAD }));
+  const button = await screen.findByRole('button', { name: new RegExp(`${UPLOAD.source}|${EXPORT.name.source}`) });
+  await user.click(button);
+  if (!UPLOAD.test(button.textContent ?? '')) await user.click(await screen.findByRole('menuitem', { name: UPLOAD }));
 }
 
 /** The panel of the people the run does not pay. */

@@ -28,7 +28,7 @@ import {
   validFilters,
   viewKey,
 } from './tableView';
-import { customise } from './run/runPageTestKit';
+import { customise, pickPeople } from './run/runPageTestKit';
 
 // The run's table as each person wants it (T-0201): filters, columns, their order, sorting.
 vi.setConfig({ testTimeout: 30_000 });
@@ -96,6 +96,7 @@ describe('filters', () => {
     expect(page.total()).toHaveTextContent('إجمالي الظاهرين');
     for (const column of ['basic', 'allowances', 'deductions', 'net'] as const) expect(page.total()).toHaveTextContent(sum(column));
     // Ticking everybody takes the filtered people only.
+    await pickPeople(user);
     await user.click(screen.getByRole('checkbox', { name: /^اختر كل الموظفين الظاهرين/ }));
     expect(theirs.every((slip) => (screen.getByRole('checkbox', { name: `اختر ${page.nameOf(slip.employee_id)}` }) as HTMLInputElement).checked)).toBe(true);
     expect(screen.getByRole('region', { name: 'الموظفون المحددون' })).toHaveTextContent(/محدد/);

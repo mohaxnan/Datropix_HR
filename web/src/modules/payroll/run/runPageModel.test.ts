@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import type { PayrollRun, RunColumns, RunGroupTotals } from '../payrollTypes';
-import { differsFromRun, inTab, pageCount, pageNumbers, pageOfRow, pageRows, percentChange, segmentsOf, sheetLookOf, stagesOf } from './runPageModel';
+import type { PayrollRun, RunColumn, RunColumns, RunGroupTotals } from '../payrollTypes';
+import { differsFromRun, inPayOrder, inTab, pageCount, pageNumbers, pageOfRow, pageRows, percentChange, segmentsOf, sheetLookOf, stagesOf } from './runPageModel';
 
 const TOTALS: RunGroupTotals = { fixed_pay: 900, additions: 100, gross: 1_000, deductions: 250, net: 750, employer: 80 };
+
+describe('the order of the pay items (T-0278 S2)', () => {
+  const column = (code: string, amount: number, group: RunColumn['group'] = 'FIXED_PAY', name_ar = code) => ({ code, group, amount, name_ar, name_en: code, kind: 'EARNING' }) as RunColumn;
+
+  it('basic, housing, transport, phone, the company\'s own, other last: whatever the amounts and the order they came in', () => {
+    const came = [column('BASIC', 1), column('OTHER', 900), column('X1', 700), column('PHONE', 5), column('BONUS', 50, 'ADDITION'), column('X2', 800, 'FIXED_PAY', 'بدل مواصلات'), column('HOUSING', 2)];
+    expect(inPayOrder(came).map(({ code }) => code)).toEqual(['BASIC', 'HOUSING', 'X2', 'PHONE', 'BONUS', 'X1', 'OTHER']);
+    expect(inPayOrder(came.map((one) => ({ ...one, amount: 1_000 - one.amount }))).map(({ code }) => code)).toEqual(['BASIC', 'HOUSING', 'X2', 'PHONE', 'BONUS', 'X1', 'OTHER']);
+  });
+});
 
 describe('stages of the run (T-0278 S2)', () => {
   const run = (over: Partial<PayrollRun>) => ({ status: 'CALCULATED', payment: undefined, is_trial: false, nobody_to_pay: false, ...over }) as PayrollRun;

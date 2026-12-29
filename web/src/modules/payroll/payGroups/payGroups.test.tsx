@@ -19,7 +19,7 @@ import type { PayrollRun } from '../payrollTypes';
 import { payGroupsApi } from './payGroupsApi';
 import { placeRefusal } from './payGroupsModel';
 import { PayGroupsPage } from './PayGroupsPage';
-import { runActions } from '../run/runPageTestKit';
+import { closePanel, openNotes, runActions } from '../run/runPageTestKit';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -449,10 +449,12 @@ describe('a run that pays nobody (T-0250 S1)', () => {
     const api = setup();
     const run = await emptyRun(api);
     expect(run).toMatchObject({ status: 'CALCULATED', employee_count: 0, nobody_to_pay: true });
-    renderScreen(<PayrollRunPage runId={run.id} />, { client: api.client, permissions: HR });
+    const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client: api.client, permissions: HR });
     await screen.findByRole('heading', { level: 1 });
-    expect(await screen.findByText(NOBODY)).toBeInTheDocument();
-    expect(screen.getByText(/ليس له خطوة صرف ولا ملف بنك\. أرسله للاعتماد وأقفله كأي مسير، ليمكن إنشاء مسير الشهر التالي لمجموعته\./)).toBeInTheDocument();
+    const notes = await openNotes(user);
+    expect(notes.getByText(NOBODY)).toBeInTheDocument();
+    expect(notes.getByText(/ليس له خطوة صرف ولا ملف بنك\. أرسله للاعتماد وأقفله كأي مسير، ليمكن إنشاء مسير الشهر التالي لمجموعته\./)).toBeInTheDocument();
+    await closePanel(user);
     // Its own list in the path, not the default group's.
     expect(await screen.findByRole('link', { name: FACTORY })).toHaveAttribute('href', PAYROLL_PATHS.runsOf(run.legal_entity_id, run.pay_group_id));
   });
@@ -467,8 +469,10 @@ describe('a run that pays nobody (T-0250 S1)', () => {
 
     const empty = renderScreen(<PayrollRunPage runId={run.id} />, { client: api.client, permissions });
     await screen.findByRole('heading', { level: 1 });
-    expect(await screen.findByText(NOBODY)).toBeInTheDocument();
-    expect(screen.getByText(/ليس له خطوة صرف ولا ملف بنك\. أُقفل ليمكن إنشاء مسير الشهر التالي لمجموعته\./)).toBeInTheDocument();
+    const notes = await openNotes(empty.user);
+    expect(notes.getByText(NOBODY)).toBeInTheDocument();
+    expect(notes.getByText(/ليس له خطوة صرف ولا ملف بنك\. أُقفل ليمكن إنشاء مسير الشهر التالي لمجموعته\./)).toBeInTheDocument();
+    await closePanel(empty.user);
     expect(within(screen.getByRole('list', { name: 'مراحل المسير' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual([expect.stringContaining('احتساب'), expect.stringContaining('مراجعة')]);
     expect(screen.queryByRole('link', { name: 'صرف الرواتب' })).toBeNull();
     // No bank file and no handover sheet either (u866-7).
@@ -483,7 +487,7 @@ describe('a run that pays nobody (T-0250 S1)', () => {
     expect(ways.some((link) => link.getAttribute('href') === PAYROLL_PATHS.payments(paying.id))).toBe(true);
     expect(within(screen.getByRole('list', { name: 'مراحل المسير' })).getAllByRole('listitem')).toHaveLength(3);
     expect(await runActions(other.user)).toContain(BANK_FILE);
-    expect(screen.queryByText(NOBODY)).toBeNull();
+    expect((await openNotes(other.user)).queryByText(NOBODY)).toBeNull();
   });
 
   it('says "nobody to pay" in the list instead of the way to its payments', async () => {

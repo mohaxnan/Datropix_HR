@@ -17,7 +17,7 @@ import { payrollApi } from './payrollApi';
 import type { RunEntry, RunEntryInput } from './payrollTypes';
 import { uncalculatedChanges, withDeleted, withEdited } from './runEntries';
 import { DEFAULT_VIEW, saveView } from './tableView';
-import { customise, openFilters } from './run/runPageTestKit';
+import { customise, openFilters, rowNote } from './run/runPageTestKit';
 
 // Correcting an entry and entering work days from the run's table (T-0197 part 3).
 vi.setConfig({ testTimeout: 60_000 });
@@ -206,9 +206,10 @@ describe('work days', () => {
     expect(await screen.findByRole('button', { name: /^2 يوم أُدخل هذا الشهر/ })).toBeInTheDocument();
     const slip = api.db.payslips.get(api.run.id)!.find((one) => one.employee_id === api.person.id)!;
     const of = slip.work_days!.days_in_month;
-    // Said under the name, because something moved the days; as a column on request.
+    // Said beside the name, because something moved the days; as a column on request.
     const row = within(screen.getByRole('row', { name: new RegExp(api.name) }));
-    expect(row.getByText(`الأيام المدفوعة: ${of - 2} من ${of}`)).toBeInTheDocument();
+    expect(await rowNote(user, screen.getByRole('row', { name: new RegExp(api.name) }))).toHaveTextContent(`الأيام المدفوعة: ${of - 2} من ${of}`);
+    await user.keyboard('{Escape}');
     await customise(user);
     await user.click(screen.getByRole('checkbox', { name: 'الأيام المدفوعة' }));
     expect(row.getByRole('cell', { name: `${of - 2} من ${of} يومًا` })).toBeInTheDocument();
@@ -229,8 +230,8 @@ describe('work days', () => {
     expect(await screen.findByText(text)).toBeInTheDocument();
     expect(screen.getByText('أيام الخدمة في الشهر')).toBeInTheDocument();
     slip.unmount();
-    api.show();
-    expect(within(await screen.findByRole('row', { name: new RegExp(api.name) })).getByText(text)).toBeInTheDocument();
+    const { user } = api.show();
+    expect(await rowNote(user, await screen.findByRole('row', { name: new RegExp(api.name) }))).toHaveTextContent(text);
   });
 
   it.each(['the link', 'the Back button'])('row, panel, payslip and back by %s: ends at his row, once', async (way) => {
@@ -267,17 +268,15 @@ describe('work days', () => {
     expect(scrolled).toHaveBeenCalledTimes(1);
   });
 
-  it('days that may be deducted twice stand apart from the general warnings, in the row and before sending (walk 8)', async () => {
+  it('days that may be deducted twice come first beside the name and are named before sending; the month\'s own warning is not his (walk 8)', async () => {
     const api = setup();
     api.db.attendanceRecorded = false;
     api.db.unpaid.set(api.person.id, [{ reason: 'UNPAID_LEAVE', days: 1, unpaid_bp: 10_000, amount: 40_000 }]);
     await api.add({ code: undefined, amount: undefined, days: 1, note: 'سبب' });
     await api.calculate();
     const { user } = api.show();
-    const row = within(await screen.findByRole('row', { name: new RegExp(api.name) }));
-    expect(row.getByText('قد يُحسم اليوم نفسه مرتين')).toBeInTheDocument();
-    // Everybody has the general one: it is only counted.
-    expect(row.getByText('تنبيه واحد')).toBeInTheDocument();
+    const row = await screen.findByRole('row', { name: new RegExp(api.name) });
+    expect(within(row).getAllByRole('listitem')[0]).toHaveTextContent('قد يُحسم اليوم نفسه مرتين');
     expect(screen.getAllByText('قد يُحسم اليوم نفسه مرتين')).toHaveLength(1);
 
     const rows = () => within(screen.getByRole('table')).getAllByRole('row').length;

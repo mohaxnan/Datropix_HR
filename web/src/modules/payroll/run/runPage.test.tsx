@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
@@ -6,6 +6,7 @@ import { createMockApiClient } from '@/mocks/mockApiClient';
 import { type PayrollDb, approveRun, calculate, createPayrollDb, createPayrollHandlers, runColumnsOf, runSummaryOf, sendRun } from '@/mocks/payrollHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { createAttendanceMock } from '@/mocks/runAttendanceMock';
 import { leaveOut } from '@/mocks/salaryHoldsMock';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
@@ -13,7 +14,8 @@ import { todayCivilDate } from '@datropix/date-utils';
 import { PAYROLL_PATHS } from '../paths';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { formatSar } from '../payrollModel';
-import { openSummary, runAction, runActions } from './runPageTestKit';
+import { inPayOrder } from './runPageModel';
+import { openSheetState, openSummary, pickPeople, rowNote, runAction, runActions } from './runPageTestKit';
 
 // The run page as approved for T-0278 S2: head, stages, figures, both looks of the table, tabs and pages.
 vi.setConfig({ testTimeout: 40_000 });
@@ -25,6 +27,8 @@ vi.mock('@/modules/auth/session', async (original) => ({
 
 const READ = [PERMISSION.employeeRead, PERMISSION.payrollRunRead];
 const HR = grantedPermissions([...READ, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
+/** What stands in the ⋮ menu for every reader of a calculated run. */
+const OF_PAGE = ['الإضافات والحسميات والعمل الإضافي', 'اختيار موظفين', 'تفاصيل الحضور في المسير', 'فحص المسير قبل مُدد', 'ملاحظات المسير'];
 const SWITCH = { name: 'جدول الرواتب الجديد' };
 
 function setWidth(wide: boolean) {
@@ -81,7 +85,7 @@ describe('the head and the stages', () => {
     const api = setup();
     const { user } = api.show();
     expect(await screen.findByRole('button', { name: 'إرسال المسير للموافقة' })).toBeInTheDocument();
-    expect(await runActions(user)).toEqual(['أعد الحساب', 'تخطّي هذا الشهر', 'حذف المسير']);
+    expect(await runActions(user)).toEqual(['أعد الحساب', ...OF_PAGE, 'تخطّي هذا الشهر', 'حذف المسير']);
     await runAction(user, 'حذف المسير');
     await screen.findByRole('dialog');
     await user.keyboard('{Escape}');
@@ -93,7 +97,8 @@ describe('the head and the stages', () => {
     const reader = api.show(grantedPermissions(READ));
     await table();
     expect(screen.queryByRole('button', { name: 'إرسال المسير للموافقة' })).toBeNull();
-    expect(await runActions(reader.user)).toEqual([]);
+    // To look at, not to change.
+    expect(await runActions(reader.user)).toEqual(OF_PAGE);
     expect(document.querySelector('[data-add]')).toBeNull();
     reader.unmount();
 
@@ -108,7 +113,7 @@ describe('the head and the stages', () => {
     expect(document.querySelector('[data-add]')).toBeNull();
     expect(screen.queryByRole('button', { name: 'إرسال المسير للموافقة' })).toBeNull();
     expect(screen.getByRole('link', { name: 'افتح طلب الموافقة' })).toHaveAttribute('href', `/requests/${api.run.approval_request_id}`);
-    expect(await runActions(sent.user)).toEqual([]);
+    expect(await runActions(sent.user)).toEqual(OF_PAGE);
   });
 
   it('approved: locking is the next step, for who may lock', async () => {
@@ -117,6 +122,8 @@ describe('the head and the stages', () => {
     const hr = api.show();
     await table();
     expect(screen.queryByRole('button', { name: 'أقفل المسير' })).toBeNull();
+    // The stages do not tell this state: the strip says it, and nothing under the title does.
+    expect(document.querySelector('[data-run-state]')).toHaveTextContent('معتمد، بانتظار الإقفال');
     hr.unmount();
     api.show(grantedPermissions([...READ, PERMISSION.payrollRunLock]));
     expect(await screen.findByRole('button', { name: 'أقفل المسير' })).toBeInTheDocument();
@@ -127,6 +134,189 @@ describe('the head and the stages', () => {
     api.show();
     await waitFor(() => expect(screen.getByRole('button', { name: /^كشف الحضور:/ })).toHaveAccessibleName(/تعذّر العرض$/));
     expect(await table()).toBeInTheDocument();
+  });
+});
+
+describe('what the page says, and where (T-0278 S2)', () => {
+  it('a calculation is said once in a short message, not in the page', async () => {
+    const api = setup();
+    const { user } = api.show();
+    await table();
+    await runAction(user, 'أعد الحساب');
+    const said = await screen.findByText('حُسب المسير. راجع الأرقام.');
+    expect(said.closest('[data-run-toast]')).not.toBeNull();
+    // A screen reader hears it.
+    await waitFor(() => expect([...document.querySelectorAll('[role="status"]')].some((one) => one.textContent?.includes('حُسب المسير. راجع الأرقام.'))).toBe(true));
+    await user.click(screen.getByRole('button', { name: 'إغلاق الرسالة' }));
+    await waitFor(() => expect(document.querySelector('[data-run-toast]')).toBeNull());
+  });
+
+  it('while the figures of a new calculation are read, the table, its bands, tabs and figures stay in place (q955-3)', async () => {
+    let hold = false;
+    let release: () => void = () => {};
+    const api = setup({
+      extra: () => ['columns', 'payslips', 'exclusions'].map((what) =>
+        http.get(`*/v1/payroll/runs/:runId/${what}`, async () => {
+          if (hold) await new Promise<void>((resolve) => { const before = release; release = () => { before(); resolve(); }; });
+          return undefined;
+        }),
+      ),
+    });
+    const { user } = api.show();
+    const before = await table();
+    const tabs = await screen.findByRole('group', { name: 'مَن يظهر في الجدول' });
+    const bands = before.querySelector('[data-bands]')!.textContent;
+    const net = (await tile('net')).textContent;
+    hold = true;
+    await runAction(user, 'أعد الحساب');
+    await screen.findByText('حُسب المسير. راجع الأرقام.');
+    expect(await table()).toBe(before);
+    expect(tabs).toBeInTheDocument();
+    expect(before.querySelector('[data-bands]')).toHaveTextContent(bands!);
+    expect((await tile('net')).textContent).toBe(net);
+    // The old figures are on their way out: nobody is asked to read them again.
+    expect(screen.queryByRole('button', { name: 'حدّث الأرقام' })).toBeNull();
+    hold = false;
+    release();
+    await waitFor(async () => expect(await tile('net')).toHaveTextContent(formatSar(api.totals().net)));
+    expect(await table()).toBe(before);
+  });
+
+  it('the left-out button stands in both views with its number, zero too, and opens the panel', async () => {
+    const api = setup();
+    const { user } = api.show();
+    await table();
+    const button = { name: 'الموظفون المستبعدون (0)' };
+    expect(await screen.findByRole('button', button)).toBeVisible();
+    await user.click(screen.getByRole('switch', SWITCH));
+    await user.click(screen.getByRole('button', button));
+    expect(within(await screen.findByRole('dialog')).getByText('لا يوجد مستبعدون من هذا المسير.')).toBeVisible();
+  });
+
+  it('the reason why a run cannot be deleted is reached with the arrow keys, and does nothing (q955-4)', async () => {
+    const api = setup();
+    Object.assign(api.run, { reviewed_at: '2026-12-01T00:00:00Z' });
+    const { user } = api.show();
+    await table();
+    screen.getByRole('button', { name: 'إجراءات أخرى على المسير' }).focus();
+    await user.keyboard('{Enter}');
+    const item = within(await screen.findByRole('menu')).getAllByRole('menuitem').at(-1)!;
+    expect(item).toHaveTextContent(/^حذف المسير، .*أُرسل/);
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{ArrowUp}');
+    for (let step = 0; step < 12 && document.activeElement !== item; step += 1) await user.keyboard('{ArrowDown}');
+    expect(item).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('a reader without the right to the summary has no button for it (q955-5)', async () => {
+    let asked = 0;
+    const refused = () => [http.get('*/v1/payroll/runs/:runId/summary', () => { asked += 1; return HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'x', request_id: 'r', details: [] } }, { status: 403 }); })];
+    const api = setup({ extra: refused });
+    const view = api.show(grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunExport]));
+    await table();
+    expect(screen.queryByRole('button', { name: 'عرض تقرير الرواتب' })).toBeNull();
+    await waitFor(() => expect(asked).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'عرض تقرير الرواتب' })).toBeNull());
+    view.unmount();
+
+    // Asked to approve the run: only the answer tells that he may read it.
+    setup().show(grantedPermissions([PERMISSION.employeeRead]));
+    expect(await screen.findByRole('button', { name: 'عرض تقرير الرواتب' })).toBeVisible();
+  });
+
+  it('a waiting sheet: its own title, what to do in its true order, and one button', async () => {
+    const api = setup();
+    api.db.attendance = createAttendanceMock({ source: 'CONFIRMED_SHEET', sheet: () => null });
+    const { user } = api.show(grantedPermissions([...READ, PERMISSION.payrollRunManage, PERMISSION.timeAttendanceRead]));
+    const said = await openSheetState(user);
+    expect(await said.findByText('كشف الحضور ينتظر التأكيد')).toBeVisible();
+    // Confirming calculates nothing by itself (attendance/src/sheet/confirm.rs): somebody calculates the run.
+    expect(said.getByText('بعد تأكيده أعد حساب المسير لتدخل أرقامه في الرواتب.')).toBeVisible();
+    expect(said.getAllByRole('link').map((link) => link.textContent)).toEqual(['عرض كشف الحضور']);
+    expect(said.queryAllByRole('button')).toEqual([]);
+  });
+
+  it('before sending: how many people have warnings of their own; the month\'s own warning counts for nobody', async () => {
+    const api = setup();
+    api.slips().forEach((slip) => (slip.warnings = ['NO_ATTENDANCE_RECORDED']));
+    api.slips()[1]!.warnings.push('NO_IBAN');
+    api.run.warning_count = api.slips().length;
+    const { user } = api.show();
+    await table();
+    await user.click(await screen.findByRole('button', { name: 'إرسال المسير للموافقة' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByText(/^في المسير موظف واحد لديه تنبيهات/)).toBeVisible();
+    expect(dialog.getByText(/سجل حضور|الحضور/)).toBeVisible();
+  });
+});
+
+describe('the rows (T-0278 S2)', () => {
+  it('one sign beside the name says everything about the pay: at the focus, at a tap, and in the panel', async () => {
+    const api = setup();
+    api.slips().forEach((slip) => (slip.warnings = ['NO_ATTENDANCE_RECORDED']));
+    const [first, second] = api.slips();
+    second!.warnings.push('NO_IBAN');
+    const { user } = api.show();
+    await table();
+    const row = (id: string) => document.querySelector<HTMLElement>(`tr[data-employee="${id}"]`)!;
+    // The month has a warning, he has none.
+    expect(within(row(first!.employee_id)).queryByRole('button', { name: /تنبيه/ })).toBeNull();
+    const signs = within(row(second!.employee_id)).getAllByRole('button', { name: /تنبيه/ });
+    expect(signs).toHaveLength(1);
+    act(() => signs[0]!.focus());
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(/آيبان|بنك/);
+    expect(signs[0]).toHaveAccessibleDescription(/آيبان|بنك/);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    expect(await rowNote(user, row(second!.employee_id))).toHaveTextContent(/آيبان|بنك/);
+  });
+
+  it('an item somebody does not have is 0.00; amounts that were withheld are never shown as nothing', async () => {
+    const api = setup();
+    const [first, second] = api.slips();
+    first!.lines = first!.lines.filter((line) => line.code !== 'HOUSING');
+    second!.lines = [];
+    api.show();
+    const grid = await table();
+    const housing = within(within(grid).getAllByRole('row')[1]!).getAllByRole('columnheader').findIndex((head) => head.textContent === 'بدل السكن');
+    const cell = (id: string) => grid.querySelectorAll(`tr[data-employee="${id}"] > *`)[housing]!;
+    expect(cell(first!.employee_id)).toHaveTextContent(/^0\.00$/);
+    expect(cell(second!.employee_id)).toHaveTextContent(/^—$/);
+  });
+
+  it('boxes only while people are chosen; leaving clears the choice', async () => {
+    const api = setup();
+    const { user } = api.show();
+    await table();
+    expect(screen.queryAllByRole('checkbox')).toEqual([]);
+    await pickPeople(user);
+    expect(screen.getByText('اختر من الجدول الموظفين الذين تريد العمل عليهم.')).toBeVisible();
+    await user.click(screen.getAllByRole('checkbox')[1]!);
+    expect(screen.getAllByRole('checkbox')[1]).toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'إنهاء الاختيار' }));
+    expect(screen.queryAllByRole('checkbox')).toEqual([]);
+    await pickPeople(user);
+    for (const box of screen.getAllByRole('checkbox')) expect(box).not.toBeChecked();
+  });
+
+  it('with pages, the chosen people on another page are not on screen (q955-1)', async () => {
+    const api = setup({ count: 120 });
+    const { user } = api.show();
+    await table();
+    await user.click(screen.getByRole('switch', SWITCH));
+    await pickPeople(user);
+    const boxes = screen.getAllByRole('checkbox');
+    await user.click(boxes[1]!);
+    await user.click(boxes[2]!);
+    const bar = () => screen.getByRole('region', { name: 'الموظفون المحددون' });
+    expect(bar()).not.toHaveTextContent(/الجدول الظاهر/);
+    await user.click(screen.getByRole('button', { name: 'الصفحة التالية' }));
+    expect(bar()).toHaveTextContent('منهم اثنان ليسا في الجدول الظاهر أمامك، ويشملهما ما تفعله هنا.');
+    await user.click(screen.getByRole('button', { name: 'الصفحة السابقة' }));
+    expect(bar()).not.toHaveTextContent(/الجدول الظاهر/);
   });
 });
 
@@ -150,7 +340,7 @@ describe('the figures', () => {
     expect(parts().getAllByRole('listitem')[0]).toHaveTextContent(formatSar(totals.fixed_pay));
     await user.click(await tile('earnings'));
     expect(await tile('net')).toHaveAttribute('aria-pressed', 'false');
-    const items = runColumnsOf(api.db, api.run.id, api.slips()).columns.filter((item) => item.group === 'FIXED_PAY' && item.amount !== 0);
+    const items = inPayOrder(runColumnsOf(api.db, api.run.id, api.slips()).columns).filter((item) => item.group === 'FIXED_PAY' && item.amount !== 0);
     expect(parts().getAllByRole('listitem').map((one) => one.textContent)).toEqual(items.map((item) => `${formatSar(item.amount)}${item.name_ar}`));
   });
 
