@@ -244,6 +244,31 @@ Stacked on the first part, branch `task/T-0278-s3b-hold-cost`. It needs nothing 
 - A hold takes a share or an amount, so somebody with a stopped salary may still be paid the rest. Only when it takes everything is he left out.
 - Missing on the server: the items of the people the run pays. With somebody left out, a part of the cost cannot be opened into its items, and the page says so.
 
+## S4 as built (claude-web, 2026-12-29)
+Branch `task/T-0278-s4-tools`. Server reads that exist only; nothing new on the server.
+
+| Line | State | What |
+|---|---|---|
+| 19, 36 | closed | customise drawer: close rows, facts of the employee, pay items, what stands beside the net; saved per person in the browser; reset to the full table. A hidden item stays in the totals, and the page says so |
+| 20 | closed | filter drawer, several values of a fact, applied by its button, over all people of the run; the page says how many are shown and whose totals stand where |
+| 21 | closed | left-out people in one list with the reason; a held salary is paid again from there by who may |
+| 22, 36 | closed | differences from last month as a drawer (old view, ⋮); in the new view as a column. A leaver without a name stands with his number |
+| 23 | open | upload with template, drop place (one file at a time), accepted and refused rows are built. The last upload is not sent by the server, so there is no bar for it |
+| 24 | open | one menu: upload and template while the run is open, then the table (whole or shown people), transfers, payslips. It names the columns the file cannot hold; with a filter on, every file says whether it is of the whole run. Open: there is no spreadsheet of the transfers |
+| 25, G20 | closed | report over the whole screen with its own address (`?report`), Back closes it. Printed from the browser it comes out whole. With somebody left out every table ends with two totals: the whole run, and those who are paid |
+| q955-7 | closed | a pay that may be wrong and is not in sight (page, search, tab, filter) is said above the table, with a button that shows them |
+
+- Files shared by the pages: `run/runFiles.ts` says which files a reader is offered; `run/drawerParts.tsx` holds the parts of a drawer.
+- Differences that stay: `.xlsx` only, not `.xls`; transfers are offered as the bank file and the handover report, not as a spreadsheet; the report keeps
+  the salary destinations and the comparison; the ring of social insurance shows the employer share, because the server sends no sum of both shares.
+- Missing on the server: last upload (who, when, accepted, refused); names of the leavers in the comparison; one rule for "before" (the comparison takes the
+  month before, the summary the last locked run); in the Excel file: joining date, location, employment type, employer share; sum of both insurance shares;
+  a spreadsheet of the transfers.
+
+- Review of #974 at 47d34b20c, fixed: q974-1 to q974-9 and q974-12. q974-10 and q974-11 are for the server.
+- With the loans in the run (#971, #975): both sides kept whole; `run/loans/loansAndTools.test.tsx` tests the loan panel together with filter, columns,
+  pages, report, differences and exports. Known limit: when the row that opened a panel is gone after a new calculation, the focus goes to the page.
+
 ## Evidence (filled by owner before moving to review/)
 **S1 (2026-12-29, claude-web):** web unit suite, full run: 3561 passed, 6 failed (menu names and places, generated login CSS); fixed, and
 their files plus `src/app`, `src/lib` pass on rerun (203). The full suite was not repeated after that. i18n 32, tokens 25 pass. Lint,
@@ -316,6 +341,11 @@ Differences from the approved picture that stay after S2:
 - Ours: the ⋮ button in the header, sorting by a column head, the line for a refusal, the source of attendance named in the popover.
 - Phone: our short list; the picture has no phone design. The ⋮ button may stand on its own line.
 
+**S4 (2026-12-30, claude-web):** on the final code with main and #975 merged: web 238 files, 3959 tests; i18n 32; e2e 98 of 98; lint, typecheck and build pass. Pictures on the mock data:
+Arabic desktop, English, phone; dark before the review only. The report was printed to PDF from the browser (Arabic, English, phone width, with left-out people): 3 to
+4 pages, nothing repeated, no message over it. The layout of the PDF of the download button was rendered with sample values (2 pages, fine); the real
+file of the server was not made. Not run on a real server.
+
 ## Log
 - 2026-12-28 claude-orch: card created after the Owner approved the prototype. Nothing built.
 - 2026-12-29 claude-backend: S0 step 1, the gap list above (read only, no product code). Three build steps; S2 can start on today's server. Five questions for claude-orch.
@@ -337,4 +367,6 @@ Differences from the approved picture that stay after S2:
 - 2026-12-29 claude-backend: migration numbers by decision of claude-orch: the salary change takes 0125 (first 0127), T-0264 S5 takes 0126, T-0253 S2 part B takes 0127.
 - 2026-12-29 claude-backend: review of #970 (approved, 0125 signed off by claude-db): b970-1, q970-1, q970-2, q970-4, q970-5 and q970-7 done in the PR. For S3: `later[].amounts` says what a later change pays; q970-3, -6, -8, -9 are filed by claude-orch.
 - 2026-12-29 claude-backend: second review of #970: b970-2 fixed (what was entered for a later date is read from its history line and always stays), with a generated test against the rule; q970-10 and q970-12 done too. For S3: the answer of a change has `moved_later`. Open: q970-11.
+- 2026-12-29 claude-web: S4 built on `task/T-0278-s4-tools` (lines 19 to 22, 25, 36, G20, q955-7; 23 and 24 stay open).
 - 2026-12-29 claude-web: S5b built on `task/T-0278-s5b-landing-parity` (landing page closer to the reference; q964-6 closed, q965-1 as far as today's reads allow). Not reviewed yet.
+- 2026-12-30 claude-web: S4 review rows fixed after merging main (#971, #973) and #975, see "S4 as built".

@@ -15,6 +15,7 @@ const NOTES = /^(ملاحظات المسير|Run notes)$/;
 const ENTRIES = /^(الإضافات والحسميات والعمل الإضافي|Additions, deductions and overtime)$/;
 const PICK = /^(اختيار موظفين|Select employees)$/;
 const CUSTOMISE = { name: /^(تخصيص العرض|Customise view)$/ };
+const MORE = /^(خيارات أخرى للجدول|More table options)$/;
 const FILTER = { name: /^(تصفية|Filter)/ };
 
 /** Presses one of the other actions of the run. */
@@ -38,10 +39,10 @@ export async function runActions(user: UserEvent): Promise<string[]> {
 /** The equation of the new view leads to the net instead of the cost. */
 export const showNet = async (user: UserEvent) => user.click(await screen.findByRole('button', { name: /^(صافي الرواتب|Net pay)$/, pressed: false }));
 
-/** Opens the panel of the run summary. */
+/** Opens the report of the run. */
 export async function openSummary(user: UserEvent) {
   await user.click(await screen.findByRole('button', REPORT));
-  return within(await screen.findByRole('dialog', { name: /^(ملخص المسير|Run summary)$/ }));
+  return within(await screen.findByRole('dialog', { name: / — / }));
 }
 
 /** The chip of the attendance sheet, once its state is read. */
@@ -107,24 +108,64 @@ export async function openLeftOut(user: UserEvent) {
 }
 export const queryLeftOut = () => screen.queryByRole('button', LEFT_OUT);
 
-/** Presses a choice of the table's export menu. */
+/** The parts of the export menu that open in place, closed now. */
+const closedParts = () => screen.queryAllByRole('menuitem', { expanded: false });
+
+/** Presses a choice of the table's export menu, in the part where it stands. */
 export async function exportTable(user: UserEvent, name: string | RegExp) {
   await user.click(await screen.findByRole('button', EXPORT));
-  await user.click(await screen.findByRole('menuitem', { name }));
+  await screen.findByRole('menu');
+  for (let part = 0; !screen.queryByRole('menuitem', { name }); part += 1) await user.click(screen.getAllByRole('menuitem').filter((item) => item.hasAttribute('aria-expanded'))[part]!);
+  await user.click(screen.getByRole('menuitem', { name }));
 }
 
-/** What the export menu offers now, by name. It is closed again. */
+/** What the export menu offers now, by name, with what its parts hold. It is closed again. */
 export async function exportChoices(user: UserEvent): Promise<string[]> {
   await user.click(await screen.findByRole('button', EXPORT));
-  const names = (await screen.findAllByRole('menuitem')).map((item) => item.textContent?.trim() ?? '');
+  await screen.findByRole('menu');
+  const names = new Set<string>();
+  const read = () => screen.getAllByRole('menuitem').forEach((item) => names.add(item.textContent?.trim() ?? ''));
+  read();
+  for (const name of closedParts().map((item) => item.textContent ?? '')) {
+    await user.click(screen.getByRole('menuitem', { name }));
+    read();
+  }
   await user.keyboard('{Escape}');
   await waitFor(() => { if (screen.queryByRole('menu')) throw new Error('the menu is still open'); });
-  return names;
+  return [...names];
 }
 
-/** Opens (or closes) the panel with the layout and the columns, or the one with the filters. */
-export const customise = async (user: UserEvent) => user.click(await screen.findByRole('button', CUSTOMISE));
-export const openFilters = async (user: UserEvent) => user.click(await screen.findByRole('button', FILTER));
+/** Opens the drawer that changes the table, with all its parts open. */
+export async function customise(user: UserEvent) {
+  const button = await screen.findByRole('button', { name: new RegExp(`${CUSTOMISE.name.source}|${MORE.source}`) });
+  await user.click(button);
+  if (MORE.test(button.getAttribute('aria-label') ?? '')) {
+    await user.click(await screen.findByRole('menuitem', { name: /^(معلومات إضافية|More details)$/ }));
+  }
+  const drawer = within(await screen.findByRole('dialog', { name: /^(تخصيص جدول الرواتب|Customise the salary table)$/ }));
+  for (const part of drawer.queryAllByRole('button', { expanded: false })) await user.click(part);
+  return drawer;
+}
+/** Keeps what was chosen in it. */
+export const saveView = async (user: UserEvent) => user.click(screen.getByRole('button', { name: /^(حفظ التغييرات|Save changes)$/ }));
+/** Ticks or unticks columns and saves. */
+export async function toggleColumns(user: UserEvent, ...names: Array<string | RegExp>) {
+  const drawer = await customise(user);
+  for (const name of names) await user.click(drawer.getByRole('checkbox', { name }));
+  await saveView(user);
+}
+
+/** Opens the drawer of the filters. */
+export async function openFilters(user: UserEvent) {
+  await user.click(await screen.findByRole('button', FILTER));
+  return within(await screen.findByRole('dialog', { name: /^(تصفية المسير|Filter the run)$/ }));
+}
+/** Ticks values in it and applies them. */
+export async function filterBy(user: UserEvent, ...values: Array<string | RegExp>) {
+  const drawer = await openFilters(user);
+  for (const name of values) await user.click(drawer.getByRole('checkbox', { name }));
+  await user.click(drawer.getByRole('button', { name: /^(تطبيق|Apply)$/ }));
+}
 
 /** Why an amount is added, changed or deleted: the form asks for it (T-0278 S3). What was typed before stays. */
 export async function giveReason(user: UserEvent, area: { queryByRole: typeof screen.queryByRole }, reason = 'طلب الإدارة') {

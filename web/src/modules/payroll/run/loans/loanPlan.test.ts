@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { shiftMonth } from '@/modules/leave/leaveModel';
 import type { Loan, LoanInstallment } from '@/modules/loans/loanTypes';
-import { type LoanChange, type Plan, applyAll, applyChange, mostOf, onNewRows, planOf, sameSchedule, sumOf, withChange, withoutChange } from './loanPlan';
+import { type LoanChange, type Plan, applyAll, applyChange, mostOf, named, onNewRows, planOf, sameSchedule, sumOf, withChange, withoutChange } from './loanPlan';
 
 // The preview of a changed loan (T-0279 S2). The first block repeats the cases of the server's own tests, with their numbers:
 // `backend/crates/loans/src/month_plan.rs`. When a case changes there, it changes here.
@@ -13,6 +13,7 @@ const number = (month: string) => (Number(month.slice(0, 4)) - 2027) * 12 + Numb
 const schedule = (amounts: number[]): Plan => ({
   open: amounts.map((amount, i) => ({ key: String(i + 1), month: m(i + 1), amount, skip: null, state: 'SCHEDULED', runId: null, seq: i + 1 })),
   skipped: [],
+  skips: [],
   closed: [],
 });
 const rows = (plan: Plan) => plan.open.map(({ month, amount }) => [number(month), amount]);
@@ -155,13 +156,23 @@ describe("the server's cases with an early payment", () => {
 describe('a month with more than one installment', () => {
   const row = (key: string, month: number, amount: number, more: Partial<Plan['open'][number]> = {}): Plan['open'][number] => ({ key, month: m(month), amount, skip: null, state: 'SCHEDULED', runId: null, seq: Number(key), ...more });
   /** March twice: one the run holds, one of a new plan. */
-  const twice: Plan = { open: [row('3', 3, 500, { runId: 'run' }), row('9', 3, 200), row('10', 4, 200)], skipped: [], closed: [] };
+  const twice: Plan = { open: [row('3', 3, 500, { runId: 'run' }), row('9', 3, 200), row('10', 4, 200)], skipped: [], skips: [], closed: [] };
 
   it('each change is made to the installment it was chosen for', () => {
     expect(after(twice, skip(3, 'a', '9')).open.map(({ key, amount: takes }) => [key, takes])).toEqual([['3', 500], ['10', 200], ['a', 200]]);
     expect(rows(after(twice, amount(3, 150, '9'), amount(3, 400, '3')))).toEqual([[3, 150], [3, 400], [4, 350]]);
     // No 0 beside what is left in the month, as the server shows it.
     expect(after(twice, skip(3, 'a', '9')).skipped).toEqual([]);
+  });
+
+  it('a skip hidden behind the other installment reads 0 once that one goes too', () => {
+    const one = after(twice, skip(3, 'a', '9'));
+    expect(after(one, skip(3, 'b', '3')).skipped.map(({ id }) => id)).toEqual(['b']);
+    // March was skipped, and a new plan put an installment there again: the added month was skipped behind it.
+    const start = after(schedule([500, 500, 500]), skip(2, 'hidden'));
+    const behind: Plan = { ...start, open: [...start.open, row('9', 2, 100)].sort((a, b) => a.month.localeCompare(b.month)), skipped: [] };
+    expect(after(behind, skip(2, 'c', '9')).skipped.map(({ month }) => number(month))).toEqual([2]);
+    expect(after(behind, amount(1, 400)).skipped).toEqual([]);
   });
 
   it('a second amount for one of them does not take the place of the other one', () => {
@@ -178,14 +189,15 @@ describe('a month with more than one installment', () => {
 
   it('an undo that would put a second installment into a month is refused', () => {
     // June was added for March and August follows; July was settled as a whole.
-    const gap: Plan = { open: [row('5', 5, 500), row('6', 6, 500, { skip: 'march' }), row('8', 8, 500)], skipped: [{ id: 'march', month: m(3), amount: 500, canUndo: true, stored: null }], closed: [m(7)] };
+    const march = { id: 'march', month: m(3), amount: 500, canUndo: true, stored: null };
+    const gap: Plan = { open: [row('5', 5, 500), row('6', 6, 500, { skip: 'march' }), row('8', 8, 500)], skipped: [march], skips: [march], closed: [m(7)] };
     expect(refused(gap, undo(3, 'march'))).toBe('MONTH_HAS_INSTALLMENT');
     // The skipped month itself was settled too: no 0 is shown there, and nothing comes back.
     expect(refused({ ...gap, open: gap.open.slice(0, 2), closed: [m(3)] }, undo(3, 'march'))).toBe('MONTH_HAS_INSTALLMENT');
   });
 
   it('a skipped month that also has a settled installment reads as settled, and the look-up does not need its 0', () => {
-    const settled: Plan = { open: [row('3', 3, 500), row('4', 4, 500)], skipped: [], closed: [m(3)] };
+    const settled: Plan = { open: [row('3', 3, 500), row('4', 4, 500)], skipped: [], skips: [], closed: [m(3)] };
     const skipped = after(settled, skip(3, 'a'));
     expect(skipped.skipped).toEqual([]);
     expect(sameSchedule(skipped, { ...skipped, skipped: [{ id: 's', month: m(3), amount: 500, canUndo: false, stored: null }] })).toBe(true);
@@ -223,6 +235,57 @@ describe('changes that are not saved yet', () => {
     const both = ok(withChange(plan, ok(withChange(plan, [], skip(3, 'a'))), skip(7, 'b', 'a')));
     expect(withoutChange(plan, both, 'a')).toEqual({ ok: false, code: 'BUILT_ON' });
     expect(withoutChange(plan, both, 'b')).toEqual({ ok: true, changes: [skip(3, 'a')] });
+  });
+
+  it('the added month moves when an earlier skip is taken away, and the change of it is named by where it is now', () => {
+    const add = (changes: LoanChange[], next: LoanChange) => ok(withChange(plan, changes, next));
+    const three = add(add(add([], skip(3, 'march')), skip(5, 'may')), skip(8, 'august', 'may'));
+    expect(three.map(({ month }) => number(month))).toEqual([3, 5, 8]);
+    const two = ok(withoutChange(plan, three, 'march'));
+    expect(two.map(({ id, month }) => [id, number(month)])).toEqual([['may', 5], ['august', 7]]);
+    expect(after(plan, ...two).skipped.map(({ month }) => number(month))).toEqual([5, 7]);
+    const paid = ok(withoutChange(plan, add(add(add(add([], skip(3, 'march')), skip(5, 'may')), skip(6, 'june')), amount(8, 300, 'may')), 'march'));
+    expect(paid.map(({ month }) => number(month))).toEqual([5, 6, 7]);
+  });
+
+  it('names every change as the preview shows it, in any order of adding and removing', () => {
+    // A small generator with a fixed start: the same orders in every run.
+    let state = 20261229;
+    const random = (n: number) => {
+      state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff;
+      return (state >> 8) % n;
+    };
+    let moved = 0;
+    for (let round = 0; round < 1_500; round += 1) {
+      const start = after(schedule([500, 400, 500, 300, 500, 200]), ...[skip(2, 'stored-a'), skip(4, 'stored-b')].slice(0, random(3)));
+      let changes: LoanChange[] = [];
+      for (let step = 0; step < 8; step += 1) {
+        const now = after(start, ...changes);
+        const id = `c${step}`;
+        const row = now.open[random(now.open.length)]!;
+        const gone = now.skipped[random(Math.max(now.skipped.length, 1))];
+        const kind = random(4);
+        const result =
+          kind === 0 && changes.length > 0
+            ? withoutChange(start, changes, changes[random(changes.length)]!.id)
+            : kind === 1 && gone
+              ? withChange(start, changes, { id, kind: 'undo', month: gone.month, skipId: gone.id })
+              : withChange(start, changes, kind === 2 ? { id, kind: 'amount', month: row.month, row: row.key, amount: 100 + random(500) } : { id, kind: 'skip', month: row.month, row: row.key });
+        if (!result.ok) continue;
+        const before = new Map(changes.map((change) => [change.id, change.month]));
+        changes = result.changes;
+        const shown = after(start, ...changes);
+        for (const change of changes) {
+          if (before.has(change.id) && before.get(change.id) !== change.month) moved += 1;
+          // Where the schedule on the page shows it; a month that was given its installment back shows no 0.
+          const seen = change.kind === 'skip' ? shown.skips.find((one) => one.id === change.id)?.month : change.kind === 'amount' ? shown.open.find((one) => one.key === change.row)?.month : start.skips.find((one) => one.id === change.skipId)?.month;
+          if (seen !== undefined) expect([round, step, change.id, change.month]).toEqual([round, step, change.id, seen]);
+        }
+        expect(sumOf(shown.open)).toBe(2_400);
+        expect(named(start, changes)).toEqual(changes);
+      }
+    }
+    expect(moved).toBeGreaterThan(20);
   });
 
   it('knows an equal schedule', () => {

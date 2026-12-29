@@ -14,7 +14,7 @@ import { PayrollRunPage } from './PayrollRunPage';
 import { PayslipPage } from './PayslipPage';
 import { PayTab } from './PayTab';
 import type { RunEntryInput } from './payrollTypes';
-import { confirmWith, customise, openEntries, openSheetState } from './run/runPageTestKit';
+import { confirmWith, customise, openEntries, openSheetState, saveView } from './run/runPageTestKit';
 
 // Free names of additions and deductions, the run's item columns, lost answers (T-0180, T-0182).
 vi.setConfig({ testTimeout: 30_000 });
@@ -306,7 +306,8 @@ describe('the run page', () => {
     await screen.findByRole('table', tableName);
     // The totals with their chevrons are the compact table (T-0235).
     await customise(user);
-    await user.click(screen.getByRole('button', { name: 'المجاميع فقط' }));
+    await user.click(screen.getByRole('radio', { name: 'المجاميع فقط' }));
+    await saveView(user);
     const table = screen.getByRole('table', tableName);
     const heads = () => within(table).getAllByRole('columnheader').map((head) => head.textContent!.trim());
     expect(heads()).toHaveLength(8);
@@ -358,7 +359,8 @@ describe('the run page', () => {
     expect(await within(table).findByRole('columnheader', { name: /Phone allowance$/ })).toBeInTheDocument();
     // The compact table says the same when its items are opened.
     await customise(user);
-    await user.click(screen.getByRole('button', { name: 'Totals only' }));
+    await user.click(screen.getByRole('radio', { name: 'Totals only' }));
+    await saveView(user);
     await user.click(within(table).getByRole('button', { name: 'Allowances and additions item by item' }));
     expect(await within(table).findByRole('columnheader', { name: /Phone allowance$/ })).toBeInTheDocument();
   });

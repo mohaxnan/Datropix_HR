@@ -1,6 +1,6 @@
 import type { RunItem } from './payrollModel';
 import type { PayslipEmployee } from './payrollTypes';
-import { ROW_FACTS, type RowFact } from './runSelectionModel';
+import { ROW_FACTS, type RowFact, factNames } from './runSelectionModel';
 
 // How one person looks at the run's table (T-0201): which columns, in which order, sorted by what, whom.
 
@@ -8,9 +8,9 @@ const AMOUNT_COLUMNS = ['basic', 'allowances', 'overtime', 'deductions', 'gosi',
 export type AmountColumn = (typeof AMOUNT_COLUMNS)[number];
 /**
  * The totals of the grouped table (T-0235): the salary and the additions (the server's groups), every earning, every
- * deduction (GOSI too). Each cell is an amount the server sent, never a sum made here.
+ * deduction (GOSI too), and the employer's share. Each cell is an amount the server sent, never a sum made here.
  */
-export const TOTAL_COLUMNS = ['fixedPay', 'additionTotal', 'gross', 'deductionTotal'] as const;
+export const TOTAL_COLUMNS = ['fixedPay', 'additionTotal', 'gross', 'deductionTotal', 'employer'] as const;
 export type TotalColumn = (typeof TOTAL_COLUMNS)[number];
 /** One item of the run as a column of its own: `itemKey` of its lines. */
 export type ItemColumn = `${'EARNING' | 'DEDUCTION'}:${string}`;
@@ -32,19 +32,23 @@ export interface TableView {
   layout: TableLayout;
   /** Shown columns of the compact table in their order; the employee always comes first and is not in the list. */
   columns: readonly ColumnId[];
-  /** What the reader added to the grouped table, in his order. The items, their totals and the net are always there. */
+  /** What the reader added to the grouped table, in his order. The totals and the net are always there. */
   extra: readonly ExtraColumn[];
+  /** Items the reader took out of the grouped table (T-0278 S4). Their amounts stay in the totals. */
+  hidden: readonly ItemColumn[];
+  /** Lower rows in the grouped table, for more people on one screen. */
+  dense: boolean;
   /** Null = by employee number, as the server sends them. */
   sort: Sort | null;
 }
 
 /** The columns the reader may add to the grouped table. */
-export const EXTRA_COLUMNS = ['department', 'jobTitle', 'nationality', 'workDays', 'gross', 'diff', 'payment'] as const;
+export const EXTRA_COLUMNS = ['jobTitle', 'department', 'location', 'nationality', 'hireDate', 'payment', 'code', 'employmentKind', 'workDays', 'gross', 'employer', 'diff'] as const;
 export type ExtraColumn = (typeof EXTRA_COLUMNS)[number];
 export const isExtraColumn = (id: unknown): id is ExtraColumn => (EXTRA_COLUMNS as readonly unknown[]).includes(id);
 const DEFAULT_EXTRA: readonly ExtraColumn[] = [];
 
-export const DEFAULT_VIEW: TableView = { design: 'new', layout: 'grouped', columns: AMOUNT_COLUMNS, extra: DEFAULT_EXTRA, sort: null };
+export const DEFAULT_VIEW: TableView = { design: 'new', layout: 'grouped', columns: AMOUNT_COLUMNS, extra: DEFAULT_EXTRA, hidden: [], dense: false, sort: null };
 
 export const isItemColumn = (id: string): id is ItemColumn => /^(EARNING|DEDUCTION):\w{1,64}$/.test(id);
 export const isFactColumn = (id: string): id is RowFact => (ROW_FACTS as readonly string[]).includes(id);
@@ -73,6 +77,14 @@ export function nextSort(sort: Sort | null, by: SortBy): Sort | null {
   return sort.down === startsDown(by) ? { by, down: !sort.down } : null;
 }
 
+/** Nobody can see any more what the table is sorted by when that column is hidden: then it is not sorted. */
+export function withoutLostSort(view: TableView): TableView {
+  const by = view.sort?.by;
+  if (!by || by === 'employee') return view;
+  const lost = view.layout === 'compact' ? !view.columns.includes(by) : isItemColumn(by) ? view.hidden.includes(by) : isExtraColumn(by) && !view.extra.includes(by);
+  return lost ? { ...view, sort: null } : view;
+}
+
 /** Equal rows keep their order; a row without a value stands last in both directions. */
 export function sorted<Row>(rows: readonly Row[], down: boolean, valueOf: (row: Row) => string | number | null, locale: string): Row[] {
   const words = new Intl.Collator(locale, { numeric: true });
@@ -89,10 +101,12 @@ export function sorted<Row>(rows: readonly Row[], down: boolean, valueOf: (row: 
 
 // --- filters ---------------------------------------------------------------------------------------
 
-export const FILTER_FACTS = ['department', 'jobTitle', 'nationality', 'payment'] as const;
+export const FILTER_FACTS = ['payment', 'nationality', 'location', 'department', 'jobTitle'] as const;
 export type FilterFact = (typeof FILTER_FACTS)[number];
-/** Never stored: somebody who comes back must not miss people without knowing it. */
-export type Filters = Partial<Record<FilterFact, string>>;
+/** The values wanted of each fact: one of them is enough, and every fact counts. Never stored: somebody who comes back must not miss people without knowing it. */
+export type Filters = Partial<Record<FilterFact, readonly string[]>>;
+/** What there is to choose from, for the facts the server sends. */
+export type FilterOptions = Partial<Record<FilterFact, readonly FilterOption[]>>;
 
 export const NOT_RECORDED = 'NONE';
 export const NON_SAUDI = 'NON_SAUDI';
@@ -103,16 +117,16 @@ export function filterKey(person: PayslipEmployee | undefined, fact: FilterFact)
   if (!person) return NOT_RECORDED;
   if (fact === 'payment') return person.payment_method;
   if (fact === 'nationality') return person.nationality || NOT_RECORDED;
-  const [ar, en] = fact === 'department' ? [person.org_unit_name_ar, person.org_unit_name_en] : [person.job_title_ar, person.job_title_en];
+  const [ar, en] = factNames(person, fact);
   return ar || en ? JSON.stringify([ar, en]) : NOT_RECORDED;
 }
 
 export function passes(person: PayslipEmployee | undefined, filters: Filters): boolean {
   return FILTER_FACTS.every((fact) => {
     const wanted = filters[fact];
-    if (!wanted) return true;
+    if (!wanted?.length) return true;
     const key = filterKey(person, fact);
-    return wanted === NON_SAUDI ? key !== SAUDI && key !== NOT_RECORDED : key === wanted;
+    return wanted.some((one) => (one === NON_SAUDI ? key !== SAUDI && key !== NOT_RECORDED : key === one));
   });
 }
 
@@ -145,9 +159,12 @@ export function filterOptions(
 }
 
 /** A filter whose value left the run (after a recalculation) is dropped, so that nobody is hidden without a reason on screen. */
-export function validFilters(filters: Filters, options: Record<FilterFact, readonly FilterOption[]>): Filters {
+export function validFilters(filters: Filters, options: FilterOptions): Filters {
   return Object.fromEntries(
-    FILTER_FACTS.flatMap((fact) => (options[fact].some(({ value }) => value === filters[fact]) ? [[fact, filters[fact]]] : [])),
+    FILTER_FACTS.flatMap((fact) => {
+      const valid = (filters[fact] ?? []).filter((wanted) => options[fact]?.some(({ value }) => value === wanted));
+      return valid.length > 0 ? [[fact, valid]] : [];
+    }),
   );
 }
 
@@ -167,6 +184,8 @@ export function loadView(who: string | undefined): TableView {
       layout?: unknown;
       columns?: unknown;
       extra?: unknown;
+      hidden?: unknown;
+      dense?: unknown;
       sort?: Partial<Sort> | null;
     } | null;
     const design: TableDesign = stored?.design === 'old' ? 'old' : 'new';
@@ -174,12 +193,16 @@ export function loadView(who: string | undefined): TableView {
     const layout: TableLayout = stored?.layout === 'compact' ? 'compact' : 'grouped';
     // Stored before slice 2 there was no choice for the grouped table: it starts with the standard one.
     const extra = Array.isArray(stored?.extra) ? [...new Set(stored.extra.filter(isExtraColumn))] : DEFAULT_EXTRA;
-    if (!Array.isArray(stored?.columns)) return { ...DEFAULT_VIEW, design, layout, extra };
+    const hidden = Array.isArray(stored?.hidden) ? [...new Set(stored.hidden.filter((id): id is ItemColumn => typeof id === 'string' && isItemColumn(id)))] : [];
+    const dense = stored?.dense === true;
+    if (!Array.isArray(stored?.columns)) return { ...DEFAULT_VIEW, design, layout, extra, hidden, dense };
     const by = stored.sort?.by;
     return {
       design,
       layout,
       extra,
+      hidden,
+      dense,
       columns: [...new Set(stored.columns.filter(isColumn))],
       sort: by === 'employee' || isColumn(by) ? { by, down: stored.sort?.down === true } : null,
     };
@@ -191,7 +214,7 @@ export function loadView(who: string | undefined): TableView {
 export function saveView(who: string | undefined, view: TableView): void {
   if (!who) return;
   try {
-    window.localStorage.setItem(viewKey(who), JSON.stringify({ design: view.design, layout: view.layout, columns: view.columns.filter(isColumn), extra: view.extra.filter(isExtraColumn), sort: view.sort }));
+    window.localStorage.setItem(viewKey(who), JSON.stringify({ design: view.design, layout: view.layout, columns: view.columns.filter(isColumn), extra: view.extra.filter(isExtraColumn), hidden: view.hidden.filter(isItemColumn), dense: view.dense, sort: view.sort }));
   } catch {
     // Without storage the choice lasts as long as the page.
   }
