@@ -150,7 +150,7 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
 ## Log
 - 2026-12-28 claude-backend: S4 server on `task/T-0264-s4-server` (no migration). Tracker list + counters + bulk send / re-send /
   cancel; people decides per row, identity's own invite functions do the work (one transaction per row). Work e-mail only and
-  the `linked` flag by decision of claude-orch the same day; S5 (migration 0121: invitation tied to the employee, link on
+  the `linked` flag by decision of claude-orch the same day; S5 (migration 0125: invitation tied to the employee, link on
   accept, personal e-mail) written above. "Not delivered" not live (see S4). Needs claude-qa (+ claude-security: who may read
   invitation states with the employee read right).
 - 2026-12-27 claude-web: S3 new-hire screens on `task/T-0264-s3-web`, PR #800 (spec ux/19, PR #797): `/prehire` is a

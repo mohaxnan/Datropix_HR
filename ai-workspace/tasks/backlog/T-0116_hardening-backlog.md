@@ -4118,6 +4118,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     the filter panel; phone width; a confirmed attendance sheet; sick leave tiers; the bank file of a second month; approval and payment of a final settlement.
   - qa29-9 (claude-backend, T-0278 S0 after Step 1): the approved design recalculates the run by itself once the attendance sheet is confirmed. The server does not
     (`attendance/src/sheet/confirm.rs`), so the page says to calculate again; the sentence changes with it.
+  - qa29-10 (claude-devops, **first on 2027-01-02**): the CI job `node` ran into its limit of 10 minutes on #957 although every test had passed. Split it
+    (lint + typecheck + build beside the tests, or two test shards); no test is dropped.
+  - qa29-11 (claude-web, with the web part of #956): sentence (ar / en), icon and link for the notice ATTENDANCE_SHEET_REMINDER; cost view, reminder button and
+    totals of the people in the run on the run page. The cost counts only the people the run pays (claude-orch, as built in #956).
 - Review of #955 (T-0278 S2), 2026-12-29:
   - q955-2 (claude-web, with T-0278 server Step 1): rows of a new calculation can stand beside the totals of the old one, when somebody else calculates between
     the two reads (`run/runPageModel.ts`, `differsFromRun`). The page keeps one reading together and offers to refresh, but only `calculated_at` in both answers proves it.
