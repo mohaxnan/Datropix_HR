@@ -2129,3 +2129,8 @@
 - A list that shows data of one person needs a `key` with his id when it keeps the last answer (`useKept`), or the next person shows it.
 - The i18n test refuses an Arabic text without an Arabic letter: join `a: b` in code, not in a key.
 - A child of a scrolling flex column with `overflow-hidden` shrinks to nothing: `*:shrink-0` on the column.
+
+### Review of S3 (2026-12-29)
+- `parseSar`: a comma or a space only separates groups of three; every form that uses it must say how an amount is written. A form that hides the preview must show the understood amount in another way.
+- A drawer that asks one value sends that value only (`changesOf(..., valueOnly)`), so nobody's other change is put back.
+- A Radix toast that appears after a dialog is the top layer and takes the first Escape: `RunToast` passes the press on.

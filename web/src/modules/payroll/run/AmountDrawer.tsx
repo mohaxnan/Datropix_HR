@@ -84,10 +84,12 @@ export function AmountDrawer({
   const entries = entriesOfLine(line, mine);
   const deduction = line.kind === 'DEDUCTION';
   const source = lines[0] ? lineSource(lines[0], entries, payslip.facts) : 'entered';
+  /** The entries of the month could not be read. */
+  const unread = month.entries.state.status === 'failed';
   const byHand = source === 'entered' || source === 'sheetAndEntered';
   // What stands here is the last calculation; what was changed since is not in it.
   const gone = entriesOfLine(line, changes.gone.filter((entry) => entry.employee_id === person.id)).length > 0;
-  const outdated = byHand && (entries.some(isNew) || gone || (entries.length === 0 && run.needs_recalculation));
+  const outdated = byHand && (entries.some(isNew) || gone || (entries.length === 0 && !unread && run.needs_recalculation));
   const quantity = lines.length === 1 ? lines[0]! : null;
   const facts: Fact[] = [
     { label: t('drawer.amount'), value: <Sar halalas={amount} unit /> },
@@ -160,6 +162,15 @@ export function AmountDrawer({
           </div>
         </div>
       ))}
+      {/* Without the entries nothing can be changed or deleted here: that is said, not just missing. */}
+      {byHand && editable && unread ? (
+        <InlineMessage tone="warning">
+          <p>{t('drawer.entriesFailed')}</p>
+          <Button type="button" size="sm" variant="outline" className="mt-2 max-md:h-11" onClick={month.entries.reload}>
+            {t('approval.retry')}
+          </Button>
+        </InlineMessage>
+      ) : null}
       <SourceButtons run={run} payslip={payslip} code={line.code} source={source} whose={whose} />
       <EntryTrail
         // The history of one person is never shown under the name of the next.
