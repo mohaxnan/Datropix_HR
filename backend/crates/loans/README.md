@@ -21,6 +21,12 @@ Loans and salary advances of employees.
   a postponement writes one too (`counted`: its undo gives the yearly count back). Only changed rows are written again. The runs
   that pay the employee are locked first (`PayrollMonths::hold_runs`, NOWAIT → 409 PAYROLL_BUSY): a calculated one lets the
   installment go and asks for a new calculation, a sent one refuses (IN_PAYROLL / MONTH_CLOSED).
+  `can_undo` is the undo's own answer for this reader (`fill_undo`: the same rules on unlocked runs). The SETTLED row an early payment
+  writes beside a new plan (`LoanInstallment::early_payment`) is money, no installment of its month.
+- **New plans and closed months** (T-0116 l951-1, pure in `month_plan`): reschedule, part payment, postponement and the shift at the
+  payout never put an installment into a month whose run was sent, approved, locked or skipped, nor into one without a run before such
+  a run. A reschedule does not start there (LOCKED_MONTH); later closed months are passed over. What a sent run left for later (Art. 93)
+  stays until that run is locked or comes back.
 - **Early settlement** (`POST /v1/loans/{id}/settle`, `loans.loan.manage`): settles every SCHEDULED
   installment no payroll run holds (held ones stay with their run).
   While an approved early-payment request of the loan waits, only a payment naming it (`change_request_id`) is

@@ -29,7 +29,7 @@ use loans::consent::LoanConsentState;
 use loans::consent_answer::{self, LoanConsentAnswerKind, LoanConsentInput, LoanConsentQuestion};
 use loans::lifecycle::{
     CancelLoanInput, CorrectDisbursementInput, DisburseInput, PostponeInput, RescheduleInput,
-    SettleEffect, SettleInput,
+    ReschedulePlanInput, SettleEffect, SettleInput,
 };
 use loans::loans::{
     CompletedVia, InstallmentState, InstallmentStatus, Loan, LoanFilter, LoanInput, LoanKind,
@@ -1415,8 +1415,8 @@ async fn a_loan_change_against_an_approved_month_is_refused() {
 /// in both orders. Every transition holds its run `FOR UPDATE` for its whole transaction (as
 /// below); the change's month check meets that lock.
 /// - Transition first: the change is refused at once (409 `PAYROLL_BUSY`), nothing moved.
-/// - Change first: the approval waits for the change to commit, and the lock then sees it
-///   (`INPUTS_CHANGED`). After recalculation: one installment in February, one in March.
+/// - Change first: the sending waits for the change to commit, and then sees it (`INPUTS_CHANGED`). After recalculation:
+///   one installment in February, one in March. Once February is sent, no change can come before its approval (l951-1).
 #[tokio::test]
 async fn a_loan_change_and_a_payroll_transition_at_the_same_moment() {
     use loans::PayrollMonths;
@@ -1444,17 +1444,15 @@ async fn a_loan_change_and_a_payroll_transition_at_the_same_moment() {
     assert_eq!(after.schedule_version, loan.schedule_version);
     assert_eq!(first_open(&after), "2027-03");
 
-    // Change first: the change's month check (February is REVIEWED: open) and its write, not yet
-    // committed, while the approval decision arrives.
-    let reviewed = payroll::runs::review(&w.payroll, &caller(&w.hr), &meta(), february)
-        .await
-        .unwrap();
+    // Change first: the change holds the runs (February is calculated: open) and has written, not yet committed, while
+    // the run is sent.
     let mut change_tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    let closed = payroll::time_locks::LockedMonths
-        .locked(&mut change_tx, w.entity, date(2027, 2, 1))
+    let runs = payroll::time_locks::LockedMonths
+        .hold_runs(&mut change_tx, w.senior, date(2027, 2, 1), &[])
         .await
         .unwrap();
-    assert!(!closed);
+    assert_eq!(runs.len(), 1);
+    assert!(runs[0].open);
     // As a reschedule writes it: the free row is cancelled and a new one is added (a row never
     // moves earlier).
     sqlx::query(
@@ -1476,27 +1474,17 @@ async fn a_loan_change_and_a_payroll_transition_at_the_same_moment() {
     .execute(&mut *change_tx)
     .await
     .unwrap();
-    decide_all(
-        &w.payroll.attendance.approvals,
-        &w,
-        reviewed.approval_request_id.unwrap(),
-        &[&w.owner],
-    )
-    .await;
-    let mut approval = Box::pin(drain(&w));
+    let (hr, m) = (caller(&w.hr), meta());
+    let mut sending = Box::pin(payroll::runs::review(&w.payroll, &hr, &m, february));
     assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(500), &mut approval)
+        tokio::time::timeout(std::time::Duration::from_millis(500), &mut sending)
             .await
             .is_err(),
-        "the approval waits for the loan change"
+        "the sending waits for the loan change"
     );
     change_tx.commit().await.unwrap();
-    approval.await;
-    assert_eq!(run_status(&w, february).await, RunStatus::Approved);
-    let error = payroll::runs::lock(&w.payroll, &caller(&w.hr), &meta(), february)
-        .await
-        .unwrap_err();
-    assert_inputs_changed(&error);
+    assert_inputs_changed(&sending.await.unwrap_err());
+    assert_eq!(run_status(&w, february).await, RunStatus::Calculated);
 
     // Neither lost nor doubled.
     assert_eq!(recalculate_and_lock(&w, february).await, Some(100_000));
