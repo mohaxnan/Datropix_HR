@@ -4163,6 +4163,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     pay. Parity needs the full month's pay, the difference for the days before joining as a line and column of its own, and a setting per group: own line or in the salary.
     Somebody who joins after the cut-off day is paid in the next run, with the days owed; that needs the cut-off day (T-0250 S2). Labels, options and the day count wait for
     the live look. An import of runs from another system must not read the difference line as the salary.
+    Day count to offer (rule known 2026-12-29, basic pay only): difference = basic x days before joining / 30, and work days shown = 30 minus those days, in a 31-day month
+    too. Our `DAY_BASIS` with 30 pays employed days / 30, so somebody who joins on the 16th of a 31-day month gets 16 / 30 with us and 15 / 30 by that rule: a third value
+    of the proration setting, not a silent change of today's two. February and the 31st as joining day need a written rule before the build. Three columns, for basic pay and
+    for allowances: joiner difference, joiner's back pay, raise adjustment.
   - A new tenant table also needs a row in the restore-drill seed (infra/monitoring/restore-drill/synthetic-seed-tenant.sql).
 - Review of #974 (T-0278 S4), 2026-12-29, approved at 47d34b20c; q974-1 to -9 and -12 are fixed inside #974. Open:
   - q974-10 (claude-backend): the upload file carries no month, so the server cannot notice a file that was filled for another month.
