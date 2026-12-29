@@ -7,13 +7,13 @@ import { useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { useGroupPeople } from '../landing/landingData';
-import { EntitiesFailure, useRowName } from '../landing/parts';
+import { EntitiesFailure } from '../landing/parts';
 import { SettingsHead } from '../paySettings/SettingsHead';
 import { PAYROLL_PATHS } from '../paths';
 import { useLegalEntities } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
-import { type PayGroup, groupsOf } from './payGroupsModel';
-import { usePayGroups } from './PayGroupUi';
+import { type PayGroup, groupsOf, isRenamedDefault } from './payGroupsModel';
+import { useGroupName, usePayGroups } from './PayGroupUi';
 
 /**
  * `/payroll/pay-groups` — the first page of the payroll settings (T-0280 S1): a card for each pay group (T-0250 S1) with
@@ -71,7 +71,7 @@ export function PayGroupsPage() {
                   ) : (
                     <ul className="grid max-w-242 gap-5 sm:grid-cols-2 xl:grid-cols-3">
                       {own.map((group) => (
-                        <GroupCard key={group.id} group={group} groups={groups} entities={entities} people={people?.get(group.id) ?? null} asked={people !== null} failed={failed} />
+                        <GroupCard key={group.id} group={group} people={people?.get(group.id) ?? null} asked={people !== null} failed={failed} />
                       ))}
                     </ul>
                   )}
@@ -96,15 +96,11 @@ export function PayGroupsPage() {
 
 function GroupCard({
   group,
-  groups,
-  entities,
   people,
   asked,
   failed,
 }: {
   group: PayGroup;
-  groups: readonly PayGroup[];
-  entities: ReturnType<typeof useLegalEntities>;
   /** How many people the group pays this month; null = not read, or the server does not count this group. */
   people: number | null;
   /** The numbers are here. */
@@ -112,9 +108,9 @@ function GroupCard({
   failed: boolean;
 }) {
   const { t } = usePayrollTranslation();
-  const { name, beside } = useRowName(entities, groups)(group);
-  // The legal entity stands above the cards; what is left to tell apart is the default group from the entity's name.
-  const besides = group.is_default ? beside : null;
+  const name = useGroupName()(group);
+  // Its own name, as its settings show and change it (q976-4). A default group with another name is still told apart.
+  const besides = isRenamedDefault(group) ? t('paySettings.cards.main') : null;
   return (
     <li className="flex flex-col gap-2 rounded-card border border-border bg-card p-3.5">
       <div className="flex min-h-22 flex-col items-center justify-center gap-1 rounded-card bg-muted px-3 py-5 text-center">

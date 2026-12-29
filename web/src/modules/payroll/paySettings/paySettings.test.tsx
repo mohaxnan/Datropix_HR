@@ -2,6 +2,8 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { lastPlace, rememberPlace } from '@/app/layout/cameFrom';
 import { grantedPermissions, PERMISSION } from '@/lib/permissions';
+import { createSettingsHandlers } from '@/mocks/settingsHandlers';
+import { createMockApiClient } from '@/mocks/mockApiClient';
 import { SettingsRoutePage } from '@/modules/settings/SettingsRoutePage';
 import { allSettings, setting } from '@/test/adminFixtures';
 import { errorResponse, fakeApi, jsonResponse, renderScreen } from '@/test/fakeApi';
@@ -89,6 +91,19 @@ describe('the menu', () => {
     expect(screen.getByRole('link', { name: 'مكونات الراتب' })).toBeInTheDocument();
   });
 
+  it.each([
+    ['إجازة', 'الإجازات'],
+    ['leave', 'الإجازات'],
+    ['overtime', 'سياسات الرواتب المرتبطة بالحضور'],
+    ['الساعات', 'سياسات الرواتب المرتبطة بالحضور'],
+    ['خصم', 'مكونات الراتب'],
+  ])('finds what %s stands for in the Arabic screen', async (word, name) => {
+    const { user } = openMenu();
+    await screen.findByRole('link', { name: 'الإجازات' });
+    await user.type(screen.getByRole('searchbox'), word);
+    expect(screen.getByRole('link', { name })).toBeInTheDocument();
+  });
+
   it('goes back to the page the reader came from', () => {
     openMenu();
     expect(lastPlace()).toBe('/payroll/runs?month=2026-12');
@@ -164,6 +179,34 @@ describe('the pages in the menu', () => {
     expect(screen.getByRole('link', { name: 'افتح إعدادات الحضور' })).toHaveAttribute('href', '/admin/settings/attendance');
   });
 
+  it('the deductions lead to those that attendance brings, for who may read them', async () => {
+    const reader = openSection('/admin/settings/pay-components?tab=deductions', [...PAY, 'time.shift.manage']);
+    expect(await screen.findByRole('link', { name: 'افتح إعدادات الحضور' })).toHaveAttribute('href', '/admin/settings/attendance');
+    reader.unmount();
+    openSection('/admin/settings/pay-components?tab=deductions', PAY);
+    await screen.findByRole('heading', { name: 'خصومات متغيرة' });
+    expect(screen.queryByRole('link', { name: 'افتح إعدادات الحضور' })).toBeNull();
+  });
+
+  it('end of service and the wage of leave paid out have a tab each, with nothing left out', async () => {
+    const client = createMockApiClient(createSettingsHandlers());
+    const open = (address: string) => {
+      window.history.replaceState(null, '', address);
+      return renderScreen(<SettingsRoutePage />, { client, permissions: grantedPermissions(['eos.settlement.read']) });
+    };
+    const reward = open('/admin/settings/eos');
+    expect((await screen.findAllByText('أجر المكافأة')).length).toBeGreaterThan(0);
+    expect(tabs().map((tab) => [tab.textContent, tab.getAttribute('aria-current')])).toEqual([
+      ['تسوية نهاية الخدمة', 'page'],
+      ['مخالصة الإجازة', null],
+    ]);
+    expect(screen.queryByText('أجر بدل الإجازة')).toBeNull();
+    reward.unmount();
+    open('/admin/settings/eos?tab=leave');
+    expect((await screen.findAllByText('أجر بدل الإجازة')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('أجر المكافأة')).toBeNull();
+  });
+
   it('the end-of-service rules are under their new name', async () => {
     openSection('/admin/settings/eos', ['eos.settlement.read']);
     expect(await screen.findByRole('heading', { level: 1, name: 'تسوية الإجازات ومكافأة نهاية الخدمة' })).toBeInTheDocument();
@@ -185,6 +228,13 @@ describe('who approves the run', () => {
     expect(steps[0]).toHaveTextContent(/^1/);
     expect(steps[1]).toHaveTextContent(/^2/);
     expect(screen.getByRole('link', { name: 'عرض مسار الموافقة وتعديله' })).toHaveAttribute('href', expect.stringContaining('t1'));
+  });
+
+  it('several paths in use are not said to be one', async () => {
+    open({ ...types('payroll_run'), [`GET ${TYPES}/t1/chains`]: () => jsonResponse(200, { items: [chain('c1', [step('owner')]), chain('c2', [step('hr_admin')])] }) });
+    expect(await screen.findByText(/أكثر من مسار، وتحدد شروط كل مسار/)).toBeInTheDocument();
+    expect(screen.queryByText(/^مسار واحد/)).toBeNull();
+    expect(screen.getAllByRole('list')).toHaveLength(2);
   });
 
   it('says when no path is in use, and when the type is not among those of this reader', async () => {

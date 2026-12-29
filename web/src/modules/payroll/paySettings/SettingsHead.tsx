@@ -2,6 +2,7 @@ import { ChevronLeftIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from '@/app/router';
 import { focusRingClasses } from '@/components/ui/field';
+import { useCurrentInView } from '@/lib/useCurrentInView';
 import { cn } from '@/lib/utils';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 
@@ -30,6 +31,7 @@ export function SettingsHead({
   tab?: string;
 }) {
   const { t } = usePayrollTranslation();
+  const strip = useCurrentInView<HTMLElement>(tab);
   return (
     <header className="-mx-4 mb-6 border-b border-border bg-card px-4 md:-mx-8 md:-mt-5 md:px-8">
       <div className={cn('flex flex-col gap-1.5 pt-3 pb-5', first ? 'md:pt-7' : 'md:pt-5')}>
@@ -57,7 +59,7 @@ export function SettingsHead({
         </div>
       </div>
       {tabs.length > 1 ? (
-        <nav aria-label={t('paySettings.tabs')} className="overflow-x-auto">
+        <nav ref={strip} aria-label={t('paySettings.tabs')} className="overflow-x-auto">
           <ul className="flex">
             {tabs.map(({ key, label, href }) => (
               <li key={key} className="shrink-0">

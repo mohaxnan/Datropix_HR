@@ -60,8 +60,14 @@ export function otherItems(sections: ReadonlySet<string>): { basics: MenuItem[];
   return { basics: items(BASICS), hr: items(HR) };
 }
 
+/** The word without the article and the ending of one or several, so that `إجازة` finds `الإجازات`. Too short a rest finds too much. */
+function stem(word: string): string {
+  const rest = word.replace(/^ال/, '').replace(/(ات|ه)$/, '');
+  return rest.length >= 3 ? rest : word;
+}
+
 /** Every word of the search stands in the name of the entry or in its search words. */
 export function matches(query: string, ...texts: readonly string[]): boolean {
   const text = normalize(texts.join(' '));
-  return normalize(query).split(' ').every((word) => text.includes(word));
+  return normalize(query).split(' ').every((word) => text.includes(word) || text.includes(stem(word)));
 }

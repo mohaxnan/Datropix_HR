@@ -2,17 +2,22 @@ import { DeleteIcon, PlusIcon, SearchIcon } from 'lucide-react';
 import { useState } from 'react';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { readAllPages } from '@/lib/apiPages';
+import { useApiLoad } from '@/lib/apiResult';
 import { useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FormDialog, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { normalize } from '@/modules/settings/settingsSearch';
 import { useMonthLabel } from '@/modules/time/timeUi';
-import { useGroupPeople } from '../landing/landingData';
+import { readAllRuns, useGroupPeople } from '../landing/landingData';
 import { SettingsCard } from '../paySettings/SettingsHead';
 import { isMonth } from '../paths';
-import type { PayrollRun } from '../payrollTypes';
+import { PAYROLL_MAX_PAGE, payrollApi } from '../payrollApi';
+import type { Payslip, PayrollRun } from '../payrollTypes';
 import { useAllPayslips } from '../run/payslips';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import type { PayGroup } from './payGroupsModel';
@@ -21,9 +26,9 @@ import { PeoplePicker } from './PeoplePicker';
 import { PersonCell, cellClasses, headClasses } from './peopleUi';
 import { type Person, PlacingResults, usePlacing } from './placing';
 
-/** The first month without a run of the group, or this month when that is later: a run keeps the people of its month. */
+/** The first month without a run, or this month when that is later: a run keeps the people of its month, a trial run too (q976-8). */
 function firstFreeMonth(runs: readonly PayrollRun[], thisMonth: string): string {
-  const after = runs.filter((run) => !run.is_trial).map((run) => shiftMonth(run.month, 1));
+  const after = runs.map((run) => shiftMonth(run.month, 1));
   return [thisMonth, ...after].sort().at(-1)!;
 }
 
@@ -31,7 +36,7 @@ function firstFreeMonth(runs: readonly PayrollRun[], thisMonth: string): string 
  * The second part: the people of the group. The server has no list of them, so the page shows whom the latest
  * calculated run pays, and says which run that is. Adding and removing count from a month on.
  */
-export function GroupPeople({ group, groups, runs, entity, onOpen, onPlaced }: { group: PayGroup; groups: readonly PayGroup[]; runs: readonly PayrollRun[]; entity: string; /** A panel opens. */ onOpen: () => void; onPlaced: (message: string) => void }) {
+export function GroupPeople({ group, groups, runs, entity, onOpen, onPlaced }: { group: PayGroup; groups: readonly PayGroup[]; runs: readonly PayrollRun[]; entity: string; /** A panel opens. */ onOpen: () => void; onPlaced: (message: string, complete: boolean) => void }) {
   const { t } = usePayrollTranslation();
   const { can } = usePermissions();
   const monthLabel = useMonthLabel();
@@ -47,11 +52,11 @@ export function GroupPeople({ group, groups, runs, entity, onOpen, onPlaced }: {
   const month = firstFreeMonth(runs, thisMonth);
   const shown = runs.filter((run) => !run.is_trial && run.calculated_at !== null && run.status !== 'SKIPPED').reduce<PayrollRun | null>((last, run) => (last && last.month >= run.month ? last : run), null);
 
-  function placed(message: string) {
+  function placed(message: string, complete: boolean) {
     setAdding(false);
     setRemoving(null);
     recount();
-    onPlaced(message);
+    onPlaced(message, complete);
   }
 
   return (
@@ -100,7 +105,7 @@ export function GroupPeople({ group, groups, runs, entity, onOpen, onPlaced }: {
       )}
       {group.is_default ? <p className="text-sm text-muted-foreground">{t('paySettings.people.defaultHint')}</p> : null}
       {adding ? <PeoplePicker group={group} entity={entity} month={month} onClose={() => setAdding(false)} onPlaced={placed} /> : null}
-      {removing && home ? <RemoveDialog people={removing} from={group} home={home} month={month} onClose={() => setRemoving(null)} onPlaced={placed} /> : null}
+      {removing && home && shown ? <RemoveDialog people={removing} listed={shown.month} from={group} home={home} groups={groups} thisMonth={thisMonth} onClose={() => setRemoving(null)} onPlaced={placed} /> : null}
     </SettingsCard>
   );
 }
@@ -219,66 +224,153 @@ function RunPeopleTable({ run, onRemove }: { run: PayrollRun; onRemove: ((people
   );
 }
 
+type Elsewhere = ReadonlyMap<string, { group: PayGroup; month: string }>;
+
+/**
+ * Who of the list is in a later run of another group: the list is that of the latest calculated run of this one, and a
+ * person can have moved since (q976-1). The server has no read of the current group, so a move whose run is not
+ * calculated yet cannot be seen here. `runs`: of this group and of the one they go to.
+ */
+function useWhereNow(from: PayGroup, home: PayGroup, groups: readonly PayGroup[], listed: string) {
+  const client = useApiClient();
+  return useApiLoad<{ elsewhere: Elsewhere; runs: PayrollRun[] }>(async () => {
+    const all = await readAllRuns(client, { legal_entity_id: from.legal_entity_id });
+    if (!all.data) return { error: all.error, response: all.response };
+    const elsewhere = new Map<string, { group: PayGroup; month: string }>();
+    // From the oldest to the newest, so the newest one stays.
+    const later = all.data.filter((run) => !run.is_trial && run.calculated_at !== null && run.status !== 'SKIPPED' && run.month > listed && run.pay_group_id !== from.id).sort((a, b) => a.month.localeCompare(b.month));
+    for (const run of later) {
+      const group = groups.find(({ id }) => id === run.pay_group_id);
+      if (!group) continue;
+      const slips = await readAllPages<Payslip>((cursor) => payrollApi.listPayslips(client, run.id, { cursor, limit: PAYROLL_MAX_PAGE }));
+      if (!slips.data) return { error: slips.error, response: slips.response };
+      for (const { employee_id: id } of slips.data) elsewhere.set(id, { group, month: run.month });
+    }
+    return { data: { elsewhere, runs: all.data.filter((run) => run.pay_group_id === from.id || run.pay_group_id === home.id) }, response: all.response };
+  }, [client, from.id, home.id, listed]);
+}
+
+interface RemoveProps {
+  people: readonly Person[];
+  /** The month of the run the names come from. */
+  listed: string;
+  from: PayGroup;
+  home: PayGroup;
+  groups: readonly PayGroup[];
+  thisMonth: string;
+  onClose: () => void;
+  onPlaced: (message: string, complete: boolean) => void;
+}
+
 /** Out of the group from a month on: the default group of the legal entity pays them then. */
-function RemoveDialog({ people, from, home, month: firstMonth, onClose, onPlaced }: { people: readonly Person[]; from: PayGroup; home: PayGroup; month: string; onClose: () => void; onPlaced: (message: string) => void }) {
+function RemoveDialog(props: RemoveProps) {
   const { t } = usePayrollTranslation();
   const groupName = useGroupName();
-  const placing = usePlacing(home);
-  const [left, setLeft] = useState(people);
-  const [month, setMonth] = useState(firstMonth);
+  const { state, reload } = useWhereNow(props.from, props.home, props.groups, props.listed);
+  if (state.status === 'ready') return <RemoveForm {...props} {...state.data} />;
+  // Nobody is removed before it is known.
+  return (
+    <Dialog open onOpenChange={(open) => (open ? undefined : props.onClose())}>
+      <DialogContent closeLabel={t('common.close')} aria-describedby={undefined}>
+        <DialogTitle>{t('paySettings.people.removeTitle', { group: groupName(props.from) })}</DialogTitle>
+        {state.status === 'failed' ? (
+          <InlineMessage tone="danger" role="alert">
+            <p>{t('paySettings.people.checkFailed')}</p>
+            <Button type="button" variant="outline" className="mt-2 max-md:h-11" onClick={reload}>
+              {t('landing.retry')}
+            </Button>
+          </InlineMessage>
+        ) : (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t('paySettings.people.checking')}
+          </p>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function RemoveForm({ people, listed, from, home, groups, thisMonth, elsewhere, runs, onClose, onPlaced }: RemoveProps & { elsewhere: Elsewhere; runs: readonly PayrollRun[] }) {
+  const { t } = usePayrollTranslation();
+  const groupName = useGroupName();
+  const monthLabel = useMonthLabel();
+  const placing = usePlacing(home, { from, groups });
+  const [left, setLeft] = useState(() => people.filter(({ id }) => !elsewhere.has(id)));
+  const [month, setMonth] = useState(() => firstFreeMonth(runs, thisMonth));
   const [wrong, setWrong] = useState(false);
+  const gone = new Map<string, { group: PayGroup; month: string; names: string[] }>();
+  for (const { id, label } of people) {
+    const now = elsewhere.get(id);
+    if (!now) continue;
+    const key = `${now.group.id} ${now.month}`;
+    gone.set(key, { ...now, names: [...(gone.get(key)?.names ?? []), label] });
+  }
 
   function close() {
-    const done = placing.sentence();
-    if (done) onPlaced(done);
+    const done = placing.summary();
+    if (done) onPlaced(done.message, done.complete);
     else onClose();
   }
 
   async function submit() {
+    if (left.length === 0) {
+      close();
+      return false;
+    }
     if (!isMonth(month)) {
       setWrong(true);
       return true;
     }
-    const outcome = await placing.place(left, month);
-    if (outcome.rest.length === 0) onPlaced(placing.sentence(outcome.moved)!);
-    else setLeft(outcome.rest);
+    const { rest, summary } = await placing.place(left, month);
+    if (rest.length === 0 && summary) onPlaced(summary.message, summary.complete);
+    else setLeft(rest);
     return false;
   }
 
   return (
     <FormDialog
       title={t('paySettings.people.removeTitle', { group: groupName(from) })}
-      description={t('paySettings.people.removeAbout', { home: groupName(home) })}
+      description={left.length > 0 ? t('paySettings.people.removeAbout', { home: groupName(home) }) : t('paySettings.people.nobodyLeft')}
       saving={placing.progress !== null}
       savingLabel={placing.progress ? t('paySettings.people.placing', { at: placing.progress.at, of: placing.progress.of }) : undefined}
       failure={placing.failure}
       hasErrors={wrong}
       onClose={close}
       onSubmit={submit}
-      submitLabel={t('paySettings.people.remove')}
+      submitLabel={t(left.length > 0 ? 'paySettings.people.remove' : 'common.close')}
       dismissLabel={placing.results.length > 0 ? t('common.close') : undefined}
     >
       <PlacingResults results={placing.results} groupOff={placing.groupOff} />
-      <ul aria-label={t('paySettings.people.removeList')} className="max-h-48 list-disc overflow-y-auto rounded-input bg-muted py-3 ps-8 pe-3 text-sm">
-        {left.map(({ id, label }) => (
-          <li key={id}>
-            <bdi>{label}</bdi>
-          </li>
-        ))}
-      </ul>
-      <Field label={t('groups.place.month')} required hint={t('paySettings.people.monthHint')} error={wrong ? t('groups.place.err.monthRequired') : undefined}>
-        {(control) => (
-          <Input
-            {...control}
-            type="month"
-            value={month}
-            onChange={(event) => {
-              setMonth(event.target.value);
-              setWrong(false);
-            }}
-          />
-        )}
-      </Field>
+      {[...gone].map(([key, { group, month: at, names }]) => (
+        <InlineMessage key={key} tone="warning">
+          {t('paySettings.people.elsewhere', { other: groupName(group), month: monthLabel(at), names: names.join(t('paySettings.people.separator')) })}
+        </InlineMessage>
+      ))}
+      {left.length > 0 ? (
+        <>
+          <ul aria-label={t('paySettings.people.removeList')} className="max-h-48 list-disc overflow-y-auto rounded-input bg-muted py-3 ps-8 pe-3 text-sm">
+            {left.map(({ id, label }) => (
+              <li key={id}>
+                <bdi>{label}</bdi>
+              </li>
+            ))}
+          </ul>
+          <p className="text-sm">{t('paySettings.people.mayBeElsewhere', { month: monthLabel(listed) })}</p>
+          <Field label={t('groups.place.month')} required hint={t('paySettings.people.monthHint')} error={wrong ? t('groups.place.err.monthRequired') : undefined}>
+            {(control) => (
+              <Input
+                {...control}
+                type="month"
+                value={month}
+                onChange={(event) => {
+                  setMonth(event.target.value);
+                  setWrong(false);
+                }}
+              />
+            )}
+          </Field>
+        </>
+      ) : null}
     </FormDialog>
   );
 }

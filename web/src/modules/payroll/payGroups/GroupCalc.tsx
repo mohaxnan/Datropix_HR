@@ -17,8 +17,8 @@ export function calcLinks(can: (code: string) => boolean, mayOpen: (card: HubCar
       : []),
     ...(mayOpen('EOS')
       ? [
-          { key: 'leave', href: '/admin/settings/eos' },
-          { key: 'eos', href: '/admin/settings/eos' },
+          { key: 'leave', href: '/admin/settings/eos?tab=leave' },
+          { key: 'eos', href: '/admin/settings/eos?tab=eos' },
         ]
       : []),
   ];

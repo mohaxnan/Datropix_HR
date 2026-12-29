@@ -41,28 +41,49 @@ export function PayComponentsPage({ def }: { def: SectionDef }) {
     <>
       {head}
       <EntryNames key={tab} kind={tab === 'additions' ? 'ADDITION' : 'DEDUCTION'} />
+      {tab === 'deductions' ? <AttendanceDeductions /> : null}
     </>
   );
 }
 
-/** `/admin/settings/eos` — the end-of-service rules by version; they hold the wage of leave that is paid out, too. */
+const EOS_TABS = ['eos', 'leave'] as const;
+
+/** `/admin/settings/eos` — the end-of-service rules by version, and in the second tab the wage of leave that is paid out. */
 export function EosSettingsPage({ def }: { def: SectionDef }) {
   const { t } = usePayrollTranslation();
+  const tab = new URLSearchParams(useLocationSearch()).get('tab') === 'leave' ? 'leave' : 'eos';
   return (
     <>
-      <SettingsHead title={t('paySettings.menu.eos')} />
+      <SettingsHead title={t('paySettings.menu.eos')} tab={tab} tabs={EOS_TABS.map((key) => ({ key, label: t(`paySettings.calc.${key}`), href: `/admin/settings/eos?tab=${key}` }))} />
       <div className="mx-auto max-w-175">
-        <EosRulesPage def={def} framed />
+        <EosRulesPage def={def} framed part={tab} />
       </div>
     </>
+  );
+}
+
+/** The deductions that attendance brings into a wage are set with the attendance rules: the way there. */
+function AttendanceDeductions() {
+  const { t } = usePayrollTranslation();
+  const { can } = usePermissions();
+  const attendance = sectionDef('ATTENDANCE');
+  if (!attendance?.readCodes.some(can)) return null;
+  return (
+    <section aria-labelledby="pay-attendance-rules" className="mt-7 rounded-card border border-border bg-card px-5 py-4">
+      <h2 id="pay-attendance-rules" className="font-semibold">
+        {t('paySettings.policies.rules')}
+      </h2>
+      <p className="mt-1 text-sm text-muted-foreground">{t('paySettings.policies.rulesAbout')}</p>
+      <Link href={attendance.href} className="mt-1 inline-flex items-center text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
+        {t('paySettings.policies.rulesLink')}
+      </Link>
+    </section>
   );
 }
 
 /** `/admin/settings/payroll` — the payroll settings of the company: how an hour is counted, and what paying out needs. */
 export function AttendancePoliciesPage({ def }: { def: SectionDef }) {
   const { t } = usePayrollTranslation();
-  const { can } = usePermissions();
-  const attendance = sectionDef('ATTENDANCE');
   return (
     <SettingsSectionPage
       def={def}
@@ -72,17 +93,7 @@ export function AttendancePoliciesPage({ def }: { def: SectionDef }) {
           { title: t('paySettings.policies.hours'), about: t('paySettings.policies.hoursAbout'), keys: ['payroll.overtime_day_hours'] },
           { title: t('paySettings.policies.paying'), about: t('paySettings.policies.payingAbout'), keys: ['payroll.receipt_reminder_days', 'payroll.cash_exemption_reference', 'payroll.cash_exemption_date'] },
         ],
-        end: attendance?.readCodes.some(can) ? (
-          <section aria-labelledby="pay-attendance-rules" className="mt-7 rounded-card border border-border bg-card px-5 py-4">
-            <h2 id="pay-attendance-rules" className="font-semibold">
-              {t('paySettings.policies.rules')}
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">{t('paySettings.policies.rulesAbout')}</p>
-            <Link href={attendance.href} className="mt-1 inline-flex items-center text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
-              {t('paySettings.policies.rulesLink')}
-            </Link>
-          </section>
-        ) : null,
+        end: <AttendanceDeductions />,
       }}
     />
   );

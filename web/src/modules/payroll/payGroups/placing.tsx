@@ -14,12 +14,21 @@ export interface Person {
   label: string;
 }
 
-/** What became of one person: placed, refused with the sentence why, or no answer came, so it is not known. */
+/** What became of one person: placed, refused with the sentence why, no answer came so it is not known, or it stopped before him. */
 export interface Placed {
   person: Person;
   month: string;
-  result: 'moved' | 'refused' | 'unknown';
+  result: 'moved' | 'refused' | 'unknown' | 'untried';
   why?: string;
+  /** The group that paid him before the move, as the server says it. */
+  from?: string;
+}
+
+/** What the page says when the panel closes. */
+export interface PlacingSummary {
+  message: string;
+  /** False: somebody was not moved, it is not known, or he came from a group nobody expected. */
+  complete: boolean;
 }
 
 /** An answer that never came, or a server that broke off: the change may be saved or not. */
@@ -28,8 +37,9 @@ const isLost = (failure: ApiFailure) => failure.kind === 'error' && (failure.cod
 /**
  * Several people into one group from one month on. The server takes one person at a time, so each has his own answer: a
  * refusal of one leaves the others in place. It stops where going on makes no sense (no right, the group is off, no answer).
+ * `leaving`: the group they are taken out of, and all groups to name the one somebody really came from.
  */
-export function usePlacing(group: PayGroup) {
+export function usePlacing(group: PayGroup, leaving?: { from: PayGroup; groups: readonly PayGroup[] }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const monthLabel = useMonthLabel();
@@ -40,20 +50,19 @@ export function usePlacing(group: PayGroup) {
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [groupOff, setGroupOff] = useState(false);
 
-  const moved = results.filter(({ result }) => result === 'moved');
-
-  /** Returns the people that are placed now, those of earlier tries included, and who is not. */
-  async function place(people: readonly Person[], month: string): Promise<{ moved: Placed[]; rest: Person[] }> {
+  /** Returns who is not placed yet, and what to say of everybody, those of earlier tries included. */
+  async function place(people: readonly Person[], month: string): Promise<{ rest: Person[]; summary: PlacingSummary | null }> {
     setFailure(null);
     setGroupOff(false);
-    const all = new Map(results.filter(({ result }) => result === 'moved').map((one) => [one.person.id, one]));
+    // Whose answer was lost stays not known until an answer comes, also when he is not tried again.
+    const all = new Map(results.filter(({ result }) => result === 'moved' || result === 'unknown').map((one) => [one.person.id, one]));
     const wasLost = new Set(results.filter((one) => one.result === 'unknown' && one.month === month).map(({ person }) => person.id));
     const rest: Person[] = [];
     for (const [index, person] of people.entries()) {
       setProgress({ at: index + 1, of: people.length });
       const outcome = await callApi(() => payGroupsApi.place(client, group.id, { employee_id: person.id, from_month: month }));
       if (outcome.ok) {
-        all.set(person.id, { person, month: outcome.data.from_month, result: 'moved' });
+        all.set(person.id, { person, month: outcome.data.from_month, result: 'moved', from: outcome.data.previous_pay_group_id });
         continue;
       }
       const refusal = placeRefusal(outcome.failure);
@@ -71,28 +80,50 @@ export function usePlacing(group: PayGroup) {
         all.set(person.id, { person, month, result: 'refused', why });
         continue;
       }
-      if (isLost(outcome.failure)) all.set(person.id, { person, month, result: 'unknown' });
+      const lost = isLost(outcome.failure);
+      if (lost) all.set(person.id, { person, month, result: 'unknown' });
       else if (refusal) setGroupOff(true);
       else setFailure(outcome.failure);
-      rest.push(...people.slice(index + 1));
+      const after = people.slice(index + 1);
+      rest.push(...after);
+      for (const one of lost ? after : [person, ...after]) if (all.get(one.id)?.result !== 'unknown') all.set(one.id, { person: one, month, result: 'untried' });
       break;
     }
     const after = [...all.values()];
     setResults(after);
     setProgress(null);
-    return { moved: after.filter(({ result }) => result === 'moved'), rest };
+    return { rest, summary: summaryOf(after) };
   }
 
-  /** What was done, in one sentence; null = nobody was placed. */
-  function sentence(done: readonly Placed[] = moved): string | null {
-    const first = done[0];
-    if (!first) return null;
-    return done.length === 1
-      ? t('groups.done.placed', { group: groupName(group), employee: first.person.label, month: monthLabel(first.month) })
-      : t('paySettings.people.placedMany', { group: groupName(group), n: done.length, month: monthLabel(first.month) });
+  /** What was done, what is not known and who was not reached, a line for each; null = nothing changed, as far as is known. */
+  function summaryOf(all: readonly Placed[] = results): PlacingSummary | null {
+    const of = (result: Placed['result']) => all.filter((one) => one.result === result);
+    const names = (list: readonly Placed[]) => list.map(({ person }) => person.label).join(t('paySettings.people.separator'));
+    const moved = of('moved');
+    const unknown = of('unknown');
+    if (moved.length + unknown.length === 0) return null;
+    // One panel can place people from different months: each month has its own line (q976-2).
+    const lines = [...new Set(moved.map(({ month }) => month))].sort().map((month) => {
+      const them = moved.filter((one) => one.month === month);
+      return them.length === 1
+        ? t('groups.done.placed', { group: groupName(group), employee: them[0]!.person.label, month: monthLabel(month) })
+        : t('paySettings.people.placedMany', { group: groupName(group), n: them.length, month: monthLabel(month) });
+    });
+    const done = lines.length;
+    if (leaving) {
+      const others = moved.filter((one) => one.from && one.from !== leaving.from.id);
+      for (const id of new Set(others.map((one) => one.from))) {
+        const other = leaving.groups.find((one) => one.id === id);
+        lines.push(t('paySettings.people.cameFrom', { other: other ? groupName(other) : t('paySettings.people.unnamed'), group: groupName(leaving.from), names: names(others.filter((one) => one.from === id)) }));
+      }
+    }
+    if (unknown.length > 0) lines.push(t('paySettings.people.notKnown', { names: names(unknown) }));
+    if (of('refused').length > 0) lines.push(t('paySettings.people.notMoved', { names: names(of('refused')) }));
+    if (of('untried').length > 0) lines.push(t('paySettings.people.notTried', { names: names(of('untried')) }));
+    return { message: lines.join('\n'), complete: lines.length === done };
   }
 
-  return { place, results, progress, failure, groupOff, sentence };
+  return { place, results, progress, failure, groupOff, summary: () => summaryOf() };
 }
 
 /** What became of each person after a try that did not place everybody. The reasons are few, so the names stand under them. */
@@ -100,6 +131,7 @@ export function PlacingResults({ results, groupOff }: { results: readonly Placed
   const { t } = usePayrollTranslation();
   const moved = results.filter(({ result }) => result === 'moved');
   const unknown = results.filter(({ result }) => result === 'unknown');
+  const untried = results.filter(({ result }) => result === 'untried');
   const reasons = new Map<string, Placed[]>();
   for (const one of results) if (one.result === 'refused' && one.why) reasons.set(one.why, [...(reasons.get(one.why) ?? []), one]);
   return (
@@ -122,6 +154,12 @@ export function PlacingResults({ results, groupOff }: { results: readonly Placed
           <Names of={people} />
         </InlineMessage>
       ))}
+      {untried.length > 0 ? (
+        <InlineMessage tone="warning" role="status">
+          <p className="font-semibold">{t('paySettings.people.untried')}</p>
+          <Names of={untried} />
+        </InlineMessage>
+      ) : null}
       {moved.length > 0 ? (
         <InlineMessage tone="success" role="status">
           <p className="font-semibold">{t('paySettings.people.moved')}</p>

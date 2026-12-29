@@ -22,7 +22,7 @@ export function GroupRoles() {
   if (state.status === 'failed') return <ApiFailureState failure={state.failure} onRetry={reload} />;
   const type = state.data.items.find(({ code }) => code === RUN_TYPE);
   return (
-    <SettingsCard id="pay-group-approval" title={t('paySettings.roles.title')} about={t('paySettings.roles.about')}>
+    <SettingsCard id="pay-group-approval" title={t('paySettings.roles.title')}>
       {type ? <Path typeId={type.id} /> : <InlineMessage tone="warning">{t('paySettings.roles.missing')}</InlineMessage>}
     </SettingsCard>
   );
@@ -38,6 +38,8 @@ function Path({ typeId }: { typeId: string }) {
   const actor = useStepActorLabel(roles);
   return (
     <>
+      {/* Several paths in use: the conditions of each choose, and those are read on the page of the paths (q976-6). */}
+      {chains.length > 0 ? <p className="-mt-3 text-sm text-muted-foreground">{t(chains.length > 1 ? 'paySettings.roles.aboutSeveral' : 'paySettings.roles.about')}</p> : null}
       {state.status === 'loading' ? (
         <LoadingState lines={3} />
       ) : state.status === 'failed' ? (

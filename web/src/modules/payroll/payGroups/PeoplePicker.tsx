@@ -1,3 +1,4 @@
+import type { Schemas } from '@datropix/api-client';
 import { InfoIcon, SearchIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { LoadingState, SaveFailureMessage } from '@/components/states';
@@ -5,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogDescription, DialogTitle, DrawerContent } from '@/components/ui/dialog';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { useApiLoad } from '@/lib/apiResult';
+import { callApi, useApiLoad } from '@/lib/apiResult';
 import { useTodayCivilDate } from '@/lib/date';
 import { TableRegion, usePick } from '@/modules/approvals/approvalsUi';
 import { monthOf } from '@/modules/leave/leaveModel';
@@ -17,9 +18,10 @@ import { useGroupName } from './PayGroupUi';
 import { type Person, PlacingResults, usePlacing } from './placing';
 import { PersonCell, headClasses, cellClasses } from './peopleUi';
 
-/** How many employees the list offers at once; the search and the department reach the others. */
+/** How many employees the list reads at a time; more on demand. */
 export const PLACE_LIST_SIZE = 50;
 const SEARCH_DELAY_MS = 300;
+type EmployeeRow = Schemas['EmployeePage']['items'][number];
 
 /**
  * Employees are paid by this group from a month on (T-0250 S1, `placePayGroupMember`): one or several, chosen in a panel.
@@ -39,8 +41,8 @@ export function PeoplePicker({
   /** The month to start with; this month when nothing better is known. */
   month?: string;
   onClose: () => void;
-  /** Somebody was placed; with the sentence that says so. */
-  onPlaced: (message: string) => void;
+  /** Somebody was placed, or it is not known; with what to say, and whether everybody was. */
+  onPlaced: (message: string, complete: boolean) => void;
 }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
@@ -64,13 +66,17 @@ export function PeoplePicker({
     return () => clearTimeout(timer);
   }, [typed]);
 
-  const people = useApiLoad(
-    () => peopleApi.listEmployees(client, { legal_entity_id: group.legal_entity_id, q: search || undefined, org_unit_id: unit || undefined, limit: PLACE_LIST_SIZE }),
-    [client, group.legal_entity_id, search, unit],
-  );
+  const query = { legal_entity_id: group.legal_entity_id, q: search || undefined, org_unit_id: unit || undefined, limit: PLACE_LIST_SIZE };
+  const asked = JSON.stringify(query);
+  const people = useApiLoad(() => peopleApi.listEmployees(client, query), [client, asked]);
+  // The pages after the first one, as long as the same is asked for (q976-7).
+  const [added, setAdded] = useState<{ asked: string; items: EmployeeRow[]; next: string | null; state: 'idle' | 'loading' | 'failed' } | null>(null);
+  const further = added?.asked === asked ? added : null;
   const units = useApiLoad(() => peopleApi.listOrgUnits(client), [client]);
-  const found = people.state.status === 'ready' ? people.state.data.items : [];
-  const personOf = (employee: (typeof found)[number]): Person => ({ id: employee.id, label: `${pick(employee.full_name_ar, employee.full_name_en)} · ${employee.employee_code}` });
+  const first = people.state.status === 'ready' ? people.state.data : null;
+  const found = first ? [...first.items, ...(further?.items ?? [])] : [];
+  const next = further ? further.next : first?.page.has_more ? (first.page.next_cursor ?? null) : null;
+  const personOf = (employee: EmployeeRow): Person => ({ id: employee.id, label: `${pick(employee.full_name_ar, employee.full_name_en)} · ${employee.employee_code}` });
   const allChosen = found.length > 0 && found.every(({ id }) => chosen.has(id));
 
   function choose(list: readonly Person[], on: boolean) {
@@ -85,10 +91,25 @@ export function PeoplePicker({
     });
   }
 
+  async function showMore() {
+    if (!next || further?.state === 'loading') return;
+    const before = { asked, items: further?.items ?? [], next };
+    setAdded({ ...before, state: 'loading' });
+    const outcome = await callApi(() => peopleApi.listEmployees(client, { ...query, cursor: next }));
+    // Another search meanwhile: this page belongs to the old one.
+    setAdded((now) => {
+      if (now?.asked !== asked) return now;
+      if (!outcome.ok) return { ...before, state: 'failed' };
+      const known = new Set(found.map(({ id }) => id));
+      const { items, page } = outcome.data;
+      return { asked, items: [...before.items, ...items.filter(({ id }) => !known.has(id))], next: page.has_more ? (page.next_cursor ?? null) : null, state: 'idle' };
+    });
+  }
+
   function close() {
     if (saving) return;
-    const done = placing.sentence();
-    if (done) onPlaced(done);
+    const done = placing.summary();
+    if (done) onPlaced(done.message, done.complete);
     else onClose();
   }
 
@@ -99,9 +120,9 @@ export function PeoplePicker({
     if (!isMonth(month)) next.month = 'groups.place.err.monthRequired';
     setErrors(next);
     if (next.people || next.month) return;
-    const { moved, rest } = await placing.place([...chosen.values()], month);
-    if (rest.length === 0) {
-      onPlaced(placing.sentence(moved)!);
+    const { rest, summary } = await placing.place([...chosen.values()], month);
+    if (rest.length === 0 && summary) {
+      onPlaced(summary.message, summary.complete);
       return;
     }
     setChosen(new Map(rest.map((person) => [person.id, person])));
@@ -221,7 +242,14 @@ export function PeoplePicker({
                   </tbody>
                 </table>
               </TableRegion>
-              {people.state.data.page.has_more ? <p className="text-sm text-muted-foreground">{t('groups.place.more', { n: found.length })}</p> : null}
+              <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+                <p role="status">{further?.state === 'failed' ? t('paySettings.people.moreFailed') : t('paySettings.people.shown', { n: found.length })}</p>
+                {next ? (
+                  <Button type="button" variant="outline" className="max-md:h-11" aria-disabled={further?.state === 'loading' || undefined} onClick={() => void showMore()}>
+                    {t(further?.state === 'loading' ? 'paySettings.people.loadingMore' : 'paySettings.people.showMore')}
+                  </Button>
+                ) : null}
+              </div>
             </>
           )}
         </div>

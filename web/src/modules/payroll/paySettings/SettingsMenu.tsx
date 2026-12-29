@@ -1,3 +1,4 @@
+import { SUPPORTED_LOCALES } from '@datropix/i18n';
 import { ArrowRightIcon, LayoutGridIcon, MenuIcon, SearchIcon } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -73,7 +74,7 @@ function Back({ className }: { className?: string }) {
 const itemClasses = 'flex min-h-9 items-center gap-2.5 rounded-input px-3 py-1.5 text-sm max-md:min-h-11';
 
 function Entries({ currentPath, heading, onNavigate }: { currentPath: string; heading: (text: string) => ReactNode; onNavigate?: () => void }) {
-  const { t } = usePayrollTranslation();
+  const { t, i18n } = usePayrollTranslation();
   const client = useApiClient();
   const { can } = usePermissions();
   const [query, setQuery] = useState('');
@@ -83,7 +84,9 @@ function Entries({ currentPath, heading, onNavigate }: { currentPath: string; he
 
   const label = (key: string) => t(`paySettings.menu.${key}`);
   const searching = query.trim() !== '';
-  const found = (item: MenuItem) => !searching || matches(query, label(item.key), t(`paySettings.menu.words.${item.key}`));
+  // The words of both languages, whichever the screen is in: many write "overtime" in an Arabic screen.
+  const inBoth = SUPPORTED_LOCALES.map((locale) => i18n.getFixedT(locale, 'payroll'));
+  const found = (item: MenuItem) => !searching || matches(query, ...inBoth.flatMap((tt) => [tt(`paySettings.menu.${item.key}`), tt(`paySettings.menu.words.${item.key}`)]));
   const current = partOf(currentPath);
   const quick = found({ key: 'quick', href: HUB });
   const basics = others.basics.filter(found);

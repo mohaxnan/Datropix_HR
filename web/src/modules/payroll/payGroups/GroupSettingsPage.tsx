@@ -5,11 +5,11 @@ import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage, focusRingClasses } from '@/components/ui/field';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { useCurrentInView } from '@/lib/useCurrentInView';
 import { cn } from '@/lib/utils';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
 import { sectionDef } from '@/modules/settings/settingsSections';
 import { type LandingData, useLandingData } from '../landing/landingData';
-import { useRowName } from '../landing/parts';
 import { SettingsHead } from '../paySettings/SettingsHead';
 import { PAYROLL_PATHS, PAY_GROUP_PARTS, type PayGroupPart, readPayGroupPart, readPayGroupPath } from '../paths';
 import { useLegalEntities } from '../payrollUi';
@@ -18,6 +18,7 @@ import { GroupCalc, calcLinks } from './GroupCalc';
 import { GroupData } from './GroupData';
 import { GroupPeople } from './GroupPeople';
 import { GroupRoles } from './GroupRoles';
+import { useGroupName } from './PayGroupUi';
 import type { PayGroup } from './payGroupsModel';
 
 /** `/payroll/pay-groups/<id>` — the settings of one pay group in parts (`?part=`), as the approved design has them (T-0280 S1). */
@@ -26,7 +27,11 @@ export function GroupSettingsPage() {
   return id ? <Group key={id} id={id} /> : <NotFoundPage />;
 }
 
-const NO_GROUPS: readonly PayGroup[] = [];
+interface Said {
+  message: string;
+  /** False: something was not done, or is not known. */
+  complete: boolean;
+}
 
 function Group({ id }: { id: string }) {
   const { t } = usePayrollTranslation();
@@ -35,8 +40,8 @@ function Group({ id }: { id: string }) {
   const { state, reload, setData } = useLandingData(id);
   const data = state.status === 'ready' ? state.data : null;
   const group = data?.groups.find((one) => one.id === id) ?? null;
-  const nameOf = useRowName(entities, data?.groups ?? NO_GROUPS);
-  const [done, setDone] = useState<string | null>(null);
+  const groupName = useGroupName();
+  const [done, setDone] = useState<Said | null>(null);
   const doneRef = useRef<HTMLDivElement>(null);
 
   // What was done is said where a screen reader hears it, and the keyboard goes on from there.
@@ -53,11 +58,13 @@ function Group({ id }: { id: string }) {
   };
   const wanted = readPayGroupPart(useLocationSearch());
   const part = shown[wanted] ? wanted : 'data';
-  const named = group && entities.load.state.status !== 'loading' ? nameOf(group).name : null;
+  const strip = useCurrentInView<HTMLElement>(part);
+  // The name of the group itself, as the first part shows and changes it (q976-4).
+  const named = group ? groupName(group) : null;
 
   function changed(after: PayGroup, message: string) {
     if (data) setData({ ...data, groups: data.groups.map((one) => (one.id === after.id ? after : one)) } satisfies LandingData);
-    setDone(message);
+    setDone({ message, complete: true });
   }
 
   if (data && !group) {
@@ -85,7 +92,7 @@ function Group({ id }: { id: string }) {
         <ApiFailureState failure={state.failure} onRetry={reload} />
       ) : (
         <div className="mx-auto flex max-w-248 flex-col gap-6 lg:flex-row lg:gap-17.5">
-          <nav aria-label={t('paySettings.group.parts')} className="shrink-0 overflow-x-auto lg:w-45 lg:overflow-visible">
+          <nav ref={strip} aria-label={t('paySettings.group.parts')} className="shrink-0 overflow-x-auto lg:w-45 lg:overflow-visible">
             <ul className="flex lg:flex-col lg:border-s lg:border-border">
               {PAY_GROUP_PARTS.filter((one) => shown[one]).map((one) => (
                 <li key={one} className="shrink-0">
@@ -108,15 +115,15 @@ function Group({ id }: { id: string }) {
           <div className="min-w-0 grow">
             <div ref={doneRef} role="status" aria-live="polite" tabIndex={-1} className="outline-none">
               {done ? (
-                <InlineMessage tone="success" className="mb-5">
-                  {done}
+                <InlineMessage tone={done.complete ? 'success' : 'warning'} className="mb-5 whitespace-pre-line">
+                  {done.message}
                 </InlineMessage>
               ) : null}
             </div>
             {!data || !group ? (
               <LoadingState lines={8} />
             ) : part === 'people' ? (
-              <GroupPeople group={group} groups={data.groups} runs={data.runs} entity={entities.name(group.legal_entity_id)} onOpen={() => setDone(null)} onPlaced={setDone} />
+              <GroupPeople group={group} groups={data.groups} runs={data.runs} entity={entities.name(group.legal_entity_id)} onOpen={() => setDone(null)} onPlaced={(message, complete) => setDone({ message, complete })} />
             ) : part === 'roles' ? (
               <GroupRoles />
             ) : part === 'calc' ? (
