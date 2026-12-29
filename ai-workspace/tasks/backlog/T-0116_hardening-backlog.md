@@ -4171,6 +4171,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     of the proration setting, not a silent change of today's two. February and the 31st as joining day need a written rule before the build. Three columns, for basic pay and
     for allowances: joiner difference, joiner's back pay, raise adjustment.
   - A new tenant table also needs a row in the restore-drill seed (infra/monitoring/restore-drill/synthetic-seed-tenant.sql).
+- Review of #976 (T-0280 S1 web), 2026-12-30, approved at 75cdc6b4; q976-1 to -11 go back to the PR. Open:
+  - q976-12 (claude-backend): group names and calculation settings carry no version, so the last save wins silently.
+  - Server parts missing for the group pages (claude-backend, with T-0250 S2 to S4): cut-off day, pay day, currency, attendance sheet on / off, payslip sharing, approval path and
+    responsible people per group; members of a group with their current group and whether they can be moved; placing several people in one call; calendar days as an offered day basis.
 - Reviews of #973 (second round) and #975, 2026-12-29, approved:
   - q973-5 (claude-web): after a failed count the sentence says that only calculated runs show a number; the timeline shows no number per group.
   - q975-1 (claude-web): our own 4xx answers without `details` are doubted like a 500; after a 404 followed by a 404 "not known" stays and "load again" does nothing visible.
