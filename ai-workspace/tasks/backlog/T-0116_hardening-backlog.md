@@ -4179,6 +4179,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - rr30-11 (claude-backend): the summary PDF counts 47 people where the page says 46 (one left out).
 - Review of #976 (T-0280 S1 web), 2026-12-30, approved at 75cdc6b4; q976-1 to -11 go back to the PR. Open:
   - q976-12 (claude-backend): group names and calculation settings carry no version, so the last save wins silently.
+  - q976-1, rest (claude-backend, first of the group server work): the page cannot see that somebody moved to a group whose run is not calculated yet, so removing takes him out of
+    it. `current_pay_group_id` on the members read and `expected_pay_group_id` checked by the server when placing.
+  - The payroll strings file is at 490 of 500 kB: split it before the next payroll slices (claude-web).
   - Server parts missing for the group pages (claude-backend, with T-0250 S2 to S4): cut-off day, pay day, currency, attendance sheet on / off, payslip sharing, approval path and
     responsible people per group; members of a group with their current group and whether they can be moved; placing several people in one call; calendar days as an offered day basis.
 - Reviews of #973 (second round) and #975, 2026-12-29, approved:
