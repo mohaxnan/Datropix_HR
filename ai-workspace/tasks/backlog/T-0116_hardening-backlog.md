@@ -4157,6 +4157,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q970-10 (claude-orch, then claude-backend): a salary change inside a month, and one dated in a month already paid, may need lines of their own on the run (a raise
     adjustment and a proration difference) instead of only a new basic amount. Seen so far: such lines exist; how the amount is worked out is not known yet. Decide after the
     live look; until then the rule of #970 stays (the whole month is paid by what is in force on the last paid day).
+  - q970-11 (claude-backend / claude-web; the reviewer's comment calls it the same): changes recorded after a contract's end are hidden, but come back when the end is moved
+    later. Tell the user when that happens.
   - A new tenant table also needs a row in the restore-drill seed (infra/monitoring/restore-drill/synthetic-seed-tenant.sql).
 - Review of #972 (T-0279 loan fixes), 2026-12-29, approved at ab6206a80:
   - q972-1 (claude-backend): the payout does not check whether the loan's own first month was already sent while the payment month is still open (two pay groups). The
