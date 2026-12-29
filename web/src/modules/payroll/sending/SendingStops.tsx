@@ -285,6 +285,7 @@ function List({ run, entries, editable, onEdited, onDeleted, onStale, halves, it
       {open?.what === 'delete' && stored ? (
         <DeleteEntryDialog
           entry={stored}
+          name={nameOf(open.stop)}
           month={run.month}
           onClose={close}
           onRefused={stale}

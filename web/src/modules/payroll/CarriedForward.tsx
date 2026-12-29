@@ -2,6 +2,7 @@ import { useDateFormatters } from '@/lib/date';
 import { type CarryWhy, carriedTotal, carryReasons, carryWhy } from './payrollModel';
 import type { CarriedLine } from './payrollTypes';
 import { Sar, useLineLabel } from './payrollUi';
+import { RiyalText } from './RiyalText';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 /** Under a charge for a custody item: what it is, and that a month takes only a part (T-0154 B3). */
@@ -38,7 +39,7 @@ export function CarriedForwardSection({ lines }: { lines: CarriedLine[] }) {
           <tr>
             <th scope="col" className="py-1.5 text-start font-medium">{t('payslip.item')}</th>
             <th scope="col" className="py-1.5 text-start font-medium">{t('carried.why')}</th>
-            <th scope="col" className="py-1.5 text-end font-medium">{t('payslip.amount')}</th>
+            <th scope="col" className="py-1.5 text-end font-medium"><RiyalText>{t('payslip.amount')}</RiyalText></th>
           </tr>
         </thead>
         <tbody>

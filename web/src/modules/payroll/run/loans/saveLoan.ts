@@ -6,9 +6,10 @@ import { type LoanChange, applyChange, named, onNewRows, planOf, sameSchedule } 
 
 /**
  * Why the rest was not saved. `stale` = the schedule is another one now (somebody else changed it, or the server planned
- * something else than was shown); `unknown` = no answer came, and the loan does not show that this change was saved.
+ * something else than was shown); `unknown` = no answer came, and the loan does not show that this change was saved;
+ * `gone` = the loan is not there any more, or not for this reader.
  */
-export type StopReason = 'refused' | 'stale' | 'failed' | 'unknown';
+export type StopReason = 'refused' | 'stale' | 'failed' | 'unknown' | 'gone';
 
 export interface SaveResult {
   /** The loan as the server gave it last. */
@@ -50,14 +51,17 @@ async function sendAll(client: ApiClient, from: Loan, changes: readonly LoanChan
     const expected = applyChange(plan, change);
     const seq = change.kind === 'undo' ? 0 : plan.open.find((row) => row.key === change.row)?.seq;
     if (seq == null) return { loan, saved, rest, stop: { reason: 'stale', failure: NOT_THERE } };
-    const { outcome, answered } = await send(client, loan, change, seq, reason);
+    const { outcome, answered, refused } = await send(client, loan, change, seq, reason);
     let next = outcome.ok ? outcome.data : null;
     if (!outcome.ok) {
       const { failure } = outcome;
-      // Nothing refused it, so it may have been saved before the answer was lost.
-      const doubtful = !answered || (failure.kind === 'error' && failure.details.length === 0);
+      // Nothing refused it, so it may have been saved before the answer was lost, or before the server failed.
+      const doubtful = !refused;
       const fresh = await callApi(() => loansApi.get(client, loan.id));
-      if (!fresh.ok) return { loan, saved, rest, stop: { reason: doubtful ? 'unknown' : wasStale(failure) ? 'stale' : 'refused', failure } };
+      if (!fresh.ok) {
+        const reason: StopReason = doubtful ? 'unknown' : fresh.failure.code === 'NOT_FOUND' ? 'gone' : wasStale(failure) ? 'stale' : 'refused';
+        return { loan, saved, rest, stop: { reason, failure } };
+      }
       const moved = fresh.data.schedule_version !== loan.schedule_version;
       if (doubtful && fresh.data.schedule_version === loan.schedule_version + 1 && expected.ok && sameSchedule(planOf(fresh.data), expected.plan)) next = fresh.data;
       else {
@@ -75,9 +79,11 @@ async function sendAll(client: ApiClient, from: Loan, changes: readonly LoanChan
 
 const NOT_THERE: ApiFailure = { kind: 'error', code: 'CONFLICT', requestId: null, details: [{ field: 'schedule_version', code: 'STALE' }] };
 
-async function send(client: ApiClient, loan: Loan, change: LoanChange, installment_seq: number, reason: string | null): Promise<{ outcome: CallOutcome<Loan>; answered: boolean }> {
+/** `answered` = our own server spoke; `refused` = it said that nothing was saved: every 4xx of its own (q975-1). */
+async function send(client: ApiClient, loan: Loan, change: LoanChange, installment_seq: number, reason: string | null): Promise<{ outcome: CallOutcome<Loan>; answered: boolean; refused: boolean }> {
   const { id, schedule_version } = loan;
   let answered = false;
+  let refused = false;
   const outcome = await callApi(async () => {
     const result = await (change.kind === 'skip'
       ? loansApi.skipMonth(client, id, { installment_seq, schedule_version, reason })
@@ -85,7 +91,8 @@ async function send(client: ApiClient, loan: Loan, change: LoanChange, installme
         ? loansApi.undoSkip(client, id, change.skipId, { schedule_version, reason })
         : loansApi.changeAmount(client, id, { installment_seq, amount: change.amount, schedule_version, reason }));
     answered = result.response.ok ? result.data !== undefined : isOurs(result.error);
+    refused = answered && result.response.status >= 400 && result.response.status < 500;
     return result;
   });
-  return { outcome, answered };
+  return { outcome, answered, refused };
 }

@@ -2,6 +2,7 @@ import { ClockIcon, CircleCheckIcon, CircleMinusIcon, HourglassIcon, type Lucide
 import { Badge } from '@/modules/approvals/approvalsUi';
 import { formatHours, formatSar } from './payrollModel';
 import type { PayslipCorrection, PayslipCorrectionLine } from './payrollTypes';
+import { RiyalText } from './RiyalText';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 const LOOK: Record<PayslipCorrection['status'], { tone: 'info' | 'success' | 'warning' | 'muted'; icon: LucideIcon }> = {
@@ -25,7 +26,7 @@ export function CorrectionBadge({ status }: { status: PayslipCorrection['status'
 export function DifferenceSentence({ amount }: { amount: number }) {
   const { t } = usePayrollTranslation();
   const key = amount > 0 ? 'fix.says.owed' : amount < 0 ? 'fix.says.takenBack' : 'fix.says.none';
-  return <>{t(key, { amount: formatSar(Math.abs(amount)) })}</>;
+  return <RiyalText>{t(key, { amount: formatSar(Math.abs(amount)) })}</RiyalText>;
 }
 
 /** Days or hours under an amount; nothing for a line that is not counted. */

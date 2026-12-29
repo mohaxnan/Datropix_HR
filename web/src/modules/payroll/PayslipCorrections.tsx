@@ -19,6 +19,7 @@ import { payrollApi } from './payrollApi';
 import { formatSar } from './payrollModel';
 import type { PayrollRun, PayslipCorrection, PayslipCorrectionCancelReason } from './payrollTypes';
 import { RunStatusBadge, Sar, useLineLabel } from './payrollUi';
+import { RiyalText } from './RiyalText';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 /** Under a locked payslip (T-0203): its corrections and the way to a new one. Nothing for a run that is not locked. */
@@ -133,7 +134,7 @@ export function CorrectionCard({
       <p>
         {t('fix.net.paid')}: <Sar halalas={one.figures.wrong_net} unit /> · {t('fix.net.right')}: <Sar halalas={one.figures.right_net} unit />
       </p>
-      {one.still_owed > 0 && one.still_owed !== Math.abs(difference) ? <p>{t('fix.stillOwed', { amount: formatSar(one.still_owed) })}</p> : null}
+      {one.still_owed > 0 && one.still_owed !== Math.abs(difference) ? <p><RiyalText>{t('fix.stillOwed', { amount: formatSar(one.still_owed) })}</RiyalText></p> : null}
       {one.still_owed > 0 && one.waits_for ? (
         <InlineMessage tone={one.waits_for === 'FINAL_SETTLEMENT' ? 'warning' : 'info'}>{t(`fix.waits.${one.waits_for}`)}</InlineMessage>
       ) : null}
@@ -284,7 +285,7 @@ function CloseDialog({
   return (
     <FormDialog
       title={t(`${texts}.title`)}
-      description={t(`${texts}.text`, { amount: formatSar(one.still_owed) })}
+      description={<RiyalText>{t(`${texts}.text`, { amount: formatSar(one.still_owed) })}</RiyalText>}
       saving={saving}
       failure={refused ? null : failure}
       denied={t('amountsRight.deniedBoth')}

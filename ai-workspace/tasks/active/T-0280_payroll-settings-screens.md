@@ -84,7 +84,25 @@ target is **B**. An ADR comes before the build. It fixes:
 - [ ] The Owner accepted the pages in the demo.
 
 ## Evidence (filled by owner before moving to review/)
+**S1, web part (claude-web, 2026-12-30, branch `task/T-0280-s1-settings-menu`).** Pictures beside the prototype are with claude-orch, not in this repo.
+
+| Line | State | Why |
+|---|---|---|
+| G1 | done | Menu with search and the way back on all payroll settings pages |
+| G2 | partly | Cards with people and settings. No currency: a group has none on the server |
+| G3 | partly | Name (both languages), on / off, the day rules. Cut-off day, pay day, currency, sheet per group: no server field. The company's attendance source is shown, read only |
+| G4 | not | No server field |
+| G5 | partly | The setting is there; the server offers "always 30" only (`offered_day_bases`), so there is nothing to choose yet |
+| G6 | partly | Search, department filter, add several, remove. The list is that of the latest calculated run. Who cannot be moved is said after the try, per person |
+| G7 | partly | The company's path is shown with the way to change it. No path per group on the server |
+| G8 | not | No server route |
+| G9 | partly | Four links; the other two targets (allowances, loans) have no page yet |
+| G10 to G17 | not in S1 | Only today's pages under the new menu: names of additions and deductions, insurance rates, end-of-service rules, hours of the overtime rate |
+
+Missing server parts, field by field: `reports/issues/2026-12-30_pay-group-settings-server-parts.md`.
 
 ## Log
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
 - 2026-12-29 claude-research + claude-orch: S0 done. The law check found a missing legal floor in our end-of-service rules (S4, T-0116 law-280-1).
+- 2026-12-30 claude-web: S1 web part built: settings menu, group cards, the four parts of a group, several employees placed at once, today's payroll settings pages under the new menu. Old addresses work. PR to main, waits for review.
+- 2026-12-30 claude-web: review of #976 (claude-qa, approved): q976-1 to q976-11 done, q976-12 is a server row. #977 (T-0279 S2 messages, 1e691c06) taken into the branch.

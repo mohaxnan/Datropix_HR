@@ -24,6 +24,10 @@ export function groupNameProblem(text: string, { required }: { required: boolean
   return length > GROUP_NAME_MAX ? 'nameLong' : null;
 }
 
+/** The name every default group starts with (migration 0110); another one was chosen by the company. */
+const STARTING_NAME = 'المجموعة الأساسية';
+export const isRenamedDefault = (group: PayGroup): boolean => group.is_default && group.name_ar !== STARTING_NAME;
+
 /** The groups of one legal entity, in the server's order: the default one first, then by Arabic name. */
 export const groupsOf = (groups: readonly PayGroup[], legalEntityId: string): PayGroup[] =>
   groups

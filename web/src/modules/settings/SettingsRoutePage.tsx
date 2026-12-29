@@ -1,9 +1,14 @@
-import { useEffect } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import { navigate, usePathname } from '@/app/router';
 import { LoadingState } from '@/components/states';
 import { SettingsSectionPage } from './SettingsSectionPage';
-import { EosRulesPage, GosiRatesPage } from './SettingsViewPages';
 import { VIEW_SLUGS, isKeySection, sectionBySlug } from './settingsSections';
+
+// The payroll sections are a part of the payroll settings, with their look and strings (T-0280 S1).
+const PayComponentsPage = lazy(() => import('@/modules/payroll/paySettings/PaySections').then((module) => ({ default: module.PayComponentsPage })));
+const EosSettingsPage = lazy(() => import('@/modules/payroll/paySettings/PaySections').then((module) => ({ default: module.EosSettingsPage })));
+const AttendancePoliciesPage = lazy(() => import('@/modules/payroll/paySettings/PaySections').then((module) => ({ default: module.AttendancePoliciesPage })));
+const PAY_PAGES = { 'pay-components': PayComponentsPage, eos: EosSettingsPage, payroll: AttendancePoliciesPage } as const;
 
 const PREFIX = '/admin/settings/';
 
@@ -26,7 +31,13 @@ export function SettingsRoutePage() {
   }, [target]);
 
   if (!def || !ownPage) return <LoadingState />;
-  if (slug === 'pay-components') return <GosiRatesPage def={def} />;
-  if (slug === 'eos') return <EosRulesPage def={def} />;
+  const PayPage = Object.hasOwn(PAY_PAGES, slug) ? PAY_PAGES[slug as keyof typeof PAY_PAGES] : null;
+  if (PayPage) {
+    return (
+      <Suspense fallback={<LoadingState />}>
+        <PayPage def={def} />
+      </Suspense>
+    );
+  }
   return <SettingsSectionPage def={def} />;
 }

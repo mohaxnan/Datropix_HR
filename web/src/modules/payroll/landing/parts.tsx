@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import type { PayGroup } from '../payGroups/payGroupsModel';
-import { hasOwnGroups } from '../payGroups/payGroupsModel';
+import { hasOwnGroups, isRenamedDefault } from '../payGroups/payGroupsModel';
 import { isNobodyToPay, useGroupName } from '../payGroups/PayGroupUi';
 import { PAYROLL_PATHS } from '../paths';
 import { RunPaymentState } from '../payments/paymentsUi';
@@ -33,7 +33,8 @@ export function useRowName(entities: ReturnType<typeof useLegalEntities>, groups
   const groupName = useGroupName();
   return (group: PayGroup): { name: string; beside: string | null } => {
     const entity = entities.list.some(({ id }) => id === group.legal_entity_id) ? entities.name(group.legal_entity_id) : null;
-    if (group.is_default) return { name: entity ?? groupName(group), beside: entity && hasOwnGroups(groups, group.legal_entity_id) ? groupName(group) : null };
+    // A name the company chose for its default group is shown; else the legal entity says more than "main group" (q976-4).
+    if (group.is_default && !isRenamedDefault(group)) return { name: entity ?? groupName(group), beside: entity && hasOwnGroups(groups, group.legal_entity_id) ? groupName(group) : null };
     return { name: groupName(group), beside: entities.list.length > 1 ? entity : null };
   };
 }

@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { useGroupForm } from '../payGroups/groupForm';
 import type { PayGroup } from '../payGroups/payGroupsModel';
 import { useGroupName } from '../payGroups/PayGroupUi';
-import { PlaceMemberDialog } from '../payGroups/PlaceMemberDialog';
+import { PeoplePicker } from '../payGroups/PeoplePicker';
 import { PAYROLL_PATHS } from '../paths';
 import { useLegalEntities } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
@@ -122,7 +122,7 @@ function StepHead({ title, text, headingRef }: { title: string; text: string; he
   );
 }
 
-/** One employee at a time, each from the month chosen for him: the server has no list to send at once. */
+/** The people of the new group, some at a time, each time from the month chosen for them. */
 function PeopleStep({ group, entity, headingRef }: { group: PayGroup; entity: string; headingRef: React.Ref<HTMLHeadingElement> }) {
   const { t } = usePayrollTranslation();
   const groupName = useGroupName();
@@ -150,7 +150,7 @@ function PeopleStep({ group, entity, headingRef }: { group: PayGroup; entity: st
         </Button>
       ) : null}
       {placing ? (
-        <PlaceMemberDialog
+        <PeoplePicker
           group={group}
           entity={entity}
           onClose={() => setPlacing(false)}

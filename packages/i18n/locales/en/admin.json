@@ -1131,7 +1131,9 @@
         "RESIGNATION_TIERS": "By resignation tiers"
       },
       "empty": "No end-of-service rules yet.",
-      "edit_later": "Adding a new rules version from this screen comes in a later update."
+      "edit_later": "Adding a new rules version from this screen comes in a later update.",
+      "leave_title": "Wage of leave that is paid out",
+      "leave_intro": "The wage a leave balance is paid out at. A new version applies to settlements from its date."
     }
   }
 }
