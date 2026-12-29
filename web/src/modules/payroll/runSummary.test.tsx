@@ -64,7 +64,9 @@ describe('the run summary on the run page (T-0244 S1)', () => {
     for (const { group, items } of itemsByGroup(data.by_item)) {
       const place = card(group === 'EMPLOYER' ? 'GOSI' : group);
       for (const item of items) {
-        const line = within(place).getAllByRole('listitem').find((one) => one.textContent!.startsWith(item.name_ar))!;
+        // The only share of the company stands under the title of its card with its short name.
+        const name = group === 'EMPLOYER' && items.length === 1 ? 'حصة المنشأة' : item.name_ar;
+        const line = within(place).getAllByRole('listitem').find((one) => one.textContent!.startsWith(name))!;
         expect(line).toHaveTextContent(sar(item.amount));
         expect(line).toHaveTextContent(item.employee_count === 1 ? 'موظف واحد' : item.employee_count === 2 ? 'موظفان' : String(item.employee_count));
       }

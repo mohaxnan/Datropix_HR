@@ -327,7 +327,7 @@ Differences from the approved picture that stay after S2:
 - Ours: the ⋮ button in the header, sorting by a column head, the line for a refusal, the source of attendance named in the popover.
 - Phone: our short list; the picture has no phone design. The ⋮ button may stand on its own line.
 
-**S4 (2026-12-29, claude-web):** web suite 235 files, 3847 tests pass (then small look fixes, after which payroll and app tests ran again); new tests in
+**S4 (2026-12-29, claude-web):** web suite 235 files, 3847 tests pass on the final code with main merged; new tests in
 `run/tools.test.tsx` (18); i18n 32; e2e 98 of 98; lint, typecheck and build pass. Pictures compared with the approved ones on the mock data: Arabic desktop,
 English, phone, dark. Not run on a real server.
 
