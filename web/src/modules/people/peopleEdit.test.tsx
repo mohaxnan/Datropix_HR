@@ -115,6 +115,25 @@ describe('documents and contracts on the profile', () => {
     expect(await within(dialog).findByText('This document is already recorded.')).toBeInTheDocument();
   });
 
+  it('a salary with a comma in the wrong place is refused, and it says how to write it', { timeout: 20_000 }, async () => {
+    const { client, db } = mockApi();
+    const { user } = renderScreen(<EmployeeProfilePage id={FIRST_ID} />, { client, locale: 'en' });
+    await user.click(await screen.findByRole('tab', { name: 'Contract' }));
+    await user.click(await screen.findByRole('button', { name: 'Add contract' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add contract' });
+    const before = (db.contracts.get(FIRST_ID) ?? []).length;
+    const basic = within(dialog).getByLabelText(/Basic salary/);
+    for (const typed of ['12,50', '1,2500', ',50']) {
+      await user.clear(basic);
+      await user.type(basic, typed);
+      await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+      expect(await within(dialog).findByText('Enter an amount with at most two decimals, such as 1,250.50 or 12.50.')).toBeInTheDocument();
+      // The form moves the focus in the next frame: the next keys must not race with it.
+      await waitFor(() => expect(basic).toHaveFocus());
+    }
+    expect(db.contracts.get(FIRST_ID) ?? []).toHaveLength(before);
+  });
+
   it('adds a fixed-term contract in riyals (sent as halalas) and edits it', async () => {
     const { client, db } = mockApi();
     const { user } = renderScreen(<EmployeeProfilePage id={FIRST_ID} />, { client, locale: 'en' });

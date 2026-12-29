@@ -254,7 +254,7 @@
     "description": "Add days (or remove them with a minus), e.g. the opening balance carried over from the previous system.",
     "days": "Days",
     "daysHint": "For example 5, 2.5 or -1",
-    "daysInvalid": "Type a number with at most two decimals.",
+    "daysInvalid": "Type a number with at most two decimals, such as 12.50.",
     "daysRange": "The number cannot be zero or more than 366 days.",
     "saved": "The balance adjustment was saved."
   },

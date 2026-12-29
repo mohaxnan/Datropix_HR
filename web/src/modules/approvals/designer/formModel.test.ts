@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { TYPED_HUNDREDTHS } from '@/test/typedNumbers';
 import type { Chain, FormField } from '../approvalsTypes';
 import { asApiObject } from '../approvalsTypes';
 import {
@@ -47,6 +48,25 @@ describe('numbers', () => {
     expect(parseDecimal('1.234', 2)).toBeNull();
     expect(parseDecimal('abc', 2)).toBeNull();
     expect(formatUnits(125_000, 2, true)).toBe('1,250.00');
+  });
+});
+
+describe('the same rule in every place a number is typed', () => {
+  const free: FormField = { ...amount, min: null, max: null };
+  const number: FormField = { ...free, field_type: 'NUMBER', decimals: 2 };
+
+  it.each(TYPED_HUNDREDTHS)('%s: an answer, and the limits of a field', (typed, units) => {
+    expect(toAnswers([free], { f2: typed }, '2026-12-01')).toEqual(units === null ? { answers: {}, errors: { f2: 'approvals:rd.answer.amount' } } : { answers: { f2: units }, errors: {} });
+    expect(toAnswers([number], { f2: typed }, '2026-12-01').errors).toEqual(units === null ? { f2: 'approvals:rd.answer.number' } : {});
+    const draft = { ...newFieldDraft('AMOUNT'), label_ar: 'المبلغ', label_en: 'Amount', min: typed };
+    const { errors, field } = validateFieldDraft(draft, []);
+    expect(errors.min).toBe(units === null ? 'approvals:rd.answer.amount' : undefined);
+    if (units !== null) expect(field?.min).toBe(units);
+  });
+
+  it('a number without decimals says that it is a whole one', () => {
+    expect(toAnswers([{ ...number, decimals: 0 }], { f2: '12.5' }, '2026-12-01').errors).toEqual({ f2: 'approvals:rd.answer.whole' });
+    expect(toAnswers([{ ...number, decimals: 0 }], { f2: '1,250' }, '2026-12-01').answers).toEqual({ f2: 1250 });
   });
 });
 

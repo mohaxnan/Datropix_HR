@@ -8,6 +8,7 @@ import { createPeopleDb, employeeId } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import * as letters from '@/modules/letters/lettersModel';
 import { renderScreen } from '@/test/fakeApi';
+import { TYPED_NUMBERS } from '@/test/typedNumbers';
 import { EmployeesPage } from '../EmployeesPage';
 import { filtersFromUrl } from '../listModel';
 import { EmployeeFieldsTab } from './EmployeeFieldsTab';
@@ -18,6 +19,7 @@ import {
   conditionsFromText,
   movePlan,
   readCondition,
+  readDraft,
   readNumber,
   refusedListFields,
   valuesPlan,
@@ -60,6 +62,14 @@ const field = (part: Partial<CustomField>): CustomField => ({
 });
 
 describe('the rules', () => {
+  it.each(TYPED_NUMBERS)('a number typed as %s is read right or refused, in the file and in a condition', (typed, number) => {
+    const wrong = { ok: false, error: 'fields.error.number' };
+    expect(readDraft({ field_type: 'NUMBER', options: [] }, typed)).toEqual(number === null ? wrong : { ok: true, value: { number } });
+    const years = field({ id: YEARS, field_type: 'NUMBER' });
+    const read = readCondition({ key: 'k', field_id: YEARS, text: '', option_ids: [], yes: '', test: 'BETWEEN', from: typed, to: '' }, years);
+    expect(read).toEqual(number === null ? wrong : { ok: true, condition: { field_id: YEARS, test: 'BETWEEN', number_from: number, number_to: null } });
+  });
+
   it('reads numbers as the decimal text of the contract, Arabic digits too', () => {
     expect(readNumber('١٢٫٥')).toBe('12.5');
     expect(readNumber(' -7 ')).toBe('-7');
