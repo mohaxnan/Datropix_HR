@@ -43,6 +43,7 @@ import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
 import type { PayrollRun, PayslipCorrection, PayslipCorrectionLine, PayslipCorrectionPreview } from './payrollTypes';
 import { Sar, moneyClasses, tdClasses, thClasses, useLineLabel } from './payrollUi';
+import { RiyalText } from './RiyalText';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 const REASON = { min: 10, max: 500 };
@@ -614,7 +615,7 @@ function ValueDialog({
       )}
       {unit ? (
         <Field
-          label={t(`fix.value.${unit}`)}
+          label={<RiyalText>{t(`fix.value.${unit}`)}</RiyalText>}
           hint={line ? `${t(`fix.valueHint.${unit}`)} ${t('fix.zeroHint')}` : t(`fix.valueHint.${unit}`)}
           required
           error={errors.value ? t(errors.value) : undefined}

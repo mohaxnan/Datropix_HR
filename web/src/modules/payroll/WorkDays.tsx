@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 import type { WorkDays } from './payrollTypes';
 import { Sar } from './payrollUi';
+import { RiyalText } from './RiyalText';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 /** Something moved the days of this month: somebody reading the row should know. */
@@ -51,7 +52,7 @@ export function WorkDaysSection({ days }: { days: WorkDays }) {
             <tr>
               <th scope="col" className="py-1.5 text-start font-medium">{t('workDays.why')}</th>
               <th scope="col" className="py-1.5 text-start font-medium">{t('workDays.days')}</th>
-              <th scope="col" className="py-1.5 text-end font-medium">{t('workDays.amount')}</th>
+              <th scope="col" className="py-1.5 text-end font-medium"><RiyalText>{t('workDays.amount')}</RiyalText></th>
             </tr>
           </thead>
           <tbody>

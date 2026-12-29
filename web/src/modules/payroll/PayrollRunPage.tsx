@@ -51,6 +51,7 @@ import { useTableView } from './RunTableView';
 import { HalfMoves, HalfMovesLine, useHalfMoves } from './sending/HalfMoves';
 import { SendingStops, SendingStopsLine, useSendingStops } from './sending/SendingStops';
 import { isTrial } from './trial/trialModel';
+import { UnreadMessages } from './unread';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 /** Only for a reopened run, and only with its right (T-0244 S2): its own chunk. */
@@ -74,6 +75,14 @@ type Panel = { kind: 'leftOut' | 'notes' | 'stops' | 'halves' | 'late' | 'return
 
 /** `/payroll/runs/<id>` — one run: its stage, its figures, its next step, the table per employee, one-off entries. */
 export function PayrollRunPage({ runId }: { runId: string }) {
+  return (
+    <UnreadMessages key={runId}>
+      <RunLoader runId={runId} />
+    </UnreadMessages>
+  );
+}
+
+function RunLoader({ runId }: { runId: string }) {
   const client = useApiClient();
   const run = useApiLoad(() => payrollApi.getRun(client, runId), [client, runId]);
   if (run.state.status === 'loading') return <LoadingState lines={8} />;
@@ -122,7 +131,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const { design } = tableView.view;
   const [panel, setPanel] = useState<Panel | null>(null);
   // An open panel says itself what was done in it; a message over it would also take its Escape key.
-  const say = (text: string) => (panel ? undefined : setSaid((prev) => ({ id: (prev?.id ?? 0) + 1, text })));
+  const saidNow = (text: string) => setSaid((prev) => ({ id: (prev?.id ?? 0) + 1, text }));
+  const say = (text: string) => (panel ? undefined : saidNow(text));
   const sectionsRef = useRef<HTMLDivElement>(null);
 
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
@@ -518,7 +528,9 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
             onDone={(message) => {
               setSalary(null);
               // Paid again from the list of the left-out people: the list is of the last calculation, the message is not.
+              // Said even when that list was open: it closes with this.
               setPanel(null);
+              if (panel) saidNow(message);
               void reread(message);
             }}
           />
@@ -645,6 +657,7 @@ function EmployeesSection({
           initialKind={adding.kind}
           fixedKind
           source="TABLE_CELL"
+          name={adding.name}
           drawer
           item={adding.item && { ...adding.item, whose: <Whose name={adding.name} code={codeOf(adding.employeeId)} /> }}
           title={(kind) => (adding.item ? t('drawer.addTitle', { item: adding.item.label }) : t(`row.title.${kind}`, { name: adding.name }))}
@@ -839,6 +852,7 @@ function EntriesPanel({ month, onUpload }: { month: RunMonth; onUpload: () => vo
           run={run}
           entry={items.find((item) => item.id === editing.id) ?? editing}
           entries={items}
+          name={nameOf(editing.employee_id)}
           onClose={() => setEditing(null)}
           onRefused={month.onStale}
           onStale={month.onEntryStale}
@@ -862,6 +876,7 @@ function EntriesPanel({ month, onUpload }: { month: RunMonth; onUpload: () => vo
       {removing ? (
         <DeleteEntryDialog
           entry={removing}
+          name={nameOf(removing.employee_id)}
           month={run.month}
           onClose={() => setRemoving(null)}
           onRefused={month.onStale}

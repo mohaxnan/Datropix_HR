@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { RiyalText } from './RiyalText';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 const CHOICES = ['CONFIRMED_SHEET', 'LIVE', 'NONE'] as const;
@@ -30,7 +31,7 @@ export function AttendanceSourceHelp({ upgradeOpen = false }: { upgradeOpen?: bo
         ))}
       </dl>
       <p id={id} className="text-muted-foreground">
-        {t('source.example')}
+        <RiyalText>{t('source.example')}</RiyalText>
       </p>
       <div className="relative overflow-x-auto rounded-input border border-border">
         <table className="w-full" aria-describedby={id}>

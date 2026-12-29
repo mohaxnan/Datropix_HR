@@ -3,6 +3,7 @@ import { Tooltip } from 'radix-ui';
 import { type ReactNode, useState } from 'react';
 import { focusRingClasses } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
+import { RiyalText } from '../RiyalText';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 
 export interface RowNotes {
@@ -30,7 +31,7 @@ export function RowNote({ name, notes: { money, general, facts } }: { name: stri
   const list = (items: readonly string[], look?: string) =>
     items.map((text) => (
       <li key={text} className={look}>
-        {text}
+        <RiyalText>{text}</RiyalText>
       </li>
     ));
   return (

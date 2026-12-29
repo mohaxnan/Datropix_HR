@@ -16,6 +16,7 @@ import { ENTRY_KINDS, type EntryKind, type PayLine, type Payslip, type RunEntry 
 import { Sar } from './payrollUi';
 import { AddEntryButton } from './RunTableEntries';
 import type { UncalculatedChanges } from './runEntries';
+import { RiyalText } from './RiyalText';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { WorkDaysSection } from './WorkDays';
 
@@ -229,7 +230,7 @@ export function Lines({
         <thead className="sr-only">
           <tr>
             <th scope="col">{t('payslip.item')}</th>
-            <th scope="col">{t('payslip.amount')}</th>
+            <th scope="col"><RiyalText>{t('payslip.amount')}</RiyalText></th>
           </tr>
         </thead>
         <tbody>

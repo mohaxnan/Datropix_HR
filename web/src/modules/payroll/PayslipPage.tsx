@@ -22,6 +22,7 @@ import { CarriedForwardSection, DamageLineNote } from './CarriedForward';
 import { carriedOf, formatHours, linesOfKind, warningText } from './payrollModel';
 import type { PayLine } from './payrollTypes';
 import { Sar, useLegalEntities, useLineLabel } from './payrollUi';
+import { RiyalText } from './RiyalText';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { CorrectionPaperButton, PayslipCorrectionsSection } from './PayslipCorrections';
 import { useLeftPayslip } from './returnToRow';
@@ -92,7 +93,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
           <tr>
             <th scope="col" className="py-1.5 text-start font-medium">{t('payslip.item')}</th>
             <th scope="col" className="py-1.5 text-start font-medium">{t('payslip.quantity')}</th>
-            <th scope="col" className="py-1.5 text-end font-medium">{t('payslip.amount')}</th>
+            <th scope="col" className="py-1.5 text-end font-medium"><RiyalText>{t('payslip.amount')}</RiyalText></th>
           </tr>
         </thead>
         <tbody>

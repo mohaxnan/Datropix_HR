@@ -14,6 +14,7 @@ import { payrollApi } from './payrollApi';
 import { carriedOf, itemKey, linesOfKind } from './payrollModel';
 import type { ComparisonItem, PayLine, PayrollRun, Payslip, RunComparison, RunEntry } from './payrollTypes';
 import { Sar } from './payrollUi';
+import { RiyalText } from './RiyalText';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { WorkDaysSection } from './WorkDays';
 
@@ -262,7 +263,7 @@ export function TotalPanel({
           <thead className="sr-only">
             <tr>
               <th scope="col">{t('payslip.item')}</th>
-              <th scope="col">{t('payslip.amount')}</th>
+              <th scope="col"><RiyalText>{t('payslip.amount')}</RiyalText></th>
             </tr>
           </thead>
           <tbody>

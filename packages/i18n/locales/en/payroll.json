@@ -3778,7 +3778,8 @@
       "unknown": "No answer came for one of the changes, so we do not know whether it was saved. Load the loan again to see its schedule before you repeat it.",
       "denied": "You are not allowed to edit this loan.",
       "signedOut": "Your session ended. Sign in again.",
-      "failed": "The change couldn't be saved."
+      "failed": "The change couldn't be saved.",
+      "gone": "This loan is not available to you any more: it was deleted, or your permissions changed. What was left is not saved."
     },
     "history": "Who changed what, and when",
     "historyFailed": "The loan history couldn't be loaded.",
@@ -3799,6 +3800,30 @@
       "after": "The last month ({{month}}) becomes {{amount}} SAR."
     },
     "doubtList": "Not known whether saved:",
-    "readAgain": "Load the loan again"
+    "readAgain": "Load the loan again",
+    "readAgainFailed": "The loan could not be loaded again. Try once more."
+  },
+  "unread": {
+    "done": "I have read this",
+    "loan": {
+      "title": "Loan of {{name}}: not every change was saved",
+      "stale": "The loan schedule changed after you opened it.",
+      "staleBy": "{{name}} changed the loan schedule after you opened it.",
+      "unknown": "No answer came for one of the changes, so we do not know whether it was saved.",
+      "moved": "The loan closed before you saved, because the run changed or could not be read.",
+      "next": "Open the page of the loan to see its schedule now, then repeat what was not saved if it is still needed.",
+      "open": "Open the page of the loan"
+    },
+    "entry": {
+      "add": "“{{item}}” was not added for {{name}}",
+      "edit": "The change of “{{item}}” for {{name}} was not saved",
+      "delete": "“{{item}}” of {{name}} was not deleted",
+      "doubt": "We do not know whether the change of “{{item}}” for {{name}} was saved",
+      "changed": "Somebody else changed this item after you opened it.",
+      "gone": "Somebody else deleted this item.",
+      "unknown": "No answer came to the save.",
+      "failed": "The change couldn't be saved.",
+      "next": "Check the items of the run as they are now, then repeat what was not saved if it is still needed."
+    }
   }
 }

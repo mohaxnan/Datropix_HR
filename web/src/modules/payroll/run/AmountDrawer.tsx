@@ -196,6 +196,7 @@ export function AmountDrawer({
           editing={items.find((entry) => entry.id === editing.id) ?? editing}
           fixedKind
           source="TABLE_CELL"
+          name={person.name}
           title={() => t('drawer.editTitle', { item: label })}
           submitLabel={() => t('edit.save')}
           onClose={() => setEditing(null)}
@@ -210,6 +211,7 @@ export function AmountDrawer({
       {removing ? (
         <DeleteEntryDialog
           entry={removing}
+          name={person.name}
           month={run.month}
           source="TABLE_CELL"
           onClose={() => setRemoving(null)}

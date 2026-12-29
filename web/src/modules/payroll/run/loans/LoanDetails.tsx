@@ -18,6 +18,8 @@ import { useLoansTranslation } from '@/modules/loans/useLoansTranslation';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import type { PayrollRun } from '../../payrollTypes';
 import { Sar } from '../../payrollUi';
+import { RiyalText } from '../../RiyalText';
+import { type Unread, useUnread } from '../../unread';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { type Fact, FactRows, SideDrawer } from '../SideDrawer';
 import { type LoanChange, type Staged, applyAll, lastMonth, planOf, withChange, withoutChange } from './loanPlan';
@@ -35,6 +37,8 @@ interface Partly {
   rest: LoanChange[];
   kept: boolean;
   why: string;
+  /** The same for the page, when the drawer has closed by itself: there no schedule stands under it. */
+  whyOnPage: string;
   /** No answer came, and the loan could not be read since: whether this one was saved is not known. */
   doubt?: LoanChange;
 }
@@ -50,6 +54,7 @@ export function LoanDetails({
   loan,
   run,
   whose,
+  name,
   own,
   editable,
   firstTab,
@@ -61,6 +66,8 @@ export function LoanDetails({
   loan: Loan;
   run: PayrollRun;
   whose: ReactNode;
+  /** His name, for what is said about him outside the drawer. */
+  name: string;
   own: boolean;
   /** False once the run is sent, for a closed loan, for one's own, and without the right: then it is only read. */
   editable: boolean;
@@ -74,7 +81,6 @@ export function LoanDetails({
 }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
-  const changeText = useChangeText();
   const refusalText = useRefusalText();
   const whyText = useWhy();
   const ids = useId();
@@ -87,6 +93,8 @@ export function LoanDetails({
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
   const [partly, setPartly] = useState<Partly | null>(null);
+  /** The loan could not be read again after a lost answer. */
+  const [readFailed, setReadFailed] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [revision, setRevision] = useState(0);
   const resultRef = useRef<HTMLDivElement>(null);
@@ -96,6 +104,32 @@ export function LoanDetails({
   const next = applyAll(stored, changes);
   const plan = next.ok ? next.plan : stored;
   const tooLong = [...reason.trim()].length > REASON_MAX;
+
+  /** For the page, if the run is read again without this person and the drawer closes by itself (q974-13). */
+  const forPage = (message: Partly): Unread => ({
+    title: t('unread.loan.title', { name }),
+    body: (
+      <>
+        <p>{message.whyOnPage}</p>
+        <Lists {...message} />
+        <p>{t('unread.loan.next')}</p>
+        <Button asChild variant="outline" size="sm" className="w-fit max-md:h-11">
+          <Link href={LOANS_PATHS.loan(loan.id)}>
+            {t('unread.loan.open')}
+            <ExternalLinkIcon aria-hidden="true" />
+          </Link>
+        </Button>
+      </>
+    ),
+  });
+  const notSaved = (rest: LoanChange[], why: string): Partly => ({ saved: [], rest, kept: false, why, whyOnPage: why });
+  const unread = useUnread(
+    saving ? null : partly ? forPage(partly) : lost.length > 0 ? forPage(notSaved(lost, t('runLoans.closedMeanwhile'))) : changes.length > 0 ? forPage(notSaved(changes, t('unread.loan.moved'))) : null,
+  );
+  const close = () => {
+    unread.read();
+    onClose();
+  };
 
   function take(result: Staged) {
     setRefused(result.ok ? null : refusalText(result.code));
@@ -120,10 +154,13 @@ export function LoanDetails({
       return;
     }
     // After somebody else's change nobody is asked to save again what he chose on the old schedule.
-    const kept = result.stop.reason !== 'stale' && result.stop.reason !== 'unknown' && applyAll(planOf(result.loan), result.rest).ok;
+    const kept = !['stale', 'unknown', 'gone'].includes(result.stop.reason) && applyAll(planOf(result.loan), result.rest).ok;
     setWaiting(kept ? result.rest : []);
     const doubt = result.stop.reason === 'unknown' ? result.rest[0] : undefined;
-    setPartly({ saved: result.saved, rest: doubt ? result.rest.slice(1) : result.rest, kept, why: whyText(result), doubt });
+    const message: Partly = { saved: result.saved, rest: doubt ? result.rest.slice(1) : result.rest, kept, ...whyText(result), doubt };
+    setPartly(message);
+    setReadFailed(null);
+    unread.late(forPage(message));
     onSaved(null);
     requestAnimationFrame(() => resultRef.current?.focus());
   }
@@ -131,9 +168,10 @@ export function LoanDetails({
   /** After a lost answer: nothing is chosen on a schedule that may be another one by now. */
   async function readAgain() {
     setSaving(true);
+    setReadFailed(null);
     const fresh = await callApi(() => loansApi.get(client, loan.id));
     setSaving(false);
-    if (!fresh.ok) return;
+    if (!fresh.ok) return setReadFailed(t(fresh.failure.code === 'NOT_FOUND' ? 'runLoans.why.gone' : 'runLoans.readAgainFailed'));
     onLoan(fresh.data);
     onSaved(null);
     setRevision((n) => n + 1);
@@ -146,7 +184,7 @@ export function LoanDetails({
       title={t(editable ? 'runLoans.edit' : 'runLoans.details')}
       back
       locked={saving}
-      onClose={() => (changes.length > 0 ? setLeaving(true) : onClose())}
+      onClose={() => (changes.length > 0 ? setLeaving(true) : close())}
       action={
         changes.length > 0 ? (
           <Button type="button" className="ms-auto max-md:h-11" disabled={saving || tooLong} onClick={() => void save()}>
@@ -181,8 +219,8 @@ export function LoanDetails({
       </div>
       <div id={`${ids}-panel`} role="tabpanel" aria-labelledby={`${ids}-${tab}`} className="flex flex-col gap-4">
         <div ref={resultRef} tabIndex={-1} className="flex flex-col gap-3 outline-none empty:hidden">
-          {partly ? <NotAllSaved {...partly} describe={changeText} onReadAgain={saving ? null : () => void readAgain()} /> : null}
-          {lost.length > 0 && !partly ? <NotAllSaved saved={[]} rest={lost} kept={false} why={t('runLoans.closedMeanwhile')} describe={changeText} onReadAgain={null} /> : null}
+          {partly ? <NotAllSaved {...partly} readFailed={readFailed} onReadAgain={saving ? null : () => void readAgain()} /> : null}
+          {lost.length > 0 && !partly ? <NotAllSaved {...notSaved(lost, t('runLoans.closedMeanwhile'))} readFailed={null} onReadAgain={null} /> : null}
         </div>
         {run.needs_recalculation && (editable || partly !== null) ? <InlineMessage tone="warning">{t('runLoans.outdated')}</InlineMessage> : null}
         {tab === 'info' ? (
@@ -226,7 +264,7 @@ export function LoanDetails({
           onClose={() => setLeaving(false)}
           onSubmit={() => {
             setLeaving(false);
-            onClose();
+            close();
             return false;
           }}
         />
@@ -240,46 +278,62 @@ function useWhy() {
   const { t } = usePayrollTranslation();
   const { t: tLoans } = useLoansTranslation();
   const pick = usePick();
-  return ({ loan, stop }: SaveResult): string => {
-    if (!stop) return '';
+  const both = (why: string, whyOnPage = why) => ({ why, whyOnPage });
+  return ({ loan, stop }: SaveResult): Pick<Partly, 'why' | 'whyOnPage'> => {
+    if (!stop) return both('');
     if (stop.reason === 'stale') {
       const by = loan.last_month_change?.by;
-      return by ? t('runLoans.why.staleBy', { name: pick(by.full_name_ar, by.full_name_en) }) : t('runLoans.why.stale');
+      const name = by && pick(by.full_name_ar, by.full_name_en);
+      return name ? both(t('runLoans.why.staleBy', { name }), t('unread.loan.staleBy', { name })) : both(t('runLoans.why.stale'), t('unread.loan.stale'));
     }
-    if (stop.reason === 'unknown') return t('runLoans.why.unknown');
+    if (stop.reason === 'unknown') return both(t('runLoans.why.unknown'), t('unread.loan.unknown'));
+    if (stop.reason === 'gone') return both(t('runLoans.why.gone'));
     const key = refusalKey(stop.failure);
-    if (key) return tLoans(key);
-    return t(stop.failure.kind === 'denied' ? 'runLoans.why.denied' : stop.failure.kind === 'unauthenticated' ? 'runLoans.why.signedOut' : 'runLoans.why.failed');
+    if (key) return both(tLoans(key));
+    return both(t(stop.failure.kind === 'denied' ? 'runLoans.why.denied' : stop.failure.kind === 'unauthenticated' ? 'runLoans.why.signedOut' : 'runLoans.why.failed'));
   };
 }
 
 /** Exactly what was saved and what was not. */
-function NotAllSaved({ saved, rest, kept, why, doubt, describe, onReadAgain }: Partly & { describe: (change: LoanChange) => string; onReadAgain: (() => void) | null }) {
+function Lists({ saved, rest, doubt }: Pick<Partly, 'saved' | 'rest' | 'doubt'>) {
   const { t } = usePayrollTranslation();
+  const describe = useChangeText();
   const list = (title: string, changes: LoanChange[]) =>
     changes.length > 0 ? (
       <div>
         <p className="font-semibold">{title}</p>
         <ul className="list-disc ps-5">
           {changes.map((change) => (
-            <li key={change.id}>{describe(change)}</li>
+            <li key={change.id}>
+              <RiyalText>{describe(change)}</RiyalText>
+            </li>
           ))}
         </ul>
       </div>
     ) : null;
   return (
+    <>
+      {list(t('runLoans.savedList'), saved)}
+      {doubt ? list(t('runLoans.doubtList'), [doubt]) : null}
+      {list(t('runLoans.notSavedList'), rest)}
+    </>
+  );
+}
+
+function NotAllSaved({ kept, why, doubt, readFailed, onReadAgain, ...lists }: Partly & { readFailed: string | null; onReadAgain: (() => void) | null }) {
+  const { t } = usePayrollTranslation();
+  return (
     <InlineMessage tone="danger" role="alert">
       <div className="flex flex-col gap-2">
         <p>{why}</p>
-        {list(t('runLoans.savedList'), saved)}
-        {doubt ? list(t('runLoans.doubtList'), [doubt]) : null}
-        {list(t('runLoans.notSavedList'), rest)}
+        <Lists {...lists} doubt={doubt} />
         {kept ? <p>{t('runLoans.keptHint')}</p> : null}
         {doubt ? (
           <Button type="button" size="sm" variant="outline" className="w-fit max-md:h-11" disabled={onReadAgain === null} onClick={() => onReadAgain?.()}>
             {t('runLoans.readAgain')}
           </Button>
         ) : null}
+        {readFailed ? <p className="font-semibold">{readFailed}</p> : null}
       </div>
     </InlineMessage>
   );
@@ -372,7 +426,7 @@ function History({ loanId, revision }: { loanId: string; revision: number }) {
               {entry.actor ? <p className="font-semibold wrap-anywhere">{pick(entry.actor.full_name_ar, entry.actor.full_name_en)}</p> : null}
               <p className="text-muted-foreground">{dates.instant(entry.at)}</p>
               <p className="wrap-anywhere">
-                {entry.kind === 'POSTPONED' && entry.month && entry.to_month ? t('runLoans.moved', { month: monthLabel(entry.month), to: monthLabel(entry.to_month) }) : sentence(entry)}
+                {entry.kind === 'POSTPONED' && entry.month && entry.to_month ? t('runLoans.moved', { month: monthLabel(entry.month), to: monthLabel(entry.to_month) }) : <RiyalText>{sentence(entry)}</RiyalText>}
               </p>
               {entry.reason ? <p className="wrap-anywhere text-muted-foreground">{t('runLoans.because', { reason: entry.reason })}</p> : null}
             </li>

@@ -8,7 +8,10 @@ import { SaudiRiyalIcon } from 'lucide-react';
 export function Riyal({ amount, unit }: { /** The formatted number. */ amount: string; unit: string }) {
   return (
     <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums ltr:flex-row-reverse">
-      <bdi dir="ltr">{amount}</bdi>{' '}
+      {/* Its line is the line of the text around it, also when the symbol comes first. */}
+      <bdi dir="ltr" className="self-baseline">
+        {amount}
+      </bdi>{' '}
       <SaudiRiyalIcon data-slot="riyal" size="1em" className="shrink-0" aria-hidden="true" />
       <span className="sr-only">{unit}</span>
     </span>

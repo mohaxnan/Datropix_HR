@@ -201,6 +201,24 @@ describe('stopping a salary (T-0278 S3)', () => {
     expect(await bar()).toBeInTheDocument();
   });
 
+  it('paid again from the list of those left out: the list closes, and the page says it', async () => {
+    const api = await setup();
+    await order(api);
+    calculate(api.db, api.run);
+    leaveOut(api.db, api.run.id, api.paid[1]!.id, 'SALARY_HELD');
+    const { user } = api.show();
+    await user.click(await screen.findByRole('button', { name: /^الموظفون المستبعدون/ }));
+    const list = await drawer('الموظفون المستبعدون');
+    await user.click(await list.findByRole('button', { name: `إعادة (${api.name(1)})` }));
+    const release = await drawer('إنهاء الحجز على الراتب');
+    await user.type(release.getByRole('textbox', { name: /^السبب|^سبب/ }), 'انتهى أمر المحكمة');
+    await waitFor(() => expect(release.getByRole('button', { name: 'أوقف الحجز' })).toBeEnabled());
+    await user.click(release.getByRole('button', { name: 'أوقف الحجز' }));
+    await user.click((await drawer('إنهاء الحجز على الراتب')).getByRole('button', { name: 'إغلاق' }));
+    expect(await screen.findByText(/^انتهى الحجز\. ما حجزته/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
   it('held since the calculation: no second form, and the way to end the one there is', async () => {
     const api = await setup();
     await order(api);
@@ -476,6 +494,39 @@ describe('one amount', () => {
     expect(screen.getByRole('dialog', { name: 'فاتورة هاتف' })).toContainElement(document.activeElement as HTMLElement);
   });
 
+  it.each([
+    ['a change', 'تعديل', 'احفظ التعديل', 'لم يُحفظ تعديل'],
+    ['a deletion', 'حذف', 'حذف', 'لم يُحذف'],
+  ])('%s refused while he left the run: the drawer closes, and the page says what was not saved (q974-13)', async (_case, open, save, title) => {
+    const refuse = (db: PayrollDb) => {
+      const run = db.runs.find((one) => one.month === monthOf(todayCivilDate()))!;
+      run.status = 'LOCKED';
+      run.calculated_at = '2031-01-01T00:00:00Z';
+      db.payslips.set(run.id, db.payslips.get(run.id)!.filter((one) => !one.lines.some(({ code }) => code === 'PHONE_BILL')));
+      return HttpResponse.json({ error: { code: 'CONFLICT', message: 'x', request_id: null, details: [{ field: 'status', code: 'RUN_NOT_OPEN' }] } }, { status: 409 });
+    };
+    const api = await setup({ entries: [{ who: 1 }], extra: (db) => [http.patch('*/v1/payroll/runs/:id/entries/:entry', () => refuse(db)), http.delete('*/v1/payroll/runs/:id/entries/:entry', () => refuse(db))] });
+    const { user } = api.show();
+    await user.click((await api.row(1)).getByRole('button', { name: /^50\.00 .*\(فاتورة هاتف، / }));
+    const panel = await drawer('فاتورة هاتف');
+    await user.click(panel.getByRole('button', { name: open }));
+    const form = within(screen.getAllByRole('dialog').at(-1)!);
+    if (open === 'تعديل') {
+      await user.clear(form.getByLabelText(/^المبلغ/));
+      await user.type(form.getByLabelText(/^المبلغ/), '70');
+    }
+    await user.type(form.getByLabelText(/^سبب|^السبب/), 'خطأ في الإدخال');
+    await user.click(form.getByRole('button', { name: save }));
+    const message = await waitFor(() => (expect(document.querySelector('[data-unread]')).not.toBeNull(), document.querySelector<HTMLElement>('[data-unread]')!));
+    expect(message).toHaveTextContent(title);
+    expect(message).toHaveTextContent(api.name(1));
+    expect(message).toHaveTextContent('تغيّرت حالة المسير');
+    expect(message).toHaveTextContent('راجع بنود المسير كما هي الآن');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.click(within(message).getByRole('button', { name: 'قرأتها' }));
+    expect(document.querySelector('[data-unread]')).toBeNull();
+  });
+
   it('a penalty is not changed here: it opens its violation, for who may read it', async () => {
     const api = await setup();
     const first = api.show();
@@ -650,7 +701,7 @@ describe('on a phone, where the table has no column for an item', () => {
     await user.click((await api.row(1)).getByRole('button', { name: /^أضف: حسم/ }));
     const form = within(await screen.findByRole('dialog'));
     await user.type(form.getByLabelText(/^المبلغ/), '1250.5');
-    expect(form.getByText('المبلغ الذي سيُحفظ: 1,250.50 ر.س')).toBeInTheDocument();
+    expect(form.getByText(/^المبلغ الذي سيُحفظ/)).toHaveTextContent('المبلغ الذي سيُحفظ: 1,250.50 ر.س');
     await user.clear(form.getByLabelText(/^المبلغ/));
     await user.type(form.getByLabelText(/^المبلغ/), '12,50');
     expect(form.queryByText(/^المبلغ الذي سيُحفظ/)).toBeNull();

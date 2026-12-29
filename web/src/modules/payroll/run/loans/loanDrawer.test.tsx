@@ -157,7 +157,7 @@ describe('the schedule while the run is open', () => {
     expect(api.long.schedule_version).toBe(5);
     expect(api.run.needs_recalculation).toBe(true);
     expect(await panel.findByText(/يدخل في المسير حين تعيد حسابه/)).toBeInTheDocument();
-    expect(await panel.findByText(`تُخطّي ${label(NOW)}: انتقل قسطه 500.00 ر.س إلى ${label(at(18))}.`)).toBeInTheDocument();
+    expect(await panel.findByText(new RegExp(`^تُخطّي ${label(NOW)}: انتقل قسطه`))).toHaveTextContent(`تُخطّي ${label(NOW)}: انتقل قسطه 500.00 ر.س إلى ${label(at(18))}.`);
     expect(panel.getAllByText('السبب: اتفقنا مع الموظف')).toHaveLength(4);
   });
 
@@ -433,6 +433,92 @@ describe('what is not saved is never claimed', () => {
     expect(panel.getByRole('button', { name: `إزالة: تخطّي ${label(at(18))}` })).toBeInTheDocument();
     await user.click(panel.getByRole('button', { name: 'حفظ التغييرين' }));
     expect(lists(await panel.findByRole('alert'))).toEqual([['حُفظ:', `تخطّي ${label(at(2))}`], ['لم يُحفظ:', `تخطّي ${label(at(18))}`]]);
+  });
+
+  it.each([
+    ['a 404 without details', 404, 'NOT_FOUND'],
+    ['a 409 without details', 409, 'CONFLICT'],
+    ['a 429', 429, 'RATE_LIMITED'],
+  ])('%s of our server is a refusal: not saved is said, also when the loan cannot be read then (q975-1)', async (_case, status, code) => {
+    let refusing = false;
+    const api = await setup({
+      extra: () => [http.post('*/v1/loans/:id/change-amount', () => ((refusing = true), refuse(status, code, []))), http.get('*/v1/loans/:id', () => (refusing ? refuse(404, 'NOT_FOUND', []) : undefined))],
+    });
+    const { user, panel } = await three(api);
+    await user.click(panel.getByRole('button', { name: 'حفظ 3 تغييرات' }));
+    const alert = await panel.findByRole('alert');
+    expect(alert).toHaveTextContent('لم تعد هذه السلفة متاحة لك');
+    expect(lists(alert).map(([title]) => title)).toEqual(['حُفظ:', 'لم يُحفظ:']);
+    expect(panel.queryByRole('button', { name: 'تحميل السلفة من جديد' })).toBeNull();
+  });
+
+  it.each([500, 503])('a %i of our server, and the loan cannot be read: not known; a failed "load again" is said (q975-1)', async (status) => {
+    let dead = false;
+    const api = await setup({
+      extra: () => [http.post('*/v1/loans/:id/change-amount', () => ((dead = true), refuse(status, 'INTERNAL', []))), http.get('*/v1/loans/:id', () => (dead ? HttpResponse.error() : undefined))],
+    });
+    const { user, panel } = await three(api);
+    await user.click(panel.getByRole('button', { name: 'حفظ 3 تغييرات' }));
+    const alert = await panel.findByRole('alert');
+    expect(lists(alert).at(-1)![0]).toBe('لا يُعرف هل حُفظ:');
+    await user.click(panel.getByRole('button', { name: 'تحميل السلفة من جديد' }));
+    expect(await panel.findByText('تعذّر تحميل السلفة من جديد. حاول مرة أخرى.')).toBeInTheDocument();
+    dead = false;
+    await user.click(panel.getByRole('button', { name: 'تحميل السلفة من جديد' }));
+    await waitFor(() => expect(panel.queryByRole('alert')).toBeNull());
+  });
+
+  describe('when the drawer closes by itself, the page keeps saying it (q974-13)', () => {
+    /** While the second change is sent somebody else calculates the run again: `then` = what the page finds. */
+    async function closing(then: 'he is not in the run' | 'the payslips cannot be read') {
+      let failing = false;
+      let calls = 0;
+      const api = await setup({
+        extra: ({ payroll }) => [
+          http.get('*/v1/payroll/runs/:id/payslips', () => (failing ? HttpResponse.json({}, { status: 500 }) : undefined)),
+          http.post('*/v1/loans/:id/skipped-months', () => {
+            if (++calls !== 2) return undefined;
+            const run = payroll.runs.find((one) => one.month === NOW)!;
+            calculate(payroll, run);
+            run.calculated_at = '2031-01-01T00:00:00Z';
+            if (then === 'he is not in the run') payroll.payslips.set(run.id, payroll.payslips.get(run.id)!.filter((one) => one.employee_id !== api.person.id));
+            else failing = true;
+            return refuse(409, 'CONFLICT', [{ field: 'month', code: 'PAYROLL_BUSY' }]);
+          }),
+        ],
+      });
+      const { user, panel } = await three(api);
+      await user.click(panel.getByRole('button', { name: 'حفظ 3 تغييرات' }));
+      return { api, user, message: await waitFor(() => (expect(document.querySelector('[data-unread]')).not.toBeNull(), document.querySelector<HTMLElement>('[data-unread]')!)) };
+    }
+
+    it.each(['he is not in the run', 'the payslips cannot be read'] as const)('%s', async (then) => {
+      const { api, user, message } = await closing(then);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(message).toHaveTextContent(`سلفة ${api.person.full_name_ar}: لم تُحفظ كل التغييرات`);
+      expect(message).toHaveTextContent('انتظر لحظة ثم حاول مرة أخرى');
+      expect(lists(message)).toEqual([
+        ['حُفظ:', `تخطّي ${label(NOW)}`],
+        ['لم يُحفظ:', `تخطّي ${label(at(2))}`, `قسط ${label(at(1))} يصبح 300.00 ر.س`],
+      ]);
+      expect(message).toHaveTextContent('افتح صفحة السلفة لترى جدولها الآن');
+      expect(within(message).getByRole('link', { name: 'افتح صفحة السلفة' })).toHaveAttribute('href', expect.stringContaining(api.long.id));
+      await waitFor(() => expect(message).toHaveFocus());
+      // Until it is read, and not a moment longer.
+      await user.click(within(message).getByRole('button', { name: 'قرأتها' }));
+      expect(document.querySelector('[data-unread]')).toBeNull();
+    });
+  });
+
+  it('read in the drawer and closed by hand: the page does not repeat it', async () => {
+    const api = await setup({ extra: () => [http.post('*/v1/loans/:id/change-amount', () => refuse(409, 'CONFLICT', [{ field: 'month', code: 'PAYROLL_BUSY' }]))] });
+    const { user, panel } = await three(api);
+    await user.click(panel.getByRole('button', { name: 'حفظ 3 تغييرات' }));
+    await panel.findByRole('alert');
+    await user.click(panel.getByRole('button', { name: 'عودة' }));
+    await user.click((await drawer('إغلاق دون حفظ؟')).getByRole('button', { name: 'إغلاق دون حفظ' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'تعديل السلفة' })).toBeNull());
+    expect(document.querySelector('[data-unread]')).toBeNull();
   });
 
   it('the run is sent meanwhile: the buttons go, and what was chosen is said to be not saved', async () => {

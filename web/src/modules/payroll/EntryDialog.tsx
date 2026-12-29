@@ -48,6 +48,8 @@ import { MAX_PEOPLE_AN_ENTRY, peopleAt } from './runSelectionModel';
 import { entryText, useLineLabel } from './payrollUi';
 import { useSheetOvertime } from './runAttendance';
 import { useClearedErrors } from './useClearedErrors';
+import { RiyalText } from './RiyalText';
+import { type Unread, useUnread } from './unread';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 /** A save whose answer never came: the item may be stored although the form says it failed. */
@@ -134,6 +136,7 @@ export function EntryDialog({
   source,
   drawer = false,
   item,
+  name,
 }: {
   /** The month the entry goes to; null while none is chosen (employee's file only). */
   run: PayrollRun | null;
@@ -173,6 +176,8 @@ export function EntryDialog({
    * belongs to the entry besides (another name, days instead of an amount, files) is in the list of entries.
    */
   item?: { code: string; label: string; whose: ReactNode };
+  /** Whose entry it is, for the page when the form closes by itself. */
+  name?: string;
 }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
@@ -275,7 +280,10 @@ export function EntryDialog({
     setSaving(false);
     const { details, code: failed } = outcome.failure;
     const gone = failed === 'NOT_FOUND';
-    if (gone || details.some((detail) => detail.code === 'STALE_VERSION')) {
+    const stale = gone || details.some((detail) => detail.code === 'STALE_VERSION');
+    // The drawer behind may be gone by now, and this form with it.
+    unread.late(notSaved({ reason: entryRefusalOf(details), meanwhile: stale ? (gone ? 'gone' : 'changed') : null, failure: outcome.failure }));
+    if (stale) {
       setMeanwhile(gone ? 'gone' : 'changed');
       onStale?.();
       return false;
@@ -489,6 +497,17 @@ export function EntryDialog({
   const alsoOnSheet = !fromSheet ? [] : (people ? group : [values.employee_id]).filter((id) => (fromSheet.get(id) ?? 0) > 0);
   const namesOf = (ids: readonly string[]) => ids.map((id) => people?.get(id) ?? '').join(t('common.comma'));
 
+  /** For the page, if this form closes by itself (q974-13). */
+  const notSaved = (now: { reason: EntryRefusal | null; meanwhile: 'changed' | 'gone' | null; failure: ApiFailure | null }) =>
+    entryNotSaved(t, {
+      ...now,
+      what: editing ? 'edit' : 'add',
+      name: name ?? (people ? namesOf(group) : ''),
+      item: editing ? lineLabel(editing) : overtime ? t('kind.OVERTIME') : (item?.label ?? shownName),
+      month,
+    });
+  const unread = useUnread(!saving && (refusal || meanwhile || failure) ? notSaved({ reason: refusal?.reason ?? null, meanwhile, failure }) : null);
+
   const Form = drawer ? DrawerForm : FormDialog;
   const amountError = errors.amount ? t(item && !values.amount.trim() ? 'drawer.amountError' : errors.amount) : undefined;
   return (
@@ -501,7 +520,11 @@ export function EntryDialog({
       denied={t('amountsRight.denied')}
       hasErrors={Object.values(errors).some(Boolean)}
       // The entry is stored: closing is not a cancel any more.
-      onClose={() => (saved ? void leave(saved.entry, saved.run) : onClose(lost !== null || unsure))}
+      onClose={() => {
+        unread.read();
+        if (saved) void leave(saved.entry, saved.run);
+        else onClose(lost !== null || unsure);
+      }}
       hideCancel={saved !== null}
       onSubmit={submit}
       submitDisabled={unchanged}
@@ -552,7 +575,7 @@ export function EntryDialog({
           ) : null}
           {editing && meanwhile ? (
             <InlineMessage tone="warning" role="alert">
-              {meanwhile === 'gone' ? t('edit.gone') : t('edit.changed', { item: [lineLabel(editing), entryText(editing, t), editing.note].filter(Boolean).join(t('common.comma')) })}
+              {meanwhile === 'gone' ? t('edit.gone') : <RiyalText>{t('edit.changed', { item: [lineLabel(editing), entryText(editing, t), editing.note].filter(Boolean).join(t('common.comma')) })}</RiyalText>}
             </InlineMessage>
           ) : null}
           {refusal?.reason === 'closed' ? (
@@ -661,7 +684,7 @@ export function EntryDialog({
           {/* What was understood, before it is saved. Always mounted, so a screen reader announces it. */}
           {!overtime && !inDays ? (
             <p role="status" className="-mt-2 text-sm text-muted-foreground empty:hidden">
-              {understood === null ? null : t('drawer.understood', { amount: understood })}
+              {understood === null ? null : <RiyalText>{t('drawer.understood', { amount: understood })}</RiyalText>}
             </p>
           ) : null}
           {/*
@@ -750,11 +773,13 @@ export function EntryDialog({
         ) : preview && !item ? (
           <InlineMessage tone="info">
             <p className="font-semibold">{t('add.before')}</p>
-            <p>{preview}</p>
+            <p>
+              <RiyalText>{preview}</RiyalText>
+            </p>
             {people ? (
               <p className="font-semibold">
                 {t('many.each', { count: group.length })}{' '}
-                {amount !== null && !overtime ? t('many.total', { amount: formatSar(amount * group.length) }) : null}
+                {amount !== null && !overtime ? <RiyalText>{t('many.total', { amount: formatSar(amount * group.length) })}</RiyalText> : null}
               </p>
             ) : null}
           </InlineMessage>
@@ -765,6 +790,30 @@ export function EntryDialog({
       </div>
     </Form>
   );
+}
+
+const NO_ANSWER: readonly string[] = ['NETWORK', 'INTERNAL', 'SERVICE_UNAVAILABLE'];
+
+/** What the page says of an entry when its form has closed by itself: what was not saved, for whom, why, and what to do. */
+function entryNotSaved(
+  t: ReturnType<typeof usePayrollTranslation>['t'],
+  { what, name, item, month, reason, meanwhile, failure }: { what: 'add' | 'edit' | 'delete'; name: string; item: string; month: string; reason: EntryRefusal | null; meanwhile: 'changed' | 'gone' | null; failure: ApiFailure | null },
+): Unread {
+  const doubt = !reason && !meanwhile && !!failure && NO_ANSWER.includes(failure.code);
+  const why = reason
+    ? t(reason === 'trial' ? 'trial.noEntries' : reason === 'notInRun' ? 'err.notInRun' : what === 'add' ? 'err.closedRun' : what === 'edit' ? 'edit.closed' : 'err.deleteClosed', { month })
+    : meanwhile
+      ? t(`unread.entry.${meanwhile}`)
+      : t(doubt ? 'unread.entry.unknown' : failure?.kind === 'denied' ? 'amountsRight.denied' : 'unread.entry.failed');
+  return {
+    title: t(doubt ? 'unread.entry.doubt' : `unread.entry.${what}`, { item, name: name || t('common.unknownEmployee') }),
+    body: (
+      <>
+        <p>{why}</p>
+        <p>{t('unread.entry.next')}</p>
+      </>
+    ),
+  };
 }
 
 /** What stops an entry for a group. Nothing was stored for anybody then, except with `storedBefore`. */
@@ -826,6 +875,7 @@ export function DeleteEntryDialog({
   onDeleted,
   onRefused,
   source,
+  name = '',
 }: {
   entry: RunEntry;
   /** `YYYY-MM` of the run. */
@@ -836,6 +886,7 @@ export function DeleteEntryDialog({
   onRefused?: () => void;
   /** As {@link EntryDialog}. */
   source?: EntrySource;
+  name?: string;
 }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
@@ -848,7 +899,11 @@ export function DeleteEntryDialog({
   const closed = !!failure && entryRefusalOf(failure.details) === 'closed';
   const trial = !!failure && entryRefusalOf(failure.details) === 'trial';
   // Somebody changed it after it was shown (q552-2): nothing is deleted, and the screen reads it again.
-  const changed = !!failure && failure.details.some(({ code }) => code === 'STALE_VERSION');
+  const isStale = ({ details }: ApiFailure) => details.some(({ code }) => code === 'STALE_VERSION');
+  const changed = !!failure && isStale(failure);
+  const notDeleted = (why: ApiFailure) =>
+    entryNotSaved(t, { what: 'delete', name, item: lineLabel(entry), month: monthLabel(month), reason: entryRefusalOf(why.details), meanwhile: isStale(why) ? 'changed' : null, failure: why });
+  const unread = useUnread(failure && !saving ? notDeleted(failure) : null);
 
   async function submit() {
     const unclear = reasonError(reason, 'delete');
@@ -864,8 +919,8 @@ export function DeleteEntryDialog({
       return false;
     }
     setFailure(outcome.failure);
-    const stale = outcome.failure.details.some(({ code }) => code === 'STALE_VERSION');
-    if (stale || entryRefusalOf(outcome.failure.details) === 'closed') onRefused?.();
+    unread.late(notDeleted(outcome.failure));
+    if (isStale(outcome.failure) || entryRefusalOf(outcome.failure.details) === 'closed') onRefused?.();
     return false;
   }
 
@@ -877,7 +932,10 @@ export function DeleteEntryDialog({
       failure={closed || changed || trial ? null : failure}
       denied={t('amountsRight.denied')}
       hasErrors={false}
-      onClose={onClose}
+      onClose={() => {
+        unread.read();
+        onClose();
+      }}
       onSubmit={submit}
       submitLabel={t('entries.remove')}
       submitVariant="destructive"
