@@ -81,6 +81,21 @@ deleted one, with its events oldest first: time, who (his employee record; null 
   Leave: on a confirmed day the request the sheet has, else the one approved now (`RunMonth::leaves_behind`, the rules of `leave_as_confirmed`);
   the amount is null when several requests share the line. Overtime, absence and lateness have no record here: see `facts.attendance`.
 
+## Change a salary from a date (src/salary.rs, T-0278 S0, migration 0127)
+`GET /v1/payroll/employees/{employee_id}/salary?on=` (the pay of a day, to fill the form) and
+`POST /v1/payroll/employees/{employee_id}/salary-changes` (contract pay + every recurring allowance from a date, reason 3-300).
+- One transaction: a row of `contract_pay_changes` (`people::pay_changes`), a SALARY_CHANGE line in the employment history, the
+  allowances (the old row ends the day before, a new one starts), the runs marked stale, one audit event `payroll.salary.change`.
+- **No day splitting.** A month is paid whole by what is in force on the person's last paid day of it, as for a new contract. A
+  change on the 15th therefore pays the whole month by the new pay.
+- **Closed months**: the date must lie after the last month whose run pays him and is sent, approved, locked or SKIPPED (409
+  `MONTH_CLOSED`, `time_locks::runs_paying`). Trial runs do not count.
+- **Later pay** (a later change, contract or allowance) stays: 409 `LATER_PAY_EXISTS` until `keep_later_changes`.
+- `expected_version` belongs to one date: read the salary again when the date changes.
+- Rights: `people.employee.write` + `payroll.run.read`, and `payroll.component.manage` when an allowance changes, company-wide. Never
+  one's own (409 `OWN_RECORD`).
+- Lock order: month order, pay components, employee, contracts, components, runs (`NOWAIT` → 409 `PAYROLL_BUSY`).
+
 ## Before the run, and the steps of the month (src/month.rs, T-0202)
 `GET /v1/payroll/months/check?legal_entity_id=&month=` (`payroll.run.read`): everyone whose salary would not be paid or not rightly,
 one entry per person with all reasons, what each does (`STOPS` / `CHANGES`) and where it is repaired (`place`, `record_id`).

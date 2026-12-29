@@ -76,6 +76,16 @@ contract block in `contracts/openapi.yaml`).
 - `drafts` (T-0210, migration 0053): half-entered people, sealed as one JSON, deleted 30 days after the last save. Never read that table elsewhere.
   A new field of `EmployeeInput` also belongs in `EmployeeDraftData`.
 
+## The pay of a contract on a day (`pay_changes`, T-0278 S0, migration 0127)
+- `contracts` holds the pay of the contract's FIRST day. A change from a date is a row of `contract_pay_changes` (insert-only, with
+  its reason). The pay on a day = the latest row that started by then; on the same date the later row (`change_no`) wins.
+- **Never read `basic_salary`, `housing_allowance` or `other_allowances` of `contracts` directly**: use the macros `join_pay_on!`,
+  `pay_columns!`, `pay_total!` with the day you mean, also from another module's port.
+- One contract stays one contract, so its type, dates, probation, renewals, reviews and end-of-service dates do not notice a raise.
+- `Contract` shows the pay of today and `pay_is_dated`. `PUT` of such a contract keeps the pay when the amounts come back
+  unchanged; other amounts are 409 `PAY_CHANGED_FROM_DATE`. A renewal starts with the pay of the last day of the old contract.
+- Lock order: the employee row, then his contracts. The rows are written by `payroll::salary` only (it also knows the closed months).
+
 ## Organization catalogues (T-0249, migration 0086)
 - `business_units` (names ar / en, optional code unique in the company, optional manager = an ACTIVE employee when set, on / off)
   and `grades` (names ar / en, optional code, `sort_order` 1–999 = the company's own ladder, ties allowed, on / off).
