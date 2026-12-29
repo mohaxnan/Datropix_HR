@@ -88,6 +88,8 @@ export const KNOWN_KINDS = [
   'EMAIL_DELIVERY_FAILING',
   // T-0265: to the employee who checks in himself, about his own shift (`state` = which of the four reminders).
   'PUNCH_REMINDER',
+  // T-0278: to whoever can confirm the attendance sheet of a legal entity: payroll waits for it.
+  'ATTENDANCE_SHEET_REMINDER',
 ] as const satisfies ReadonlyArray<Notification['kind']>;
 
 /** The profile tab a notification opens (`?tab=` of `/people/employees/<id>`). */
@@ -156,6 +158,8 @@ export function notificationHref(
       // T-0148: the task page; it answers 404 to anyone who may not read the task.
       return `/tasks/${n.entity_id}`;
     case 'ATTENDANCE_SHEET':
+      // To whoever confirms: the sheet of that legal entity and month (T-0278).
+      if (n.kind === 'ATTENDANCE_SHEET_REMINDER') return TIME_PATHS.sheet(n.params.legal_entity_id ?? n.legal_entity?.id, n.params.period);
       // T-0149: his own month, never the sheet of the entity.
       return n.params.period ? `${TIME_PATHS.attendance}?month=${encodeURIComponent(n.params.period)}` : TIME_PATHS.attendance;
     case 'SCHEDULE':
@@ -319,6 +323,9 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'CUSTODY_UNACKNOWLEDGED':
     case 'APPROVAL_PENDING_LONG':
       return { key: `kind.${n.kind}`, counted: waitingSince(n) };
+    case 'ATTENDANCE_SHEET_REMINDER':
+      // The legal entity is read live: without it the month alone is named.
+      return { key: n.legal_entity ? 'kind.ATTENDANCE_SHEET_REMINDER_OF' : 'kind.ATTENDANCE_SHEET_REMINDER' };
     default:
       return { key: 'kind.UNKNOWN' };
   }

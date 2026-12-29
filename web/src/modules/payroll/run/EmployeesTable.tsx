@@ -76,6 +76,8 @@ import { DEFAULT_PAGE_SIZE, type PageSize, type PeopleTab, inTab, pageCount, pag
 
 const isItem = (column: string) => /^(EARNING|DEDUCTION):/.test(column);
 const OVERTIME_ITEM = 'EARNING:OVERTIME';
+/** The line of what a court-order hold keeps back. */
+const HOLD_ITEM = 'SALARY_HELD';
 const kindOf = ({ code, kind }: { code: string; kind: string }): EntryKind => (code === 'OVERTIME' ? 'OVERTIME' : kind === 'DEDUCTION' ? 'DEDUCTION' : 'ADDITION');
 
 /** An item column of the short table beside its total: quieter, and marked off by a line. */
@@ -200,6 +202,13 @@ export function EmployeesTable({
     const groups = data.exclusions.state.status === 'ready' ? (data.exclusions.state.data?.groups ?? []) : [];
     const reason = groups.find((group) => group.people.some(({ employee }) => employee.employee_id === id))?.reason;
     return reason ? t(`exclusions.reason.${reason}`, { defaultValue: reason }) : '';
+  };
+  /** Only in the new view (T-0278 S3): a hold may take a part of his pay, so it is known by its line and not by who is left out. */
+  const salaryOf = (payslip: Payslip, name: string) => {
+    const { onSalary } = month;
+    if (!onSalary || view.design !== 'new') return null;
+    const held = payslip.lines.some(({ code }) => code === HOLD_ITEM);
+    return { held, onChoose: () => onSalary({ id: payslip.employee_id, name }, held) };
   };
   /** Nothing is added for somebody the run does not pay. */
   const addFor = (id: string, name: string) => (isLeftOut(id) ? null : (onAdd?.(id, name) ?? null));
@@ -677,6 +686,7 @@ export function EmployeesTable({
                               employeeId={payslip.employee_id}
                               whoseIds={`${rowNameId(payslip.employee_id)} ${rowCodeId(payslip.employee_id)}`}
                               onOpen={() => setPanel(person)}
+                              salary={salaryOf(payslip, name)}
                             />
                           </div>
                         </th>
@@ -797,6 +807,7 @@ export function EmployeesTable({
                                 employeeId={payslip.employee_id}
                                 whoseIds={`${rowNameId(payslip.employee_id)} ${rowCodeId(payslip.employee_id)}`}
                                 onOpen={() => setPanel(person)}
+                                salary={salaryOf(payslip, name)}
                               />
                             ) : null}
                           </div>

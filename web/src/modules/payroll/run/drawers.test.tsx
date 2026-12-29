@@ -9,9 +9,10 @@ import { createMockApiClient } from '@/mocks/mockApiClient';
 import { type PayrollDb, calculate, createPayrollDb, createPayrollHandlers, sendRun } from '@/mocks/payrollHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
-import { leaveOut } from '@/mocks/salaryHoldsMock';
+import { holdsOf, leaveOut } from '@/mocks/salaryHoldsMock';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
+import { holdsApi } from '../holds/holdsApi';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { payrollApi } from '../payrollApi';
 import { formatSar } from '../payrollModel';
@@ -54,6 +55,7 @@ async function setup({ entries = [], extra, prepare }: { entries?: Array<Partial
   return {
     db,
     run,
+    client,
     paid,
     slip,
     row,
@@ -120,7 +122,7 @@ describe('the menu of a row', () => {
     // A screen reader tells the menus of the rows apart by the name.
     expect((await api.row(0)).getByRole('button', { name: 'إجراءات أخرى' })).toHaveAccessibleDescription(`${api.name(0)} ${api.paid[0]!.employee_code}`);
     const menu = await openMenu(user, await api.row(0));
-    expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['تفاصيل', 'عرض ملف الموظف']);
+    expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['تفاصيل', 'عرض ملف الموظف', 'إيقاف الراتب']);
     await user.click(menu.getByRole('menuitem', { name: 'تفاصيل' }));
     const panel = await drawer(api.name(0));
     await user.click(panel.getByRole('button', { name: 'إغلاق' }));
@@ -135,6 +137,119 @@ describe('the menu of a row', () => {
     expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['تفاصيل']);
     await user.click(menu.getByRole('menuitem', { name: 'تفاصيل' }));
     expect(within(await screen.findByRole('dialog')).queryByRole('link', { name: 'عرض ملف الموظف' })).toBeNull();
+  });
+});
+
+describe('stopping a salary (T-0278 S3)', () => {
+  const chosen = async (api: Awaited<ReturnType<typeof setup>>, user: ReturnType<typeof api.show>['user'], name: string) =>
+    user.click((await openMenu(user, await api.row(1))).getByRole('menuitem', { name }));
+  const order = (api: Awaited<ReturnType<typeof setup>>) =>
+    holdsApi.hold(api.client, api.paid[1]!.id, { from_month: api.run.month, reason_code: 'COURT_ORDER', document_reference: 'TEST-1', debt_kind: 'OTHER', share_bp: 1_000, month_amount: null, reason: 'أمر محكمة التنفيذ' });
+  /** The form stands where his holds were read. */
+  const form = async (name: string, button: string) => {
+    await screen.findByRole('button', { name: button });
+    return within(screen.getByRole('dialog', { name }));
+  };
+  const bar = () => screen.findByRole('button', { name: 'أعد الحساب' });
+
+  it('asks for the court document, from the month of the run; then the run waits for its calculation', async () => {
+    const api = await setup();
+    const { user } = api.show();
+    await chosen(api, user, 'إيقاف الراتب');
+    const hold = await form(`حجز قضائي على راتب ${api.name(1)}`, 'احجز الراتب');
+    expect(hold.getByLabelText(/^أول شهر يُحجز/)).toHaveValue(api.run.month);
+    // Nothing is held without the document.
+    await user.click(hold.getByRole('button', { name: 'احجز الراتب' }));
+    expect(hold.getByRole('textbox', { name: /^رقم المستند القضائي/ })).toBeInvalid();
+    expect(holdsOf(api.db).holds).toEqual([]);
+    await user.type(hold.getByRole('textbox', { name: /^رقم المستند القضائي/ }), 'TEST-1');
+    await user.click(hold.getByRole('radio', { name: /^دين آخر/ }));
+    await user.type(hold.getByRole('textbox', { name: /^النسبة من الأجر/ }), '10');
+    await user.type(hold.getByRole('textbox', { name: /^السبب/ }), 'أمر محكمة التنفيذ');
+    await user.click(hold.getByRole('button', { name: 'احجز الراتب' }));
+    expect(await screen.findByText('سُجّل الحجز على الراتب. أعد احتساب المسيرات المفتوحة.')).toBeInTheDocument();
+    expect(holdsOf(api.db).holds).toHaveLength(1);
+    await user.click(await bar());
+    // Calculated: his row offers the way back.
+    await waitFor(async () => expect(api.slip(1).lines.some(({ code }) => code === 'SALARY_HELD')).toBe(true));
+    await waitFor(async () => {
+      const menu = await openMenu(user, await api.row(1));
+      const names = menu.getAllByRole('menuitem').map((item) => item.textContent);
+      await user.keyboard('{Escape}');
+      expect(names).toContain('إعادة صرف الراتب');
+    });
+  });
+
+  it('paid again: the form that ends the hold, and the focus returns to his row', async () => {
+    const api = await setup();
+    await order(api);
+    calculate(api.db, api.run);
+    const { user } = api.show();
+    await chosen(api, user, 'إعادة صرف الراتب');
+    const release = await drawer('إنهاء الحجز على الراتب');
+    await user.click(release.getByRole('button', { name: 'إلغاء' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect((await api.row(1)).getByRole('button', { name: 'إجراءات أخرى' })).toHaveFocus();
+
+    await chosen(api, user, 'إعادة صرف الراتب');
+    const again = await drawer('إنهاء الحجز على الراتب');
+    await user.type(again.getByRole('textbox', { name: /^السبب|^سبب/ }), 'انتهى أمر المحكمة');
+    await waitFor(() => expect(again.getByRole('button', { name: 'أوقف الحجز' })).toBeEnabled());
+    await user.click(again.getByRole('button', { name: 'أوقف الحجز' }));
+    await user.click((await drawer('إنهاء الحجز على الراتب')).getByRole('button', { name: 'إغلاق' }));
+    expect(await screen.findByText(/^انتهى الحجز\. ما حجزته/)).toBeInTheDocument();
+    expect(await bar()).toBeInTheDocument();
+  });
+
+  it('held since the calculation: no second form, and the way to end the one there is', async () => {
+    const api = await setup();
+    await order(api);
+    const { user } = api.show();
+    await chosen(api, user, 'إيقاف الراتب');
+    const said = await form(`حجز قضائي على راتب ${api.name(1)}`, 'إنهاء الحجز');
+    expect(await said.findByText(/^راتب هذا الموظف محجوز من قبل/)).toBeInTheDocument();
+    await user.click(said.getByRole('button', { name: 'إنهاء الحجز' }));
+    expect(await screen.findByRole('dialog', { name: 'إنهاء الحجز على الراتب' })).toBeInTheDocument();
+  });
+
+  it('ended since the calculation: the run only has to be calculated again', async () => {
+    const api = await setup();
+    await order(api);
+    calculate(api.db, api.run);
+    const { user } = api.show();
+    await api.row(1);
+    holdsOf(api.db).holds.length = 0;
+    await chosen(api, user, 'إعادة صرف الراتب');
+    const said = await drawer(`إعادة صرف راتب ${api.name(1)}`);
+    expect(await said.findByText(/^لا يوجد حجز مفتوح على راتبه الآن/)).toBeInTheDocument();
+    expect(said.queryByRole('button', { name: 'إنهاء الحجز' })).toBeNull();
+  });
+
+  it('his holds cannot be read: said, and read again', async () => {
+    let fails = true;
+    const api = await setup({ extra: () => [http.get('*/v1/payroll/employees/:id/salary-holds', () => (fails ? HttpResponse.json({}, { status: 500 }) : undefined))] });
+    const { user } = api.show();
+    await chosen(api, user, 'إيقاف الراتب');
+    const said = await drawer(`حجز قضائي على راتب ${api.name(1)}`);
+    const retry = await said.findByRole('button', { name: /مرة أخرى|إعادة المحاولة/ });
+    fails = false;
+    await user.click(retry);
+    expect(await screen.findByRole('textbox', { name: /^رقم المستند القضائي/ })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['after sending', HR, 'new'],
+    ['for a reader', grantedPermissions(READ), 'new'],
+    ['for who changes amounts only', grantedPermissions([...READ, PERMISSION.payrollRunEditAmounts]), 'new'],
+    ['in the old view', HR, 'old'],
+  ] as const)('is not offered %s', async (when, rights, look) => {
+    if (look === 'old') old();
+    const api = await setup();
+    if (when === 'after sending') sendRun(api.db, api.run);
+    const { user } = api.show(rights);
+    const menu = await openMenu(user, await api.row(1));
+    expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['تفاصيل', 'عرض ملف الموظف']);
+    expect(menu.queryByRole('separator')).toBeNull();
   });
 });
 

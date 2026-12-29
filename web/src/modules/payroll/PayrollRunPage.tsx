@@ -51,6 +51,8 @@ import { usePayrollTranslation } from './usePayrollTranslation';
 
 /** Only for a reopened run, and only with its right (T-0244 S2): its own chunk. */
 const ReopenHistory = lazy(() => import('./reopen/ReopenHistory').then((module) => ({ default: module.ReopenHistory })));
+/** Only once somebody stops a salary or pays it again (T-0278 S3): its own chunk. */
+const SalaryStop = lazy(() => import('./run/SalaryStop').then((module) => ({ default: module.SalaryStop })));
 /** Only for a skipped run (T-0244 S5): its own chunk. */
 const SkippedRun = lazy(() => import('./skip/SkippedRun').then((module) => ({ default: module.SkippedRun })));
 /** Only for a calculated run and a holder of payroll.run.export (T-0244 S9): its own chunk. */
@@ -88,6 +90,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const [chosen, setChosen] = useState<Chosen>(new Map());
   /** Somebody is choosing people: the table has its boxes. */
   const [selecting, setSelecting] = useState(false);
+  const [salary, setSalary] = useState<{ person: { id: string; name: string }; held: boolean } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [calculating, setCalculating] = useState(false);
   const [calculateFailure, setCalculateFailure] = useState<ApiFailure | null>(null);
@@ -247,6 +250,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     isNew: changes.isNew,
     onFilesClosed: () => void refreshEntries(),
     onStale: () => void reread(null),
+    onSalary: open && mayManage && !isTrial(run) ? (person, held) => setSalary({ person, held }) : null,
   };
 
   const entityName = entities.name(run.legal_entity_id);
@@ -376,7 +380,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       <RunFigures
         run={run}
         columns={data.columns}
-        previous={summaryState.status === 'ready' ? (summaryState.data?.previous ?? null) : null}
+        summary={summaryState.status === 'ready' ? summaryState.data : null}
+        summaryLoading={summaryState.status === 'loading'}
         comparisonFailed={summary.problem === 'failed'}
         onCompareAgain={summary.reload}
         design={design}
@@ -480,6 +485,20 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
             <MudadCheckPanel key={`mudad-${run.calculated_at}`} run={run} outdated={outdated} />
           </Suspense>
         </RunDrawer>
+      ) : null}
+      {salary ? (
+        <Suspense fallback={null}>
+          <SalaryStop
+            person={salary.person}
+            month={run.month}
+            resume={salary.held}
+            onClose={() => setSalary(null)}
+            onDone={(message) => {
+              setSalary(null);
+              void reread(message);
+            }}
+          />
+        </Suspense>
       ) : null}
       {uploading ? (
         <EntryFileDialog

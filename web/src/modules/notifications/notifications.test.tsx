@@ -96,6 +96,10 @@ describe('notification model', () => {
     expect(href({ entity_type: 'CONTRACT', employee: null })).toBeNull();
     // T-0149: the employee's own month, never the sheet of the entity.
     expect(href({ kind: 'ATTENDANCE_CONFIRMED', entity_type: 'ATTENDANCE_SHEET', params: { period: '2026-11' } })).toBe('/time/attendance?month=2026-11');
+    // T-0278: to whoever confirms it: the sheet of that legal entity and month, not his own attendance.
+    const sheet = { kind: 'ATTENDANCE_SHEET_REMINDER', entity_type: 'ATTENDANCE_SHEET' } as const;
+    expect(href({ ...sheet, params: { period: '2026-11', legal_entity_id: 'le1' } })).toBe('/time/sheet?entity=le1&month=2026-11');
+    expect(href({ ...sheet, params: { period: '2026-11' } })).toBe('/time/sheet?month=2026-11');
     // T-0184: the schedule and the loan notices go to the employee himself.
     expect(href({ kind: 'SCHEDULE_PUBLISHED', entity_type: 'SCHEDULE' }, true)).toBe('/me/schedule');
     expect(href({ kind: 'LOAN_DISBURSED', entity_type: 'LOAN', entity_id: 'l1' }, true)).toBe('/loans/mine');
@@ -400,6 +404,22 @@ describe('/notifications', () => {
         (text, index) => expect(english[index]).toContain(text),
       );
     });
+  });
+
+  it.each([
+    ['ar', 'كشف حضور شركة المثال لشهر نوفمبر 2026 ينتظر تأكيدك، والرواتب تنتظره.', 'كشف الحضور لشهر نوفمبر 2026 ينتظر تأكيدك، والرواتب تنتظره.'],
+    ['en', 'The attendance sheet of Example Co. for November 2026 is waiting for you to confirm it. Payroll is waiting for it.', 'The attendance sheet for November 2026 is waiting for you to confirm it. Payroll is waiting for it.'],
+  ] as const)('the attendance sheet that payroll waits for names whose it is, and opens that sheet (T-0278, %s)', async (locale, named, plain) => {
+    const reminder = { kind: 'ATTENDANCE_SHEET_REMINDER', entity_type: 'ATTENDANCE_SHEET', employee: null } as const;
+    const items = [
+      notification({ ...reminder, id: 'n1', legal_entity: { id: 'le1', name_ar: 'شركة المثال', name_en: 'Example Co.' }, params: { period: '2026-11', legal_entity_id: 'le1' } }),
+      // Its legal entity could not be read.
+      notification({ ...reminder, id: 'n2', params: { period: '2026-11', legal_entity_id: 'le1' } }),
+    ];
+    renderScreen(<NotificationsPage />, { client: mockApi(createNotificationsDb(items)).client, locale });
+    for (const text of [named, plain]) {
+      expect(await screen.findByRole('link', { name: (name) => name.startsWith(text) })).toHaveAttribute('href', '/time/sheet?entity=le1&month=2026-11');
+    }
   });
 
   it('pages with "show more" and filters unread in the URL', async () => {

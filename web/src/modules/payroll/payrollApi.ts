@@ -164,6 +164,9 @@ export const payrollApi = {
     }),
   /** Where the run takes attendance from, and what its sheet pays by itself (T-0149). */
   attendance: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/attendance', { params: { path: { run_id: runId } } }),
+  /** Tells whoever can confirm the open sheet that payroll waits for it; once a day (T-0278, payroll.run.manage). */
+  remindAttendance: (client: ApiClient, runId: string) =>
+    client.POST('/v1/payroll/runs/{run_id}/attendance/remind', { params: { path: { run_id: runId } } }),
   /** Whom the law does not let this calculated run treat as it does; empty = it can be sent (T-0229). */
   sendingStops: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/sending-stops', { params: { path: { run_id: runId } } }),
   /** The date of his written consent to exactly this difference; null takes a wrong record back. */

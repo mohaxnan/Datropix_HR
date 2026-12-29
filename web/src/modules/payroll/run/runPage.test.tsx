@@ -15,7 +15,7 @@ import { todayCivilDate } from '@datropix/date-utils';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { formatSar } from '../payrollModel';
 import { inPayOrder } from './runPageModel';
-import { openFilters, openNotes, openSheetState, openSummary, pickPeople, rowNote, runAction, runActions } from './runPageTestKit';
+import { openFilters, openNotes, openSheetState, openSummary, pickPeople, rowNote, runAction, runActions, showNet } from './runPageTestKit';
 
 // The run page as approved for T-0278 S2: head, stages, figures, both looks of the table, tabs and pages.
 vi.setConfig({ testTimeout: 40_000 });
@@ -168,6 +168,7 @@ describe('what the page says, and where (T-0278 S2)', () => {
     const before = await table();
     const tabs = await screen.findByRole('group', { name: 'مَن يظهر في الجدول' });
     const bands = before.querySelector('[data-bands]')!.textContent;
+    await showNet(user);
     const net = (await tile('net')).textContent;
     hold = true;
     await runAction(user, 'أعد الحساب');
@@ -435,6 +436,7 @@ describe('the figures', () => {
   it('are the server\'s, with the change from the last run in percent, and each opens into what it is made of', async () => {
     const api = setup();
     const { user } = api.show();
+    await showNet(user);
     const totals = api.totals();
     expect(await tile('earnings')).toHaveTextContent(formatSar(totals.fixed_pay));
     expect(await tile('additions')).toHaveTextContent(formatSar(totals.additions));
@@ -458,15 +460,89 @@ describe('the figures', () => {
   it('hold the amounts of the left-out people too, and say so; without them nothing is said', async () => {
     const api = setup();
     const first = api.show();
-    await tile('net');
+    await showNet(first.user);
     expect(await screen.findByRole('group', { name: 'مَن يظهر في الجدول' })).toBeInTheDocument();
     expect(screen.queryByText(/^هذه المبالغ للمسير كله/)).toBeNull();
     first.unmount();
 
     leaveOut(api.db, api.run.id, api.slips()[1]!.employee_id, 'NO_CONTRACT');
-    api.show();
+    const { user } = api.show();
+    await showNet(user);
     expect(await screen.findByText('هذه المبالغ للمسير كله، ومعها مبالغ موظف مستبعد واحد لا يُصرف له.')).toBeInTheDocument();
     expect(await tile('net')).toHaveTextContent(formatSar(api.totals().net));
+  });
+
+  describe('the cost for the company (T-0278 S3)', () => {
+    const listed = () => within(document.querySelector<HTMLElement>('[data-breakdown]')!).queryAllByRole('listitem').map((one) => one.textContent);
+    const summaryOf = (api: ReturnType<typeof setup>) => runSummaryOf(api.db, api.run, api.slips());
+
+    it('leads the new view: the server\'s sums of the people the run pays, each against the same sum of the last run', async () => {
+      const api = setup();
+      const { user } = api.show();
+      const { in_run: paid, net_plus_employer: cost, previous } = summaryOf(api);
+      expect(await tile('cost')).toHaveTextContent(formatSar(cost!));
+      expect(await tile('cost')).toHaveTextContent(`+${(((cost! - previous!.net_plus_employer!) / previous!.net_plus_employer!) * 100).toFixed(1)}%`);
+      expect(await tile('employer')).toHaveTextContent(formatSar(paid!.employer));
+      expect((await figures()).querySelector('[data-tile="net"]')).toBeNull();
+      expect(screen.getByText(new RegExp(`^هذه تكلفة ${api.slips().length} موظف`))).toBeInTheDocument();
+      expect(listed()).toHaveLength([paid!.fixed_pay, paid!.additions, paid!.deductions, paid!.employer].filter((amount) => amount !== 0).length);
+      await user.click(await tile('employer'));
+      expect(listed()).toHaveLength(summaryOf(api).by_item.filter(({ group, amount }) => group === 'EMPLOYER' && amount !== 0).length);
+      await showNet(user);
+      expect(await tile('net')).toHaveAttribute('aria-pressed', 'true');
+      expect((await figures()).querySelector('[data-tile="employer"]')).toBeNull();
+    });
+
+    it('is without the left-out people, and says that the items are not known without them', async () => {
+      const api = setup();
+      const out = api.slips()[1]!;
+      leaveOut(api.db, api.run.id, out.employee_id, 'NO_CONTRACT');
+      const { user } = api.show();
+      const { in_run: paid, totals } = summaryOf(api);
+      expect(paid!.fixed_pay).toBeLessThan(totals.fixed_pay);
+      expect(await tile('earnings')).toHaveTextContent(formatSar(paid!.fixed_pay));
+      expect(screen.getByText(new RegExp(`^هذه تكلفة ${api.slips().length - 1} موظف`))).toBeInTheDocument();
+      expect(screen.queryByText(/^هذه المبالغ للمسير كله/)).toBeNull();
+      await user.click(await tile('earnings'));
+      expect(listed()).toEqual([]);
+      expect(screen.getByText(/^بنود هذا الجزء معروفة للمسير كله/)).toBeInTheDocument();
+    });
+
+    it.each([
+      ['withheld', () => ({ breakdown_withheld: true, in_run: null, net_plus_employer: null, previous: null, change: null })],
+      ['of a server without it', () => ({ in_run: undefined, net_plus_employer: undefined })],
+    ])('%s: only the net, and no switch', async (_, over) => {
+      const api = setup({
+        extra: (db) => [http.get('*/v1/payroll/runs/:runId/summary', ({ params }) => {
+          const run = db.runs.find(({ id }) => id === params.runId)!;
+          return HttpResponse.json({ ...runSummaryOf(db, run, db.payslips.get(run.id)!), ...over() });
+        })],
+      });
+      api.show();
+      expect(await tile('net')).toHaveTextContent(formatSar(api.totals().net));
+      expect(screen.queryByRole('group', { name: 'ما يعرضه الملخص' })).toBeNull();
+    });
+
+    it('of another calculation than the table: the page says so', async () => {
+      const api = setup({
+        extra: (db) => [http.get('*/v1/payroll/runs/:runId/summary', ({ params }) => {
+          const run = db.runs.find(({ id }) => id === params.runId)!;
+          return HttpResponse.json({ ...runSummaryOf(db, run, db.payslips.get(run.id)!), calculated_at: '2026-01-01T00:00:00Z' });
+        })],
+      });
+      api.show();
+      expect(await screen.findByText(/^تغيّر حساب المسير منذ فتحت الصفحة/)).toBeInTheDocument();
+    });
+
+    it('is not in the old view', async () => {
+      const api = setup();
+      const { user } = api.show();
+      await tile('cost');
+      await user.click(await screen.findByRole('switch', SWITCH));
+      expect(await tile('net')).toBeInTheDocument();
+      expect((await figures()).querySelector('[data-tile="cost"]')).toBeNull();
+      expect(screen.queryByRole('group', { name: 'ما يعرضه الملخص' })).toBeNull();
+    });
   });
 
   it('calculated again elsewhere: the page says that its figures are of two calculations, and reads them again', async () => {
@@ -495,6 +571,7 @@ describe('the two looks of the page', () => {
     const { user, unmount } = api.show();
     await table();
     const total = formatSar(api.totals().net);
+    await showNet(user);
     expect(await tile('net')).toHaveTextContent(total);
     const people = shownPeople();
     expect(await screen.findByRole('switch', SWITCH)).toBeChecked();
@@ -578,7 +655,7 @@ describe('who the table shows', () => {
     leaveOut(api.db, api.run.id, api.slips()[1]!.employee_id, 'NO_CONTRACT');
     api.show();
     await table();
-    await tile('net');
+    await tile('cost');
     expect(screen.queryByRole('group', { name: 'مَن يظهر في الجدول' })).toBeNull();
     expect(shownPeople()).toHaveLength(api.slips().length);
     expect(screen.queryByText('مستبعد')).toBeNull();
@@ -598,6 +675,7 @@ describe('in English, and on a phone', () => {
     setWidth(false);
     const api = setup();
     const { user } = api.show();
+    await showNet(user);
     expect(await tile('net')).toHaveTextContent(formatSar(api.totals().net));
     expect(await screen.findByRole('button', { name: 'إرسال المسير للموافقة' })).toBeInTheDocument();
     expect(await runActions(user)).toContain('حذف المسير');
