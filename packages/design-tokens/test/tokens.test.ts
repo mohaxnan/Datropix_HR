@@ -17,6 +17,10 @@ const textPairs: Array<[ColorTokenName, ColorTokenName]> = [
   ['destructive-foreground', 'destructive'],
   ['sidebar-foreground', 'sidebar'],
   ['sidebar-accent-foreground', 'sidebar-accent'],
+  ['nav-foreground', 'sidebar'],
+  ['nav-foreground', 'nav-accent'],
+  ['nav-muted-foreground', 'sidebar'],
+  ['nav-active-foreground', 'nav-active'],
   ['success-fg', 'success-bg'],
   ['warning-fg', 'warning-bg'],
   ['danger-fg', 'danger-bg'],
@@ -39,6 +43,7 @@ const nonTextPairs: Array<[ColorTokenName, ColorTokenName]> = [
   ['ring', 'sidebar'],
   ['ring', 'accent'],
   ['ring', 'sidebar-accent'],
+  ['nav-active', 'sidebar'],
 ];
 
 describe('themes', () => {
