@@ -1298,7 +1298,7 @@ async fn the_payroll_report_names_its_components() {
         .await
         .unwrap();
     let text = workbook_text(&file);
-    assert!(text.contains("منشأة تجريبية") && text.contains("الحسميات"));
+    assert!(text.contains("منشأة تجريبية") && text.contains("الخصومات"));
     for code in [">BASIC<", ">HOUSING<", ">GOSI_EMPLOYEE<", ">DEDUCTION<"] {
         assert!(!text.contains(code), "{code} is a raw code");
     }

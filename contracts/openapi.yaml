@@ -42243,6 +42243,11 @@ components:
         - warnings
         - component_names
       properties:
+        social_insurance:
+          oneOf:
+            - $ref: "#/components/schemas/PayslipSocialInsurance"
+            - type: "null"
+          description: The insurable wage and both shares (T-0278 S10). Left out when the payslip has no social insurance.
         component_names:
           type: array
           items:
@@ -42916,6 +42921,27 @@ components:
         - nationality
         - payment_method
       properties:
+        end_date:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: The last day of his employment, when it is recorded (T-0278 S10); null without one.
+        business_unit_name_ar:
+          type:
+            - string
+            - "null"
+          description: His business unit (T-0278 S10); null when none is set.
+        business_unit_name_en:
+          type:
+            - string
+            - "null"
+        identity:
+          oneOf:
+            - $ref: "#/components/schemas/PayslipEmployeeIdentity"
+            - type: "null"
+          description: |-
+            Only in the payslips of a run, and only for a reader with company-wide `people.employee.read`, who sees the same in
+            the employee file (T-0278 S10); left out for everybody else, managers of a pay group included.
         hire_date:
           $ref: "#/components/schemas/CivilDate"
           description: |-
@@ -43000,11 +43026,86 @@ components:
         What kind of record an amount came from. VIOLATION = a disciplinary violation: its penalty, or money of it given
         back · CUSTODY_CHARGE = a charge for a custody item.
       enum: [ VIOLATION, LOAN, CUSTODY_CHARGE, LEAVE_REQUEST ]
+    PayslipEmployeeIdentity:
+      type: object
+      description: "Where a salary goes and the identity number, masked: `*` for every character but the last 4. Never a whole number."
+      required: [ account_masked, bank_name, id_number_masked ]
+      properties:
+        account_masked:
+          type:
+            - string
+            - "null"
+          description: The IBAN, payroll card or foreign account of `salary_destination`; null for CASH or when it is missing.
+        bank_name:
+          type:
+            - string
+            - "null"
+          description: The name (else the BIC) of the bank of a foreign account; null for the others, whose bank is not recorded.
+        id_number_masked:
+          type:
+            - string
+            - "null"
+          description: The national ID, else the iqama number; null when none is recorded.
+    PayslipLoanType:
+      type: object
+      description: The type of a loan and what it is called.
+      required: [ kind, name_ar, name_en ]
+      properties:
+        kind:
+          $ref: "#/components/schemas/LoanKind"
+        name_ar:
+          type: string
+        name_en:
+          type: string
+    PayslipSocialInsurance:
+      type: object
+      description: The social insurance of one payslip (T-0278 S10), from what its calculation kept.
+      required: [ insurable_wage, employee_share, employer_share, total ]
+      properties:
+        insurable_wage:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: |-
+            The wage both shares are counted on: basic + housing within the bounds, for the days employed. Null when a payslip
+            calculated before T-0278 S10 does not show it (a part month, or a wage outside the bounds).
+        employee_share:
+          $ref: "#/components/schemas/Money"
+          description: The line GOSI_EMPLOYEE; 0 without one.
+        employer_share:
+          $ref: "#/components/schemas/Money"
+          description: The line GOSI_EMPLOYER; 0 without one.
+        total:
+          $ref: "#/components/schemas/Money"
+          description: Both shares together.
+    RunEstablishment:
+      type: object
+      description: The legal entity of a run, as recorded today.
+      required: [ legal_entity_id, name_ar, name_en ]
+      properties:
+        legal_entity_id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        gosi_registration_no:
+          type:
+            - string
+            - "null"
+          description: Its registration number at GOSI. Left out when none is recorded, and for a reader without `platform.company.read`.
     PayslipSource:
       type: object
       description: One record behind a line of a payslip (T-0278).
       required: [ code, record_kind, record_id, amount ]
       properties:
+        loan_type:
+          oneOf:
+            - $ref: "#/components/schemas/PayslipLoanType"
+            - type: "null"
+          description: |-
+            Only with LOAN: which type of loan (T-0278 S10). Read from the line code, so also for payslips calculated before.
         code:
           type: string
           description: |-
@@ -43033,6 +43134,21 @@ components:
         - overtime_minutes
         - attendance_computed_to
       properties:
+        insurable_wage:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: |-
+            The wage the social insurance shares were counted on, in halalas (T-0278 S10). Read `social_insurance` of the payslip
+            instead. Not sent for payslips calculated before, and without GOSI terms.
+        words:
+          type: integer
+          format: int32
+          minimum: 0
+          description: |-
+            Which words of ours the payslip is printed with: 0 (not sent) = «حسم», as payslips calculated before T-0278 S10 were
+            printed and stay; 1 = «خصم».
         component_names:
           type: array
           items:
@@ -44174,6 +44290,10 @@ components:
         - items
         - page
       properties:
+        establishment:
+          $ref: "#/components/schemas/RunEstablishment"
+          description: |-
+            The establishment the people of this run are registered under (T-0278 S10): the legal entity of the run. Always sent.
         calculated_at:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
@@ -44257,6 +44377,14 @@ components:
         - run_id
         - columns
       properties:
+        items_nobody_has:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunColumn"
+          description: |-
+            The other pay items of the company in use (T-0278 S10), as in listPayItems without those that are off: nobody in this
+            calculation has them, so `amount` and `employee_count` are 0. Allowances, additions, deductions. Empty before the
+            first calculation. The Excel file of the table refuses them (NOT_IN_RUN). Always sent.
         columns:
           type: array
           items:
@@ -44316,6 +44444,13 @@ components:
         - net
         - employer
       properties:
+        allowances:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            `fixed_pay` without the basic wage (BASIC, JOINER_DIFFERENCE_BASIC): the total allowances (T-0278 S10). Always sent.
+        cost:
+          $ref: "#/components/schemas/Money"
+          description: "What it costs the company: `net` + `employer` (T-0278 S10). Always sent."
         additions:
           $ref: "#/components/schemas/Money"
           description: "The items of group ADDITION: the total additions."
