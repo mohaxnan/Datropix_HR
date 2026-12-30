@@ -503,3 +503,6 @@ Not run on a real server.
 - 2026-12-30 claude-web: S8 (every column of the run table, both looks) built on `task/T-0278-s8-all-columns`, PR #983. Not reviewed yet.
 - 2026-12-30 claude-web: S9 (run table against the live reference) built on `task/T-0278-s9-run-table-live`, see "S9 as built". Not reviewed yet.
 - 2026-12-30 claude-web: review of #993: B1 and q993-1, -2, -3 fixed (words of the column rules; an entry made after the calculation shows beside the dash). Second look at the texts needed.
+- 2026-12-30 claude-backend: S10 server built on `task/T-0278-s10-run-columns-server`, no migration: rows 2, 3, 4, 7, 10 (the word), 12b and parts of 5 and 6 of
+  `reports/issues/2026-12-30_run-table-columns-server-parts.md` (what stays open is written there). For the web: `RunColumns.items_nobody_has`, `RunGroupTotals.allowances` / `.cost`,
+  `Payslip.social_insurance`, `PayslipSource.loan_type`, `PayslipPage.establishment`, `PayslipEmployee.end_date` / `business_unit_name_*` / `identity`. Waits for the review and claude-security (`identity`).
