@@ -550,6 +550,19 @@ numbers and is never logged (the audit row holds counts only).
   the groups that have somebody placed for a month up to the asked one and no live run of it, with the oldest such month
   (`pay_groups::unrun_months`, q852-6). Optional in the contract; empty when nobody was ever placed.
 
+## Approvers and managers of a pay group (src/pay_group_people.rs, src/group_rights.rs, T-0250 S3, migration 0127)
+- **Approvers.** `own_approval` off = the company's payroll path, never "no approval"; the list is kept. On = `runs::review` sends the
+  run on the chain bound to the group (approvals `submit_in_bound`). The request holds a copy of the steps: a run already sent keeps
+  its approvers; a returned or reopened run is sent on the chain of that day. Steps have no time limit. An approver who left, or who
+  sent the run: his step goes to an HR admin, else the owner, with a line in the history (the engine's rule).
+- **Managers.** One role per member and group. The rights of a role are `GroupRole::rights`, the only table; the page reads it too.
+- **How a right is checked.** Never `caller.require` alone where a run or a group is known: `group_rights::on_run` / `on_group`. They
+  ask the company-wide permission first, then the role in that group. Everything still on `caller.require` is closed to managers, on
+  purpose where it reaches past one group: reopen, delete, skip, next-salary carry, holds, corrections, pay components, members and
+  names of groups, the month of a legal entity.
+- **Who gives a role:** `platform.role.assign`, and holding for the whole company each right of the role given or taken.
+- Both cards share `people_version`: a stale `expected_version` is 409 STALE_VERSION.
+
 ## Calculation settings per pay group (src/calculation_settings.rs, T-0251 S1, migration 0114)
 - Two settings, the day rules of a run (`calc::DayRules`): `day_basis` (DAYS_30 built in / CALENDAR_DAYS: what the
   monthly wage is divided by for the wage of a day) and `proration` (CALENDAR_DAYS built in / DAY_BASIS: how a month

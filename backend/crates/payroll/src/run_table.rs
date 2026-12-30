@@ -23,11 +23,12 @@ use uuid::Uuid;
 
 use crate::calc::{LineKind, PayLine, is_joiner_difference};
 use crate::columns::{Groups, RunColumnGroup};
+use crate::group_rights::{GroupRight, on_run};
 use crate::payslip_pdf::{PayslipLanguage, month_name};
 use crate::payslips::{Payslip, free_names, payslips_of, previous_run_id};
 use crate::reporting::printed_names;
 use crate::runs::{PayrollRun, RunStatus, load};
-use crate::{Payroll, RUN_READ, conflict, field_error, invalid};
+use crate::{Payroll, conflict, field_error, invalid};
 
 /// The salary table of a run was downloaded: how many people and whose, which columns; no amounts.
 pub const TABLE_DOWNLOADED: Action = Action::new("payroll.run.download_table");
@@ -161,7 +162,7 @@ pub async fn xlsx(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_READ).await?;
+    on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     if input.employee_ids.is_empty() || input.employee_ids.len() > MAX_PEOPLE {
         return Err(invalid("employee_ids", "OUT_OF_RANGE"));
     }

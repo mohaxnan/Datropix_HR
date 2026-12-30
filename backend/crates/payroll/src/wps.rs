@@ -50,10 +50,11 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::calc::LineKind;
+use crate::group_rights::{GroupRight, on_run};
 use crate::payments::not_to_send;
 use crate::payslips::{Payslip, payslips_of};
 use crate::runs::{PayrollRun, RunStatus, lock_status};
-use crate::{Payroll, RUN_EXPORT, conflict, field_error, invalid, query_failed};
+use crate::{Payroll, conflict, field_error, invalid, query_failed};
 
 pub const WPS_EXPORTED: Action = Action::new("payroll.run.export_wps");
 
@@ -474,7 +475,7 @@ pub async fn export(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_EXPORT).await?;
+    on_run(&mut tx, caller, GroupRight::Export, run_id).await?;
     let today = saudi_today(module);
     let value_date = input.value_date.map_or(today, |date| date.as_naive());
     if value_date < today {

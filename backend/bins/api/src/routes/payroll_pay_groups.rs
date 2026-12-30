@@ -1,8 +1,11 @@
 //! Pay groups (T-0250 S1, migration 0110): `/v1/payroll/pay-groups`, a group's members from a month on, and a new run
-//! of a group. Thin HTTP layer over `payroll::pay_groups`; the run list filter by group is on `GET /v1/payroll/runs`.
+//! of a group; its approvers and payroll managers (S3, `payroll::pay_group_people`). Thin HTTP layer over `payroll::pay_groups`; the run list filter by group is on `GET /v1/payroll/runs`.
 
 use axum::extract::State;
 use axum::http::StatusCode;
+use payroll::pay_group_people::{
+    self, MyPayGroupList, PayGroupApprovalInput, PayGroupManagersInput, PayGroupPeople,
+};
 use payroll::pay_groups::{
     self, PayGroup, PayGroupInput, PayGroupList, PayGroupMember, PayGroupMemberInput,
     PayGroupPatch, PayGroupRunInput,
@@ -156,4 +159,98 @@ pub async fn create_pay_group_run(
     let created =
         pay_groups::create_run(&module(&state), &caller, &meta, path.pay_group_id, &input).await?;
     Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/pay-groups/{pay_group_id}/people",
+    tag = "payroll",
+    operation_id = "getPayGroupPeople",
+    params(PayGroupPath),
+    responses(
+        (status = 200, description = "Who approves the runs of the group and who works on them: the switch, the approvers in their order and the managers with their role, each with `active` (false = he left or lost his access), every role with its rights for \"about the roles\", what this reader may change (`may_change_approval`, `roles[].may_assign`), and `version` for saving. Needs payroll.run.read, or a role in this group. 404 unknown group (403 for a caller without the company right).", body = PayGroupPeople),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_pay_group_people(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayGroupPath>,
+) -> Result<ApiJson<PayGroupPeople>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        pay_group_people::get(&module(&state), &caller, path.pay_group_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/payroll/pay-groups/{pay_group_id}/approval",
+    tag = "payroll",
+    operation_id = "setPayGroupApproval",
+    params(PayGroupPath),
+    request_body = PayGroupApprovalInput,
+    responses(
+        (status = 200, description = "The group after the change. On: every run of the group sent from now on is decided by these people one after the other; each step waits for its person (no time limit), the sender never decides, and the step of whoever left, lost his access or sent the run goes to HR admin, else the owner, with a line in the history. Off: the company's payroll approval path applies (never no approval); the list is kept. A run already sent keeps the approvers it was sent with; a returned one takes the present ones when it is sent again. 409 `expected_version` STALE_VERSION; 400 `approver_membership_ids` REQUIRED (on with nobody) or TOO_MANY (20), `approver_membership_ids[n]` DUPLICATE or NOT_FOUND (not an active member; whoever left must be taken out before the switch is turned on or the list changes). 404 unknown group. Needs approvals.type.manage and to see the group. Audited.", body = PayGroupPeople),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn set_pay_group_approval(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayGroupPath>,
+    ApiJson(input): ApiJson<PayGroupApprovalInput>,
+) -> Result<ApiJson<PayGroupPeople>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        pay_group_people::set_approval(&module(&state), &caller, &meta, path.pay_group_id, &input)
+            .await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/payroll/pay-groups/{pay_group_id}/managers",
+    tag = "payroll",
+    operation_id = "setPayGroupManagers",
+    params(PayGroupPath),
+    request_body = PayGroupManagersInput,
+    responses(
+        (status = 200, description = "The group after the change. A role gives its rights on the runs of this group only, from the next request on. Needs platform.role.assign, and to hold for the whole company every right of each role that is given or taken (403); what stays as it was is not judged. 409 `expected_version` STALE_VERSION; 400 `managers` TOO_MANY (100), `managers[n]` DUPLICATE (one role for a person in a group) or NOT_FOUND (a new one who is not an active member). 404 unknown group. Audited.", body = PayGroupPeople),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn set_pay_group_managers(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayGroupPath>,
+    ApiJson(input): ApiJson<PayGroupManagersInput>,
+) -> Result<ApiJson<PayGroupPeople>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        pay_group_people::set_managers(&module(&state), &caller, &meta, path.pay_group_id, &input)
+            .await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/my-pay-groups",
+    tag = "payroll",
+    operation_id = "listMyPayGroups",
+    responses(
+        (status = 200, description = "The pay groups in which the caller himself is a payroll manager, with his role and its rights; empty for everybody else, also for whoever holds the payroll rights of the company. With VIEW he reads the group's runs: listPayGroups, listPayrollRuns and getPayrollMonthOverview then show his groups only. 403 for whoever is a manager of no group and may not read his own payslips either (payroll.payslip.read_own): read it as an empty list.", body = MyPayGroupList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_my_pay_groups(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<MyPayGroupList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        pay_group_people::mine(&module(&state), &caller).await?,
+    ))
 }

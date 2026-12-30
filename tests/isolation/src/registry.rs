@@ -1053,6 +1053,19 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT g.tenant_id, e.id, g.legal_entity_id, g.id, DATE '2030-01-01' FROM g, e"
         ),
     },
+    // T-0250 S3 (0127): a payroll manager of a new pay group of a new legal entity.
+    TenantTable {
+        name: "public.payroll_pay_group_managers",
+        insert: with_params!(
+            employee_cte!(),
+            ", g AS (INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) \
+                    SELECT l.tenant_id, l.id, left('Synthetic ' || p.marker, 100) FROM l, p \
+                    RETURNING tenant_id, id) \
+             INSERT INTO payroll_pay_group_managers (tenant_id, pay_group_id, membership_id, role, \
+                    created_by_membership_id) \
+             SELECT g.tenant_id, g.id, p.membership_id, 'RUN_VIEWER', p.membership_id FROM g, p"
+        ),
+    },
     // T-0251 S1 (0114): what a new pay group of a new legal entity states about the payroll calculation.
     TenantTable {
         name: "public.payroll_calculation_settings",
@@ -1901,6 +1914,8 @@ pub enum FkTarget {
     AsyncOperation,
     /// T-0250 S1: a pay group of B.
     PayGroup,
+    /// T-0250 S3: an approval chain of B.
+    ApprovalChain,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -2827,6 +2842,33 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, pay_group_id, \
                     from_month) SELECT $2, $1::uuid, g.legal_entity_id, g.id, DATE '2041-01-01' FROM payroll_pay_groups g \
                     WHERE g.tenant_id = $2 AND $3::uuid IS NOT NULL ORDER BY g.id LIMIT 1",
+    },
+    // T-0250 S3: a pay group approved by B's chain; a manager of B's group, B's member as a manager and as who gave it.
+    FkProbe {
+        constraint: "public.payroll_pay_groups.payroll_pay_groups_approval_chain_fk",
+        target: FkTarget::ApprovalChain,
+        statement: "UPDATE payroll_pay_groups SET approval_chain_id = $1::uuid WHERE tenant_id = $2 \
+                    AND $3::uuid IS NOT NULL",
+    },
+    FkProbe {
+        constraint: "public.payroll_pay_group_managers.payroll_pay_group_managers_group_fk",
+        target: FkTarget::PayGroup,
+        statement: "INSERT INTO payroll_pay_group_managers (tenant_id, pay_group_id, membership_id, role, \
+                    created_by_membership_id) VALUES ($2, $1::uuid, $3, 'RUN_VIEWER', $3)",
+    },
+    FkProbe {
+        constraint: "public.payroll_pay_group_managers.payroll_pay_group_managers_membership_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_pay_group_managers (tenant_id, pay_group_id, membership_id, role, \
+                    created_by_membership_id) SELECT $2, g.id, $1::uuid, 'RUN_VIEWER', $3 FROM payroll_pay_groups g \
+                    WHERE g.tenant_id = $2 ORDER BY g.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_pay_group_managers.payroll_pay_group_managers_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_pay_group_managers (tenant_id, pay_group_id, membership_id, role, \
+                    created_by_membership_id) SELECT $2, g.id, $3, 'RUN_VIEWER', $1::uuid FROM payroll_pay_groups g \
+                    WHERE g.tenant_id = $2 ORDER BY g.id LIMIT 1",
     },
     // T-0251 S1: calculation settings pointing at B's pay group.
     FkProbe {

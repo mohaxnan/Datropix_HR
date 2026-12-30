@@ -15,8 +15,8 @@
 //!   payment, and it is locked like any run, so the next month of its group can open.
 //!
 //! Rights: the payroll rights apply (`payroll.run.read` to list, `payroll.run.manage` to make, change and place).
-//! Reach limited to chosen groups is NOT built: payroll rights are company-wide checks (scope ALL) and the access
-//! model has no pay-group scope; it needs a scope kind of its own (noted on the card).
+//! A payroll manager of one group ([`crate::group_rights`], T-0250 S3) lists his groups and opens their runs; making,
+//! changing and placing stay company-wide.
 
 use std::collections::{HashMap, HashSet};
 
@@ -31,8 +31,9 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::group_rights::{self, GroupRight};
 use crate::runs::{PayrollRun, RunStatus};
-use crate::{Payroll, RUN_MANAGE, RUN_READ, conflict, field_error, invalid, query_failed};
+use crate::{Payroll, RUN_MANAGE, conflict, field_error, invalid, query_failed};
 
 pub const PAY_GROUP_CREATED: Action = Action::new("payroll.pay_group.create");
 pub const PAY_GROUP_UPDATED: Action = Action::new("payroll.pay_group.update");
@@ -297,8 +298,11 @@ pub async fn list(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_READ).await?;
-    let items = all(&mut tx, legal_entity_id).await?;
+    let seen = group_rights::groups_with(&mut tx, caller, GroupRight::View).await?;
+    let mut items = all(&mut tx, legal_entity_id).await?;
+    if let Some(seen) = seen {
+        items.retain(|group| seen.contains(&group.id));
+    }
     tx.commit().await?;
     Ok(PayGroupList { items })
 }
@@ -963,6 +967,18 @@ pub(crate) enum RunTarget {
     Entity(Uuid),
     /// A chosen group (`POST /v1/payroll/pay-groups/{id}/runs`).
     Group(Uuid),
+}
+
+/// 403 unless the caller may open a run there: `payroll.run.manage`, or for a chosen group his role in it.
+pub(crate) async fn may_open_run(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    target: RunTarget,
+) -> Result<(), AppError> {
+    match target {
+        RunTarget::Entity(_) => caller.require(tx, RUN_MANAGE).await,
+        RunTarget::Group(id) => group_rights::on_group(tx, caller, GroupRight::Prepare, id).await,
+    }
 }
 
 /// (legal entity, group) of a new run: 400 `legal_entity_id` NOT_FOUND for an unknown legal entity, 404 for an

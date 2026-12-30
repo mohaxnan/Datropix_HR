@@ -15,9 +15,10 @@ use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 use crate::calc::{WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED};
+use crate::group_rights::{GroupRight, groups_with};
 use crate::payslip_pdf::{ENTRY_LABELS, SYSTEM_LABELS};
 use crate::runs::{EntryKind, OTHER_ADDITION, OTHER_DEDUCTION};
-use crate::{Payroll, RUN_EDIT_AMOUNTS, field_error, invalid, is_code, query_failed};
+use crate::{Payroll, field_error, invalid, is_code, query_failed};
 
 /// Longest name of an entry, in characters.
 pub const MAX_NAME: usize = 60;
@@ -382,7 +383,8 @@ pub async fn suggest(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_EDIT_AMOUNTS).await?;
+    // The names are those of the company, without a person: enough to write entries in one pay group.
+    groups_with(&mut tx, caller, GroupRight::EditAmounts).await?;
     let mut items: Vec<EntryName> = listed(kind)
         .iter()
         .filter_map(|code| listed_entry(kind, code))

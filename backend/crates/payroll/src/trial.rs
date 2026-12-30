@@ -30,7 +30,7 @@ use uuid::Uuid;
 
 use crate::pay_groups::RunTarget;
 use crate::runs::{PayrollRun, PayrollRunInput, RUN_CREATED, load};
-use crate::{Payroll, RUN_MANAGE, conflict, ensure_setup, field_error, invalid, query_failed};
+use crate::{Payroll, conflict, ensure_setup, field_error, invalid, query_failed};
 
 /// 409 detail code: the legal entity has (or had) a locked run, so it pays for real now.
 pub const LIVE_RUN_LOCKED: &str = "LIVE_RUN_LOCKED";
@@ -97,7 +97,7 @@ pub(crate) async fn create_for(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_MANAGE).await?;
+    crate::pay_groups::may_open_run(&mut tx, caller, target).await?;
     let (legal_entity_id, group) = crate::pay_groups::resolve(&mut tx, target).await?;
     if ever_locked(&mut tx, group).await? {
         return Err(live_run_locked());

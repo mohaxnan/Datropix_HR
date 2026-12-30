@@ -20,6 +20,7 @@ use kernel::{AppError, CivilDate};
 use serde::Deserialize;
 use uuid::Uuid;
 
+use crate::group_rights::{GroupRight, on_run};
 use crate::payments::{
     Amount, MAX_NOTE, PAYMENT_RECORD, PayslipPayment, REASON, RunPayments, SalaryPaymentAction,
     SalaryPaymentEventKind, SalaryPaymentStatus, SalaryPaymentTarget, SalaryPaymentUndoInput, Save,
@@ -184,7 +185,7 @@ pub async fn record_sheet(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, PAYMENT_RECORD).await?;
+    on_run(&mut tx, caller, GroupRight::RecordPayments, run_id).await?;
     check_targets(&input.payslips)?;
     let received_on = input.received_on.as_naive();
     if received_on > module.today() {
@@ -255,7 +256,7 @@ pub async fn undo_sheet(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, PAYMENT_RECORD).await?;
+    on_run(&mut tx, caller, GroupRight::RecordPayments, run_id).await?;
     check_targets(&input.payslips)?;
     let reason = input.reason.trim();
     if !REASON.contains(&reason.chars().count()) {

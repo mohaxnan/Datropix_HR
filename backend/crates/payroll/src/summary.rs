@@ -16,13 +16,14 @@
 //! (`breakdown_withheld`): no cost, `in_run`, item, payment method or previous run, which a few people could make one person's
 //! pay. Anyone else: 403, also for an unknown run.
 
-use access::{Caller, Target};
+use access::Caller;
 use db::TenantTx;
 use kernel::{AppError, Money, Timestamp};
 use serde::Serialize;
 use uuid::Uuid;
 
 use crate::columns::{RunColumn, RunGroupTotals, columns_in, totals_in};
+use crate::group_rights::{GroupRight, may_on_run};
 use crate::one_calculation::{Calculation, being_calculated};
 use crate::payslips::{ComparisonChange, PaymentDestination, PaymentMethod, Payslip, compare};
 use crate::runs::{PayrollRun, RunStatus, load};
@@ -175,11 +176,7 @@ pub async fn summary(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let payroll_reader = caller
-        .access
-        .grants(&mut tx, &caller.principal, RUN_READ)
-        .await?
-        .covers(&caller.principal, &Target::Tenant);
+    let payroll_reader = may_on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     let run = load(&mut tx, run_id).await?;
     let run = match run {
         Some(run) if payroll_reader || is_party(&mut tx, &run, caller).await? => run,

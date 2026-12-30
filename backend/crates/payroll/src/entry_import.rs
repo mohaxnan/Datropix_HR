@@ -31,8 +31,9 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::entry_names::{self, EntryItem, KnownName, Remembered, match_key};
+use crate::group_rights::{GroupRight, on_run};
 use crate::runs::{self, EntryKind, EntrySource, PayrollRun, RunEntry, RunEntryInput};
-use crate::{Payroll, RUN_EDIT_AMOUNTS, conflict, field_error, invalid, name_join};
+use crate::{Payroll, conflict, field_error, invalid, name_join};
 use workbook::{Cell, Cells, Column, RowOut, SheetRow};
 
 pub use workbook::{MAX_FILE, MAX_ROWS, too_large};
@@ -342,7 +343,7 @@ async fn open_run(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_EDIT_AMOUNTS).await?;
+    on_run(&mut tx, caller, GroupRight::EditAmounts, run_id).await?;
     let run = if lock {
         runs::lock_status(&mut tx, run_id).await?
     } else {

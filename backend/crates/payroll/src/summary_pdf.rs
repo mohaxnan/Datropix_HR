@@ -15,13 +15,14 @@ use kernel::{AppError, Money};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::Payroll;
 use crate::columns::{RunColumnGroup, RunGroupTotals};
 use crate::exclusions::PayrollExclusionReason;
+use crate::group_rights::{GroupRight, on_run};
 use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, month_name};
 use crate::payslips::{PaymentDestination, PaymentMethod};
 use crate::runs::{PayrollRun, RunStatus, load};
 use crate::summary::{RunSummary, build};
-use crate::{Payroll, RUN_EXPORT};
 use people::contracts::EmploymentKind;
 
 /// The layout (Typst source, part of the code).
@@ -42,7 +43,7 @@ pub async fn pdf(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_EXPORT).await?;
+    on_run(&mut tx, caller, GroupRight::Export, run_id).await?;
     let run = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;

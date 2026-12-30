@@ -19,12 +19,13 @@ use crate::attendance_month::PayslipAttendance;
 use crate::calc::{DaysX100, LineKind, PayLine};
 use crate::deduction_limit::PayslipDeductionLimit;
 use crate::gosi::GosiRegime;
+use crate::group_rights::{GroupRight, on_run};
 use crate::one_calculation::{Attempts, stands};
 use crate::payments::{self, PayslipPayment};
 use crate::payslip_pdf::{self, PayslipLanguage, PayslipPdf};
 use crate::runs::{PayrollRun, RunStatus, load};
 use crate::work_days::{Employment, WorkDays, work_days};
-use crate::{PAYSLIP_READ_OWN, Payroll, RUN_READ, invalid, query_failed};
+use crate::{PAYSLIP_READ_OWN, Payroll, invalid, query_failed};
 
 macro_rules! payslip_columns {
     () => {
@@ -463,7 +464,7 @@ pub async fn list(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_READ).await?;
+    on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     let mut attempts = Attempts::new();
     let (calculated_at, rows) = loop {
         let run = attempts.run(&mut tx, run_id).await?;
@@ -537,7 +538,7 @@ pub async fn get(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_READ).await?;
+    on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     let mut payslip = payslips_of(&mut tx, run_id, Some(employee_id))
         .await?
         .into_iter()
@@ -853,7 +854,7 @@ pub async fn pdf(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_READ).await?;
+    on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     let run = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;
@@ -934,7 +935,7 @@ pub async fn pdf_many(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_READ).await?;
+    on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     if let Some(chosen) = &input.employee_ids {
         if chosen.is_empty() {
             return Err(invalid("employee_ids", "REQUIRED"));
@@ -1089,7 +1090,7 @@ pub async fn comparison(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_READ).await?;
+    on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     let run = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;

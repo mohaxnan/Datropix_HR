@@ -97,6 +97,9 @@ Releases without a migration change need no Terraform step.
   first-day amounts of the contract. (3) **Forward only after the first salary change:** never put api or worker back to a
   release before 0125, also not with the manual `aws ecs update-service` rollback below (the migration guard does not see that one).
   A defect is fixed by a new release. Nothing in the code enforces this (q970-7).
+- **0127, approvers and managers of a pay group (T-0250 S3).** Migrate, roll **api and worker, both**, then the web bundle. A service of
+  the release before sends every run on the company's path and knows no manager of a group: no approval is lost, but the group's own
+  approvers are not asked.
 
 Deploy-role grants this adds (read-only, `deploy_role.tf`): `states:DescribeStateMachine` on the one bootstrap
 state machine; `ecr:GetDownloadUrlForLayer` on the environment's own repositories. Still no `ecs:RunTask`, no

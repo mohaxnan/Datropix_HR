@@ -36,11 +36,12 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::calc::PayLine;
+use crate::group_rights::{GroupRight, on_run};
 
 use crate::runs::{
     PayrollRun, RUN_REOPENED, RunStatus, load, lock_later_open, lock_status, mark_stale,
 };
-use crate::{Payroll, RUN_READ, RUN_REOPEN, conflict, invalid, query_failed};
+use crate::{Payroll, RUN_REOPEN, conflict, invalid, query_failed};
 
 /// Characters of the reason, after trimming.
 pub const REASON: RangeInclusive<usize> = 10..=500;
@@ -370,7 +371,7 @@ pub async fn reopened_payslips(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_READ).await?;
+    on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;

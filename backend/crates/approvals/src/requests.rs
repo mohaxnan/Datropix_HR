@@ -488,11 +488,30 @@ pub async fn submit_in_with_answers(
     submit_core(engine, tx, caller, meta, input, StartedBy::Module).await
 }
 
+/// [`submit_in`] on the chain that belongs to the record `bound_to` ([`crate::config::save_bound_chain`]) instead of
+/// the path the type's priorities and conditions choose. Everything else is the same: the steps are copied into the
+/// request, so a later change of the chain leaves it as it was sent.
+pub async fn submit_in_bound(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    input: &SubmitInput,
+    bound_to: Uuid,
+) -> Result<ApprovalRequest, AppError> {
+    let started_by = StartedBy::ModuleFor { bound_to };
+    submit_core(engine, tx, caller, meta, &input.into(), started_by).await
+}
+
 /// Who starts a request: a person through the API, or the module that owns the record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StartedBy {
     Person,
     Module,
+    /// The module, on the chain that belongs to this record.
+    ModuleFor {
+        bound_to: Uuid,
+    },
 }
 
 async fn submit_core(
@@ -575,8 +594,20 @@ async fn submit_core(
         files: sent_files,
     } = facts_and_answers(engine, tx, &request_type, input, subject.as_ref(), today).await?;
     let subject_membership = subject.as_ref().and_then(|subject| subject.membership_id);
-    let (chain_id, chain_version, steps) =
-        select(engine, tx, &request_type, subject_ref, &facts, on_behalf).await?;
+    let (chain_id, chain_version, steps) = match started_by {
+        StartedBy::ModuleFor { bound_to } => {
+            let chain = crate::config::bound_chain(tx, &request_type.code, bound_to)
+                .await?
+                .ok_or_else(|| {
+                    tracing::error!("the record names a chain of its own that does not exist");
+                    AppError::internal()
+                })?;
+            (chain.id, chain.version, chain.steps)
+        }
+        StartedBy::Person | StartedBy::Module => {
+            select(engine, tx, &request_type, subject_ref, &facts, on_behalf).await?
+        }
+    };
     let parties = engine::parties(engine, tx, me, subject_ref, subject_membership).await?;
     let of = engine::PathOf {
         type_code: &request_type.code,

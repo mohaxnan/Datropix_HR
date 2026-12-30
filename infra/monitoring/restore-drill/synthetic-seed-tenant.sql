@@ -731,6 +731,12 @@ INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, 
 SELECT e.tenant_id, e.id, g.legal_entity_id, g.id, DATE '2030-01-01'
 FROM employees AS e JOIN payroll_pay_groups AS g ON g.tenant_id = e.tenant_id AND g.legal_entity_id = e.legal_entity_id
 WHERE e.tenant_id = :'tenant'::uuid AND NOT g.is_default;
+-- T-0250 S3 (migration 0127): a payroll manager of that group.
+INSERT INTO payroll_pay_group_managers (tenant_id, pay_group_id, membership_id, role, created_by_membership_id)
+SELECT g.tenant_id, g.id, m.id, 'RUN_VIEWER', m.id
+FROM payroll_pay_groups AS g
+CROSS JOIN LATERAL (SELECT u.id FROM user_memberships AS u WHERE u.tenant_id = g.tenant_id ORDER BY u.id LIMIT 1) AS m
+WHERE g.tenant_id = :'tenant'::uuid AND NOT g.is_default;
 -- T-0251 S1 (migrations 0114, 0126): the company states its payroll day basis (the built-in value) and lines of their own for
 -- the days before joining, and the second pay group its proration. The runs below take them when they are inserted.
 INSERT INTO payroll_calculation_settings (tenant_id, day_basis, joiner_difference)

@@ -1369,7 +1369,7 @@ pub async fn update_chain(
     let before = sqlx::query(concat!(
         "SELECT ",
         chain_columns!(),
-        " FROM approval_chains WHERE tenant_id = $1 AND id = $2 FOR UPDATE"
+        " FROM approval_chains WHERE tenant_id = $1 AND id = $2 AND bound_to IS NULL FOR UPDATE"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(chain_id)
@@ -1427,7 +1427,110 @@ pub async fn update_chain(
     Ok(after)
 }
 
-/// The chains of a type, highest priority first.
+/// The chain that belongs to the record `bound_to` ([`save_bound_chain`]); `None` = it has none. No permission check
+/// (the owning module asks).
+pub async fn bound_chain(
+    tx: &mut TenantTx,
+    type_code: &str,
+    bound_to: Uuid,
+) -> Result<Option<Chain>, AppError> {
+    sqlx::query(concat!(
+        "SELECT ",
+        chain_columns!(),
+        " FROM approval_chains WHERE tenant_id = $1 AND bound_to = $3 AND request_type_id = \
+           (SELECT t.id FROM approval_request_types t WHERE t.tenant_id = $1 AND t.code = $2)"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(type_code)
+    .bind(bound_to)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find the chain of a record"))?
+    .as_ref()
+    .map(to_chain)
+    .transpose()
+}
+
+/// Writes the steps of the chain that belongs to one record of the owning module (T-0250 S3: a pay group), in the
+/// module's transaction: made the first time, then changed with `version + 1`. Such a chain is chosen only when the
+/// module names it at the submit ([`crate::requests::submit_in_bound`]): it is never active in the paths of its type,
+/// which do not list it. The rules are those of every chain ([`create_chain`]): needs `approvals.type.manage`, the same
+/// checks of the steps (400, `steps[i]…`), audited. The module holds a lock on its record.
+#[allow(clippy::too_many_arguments)]
+pub async fn save_bound_chain(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    type_code: &str,
+    bound_to: Uuid,
+    name: &str,
+    steps: Vec<StepSpec>,
+) -> Result<Chain, AppError> {
+    caller.require(tx, TYPE_MANAGE).await?;
+    let request_type = find_type_by_code(tx, type_code)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    let input = ChainInput {
+        name: name.to_owned(),
+        priority: 0,
+        condition: None,
+        steps,
+        active: false,
+    };
+    validate_chain(engine, tx, caller, &request_type, &input, None).await?;
+    let before = bound_chain(tx, type_code, bound_to).await?;
+    let row = match &before {
+        None => {
+            sqlx::query(concat!(
+                "INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, steps, active, bound_to) \
+                 VALUES ($1, $2, $3, 0, $4, false, $5) RETURNING ",
+                chain_columns!()
+            ))
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(request_type.id)
+            .bind(input.name.trim())
+            .bind(steps_json(&input.steps)?)
+            .bind(bound_to)
+            .fetch_one(&mut **tx)
+            .await
+        }
+        Some(chain) => {
+            sqlx::query(concat!(
+                "UPDATE approval_chains SET name = $3, steps = $4, version = version + 1 \
+                 WHERE tenant_id = $1 AND id = $2 RETURNING ",
+                chain_columns!()
+            ))
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(chain.id)
+            .bind(input.name.trim())
+            .bind(steps_json(&input.steps)?)
+            .fetch_one(&mut **tx)
+            .await
+        }
+    }
+    .map_err(query_failed("save the chain of a record"))?;
+    let after = to_chain(&row)?;
+    record(
+        tx,
+        caller,
+        meta,
+        if before.is_some() {
+            CHAIN_UPDATE
+        } else {
+            CHAIN_CREATE
+        },
+        "approval_chain",
+        after.id,
+        before.as_ref().map(chain_snapshot),
+        Some(chain_snapshot(&after)),
+    )
+    .await?;
+    Ok(after)
+}
+
+/// The chains of a type, highest priority first; a chain that belongs to one record ([`bound_chain`]) is not one of
+/// them.
 pub(crate) async fn chains_of(
     tx: &mut TenantTx,
     request_type_id: Uuid,
@@ -1435,7 +1538,7 @@ pub(crate) async fn chains_of(
     let rows = sqlx::query(concat!(
         "SELECT ",
         chain_columns!(),
-        " FROM approval_chains WHERE tenant_id = $1 AND request_type_id = $2 \
+        " FROM approval_chains WHERE tenant_id = $1 AND request_type_id = $2 AND bound_to IS NULL \
          ORDER BY active DESC, priority DESC, created_at"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
