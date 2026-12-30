@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
+import { useSelfServiceOnly } from '@/lib/selfService';
 import { ThemeScopeProvider, isPaySettingsPath, isSettingsPath, themeScopeOf } from '@/lib/themeScope';
 import { cn } from '@/lib/utils';
 import { mayListRoute } from '../routePermissions';
@@ -28,8 +29,10 @@ export function AppShell({ children, currentPath = window.location.pathname }: A
   const scope = themeScopeOf(currentPath);
   // The settings have a menu of their own in the place of the side nav, with the way back (T-0280).
   // A reader who has no "Settings" in the side nav and came to one of the lists by its address keeps the side nav (q985-9).
+  // So does an employee who is a payroll manager of a group: he opens the page of that group and none of the others.
   const { can } = usePermissions();
-  const settings = isPaySettingsPath(currentPath) || (isSettingsPath(currentPath) && mayListRoute('/admin/settings', can));
+  const ownPagesOnly = useSelfServiceOnly();
+  const settings = !ownPagesOnly && (isPaySettingsPath(currentPath) || (isSettingsPath(currentPath) && mayListRoute('/admin/settings', can)));
   const search = useLocationSearch();
   useEffect(() => {
     if (!settings) rememberPlace(`${currentPath}${search}`);

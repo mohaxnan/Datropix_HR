@@ -51,7 +51,8 @@ export function GroupData({ group, runs, entity, onOpen, onChanged }: { group: P
           facts={[
             { label: t('paySettings.data.name'), value: <bdi>{group.name_ar}</bdi> },
             { label: t('groups.form.nameEn'), value: group.name_en ? <bdi lang="en">{group.name_en}</bdi> : <span className="font-normal text-muted-foreground">{t('groups.noEnglish')}</span> },
-            { label: t('groups.form.entity'), value: <bdi>{entity}</bdi> },
+            // Not named to who may not read the legal entities.
+            ...(entity === '—' ? [] : [{ label: t('groups.form.entity'), value: <bdi>{entity}</bdi> }]),
           ]}
         />
         <p className="text-sm text-muted-foreground">{t('paySettings.data.nameEffect')}</p>
@@ -83,7 +84,7 @@ export function GroupData({ group, runs, entity, onOpen, onChanged }: { group: P
         </div>
       </SettingsCard>
 
-      <AttendanceSource />
+      <CompanyFacts />
       <GroupCalcSettings groupId={group.id} latest={latest} />
 
       {task === 'rename' ? (
@@ -97,28 +98,39 @@ export function GroupData({ group, runs, entity, onOpen, onChanged }: { group: P
 
 const SOURCES: readonly unknown[] = ['CONFIRMED_SHEET', 'LIVE', 'NONE'];
 
-/** Where the runs take attendance from: one setting for the whole company, so it is read here and changed on its own page. */
-function AttendanceSource() {
+/** What the runs of every group share: settings of the whole company, so they are read here and changed on their own page. */
+function CompanyFacts() {
   const { can } = usePermissions();
-  return can(PERMISSION.settingsRead) || can(PERMISSION.timeShiftManage) ? <SourceCard /> : null;
+  return can(PERMISSION.settingsRead) || can(PERMISSION.timeShiftManage) ? <CompanyCards /> : null;
 }
 
-function SourceCard() {
+function CompanyCards() {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const { state } = useApiLoad(() => client.GET('/v1/tenancy/settings'), [client]);
-  const value = state.status === 'ready' ? state.data.settings.find(({ key }) => key === ATTENDANCE_SOURCE_KEY)?.value : undefined;
+  const valueOf = (key: string) => (state.status === 'ready' ? state.data.settings.find((one) => one.key === key)?.value : undefined);
+  const currency = valueOf('general.currency');
+  const source = valueOf(ATTENDANCE_SOURCE_KEY);
   // Not read, or a value this page has no words for: the page of the setting tells it.
-  if (!SOURCES.includes(value)) return null;
   return (
-    <SettingsCard id="pay-group-attendance" title={t('paySettings.sheet.title')}>
-      <FactStrips facts={[{ label: t('paySettings.sheet.source'), value: t(`paySettings.sheet.value.${String(value)}`) }]} />
-      <p className="text-sm text-muted-foreground">
-        {t('paySettings.sheet.about')}{' '}
-        <Link href={`/admin/settings/attendance?focus=${ATTENDANCE_SOURCE_KEY}`} className="text-foreground underline underline-offset-4 hover:no-underline">
-          {t('paySettings.sheet.link')}
-        </Link>
-      </p>
-    </SettingsCard>
+    <>
+      {currency === 'SAR' ? (
+        <SettingsCard id="pay-group-currency" title={t('paySettings.currency.title')}>
+          <FactStrips facts={[{ label: t('paySettings.currency.name'), value: t('paySettings.currency.SAR') }]} />
+          <p className="text-sm text-muted-foreground">{t('paySettings.currency.about')}</p>
+        </SettingsCard>
+      ) : null}
+      {SOURCES.includes(source) ? (
+        <SettingsCard id="pay-group-attendance" title={t('paySettings.sheet.title')}>
+          <FactStrips facts={[{ label: t('paySettings.sheet.source'), value: t(`paySettings.sheet.value.${String(source)}`) }]} />
+          <p className="text-sm text-muted-foreground">
+            {t('paySettings.sheet.about')}{' '}
+            <Link href={`/admin/settings/attendance?focus=${ATTENDANCE_SOURCE_KEY}`} className="text-foreground underline underline-offset-4 hover:no-underline">
+              {t('paySettings.sheet.link')}
+            </Link>
+          </p>
+        </SettingsCard>
+      ) : null}
+    </>
   );
 }

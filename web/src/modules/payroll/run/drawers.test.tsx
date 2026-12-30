@@ -26,7 +26,7 @@ configure({ asyncUtilTimeout: 10_000 });
 
 vi.mock('@/modules/auth/session', async (original) => ({
   ...(await original<typeof import('@/modules/auth/session')>()),
-  useOptionalSession: () => ({ state: { status: 'signed-in', session: { membership_id: 'member-1' } } }),
+  useOptionalSession: () => ({ state: { status: 'signed-in', session: { membership_id: 'member-1', memberships: [] } } }),
 }));
 
 const READ = [PERMISSION.employeeRead, PERMISSION.payrollRunRead];

@@ -54,7 +54,7 @@ async function setup(entries: Array<Partial<RunEntryInput> & { who: number }> = 
 /** The columns of this file are the compact table's (T-0201); the grouped one has its own tests (T-0235). */
 vi.mock('@/modules/auth/session', async (original) => ({
   ...(await original<typeof import('@/modules/auth/session')>()),
-  useOptionalSession: () => ({ state: { status: 'signed-in', session: { membership_id: 'member-1' } } }),
+  useOptionalSession: () => ({ state: { status: 'signed-in', session: { membership_id: 'member-1', memberships: [] } } }),
 }));
 
 let files: string[];

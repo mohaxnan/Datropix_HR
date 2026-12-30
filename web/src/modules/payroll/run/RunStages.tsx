@@ -9,7 +9,7 @@ import { focusRingClasses } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
-import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { PERMISSION } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { TIME_PATHS } from '@/modules/time/paths';
@@ -29,6 +29,7 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 import { PayNotes, type PayNotesOfRun } from './payNotes';
 import { RUN_STAGES_ID } from './RunDrawer';
 import { type SheetLook, sheetLookOf, stagesOf } from './runPageModel';
+import { useRecordRights, useRunRights } from '../groupRights';
 
 interface SheetProps {
   run: PayrollRun;
@@ -234,7 +235,7 @@ function SheetWaits({ run, data, onAgain, onLost }: { run: PayrollRun; data: Run
   const client = useApiClient();
   const pick = usePick();
   const dates = useDateFormatters();
-  const mayRemind = usePermissions().can(PERMISSION.payrollRunManage);
+  const mayRemind = useRunRights(run)('PREPARE');
   const [sending, setSending] = useState(false);
   const [said, setSaid] = useState<{ tone: 'success' | 'warning'; text: string } | null>(null);
   const message = useRef<HTMLParagraphElement>(null);
@@ -299,7 +300,7 @@ function SheetWaits({ run, data, onAgain, onLost }: { run: PayrollRun; data: Run
 function SheetWay({ run, data, onDetails }: { run: PayrollRun; data: RunAttendance; onDetails: () => void }) {
   const { t } = usePayrollTranslation();
   const entities = useLegalEntities();
-  const mayOpen = usePermissions().can(PERMISSION.timeAttendanceRead);
+  const mayOpen = useRecordRights().can(PERMISSION.timeAttendanceRead);
   const { state, sheets } = data;
   if (sheets.length === 0 && state !== 'OPEN') {
     return (
