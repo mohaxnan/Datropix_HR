@@ -10372,8 +10372,14 @@ export interface components {
             day_basis: components["schemas"]["DayBasis"];
             /** @description `day_basis` is not stated here: a pay group follows the company default, the company the built-in value. */
             day_basis_inherited: boolean;
+            /** @description How the payslips of the runs opened from now on show the days before joining (T-0278 S7). It changes no net. Always sent. */
+            joiner_difference?: components["schemas"]["JoinerDifference"];
+            /** @description `joiner_difference` is not stated here, as `proration_inherited`. Always sent. */
+            joiner_difference_inherited?: boolean;
             /** @description The day bases that can be chosen; every other value is refused (400 `day_basis` NOT_OFFERED). */
             offered_day_bases: components["schemas"]["DayBasis"][];
+            /** @description The values of `joiner_difference` that can be chosen; every other value is refused (400 `joiner_difference` NOT_OFFERED). Always sent. */
+            offered_joiner_differences?: components["schemas"]["JoinerDifference"][];
             /** @description The prorations that can be chosen; every other value is refused (400 `proration` NOT_OFFERED). */
             offered_prorations: components["schemas"]["Proration"][];
             /**
@@ -10382,16 +10388,20 @@ export interface components {
              */
             pay_group_id: string | null;
             proration: components["schemas"]["Proration"];
+            /** @description Every proration there is, also one that is not offered, with what it means for the pay (T-0278 S7): say it beside the choice. Always sent. */
+            proration_choices?: components["schemas"]["ProrationChoice"][];
             /** @description `proration` is not stated here: a pay group follows the company default, the company the built-in value. */
             proration_inherited: boolean;
         };
         /**
          * @description What the company or a pay group states from now on. It replaces what was stated: a value that is null or left
-         *     out is not stated (inherited).
+         *     out is not stated (inherited). Send every value that was read as stated, also one the screen does not show.
          */
         CalculationSettingsInput: {
             /** @description One of `offered_day_bases`, or null. */
             day_basis?: null | components["schemas"]["DayBasis"];
+            /** @description One of `offered_joiner_differences`, or null (T-0278 S7). */
+            joiner_difference?: null | components["schemas"]["JoinerDifference"];
             /** @description One of `offered_prorations`, or null. */
             proration?: null | components["schemas"]["Proration"];
         };
@@ -11667,7 +11677,21 @@ export interface components {
          */
         DayRules: {
             day_basis: components["schemas"]["DayBasis"];
+            /** @description How the payslips of the run show the days before joining (T-0278 S7). Always sent. */
+            joiner_difference?: components["schemas"]["JoinerDifference"];
             proration: components["schemas"]["Proration"];
+        };
+        /** @description A month worked in part counted as 30 days (T-0278 S7); the three add up to 30. */
+        DaysOfThirty: {
+            /** Format: int64 */
+            after_leaving: number;
+            /** Format: int64 */
+            before_joining: number;
+            /**
+             * Format: int64
+             * @description Days paid, 1 to 30.
+             */
+            paid: number;
         };
         /** @enum {string} */
         DayStatus: "PRESENT" | "ABSENT" | "ON_LEAVE" | "WEEKEND" | "HOLIDAY" | "NOT_SCHEDULED" | "NOT_EMPLOYED";
@@ -13073,6 +13097,8 @@ export interface components {
         };
         /** @description The employment inside the month and the full wage, as the calculation used them. */
         Employment: {
+            /** @description Only for a month worked in part with the proration DAYS_BEFORE_JOINING (T-0278 S7): the month as 30 days. Not sent otherwise. */
+            days_of_thirty?: components["schemas"]["DaysOfThirty"] | null;
             /** @description First day of the month inside the employment. */
             first_day: components["schemas"]["CivilDate"];
             /** @description Last day of the month inside the employment. */
@@ -15104,6 +15130,14 @@ export interface components {
             role_codes: string[];
             state: components["schemas"]["InviteState"];
         };
+        /**
+         * @description How a payslip shows what somebody who joined inside the month is not paid for the days before (T-0278 S7).
+         *     IN_PAY = each fixed component is the amount paid (the built-in value); OWN_LINES = each is the full month's
+         *     amount, and lines below zero (JOINER_DIFFERENCE_BASIC, JOINER_DIFFERENCE_ALLOWANCE) take the days before off.
+         *     The gross, the deductions and the net are the same.
+         * @enum {string}
+         */
+        JoinerDifference: "IN_PAY" | "OWN_LINES";
         /**
          * @description Where a kind comes from.
          * @enum {string}
@@ -18623,11 +18657,15 @@ export interface components {
         PayLine: {
             /**
              * Format: int64
-             * @description Halalas, ≥ 0 (the kind gives the direction).
+             * @description Halalas, ≥ 0 (the kind gives the direction), except JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE,
+             *     which are ≤ 0: an earning that takes the days before joining off the full month's pay above it.
              */
             amount: number;
             /**
-             * @description Stable English code: BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE,
+             * @description Stable English code: BASIC, HOUSING, OTHER, a recurring component code, JOINER_DIFFERENCE_BASIC,
+             *     JOINER_DIFFERENCE_ALLOWANCE (the days before joining, one line for the basic salary and one for each
+             *     allowance, `of_code` says which; only in a run whose `day_rules.joiner_difference` is OWN_LINES, T-0278 S7),
+             *     OVERTIME, ABSENCE,
              *     UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, ATTENDANCE_DIFFERENCE_yyyy_mm (a day of
              *     that month changed after its sheet was confirmed; its name carries the month, T-0149), GOSI_EMPLOYEE,
              *     GOSI_EMPLOYER, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED,
@@ -18647,6 +18685,11 @@ export interface components {
             name_ar?: string | null;
             /** @description The English name of `name_ar`. Not sent when there is none. */
             name_en?: string | null;
+            /**
+             * @description Only with JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE: the code of the component whose days before
+             *     joining these are (T-0278 S7). `quantity` is then those days. Not sent for any other line.
+             */
+            of_code?: string | null;
             overtime?: components["schemas"]["OvertimeBasis"] | null;
             /**
              * Format: int64
@@ -20396,10 +20439,39 @@ export interface components {
          * @description How the fixed components of a month worked in part (joined or left inside it) are paid (T-0251 S1); a full
          *     month is always paid in full. CALENDAR_DAYS = employed days over the days of the month (the built-in value);
          *     DAY_BASIS = employed days at the wage of a day of the day basis, never more than the full amount (with 30
-         *     days, 16 employed days pay 16 / 30 in every month).
+         *     days, 16 employed days pay 16 / 30 in every month); DAYS_BEFORE_JOINING = the full amount less 1 / 30 for each
+         *     day before joining, in every month (joined on the 16th: 15 / 30, also in a month of 31 days), somebody who left is
+         *     paid by 30 days as with DAY_BASIS; never less than one day of 30 and never more than the full amount (T-0278 S7).
+         *     Not every value can be chosen (`CalculationSettings.offered_prorations`).
          * @enum {string}
          */
-        Proration: "CALENDAR_DAYS" | "DAY_BASIS";
+        Proration: "CALENDAR_DAYS" | "DAY_BASIS" | "DAYS_BEFORE_JOINING";
+        /** @description What a proration means for the pay (T-0278 S7), worked out by the calculation itself with the `day_basis` of the answer. */
+        ProrationChoice: {
+            /** @description What somebody who joins on the 16th of a month of 31 days is paid. */
+            example: components["schemas"]["ProrationExample"];
+            /** @description The lengths of month (28 to 31 days) in which somebody who joins inside the month can be paid less than by the days of the calendar; empty = never. */
+            joiner_paid_less_in: number[];
+            /** @description The same for somebody who leaves inside the month. */
+            leaver_paid_less_in: number[];
+            /** @description It can be chosen today (`offered_prorations`). */
+            offered: boolean;
+            proration: components["schemas"]["Proration"];
+        };
+        /** @description `paid_days` / `of_days` of every fixed component. */
+        ProrationExample: {
+            /** Format: int64 */
+            days_in_month: number;
+            /**
+             * Format: int64
+             * @description The day of the month he joined.
+             */
+            joined_on: number;
+            /** Format: int64 */
+            of_days: number;
+            /** Format: int64 */
+            paid_days: number;
+        };
         PublishCheck: {
             changes: components["schemas"]["FormChange"][];
             /** @description Blocking: NO_FIELDS, NO_FALLBACK, CONDITION_FIELD_MISSING, AUDIENCE_EMPTY, NOTHING_TO_PUBLISH. */
@@ -21875,7 +21947,8 @@ export interface components {
         /**
          * @description Where an item of a run stands on the run page and in its Excel file (T-0235).
          *     FIXED_PAY = an earning of the contract (BASIC, HOUSING, OTHER) or of a recurring pay component of the
-         *     employee; ADDITION = any other earning (overtime, entries of the month, days added, differences of earlier
+         *     employee, and what the days before joining take off them (JOINER_DIFFERENCE_BASIC, JOINER_DIFFERENCE_ALLOWANCE,
+         *     last in the group and below zero, so that the total of the group is what is paid; T-0278 S7); ADDITION = any other earning (overtime, entries of the month, days added, differences of earlier
          *     months, corrections, refunds); DEDUCTION = every line of kind DEDUCTION; EMPLOYER = the employer's share;
          *     PAYMENT = net and how it is paid, never the group of an item.
          * @enum {string}
@@ -22404,7 +22477,10 @@ export interface components {
         };
         /**
          * @description A column of the salary table. The employee (number and name) always comes first and is not named.
-         *     WORK_DAYS = days paid; ALLOWANCES = every earning but the basic wage and overtime; DEDUCTIONS = every
+         *     WORK_DAYS = days paid; ALLOWANCES = every earning but the basic wage, overtime and the two JOINER_DIFFERENCE
+         *     items (T-0278 S7: BASIC and ALLOWANCES are the full month's pay of a run that shows the days before joining on
+         *     lines of their own; ask for the items as columns of their own, else the file says that they are not
+         *     in it); DEDUCTIONS = every
          *     deduction but the GOSI share; GOSI = the employee's GOSI share; DIFFERENCE = net of this month less the
          *     net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`;
          *     FIXED_PAY_TOTAL / ADDITIONS_TOTAL = the earnings of group FIXED_PAY / ADDITION (T-0235); GROSS = every
@@ -22449,7 +22525,7 @@ export interface components {
             amount: components["schemas"]["Money"];
             code: string;
             effective_from: components["schemas"]["CivilDate"];
-            /** @description Its last day, when one is set. A new amount ends on it too. */
+            /** @description Its last day, when one is set. A new amount ends on it too, and so does the allowance when it is given back from the day it was taken away (q970-14). */
             effective_to: components["schemas"]["CivilDate"] | null;
             /** Format: uuid */
             id: string;
@@ -25997,13 +26073,15 @@ export interface components {
         };
         /**
          * @description The days of one employee in a run and what they moved (T-0198d).
-         *     `days_paid = days_in_month − days_not_paid + days_added − days_deducted`.
+         *     `days_paid = days_in_month − days_not_paid + days_added − days_deducted`, with `month_counted_as` instead of
+         *     `days_in_month` when it is sent.
          */
         WorkDays: {
             /**
              * Format: int64
              * @description What a day of absence, leave or a manual difference divides the monthly wage by. Days outside
-             *     the employment (JOINED, LEFT) use `days_in_month` instead.
+             *     the employment (JOINED, LEFT) use `days_in_month` instead, or the proration of the run
+             *     (`PayrollRun.day_rules`).
              */
             day_divisor: number;
             /**
@@ -26041,6 +26119,12 @@ export interface components {
              *     the month or below zero when the manual differences say so.
              */
             days_paid: number;
+            /**
+             * Format: int64
+             * @description 30 when the days paid are counted out of 30 whatever the month: a month worked in part with the proration
+             *     DAYS_BEFORE_JOINING (T-0278 S7). Not sent otherwise.
+             */
+            month_counted_as?: number | null;
             /** @description Empty when every day of the month is paid in full. */
             unpaid: components["schemas"]["UnpaidDays"][];
         };
@@ -35495,7 +35579,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The payroll calculation settings of the company (T-0251 S1), the default of every pay group that states nothing: the day basis and the proration the next run opened will take, whether each is stated or the built-in value, and the values that can be chosen. Needs payroll.run.read. */
+            /** @description The payroll calculation settings of the company (T-0251 S1), the default of every pay group that states nothing: the day basis, the proration and the way the days before joining are shown (T-0278 S7) the next run opened will take, whether each is stated or the built-in value, and the values that can be chosen. Needs payroll.run.read. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -35528,7 +35612,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settings after the change. What the company states replaces what it stated; a value that is null or left out is not stated (the built-in value holds). The runs opened after the change take it; an open month and a closed month keep the values of their run (`PayrollRun.day_rules`). 400 `day_basis` / `proration` NOT_OFFERED for a value outside `offered_day_bases` / `offered_prorations`. Needs payroll.component.manage. Audited with the old and the new value. */
+            /** @description The settings after the change. What the company states replaces what it stated; a value that is null or left out is not stated (the built-in value holds). The runs opened after the change take it; an open month and a closed month keep the values of their run (`PayrollRun.day_rules`). 400 `day_basis` / `proration` / `joiner_difference` NOT_OFFERED for a value outside `offered_day_bases` / `offered_prorations` / `offered_joiner_differences`. Needs payroll.component.manage. Audited with the old and the new value. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -36544,7 +36628,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settings of the group after the change. What the group states replaces what it stated; a value that is null or left out is inherited from the company default. The runs of the group opened after the change take it; an open month and a closed month keep the values of their run, and no other group changes. 404 unknown group; 400 `day_basis` / `proration` NOT_OFFERED. Needs payroll.component.manage. Audited with the old and the new value. */
+            /** @description The settings of the group after the change. What the group states replaces what it stated; a value that is null or left out is inherited from the company default. The runs of the group opened after the change take it; an open month and a closed month keep the values of their run, and no other group changes. 404 unknown group; 400 `day_basis` / `proration` / `joiner_difference` NOT_OFFERED. Needs payroll.component.manage. Audited with the old and the new value. */
             200: {
                 headers: {
                     [name: string]: unknown;

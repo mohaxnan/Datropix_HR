@@ -6,6 +6,9 @@
 //!   for a full month and pro rata `employed days / days in the month` otherwise;
 //! - the daily wage is the full monthly wage / 30 (Saudi practice); absence days and unpaid leave
 //!   days are deducted at the daily wage;
+//! - somebody who joins inside the month: his fixed components may be shown in full with the difference for the days
+//!   before joining as lines of their own ([`JoinerDifference`], T-0278 S7). Those lines are EARNINGS below zero, so the
+//!   gross, the wage due and everything measured on them are the same as when the difference is inside the pay;
 //! - both rules above are the built-in values of [`DayRules`] (T-0251 S1): the run carries what the company
 //!   chose when it was opened, the days of the month as the divisor of the daily wage and the daily wage
 //!   for a month worked in part. Overtime and the Art. 70 penalty cap keep 30 days whatever is chosen;
@@ -84,6 +87,9 @@ pub enum Proration {
     /// Employed days at the wage of a day of the [`DayBasis`], never more than the full amount: with 30 days,
     /// 16 employed days pay 16 / 30 in every month.
     DayBasis,
+    /// A joiner loses 1 / 30 of the amount for each day before he joined, in every month, also one of 31 days; a
+    /// leaver is paid as DAY_BASIS with 30 days. The whole rule is [`days_of_thirty`] (T-0278 S7).
+    DaysBeforeJoining,
 }
 
 impl Proration {
@@ -91,6 +97,7 @@ impl Proration {
         match self {
             Proration::CalendarDays => "CALENDAR_DAYS",
             Proration::DayBasis => "DAY_BASIS",
+            Proration::DaysBeforeJoining => "DAYS_BEFORE_JOINING",
         }
     }
 
@@ -98,8 +105,91 @@ impl Proration {
         match value {
             "CALENDAR_DAYS" => Some(Proration::CalendarDays),
             "DAY_BASIS" => Some(Proration::DayBasis),
+            "DAYS_BEFORE_JOINING" => Some(Proration::DaysBeforeJoining),
             _ => None,
         }
+    }
+}
+
+/// How the payslip shows what somebody who joins inside the month is not paid for the days before (T-0278 S7). It
+/// never changes what he is paid, only the lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum JoinerDifference {
+    /// Each fixed component is the amount paid (the built-in value).
+    #[default]
+    InPay,
+    /// Each fixed component is shown as if he had been there from the first day, and the difference is a line of its
+    /// own below zero: JOINER_DIFFERENCE_BASIC, and JOINER_DIFFERENCE_ALLOWANCE for each allowance.
+    OwnLines,
+}
+
+impl JoinerDifference {
+    pub const fn as_db(self) -> &'static str {
+        match self {
+            JoinerDifference::InPay => "IN_PAY",
+            JoinerDifference::OwnLines => "OWN_LINES",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        match value {
+            "IN_PAY" => Some(JoinerDifference::InPay),
+            "OWN_LINES" => Some(JoinerDifference::OwnLines),
+            _ => None,
+        }
+    }
+}
+
+/// A month worked in part, counted as 30 days ([`Proration::DaysBeforeJoining`]). The three add up to 30.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct DaysOfThirty {
+    /// Days of the 30 that are paid.
+    pub paid: i64,
+    /// Days of the 30 taken for the days before he joined.
+    pub before_joining: i64,
+    /// Days of the 30 taken for the days after he left.
+    pub after_leaving: i64,
+}
+
+/// THE RULE of [`Proration::DaysBeforeJoining`], here and nowhere else (T-0278 S7): how many of 30 days a month worked in
+/// part pays. `before` = calendar days of the month before he joined, `employed` = days inside the employment.
+/// - Joined and still there at the end of the month: 30 less the days before he joined, whatever the month's length.
+/// - Left without joining in the month: his days, at most 30.
+/// - Joined and left in one month: the smaller of the two.
+/// - Whoever worked a day is paid at least one day (somebody who joins on the 31st), and never more than 30.
+///
+/// Confirmed for a month of 31 days; for months of 28 and 30 days the rule is our choice until there is evidence.
+pub fn days_of_thirty(before: i64, employed: i64, days_in_month: i64) -> DaysOfThirty {
+    const MONTH: i64 = 30;
+    if employed <= 0 {
+        return DaysOfThirty {
+            paid: 0,
+            before_joining: 0,
+            after_leaving: MONTH,
+        };
+    }
+    let before = before.max(0);
+    let stays = before + employed >= days_in_month;
+    // What he would be paid had he been there from the first day.
+    let from_the_first = if stays {
+        MONTH
+    } else {
+        (before + employed).min(MONTH)
+    };
+    let after_joining = MONTH - before;
+    let paid = match (before, stays) {
+        (0, _) => from_the_first,
+        (_, true) => after_joining,
+        (_, false) => employed.min(after_joining),
+    }
+    .clamp(1, MONTH);
+    DaysOfThirty {
+        paid,
+        before_joining: from_the_first - paid,
+        after_leaving: MONTH - from_the_first,
     }
 }
 
@@ -110,6 +200,10 @@ impl Proration {
 pub struct DayRules {
     pub day_basis: DayBasis,
     pub proration: Proration,
+    /// Always sent (T-0278 S7).
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub joiner_difference: JoinerDifference,
 }
 
 impl DayRules {
@@ -196,7 +290,9 @@ pub enum LineUnit {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayLine {
-    /// Stable English code: BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE,
+    /// Stable English code: BASIC, HOUSING, OTHER, a recurring component code, JOINER_DIFFERENCE_BASIC and
+    /// JOINER_DIFFERENCE_ALLOWANCE (the days before joining, one line per component, see `of_code`; T-0278 S7),
+    /// OVERTIME, ABSENCE,
     /// UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, ATTENDANCE_DIFFERENCE_yyyy_mm (a day of
     /// that month changed after its sheet was confirmed; its name carries the month, T-0149), GOSI_EMPLOYEE,
     /// GOSI_EMPLOYER, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED,
@@ -206,7 +302,8 @@ pub struct PayLine {
     /// entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
     pub code: String,
     pub kind: LineKind,
-    /// Halalas, ≥ 0 (the kind gives the direction).
+    /// Halalas, ≥ 0: the kind gives the direction. Only JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE are
+    /// below zero: an earning that takes back what the full month's pay shows too much.
     pub amount: i64,
     /// Days or minutes the amount is for, when it is counted. Whole days: for an amount that is for a part of a
     /// day too, `quantity_x100` has the exact figure and this one is rounded down.
@@ -236,6 +333,18 @@ pub struct PayLine {
     /// other line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub correction: Option<CorrectedPayslip>,
+    /// Only with JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE: the code of the earning the difference belongs to
+    /// (T-0278 S7). That line and this one together are what is paid of it. Not sent for any other line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub of_code: Option<String>,
+}
+
+impl PayLine {
+    /// The earning this line is part of: `of_code`, else its own code. Whoever asks what is paid as basic salary or as
+    /// housing asks this, not `code`.
+    pub fn component(&self) -> &str {
+        self.of_code.as_deref().unwrap_or(&self.code)
+    }
 }
 
 /// The corrected payslip whose difference a line pays or takes (T-0203).
@@ -289,6 +398,8 @@ pub struct EmployeeMonth {
     pub days_in_period: i64,
     /// Days of the month inside the employment (hire date … end date).
     pub employed_days: i64,
+    /// Days of the month before the hire date: 0 for whoever did not join in it.
+    pub days_before_joining: i64,
     pub basic: i64,
     pub housing: i64,
     pub other: i64,
@@ -411,6 +522,15 @@ pub const SHORT_HOURS: &str = "SHORT_HOURS";
 pub const WORK_DAYS_ADDED: &str = "WORK_DAYS_ADDED";
 pub const WORK_DAYS_DEDUCTED: &str = "WORK_DAYS_DEDUCTED";
 
+/// The line codes of the days before joining (T-0278 S7), of the basic salary and of an allowance.
+pub const JOINER_DIFFERENCE_BASIC: &str = "JOINER_DIFFERENCE_BASIC";
+pub const JOINER_DIFFERENCE_ALLOWANCE: &str = "JOINER_DIFFERENCE_ALLOWANCE";
+
+/// A line of the days before joining: part of the fixed pay, below zero.
+pub fn is_joiner_difference(code: &str) -> bool {
+    code == JOINER_DIFFERENCE_BASIC || code == JOINER_DIFFERENCE_ALLOWANCE
+}
+
 /// The line codes of a corrected earlier payslip (T-0203): what was paid too little, what is taken back.
 pub const CORRECTION_ADDED: &str = "CORRECTION_ADDED";
 pub const CORRECTION_DEDUCTED: &str = "CORRECTION_DEDUCTED";
@@ -514,6 +634,7 @@ pub(crate) fn line(code: &str, kind: LineKind, amount: i64) -> PayLine {
         name_en: None,
         overtime: None,
         correction: None,
+        of_code: None,
     }
 }
 
@@ -552,6 +673,66 @@ fn counted(code: &str, kind: LineKind, amount: i64, quantity: i64, unit: LineUni
         unit: Some(unit),
         ..line(code, kind, amount)
     }
+}
+
+/// The share of a fixed component that a month pays: `paid / whole` of it, and `shown / whole` as if he had been there
+/// from the first day; with the days that stand on the lines.
+struct PaidPart {
+    paid_days: i64,
+    shown_days: i64,
+    paid: i64,
+    shown: i64,
+    whole: i64,
+}
+
+impl PaidPart {
+    /// What the proration of `rules` pays of a fixed component in a month of `days_in_month` days with `employed` of them
+    /// inside the employment, `before` days after the month began.
+    fn of(rules: DayRules, days_in_month: i64, before: i64, employed: i64) -> Self {
+        let from_the_first = employed + before.max(0);
+        let whole = match rules.proration {
+            Proration::DaysBeforeJoining if employed < days_in_month => {
+                let days = days_of_thirty(before, employed, days_in_month);
+                let shown = days.paid + days.before_joining;
+                return PaidPart {
+                    paid_days: days.paid,
+                    shown_days: shown,
+                    paid: days.paid,
+                    shown,
+                    whole: shown + days.after_leaving,
+                };
+            }
+            Proration::CalendarDays | Proration::DaysBeforeJoining => days_in_month,
+            Proration::DayBasis => rules.day_divisor(days_in_month),
+        };
+        // A full month is paid in full whatever it is divided by, and nothing pays more than that.
+        let part = |days: i64| {
+            if days >= days_in_month {
+                whole
+            } else {
+                days.max(0).min(whole)
+            }
+        };
+        PaidPart {
+            paid_days: employed,
+            shown_days: from_the_first,
+            paid: part(employed),
+            shown: part(from_the_first),
+            whole,
+        }
+    }
+}
+
+/// (days paid, of how many) of every fixed component of a month worked in part, as [`calculate`] pays it: for the
+/// settings, which say what a proration means (T-0278 S7).
+pub(crate) fn paid_share(
+    rules: DayRules,
+    days_in_month: i64,
+    before: i64,
+    employed: i64,
+) -> (i64, i64) {
+    let part = PaidPart::of(rules, days_in_month, before, employed);
+    (part.paid, part.whole)
 }
 
 impl EmployeeMonth {
@@ -680,28 +861,101 @@ impl EmployeeMonth {
         .flatten()
     }
 
-    /// A fixed component of a month worked in part, as the run's proration says. A full month pays `amount`.
-    fn prorate(&self, amount: i64) -> i64 {
-        let days = match self.rules.proration {
-            Proration::CalendarDays => i128::from(self.days_in_period),
-            Proration::DayBasis => self.day_divisor(),
+    /// The month as 30 days, when the run counts it so and it was worked in part.
+    pub fn days_of_thirty(&self) -> Option<DaysOfThirty> {
+        let part = self.employed_days < self.days_in_period;
+        (part && self.rules.proration == Proration::DaysBeforeJoining).then(|| {
+            days_of_thirty(
+                self.days_before_joining,
+                self.employed_days,
+                self.days_in_period,
+            )
+        })
+    }
+
+    fn paid_part(&self) -> PaidPart {
+        PaidPart::of(
+            self.rules,
+            self.days_in_period,
+            self.days_before_joining,
+            self.employed_days,
+        )
+    }
+    /// The lines of the fixed components. What is paid of each is rounded once and is the same whichever way it is shown;
+    /// the difference of a joiner is the rest of what is shown, so the two lines add up to it to the halala.
+    fn fixed_lines(&self) -> Vec<PayLine> {
+        let part = self.paid_part();
+        let of = |amount: i64, days: i64| {
+            if days == part.whole {
+                amount
+            } else {
+                mul_div(i128::from(amount), i128::from(days), i128::from(part.whole))
+            }
         };
-        self.prorate_over(amount, days)
+        let own_lines = self.rules.joiner_difference == JoinerDifference::OwnLines
+            && self.days_before_joining > 0
+            && self.employed_days > 0;
+        let fixed = [
+            ("BASIC", self.basic),
+            ("HOUSING", self.housing),
+            ("OTHER", self.other),
+        ];
+        let recurring = self.recurring.iter().map(|(c, a)| (c.as_str(), *a));
+        let (mut lines, mut differences) = (Vec::new(), Vec::new());
+        for (code, amount) in fixed.into_iter().chain(recurring) {
+            let paid = of(amount, part.paid);
+            let difference = if own_lines {
+                of(amount, part.shown) - paid
+            } else {
+                0
+            };
+            let (shown, days) = if difference > 0 {
+                (paid + difference, part.shown_days)
+            } else {
+                (paid, part.paid_days)
+            };
+            if shown > 0 || code == "BASIC" {
+                lines.push(counted(
+                    code,
+                    LineKind::Earning,
+                    shown,
+                    days,
+                    LineUnit::Days,
+                ));
+            }
+            if difference > 0 {
+                let name = if code == "BASIC" {
+                    JOINER_DIFFERENCE_BASIC
+                } else {
+                    JOINER_DIFFERENCE_ALLOWANCE
+                };
+                differences.push(PayLine {
+                    of_code: Some(code.to_owned()),
+                    ..counted(
+                        name,
+                        LineKind::Earning,
+                        -difference,
+                        part.shown_days - part.paid_days,
+                        LineUnit::Days,
+                    )
+                });
+            }
+        }
+        lines.extend(differences);
+        lines
     }
 
     /// `amount` for the employed days over the days of the month, whatever the run's proration is: the GOSI
     /// contribution wage of a part month is not a company choice.
     fn prorate_by_calendar(&self, amount: i64) -> i64 {
-        self.prorate_over(amount, i128::from(self.days_in_period))
-    }
-
-    /// `amount × employed days / days`, never more than `amount`; a full month pays `amount`.
-    fn prorate_over(&self, amount: i64, days: i128) -> i64 {
-        let employed = i128::from(self.employed_days.max(0));
-        if self.employed_days >= self.days_in_period || employed >= days {
+        if self.employed_days >= self.days_in_period {
             amount
         } else {
-            mul_div(i128::from(amount), employed, days)
+            mul_div(
+                i128::from(amount),
+                i128::from(self.employed_days.max(0)),
+                i128::from(self.days_in_period),
+            )
         }
     }
 
@@ -773,31 +1027,10 @@ impl EmployeeMonth {
 
 /// Calculates one employee's month.
 pub fn calculate(input: &EmployeeMonth) -> Calculated {
-    let mut lines = Vec::new();
     let wage = i128::from(input.monthly_wage());
 
     // Earnings: fixed components (pro rata), overtime, one-off additions.
-    let fixed = [
-        ("BASIC", input.basic),
-        ("HOUSING", input.housing),
-        ("OTHER", input.other),
-    ];
-    for (code, amount) in fixed
-        .iter()
-        .map(|(code, amount)| (*code, *amount))
-        .chain(input.recurring.iter().map(|(c, a)| (c.as_str(), *a)))
-    {
-        let paid = input.prorate(amount);
-        if paid > 0 || code == "BASIC" {
-            lines.push(counted(
-                code,
-                LineKind::Earning,
-                paid,
-                input.employed_days,
-                LineUnit::Days,
-            ));
-        }
-    }
+    let mut lines = input.fixed_lines();
     if input.overtime_minutes > 0 {
         lines.push(input.overtime_line());
     }
@@ -929,6 +1162,43 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
     }
 }
 
+/// The lines of somebody who joined on the 16th of a month of 31 days, shown in full with the days before as lines:
+/// basic 10 000.00, housing 2 500.00, transport 600.00. For the tests of everything that reads lines (T-0278 S7).
+#[cfg(test)]
+pub(crate) fn joiner_lines(joiner_difference: JoinerDifference) -> Vec<PayLine> {
+    calculate(&EmployeeMonth {
+        days_in_period: 31,
+        employed_days: 16,
+        days_before_joining: 15,
+        basic: 1_000_000,
+        housing: 250_000,
+        other: 0,
+        recurring: vec![("TRANSPORT".to_owned(), 60_000)],
+        weekly_hours: 48,
+        work_days_per_week: 6,
+        absent_days: 0,
+        late_minutes: 0,
+        unpaid_leave_days: 0,
+        days_x100: None,
+        sick_reduced: vec![],
+        overtime_minutes: 0,
+        days_added: 0,
+        days_deducted: 0,
+        additions: vec![("BONUS".to_owned(), 10_000)],
+        deductions: vec![],
+        gosi: None,
+        late_rule: LateRule::default(),
+        overtime_day: OvertimeDayRule::default(),
+        overtime_premium_bp: LEGAL_OVERTIME_PREMIUM_BP,
+        minutes: AttendanceMinutes::default(),
+        rules: DayRules {
+            joiner_difference,
+            ..DayRules::default()
+        },
+    })
+    .lines
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -938,6 +1208,7 @@ mod tests {
         EmployeeMonth {
             days_in_period: 31,
             employed_days: 31,
+            days_before_joining: 0,
             basic: 1_000_000,
             housing: 250_000,
             other: 50_000,
@@ -1846,18 +2117,22 @@ mod tests {
     const THIRTY: DayRules = DayRules {
         day_basis: DayBasis::Days30,
         proration: Proration::CalendarDays,
+        joiner_difference: JoinerDifference::InPay,
     };
     const THIRTY_BY_THE_DAY: DayRules = DayRules {
         day_basis: DayBasis::Days30,
         proration: Proration::DayBasis,
+        joiner_difference: JoinerDifference::InPay,
     };
     const CALENDAR: DayRules = DayRules {
         day_basis: DayBasis::CalendarDays,
         proration: Proration::CalendarDays,
+        joiner_difference: JoinerDifference::InPay,
     };
     const CALENDAR_BY_THE_DAY: DayRules = DayRules {
         day_basis: DayBasis::CalendarDays,
         proration: Proration::DayBasis,
+        joiner_difference: JoinerDifference::InPay,
     };
 
     /// The fixture in a month of `days` days with `employed` of them inside the employment.
@@ -2023,5 +2298,286 @@ mod tests {
         }
         // (10 000 + 2 500) × 16 / 31 = 6 451.61; × 9.75 % = 629.03
         assert_eq!(amount_of(&built_in, "GOSI_EMPLOYEE"), 62_903);
+    }
+
+    // ---- T-0278 S7: the days before joining ----
+
+    /// A month of `days` days, joined after `before` of them and left `after` days before its end.
+    fn joiner(days: i64, before: i64, after: i64, rules: DayRules) -> EmployeeMonth {
+        EmployeeMonth {
+            days_before_joining: before,
+            ..month_of(days, days - before - after, rules)
+        }
+    }
+
+    fn own_lines(rules: DayRules) -> DayRules {
+        DayRules {
+            joiner_difference: JoinerDifference::OwnLines,
+            ..rules
+        }
+    }
+
+    const BEFORE_JOINING: DayRules = DayRules {
+        day_basis: DayBasis::Days30,
+        proration: Proration::DaysBeforeJoining,
+        joiner_difference: JoinerDifference::InPay,
+    };
+
+    /// What `calculate` paid of a fixed component before this change (main at 340303dff), written out again: the pay of the
+    /// two proration values must not move by a halala.
+    fn paid_before_the_change(input: &EmployeeMonth, amount: i64) -> i64 {
+        let days = match input.rules.proration {
+            Proration::CalendarDays => i128::from(input.days_in_period),
+            Proration::DayBasis => i128::from(input.rules.day_divisor(input.days_in_period)),
+            Proration::DaysBeforeJoining => unreachable!("new"),
+        };
+        let employed = i128::from(input.employed_days.max(0));
+        if input.employed_days >= input.days_in_period || employed >= days {
+            amount
+        } else {
+            mul_div(i128::from(amount), employed, days)
+        }
+    }
+
+    /// splitmix64: small, seeded, the same everywhere.
+    struct Dice(u64);
+
+    impl Dice {
+        fn below(&mut self, n: i64) -> i64 {
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            i64::try_from((z ^ (z >> 31)) % n.unsigned_abs()).unwrap()
+        }
+    }
+
+    /// Generated months, old against new: with today's proration values nothing that is paid, deducted or measured moves,
+    /// and with own lines only the lines do.
+    #[test]
+    fn generated_months_pay_to_the_halala_what_they_paid_before() {
+        let mut dice = Dice(7);
+        let mut with_difference = 0;
+        for round in 0..20_000 {
+            let days = 28 + dice.below(4);
+            let before = if dice.below(4) == 0 {
+                0
+            } else {
+                dice.below(days)
+            };
+            let after = if dice.below(2) == 0 {
+                0
+            } else {
+                dice.below(days - before)
+            };
+            let base = [
+                THIRTY,
+                THIRTY_BY_THE_DAY,
+                CALENDAR,
+                CALENDAR_BY_THE_DAY,
+                BEFORE_JOINING,
+            ][usize::try_from(dice.below(5)).unwrap()];
+            let mut input = joiner(days, before, after, base);
+            input.basic = dice.below(3_000_000);
+            input.housing = dice.below(2) * dice.below(900_000);
+            input.other = dice.below(2) * dice.below(90_000);
+            input.recurring = vec![
+                ("TRANSPORT".to_owned(), dice.below(70_000)),
+                ("PAY_X".to_owned(), dice.below(3)),
+            ];
+            input.absent_days = dice.below(3);
+            input.late_minutes = dice.below(90);
+            input.late_rule.by_minute = true;
+            input.overtime_minutes = dice.below(300);
+            input.deductions = vec![("ADVANCE".to_owned(), dice.below(100_000))];
+            input.gosi = Some(GosiTerms {
+                employee_rate_bp: 975,
+                employer_rate_bp: 1_175,
+                min_wage: 150_000,
+                max_wage: 4_500_000,
+            });
+            let in_pay = calculate(&input);
+            let components = [
+                ("BASIC", input.basic),
+                ("HOUSING", input.housing),
+                ("OTHER", input.other),
+                ("TRANSPORT", input.recurring[0].1),
+                ("PAY_X", input.recurring[1].1),
+            ];
+            if base != BEFORE_JOINING {
+                for (code, amount) in components {
+                    let before = paid_before_the_change(&input, amount);
+                    assert_eq!(amount_of(&in_pay, code), before, "{round} {code}");
+                }
+            }
+            input.rules = own_lines(base);
+            let own = calculate(&input);
+            // Everything that is paid or measured.
+            assert_eq!(
+                (own.net, own.gross, own.deductions, own.employer),
+                (in_pay.net, in_pay.gross, in_pay.deductions, in_pay.employer),
+                "{round} {input:?}"
+            );
+            assert_eq!(own.warnings, in_pay.warnings);
+            assert_eq!(wage_due(&own), wage_due(&in_pay));
+            assert_eq!(deduction_budget(&own), deduction_budget(&in_pay));
+            assert_eq!(of_the_wage(&own), of_the_wage(&in_pay));
+            // Every line that is no fixed pay is the same line.
+            let fixed = |l: &&PayLine| components.iter().any(|(code, _)| *code == l.component());
+            let others = |result: &Calculated| -> Vec<PayLine> {
+                let lines = result.lines.iter().filter(|l| !fixed(l));
+                lines.cloned().collect()
+            };
+            assert_eq!(others(&own), others(&in_pay));
+            for (code, amount) in components {
+                let of: Vec<_> = own.lines.iter().filter(|l| l.component() == code).collect();
+                let paid: i64 = of.iter().map(|l| l.amount).sum();
+                assert_eq!(paid, amount_of(&in_pay, code), "{round} {code}");
+                assert!((0..=amount).contains(&paid));
+                for line in of.iter().filter(|l| l.code != code) {
+                    with_difference += 1;
+                    assert!(before > 0 && line.amount < 0, "{round} {line:?}");
+                    assert_eq!(line.kind, LineKind::Earning);
+                    assert_eq!(line.code == JOINER_DIFFERENCE_BASIC, code == "BASIC");
+                    if after == 0 {
+                        // Stays to the end: the full month's pay is shown.
+                        assert_eq!(amount_of(&own, code), amount);
+                    }
+                }
+            }
+        }
+        assert!(with_difference > 10_000);
+    }
+
+    /// The payslip of a joiner on the 16th of a month of 31 days.
+    #[test]
+    fn a_joiner_sees_the_full_month_and_the_days_before_as_lines() {
+        let mut input = joiner(31, 15, 0, own_lines(THIRTY));
+        input.recurring = vec![("TRANSPORT".to_owned(), 60_000)];
+        let result = calculate(&input);
+        let lines: Vec<_> = result
+            .lines
+            .iter()
+            .map(|l| (l.code.as_str(), l.component(), l.amount, l.quantity))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                ("BASIC", "BASIC", 1_000_000, Some(31)),
+                ("HOUSING", "HOUSING", 250_000, Some(31)),
+                ("OTHER", "OTHER", 50_000, Some(31)),
+                ("TRANSPORT", "TRANSPORT", 60_000, Some(31)),
+                // 1 000 000 less 1 000 000 x 16 / 31 = 516 129
+                (JOINER_DIFFERENCE_BASIC, "BASIC", -483_871, Some(15)),
+                (JOINER_DIFFERENCE_ALLOWANCE, "HOUSING", -120_968, Some(15)),
+                (JOINER_DIFFERENCE_ALLOWANCE, "OTHER", -24_194, Some(15)),
+                (JOINER_DIFFERENCE_ALLOWANCE, "TRANSPORT", -29_032, Some(15)),
+            ]
+        );
+        assert_eq!(result.gross, 516_129 + 129_032 + 25_806 + 30_968);
+        // The third value: 15 of 30 days for 15 days before joining, in the same month.
+        input.rules = own_lines(BEFORE_JOINING);
+        let result = calculate(&input);
+        assert_eq!(result.lines[0].quantity, Some(30));
+        assert_eq!(amount_of(&result, JOINER_DIFFERENCE_BASIC), -500_000);
+        assert_eq!(result.gross, 680_000);
+        // Nobody else sees such a line: a full month, a leaver.
+        for (before, after) in [(0, 0), (0, 10)] {
+            let result = calculate(&joiner(31, before, after, own_lines(THIRTY)));
+            assert!(!result.lines.iter().any(|l| is_joiner_difference(&l.code)));
+            assert_eq!(
+                result,
+                calculate(&joiner(31, before, after, THIRTY)),
+                "{after}"
+            );
+        }
+        // Joined on the 8th and left on the 17th: shown as if he had been there from the 1st to the 17th.
+        let both = calculate(&joiner(31, 7, 14, own_lines(THIRTY)));
+        assert_eq!(amount_of(&both, "BASIC"), 548_387);
+        assert_eq!(amount_of(&both, JOINER_DIFFERENCE_BASIC), 322_581 - 548_387);
+        // Without these lines the payslip is stored as before.
+        let stored = serde_json::to_value(&calculate(&month()).lines).unwrap();
+        assert!(stored[0].get("of_code").is_none());
+    }
+
+    /// What somebody who joins on the 1st, 2nd, 16th and last day is paid of 30 000.00, under each value.
+    #[test]
+    fn the_worked_example_of_the_three_values() {
+        // (days, joined on, by the calendar, DAY_BASIS with 30, DAYS_BEFORE_JOINING, its paid days)
+        for (days, on, calendar, by_the_day, before_joining, paid_days) in [
+            (28, 1, 3_000_000, 3_000_000, 3_000_000, 28),
+            (28, 2, 2_892_857, 2_700_000, 2_900_000, 29),
+            (28, 16, 1_392_857, 1_300_000, 1_500_000, 15),
+            (28, 28, 107_143, 100_000, 300_000, 3),
+            (30, 1, 3_000_000, 3_000_000, 3_000_000, 30),
+            (30, 2, 2_900_000, 2_900_000, 2_900_000, 29),
+            (30, 16, 1_500_000, 1_500_000, 1_500_000, 15),
+            (30, 30, 100_000, 100_000, 100_000, 1),
+            (31, 1, 3_000_000, 3_000_000, 3_000_000, 31),
+            (31, 2, 2_903_226, 3_000_000, 2_900_000, 29),
+            (31, 16, 1_548_387, 1_600_000, 1_500_000, 15),
+            (31, 31, 96_774, 100_000, 100_000, 1),
+        ] {
+            for rules in [THIRTY, THIRTY_BY_THE_DAY, BEFORE_JOINING] {
+                let mut input = joiner(days, on - 1, 0, rules);
+                input.basic = 3_000_000;
+                let result = calculate(&input);
+                let expected = match rules.proration {
+                    Proration::CalendarDays => calendar,
+                    Proration::DayBasis => by_the_day,
+                    Proration::DaysBeforeJoining => before_joining,
+                };
+                assert_eq!(
+                    amount_of(&result, "BASIC"),
+                    expected,
+                    "{rules:?} {on} of {days}"
+                );
+                if rules == BEFORE_JOINING {
+                    assert_eq!(result.lines[0].quantity, Some(paid_days));
+                }
+            }
+        }
+    }
+
+    /// The rule of 30 days in every month, for everybody who joins, leaves or does both.
+    #[test]
+    fn the_rule_of_thirty_days_keeps_its_limits() {
+        for days in 28..=31 {
+            for before in 0..days {
+                for employed in 1..=(days - before) {
+                    let rule = days_of_thirty(before, employed, days);
+                    let at = format!("{before} before, {employed} of {days}: {rule:?}");
+                    assert_eq!(
+                        rule.paid + rule.before_joining + rule.after_leaving,
+                        30,
+                        "{at}"
+                    );
+                    assert!((1..=30).contains(&rule.paid), "{at}");
+                    assert!(rule.before_joining >= 0 && rule.after_leaving >= 0, "{at}");
+                    if before == 0 && employed < days {
+                        // A leaver, as DAY_BASIS with 30 days.
+                        assert_eq!(rule.paid, employed.min(30), "{at}");
+                    }
+                    if before > 0 && before + employed == days {
+                        assert_eq!(rule.paid, (30 - before).max(1), "{at}");
+                        assert_eq!(rule.after_leaving, 0, "{at}");
+                    }
+                    // A day more in the company never pays less.
+                    if before + employed < days {
+                        let more = days_of_thirty(before, employed + 1, days);
+                        assert!(more.paid >= rule.paid, "{at}");
+                    }
+                }
+            }
+        }
+        assert_eq!(days_of_thirty(0, 0, 31).paid, 0);
+        assert_eq!(
+            Proration::from_db(Proration::DaysBeforeJoining.as_db()),
+            Some(Proration::DaysBeforeJoining)
+        );
+        for value in [JoinerDifference::InPay, JoinerDifference::OwnLines] {
+            assert_eq!(JoinerDifference::from_db(value.as_db()), Some(value));
+        }
+        assert_eq!(JoinerDifference::from_db("MERGED"), None);
     }
 }

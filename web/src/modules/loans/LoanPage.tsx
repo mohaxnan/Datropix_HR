@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { callApi, useApiLoad } from '@/lib/apiResult';
+import { useTellMenuPlace } from '@/lib/menuPlace';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { Notice } from '@/modules/approvals/approvalsUi';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
@@ -87,6 +88,8 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
   // Until it is known whose loan this is, nothing is offered: nobody acts on their own loan.
   const known = me.state.status === 'ready';
   const own = me.state.status === 'ready' && me.state.data.employee_id === loan.employee_id;
+  // The address of a loan is the same for its owner and for who manages loans.
+  useTellMenuPlace(own ? LOANS_PATHS.mine : null);
   const opensPapers = mayOpenPapers(permissions.can);
   const actions = loanActions(loan, { own, can: permissions.can });
   // One open request at a time; until the requests are read, asking for another is not offered.

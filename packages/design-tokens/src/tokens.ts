@@ -21,7 +21,7 @@ export const palette = {
     900: '#0F3F45',
     950: '#06262B',
   },
-  /** Neutral scale of the payroll look, light theme: near-black ink, cool greys (T-0278 S1). */
+  /** Neutral scale of the payroll look and the menu, light theme: near-black ink, cool greys (T-0278 S1). */
   ink: {
     0: '#FFFFFF',
     25: '#F8F8FB',
@@ -90,6 +90,14 @@ export const colorTokenNames = [
   'sidebar-accent',
   'sidebar-accent-foreground',
   'sidebar-border',
+  // The menu of the program (T-0281): its text, hover, the current page, the line of a sub-list, its edges.
+  'nav-foreground',
+  'nav-muted-foreground',
+  'nav-accent',
+  'nav-active',
+  'nav-active-foreground',
+  'nav-line',
+  'nav-border',
   'success-bg',
   'success-fg',
   'success-border',
@@ -166,6 +174,13 @@ export const themes: Record<ThemeName, ThemeColors> = {
     'sidebar-accent': teal[50],
     'sidebar-accent-foreground': teal[800],
     'sidebar-border': slate[200],
+    'nav-foreground': ink[900],
+    'nav-muted-foreground': ink[600],
+    'nav-accent': ink[100],
+    'nav-active': ink[900],
+    'nav-active-foreground': ink[0],
+    'nav-line': ink[300],
+    'nav-border': ink[200],
     'success-bg': green[50],
     'success-fg': green[800],
     'success-border': green[200],
@@ -205,6 +220,13 @@ export const themes: Record<ThemeName, ThemeColors> = {
     'sidebar-accent': teal[950],
     'sidebar-accent-foreground': teal[100],
     'sidebar-border': slate[800],
+    'nav-foreground': slate[100],
+    'nav-muted-foreground': slate[400],
+    'nav-accent': slate[800],
+    'nav-active': slate[100],
+    'nav-active-foreground': slate[950],
+    'nav-line': slate[700],
+    'nav-border': slate[800],
     'success-bg': green[950],
     'success-fg': green[300],
     'success-border': green[800],
@@ -221,7 +243,7 @@ export const themes: Record<ThemeName, ThemeColors> = {
   },
 };
 
-type ScopeColorName = Exclude<ColorTokenName, `sidebar${string}` | `shift-${string}`> | (typeof scopeColorTokenNames)[number];
+type ScopeColorName = Exclude<ColorTokenName, `sidebar${string}` | `nav-${string}` | `shift-${string}`> | (typeof scopeColorTokenNames)[number];
 
 /**
  * The look agreed with the Owner for the payroll pages only (T-0278): it replaces these values inside

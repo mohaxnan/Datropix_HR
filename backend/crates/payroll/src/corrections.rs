@@ -811,12 +811,28 @@ fn right_lines(
     from_sheet: bool,
 ) -> Result<Vec<PayLine>, AppError> {
     let from_data = calculated.is_some();
+    // A fixed component and its line of the days before joining stand together: one without the other is no pay of
+    // anything (T-0278 S7).
+    let stands: BTreeSet<&str> = stands
+        .iter()
+        .flat_map(|code| {
+            let of: Vec<&str> = if calc::is_joiner_difference(code) {
+                base.iter()
+                    .filter(|line| line.code == *code)
+                    .map(PayLine::component)
+                    .collect()
+            } else {
+                vec![code.as_str()]
+            };
+            of
+        })
+        .collect();
     let mut lines: Vec<PayLine> = match calculated {
         None => base.to_vec(),
         Some(calculated) => {
             let keeps = |line: &PayLine| {
                 never_calculated_again(&line.code, from_sheet)
-                    || (stands.contains(&line.code) && !typed.contains_key(&line.code))
+                    || (stands.contains(line.component()) && !typed.contains_key(&line.code))
             };
             let new = calculated.into_iter().filter(|line| !keeps(line));
             let old = base.iter().filter(|line| keeps(line)).cloned();
@@ -876,7 +892,15 @@ fn side(lines: &[PayLine], kind: LineKind, code: &str) -> (i64, Option<i64>, Opt
         .filter(|l| l.kind == kind && l.code == code)
         .collect();
     let unit = of.iter().find_map(|l| l.unit);
-    let quantity = unit.map(|_| of.iter().filter_map(|l| l.quantity).sum());
+    let quantities = of.iter().filter_map(|l| l.quantity);
+    // The days before joining are the same days on the line of each allowance.
+    let quantity = unit.map(|_| {
+        if calc::is_joiner_difference(code) {
+            quantities.max().unwrap_or(0)
+        } else {
+            quantities.sum()
+        }
+    });
     (of.iter().map(|l| l.amount).sum(), quantity, unit)
 }
 
@@ -1812,6 +1836,43 @@ mod tests {
         let stands = BTreeSet::from([ABSENCE.to_owned()]);
         let right = right_lines(&base, calculated(), &stands, &nothing, None, false).unwrap();
         assert_eq!(net(&right), net(&base));
+    }
+
+    /// T-0278 S7: a fixed component and its days before joining are kept, or calculated again, together.
+    #[test]
+    fn the_days_before_joining_stand_with_their_component() {
+        use crate::calc::{
+            JOINER_DIFFERENCE_ALLOWANCE, JOINER_DIFFERENCE_BASIC, JoinerDifference, joiner_lines,
+        };
+        let base = joiner_lines(JoinerDifference::OwnLines);
+        // A day of joining later: the same full pay, more days before.
+        let calculated = || {
+            let mut lines = base.clone();
+            for line in lines.iter_mut().filter(|l| l.amount < 0) {
+                line.amount -= 1_000;
+                line.quantity = Some(16);
+            }
+            Some(lines)
+        };
+        let nothing = TypedLines::new();
+        let after = |keep: &[&str]| {
+            let stands = keep.iter().map(|code| (*code).to_owned()).collect();
+            let right = right_lines(&base, calculated(), &stands, &nothing, None, false).unwrap();
+            net(&right) - net(&base)
+        };
+        assert_eq!(after(&[]), -3_000);
+        assert_eq!(after(&["BASIC"]), -2_000);
+        assert_eq!(after(&[JOINER_DIFFERENCE_BASIC]), -2_000);
+        assert_eq!(after(&["HOUSING"]), -2_000);
+        assert_eq!(after(&[JOINER_DIFFERENCE_ALLOWANCE]), -1_000);
+        // The days of the two allowances are the same 15 days, their money adds up.
+        assert_eq!(
+            side(&base, LineKind::Earning, JOINER_DIFFERENCE_ALLOWANCE),
+            (-150_000, Some(15), Some(LineUnit::Days))
+        );
+        // Nobody types them.
+        assert_eq!(amount_kind(JOINER_DIFFERENCE_BASIC, &base), None);
+        assert_eq!(amount_kind(JOINER_DIFFERENCE_ALLOWANCE, &base), None);
     }
 
     #[test]

@@ -14,7 +14,8 @@
 //! - amounts in SAR with two decimals and a dot, formatted from integer halalas (never through a float); dates
 //!   Gregorian `YYYYMMDD`; `[32A-AMT]` = the sum of `[32B-AMT]`;
 //! - every row: `[32B-AMT]` (net) = `[MOL-BAS]` + `[MOL-HAL]` + `[MOL-OEA]` − `[MOL-DED]`, from the payslip lines: BASIC,
-//!   HOUSING, every other earning, every deduction (the GOSI share, absences, loans, penalties…). A payslip whose lines
+//!   HOUSING, every other earning, every deduction (the GOSI share, absences, loans, penalties…). The line of the days
+//!   before joining is taken off the earning it belongs to, so each part is what is paid. A payslip whose lines
 //!   do not add up to its net is left out (SPLIT_MISMATCH) rather than sent wrong. A SETTLEMENTS file (money other than
 //!   the month's wage) has basic 0: the basic part goes to other earnings (Mudad guide, R-MD-05);
 //! - `[59-ACC]`: the Saudi IBAN, the payroll card's 20-digit number, or the foreign account; `[57-BANK]`: empty for a
@@ -273,7 +274,8 @@ impl Split {
 pub fn split(payslip: &Payslip, wage_type: WageType) -> Split {
     let mut parts = Split::default();
     for line in &payslip.lines {
-        match (line.kind, line.code.as_str()) {
+        // The days before joining belong to the wage they are of: the file carries what is paid (T-0278 S7).
+        match (line.kind, line.component()) {
             (LineKind::Earning, "BASIC") => parts.basic += line.amount,
             (LineKind::Earning, "HOUSING") => parts.housing += line.amount,
             (LineKind::Earning, _) => parts.other += line.amount,
@@ -779,6 +781,7 @@ mod tests {
             name_en: None,
             overtime: None,
             correction: None,
+            of_code: None,
         }
     }
 
@@ -811,6 +814,28 @@ mod tests {
         let settlements = split(&slip, WageType::Settlements);
         assert_eq!((settlements.basic, settlements.other), (0, 1_060_000));
         assert_eq!(settlements.net(), wages.net());
+    }
+
+    /// T-0278 S7: the bank file carries what is paid of the basic salary and of housing, not the full month's pay.
+    #[test]
+    fn the_days_before_joining_are_taken_off_the_wage_they_belong_to() {
+        use crate::calc::{JoinerDifference, joiner_lines};
+        let parts =
+            |difference, wage_type| split(&payslip(joiner_lines(difference), 686_129), wage_type);
+        for wage_type in [WageType::Wages, WageType::Settlements] {
+            let own = parts(JoinerDifference::OwnLines, wage_type);
+            assert_eq!(own, parts(JoinerDifference::InPay, wage_type));
+            assert_eq!(own.net(), 686_129);
+        }
+        assert_eq!(
+            parts(JoinerDifference::OwnLines, WageType::Wages),
+            Split {
+                basic: 516_129,
+                housing: 129_032,
+                other: 30_968 + 10_000,
+                deductions: 0,
+            }
+        );
     }
 
     #[test]

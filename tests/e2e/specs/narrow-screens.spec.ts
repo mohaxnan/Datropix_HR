@@ -152,13 +152,18 @@ test.describe('no page is wider than a phone', () => {
       await openAndSettle(page, '/');
       await page.locator('header').first().getByRole('button').first().click();
       const drawer = page.getByRole('dialog');
-      const last = drawer.getByRole('link').last();
-      // Longer than the window: without a scroll box the end is out of reach.
-      await expect(last).not.toBeInViewport();
-      await drawer.getByRole('link').first().hover();
+      // Every section open: the list is longer than the window and scrolls above the foot with the settings (T-0281).
+      for (const folded = drawer.getByRole('button', { expanded: false }); (await folded.count()) > 0; ) await folded.first().click();
+      const lastOfList = drawer.locator('a[href="/reports"]');
+      const settings = drawer.locator('a[href="/admin/settings"]');
+      await expect(lastOfList).not.toBeInViewport();
+      await drawer.locator('a[href="/tasks"]').hover();
       await page.mouse.wheel(0, 5_000);
-      await expect(last).toBeInViewport({ ratio: 1 });
-      await last.click();
+      await expect(lastOfList).toBeInViewport({ ratio: 1 });
+      // Not under the foot either: this click lands on the link.
+      await lastOfList.click({ trial: true });
+      await expect(settings).toBeInViewport({ ratio: 1 });
+      await settings.click();
       await expect(page).toHaveURL(/\/admin\/settings/);
     });
   }

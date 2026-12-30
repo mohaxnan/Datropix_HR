@@ -626,6 +626,114 @@ async fn allowances_are_added_changed_and_removed_from_the_date() {
     w.db.drop_database().await;
 }
 
+/// q970-14: an allowance with a last day of its own that is taken away and given back from the same day ends where it did.
+#[tokio::test]
+async fn an_allowance_given_back_from_the_same_day_keeps_its_last_day() {
+    let w = world().await;
+    let last = day(2027, 3, 31);
+    w.allowance("بدل طعام", 30_000, day(2020, 1, 1), Some(last))
+        .await;
+    w.allowance("بدل نقل", 40_000, day(2020, 1, 1), None).await;
+    let date = day(2027, 2, 1);
+    let ends = |read: &EmployeeSalary| -> Vec<(i64, Option<NaiveDate>)> {
+        let mut found: Vec<_> = read
+            .allowances
+            .iter()
+            .map(|a| (a.amount.halalas(), a.effective_to.map(|d| d.as_naive())))
+            .collect();
+        found.sort_unstable();
+        found
+    };
+    let set = async |date: NaiveDate, food: i64, transport: i64| {
+        let mut input = w.form(date).await;
+        let now = w.on(date).await;
+        for (name, amount) in [("بدل طعام", food), ("بدل نقل", transport)] {
+            match now.allowances.iter().find(|a| a.name_ar == name) {
+                Some(paid) => {
+                    let item = input
+                        .allowances
+                        .iter_mut()
+                        .find(|a| a.id == Some(paid.id))
+                        .unwrap();
+                    item.amount = Money::from_halalas(amount);
+                }
+                None if amount > 0 => input.allowances.push(SalaryAllowanceInput {
+                    name_ar: Some(name.to_owned()),
+                    amount: Money::from_halalas(amount),
+                    ..SalaryAllowanceInput::default()
+                }),
+                None => {}
+            }
+        }
+        input.keep_later_changes = true;
+        w.change(&input).await.unwrap().salary
+    };
+
+    // Taken away by mistake and given back, twice, the second time with another amount.
+    assert!(ends(&set(date, 0, 0).await).is_empty());
+    let back = set(date, 30_000, 40_000).await;
+    assert_eq!(ends(&back), [(30_000, Some(last)), (40_000, None)]);
+    assert!(ends(&set(date, 0, 40_000).await) == [(40_000, None)]);
+    let back = set(date, 35_000, 40_000).await;
+    assert_eq!(ends(&back), [(35_000, Some(last)), (40_000, None)]);
+    assert_eq!(ends(&w.on(date).await), ends(&back));
+
+    // Paid until its last day and not after it.
+    for (month, food) in [
+        ("2027-02", Some(35_000)),
+        ("2027-03", Some(35_000)),
+        ("2027-04", None),
+    ] {
+        let run = w.calculated(month).await;
+        let paid = w.earnings(run).await;
+        assert_eq!(paid["TRANSPORT"], 40_000, "{month}");
+        let others: Vec<i64> = paid
+            .iter()
+            .filter(|(code, _)| !["BASIC", "HOUSING", "TRANSPORT"].contains(&code.as_str()))
+            .map(|(_, amount)| *amount)
+            .collect();
+        assert_eq!(others, food.into_iter().collect::<Vec<_>>(), "{month}");
+        w.move_to(run, RunStatus::Locked).await;
+    }
+    w.db.drop_database().await;
+}
+
+/// q970-14 with pay recorded for later: the earlier of the two days ends it.
+#[tokio::test]
+async fn an_allowance_given_back_ends_at_its_last_day_or_the_change_that_ends_it() {
+    for (last, ended_from, ends) in [
+        (day(2027, 5, 31), day(2027, 4, 1), day(2027, 3, 31)),
+        (day(2027, 3, 31), day(2027, 6, 1), day(2027, 3, 31)),
+    ] {
+        let w = world().await;
+        w.allowance("بدل طعام", 30_000, day(2020, 1, 1), Some(last))
+            .await;
+        let date = day(2027, 2, 1);
+        // Something recorded for later: it takes the allowance away while it is still paid then, else a raise.
+        let mut later = w.form(ended_from).await;
+        match later.allowances.first_mut() {
+            Some(food) => food.amount = Money::from_halalas(0),
+            None => later.basic_salary = Money::from_halalas(BASIC + 100),
+        }
+        w.change(&later).await.unwrap();
+        let mut away = w.form(date).await;
+        away.allowances[0].amount = Money::from_halalas(0);
+        away.keep_later_changes = true;
+        w.change(&away).await.unwrap();
+        let mut back = w.form(date).await;
+        back.allowances.push(SalaryAllowanceInput {
+            name_ar: Some("بدل طعام".to_owned()),
+            amount: Money::from_halalas(30_000),
+            ..SalaryAllowanceInput::default()
+        });
+        back.keep_later_changes = true;
+        let done = w.change(&back).await.unwrap().salary;
+        assert_eq!(done.allowances[0].effective_to, Some(civil(ends)));
+        assert!(w.on(ends.succ_opt().unwrap()).await.allowances.is_empty());
+        w.db.drop_database().await;
+    }
+}
+
 #[tokio::test]
 async fn a_closed_month_and_a_day_without_a_contract_are_refused() {
     let w = world().await;

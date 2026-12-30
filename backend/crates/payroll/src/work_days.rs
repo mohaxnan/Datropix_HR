@@ -11,8 +11,8 @@ use kernel::{CivilDate, Money};
 use serde::{Deserialize, Serialize};
 
 use crate::calc::{
-    DAY_X100, DAYS_PER_MONTH_BASIS, LineKind, LineUnit, PayLine, SICK_LEAVE_REDUCED, WHOLE_DAY_BP,
-    WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED, mul_div,
+    DAY_X100, DAYS_PER_MONTH_BASIS, DaysOfThirty, LineKind, LineUnit, PayLine, SICK_LEAVE_REDUCED,
+    WHOLE_DAY_BP, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED, is_joiner_difference, mul_div,
 };
 
 /// The employment inside the month and the full wage, as the calculation used them.
@@ -25,6 +25,10 @@ pub struct Employment {
     pub last_day: CivilDate,
     /// Every fixed component of a full month, in halalas; 0 without a contract.
     pub monthly_wage: i64,
+    /// Only for a month worked in part in a run whose proration is DAYS_BEFORE_JOINING (T-0278 S7): the month counted as
+    /// 30 days.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days_of_thirty: Option<DaysOfThirty>,
 }
 
 /// Why days of the month are not paid, or not paid in full.
@@ -68,12 +72,18 @@ pub struct UnpaidDays {
 }
 
 /// The days of one employee in a run and what they moved (T-0198d).
-/// `days_paid = days_in_month − days_not_paid + days_added − days_deducted`.
+/// `days_paid = days_in_month − days_not_paid + days_added − days_deducted`, with 30 for `days_in_month` when
+/// `month_counted_as` is sent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct WorkDays {
     /// Calendar days of the month.
     pub days_in_month: i64,
+    /// Only for a month worked in part in a run whose proration is DAYS_BEFORE_JOINING (T-0278 S7): 30, the days the
+    /// month is counted as. The days paid and the days of JOINED and LEFT are then of these 30, not of the calendar: who
+    /// joins on the 16th of a month of 31 days has 15 paid days.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub month_counted_as: Option<i64>,
     /// What a day of absence, leave or a manual difference divides the monthly wage by. Days outside
     /// the employment (JOINED, LEFT) use `days_in_month` instead.
     pub day_divisor: i64,
@@ -107,6 +117,8 @@ pub fn work_days(
 ) -> WorkDays {
     let days_in_month = i64::from(days_in_period);
     let employed = i64::from(employed_days);
+    let of_thirty = employment.and_then(|e| e.days_of_thirty);
+    let month_counted_as = of_thirty.map(|d| d.paid + d.before_joining + d.after_leaving);
     let mut unpaid = outside(days_in_month, employed, contract, lines, employment);
     if !contract && employed > 0 {
         unpaid.push(UnpaidDays {
@@ -129,8 +141,10 @@ pub fn work_days(
     let (days_deducted, days_deducted_amount) = manual(lines, WORK_DAYS_DEDUCTED);
     WorkDays {
         days_in_month,
+        month_counted_as,
         day_divisor: i64::try_from(DAYS_PER_MONTH_BASIS).unwrap_or(30),
-        days_paid: days_in_month - days_not_paid + days_added - days_deducted,
+        days_paid: month_counted_as.unwrap_or(days_in_month) - days_not_paid + days_added
+            - days_deducted,
         days_not_paid,
         days_not_paid_x100: (not_paid_x100 % DAY_X100 != 0).then_some(not_paid_x100),
         unpaid,
@@ -142,7 +156,8 @@ pub fn work_days(
 }
 
 /// The days before the first and after the last day of the employment. One proration covers both, so
-/// an employee who joined and left in one month has its amount shared by the days.
+/// an employee who joined and left in one month has its amount shared by the days; when the payslip has the days before
+/// joining on lines of their own, those lines are their amount.
 fn outside(
     days_in_month: i64,
     employed: i64,
@@ -164,7 +179,8 @@ fn outside(
     let Some(employment) = employment else {
         return vec![entry(UnpaidReason::NotEmployed, days, None)];
     };
-    // Among the earnings only the fixed components are counted in days, beside the manual days.
+    // Among the earnings only the fixed components are counted in days, beside the manual days. The lines of the days
+    // before joining are below zero, so the sum is what is paid.
     let fixed: i64 = lines
         .iter()
         .filter(|l| {
@@ -175,12 +191,30 @@ fn outside(
         .map(|l| l.amount)
         .sum();
     let lost = contract.then(|| (employment.monthly_wage - fixed).max(0));
-    let before = i64::from(employment.first_day.as_naive().day0()).min(days);
-    let joined = lost.map(|lost| mul_div(i128::from(lost), i128::from(before), i128::from(days)));
+    let (before, after) = match employment.days_of_thirty {
+        Some(of_thirty) => (of_thirty.before_joining, of_thirty.after_leaving),
+        None => {
+            let before = i64::from(employment.first_day.as_naive().day0()).min(days);
+            (before, days - before)
+        }
+    };
+    let own: i64 = lines
+        .iter()
+        .filter(|l| is_joiner_difference(&l.code))
+        .map(|l| -l.amount)
+        .sum();
+    let joined = lost.map(|lost| match own {
+        0 => mul_div(
+            i128::from(lost),
+            i128::from(before),
+            i128::from(before + after),
+        ),
+        own => own,
+    });
     let left = lost.zip(joined).map(|(lost, joined)| lost - joined);
     [
         entry(UnpaidReason::Joined, before, joined),
-        entry(UnpaidReason::Left, days - before, left),
+        entry(UnpaidReason::Left, after, left),
     ]
     .into_iter()
     .filter(|u| u.days > 0)
@@ -230,6 +264,7 @@ mod tests {
         EmployeeMonth {
             days_in_period: 31,
             employed_days,
+            days_before_joining: 0,
             basic: 1_000_000,
             housing: 250_000,
             other: 50_000,
@@ -260,6 +295,7 @@ mod tests {
             first_day: CivilDate::from_ymd(2026, 12, first).unwrap(),
             last_day: CivilDate::from_ymd(2026, 12, last).unwrap(),
             monthly_wage: 1_300_000,
+            days_of_thirty: None,
         }
     }
 
@@ -404,5 +440,51 @@ mod tests {
             ]
         );
         assert_eq!(days.days_paid, 0);
+    }
+
+    /// T-0278 S7: the days before joining and what they took, from the lines when the payslip has them.
+    #[test]
+    fn a_joiner_has_the_same_days_and_amounts_whichever_way_they_are_shown() {
+        use crate::calc::{DayRules, JoinerDifference, Proration};
+        let person = |first: u32, last: u32, proration, joiner_difference| {
+            let mut input = month(i64::from(last - first) + 1);
+            input.days_before_joining = i64::from(first) - 1;
+            input.rules = DayRules {
+                proration,
+                joiner_difference,
+                ..DayRules::default()
+            };
+            input.absent_days = 1;
+            let employment = Employment {
+                days_of_thirty: input.days_of_thirty(),
+                ..employment(first, last)
+            };
+            of(&input, Some(&employment))
+        };
+        let shown = [JoinerDifference::InPay, JoinerDifference::OwnLines];
+        for difference in shown {
+            let days = person(16, 31, Proration::CalendarDays, difference);
+            assert_eq!((days.days_paid, days.month_counted_as), (15, None));
+            assert_eq!(
+                reasons(&days),
+                [
+                    // 1 300 000 less 516 129 + 129 032 + 25 806
+                    (UnpaidReason::Joined, 15, Some(629_033)),
+                    (UnpaidReason::Absence, 1, Some(43_333)),
+                ]
+            );
+            // Counted as 30: 15 days before joining leave 15, one of them absent.
+            let days = person(16, 31, Proration::DaysBeforeJoining, difference);
+            assert_eq!((days.days_paid, days.month_counted_as), (14, Some(30)));
+            assert_eq!(days.days_in_month, 31);
+            assert_eq!(reasons(&days)[0], (UnpaidReason::Joined, 15, Some(650_000)));
+            // Joined on the 8th, left on the 17th: 10 paid, 7 before, 13 after.
+            let days = person(8, 17, Proration::DaysBeforeJoining, difference);
+            let days: Vec<_> = reasons(&days).into_iter().map(|r| (r.0, r.1)).collect();
+            assert_eq!(
+                days[..2],
+                [(UnpaidReason::Joined, 7), (UnpaidReason::Left, 13)]
+            );
+        }
     }
 }
