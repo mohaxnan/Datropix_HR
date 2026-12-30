@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSelfServiceOnly } from '@/lib/selfService';
 import { ThemeScopeProvider, isPaySettingsPath, themeScopeOf } from '@/lib/themeScope';
 import { cn } from '@/lib/utils';
 import { useLocationSearch } from '../router';
@@ -24,8 +25,9 @@ type AppShellProps = {
 export function AppShell({ children, currentPath = window.location.pathname }: AppShellProps) {
   const { t } = useTranslation();
   const scope = themeScopeOf(currentPath);
-  // The payroll settings have a menu of their own in the place of the side nav, with the way back (T-0280 S1).
-  const paySettings = isPaySettingsPath(currentPath);
+  // The payroll settings have a menu of their own in the place of the side nav, with the way back (T-0280 S1). An employee
+  // who is a payroll manager of a group opens the page of that group and none of the others: he keeps his menu.
+  const paySettings = !useSelfServiceOnly() && isPaySettingsPath(currentPath);
   const search = useLocationSearch();
   useEffect(() => {
     if (!paySettings) rememberPlace(`${currentPath}${search}`);

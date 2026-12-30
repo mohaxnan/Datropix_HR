@@ -191,7 +191,7 @@ function EmployeeData({ facts, code, legalEntityId }: { facts: PayslipEmployee |
     ['nationality', factText(facts, 'nationality', pick, t)],
     ['department', factText(facts, 'department', pick, t)],
     ['place', place || null],
-    ['entity', entities.name(legalEntityId)],
+    ['entity', entities.list.some(({ id }) => id === legalEntityId) ? entities.name(legalEntityId) : null],
     ['kind', facts.employment_kind ? t(`person.kind.${facts.employment_kind}`) : null],
   ];
   return (

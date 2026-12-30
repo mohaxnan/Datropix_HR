@@ -107,6 +107,13 @@ export function asGroupManager(db: PayrollDb, manager: GroupManagerMock, behind:
       });
       return HttpResponse.json({ ...body, items: body.items.map(own), earlier: (body.earlier ?? []).map(own) });
     }
+    if (kind === 'pay-groups' && rest === '/people') {
+      // Who approves and who works on the runs is changed with the company's rights only.
+      const answer = await getResponse(behind(), request);
+      if (!answer?.ok) return answer;
+      const body = (await answer.json()) as Schemas['PayGroupPeople'];
+      return HttpResponse.json({ ...body, may_change_approval: false, roles: body.roles.map((role) => ({ ...role, may_assign: false })) });
+    }
     return undefined;
   }
 

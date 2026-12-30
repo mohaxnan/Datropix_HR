@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 import { FilterTabs, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { leaveHandoverPick } from '../handoverPick';
+import { useRunOwner } from '../payGroups/PayGroupUi';
 import { PAYROLL_PATHS } from '../paths';
 import { payrollApi } from '../payrollApi';
 import type { PayrollRun } from '../payrollTypes';
@@ -42,14 +43,14 @@ export function PaymentsPage({ runId }: { runId: string }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const monthLabel = useMonthLabel();
-  const entities = useLegalEntities();
+  const ownerOf = useRunOwner(useLegalEntities());
   const run = useApiLoad(() => payrollApi.getRun(client, runId), [client, runId]);
   if (run.state.status === 'loading') return <LoadingState lines={8} />;
   if (run.state.status === 'failed') return <ApiFailureState failure={run.state.failure} onRetry={run.reload} />;
   const current = run.state.data;
   return (
     <WhileInView payGroupId={current.pay_group_id}>
-      <PageHeader title={t('payments.title', { month: monthLabel(current.month) })} subtitle={entities.name(current.legal_entity_id)} />
+      <PageHeader title={t('payments.title', { month: monthLabel(current.month) })} subtitle={ownerOf(current)} />
       <p className="mb-4 text-sm">
         <Link href={PAYROLL_PATHS.run(runId)} className={linkClasses}>
           {t('hs.openRun')}

@@ -18,7 +18,7 @@ import { RunExclusions } from './holds/RunExclusions';
 import { type LateChanges, lateDifferences, lateNow } from './lateChanges';
 import { LateChangesPanel } from './LateChangesPanel';
 import { LegalHint, LegalHintsProvider } from './LegalHints';
-import { usePayGroups } from './payGroups/PayGroupUi';
+import { usePayGroups, useRunOwner } from './payGroups/PayGroupUi';
 import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
 import type { EntryKind, PayrollRun, RunEntry } from './payrollTypes';
@@ -104,7 +104,7 @@ function RunLoader({ runId }: { runId: string }) {
 function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: PayrollRun) => void; onReload: () => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
-  const entities = useLegalEntities();
+  const ownerOf = useRunOwner(useLegalEntities());
   // T-0250 S1: the run names its pay group once its legal entity has one besides the default group.
   const payGroups = usePayGroups(run.legal_entity_id);
   const permissions = usePermissions();
@@ -297,7 +297,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     onLoanChanged: (message) => void reread(message),
   };
 
-  const entityName = entities.name(run.legal_entity_id);
+  const entityName = ownerOf(run);
   const outdated = open && changed;
   const files = useRunFiles(run);
   const mayRead = may('VIEW');

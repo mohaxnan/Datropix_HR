@@ -148,6 +148,8 @@ describe.each(GROUP_ROLES)('the role %s in one group', (role) => {
     const person = api.people.employees.find(({ id }) => id === api.db.payslips.get(api.factoryRun.id)![0]!.employee_id)!;
     expect(within(rows).getAllByText(person.full_name_ar, { exact: false }).length).toBeGreaterThan(0);
     expect(rows).not.toHaveTextContent('موظف غير معروف');
+    // The legal entity is not his to read: the run is named by its group.
+    expect(screen.getAllByText(FACTORY).length).toBeGreaterThan(0);
     expect(!!button(/^إرسال المسير للموافقة/)).toBe(rights.prepare);
     const actions = await runActions(user);
     expect(actions.includes('أعد الحساب')).toBe(rights.prepare);
@@ -211,11 +213,24 @@ describe.each(GROUP_ROLES)('the role %s in one group', (role) => {
     api.open(PAYROLL_PATHS.payGroup(api.factory.id));
     expect(await screen.findByRole('heading', { level: 1, name: new RegExp(FACTORY) })).toBeInTheDocument();
     await screen.findByText('عمال المصنع', { selector: 'bdi' });
+    // The menu of the payroll settings leads to pages that are closed to him: he keeps his own.
+    expect(within(await menu()).getByRole('link', ENTRY)).toBeInTheDocument();
+    expect(document.querySelector('a[href="/admin/settings"]')).toBeNull();
     await screen.findByText('متى يسري التغيير؟');
     expect(screen.queryByText(/^للعرض فقط/) === null).toBe(rights.settings);
     expect(button(/تعديل الاسم|إيقاف/)).not.toBeInTheDocument();
-    expect(api.refused().filter((one) => !one.includes('/settings/hub'))).toEqual([]);
+    expect(api.refused()).toEqual([]);
   });
+});
+
+it('whoever has a role in a group reads who works on it, and changes nothing there', async () => {
+  const api = setup();
+  api.manager.roles.set(api.factory.id, 'PAYROLL_ADMIN');
+  api.open(PAYROLL_PATHS.payGroup(api.factory.id, 'roles'));
+  expect(await screen.findByRole('heading', { name: 'مدراء المسير' })).toBeInTheDocument();
+  expect(button(/إضافة معتمد|إضافة زميل/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+  expect(api.refused()).toEqual([]);
 });
 
 describe('what a role does not open', () => {
@@ -247,7 +262,7 @@ describe('what a role does not open', () => {
     expect(document.body).not.toHaveTextContent(SECRET);
     expect(document.body).not.toHaveTextContent('—');
     for (const href of [PAYROLL_PATHS.newGroup, PAYROLL_PATHS.calculationSettings]) expect(document.querySelector(`main a[href="${href}"]`)).toBeNull();
-    expect(api.refused().filter((one) => !one.includes('/settings/hub'))).toEqual([]);
+    expect(api.refused()).toEqual([]);
   });
 
   it('without a role the menu has no entry and the page is closed; a refusal of his roles means none', async () => {

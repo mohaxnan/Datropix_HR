@@ -13,6 +13,7 @@ import { usePdfLanguage } from '@/modules/me/meUi';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { OvertimeRow } from './OvertimeExplanation';
+import { useRunOwner } from './payGroups/PayGroupUi';
 import { PAYROLL_PATHS } from './paths';
 import { PaymentBlock } from './payments/PaymentBlock';
 import { EarlierSalaries } from './payments/paymentsUi';
@@ -42,7 +43,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
   const pick = usePick();
   const dates = useDateFormatters();
   const monthLabel = useMonthLabel();
-  const entities = useLegalEntities();
+  const ownerOf = useRunOwner(useLegalEntities());
   const mayFile = useRecordRights().can(PERMISSION.employeeRead);
   const directory = useEmployeeDirectory();
   useLeftPayslip(runId, employeeId);
@@ -193,7 +194,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
       >
         <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-4">
           <div>
-            <p className="text-sm text-muted-foreground">{entities.name(current.legal_entity_id)}</p>
+            <p className="text-sm text-muted-foreground">{ownerOf(current)}</p>
             <h1 id="payslip-title" className="text-xl font-semibold">
               {t('payslip.title', { month: monthLabel(current.month) })}
             </h1>

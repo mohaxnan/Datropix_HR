@@ -123,7 +123,8 @@ function GroupCard({
   failed: boolean;
 }) {
   const { t } = usePayrollTranslation();
-  const besides = group.is_default ? t('paySettings.cards.main') : null;
+  const main = t('paySettings.cards.main');
+  const besides = group.is_default && name !== main ? main : null;
   return (
     <li className="flex flex-col gap-2 rounded-card border border-border bg-card p-3.5">
       <div className="flex min-h-22 flex-col items-center justify-center gap-1 rounded-card bg-muted px-3 py-5 text-center">

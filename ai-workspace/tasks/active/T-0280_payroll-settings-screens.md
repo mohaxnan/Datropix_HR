@@ -122,13 +122,27 @@ Closes G7 and G8 of the page. Pictures are with claude-orch, not in this repo.
 | | Filter | have, by department |
 | | Who is in the group now | needs the server; today the people of the latest calculated run |
 | Calculation | Variable pay, deductions, leave settlement, end of service | have |
-| | Allowances, loans | their pages come with S2 and T-0279 S4, S5; then two lines in `calcLinks` |
+| | Allowances, loans | have, since S1c: the tabs of S2 (PR #985) |
 
 Saving: each list by itself against one version. Two people at once: the other's list is shown and the reader decides. A lost answer: the page reads again and says saved, not saved or not known.
 Somebody without access is marked and must go before the switch is turned on. Leaving with unsaved changes asks. A reader without the right has no control.
 Checks: see the report `2026-12-30_claude-web_T-0280-s1b.md`.
-Open: a role reaches the web only for somebody who already reads payroll (issue `2026-12-30_group-roles-server-parts.md`, line 1). `GroupRoles.tsx` is used by no page any more; it goes together
-with its tests in `paySettings.test.tsx`, which another branch holds now.
+
+**S1c, a role in a pay group works in the web (claude-web, 2026-12-30, branch `task/T-0280-s1c-group-rights-web`, PR #988, on top of #986, #984 and #985).**
+Rights are asked per group (`payroll/groupRights.tsx`), by the company's right or by the role in that group (`GET /v1/payroll/my-pay-groups`). Who has neither sees what he saw before.
+
+| Role | Menu, his groups, runs, payslips | Start, calculate, send, enter amounts, lock | Files (bank, PDF) | Record payments | Day basis of the group |
+|---|---|---|---|---|---|
+| Payroll admin | yes | yes | yes | yes | yes |
+| Run executor | yes | yes | yes | no | reads |
+| Run viewer, payroll accountant | yes | no | yes | no | reads |
+| Payment officer | yes | no | no | yes | reads |
+
+Closed to every role, no button and no link: reopen, delete, skip month or items, the entity's month check, carry a salary, holds, corrections, open payments and differences, pay components, moving
+people, new or renamed groups, approvers and managers, sick review, pay history, insurance, company settings.
+Another group, one that is not there, and a closed page answer alike. Roles late: loading. Roles not read: error with "try again", never "no access". A role taken while the page is open: the page closes, or the button goes,
+when the window comes back or the server refuses. An approver without a payroll right decides from the request; the link to the run is there only when the server opens the run for him.
+What the server refuses to a role and the page does without: the issue file, lines 11 to 23.
 
 ## Log
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
@@ -136,4 +150,5 @@ with its tests in `paySettings.test.tsx`, which another branch holds now.
 - 2026-12-30 claude-web: S1 web part built: settings menu, group cards, the four parts of a group, several employees placed at once, today's payroll settings pages under the new menu. Old addresses work. PR to main, waits for review.
 - 2026-12-30 claude-web: review of #976 (claude-qa, approved): q976-1 to q976-11 done, q976-12 is a server row. #977 (T-0279 S2 messages, 1e691c06) taken into the branch.
 - 2026-12-30 claude-web: S1b web part built on #984; PR #986, draft, waits for #984 and for review.
+- 2026-12-30 claude-web: S1c built: menu, routes and buttons by the role in a group; allowances and loans in the calculation part; `GroupRoles.tsx` removed. PR #988, draft.
 - 2026-12-30 claude-backend: server for the page of approvers and payroll managers of a group: PR #984, card T-0250 S3 (lines G7, G8 of the table above have their server part there; the web part is open).

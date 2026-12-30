@@ -5,10 +5,12 @@ import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage, focusRingClasses } from '@/components/ui/field';
 import { usePermissions } from '@/lib/permissions';
+import { useSelfServiceOnly } from '@/lib/selfService';
 import { useCurrentInView } from '@/lib/useCurrentInView';
 import { cn } from '@/lib/utils';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
 import { sectionDef } from '@/modules/settings/settingsSections';
+import { RolesGate } from '../groupRights';
 import { type LandingData, useLandingData } from '../landing/landingData';
 import { useRowName } from '../landing/parts';
 import { SettingsHead } from '../paySettings/SettingsHead';
@@ -20,7 +22,6 @@ import { GroupData } from './GroupData';
 import { GroupPeople } from './GroupPeople';
 import { GroupTeam } from './GroupTeam';
 import type { PayGroup } from './payGroupsModel';
-import { RolesGate } from '../groupRights';
 
 /** `/payroll/pay-groups/<id>` — the settings of one pay group in parts (`?part=`), as the approved design has them (T-0280 S1). */
 export function GroupSettingsPage() {
@@ -66,6 +67,8 @@ function Group({ id }: { id: string }) {
   };
   const wanted = readPayGroupPart(useLocationSearch());
   const part = shown[wanted] ? wanted : 'data';
+  // The settings home is not open to him: there is no path to it.
+  const ownPagesOnly = useSelfServiceOnly();
   const strip = useCurrentInView<HTMLElement>(part);
   // As the list of runs names it, and whose it is: every legal entity has a main group (q976-13).
   const { name, beside } = group && entities.load.state.status !== 'loading' ? nameOf(group) : { name: null, beside: null };
@@ -96,7 +99,7 @@ function Group({ id }: { id: string }) {
 
   return (
     <>
-      <SettingsHead title={named ? t('paySettings.group.title', { group: named }) : t('paySettings.group.untitled')} />
+      <SettingsHead first={ownPagesOnly} title={named ? t('paySettings.group.title', { group: named }) : t('paySettings.group.untitled')} />
       {state.status === 'failed' ? (
         <ApiFailureState failure={state.failure} onRetry={reload} />
       ) : (

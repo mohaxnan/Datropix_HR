@@ -2215,3 +2215,10 @@
 - Reordering for mouse and finger: `useRowOrder` (pointer events, list changes only when let go). Native drag and drop does nothing on a phone. The arrow keys and a menu do the same.
 - `npm run tokens` once in a new worktree, or vite answers 500 for the CSS.
 - `components/ui/switch.tsx` is the one on / off switch; no `translate`, so it follows the direction.
+
+## 2026-12-30 — T-0280 S1c: a role in a pay group (branch `task/T-0280-s1c-group-rights-web`)
+- A payroll button asks `useRunRights(run)` / `useGroupRights().may(right, groupId)` when `group_rights.rs` takes a role for it, else `usePermissions().can`. Look it up there first; "has some payroll right" is no question.
+- The codes of an employee (leave, loans, attendance) are about himself. A link to somebody else's record asks `useRecordRights`.
+- `mocks/groupRoleMock.ts` refuses what the server refuses a role and lists it: a test ends with `expect(api.refused()).toEqual([])`, so a page that asks too much is found.
+- In the browser: `localStorage['mock.groupRoles'] = '{"0":"RUN_EXECUTOR"}'` before the page opens.
+- A page wrapped in `RolesGate` never shows a button before the roles are known.
