@@ -1321,6 +1321,7 @@ mod tests {
             name_en: None,
             overtime: None,
             correction: None,
+            of_code: None,
         }];
         if absence > 0 {
             lines.push(PayLine {
@@ -1335,6 +1336,7 @@ mod tests {
                 name_en: None,
                 overtime: None,
                 correction: None,
+                of_code: None,
             });
         }
         Payslip {

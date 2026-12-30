@@ -88,6 +88,8 @@ contract block in `contracts/openapi.yaml`).
   entry wins.** A row holds all three amounts, so a change for an EARLIER date is carried on by new rows to the later dates where the
   amount was not entered (`carried`). Entered = a row whose history line has the row's own date and names the field; a carried row
   points to the line of the earlier change. Never decide it by equal amounts (b970-2). A renewal keeps its own pay.
+- `ended_allowances` of a row = the recurring allowances the change took away, each with the last day of its own (or null): given back
+  from the same date, the allowance ends there again (`LaterPay::taken_away`, migration 0126, q970-14).
 - A history line names the later dates it moved as `later:<date>:<field>`.
 - Nothing after the last day of the contract or of the person is paid or printed (letters, payroll): ending a contract before a
   recorded change needs no other step, and the history says CONTRACT_CHANGE (q970-1, q970-4).

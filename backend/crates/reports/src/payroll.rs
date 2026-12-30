@@ -533,6 +533,7 @@ mod tests {
             name_en: None,
             overtime: None,
             correction: None,
+            of_code: None,
         }
     }
 

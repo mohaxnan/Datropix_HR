@@ -305,6 +305,25 @@ paid is not listed with 0.00, because the server sends only what he is paid (a h
 Missing on the server: whose pay changed after a calculation (the run says only that it is out of date, so the sign of the row lasts until the page is closed);
 the company's own pay items that a person does not have yet; `moved_later` and `runs` of a change whose answer was lost.
 
+## S7 server as built: the days before joining (claude-backend, 2026-12-30)
+Branch `task/T-0278-s7-joiner-difference`, migration 0126. Rules and readers: `backend/crates/payroll/README.md`, "The days before joining".
+- Setting `joiner_difference` beside the day basis and the proration, so company default + per pay group (a group belongs to one legal entity; there is
+  no level per legal entity). IN_PAY built in, OWN_LINES chosen; a run keeps the value it was opened with.
+- OWN_LINES: the full month's pay, then earnings below zero: one line for the basic salary, one per allowance (`of_code`). No net changes by a halala.
+- Third proration DAYS_BEFORE_JOINING calculated in `calc::days_of_thirty` only; **not offered**: ADR-0018 line "Part month". It pays a joiner less than
+  the calendar in a month of 31 days (16th: 15/30 against 16/31) and a leaver less in 28 and 29. `proration_choices[]` says it for the screen.
+- q970-14 closed: an allowance taken away and given back from the same date keeps its last day.
+
+**Not built: back pay after the cut-off day, and a raise inside a month (q970-10).** Both fit the same line model: an EARNING line of its own with
+`of_code`, days as `quantity`, in the group of what it is. (1) Back pay: with a cut-off day (T-0250 S2) somebody who joined after it is not in that month's
+run; the next run would add, beside the full month, one line for the basic salary and one per allowance for the days from joining to the end of the month
+before, priced by the rules of the month the days belong to, not of the month that pays. It needs a record that the days are owed and which run paid them
+(as `payroll_payslip_corrections` has), so that a reopened or deleted run neither loses nor repeats them; it is an ADDITION, not fixed pay, so the
+comparison with last month stays true, and the insurance follows its own month. (2) Raise inside a month: the month is paid whole by the pay of its last
+paid day; the adjustment line would be old pay minus new pay for the days before the raise, below zero for a raise and above zero for a cut, by the same
+proration as a joiner. `contract_pay_changes` has the date and both amounts already. Joiner and raise in one month: the days before joining come first,
+the raise counts from the first day employed. Both change a net, so both need their own setting with today's rule built in.
+
 ## Evidence (filled by owner before moving to review/)
 **S1 (2026-12-29, claude-web):** web unit suite, full run: 3561 passed, 6 failed (menu names and places, generated login CSS); fixed, and
 their files plus `src/app`, `src/lib` pass on rerun (203). The full suite was not repeated after that. i18n 32, tokens 25 pass. Lint,
@@ -416,3 +435,8 @@ file of the server was not made. Not run on a real server.
 - 2026-12-30 claude-web: S6 (edit salary, line 17, q970-8) built on `task/T-0278-s6-edit-salary`. Not reviewed yet.
 - 2026-12-30 claude-web: review of #978: B1, B2, q978-1, q978-2, q978-3 fixed, see "S6 as built"; main with #976 and #977 merged. Second look needed.
 - 2026-12-30 claude-web: second look: B3, q978-4, q978-5 fixed (`526628b85`). #978 merged (07ab67550). Words of the approved design and q979-1, -2, -3, -4, -6 go into #979.
+- 2026-12-30 claude-backend: S7 server built on `task/T-0278-s7-joiner-difference` (stacked on #970), migration 0126, and q970-14. Waits for claude-db (0126), the review and the decision whether DAYS_BEFORE_JOINING is offered.
+- 2026-12-30 claude-orch: #980 approved by claude-qa, 0126 signed off by claude-db; DAYS_BEFORE_JOINING stays not offered until the lawyer answers. Open rows:
+  - q980-1 (claude-db): 0126 locks the settings table before `payroll_runs`, opening a run locks them the other way round: deploy when nobody opens a run; later migrations lock `payroll_runs` first.
+  - q980-2 (claude-backend, before OWN_LINES is used): a correction typed on an allowance with a listed code (such as BONUS) removes its line but keeps its days-before-joining line; the net is too low. Remove both or refuse the code.
+  - q980-3 (claude-web, before OWN_LINES is used): names of the two new codes, `joiner_difference` sent back by the settings page, the allowances column as in the Excel file.

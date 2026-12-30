@@ -14,7 +14,10 @@ use serde_json::{Value, json};
 use tenancy::settings::OvertimeDayRule;
 use uuid::Uuid;
 
-use crate::calc::{LineKind, LineUnit, OvertimeBasis, PayLine};
+use crate::calc::{
+    JOINER_DIFFERENCE_ALLOWANCE, JOINER_DIFFERENCE_BASIC, LineKind, LineUnit, OvertimeBasis,
+    PayLine,
+};
 use crate::payments::PayslipEarlierSalary;
 use crate::payslips::{CarryReason, Payslip};
 use crate::runs::{PayrollRun, RunStatus};
@@ -58,9 +61,21 @@ fn line_name(line: &PayLine, header: &PayslipHeader, language: PayslipLanguage) 
     match (&line.name_ar, &line.name_en, language) {
         (Some(_), Some(en), PayslipLanguage::En) => en.clone(),
         (Some(ar), _, _) => ar.clone(),
+        // The days before joining, of which allowance (T-0278 S7).
+        (None, _, _) if line.code == JOINER_DIFFERENCE_ALLOWANCE => {
+            let of = label_of(line.component(), header, language);
+            match language {
+                PayslipLanguage::Ar => format!("{JOINER_AR}: {of}"),
+                PayslipLanguage::En => format!("{JOINER_EN}: {of}"),
+            }
+        }
         (None, _, _) => label_of(&line.code, header, language),
     }
 }
+
+/// What the lines of the days before joining are called; the names in [`SYSTEM_LABELS`] start with it.
+const JOINER_AR: &str = "فرق الأيام قبل المباشرة";
+const JOINER_EN: &str = "Days before joining";
 
 /// [`label_of`] with the company's component names given (also the payroll report, T-0168).
 pub(crate) fn label_with(
@@ -172,6 +187,17 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
     ("BASIC", "الراتب الأساسي", "Basic salary"),
     ("HOUSING", "بدل السكن", "Housing allowance"),
     ("OTHER", "بدلات أخرى", "Other allowances"),
+    // What a joiner is not paid of the full month, when the company shows it on lines of its own (T-0278 S7).
+    (
+        JOINER_DIFFERENCE_BASIC,
+        "فرق الأيام قبل المباشرة: الراتب الأساسي",
+        "Days before joining: basic salary",
+    ),
+    (
+        JOINER_DIFFERENCE_ALLOWANCE,
+        "فرق الأيام قبل المباشرة: البدلات",
+        "Days before joining: allowances",
+    ),
     ("OVERTIME", "العمل الإضافي", "Overtime"),
     // Days HR adds or takes off by hand (T-0198d).
     ("WORK_DAYS_ADDED", "إضافة أيام عمل", "Work days added"),
@@ -602,7 +628,7 @@ fn earlier_inputs(earlier: &[PayslipEarlierSalary], net: i64, language: PayslipL
 fn days_paid(days: &WorkDays, ar: bool) -> String {
     let (paid, month, added) = (
         days.days_paid - days.days_added,
-        days.days_in_month,
+        days.month_counted_as.unwrap_or(days.days_in_month),
         days.days_added,
     );
     match (ar, added > 0) {
@@ -898,6 +924,7 @@ mod tests {
             name_en: None,
             overtime: None,
             correction: None,
+            of_code: None,
         }
     }
 
@@ -1474,5 +1501,56 @@ mod tests {
             let path = std::env::temp_dir().join(format!("datropix-payslip-sample-{name}.pdf"));
             std::fs::write(path, pdf).unwrap();
         }
+    }
+
+    /// T-0278 S7: the days before joining in both languages, each allowance by its name, and a file with them.
+    #[test]
+    fn the_days_before_joining_are_named_on_the_payslip() {
+        use crate::calc::{JoinerDifference, joiner_lines};
+        let mut slip = payslip();
+        slip.lines = joiner_lines(JoinerDifference::OwnLines);
+        slip.facts.carried_forward.clear();
+        slip.gross_amount = Money::from_halalas(686_129);
+        slip.deduction_amount = Money::from_halalas(0);
+        slip.net_amount = Money::from_halalas(686_129);
+        let today = NaiveDate::from_ymd_opt(2026, 12, 30).unwrap();
+        for (language, basic, housing, counted) in [
+            (
+                PayslipLanguage::Ar,
+                "فرق الأيام قبل المباشرة: الراتب الأساسي",
+                "فرق الأيام قبل المباشرة: بدل السكن",
+                "15 يوم",
+            ),
+            (
+                PayslipLanguage::En,
+                "Days before joining: basic salary",
+                "Days before joining: Housing allowance",
+                "15 days",
+            ),
+        ] {
+            let inputs = layout_inputs(&slip, &run(RunStatus::Locked), &header(), language, today);
+            let rows = &inputs["sections"][0]["rows"];
+            assert_eq!(rows[3], json!([basic, counted, "-4,838.71"]));
+            assert_eq!(rows[4], json!([housing, counted, "-1,209.68"]));
+            assert_eq!(inputs["sections"][0]["total"], "6,861.29");
+            // The label of the column stands before the name of the allowance.
+            for (label, code) in [
+                (basic, JOINER_DIFFERENCE_BASIC),
+                (housing, JOINER_DIFFERENCE_ALLOWANCE),
+            ] {
+                let start = if language == PayslipLanguage::Ar {
+                    JOINER_AR
+                } else {
+                    JOINER_EN
+                };
+                assert!(label.starts_with(start) && line_label(code, language).starts_with(start));
+            }
+        }
+        assert!(crate::entry_names::is_reserved_code(
+            JOINER_DIFFERENCE_BASIC
+        ));
+        assert!(crate::entry_names::is_reserved_code(
+            JOINER_DIFFERENCE_ALLOWANCE
+        ));
     }
 }

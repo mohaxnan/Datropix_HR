@@ -382,16 +382,16 @@ fn full_wage(p: &Payslip) -> Option<i64> {
 }
 
 /// The wage components of the month: the earnings counted in days, beside the days by hand.
+///
+/// What is paid of each: a joiner's days before joining are taken off the component they belong to (T-0278 S7).
 fn fixed_pay(p: &Payslip) -> BTreeMap<&str, i64> {
-    p.lines
-        .iter()
-        .filter(|l| {
-            l.kind == LineKind::Earning
-                && l.unit == Some(LineUnit::Days)
-                && l.code != WORK_DAYS_ADDED
-        })
-        .map(|l| (l.code.as_str(), l.amount))
-        .collect()
+    let mut paid = BTreeMap::new();
+    for line in p.lines.iter().filter(|l| {
+        l.kind == LineKind::Earning && l.unit == Some(LineUnit::Days) && l.code != WORK_DAYS_ADDED
+    }) {
+        *paid.entry(line.component()).or_default() += line.amount;
+    }
+    paid
 }
 
 /// (code, days or minutes, the days in hundredths of a line with a half day, rate) of a counted line.
@@ -454,6 +454,7 @@ mod tests {
         EmployeeMonth {
             days_in_period: 30,
             employed_days: 30,
+            days_before_joining: 0,
             basic: 1_000_000,
             housing: 250_000,
             other: 0,
@@ -491,6 +492,7 @@ mod tests {
             first_day: CivilDate::from_ymd(2026, 11, 1).unwrap(),
             last_day: CivilDate::from_ymd(2026, 11, 30).unwrap(),
             monthly_wage: month.monthly_wage(),
+            days_of_thirty: month.days_of_thirty(),
         };
         Payslip {
             id: Uuid::nil(),
@@ -581,6 +583,38 @@ mod tests {
             }),
             ["ATTENDANCE_CHANGED", "LEAVE_CHANGED"]
         );
+    }
+
+    /// T-0278 S7: a raise of somebody who joined in the month is a raise, whichever way the days before are shown, and the
+    /// same pay is no change.
+    #[test]
+    fn the_days_before_joining_are_compared_with_the_pay_they_belong_to() {
+        use crate::calc::{DayRules, JoinerDifference};
+        for joiner_difference in [JoinerDifference::InPay, JoinerDifference::OwnLines] {
+            let joined = |housing| {
+                let mut input = month();
+                (input.employed_days, input.days_before_joining) = (20, 10);
+                input.housing = housing;
+                input.recurring = vec![("TRANSPORT".to_owned(), 60_000)];
+                input.rules = DayRules {
+                    joiner_difference,
+                    ..DayRules::default()
+                };
+                slip(1, &input)
+            };
+            let (old, raised) = (joined(250_000), joined(260_000));
+            assert!(reasons(&old, &old).is_empty());
+            assert_eq!(reasons(&old, &raised), ["WAGE_CHANGED"]);
+            // What is paid: two thirds.
+            assert_eq!(
+                fixed_pay(&old),
+                BTreeMap::from([
+                    ("BASIC", 666_667),
+                    ("HOUSING", 166_667),
+                    ("TRANSPORT", 40_000)
+                ])
+            );
+        }
     }
 
     /// T-0253 S2: half a day more or less is a change of the leave or of the attendance.

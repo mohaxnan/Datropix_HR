@@ -90,6 +90,8 @@ deleted one, with its events oldest first: time, who (his employee record; null 
   change on the 15th therefore pays the whole month by the new pay.
 - An allowance stops where the contract's pay stops: both are read on the last day of the person, his contract or the month,
   whichever comes first (q970-10).
+- An allowance with a last day of its own keeps it: with a new amount, and when it is taken away and given back from the same date
+  (q970-14). Given back from another date it is a new allowance without a last day, unless a later change ends it.
 - `tests/salary_db.rs` compares generated sequences of changes with the rule above (`SALARY_SEQUENCES=<first>..<last>`).
 - **Closed months**: the date must lie after the last month whose run pays him and is sent, approved, locked or SKIPPED (409
   `MONTH_CLOSED`, `time_locks::runs_paying`). Trial runs do not count.
@@ -398,6 +400,22 @@ difference, the reason. Spec and reasons: card T-0203, slice 1.
 - "Paid now" (a correction paid at once, later slice of T-0150), when it comes, must count in `settlements_of`, or the next run pays the same money again.
 - Lock order: corrected run, open later runs by id, correction. A new way to write a correction must keep it.
 
+## The days before joining (src/calc.rs, T-0278 S7)
+- `IN_PAY` (built in): each fixed component is the amount paid. `OWN_LINES`: each is the full month's amount, and after the fixed
+  lines come EARNING lines **below zero** for the days before joining: `JOINER_DIFFERENCE_BASIC` and one
+  `JOINER_DIFFERENCE_ALLOWANCE` per allowance; `of_code` names the component, `quantity` the days before joining. The paid amount is
+  rounded once, the difference is the rest, so the two always add up to it. Days after leaving are in the amount of the component,
+  never on a line of their own.
+- An earning and not a deduction: the gross, the half-wage limit, the deduction limits, court holds and the bank file measure what is
+  due, and pay for days before joining was never due.
+- **Whoever reads a line by its code reads `PayLine::component()`** (or sums the codes): `BASIC` alone is the full month's pay. Read so
+  by the bank file (`wps::split`, also `mudad`), `inputs::fixed_pay`, `work_days`, `corrections::right_lines` and the sums by group.
+- `calc::days_of_thirty` is the only place with the rule of DAYS_BEFORE_JOINING: joined = 30 less the days before joining; left = the
+  days employed, at most 30; joined and left in one month = the lower of the two; never under 1 and never over 30; the whole month =
+  the full amount. The insurance wage of a part month always follows the days of the calendar.
+- Run table and Excel: BASIC and ALLOWANCES are the full month's pay, the two differences are items of group FIXED_PAY; a file with a full
+  column and without its difference says so in a note.
+
 ## One column per item (src/columns.rs, T-0180)
 `GET /v1/payroll/runs/{id}/columns` (`payroll.run.read`): every code + kind on the stored payslips with its printed name, sum and
 number of payslips. EARNING / DEDUCTION / EMPLOYER add up exactly to the run's totals.
@@ -537,6 +555,10 @@ numbers and is never logged (the audit row holds counts only).
   monthly wage is divided by for the wage of a day) and `proration` (CALENDAR_DAYS built in / DAY_BASIS: how a month
   worked in part is paid). The built-in values are the behaviour before the settings, so nothing changes for a company
   that never opens them.
+- Third setting (T-0278 S7, migration 0126): `joiner_difference`, how a payslip shows the days before joining (next section). It
+  changes no net. The third `proration`, DAYS_BEFORE_JOINING, is known and calculated but not offered (ADR-0018);
+  `proration_choices[]` of the answer says for each value in which months it pays less than the days of the calendar.
+- `PUT` replaces every value of the scope: a client sends all the values that were stated, else the missing one is inherited again.
 - Scopes: the company default (`pay_group_id` NULL) and one pay group, one row each in `payroll_calculation_settings`. A
   value not stated is inherited: group -> company -> built in. `GET` / `PUT /v1/payroll/calculation-settings` and
   `/v1/payroll/pay-groups/{pay_group_id}/calculation-settings` (`payroll.run.read` / `payroll.component.manage`); the
