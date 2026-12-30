@@ -33,6 +33,8 @@ pub const MANAGERS_UPDATED: Action = Action::new("payroll.pay_group.update_manag
 
 /// 409 detail code (field `expected_version`): somebody changed the approvers or the managers since they were read.
 pub const STALE_VERSION: &str = "STALE_VERSION";
+/// 400 detail code: the person may not decide requests (no `approvals.type.read`), as when a step is handed over.
+pub const CANNOT_DECIDE: &str = "CANNOT_DECIDE";
 /// Managers of one group.
 const MAX_MANAGERS: usize = 100;
 /// The name of the group's chain, as the history and the audit log show it.
@@ -50,6 +52,10 @@ pub struct PayGroupApprover {
     pub employee: Option<EmployeeRef>,
     /// false: he left or lost his access. A run sent now hands his step to HR admin, else the owner.
     pub active: bool,
+    /// false: he may not open approval requests (`approvals.type.read`), so his step would wait for somebody else. Nobody
+    /// is saved like that; it shows whoever lost the right since. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub can_decide: bool,
 }
 
 /// One payroll manager of the group.
@@ -136,6 +142,10 @@ pub struct PayGroupCandidate {
     pub employee: Option<EmployeeRef>,
     /// He has access to the company now. Only these can be chosen, so it is always true today.
     pub active: bool,
+    /// false: he may not open approval requests (`approvals.type.read`), so he cannot be saved as an approver (400
+    /// CANNOT_DECIDE); as a manager he can. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub can_decide: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -238,15 +248,14 @@ async fn managers_of(
 ) -> Result<Vec<PayGroupManagerInput>, AppError> {
     let rows: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT membership_id, role FROM payroll_pay_group_managers WHERE tenant_id = $1 AND pay_group_id = $2 \
-         ORDER BY created_at, id",
+         ORDER BY position, created_at, id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(group)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read the managers of a pay group"))?;
-    let mut managers = rows
-        .into_iter()
+    rows.into_iter()
         .map(|(membership_id, role)| {
             let role = GroupRole::from_db(&role).ok_or_else(AppError::internal)?;
             Ok(PayGroupManagerInput {
@@ -254,15 +263,23 @@ async fn managers_of(
                 role,
             })
         })
-        .collect::<Result<Vec<_>, AppError>>()?;
-    managers.sort_by_key(|manager| GroupRole::ALL.iter().position(|r| *r == manager.role));
-    Ok(managers)
+        .collect()
 }
 
-/// Those of `members` that are active members of the company.
+/// Who may open and decide approval requests: the active members with `approvals.type.read`.
+async fn deciders(tx: &mut TenantTx) -> Result<HashSet<Uuid>, AppError> {
+    let holders = access::permission_holders(tx, approvals::TYPE_READ).await?;
+    Ok(holders
+        .into_iter()
+        .map(|(holder, _)| holder.membership_id)
+        .collect())
+}
+
+/// Those of `members` that are active members of the company; never a new hire who only fills his file (`prehire`).
 async fn active_among(tx: &mut TenantTx, members: &[Uuid]) -> Result<HashSet<Uuid>, AppError> {
     let ids: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM user_memberships WHERE tenant_id = $1 AND id = ANY($2) AND status = 'active'",
+        "SELECT id FROM user_memberships WHERE tenant_id = $1 AND id = ANY($2) AND status = 'active' \
+         AND kind = 'member'",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(members)
@@ -306,6 +323,7 @@ async fn read(
         .into_iter()
         .collect();
     let active = active_among(tx, &members).await?;
+    let able = deciders(tx).await?;
     let names: HashMap<Uuid, EmployeeRef> = if members.is_empty() {
         HashMap::new()
     } else {
@@ -330,6 +348,7 @@ async fn read(
                 membership_id,
                 employee: names.get(&membership_id).cloned(),
                 active: active.contains(&membership_id),
+                can_decide: able.contains(&membership_id),
             })
             .collect(),
         managers: managers
@@ -383,12 +402,13 @@ pub async fn candidates(
     group_rights::on_group(&mut tx, caller, GroupRight::View, pay_group_id).await?;
     stored(&mut tx, pay_group_id, false).await?;
     let members: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM user_memberships WHERE tenant_id = $1 AND status = 'active' ORDER BY id",
+        "SELECT id FROM user_memberships WHERE tenant_id = $1 AND status = 'active' AND kind = 'member' ORDER BY id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list who can be chosen"))?;
+    let able = deciders(&mut tx).await?;
     let mut names = module
         .attendance
         .approvals
@@ -402,6 +422,7 @@ pub async fn candidates(
             membership_id,
             employee: names.remove(&membership_id),
             active: true,
+            can_decide: able.contains(&membership_id),
         })
         .filter(|one| match &one.employee {
             Some(name) => matches(
@@ -512,6 +533,16 @@ pub async fn set_approval(
         if !gone.is_empty() {
             return Err(AppError::validation(gone));
         }
+        let able = deciders(&mut tx).await?;
+        let unable: Vec<_> = wanted
+            .iter()
+            .enumerate()
+            .filter(|(_, member)| !able.contains(member))
+            .map(|(n, _)| field_error(format!("approver_membership_ids[{n}]"), CANNOT_DECIDE))
+            .collect();
+        if !unable.is_empty() {
+            return Err(AppError::validation(unable));
+        }
     }
     let chain: Option<Uuid> = if wanted.is_empty() {
         None
@@ -568,7 +599,7 @@ pub async fn set_approval(
 /// Saves the managers of the group: who is new, whose role changed and who is out. Needs `platform.role.assign`, and to
 /// hold for the whole company every right of each role that is given or taken (403): nobody gives what he does not have.
 /// What stays as it was is not judged. 404 unknown group; 409 `expected_version` [`STALE_VERSION`]; 400 `managers`
-/// TOO_MANY, `managers[n]` DUPLICATE or NOT_FOUND (a new one who is not an active member). A role counts from the next
+/// TOO_MANY, `managers[n]` DUPLICATE or NOT_FOUND (a new one who is not an active member). Read in the order saved here. A role counts from the next
 /// request on. Audited; the same again changes nothing.
 pub async fn set_managers(
     module: &Payroll,
@@ -602,7 +633,7 @@ pub async fn set_managers(
         .enumerate()
         .filter(|(_, one)| !now.contains(one))
         .collect();
-    if out.is_empty() && new.is_empty() {
+    if now == input.managers {
         let people = read(module, &mut tx, caller, pay_group_id).await?;
         tx.commit().await?;
         return Ok(people);
@@ -652,6 +683,18 @@ pub async fn set_managers(
     .execute(&mut *tx)
     .await
     .map_err(query_failed("give a role to a manager"))?;
+    let order: Vec<Uuid> = input.managers.iter().map(|one| one.membership_id).collect();
+    sqlx::query(
+        "UPDATE payroll_pay_group_managers m SET position = n.position \
+         FROM unnest($3::uuid[]) WITH ORDINALITY AS n(membership_id, position) \
+         WHERE m.tenant_id = $1 AND m.pay_group_id = $2 AND m.membership_id = n.membership_id",
+    )
+    .bind(tenant)
+    .bind(pay_group_id)
+    .bind(&order)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("keep the order of the managers"))?;
     sqlx::query(
         "UPDATE payroll_pay_groups SET people_version = people_version + 1 WHERE tenant_id = $1 AND id = $2",
     )

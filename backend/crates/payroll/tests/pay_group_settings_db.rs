@@ -290,6 +290,63 @@ async fn a_group_that_does_not_share_tells_and_shows_nothing_and_no_other_group_
     w.db.drop_database().await;
 }
 
+/// Records the salary of E1 as paid; returns the notices that ask him whether it arrived, and those who wait for the
+/// reminder.
+async fn pay_and_ask(w: &World, who: &Principal, run: Uuid) -> (i64, usize) {
+    use payroll::payments::{SalaryPaymentInput, list, record};
+    let hr = caller(&w.hr);
+    let rows = list(&w.module, &hr, run).await.unwrap().items;
+    let row = rows
+        .iter()
+        .find(|row| row.employee.employee_id == w.people[0])
+        .unwrap();
+    let input: SalaryPaymentInput = serde_json::from_value(json!({
+        "payslips": [{"payslip_id": row.payslip_id, "expected_version": row.version}],
+        "paid_on": "2027-04-01",
+        "method": "BANK_TRANSFER",
+        "reference": "SYNTHETIC-1",
+        "idempotency_key": Uuid::now_v7(),
+    }))
+    .unwrap();
+    record(&w.module, &hr, &meta(), run, &input).await.unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let asked = sqlx::query_scalar(
+        "SELECT count(*) FROM notifications \
+         WHERE tenant_id = $1 AND recipient_membership_id = $2 AND kind = 'SALARY_PAID'",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(who.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let (from, to) = (day(2020, 1, 1), day(2099, 1, 1));
+    let reminded = payroll::receipts::unanswered(&mut tx, from, to)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    (asked, reminded.len())
+}
+
+/// He answers on his payslip: nobody is asked about one he cannot open.
+#[tokio::test]
+async fn an_employee_is_asked_about_his_salary_only_when_he_sees_the_payslip() {
+    for (choice, expected) in [
+        (sharing(true, None, true), (1, 1)),
+        (sharing(false, None, true), (0, 0)),
+        (sharing(true, Some(31), true), (0, 0)),
+    ] {
+        let w = world().await;
+        let who = employee(&w).await;
+        let main = w.default_group().await;
+        let mut input = untouched();
+        input.payslip_sharing = choice;
+        save(&w, &w.owner, main, input).await.unwrap();
+        let run = locked(&w, w.open(main, "2027-03").await).await;
+        assert_eq!(pay_and_ask(&w, &who, run.id).await, expected, "{choice:?}");
+        w.db.drop_database().await;
+    }
+}
+
 /// What the first payslip of the run says it was calculated from.
 async fn used(w: &World, run: Uuid) -> String {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();

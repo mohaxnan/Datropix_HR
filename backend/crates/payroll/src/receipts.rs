@@ -6,6 +6,8 @@
 //! - A sheet never silences him: he is told that HR recorded one, and may still say "not received". The sheet stays
 //!   in the history and the salary counts as not received until HR settles it with him.
 //! - He is asked once when the payment is recorded and reminded once ([`unanswered`], daily scan of `today`).
+//! - He answers on his payslip, so he is asked and reminded only while his pay group shows it to him (T-0280). When it is
+//!   shown later, the notice that it is ready leads him there.
 //! - Notices carry the month, never an amount, a reference, a reason or a note.
 
 use std::collections::BTreeSet;
@@ -337,13 +339,16 @@ pub(crate) fn notice(
         })
 }
 
-/// SALARY_PAID to the own user of everybody in `places`: the month of his payslip was recorded as paid, did it arrive?
+/// SALARY_PAID to the own user of everybody in `places` who sees his payslip: the month of it was
+/// recorded as paid, did it arrive?
 pub(crate) async fn tell_paid(tx: &mut TenantTx, places: &[Uuid]) -> Result<(), AppError> {
     let paid: Vec<(Uuid, Uuid, Uuid, Uuid, NaiveDate)> = sqlx::query_as(
         "SELECT s.id, p.id, s.employee_id, r.id, r.period_start FROM payroll_salary_places s \
          JOIN payroll_payslips p ON p.tenant_id = s.tenant_id AND p.run_id = s.run_id AND p.employee_id = s.employee_id \
          JOIN payroll_runs r ON r.tenant_id = s.tenant_id AND r.id = s.run_id \
-         WHERE s.tenant_id = $1 AND s.id = ANY($2)",
+         JOIN payroll_pay_groups g ON g.tenant_id = r.tenant_id AND g.id = r.pay_group_id AND g.payslip_sharing \
+         WHERE s.tenant_id = $1 AND s.id = ANY($2) AND (r.payslips_shared_from IS NULL \
+             OR r.payslips_shared_from <= (now() AT TIME ZONE 'Asia/Riyadh')::date)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(places)
@@ -433,8 +438,8 @@ impl Unanswered {
     }
 }
 
-/// The payments recorded from `from` to `to` (Saudi days, inclusive) that nobody answered. For the daily scan; no
-/// permission check.
+/// The payments recorded from `from` to `to` (Saudi days, inclusive) that nobody answered, of payslips shown to the
+/// employees. For the daily scan; no permission check.
 pub async fn unanswered(
     tx: &mut TenantTx,
     from: NaiveDate,
@@ -445,7 +450,9 @@ pub async fn unanswered(
          JOIN payroll_payment_events e ON e.tenant_id = s.tenant_id AND e.place_id = s.id AND e.kind = 'RECORDED' \
          JOIN payroll_payslips p ON p.tenant_id = s.tenant_id AND p.run_id = s.run_id AND p.employee_id = s.employee_id \
          JOIN payroll_runs r ON r.tenant_id = s.tenant_id AND r.id = s.run_id \
-         WHERE s.tenant_id = $1 AND s.closed_at IS NULL AND s.state = 'HANDED_OVER' \
+         JOIN payroll_pay_groups g ON g.tenant_id = r.tenant_id AND g.id = r.pay_group_id AND g.payslip_sharing \
+         WHERE s.tenant_id = $1 AND s.closed_at IS NULL AND s.state = 'HANDED_OVER' AND (r.payslips_shared_from IS NULL \
+             OR r.payslips_shared_from <= (now() AT TIME ZONE 'Asia/Riyadh')::date) \
            AND (e.at AT TIME ZONE 'Asia/Riyadh')::date BETWEEN $2 AND $3 \
          ORDER BY e.at, s.id",
     )

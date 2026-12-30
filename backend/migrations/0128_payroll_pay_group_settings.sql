@@ -12,6 +12,8 @@
 --     and told as soon as the run is locked, by e-mail as the company and the person chose.
 -- (3) notifications + in_app_only: the notice is shown in the app and never goes by e-mail (instant or digest). false = as
 --     before.
+-- (4) payroll_pay_group_managers (review of 0127) + position: the order the managers were saved in (rows from before: 0, then
+--     by time). A pre-hire membership (0090) is no manager, as it holds no role: trigger.
 --
 -- Expand only: constant defaults, no row rewritten, no new table, no new permission. The release before this one opens runs
 -- through the replaced trigger function and names none of the columns; it would show a payslip before its day and calculate
@@ -90,3 +92,28 @@ ALTER TABLE notifications ADD COLUMN in_app_only boolean NOT NULL DEFAULT false;
 COMMENT ON COLUMN notifications.in_app_only IS
     'Shown in the app only: never collected for an e-mail or a digest (T-0280).';
 GRANT INSERT (in_app_only) ON notifications TO app_user, app_worker;
+
+-- (4) ---------------------------------------------------------------------------------------------------------------
+
+ALTER TABLE payroll_pay_group_managers
+    ADD COLUMN position smallint NOT NULL DEFAULT 0
+        CONSTRAINT payroll_pay_group_managers_position CHECK (position >= 0);
+COMMENT ON COLUMN payroll_pay_group_managers.position IS
+    'The place in the list as it was saved, from 1 on; 0 = a row from before 0128. Shown only: it gives no right.';
+GRANT INSERT (position), UPDATE (position) ON payroll_pay_group_managers TO app_user, app_worker;
+
+CREATE FUNCTION payroll_pay_group_managers_not_prehire() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $fn$
+BEGIN
+    IF EXISTS (SELECT 1 FROM public.user_memberships AS m
+               WHERE m.tenant_id = NEW.tenant_id AND m.id = NEW.membership_id AND m.kind = 'prehire') THEN
+        RAISE EXCEPTION 'payroll_pay_group_managers: a pre-hire membership holds no role' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+END
+$fn$;
+REVOKE ALL ON FUNCTION payroll_pay_group_managers_not_prehire() FROM PUBLIC;
+CREATE TRIGGER payroll_pay_group_managers_not_prehire BEFORE INSERT OR UPDATE OF membership_id ON payroll_pay_group_managers
+    FOR EACH ROW EXECUTE FUNCTION payroll_pay_group_managers_not_prehire();
