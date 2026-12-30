@@ -15,14 +15,15 @@ use kernel::{AppError, Money, Timestamp};
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::Payroll;
 use crate::calc::{LineKind, LineUnit, PayLine, is_joiner_difference};
 use crate::entry_names::{is_remembered, is_reserved_code};
 use crate::exclusions::PayrollExclusionReason;
+use crate::group_rights::{GroupRight, on_run};
 use crate::one_calculation::Calculation;
 use crate::payslip_pdf::SYSTEM_LABELS;
 use crate::payslips::{PayComponentName, Payslip, free_names};
 use crate::reporting::printed_names;
-use crate::{Payroll, RUN_READ};
 
 /// Where an item of a run stands on the run page and in its Excel file (T-0235).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -143,7 +144,7 @@ pub async fn run_columns(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_READ).await?;
+    on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     let calculation = Calculation::read(&mut tx, run_id).await?;
     let columns = columns_in(&mut tx, &calculation).await?;
     tx.commit().await?;

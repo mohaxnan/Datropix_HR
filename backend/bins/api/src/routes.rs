@@ -640,6 +640,10 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll_pay_groups::update_pay_group))
         .routes(routes!(payroll_pay_groups::place_pay_group_member))
         .routes(routes!(payroll_pay_groups::create_pay_group_run))
+        .routes(routes!(payroll_pay_groups::get_pay_group_people))
+        .routes(routes!(payroll_pay_groups::set_pay_group_approval))
+        .routes(routes!(payroll_pay_groups::set_pay_group_managers))
+        .routes(routes!(payroll_pay_groups::list_my_pay_groups))
         .routes(routes!(
             payroll_calculation_settings::get_payroll_calculation_settings,
             payroll_calculation_settings::set_payroll_calculation_settings

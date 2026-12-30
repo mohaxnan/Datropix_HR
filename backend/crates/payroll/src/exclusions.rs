@@ -21,11 +21,12 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::corrections::held_to_give_back;
+use crate::group_rights::{GroupRight, on_run};
 use crate::month::{ended_before, net_code};
 use crate::payslips::PayslipEmployee;
 use crate::runs::{PayrollRun, RunStatus, load};
 use crate::wps::{SkipReason, skip_reasons};
-use crate::{Payroll, RUN_READ, conflict, query_failed};
+use crate::{Payroll, conflict, query_failed};
 use people::payroll_details::SalaryDestination;
 
 /// Why a run does not pay a person.
@@ -258,7 +259,7 @@ pub async fn of_run(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_READ).await?;
+    on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     let run = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;

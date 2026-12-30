@@ -4159,6 +4159,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/my-pay-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listMyPayGroups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/open-differences": {
         parameters: {
             query?: never;
@@ -4239,6 +4255,22 @@ export interface paths {
         patch: operations["updatePayGroup"];
         trace?: never;
     };
+    "/v1/payroll/pay-groups/{pay_group_id}/approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setPayGroupApproval"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/pay-groups/{pay_group_id}/calculation-settings": {
         parameters: {
             query?: never;
@@ -4248,6 +4280,22 @@ export interface paths {
         };
         get: operations["getPayGroupCalculationSettings"];
         put: operations["setPayGroupCalculationSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/pay-groups/{pay_group_id}/managers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setPayGroupManagers"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4265,6 +4313,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["placePayGroupMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/pay-groups/{pay_group_id}/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayGroupPeople"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -14540,6 +14604,20 @@ export interface components {
             people?: components["schemas"]["NamedPersonInput"][];
             rules?: components["schemas"]["GroupRules"];
         };
+        /**
+         * @description One thing a role allows, on the runs of its pay group only. VIEW = the group and its runs: the table, payslips,
+         *     comparison, checks and payments. PREPARE = open a run or a trial run of the group, calculate it and send it for
+         *     approval. EDIT_AMOUNTS = the additions, deductions and overtime of an open run. LOCK = lock an approved run.
+         *     EXPORT = the bank transfer file and the run summary PDF. RECORD_PAYMENTS = record salaries as paid or received, and
+         *     take it back. CHANGE_SETTINGS = the calculation settings of the group.
+         * @enum {string}
+         */
+        GroupRight: "VIEW" | "PREPARE" | "EDIT_AMOUNTS" | "LOCK" | "EXPORT" | "RECORD_PAYMENTS" | "CHANGE_SETTINGS";
+        /**
+         * @description The role of a payroll manager in one pay group.
+         * @enum {string}
+         */
+        GroupRole: "PAYROLL_ADMIN" | "RUN_EXECUTOR" | "RUN_VIEWER" | "PAYROLL_ACCOUNTANT" | "PAYMENT_OFFICER";
         /** @description The rule sets of a group (empty for a STATIC group). Ids and codes only. A person is a member when ANY include set holds and NO exclude set holds. */
         GroupRules: {
             /** @description A person matching ANY of these sets is never a member, whatever else holds (≤ 20). */
@@ -17285,6 +17363,21 @@ export interface components {
              */
             requestable_types?: components["schemas"]["RequestableLeaveType"][];
         };
+        /** @description A pay group in which the caller is a payroll manager. */
+        MyPayGroup: {
+            /** Format: uuid */
+            legal_entity_id: string;
+            name_ar: string;
+            name_en: string | null;
+            /** Format: uuid */
+            pay_group_id: string;
+            rights: components["schemas"]["GroupRight"][];
+            role: components["schemas"]["GroupRole"];
+        };
+        MyPayGroupList: {
+            /** @description By legal entity, then by Arabic name. */
+            items: components["schemas"]["MyPayGroup"][];
+        };
         /** @description One of the caller's own payslips (a LOCKED run): the list row of the self-service screens. */
         MyPayslipItem: {
             deduction_amount: components["schemas"]["Money"];
@@ -18534,6 +18627,31 @@ export interface components {
             name_ar: string;
             name_en: string | null;
         };
+        /** @description The switch and the approvers of a pay group. */
+        PayGroupApprovalInput: {
+            approval_required: boolean;
+            /** @description Active members in the order they decide, at most 20, nobody twice. At least one when `approval_required`. */
+            approver_membership_ids: string[];
+            /**
+             * Format: int32
+             * @description The `version` that was read.
+             */
+            expected_version: number;
+        };
+        /** @description One approver of the runs of the group. */
+        PayGroupApprover: {
+            /** @description false: he left or lost his access. A run sent now hands his step to HR admin, else the owner. */
+            active: boolean;
+            /** @description Null for a user without an employee record. */
+            employee: null | components["schemas"]["EmployeeRef"];
+            /** Format: uuid */
+            membership_id: string;
+            /**
+             * Format: int32
+             * @description 1, 2, 3 …: the order in which they decide.
+             */
+            position: number;
+        };
         /** @description A new pay group. */
         PayGroupInput: {
             /** Format: uuid */
@@ -18546,6 +18664,32 @@ export interface components {
         PayGroupList: {
             /** @description By legal entity, the default group first, then by Arabic name. */
             items: components["schemas"]["PayGroup"][];
+        };
+        /** @description One payroll manager of the group. */
+        PayGroupManager: {
+            /** @description false: he left or lost his access, so the role gives nothing. */
+            active: boolean;
+            /** @description Null for a user without an employee record. */
+            employee: null | components["schemas"]["EmployeeRef"];
+            /** Format: uuid */
+            membership_id: string;
+            role: components["schemas"]["GroupRole"];
+        };
+        /** @description A manager as saved. */
+        PayGroupManagerInput: {
+            /** Format: uuid */
+            membership_id: string;
+            role: components["schemas"]["GroupRole"];
+        };
+        /** @description All managers of a pay group. */
+        PayGroupManagersInput: {
+            /**
+             * Format: int32
+             * @description The `version` that was read.
+             */
+            expected_version: number;
+            /** @description Whoever is not in the list is a manager no longer. At most 100, nobody twice. */
+            managers: components["schemas"]["PayGroupManagerInput"][];
         };
         /** @description The placement as stored. */
         PayGroupMember: {
@@ -18577,6 +18721,33 @@ export interface components {
             active?: boolean | null;
             name_ar?: string | null;
             name_en?: string | null;
+        };
+        /** @description Who approves the runs of a pay group and who works on them. */
+        PayGroupPeople: {
+            /** @description true: `approvers` decide the runs of this group. false: the company's payroll approval path applies. */
+            approval_required: boolean;
+            /** @description In their order; kept while `approval_required` is false. */
+            approvers: components["schemas"]["PayGroupApprover"][];
+            /** @description By role in the order of `roles`, then as they were added. */
+            managers: components["schemas"]["PayGroupManager"][];
+            /** @description This reader may change the switch and the approvers. */
+            may_change_approval: boolean;
+            /** Format: uuid */
+            pay_group_id: string;
+            /** @description Every role there is. */
+            roles: components["schemas"]["PayGroupRole"][];
+            /**
+             * Format: int32
+             * @description One more with every change of the approvers or the managers; sent back as `expected_version`.
+             */
+            version: number;
+        };
+        /** @description A role and everything it gives, on the runs of the group only. */
+        PayGroupRole: {
+            /** @description This reader may give and take this role: he may assign roles and holds every right of it for the company. */
+            may_assign: boolean;
+            rights: components["schemas"]["GroupRight"][];
+            role: components["schemas"]["GroupRole"];
         };
         /** @description A new run of a pay group. */
         PayGroupRunInput: {
@@ -36367,6 +36538,35 @@ export interface operations {
             };
         };
     };
+    listMyPayGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pay groups in which the caller himself is a payroll manager, with his role and its rights; empty for everybody else, also for whoever holds the payroll rights of the company. With VIEW he reads the group's runs: listPayGroups, listPayrollRuns and getPayrollMonthOverview then show his groups only. Any member. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPayGroupList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listOpenAttendanceDifferences: {
         parameters: {
             query?: {
@@ -36582,6 +36782,41 @@ export interface operations {
             };
         };
     };
+    setPayGroupApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pay_group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayGroupApprovalInput"];
+            };
+        };
+        responses: {
+            /** @description The group after the change. On: every run of the group sent from now on is decided by these people one after the other; each step waits for its person (no time limit), the sender never decides, and the step of whoever left, lost his access or sent the run goes to HR admin, else the owner, with a line in the history. Off: the company's payroll approval path applies (never no approval); the list is kept. A run already sent keeps the approvers it was sent with; a returned one takes the present ones when it is sent again. 409 `expected_version` STALE_VERSION; 400 `approver_membership_ids` REQUIRED (on with nobody) or TOO_MANY (20), `approver_membership_ids[n]` DUPLICATE or NOT_FOUND (not an active member; whoever left must be taken out before the switch is turned on or the list changes). 404 unknown group. Needs approvals.type.manage and to see the group. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayGroupPeople"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getPayGroupCalculationSettings: {
         parameters: {
             query?: never;
@@ -36648,6 +36883,41 @@ export interface operations {
             };
         };
     };
+    setPayGroupManagers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pay_group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayGroupManagersInput"];
+            };
+        };
+        responses: {
+            /** @description The group after the change. A role gives its rights on the runs of this group only, from the next request on. Needs platform.role.assign, and to hold for the whole company every right of each role that is given or taken (403); what stays as it was is not judged. 409 `expected_version` STALE_VERSION; 400 `managers` TOO_MANY (100), `managers[n]` DUPLICATE (one role for a person in a group) or NOT_FOUND (a new one who is not an active member). 404 unknown group. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayGroupPeople"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     placePayGroupMember: {
         parameters: {
             query?: never;
@@ -36670,6 +36940,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayGroupMember"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPayGroupPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pay_group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Who approves the runs of the group and who works on them: the switch, the approvers in their order and the managers with their role, each with `active` (false = he left or lost his access), every role with its rights for "about the roles", what this reader may change (`may_change_approval`, `roles[].may_assign`), and `version` for saving. Needs payroll.run.read, or a role in this group. 404 unknown group (403 for a caller without the company right). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayGroupPeople"];
                 };
             };
             /** @description Any error, in the standard error format. */

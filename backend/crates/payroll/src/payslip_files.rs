@@ -35,11 +35,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::group_rights::{GroupRight, may_on_run, on_run};
 use crate::payslip_pdf::{self, PayslipLanguage};
 use crate::payslips::{PayslipsPdfInput, payslips_of};
 use crate::run_operations::{self, requester, worth_another_attempt};
 use crate::runs::{self, PayrollRun, RunStatus};
-use crate::{PAYSLIP_READ_OWN, Payroll, RUN_READ, conflict, invalid, query_failed};
+use crate::{PAYSLIP_READ_OWN, Payroll, conflict, invalid, query_failed};
 
 /// Makes the payslip files of a run.
 pub const PAYSLIP_FILES_JOB: JobKind = JobKind::from_static("payroll.run.payslip_files");
@@ -71,7 +72,7 @@ pub async fn start(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_READ).await?;
+    on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     if input.employee_ids.is_some() {
         return Err(invalid("employee_ids", "NOT_ALLOWED"));
     }
@@ -166,14 +167,13 @@ pub async fn list(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller
-        .require(&mut tx, RUN_READ)
-        .await
-        .map_err(hidden_when_forbidden)?;
     let operation = operations::find(&mut tx, operation_id)
         .await?
         .filter(|operation| operation.kind == PAYSLIP_FILES_JOB.as_str())
         .ok_or_else(AppError::not_found)?;
+    on_run(&mut tx, caller, GroupRight::View, operation.subject_id)
+        .await
+        .map_err(hidden_when_forbidden)?;
     let rows: Vec<FileRow> = sqlx::query_as(
         "SELECT f.employee_id, f.employee_code, f.file_id, \
                 COALESCE(r.calculated_at = f.run_calculated_at, false), f.made_while_locked, f.created_at \
@@ -280,11 +280,7 @@ async fn authorize(
     .map_err(query_failed("find the payslip of a file"))?;
     let (run_id, employee_id, made_from, made_while_locked) =
         found.ok_or_else(AppError::not_found)?;
-    let reader = match caller.require(tx, RUN_READ).await {
-        Ok(()) => true,
-        Err(error) if error.code == ErrorCode::Forbidden => false,
-        Err(error) => return Err(error),
-    };
+    let reader = may_on_run(tx, caller, GroupRight::View, run_id).await?;
     let run = runs::load(tx, run_id).await?;
     let current = run.as_ref().is_some_and(|run| {
         run.calculated_at
@@ -391,7 +387,7 @@ impl PayslipFilesHandler {
         let tenant = caller.principal.tenant;
         let run_id = operation.subject_id;
         let mut tx = database.begin_tenant(&tenant).await?;
-        caller.require(&mut tx, RUN_READ).await?;
+        on_run(&mut tx, caller, GroupRight::View, run_id).await?;
         let run = runs::load(&mut tx, run_id)
             .await?
             .ok_or_else(AppError::not_found)?;

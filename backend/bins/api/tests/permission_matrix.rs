@@ -2125,6 +2125,39 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"month": "2026-07"})),
             ADMINS,
         ),
+        // T-0250 S3: the approvers and the managers of a pay group. The bodies state what stands (nobody), so no version
+        // moves; a role in a group, which none of these callers has, is tested in crates/payroll
+        // tests/pay_group_people_db.rs.
+        case(
+            "GET",
+            "/v1/payroll/pay-groups/{pay_group_id}/people",
+            format!("/v1/payroll/pay-groups/{pay_group}/people"),
+            None,
+            HR,
+        ),
+        case(
+            "PUT",
+            "/v1/payroll/pay-groups/{pay_group_id}/approval",
+            format!("/v1/payroll/pay-groups/{pay_group}/approval"),
+            Some(
+                json!({"approval_required": false, "approver_membership_ids": [], "expected_version": 1}),
+            ),
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/payroll/pay-groups/{pay_group_id}/managers",
+            format!("/v1/payroll/pay-groups/{pay_group}/managers"),
+            Some(json!({"managers": [], "expected_version": 1})),
+            OWNER,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/my-pay-groups",
+            "/v1/payroll/my-pay-groups".into(),
+            None,
+            EVERYONE,
+        ),
         // T-0251 S1: the calculation settings of the company and of one pay group (reads `payroll.run.read`, writes
         // `payroll.component.manage`). The built-in value is stated, so no run is calculated differently.
         case(

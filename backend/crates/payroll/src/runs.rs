@@ -36,11 +36,11 @@ use crate::deduction_limit::{self, Consents, PayslipDeductionLimit, hold_differe
 use crate::entry_files::{ENTRY_OWNER_TYPE, count_files};
 use crate::entry_names::{self, EntryItem, KnownName};
 use crate::gosi::{GosiRegime, terms_on};
+use crate::group_rights::{GroupRight, groups_with, on_run};
 use crate::payslips::{CarriedLine, CarryReason, PayslipFacts, PayslipSource, PayslipSourceKind};
 use crate::work_days::Employment;
 use crate::{
-    APPROVAL_TYPE_CODE, Payroll, RUN_EDIT_AMOUNTS, RUN_LOCK, RUN_MANAGE, RUN_READ, conflict,
-    ensure_setup, field_error, invalid, query_failed,
+    APPROVAL_TYPE_CODE, Payroll, conflict, ensure_setup, field_error, invalid, query_failed,
 };
 use discipline::payroll::CapReason;
 
@@ -443,7 +443,7 @@ pub(crate) async fn create_for(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_MANAGE).await?;
+    crate::pay_groups::may_open_run(&mut tx, caller, target).await?;
     let (legal_entity_id, group) = crate::pay_groups::resolve(&mut tx, target).await?;
     ensure_setup(&mut tx).await?;
     // Before the insert (s852-2): a placement in a pay group ([`crate::pay_groups::place`]) holds the same lock, so it
@@ -596,7 +596,7 @@ pub async fn list(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_READ).await?;
+    let groups = groups_with(&mut tx, caller, GroupRight::View).await?;
     let (after_start, after_id) = after.unzip();
     let rows = sqlx::query(concat!(
         "SELECT ",
@@ -605,6 +605,7 @@ pub async fn list(
            AND ($2::uuid IS NULL OR legal_entity_id = $2) AND ($3::text IS NULL OR status = $3) \
            AND ($4::date IS NULL OR (period_start, id) < ($4, $5)) \
            AND ($7::uuid IS NULL OR pay_group_id = $7) AND ($8::date IS NULL OR period_start = $8) \
+           AND ($9::uuid[] IS NULL OR pay_group_id = ANY($9)) \
          ORDER BY period_start DESC, id DESC LIMIT $6"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -615,6 +616,7 @@ pub async fn list(
     .bind(i64::from(page.limit) + 1)
     .bind(filter.pay_group_id)
     .bind(filter.month_start)
+    .bind(groups)
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list payroll runs"))?;
@@ -656,7 +658,7 @@ pub async fn get(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_READ).await?;
+    on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     let run = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;
@@ -867,7 +869,7 @@ pub async fn add_entry_from(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_EDIT_AMOUNTS).await?;
+    on_run(&mut tx, caller, GroupRight::EditAmounts, run_id).await?;
     let run = lock_status(&mut tx, run_id).await?;
     if let Some(key) = input.idempotency_key {
         if let Some(mut stored) = entry_with_key(&mut tx, key).await? {
@@ -984,7 +986,7 @@ pub async fn add_entries(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_EDIT_AMOUNTS).await?;
+    on_run(&mut tx, caller, GroupRight::EditAmounts, run_id).await?;
     if input.employee_ids.is_empty() {
         return Err(invalid("employee_ids", "REQUIRED"));
     }
@@ -1357,7 +1359,7 @@ pub async fn list_entries(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_READ).await?;
+    on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     let run = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;
@@ -1505,7 +1507,7 @@ pub async fn update_entry_from(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_EDIT_AMOUNTS).await?;
+    on_run(&mut tx, caller, GroupRight::EditAmounts, run_id).await?;
     // The run's row lock serialises every change of its entries.
     let run = lock_status(&mut tx, run_id).await?;
     let mut stored = entry_of(&mut tx, run_id, entry_id)
@@ -1658,7 +1660,7 @@ pub async fn delete_entry_from(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_EDIT_AMOUNTS).await?;
+    on_run(&mut tx, caller, GroupRight::EditAmounts, run_id).await?;
     let run = lock_status(&mut tx, run_id).await?;
     if !run.status.is_open() {
         return Err(not_open());
@@ -1850,7 +1852,7 @@ pub async fn calculate_run(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_MANAGE).await?;
+    on_run(&mut tx, caller, GroupRight::Prepare, run_id).await?;
     crate::trial::refuse_calculation(&mut tx, run_id).await?;
     reopen_returned(&mut tx, caller, meta, run_id).await?;
     crate::name_join::follow(&mut tx, caller, meta, run_id).await?;
@@ -2596,7 +2598,7 @@ async fn review_once(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_MANAGE).await?;
+    on_run(&mut tx, caller, GroupRight::Prepare, run_id).await?;
     let run = lock_status(&mut tx, run_id).await?;
     if run.status != RunStatus::Calculated {
         return Err(conflict(
@@ -2667,19 +2669,20 @@ async fn review_once(
         facts["above_half_count"] = json!(above);
         facts["above_half_total"] = json!(above_total);
     }
-    let approval = approvals::requests::submit_in(
-        &module.attendance.approvals,
-        &mut tx,
-        caller,
-        meta,
-        &SubmitInput {
-            request_type_code: APPROVAL_TYPE_CODE.to_owned(),
-            subject_ref: None,
-            entity_ref: Some(run_id),
-            facts: Some(facts),
-        },
-    )
-    .await?;
+    let engine = &module.attendance.approvals;
+    let request = SubmitInput {
+        request_type_code: APPROVAL_TYPE_CODE.to_owned(),
+        subject_ref: None,
+        entity_ref: Some(run_id),
+        facts: Some(facts),
+    };
+    // T-0250 S3: the approvers of the run's own pay group; without them the company's payroll approval path.
+    let group = run.pay_group_id;
+    let approval = if crate::pay_group_people::has_own_approval(&mut tx, group).await? {
+        approvals::requests::submit_in_bound(engine, &mut tx, caller, meta, &request, group).await?
+    } else {
+        approvals::requests::submit_in(engine, &mut tx, caller, meta, &request).await?
+    };
     sqlx::query(
         "UPDATE payroll_runs SET status = 'REVIEWED', approval_request_id = $3, reviewed_at = now() \
          WHERE tenant_id = $1 AND id = $2",
@@ -2752,7 +2755,7 @@ async fn lock_once(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_LOCK).await?;
+    on_run(&mut tx, caller, GroupRight::Lock, run_id).await?;
     let run = lock_status(&mut tx, run_id).await?;
     if run.status != RunStatus::Approved {
         return Err(conflict(

@@ -20,12 +20,13 @@ use uuid::Uuid;
 
 use crate::calc::{LineKind, WORK_DAYS_DEDUCTED};
 use crate::deduction_limit::{PayslipDeductionLimit, allowances, decision_dates};
+use crate::group_rights::{GroupRight, on_run};
 use crate::payslips::{Payslip, payslips_of};
 use crate::runs::{
     EntryKind, PRIOR_OVERPAYMENT, PayrollRun, RunEntry, RunStatus, entries_of, load,
     use_current_names,
 };
-use crate::{Payroll, RUN_READ, conflict, field_error};
+use crate::{Payroll, conflict, field_error};
 
 /// 409 of sending: at least one [`PayrollSendingStop`].
 const SENDING_STOPPED: &str = "SENDING_STOPPED";
@@ -169,7 +170,7 @@ pub async fn of_run(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_READ).await?;
+    on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     let run = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;

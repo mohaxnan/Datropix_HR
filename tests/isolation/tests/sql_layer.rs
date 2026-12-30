@@ -413,6 +413,7 @@ fn probe_value(tenant: &Tenant, target: FkTarget) -> String {
         FkTarget::SalaryHold => tenant.salary_hold.to_string(),
         FkTarget::AsyncOperation => tenant.async_operation.to_string(),
         FkTarget::PayGroup => tenant.pay_group.to_string(),
+        FkTarget::ApprovalChain => tenant.approval_chain.to_string(),
         FkTarget::LetterKindCode => tenant.letter_kind_code.clone(),
         FkTarget::LetterTemplateVersion => tenant.letter_template_version.to_string(),
         FkTarget::LetterNumberSeries => tenant.letter_number_series.to_string(),

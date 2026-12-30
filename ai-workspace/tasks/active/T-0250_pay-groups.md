@@ -71,7 +71,7 @@ its own run per month. One default group keeps today's behaviour, so a company t
 - [ ] S1: an employee moved between groups mid-month is paid once, by the group that held him when the month opened.
 - [ ] S2: with cut-off day 25, an absence on the 27th is in next month's run; the run page shows the window and the pay day.
 - [ ] S2: a cut-off change is refused while a run of that group is open.
-- [ ] S3: a chain with a condition on pay group is chosen for that group's run only.
+- [x] S3: the approvers of a pay group are asked for that group's run only (built as a chain bound to the group, not as a condition).
 - [ ] S1: one group skips a month with a reason while another group of the same entity runs it; a run with every member left out closes as "nobody to pay" and the next month opens.
 - [ ] S4: a bulk move of ten employees with two inside a closed run moves eight and lists the two with the reason; a move between groups with different windows never leaves a day unpaid or paid twice (money test).
 - [ ] Money tests with real edge cases (joiner and leaver across the cut-off, February, group move); isolation test for the new tables; RLS on each.
@@ -88,6 +88,14 @@ its own run per month. One default group keeps today's behaviour, so a company t
   `month_order_db`, `skip_items_db`, `month_db`, `trial_db`, `carry_db` 123 passed; api `permission_matrix` + `money_types`
   10 passed; contract check OK; web lint + typecheck clean, payroll + eos + people 1139 passed, i18n 32 passed, build
   inside the budget. Not run locally: workspace clippy (disk), and nothing again after the merge of main b6f8e3f01.
+
+- **S3 server (claude-backend, 2026-12-30, branch `task/T-0250-s3-group-approvals`, migration 0127).** Approvers and payroll managers of a
+  group. Done / next:
+  - [x] migration, contract, client, matrix rows, isolation registries, restore-drill seed
+  - [x] `pay_group_people_db.rs`: 10 tests green on a local PostgreSQL
+  - [ ] existing payroll, approvals, db, isolation and api tests run on the branch
+  - [ ] claude-db sign-off of 0127; review by claude-qa, and claude-security for the rights of a role
+  - [ ] web: the page (cards 1 and 2) and the route gates from `GET /v1/payroll/my-pay-groups`
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-01). Nothing built or run.

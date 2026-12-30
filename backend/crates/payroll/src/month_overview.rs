@@ -17,10 +17,11 @@ use tenancy::settings::SheetAttendanceSource;
 use uuid::Uuid;
 
 use crate::attendance_month::chosen;
+use crate::group_rights::{GroupRight, groups_with};
 use crate::month::{PayrollMonthStepCode, PayrollMonthStepState, steps_of, waiting_requests};
 use crate::month_order::{PayrollUnclosedMonth, oldest_unclosed};
 use crate::runs::{PayrollRun, RunStatus, runs_in_month};
-use crate::{Payroll, RUN_READ, invalid};
+use crate::{Payroll, invalid};
 
 /// A payroll month of one pay group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -70,7 +71,7 @@ pub struct PayrollMonthOverview {
     pub items: Vec<PayrollMonthGroup>,
 }
 
-/// Needs `payroll.run.read` for the whole company, as the run list. 400 `month` INVALID_FORMAT. An unknown legal entity
+/// Needs `payroll.run.read` for the whole company, as the run list; a payroll manager of a group sees his groups. 400 `month` INVALID_FORMAT. An unknown legal entity
 /// has no groups, as it has no runs in the list. Calculates nothing.
 pub async fn overview(
     module: &Payroll,
@@ -84,7 +85,7 @@ pub async fn overview(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_READ).await?;
+    let seen = groups_with(&mut tx, caller, GroupRight::View).await?;
     let groups = crate::pay_groups::all(&mut tx, legal_entity_id).await?;
     let defaults: HashMap<Uuid, Uuid> = groups
         .iter()
@@ -123,6 +124,7 @@ pub async fn overview(
     let items = groups
         .into_iter()
         .filter(|group| group.active)
+        .filter(|group| seen.as_ref().is_none_or(|seen| seen.contains(&group.id)))
         .map(|group| {
             let (run, left_out) = runs.remove(&group.id).unzip();
             let confirmed = versions

@@ -1213,6 +1213,111 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/pay-groups/{pay_group_id}/people:
+    get:
+      tags:
+        - payroll
+      operationId: getPayGroupPeople
+      parameters:
+        - name: pay_group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "Who approves the runs of the group and who works on them: the switch, the approvers in their order and the managers with their role, each with `active` (false = he left or lost his access), every role with its rights for \"about the roles\", what this reader may change (`may_change_approval`, `roles[].may_assign`), and `version` for saving. Needs payroll.run.read, or a role in this group. 404 unknown group (403 for a caller without the company right)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayGroupPeople"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/pay-groups/{pay_group_id}/approval:
+    put:
+      tags:
+        - payroll
+      operationId: setPayGroupApproval
+      parameters:
+        - name: pay_group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayGroupApprovalInput"
+        required: true
+      responses:
+        "200":
+          description: "The group after the change. On: every run of the group sent from now on is decided by these people one after the other; each step waits for its person (no time limit), the sender never decides, and the step of whoever left, lost his access or sent the run goes to HR admin, else the owner, with a line in the history. Off: the company's payroll approval path applies (never no approval); the list is kept. A run already sent keeps the approvers it was sent with; a returned one takes the present ones when it is sent again. 409 `expected_version` STALE_VERSION; 400 `approver_membership_ids` REQUIRED (on with nobody) or TOO_MANY (20), `approver_membership_ids[n]` DUPLICATE or NOT_FOUND (not an active member; whoever left must be taken out before the switch is turned on or the list changes). 404 unknown group. Needs approvals.type.manage and to see the group. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayGroupPeople"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/pay-groups/{pay_group_id}/managers:
+    put:
+      tags:
+        - payroll
+      operationId: setPayGroupManagers
+      parameters:
+        - name: pay_group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayGroupManagersInput"
+        required: true
+      responses:
+        "200":
+          description: "The group after the change. A role gives its rights on the runs of this group only, from the next request on. Needs platform.role.assign, and to hold for the whole company every right of each role that is given or taken (403); what stays as it was is not judged. 409 `expected_version` STALE_VERSION; 400 `managers` TOO_MANY (100), `managers[n]` DUPLICATE (one role for a person in a group) or NOT_FOUND (a new one who is not an active member). 404 unknown group. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayGroupPeople"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/my-pay-groups:
+    get:
+      tags:
+        - payroll
+      operationId: listMyPayGroups
+      responses:
+        "200":
+          description: "The pay groups in which the caller himself is a payroll manager, with his role and its rights; empty for everybody else, also for whoever holds the payroll rights of the company. With VIEW he reads the group's runs: listPayGroups, listPayrollRuns and getPayrollMonthOverview then show his groups only. Any member."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyPayGroupList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/pay-groups/{pay_group_id}/runs:
     post:
       tags:
@@ -22996,6 +23101,222 @@ components:
           items:
             $ref: "#/components/schemas/PayGroup"
           description: "By legal entity, the default group first, then by Arabic name."
+    GroupRight:
+      type: string
+      description: |-
+        One thing a role allows, on the runs of its pay group only. VIEW = the group and its runs: the table, payslips,
+        comparison, checks and payments. PREPARE = open a run or a trial run of the group, calculate it and send it for
+        approval. EDIT_AMOUNTS = the additions, deductions and overtime of an open run. LOCK = lock an approved run.
+        EXPORT = the bank transfer file and the run summary PDF. RECORD_PAYMENTS = record salaries as paid or received, and
+        take it back. CHANGE_SETTINGS = the calculation settings of the group.
+      enum:
+        - VIEW
+        - PREPARE
+        - EDIT_AMOUNTS
+        - LOCK
+        - EXPORT
+        - RECORD_PAYMENTS
+        - CHANGE_SETTINGS
+    GroupRole:
+      type: string
+      description: The role of a payroll manager in one pay group.
+      enum:
+        - PAYROLL_ADMIN
+        - RUN_EXECUTOR
+        - RUN_VIEWER
+        - PAYROLL_ACCOUNTANT
+        - PAYMENT_OFFICER
+    MyPayGroup:
+      type: object
+      description: A pay group in which the caller is a payroll manager.
+      required:
+        - pay_group_id
+        - legal_entity_id
+        - name_ar
+        - name_en
+        - role
+        - rights
+      properties:
+        legal_entity_id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: [string, "null"]
+        pay_group_id:
+          type: string
+          format: uuid
+        rights:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupRight"
+        role:
+          $ref: "#/components/schemas/GroupRole"
+    MyPayGroupList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MyPayGroup"
+          description: By legal entity, then by Arabic name.
+    PayGroupApprovalInput:
+      type: object
+      description: The switch and the approvers of a pay group.
+      required:
+        - approval_required
+        - approver_membership_ids
+        - expected_version
+      properties:
+        approval_required:
+          type: boolean
+        approver_membership_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Active members in the order they decide, at most 20, nobody twice. At least one when `approval_required`.
+        expected_version:
+          type: integer
+          format: int32
+          description: The `version` that was read.
+      additionalProperties: false
+    PayGroupApprover:
+      type: object
+      description: One approver of the runs of the group.
+      required:
+        - position
+        - membership_id
+        - employee
+        - active
+      properties:
+        active:
+          type: boolean
+          description: "false: he left or lost his access. A run sent now hands his step to HR admin, else the owner."
+        employee:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: Null for a user without an employee record.
+        membership_id:
+          type: string
+          format: uuid
+        position:
+          type: integer
+          format: int32
+          description: "1, 2, 3 …: the order in which they decide."
+    PayGroupManager:
+      type: object
+      description: One payroll manager of the group.
+      required:
+        - membership_id
+        - employee
+        - active
+        - role
+      properties:
+        active:
+          type: boolean
+          description: "false: he left or lost his access, so the role gives nothing."
+        employee:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: Null for a user without an employee record.
+        membership_id:
+          type: string
+          format: uuid
+        role:
+          $ref: "#/components/schemas/GroupRole"
+    PayGroupManagerInput:
+      type: object
+      description: A manager as saved.
+      required:
+        - membership_id
+        - role
+      properties:
+        membership_id:
+          type: string
+          format: uuid
+        role:
+          $ref: "#/components/schemas/GroupRole"
+      additionalProperties: false
+    PayGroupManagersInput:
+      type: object
+      description: All managers of a pay group.
+      required:
+        - managers
+        - expected_version
+      properties:
+        expected_version:
+          type: integer
+          format: int32
+          description: The `version` that was read.
+        managers:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayGroupManagerInput"
+          description: Whoever is not in the list is a manager no longer. At most 100, nobody twice.
+      additionalProperties: false
+    PayGroupPeople:
+      type: object
+      description: Who approves the runs of a pay group and who works on them.
+      required:
+        - pay_group_id
+        - version
+        - approval_required
+        - approvers
+        - managers
+        - roles
+        - may_change_approval
+      properties:
+        approval_required:
+          type: boolean
+          description: "true: `approvers` decide the runs of this group. false: the company's payroll approval path applies."
+        approvers:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayGroupApprover"
+          description: In their order; kept while `approval_required` is false.
+        managers:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayGroupManager"
+          description: By role in the order of `roles`, then as they were added.
+        may_change_approval:
+          type: boolean
+          description: This reader may change the switch and the approvers.
+        pay_group_id:
+          type: string
+          format: uuid
+        roles:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayGroupRole"
+          description: Every role there is.
+        version:
+          type: integer
+          format: int32
+          description: One more with every change of the approvers or the managers; sent back as `expected_version`.
+    PayGroupRole:
+      type: object
+      description: A role and everything it gives, on the runs of the group only.
+      required:
+        - role
+        - rights
+        - may_assign
+      properties:
+        may_assign:
+          type: boolean
+          description: "This reader may give and take this role: he may assign roles and holds every right of it for the company."
+        rights:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupRight"
+        role:
+          $ref: "#/components/schemas/GroupRole"
     PayGroupMember:
       type: object
       description: The placement as stored.
