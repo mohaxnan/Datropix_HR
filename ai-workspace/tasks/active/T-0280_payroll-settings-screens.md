@@ -148,6 +148,27 @@ Done: settings home, menu, four tabs, tests, pictures. Next: the server parts, i
 Also in #985: the settings menu on every settings page (only the menu and the way back; the content of those pages is unchanged) and a form for a new
 version of the insurance rates.
 
+**S2, server part (claude-backend, 2026-12-30, branch `task/T-0280-s2-pay-items-server`, stacked on #987, migration 0129). Design:**
+1. One route family `/v1/payroll/pay-items` over what exists; each kind keeps one store. Read `payroll.run.read`, change `payroll.component.manage`.
+2. ADDITION / DEDUCTION: the company's names (`payroll_entry_names`, 0041 / 0044 / 0054) get a description and a version. Typing a name in a
+   run still makes one; now it can also exist before its first entry.
+3. ALLOWANCE: there was no list, only rows per employee. New `payroll_allowances`, one row per code. The employees' rows
+   (`payroll_pay_components`) keep code, amount, dates and own name and point to their item. Backfill: each code in use, with its newest name.
+4. Ready types (BONUS, TRAFFIC_FINE ...) stay in the code; `payroll_ready_entry_types` holds only "off" and the own description.
+5. The contract's basic, housing and other allowances are shown first, locked: they are changed in the contract.
+6. Way of working out: `FIXED_AMOUNT`, the only value today. A formula (T-0251 S5) will refer to an item by its `id`.
+7. Two ready allowances: transport and commission; renamed and switched off like the others, not deleted.
+8. Off: offered nowhere, refused for a new entry or for one more employee (`NAME_STOPPED`). Refused while an open run (DRAFT, CALCULATED)
+   has an amount of it: 409 `IN_OPEN_RUN` with those runs (G10). So switching off never changes an entry or an amount. Runs that were
+   sent keep theirs, also when returned. An employee who has the allowance keeps it until it is ended in his salary.
+9. Delete: only a company item that nothing ever used; ready and contract items never (409). The database refuses it too.
+10. Rename: open runs show it after a new calculation (they are marked). The calculation writes the item's name on the allowance line, as it
+   does for typed names, so a sent payslip never changes its words. The own names on the employees' rows stay as older payslips print them.
+11. A new deduction from this page states what allows it (Art. 92); one that has a basis does not lose it. Names typed in a run: as today.
+12. Every change: `expected_version`, audit with old and new values (names and description too; of HR's note only that it changed).
+13. The release before 0129 keeps working: a trigger makes the item for an allowance it writes; versions are raised by a trigger.
+14. `PATCH /v1/payroll/company-entry-names/{code}` stays for the web of today, with its rule of today, until the page moves to the new routes.
+
 **Rows left by the review of #985**
 
 | Row | For | What |
