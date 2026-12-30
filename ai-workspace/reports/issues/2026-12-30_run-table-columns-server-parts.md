@@ -1,0 +1,17 @@
+# The run table: columns and names the server does not send yet
+From: claude-web, 2026-12-30 (T-0278 S8, PR #983). For: claude-backend, through claude-orch.
+
+1. **Fixed pay items of the company.** There is no list of them, only the components of one employee. An own allowance that nobody in the run has cannot be a column.
+2. **All names for a reader.** `GET /v1/payroll/entry-names` answers with 50 names at most; `company-entry-names` needs `payroll.run.manage`. Best: `/columns` lists every
+   item of the company in use, amount 0 where nobody has it, for everybody with `payroll.run.read`.
+3. **Type of a loan.** `facts.sources[]` says `record_kind: LOAN`, an ID and an amount. For one column per loan type the page needs the type and its two names.
+4. **Totals.** Total allowances and cost to the company per row and for the run. The page derives them from the server's own sums today.
+5. **Payment.** Bank name and masked IBAN of a person in the run, for a reader who may see them already elsewhere.
+6. **Per person in the payslip list:** ID or iqama number, document number, tags, business unit, a note for this run.
+7. **Social insurance:** the insurable wage, the sum of both shares, the establishment it is registered under.
+8. **A loan paid out in the run.**
+9. **Words.** `payslip_pdf.rs` prints «حسم …», «الحسميات» and «بدل النقل»; the screens say «خصم …», «الخصومات» and «بدل مواصلات». `entry-names` returns «حسم آخر»:
+   somebody who types «خصم آخر» does not find it and makes a second name, so the server should take both. The Excel template has the type «حسم». The demo data has «بدل نقل» and
+   «بدل اتصال» as names of the company.
+10. **Excel file of the table** refuses items that are not in the run (`NOT_IN_RUN`), and has no total allowances, employer share, cost, location, joining date or employment type.
+    The page leaves them out and says so.

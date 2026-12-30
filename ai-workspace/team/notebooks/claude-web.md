@@ -2200,3 +2200,10 @@
 - The menu has its own `nav-*` tokens. The `sidebar-*` ones also colour the login page, the drawer and the payroll settings menu.
 - In a test, `localStorage[SECTIONS_STORAGE_KEY]` opens the sections before the render.
 - To prove that a change of the shell leaves the pages alone: fix the clock, force the old menu width with a style tag, compare the pictures pixel by pixel (Pillow `ImageChops`).
+
+## 2026-12-30 — T-0278 S8: every column of the run table (branch `task/T-0278-s8-all-columns`)
+- Which items are columns: `run/allItems.ts`; in which band: `groupedColumns`. A new pay code must get its place in both, else it stands before "other".
+- 0.00 needs an answer: `isWithheld` and `groupTotal(...) === undefined` give "—".
+- `WindowedRows` leaves rows out above 60. In jsdom there is no height, so a test with more people sees 30 rows: check `aria-rowcount`.
+- About 50 columns times 500 rows: measure sorting and scrolling before and after a change of a cell.
+- A test that seems to take ten minutes: the machine slept. Run it again before looking for a cause.
