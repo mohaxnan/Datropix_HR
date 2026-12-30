@@ -126,6 +126,8 @@ export function notificationHref(
       if (n.kind === 'SALARY_NOT_RECEIVED') return n.params.run_id ? PAYROLL_PATHS.payments(n.params.run_id, 'denied') : PAYROLL_PATHS.runs;
       // To HR: an unpaid salary could not go with the next one and is due in its own month again (T-0150 slice 3).
       if (n.kind === 'SALARY_CARRY_FAILED') return n.params.run_id ? PAYROLL_PATHS.payments(n.params.run_id) : PAYROLL_PATHS.runs;
+      // There is no payslip for him to open now: the sentence sends him to HR (T-0280).
+      if (n.params.state === 'ASK_HR') return null;
       return ME_PATHS.payslips;
     case 'CUSTODY_ASSIGNMENT':
       if (n.kind === 'CUSTODY_DISPUTED') return employeeId ? profile(employeeId, 'custody') : null;
@@ -268,7 +270,6 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'TASK_CANCELLED':
     case 'ATTENDANCE_OPEN_DAYS':
     case 'ATTENDANCE_CONFIRMED':
-    case 'ATTENDANCE_DIFFERENCE_ADDED':
     case 'SCHEDULE_PUBLISHED':
     case 'LOAN_DISBURSED':
     case 'LOAN_SHIFTED':
@@ -282,7 +283,6 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'SALARY_PAID':
     case 'SALARY_RECEIPT_REMINDER':
     case 'SALARY_NOT_RECEIVED':
-    case 'SALARY_SHEET_RECORDED':
     case 'SALARY_RECORD_UNDONE':
     case 'SALARY_CARRY_FAILED':
     case 'CUSTODY_DISPUTED':
@@ -293,6 +293,9 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'CUSTODY_CHARGE_OBJECTED':
     case 'CUSTODY_REQUEST_CLOSED':
       return { key: `kind.${n.kind}` };
+    case 'ATTENDANCE_DIFFERENCE_ADDED':
+    case 'SALARY_SHEET_RECORDED':
+      return { key: `kind.${n.kind}${p.state === 'ASK_HR' ? '_ASK_HR' : ''}` };
     case 'CUSTODY_CHARGE_DECIDED': {
       const what = CHARGE_DECIDED.find((known) => known === p.decision);
       return { key: `kind.CUSTODY_CHARGE_DECIDED${what ? `_${what}` : ''}` };

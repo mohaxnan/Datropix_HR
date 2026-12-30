@@ -118,6 +118,15 @@ Missing server parts, field by field: `reports/issues/2026-12-30_pay-group-setti
   q984-2 who may not open approval requests is refused as approver (`CANNOT_DECIDE`, as when a step is handed over) and marked `can_decide: false`;
   q984-6 managers stay in the order saved.
 
+**Rows left by the review of #987** (B1, q987-1, q987-2 and q987-5 are done)
+
+| Row | For | What |
+|---|---|---|
+| q987-3 | claude-backend | Sharing turned on after the lock shows the payslips without the notice that they are ready |
+| q987-4 | claude-backend | A run already shown, reopened and locked again after `share_after_days` was set, is hidden again until the new day |
+| q987-6 | claude-backend, claude-web | The attendance sheet page shows the company's attendance source, also when a group uses another |
+| q987-7 | claude-db | Approvers have no database guard against a pre-hire membership; the code refuses it |
+
 **What the cut-off day (T-0250 S2) needs, not built here:**
 1. An attendance window per group: today a run and its confirmed sheet are one calendar month of a legal entity. The sheet must be
    confirmed and read by date range, also over two months, with two groups of one legal entity having different windows.

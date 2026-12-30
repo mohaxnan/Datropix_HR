@@ -840,7 +840,8 @@ async fn a_later_correction_is_one_line_of_the_next_salary() {
         .await
         .unwrap();
     let told: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM notifications WHERE tenant_id = $1 AND kind = 'ATTENDANCE_DIFFERENCE_ADDED'",
+        "SELECT count(*) FROM notifications WHERE tenant_id = $1 AND kind = 'ATTENDANCE_DIFFERENCE_ADDED' \
+         AND params->>'state' IS NULL",
     )
     .bind(w.tenant.tenant_id.as_uuid())
     .fetch_one(&mut *tx)

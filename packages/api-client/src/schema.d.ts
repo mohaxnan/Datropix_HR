@@ -17707,19 +17707,22 @@ export interface components {
             items: components["schemas"]["Notification"][];
             page: components["schemas"]["PageInfo"];
         };
-        /** @description The few values the UI needs to write the sentence. Each one is null when it does not apply to the kind. Never a name, an amount, an IBAN or a document number. */
+        /** @description The few values the UI needs to write the sentence; null when they do not apply to the kind. */
         NotificationParams: {
             /**
              * Format: uuid
-             * @description APPROVAL_STEP_TAKEN: the employee who gave your step away or decided it; his name is the notification's `actor` (T-0206).
+             * @description APPROVAL_STEP_TAKEN: the employee who gave your step away or decided it; his name is the
+             *     notification's `actor`, read live (T-0206).
              */
             actor_employee_id?: string | null;
-            /** @description VIOLATION_DECIDED: APPROVED (the penalty stands) or REJECTED. */
+            /**
+             * @description VIOLATION_DECIDED: APPROVED (the penalty stands) or REJECTED; OBJECTION_DECIDED: ACCEPTED /
+             *     AMENDED / REJECTED.
+             */
             decision: string | null;
             /** @description DOCUMENT_EXPIRING: the document type code (`IQAMA`, `PASSPORT`, …). */
             document_type: string | null;
-            /** @description Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over, CUSTODY_REQUEST_WAITING / _CLOSED: the day wanted, CUSTODY_RETURN_*: the expected return. */
-            due_date: null | components["schemas"]["CivilDate"];
+            due_date: components["schemas"]["CivilDate"] | null;
             /**
              * Format: uuid
              * @description APPROVAL_STEP_TAKEN: the employee who got the step; his name is the notification's `given_to`.
@@ -17735,8 +17738,9 @@ export interface components {
             letter_type: string | null;
             /**
              * Format: int32
-             * @description APPROVAL_PENDING_LONG: the days-waiting threshold reached. CUSTODY_UNACKNOWLEDGED: the real days
-             *     since the handover when the notification was written (T-0140), 0–36600.
+             * @description APPROVAL_PENDING_LONG: the days-waiting threshold reached. CUSTODY_UNACKNOWLEDGED: the real
+             *     days since the handover when the notification was written (T-0140). APPROVAL_REMINDER: the days
+             *     since the request was sent.
              */
             pending_days: number | null;
             /**
@@ -17744,14 +17748,18 @@ export interface components {
              *     ATTENDANCE_*: the attendance month.
              */
             period: string | null;
-            /** @description APPROVAL_WAITING / REQUEST_* / APPROVAL_PENDING_LONG: the request type code. */
+            /** @description APPROVAL_* / REQUEST_*: the request type code. */
             request_type_code: string | null;
             /**
              * Format: uuid
              * @description PAYSLIP_AVAILABLE, SALARY_*: the payroll run of the payslip.
              */
             run_id: string | null;
-            /** @description EMAIL_DELIVERY_FAILING: AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (recent mails failed). PUNCH_REMINDER: BEFORE_START, BEFORE_LATE, BEFORE_END or AFTER_END. */
+            /**
+             * @description EMAIL_DELIVERY_FAILING: AUTH_FAILED (sending is paused: the server refused the sign-in) or
+             *     FAILING (recent mails failed; T-0173 E10). SALARY_SHEET_RECORDED, ATTENDANCE_DIFFERENCE_ADDED: ASK_HR = questions go
+             *     to HR, there is no payslip to open; left out = the payslip answers them.
+             */
             state?: string | null;
             /** @description TASK_*: the task number `TSK-YYYY-NNNNNN` (the title is read live, never stored here). */
             task_number?: string | null;
