@@ -21,7 +21,7 @@ import { payGroupsApi } from './payGroupsApi';
 import { placeRefusal } from './payGroupsModel';
 import { GroupSettingsPage } from './GroupSettingsPage';
 import { PayGroupsPage } from './PayGroupsPage';
-import { PLACE_LIST_SIZE } from './PeoplePicker';
+import { PLACE_LIST_SIZE } from './useMemberPages';
 import { GroupRunsPage } from '../landing/GroupRunsPage';
 import { closePanel, openNotes, runActions } from '../run/runPageTestKit';
 

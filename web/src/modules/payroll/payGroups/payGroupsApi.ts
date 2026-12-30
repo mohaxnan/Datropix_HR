@@ -1,5 +1,8 @@
 import type { ApiClient, Schemas } from '@datropix/api-client';
 
+/** The people of the group, or the others of its legal entity. */
+export type PeopleFilter = 'MEMBERS' | 'OTHERS';
+
 const ofGroup = (payGroupId: string) => ({ path: { pay_group_id: payGroupId } });
 
 /** The pay-group calls (T-0250 S1, S3; PROTOCOL §4: the generated client only). Reading needs `payroll.run.read`, changes `payroll.run.manage`. */
@@ -14,6 +17,17 @@ export const payGroupsApi = {
   /** The employee is paid by this group from `from_month` on. */
   place: (client: ApiClient, payGroupId: string, body: Schemas['PayGroupMemberInput']) =>
     client.POST('/v1/payroll/pay-groups/{pay_group_id}/members', { params: ofGroup(payGroupId), body }),
+  /** Whom the group pays in a month (`MEMBERS`; without a month the one it runs next), or who can be added (`OTHERS`, `payroll.run.manage`). */
+  members: (client: ApiClient, payGroupId: string, query: { month?: string; who?: PeopleFilter; q?: string; cursor?: string; limit?: number }) =>
+    client.GET('/v1/payroll/pay-groups/{pay_group_id}/members', { params: { ...ofGroup(payGroupId), query } }),
+  /** The pay day, where attendance comes from, and the sharing of payslips (T-0280 S1). */
+  settings: (client: ApiClient, payGroupId: string) => client.GET('/v1/payroll/pay-groups/{pay_group_id}/settings', { params: ofGroup(payGroupId) }),
+  /** Replaces all of them: a field left out is refused. Needs `payroll.component.manage` or the role PAYROLL_ADMIN of the group. */
+  setSettings: (client: ApiClient, payGroupId: string, body: Schemas['PayGroupSettingsInput']) =>
+    client.PUT('/v1/payroll/pay-groups/{pay_group_id}/settings', { params: ofGroup(payGroupId), body }),
+  /** Who can be chosen as approver or manager; needs `approvals.type.manage` or `platform.role.assign`. */
+  candidates: (client: ApiClient, payGroupId: string, cursor?: string) =>
+    client.GET('/v1/payroll/pay-groups/{pay_group_id}/candidates', { params: { ...ofGroup(payGroupId), query: { cursor, limit: 100 } } }),
   /** A DRAFT run (or trial run) of the group, by the rules of the runs of a legal entity. */
   createRun: (client: ApiClient, payGroupId: string, body: Schemas['PayGroupRunInput']) =>
     client.POST('/v1/payroll/pay-groups/{pay_group_id}/runs', { params: ofGroup(payGroupId), body }),

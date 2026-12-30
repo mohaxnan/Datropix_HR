@@ -21,6 +21,12 @@ export const MobileNav = deferredControl(
   <ControlPlaceholder className="md:hidden" />,
 );
 
+/** The first answer of the server comes later than this code. */
+export const ApiStatus = deferredControl(
+  () => import('@/components/common/ApiStatus').then((module) => module.ApiStatus),
+  <ControlPlaceholder />,
+);
+
 export const NotificationBell = deferredControl(
   () => import('@/modules/notifications/NotificationBell').then((module) => module.NotificationBell),
   <ControlPlaceholder />,

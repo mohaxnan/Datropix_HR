@@ -1,4 +1,6 @@
 import { UsersIcon } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { currentLocale } from '@/app/i18n';
 import { badgeVariants } from '@/components/ui/badge';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -26,6 +28,13 @@ export function usePayGroups(legalEntityId?: string | null) {
 export function useGroupName() {
   const pick = usePick();
   return (group: { name_ar: string; name_en?: string | null }): string => pick(group.name_ar, group.name_en ?? '');
+}
+
+/** A day of a month in words, without the year: "31 December". */
+export function useDayLabel(): (date: string) => string {
+  const { i18n } = useTranslation();
+  const format = new Intl.DateTimeFormat(currentLocale(i18n) === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB-u-ca-gregory', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+  return (date) => format.format(new Date(`${date}T00:00:00Z`));
 }
 
 /** Whose run it is: its legal entity, or its pay group for who may not read the legal entities. */

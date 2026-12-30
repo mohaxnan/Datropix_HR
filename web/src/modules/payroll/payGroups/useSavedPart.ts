@@ -2,31 +2,32 @@ import type { ApiClient } from '@datropix/api-client';
 import { useMemo, useRef, useState } from 'react';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, type ClientResult, callApi } from '@/lib/apiResult';
-import { payGroupsApi } from './payGroupsApi';
-import { type Team, isStale, isUnknown } from './teamModel';
+import { isStale, isUnknown } from './teamModel';
 
-/** One of the two lists that are saved apart: how it is read from the answer, compared and sent. */
-export interface TeamPart<D> {
-  read: (team: Team) => D;
+/** One of several parts of an answer `T` that are saved apart against one version: how it is read, compared and sent. */
+export interface SavedPart<T, D> {
+  read: (now: T) => D;
   same: (a: D, b: D) => boolean;
-  send: (client: ApiClient, groupId: string, draft: D, version: number) => Promise<ClientResult<Team>>;
+  /** `now`: what the server has as far as is known, with its version and the other parts. */
+  send: (client: ApiClient, now: T, draft: D) => Promise<ClientResult<T>>;
+  load: (client: ApiClient, now: T) => Promise<ClientResult<T>>;
 }
 
 /** What came of the last save. `lost`: no answer and not readable afterwards. `notSaved`: no answer, and it is not there. */
-export type TeamNote = { kind: 'saved' } | { kind: 'lost' } | { kind: 'notSaved' } | { kind: 'refused'; failure: ApiFailure } | null;
+export type SaveNote = { kind: 'saved' } | { kind: 'lost' } | { kind: 'notSaved' } | { kind: 'refused'; failure: ApiFailure } | null;
 
-/** The other list has the same version: a change of it alone refuses this save, which is then sent again. */
+/** The other parts have the same version: a change of them alone refuses this save, which is then sent again. */
 const TRIES = 3;
 
 /**
- * A list of the page while it is edited. The change remembers what was saved when it began: when that is another list
+ * A part of the page while it is edited. The change remembers what was saved when it began: when that is something else
  * now, somebody else changed it (`conflict`), and nothing is written over it until the reader decides.
  */
-export function useTeamPart<D>(part: TeamPart<D>, team: Team, onTeam: (team: Team) => void) {
+export function useSavedPart<T, D>(part: SavedPart<T, D>, answer: T, onAnswer: (answer: T) => void) {
   const client = useApiClient();
-  const saved = useMemo(() => part.read(team), [part, team]);
+  const saved = useMemo(() => part.read(answer), [part, answer]);
   const [edit, setEdit] = useState<{ base: D; value: D } | null>(null);
-  const [note, setNote] = useState<TeamNote>(null);
+  const [note, setNote] = useState<SaveNote>(null);
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
   const value = edit?.value ?? saved;
@@ -44,7 +45,7 @@ export function useTeamPart<D>(part: TeamPart<D>, team: Team, onTeam: (team: Tea
     setNote(null);
   }
 
-  /** `over`: the reader saw what somebody else saved and puts his own list in its place. */
+  /** `over`: the reader saw what somebody else saved and puts his own change in its place. */
   async function save({ over = false } = {}) {
     if (busy.current || !dirty || (conflict && !over)) return;
     const mine = edit.value;
@@ -58,34 +59,34 @@ export function useTeamPart<D>(part: TeamPart<D>, team: Team, onTeam: (team: Tea
     setSaving(false);
   }
 
-  async function send(mine: D, base: D): Promise<TeamNote> {
-    let version = team.version;
+  async function send(mine: D, base: D): Promise<SaveNote> {
+    let known = answer;
     for (let attempt = 1; ; attempt += 1) {
-      const outcome = await callApi(() => part.send(client, team.pay_group_id, mine, version));
+      const outcome = await callApi(() => part.send(client, known, mine));
       if (outcome.ok) {
-        onTeam(outcome.data);
+        onAnswer(outcome.data);
         setEdit(null);
         return { kind: 'saved' };
       }
       const stale = isStale(outcome.failure);
       if (!stale && !isUnknown(outcome.failure)) return { kind: 'refused', failure: outcome.failure };
-      const fresh = await callApi(() => payGroupsApi.team(client, team.pay_group_id));
+      const fresh = await callApi(() => part.load(client, known));
       if (!fresh.ok) return stale ? { kind: 'refused', failure: outcome.failure } : { kind: 'lost' };
-      onTeam(fresh.data);
+      onAnswer(fresh.data);
       const now = part.read(fresh.data);
       if (part.same(now, mine)) {
         setEdit(null);
         return { kind: 'saved' };
       }
-      // Somebody else changed this list: `conflict` tells it.
+      // Somebody else changed this part: `conflict` tells it.
       if (!part.same(now, base)) return null;
       if (!stale) return { kind: 'notSaved' };
       if (attempt === TRIES) return { kind: 'refused', failure: outcome.failure };
-      version = fresh.data.version;
+      known = fresh.data;
     }
   }
 
   return { saved, value, dirty, conflict, saving, note, change, discard, save };
 }
 
-export type TeamEditing<D> = ReturnType<typeof useTeamPart<D>>;
+export type Editing<D> = ReturnType<typeof useSavedPart<unknown, D>>;

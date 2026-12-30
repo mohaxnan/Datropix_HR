@@ -6,6 +6,7 @@ import type { PayrollRun } from '@/modules/payroll/payrollTypes';
 import { wasLocked } from '@/modules/payroll/trial/trialModel';
 import { MOCK_LEGAL_ENTITIES } from './peopleData';
 import { dayRulesOf } from './calcSettingsMock';
+import { type GroupSettingsMock, createPayGroupPageHandlers } from './payGroupPageMock';
 import type { PayrollDb } from './payrollHandlers';
 
 /**
@@ -34,6 +35,16 @@ export interface PayGroupsMock {
   mayApproval: boolean;
   /** The roles the caller may give and take. */
   assigns: readonly GroupRole[];
+  /** Who may not open approval requests: no approver, but a manager. */
+  cannotDecide: Set<string>;
+  /** What each group chose for itself (`groupSettingsOf`). */
+  settings: Map<string, GroupSettingsMock>;
+  /** The caller holds `payroll.component.manage`. */
+  settingsAllowed: boolean;
+  /** The company's `payroll.attendance_source`. */
+  companySource: Schemas['SheetAttendanceSource'];
+  /** The company sends "payslip ready" by e-mail. */
+  emailReady: boolean;
 }
 
 type GroupRole = Schemas['GroupRole'];
@@ -60,7 +71,7 @@ const stores = new WeakMap<PayrollDb, PayGroupsMock>();
 export function payGroupsOf(db: PayrollDb): PayGroupsMock {
   let store = stores.get(db);
   if (!store) {
-    store = { groups: [], members: [], manageAllowed: true, readAllowed: true, seq: 0, teams: new Map(), directory: () => [], mayApproval: true, assigns: GROUP_ROLES };
+    store = { groups: [], members: [], manageAllowed: true, readAllowed: true, seq: 0, teams: new Map(), directory: () => [], mayApproval: true, assigns: GROUP_ROLES, cannotDecide: new Set(), settings: new Map(), settingsAllowed: true, companySource: 'CONFIRMED_SHEET', emailReady: true };
     stores.set(db, store);
   }
   return store;
@@ -234,10 +245,8 @@ function teamView(db: PayrollDb, groupId: string): Schemas['PayGroupPeople'] {
     pay_group_id: groupId,
     version: team.version,
     approval_required: team.on,
-    approvers: team.approvers.map((id, index) => ({ position: index + 1, ...person(id) })),
-    managers: [...team.managers]
-      .sort((a, b) => GROUP_ROLES.indexOf(a.role) - GROUP_ROLES.indexOf(b.role))
-      .map(({ membership_id: id, role }) => ({ ...person(id), role })),
+    approvers: team.approvers.map((id, index) => ({ position: index + 1, ...person(id), can_decide: !store.cannotDecide.has(id) })),
+    managers: team.managers.map(({ membership_id: id, role }) => ({ ...person(id), role })),
     roles: GROUP_ROLES.map((role) => ({ role, rights: [...ROLE_RIGHTS[role]], may_assign: store.assigns.includes(role) })),
     may_change_approval: store.mayApproval,
   };
@@ -270,6 +279,8 @@ function createTeamHandlers(db: PayrollDb): RequestHandler[] {
       if (sameList && on === team.on) return HttpResponse.json(teamView(db, groupId));
       const gone = on || !sameList ? refuse(ids.flatMap((id, index) => (isActive(id) ? [] : [{ field: `approver_membership_ids[${index}]`, code: 'NOT_FOUND' }]))) : null;
       if (gone) return gone;
+      const unable = on || !sameList ? refuse(ids.flatMap((id, index) => (store.cannotDecide.has(id) ? [{ field: `approver_membership_ids[${index}]`, code: 'CANNOT_DECIDE' }] : []))) : null;
+      if (unable) return unable;
       Object.assign(team, { on, approvers: [...ids], version: team.version + 1 });
       return HttpResponse.json(teamView(db, groupId));
     }),
@@ -286,11 +297,12 @@ function createTeamHandlers(db: PayrollDb): RequestHandler[] {
       const holds = (list: TeamMock['managers'], one: TeamMock['managers'][number]) => list.some(({ membership_id: id, role }) => id === one.membership_id && role === one.role);
       const out = team.managers.filter((one) => !holds(managers, one));
       const added = managers.filter((one) => !holds(team.managers, one));
-      if (out.length + added.length === 0) return HttpResponse.json(teamView(db, groupId));
+      // The order is kept, so another one is a change.
+      if (JSON.stringify(managers.map(({ membership_id: id, role }) => [id, role])) === JSON.stringify(team.managers.map(({ membership_id: id, role }) => [id, role]))) return HttpResponse.json(teamView(db, groupId));
       if ([...out, ...added].some(({ role }) => !store.assigns.includes(role))) return error(403, 'FORBIDDEN');
       const gone = refuse(managers.flatMap((one, index) => (added.includes(one) && !isActive(one.membership_id) ? [{ field: `managers[${index}]`, code: 'NOT_FOUND' }] : [])));
       if (gone) return gone;
-      Object.assign(team, { managers: [...team.managers.filter((one) => holds(managers, one)), ...added], version: team.version + 1 });
+      Object.assign(team, { managers: [...managers], version: team.version + 1 });
       return HttpResponse.json(teamView(db, groupId));
     }),
   ];
@@ -304,6 +316,7 @@ export function createPayGroupHandlers(db: PayrollDb, newRun: (legalEntityId: st
   const denied = () => (store.manageAllowed ? null : error(403, 'FORBIDDEN'));
 
   return [
+    ...createPayGroupPageHandlers(db),
     ...createTeamHandlers(db),
     http.get('*/v1/payroll/pay-groups', ({ request }) => {
       if (!store.readAllowed) return error(403, 'FORBIDDEN');
@@ -316,7 +329,7 @@ export function createPayGroupHandlers(db: PayrollDb, newRun: (legalEntityId: st
           (a, b) =>
             a.legal_entity_id.localeCompare(b.legal_entity_id) || Number(b.is_default) - Number(a.is_default) || a.name_ar.localeCompare(b.name_ar, 'ar'),
         );
-      return HttpResponse.json({ items });
+      return HttpResponse.json({ items: items.map((group) => ({ ...group, pay_day: store.settings.get(group.id)?.pay_day ?? null })) });
     }),
     http.post('*/v1/payroll/pay-groups', async ({ request }) => {
       const input = (await request.json()) as Schemas['PayGroupInput'];
@@ -359,9 +372,10 @@ export function createPayGroupHandlers(db: PayrollDb, newRun: (legalEntityId: st
       if (!group) return error(404, 'NOT_FOUND');
       if (!isMonth(input.from_month)) return invalid('from_month', 'INVALID_FORMAT');
       const employee = db.people.employees.find((candidate) => candidate.id === input.employee_id);
-      if (!employee || employee.legal_entity_id !== group.legal_entity_id) return invalid('employee_id', 'NOT_IN_LEGAL_ENTITY');
       if (!group.active) return conflict('pay_group_id', 'GROUP_OFF');
+      if (!employee || employee.legal_entity_id !== group.legal_entity_id || (employee.end_date && employee.end_date < `${input.from_month}-01`)) return invalid('employee_id', 'NOT_IN_LEGAL_ENTITY');
       const old = groupOfEmployee(db, employee.id, group.legal_entity_id, input.from_month);
+      if (input.expected_pay_group_id && input.expected_pay_group_id !== old) return conflict('expected_pay_group_id', 'MOVED_MEANWHILE');
       if (old === group.id) return conflict('pay_group_id', 'ALREADY_IN_GROUP');
       // A run of his old or new group covers that month, or a later one before his next move.
       const next = store.members

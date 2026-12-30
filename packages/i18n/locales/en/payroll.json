@@ -2039,7 +2039,10 @@
       "open": "Finish or take back",
       "failed": "Could not check that every split or move was finished: the runs of later months could not be read."
     },
-    "reasonUndo": "The rest was put back into {{month}}"
+    "reasonUndo": "The rest was put back into {{month}}",
+    "createDenied": "The run was not created: you may not create a run for this group.",
+    "noOwnMonth": "The group of this run has no open run of a later month. The list has runs of other groups; only a run that pays this employee takes the entry.",
+    "askForMonth": "Ask somebody who may prepare runs to create it."
   },
   "consent": {
     "open": "Record the consent date",
@@ -2933,7 +2936,8 @@
         "monthOpenedNoMonth": "His current group or this group already has a run for this month (even a draft or a trial run), and a month that has a run keeps its employees' groups. Choose a month after the latest run of the two groups.",
         "GROUP_OFF": "This group is off and nobody can be moved into it. Turn it on first.",
         "ALREADY_IN_GROUP": "This group already pays this employee in that month; there is nothing to move.",
-        "NOT_IN_LEGAL_ENTITY": "This employee is not an employee of this legal entity in that month or later."
+        "NOT_IN_LEGAL_ENTITY": "This employee is not an employee of this legal entity in that month or later.",
+        "MOVED_MEANWHILE": "He was moved to another group after you opened the list, so nothing was changed. Reload the list and check his group now."
       }
     },
     "run": {
@@ -3376,7 +3380,6 @@
       "peopleText": "The group was created. For each employee choose the month from which the group pays them. You can add others later from the page of the group.",
       "add": "Add employee",
       "nobody": "Nobody was added yet.",
-      "noPeople": "Adding employees needs the right to see employee data. Someone who has it can add them from the page of the group.",
       "denied": "Creating a payroll group needs the right to prepare payroll runs."
     },
     "calculation": "Show the calculation",
@@ -3982,8 +3985,13 @@
         "LIVE": "Attendance as it is when calculated",
         "NONE": "Attendance does not affect the wage"
       },
-      "about": "This is one setting for the whole company, not for this group alone.",
-      "link": "Open it in the attendance settings"
+      "link": "Open it in the attendance settings",
+      "include": "Include the attendance sheet in the payroll run",
+      "includeHint": "Turn on to take all attendance into account automatically.",
+      "company": "As in the company setting: {{value}}",
+      "followsAbout": "The group follows the company setting. When that changes, it changes for the group too, and for its open run.",
+      "ownAbout": "A choice for this group alone. It does not follow the company setting.",
+      "from": "It counts for runs created after you save. A run that exists now keeps what it was created with."
     },
     "currency": {
       "title": "Payment currency",
@@ -3996,13 +4004,10 @@
       "after": "The latest run of this group is that of {{month}}, and it keeps what it was created with. A change counts from the run of {{next}}."
     },
     "people": {
-      "count": "Employees this group pays in {{month}}: {{n}}",
-      "fromRun": "The names come from the run of {{month}}, the latest calculated run of this group. Anyone moved from a later month shows in the run of that month.",
-      "noRun": "The names show here once the first run of this group is calculated.",
+      "count": "People the group pays in {{month}}: {{n}}",
       "defaultHint": "This is the main group: it pays everybody who is in no other group. To take an employee out of it, add him to the group that will pay him.",
       "search": "Search by name or number",
       "unit": "Department",
-      "allUnits": "All departments",
       "name": "Employee",
       "chooseAll": "Choose everybody in the list",
       "noMatch": "Nobody matches the search.",
@@ -4018,7 +4023,7 @@
         "already": "This group already pays him in that month",
         "entity": "He is not employed by the group's legal entity in that month or later"
       },
-      "monthHint": "The first month the move counts for. If an employee is refused, the reason shows with the month that stands in the way, and he stays chosen.",
+      "monthHint": "The first month the move counts. When somebody is refused, the reason is shown and he stays chosen.",
       "failed": "The employees could not be loaded.",
       "listLabel": "Employees to choose from",
       "choose": "Choose employees",
@@ -4033,19 +4038,21 @@
       "notTried": "These were not tried: {{names}}.",
       "notMoved": "These were not moved: {{names}}.",
       "untried": "It stopped before these, so they were not moved:",
-      "cameFrom": "Before this move the group \"{{other}}\" paid these, not \"{{group}}\", so they left that one: {{names}}.",
       "separator": ", ",
       "showMore": "Show more",
-      "shown": "Employees shown: {{n}}.",
       "loadingMore": "Loading…",
       "moreFailed": "The rest could not be loaded.",
-      "unnamed": "another one",
-      "checking": "Checking which group pays them now…",
-      "checkFailed": "It could not be checked which group pays them now, so nobody is removed before that.",
-      "elsewhere": "These are not removed here. They moved to the group \"{{other}}\" and are in its run of {{month}}. To move them, use the page of that group: {{names}}.",
-      "nobodyLeft": "None of these is in this group now.",
-      "mayBeElsewhere": "These are the names of the run of {{month}}. If you moved somebody after it to another group whose run is not calculated yet, that does not show here, and removing takes him out of that group. After removing, the page names anyone who left a group other than this one.",
-      "cameFromLost": "The first answer about these was lost, so it is not known whether they left a group other than \"{{group}}\": {{names}}."
+      "unnamed": "Another group",
+      "found": "Found in {{month}}: {{n}}",
+      "month": "Month",
+      "nobody": "The group pays nobody in this month.",
+      "nobodyElse": "There is no other employee to add in this month.",
+      "groupNow": "Payroll group",
+      "fixed": "Cannot be moved now.",
+      "freeFrom": "Can be moved from {{month}}.",
+      "nextMove": "A move to “{{group}}” from {{month}} is saved.",
+      "shownOf": "Showing {{n}} of {{total}}.",
+      "removeFrom": "The first month all of them can be moved in is {{month}}."
     },
     "roles": {
       "link": "See and change the approval path"
@@ -4093,7 +4100,7 @@
       "search": "Search for a person: {{label}}",
       "loading": "Loading the people…",
       "listFailed": "The list of people could not be loaded.",
-      "listDenied": "You may not see the users of the company, so you cannot choose a new person here. You can change and remove what is there.",
+      "listDenied": "You cannot choose a new person here now. You can change or remove who is there.",
       "nobodyLeft": "Everybody who can be chosen is in the list already.",
       "accountsOnly": "Only people with an active account are listed here.",
       "noRecord": "User without an employee file ({{ref}})",
@@ -4104,14 +4111,16 @@
       "remove": "Remove {{name}}",
       "noAccess": {
         "approver": "This person no longer has access to the system. In a run sent now, this step goes to HR admin or, if there is none, to the owner.",
-        "manager": "This person no longer has access to the system, so the role gives nothing."
+        "manager": "This person no longer has access to the system, so the role gives nothing.",
+        "decide": "He cannot open approval requests now. His step in a run sent now goes to the HR admin, or to the owner when there is none."
       },
       "err": {
         "person": "Choose the person, or remove the row.",
         "role": "Choose the role.",
         "gone": "This person no longer has access to the system. Choose somebody else or remove the row.",
         "twice": "This person is in the list twice.",
-        "empty": "Add at least one approver, or turn the approval off."
+        "empty": "Add at least one approver, or turn the approval off.",
+        "cannotDecide": "He cannot open approval requests, so he cannot be an approver."
       },
       "save": "Save changes",
       "saving": "Saving…",
@@ -4121,10 +4130,11 @@
       "notSaved": "The connection broke and the change was not saved. Press \"Save changes\" again.",
       "rowsRefused": "The change was not saved. The reason is written at the row.",
       "conflict": {
-        "title": "Somebody else changed this list after you opened it, so your change was not saved.",
         "now": "Saved now:",
         "take": "Keep what is saved, drop my change",
-        "over": "Save my change in its place"
+        "over": "Save my change in its place",
+        "list": "Somebody else changed this list after you opened it, so your change was not saved.",
+        "setting": "Somebody else changed this setting after you opened it, so your change was not saved."
       },
       "nowOn": "The runs of this group are approved by its own approvers.",
       "nowOff": "The group's own approval is off.",
@@ -4133,7 +4143,8 @@
         "text": "If you leave now, the changes you did not save are lost.",
         "stay": "Stay on the page",
         "go": "Leave without saving"
-      }
+      },
+      "ownRun": "When the only approver sent the run himself, the HR admin decides, or the owner when there is none."
     },
     "calc": {
       "open": "Go to the settings",
@@ -4296,6 +4307,44 @@
       "rules": "Deductions from attendance",
       "rulesAbout": "Late arrival, early leave, short hours and missing punches, and where the run takes attendance from.",
       "rulesLink": "Open the attendance settings"
+    },
+    "payDay": {
+      "name": "Pay day",
+      "monthly": "Day {{n}} of each month",
+      "none": "Not set",
+      "about": "In a shorter month it is the last day. It is shown on the run and proposed as the date of the bank file. It changes no amount.",
+      "range": "Choose a day from 1 to 31.",
+      "on": "Pay day: {{date}}"
+    },
+    "sharing": {
+      "title": "Payslip sharing",
+      "enabled": "Allow employees to view and download their payslips in the phone app.",
+      "see": "Employees view and download their payslips",
+      "yes": "Yes",
+      "no": "No",
+      "after": "Send after",
+      "atLock": "As soon as the run is locked",
+      "payDay": "On the pay day itself",
+      "lockDay": "On the day of the lock",
+      "days_zero": "{{count}} days",
+      "days_one": "{{count}} day",
+      "days_two": "{{count}} days",
+      "days_few": "{{count}} days",
+      "days_many": "{{count}} days",
+      "days_other": "{{count}} days",
+      "range": "Choose a number of days from 0 to 31.",
+      "fromPayDay": "The days count from the pay day. No payslip is shown before its run is locked.",
+      "fromLock": "The group has no pay day, so the days count from the day the run is locked.",
+      "daysEffect": "It counts for runs locked after you save. When a locked run is reopened and locked again, its day is worked out anew, so its payslips may be hidden until that day comes.",
+      "offEffect": "After you save, employees no longer see any payslip of this group, old ones included, and are not told about them. HR still sees, prints and sends them.",
+      "onEffect": "After you save, employees see the payslips of locked runs whose day has come, old ones included, and are not told about them. For runs locked after you save they are told.",
+      "isOff": "Payslips are not shared for this group: employees do not see them, HR sees and sends them.",
+      "mail": "Send the payslip to the employee by e-mail",
+      "mailShort": "Message to the employee by e-mail",
+      "mailHint": "The message has a link to the payslip and no amount. Whoever turned these messages off does not get it.",
+      "mailOff": "Your company does not send the \"payslip ready\" e-mail now, so no message goes out until it is turned on in the e-mail settings.",
+      "mailLink": "Open the e-mail settings",
+      "fromDate": "Employees see the payslips from {{date}}"
     }
   },
   "unread": {

@@ -38,6 +38,7 @@ import { type LawMock, createLawMock, lawHandlers, lockOverHalf, sendingStops } 
 import { type MockPlace, paymentHandlers, paymentOfSlip, trackRun } from './paymentsMock';
 import { type ReopenMock, createReopenHandlers, createReopenMock } from './payrollReopenHandlers';
 import { createCalcSettingsHandlers, dayRulesOf } from './calcSettingsMock';
+import { writeDatesAtLock } from './payGroupPageMock';
 import { createPayGroupHandlers, defaultGroupOf, groupIdOfRun, payGroupsOf, refuseAfterUnrunMonth, runGroupFields, runPaysEmployee } from './payGroupsMock';
 import { createTrialHandlers } from './payrollTrialHandlers';
 import { type EntryHistoryMock, createEntryHistoryMock, entryHistoryHandlers, noteEntry, reasonProblem } from './payrollEntryHistoryMock';
@@ -1119,6 +1120,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
         return error(409, 'CONFLICT', [{ field: 'run', code: 'INPUTS_CHANGED' }, ...changed]);
       }
       Object.assign(run, { status: 'LOCKED', locked_at: new Date().toISOString() });
+      writeDatesAtLock(db, run);
       trackRun(db, run);
       db.loans?.deduct(run);
       return HttpResponse.json(run);

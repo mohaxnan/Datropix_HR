@@ -65,6 +65,10 @@ export interface PayrollRun {
   nobody_to_pay?: boolean;
   /** What the wage of a day is divided by and how a part month is paid in this run: taken from the calculation settings when it was opened, and kept (T-0251 S1). Optional in the generated client. */
   day_rules?: Schemas['DayRules'];
+  /** The day the salaries are transferred, by the pay day of the group (T-0280 S1); null = the group has none. Shown, no amount follows it. */
+  pay_date?: string | null;
+  /** Written at the lock when the payslips are shared on a later day; null = shared from the lock on, or not locked. */
+  payslips_shared_from?: string | null;
 }
 
 /** What skipping a month gives back to waiting (T-0244 S5 safeguards): a preview for an open run, the stored list after. */

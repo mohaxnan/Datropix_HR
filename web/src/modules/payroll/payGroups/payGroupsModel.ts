@@ -81,7 +81,7 @@ export function turnOffRefusal(failure: ApiFailure | null | undefined): { code: 
 }
 
 /** Why an employee is not placed in a group, each with its own sentence (`payroll:groups.place.err.<code>`). */
-export type PlaceRefusal = 'MONTH_OPENED' | 'GROUP_OFF' | 'ALREADY_IN_GROUP' | 'NOT_IN_LEGAL_ENTITY';
+export type PlaceRefusal = 'MONTH_OPENED' | 'GROUP_OFF' | 'ALREADY_IN_GROUP' | 'NOT_IN_LEGAL_ENTITY' | 'MOVED_MEANWHILE';
 
 /**
  * What refused a placement; null = another failure. MONTH_OPENED names the month a run of his old or new group
@@ -92,6 +92,7 @@ export function placeRefusal(failure: ApiFailure | null | undefined): { code: Pl
   if (failure.code === 'CONFLICT') {
     if (has(failure, 'from_month', 'MONTH_OPENED')) return { code: 'MONTH_OPENED', month: monthIn(failure, 'opened_month:') };
     if (has(failure, 'pay_group_id', 'GROUP_OFF')) return { code: 'GROUP_OFF', month: null };
+    if (has(failure, 'expected_pay_group_id', 'MOVED_MEANWHILE')) return { code: 'MOVED_MEANWHILE', month: null };
     if (has(failure, 'pay_group_id', 'ALREADY_IN_GROUP')) return { code: 'ALREADY_IN_GROUP', month: null };
   }
   return has(failure, 'employee_id', 'NOT_IN_LEGAL_ENTITY') ? { code: 'NOT_IN_LEGAL_ENTITY', month: null } : null;
