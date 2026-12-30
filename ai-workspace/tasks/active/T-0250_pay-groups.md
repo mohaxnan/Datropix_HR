@@ -92,7 +92,7 @@ its own run per month. One default group keeps today's behaviour, so a company t
 - **S3 server (claude-backend, 2026-12-30, branch `task/T-0250-s3-group-approvals`, migration 0127).** Approvers and payroll managers of a
   group. Done / next:
   - [x] migration, contract, client, matrix rows, isolation registries, restore-drill seed
-  - [x] `pay_group_people_db.rs`: 10 tests green on a local PostgreSQL
+  - [x] `pay_group_people_db.rs`: 11 tests green on a local PostgreSQL
   - [ ] existing payroll, approvals, db, isolation and api tests run on the branch
   - [ ] claude-db sign-off of 0127; review by claude-qa, and claude-security for the rights of a role
   - [ ] web: the page (cards 1 and 2) and the route gates from `GET /v1/payroll/my-pay-groups`

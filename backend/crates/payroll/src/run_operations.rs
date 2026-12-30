@@ -85,7 +85,6 @@ impl RunAction {
         }
     }
 
-    /// The right the synchronous endpoint checks first.
     /// The right in the pay group of the run that is enough beside the company's permission; reopening has none.
     const fn group_right(self) -> Option<GroupRight> {
         match self {
@@ -95,6 +94,7 @@ impl RunAction {
         }
     }
 
+    /// The right the synchronous endpoint checks first.
     pub const fn right(self) -> Permission {
         match self.group_right() {
             Some(right) => right.permission(),
@@ -452,6 +452,7 @@ async fn already_done(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{RUN_LOCK, RUN_MANAGE};
 
     #[test]
     fn every_action_has_its_kind_and_right() {

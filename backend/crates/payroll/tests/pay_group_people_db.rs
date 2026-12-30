@@ -25,6 +25,7 @@ use payroll::pay_group_people::{
 use payroll::pay_groups::{PayGroupInput, PayGroupMemberInput, PayGroupRunInput};
 use payroll::payments::{SalaryPaymentAction, SalaryPaymentInput, SalaryPaymentTarget};
 use payroll::reopen::PayrollRunReopenInput;
+use payroll::run_operations::{self, OperationStatus, RunAction, RunActionHandler};
 use payroll::runs::{EntryKind, PayrollRun, RunEntryInput, RunFilter, RunStatus};
 use uuid::Uuid;
 
@@ -63,6 +64,12 @@ fn meta() -> RequestMeta {
 }
 
 /// 11 April 2027: January to March 2027 are over, and nobody has a punch.
+fn clock() -> Arc<FakeClock> {
+    Arc::new(FakeClock::new(
+        Utc.with_ymd_and_hms(2027, 4, 11, 9, 0, 0).unwrap(),
+    ))
+}
+
 async fn world() -> World {
     let db = TestDb::create().await;
     let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
@@ -115,9 +122,7 @@ async fn world() -> World {
     tx.commit().await.unwrap();
     let module = Payroll::new(
         db.app_user().clone(),
-        Arc::new(FakeClock::new(
-            Utc.with_ymd_and_hms(2027, 4, 11, 9, 0, 0).unwrap(),
-        )),
+        clock(),
         Arc::new(leave::calendar::LeaveCalendar),
         None,
     );
@@ -314,6 +319,20 @@ async fn drain(w: &World) {
     ] {
         registry
             .subscribe(event, job.clone(), Retry::UpTo(3))
+            .unwrap();
+    }
+    let handler = RunActionHandler {
+        module: Payroll::new(
+            w.db.app_worker().clone(),
+            clock(),
+            Arc::new(leave::calendar::LeaveCalendar),
+            None,
+        ),
+        access: Arc::new(RoleAccess),
+    };
+    for action in RunAction::ALL {
+        registry
+            .register_job(action.kind(), handler.clone(), jobs::JobOptions::default())
             .unwrap();
     }
     let config = WorkerConfig::new("pay-group-people-test");
@@ -803,6 +822,7 @@ async fn a_run_executor_works_on_his_group_and_on_no_other() {
     // The role is taken: nothing is left of it.
     managers(&w, a, &[]).await;
     forbidden(payroll::runs::get(m, &me, run).await, "after the role");
+    assert!(mine(m, &me).await.unwrap().items.is_empty());
     w.db.drop_database().await;
 }
 
@@ -894,6 +914,51 @@ async fn each_role_gives_what_its_table_says_and_no_more() {
             "reopen",
         );
     }
+    w.db.drop_database().await;
+}
+
+/// The page starts its work through the queue: the worker asks for the right again, as the member who asked.
+#[tokio::test]
+async fn the_worker_does_what_a_run_executor_asks_and_stops_when_his_role_is_taken() {
+    let w = world().await;
+    let (a, b) = two_groups(&w).await;
+    let (executor, colleague) = (staff(&w).await, staff(&w).await);
+    let both = [
+        (&executor, GroupRole::RunExecutor),
+        (&colleague, GroupRole::RunViewer),
+    ];
+    managers(&w, a, &both).await;
+    let run = open_by(&w, &executor, a, "2027-01").await.unwrap().id;
+    let other = calculated(&w, b).await;
+    let me = caller(&executor);
+    let start = async |action, run| {
+        let key = Uuid::now_v7();
+        run_operations::start(&w.module, &me, &meta(), action, run, key, None).await
+    };
+    let read = async |who: &Principal, id| run_operations::read(&w.module, &caller(who), id).await;
+    let queued = start(RunAction::Calculate, run).await.unwrap();
+    drain(&w).await;
+    let done = read(&executor, queued.id).await.unwrap();
+    assert_eq!(done.status, OperationStatus::Succeeded);
+    assert_eq!(status(&w, run).await, RunStatus::Calculated);
+    // A colleague of the group reads the operation, a stranger does not learn of it.
+    assert!(read(&colleague, queued.id).await.is_ok());
+    let stranger = staff(&w).await;
+    assert_eq!(
+        read(&stranger, queued.id).await.unwrap_err().code,
+        ErrorCode::NotFound
+    );
+    for action in [RunAction::Calculate, RunAction::Review, RunAction::Lock] {
+        forbidden(start(action, other).await, "the other group");
+    }
+
+    // The role is taken after he asked and before the worker begins.
+    let queued = start(RunAction::Review, run).await.unwrap();
+    managers(&w, a, &[]).await;
+    drain(&w).await;
+    let failed = read(&executor, queued.id).await.unwrap();
+    assert_eq!(failed.status, OperationStatus::Failed);
+    assert_eq!(status(&w, run).await, RunStatus::Calculated);
     w.db.drop_database().await;
 }
 
