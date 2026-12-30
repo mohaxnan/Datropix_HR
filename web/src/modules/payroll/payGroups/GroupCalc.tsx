@@ -1,19 +1,19 @@
 import { Link } from '@/app/router';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { type HubCard, sectionDef } from '@/modules/settings/settingsSections';
+import { mayReadSettings } from '../paySettings/items/companySettings';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 
 const COMPONENTS = '/admin/settings/pay-components';
 
 /** What a wage is made of, each with its settings page, as far as this reader may open it. A part without a page is left out. */
 export function calcLinks(can: (code: string) => boolean, mayOpen: (card: HubCard) => boolean): Array<{ key: string; href: string }> {
-  const names = can(PERMISSION.payrollRunManage) && mayOpen('PAY_COMPONENTS');
-  // The loan policy is a company setting: read by those of all settings, and by whoever changes the loans.
-  const loans = can(PERMISSION.settingsRead) || can(PERMISSION.settingsUpdate) || can(PERMISSION.loansManage);
+  const items = mayOpen('PAY_COMPONENTS');
+  const loans = mayReadSettings(can, PERMISSION.loansManage);
   return [
-    ...(names ? [{ key: 'allowances', href: `${COMPONENTS}?tab=allowances` }] : []),
+    ...(items ? [{ key: 'allowances', href: `${COMPONENTS}?tab=allowances` }] : []),
     ...(loans ? [{ key: 'loans', href: `${COMPONENTS}?tab=loans` }] : []),
-    ...(names
+    ...(items
       ? [
           { key: 'additions', href: `${COMPONENTS}?tab=additions` },
           { key: 'deductions', href: `${COMPONENTS}?tab=deductions` },

@@ -379,3 +379,16 @@ describe('the roles are late or cannot be read', () => {
     expect(screen.queryByText(DENIED)).not.toBeInTheDocument();
   });
 });
+
+it.each([
+  ['البدلات', 'allowances'],
+  ['السلف', 'loans'],
+])('the calculation part of a group leads to the tab «%s»', async (name, tab) => {
+  const api = setup({ codes: [PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.settingsRead], roleCodes: ['payroll_manager'] });
+  api.manager.company = true;
+  const { user } = api.open(PAYROLL_PATHS.payGroup(api.factory.id, 'calc'));
+  await user.click(await screen.findByRole('link', { name: `الذهاب إلى الإعدادات ${name}` }));
+  const tabs = within(await screen.findByRole('navigation', { name: 'أقسام الصفحة' }, { timeout: 20_000 }));
+  expect(tabs.getByRole('link', { current: 'page' })).toHaveTextContent(name);
+  expect(window.location.pathname + window.location.search).toBe(`/admin/settings/pay-components?tab=${tab}`);
+});

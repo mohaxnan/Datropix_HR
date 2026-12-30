@@ -128,8 +128,8 @@ describe('the pay groups screen (T-0250 S1)', () => {
     const page = await openGroup(api, factory.id, undefined, grantedPermissions(READ));
     await screen.findByRole('heading', { name: 'أساس أجر اليوم' });
     expect(within(document.querySelector('main') ?? document.body).queryByRole('button')).toBeNull();
-    // Additions and end of service are not his to read: that part has no entry.
-    expect(within(screen.getByRole('navigation', { name: 'أقسام إعدادات المجموعة' })).getAllByRole('link').map((link) => link.textContent)).toEqual(['البيانات', 'موظفي المسير', 'المتعاونون والأدوار']);
+    // The pay components are his to read since T-0280 S2, so the calculation part leads there.
+    expect(within(screen.getByRole('navigation', { name: 'أقسام إعدادات المجموعة' })).getAllByRole('link').map((link) => link.textContent)).toEqual(['البيانات', 'موظفي المسير', 'المتعاونون والأدوار', 'طريقة الإحتساب']);
     page.unmount();
 
     const manager = await openGroups(api, grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]));
