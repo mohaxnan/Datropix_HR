@@ -2042,7 +2042,9 @@
     "reasonUndo": "The rest was put back into {{month}}",
     "createDenied": "The run was not created: you may not create a run for this group.",
     "noOwnMonth": "The group of this run has no open run of a later month. The list has runs of other groups; only a run that pays this employee takes the entry.",
-    "askForMonth": "Ask somebody who may prepare runs to create it."
+    "askForMonth": "Ask somebody who may prepare runs to create it.",
+    "unrun": "The run was not created: the group has employees in {{month}} without a run of that month. Create it or skip the month first, on the page of the runs.",
+    "unrunNoMonth": "The run was not created: the group has employees in an earlier month without a run of it. Create it or skip the month first, on the page of the runs."
   },
   "consent": {
     "open": "Record the consent date",
@@ -4326,11 +4328,7 @@
       "atLock": "As soon as the run is locked",
       "payDay": "On the pay day itself",
       "lockDay": "On the day of the lock",
-      "days_zero": "{{count}} days",
       "days_one": "{{count}} day",
-      "days_two": "{{count}} days",
-      "days_few": "{{count}} days",
-      "days_many": "{{count}} days",
       "days_other": "{{count}} days",
       "range": "Choose a number of days from 0 to 31.",
       "fromPayDay": "The days count from the pay day. No payslip is shown before its run is locked.",

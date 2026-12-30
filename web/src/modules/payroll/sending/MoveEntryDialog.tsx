@@ -9,6 +9,7 @@ import { useMonthLabel } from '@/modules/time/timeUi';
 import { hasFiles } from '../EntryFiles';
 import { useRunRights } from '../groupRights';
 import { payGroupsApi } from '../payGroups/payGroupsApi';
+import { unrunMonthRefusal } from '../payGroups/payGroupsModel';
 import { useGroupName } from '../payGroups/PayGroupUi';
 import { entryRefusalOf, newEntryKey } from '../entryMonth';
 import { PAYROLL_MAX_PAGE, payrollApi } from '../payrollApi';
@@ -81,6 +82,7 @@ export function MoveEntryDialog({
 
   async function create(month: string) {
     setCreating(true);
+    setRefused(null);
     setNotCreated(false);
     setFailure(null);
     const outcome = await callApi(() =>
@@ -93,6 +95,11 @@ export function MoveEntryDialog({
       setChosen(outcome.data.id);
     } else if (outcome.ok || outcome.failure.details.some(({ code }) => code === 'DUPLICATE')) runs.reload();
     else {
+      const unrun = unrunMonthRefusal(outcome.failure);
+      if (unrun) {
+        setRefused(unrun.month ? t('move.unrun', { month: monthLabel(unrun.month) }) : t('move.unrunNoMonth'));
+        return;
+      }
       setNotCreated(true);
       setFailure(outcome.failure);
     }
