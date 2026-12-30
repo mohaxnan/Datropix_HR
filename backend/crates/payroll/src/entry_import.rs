@@ -435,6 +435,8 @@ impl Staff {
 struct Names {
     /// (kind, key of the Arabic or English name) → the name, and whether the company stopped using it.
     remembered: HashMap<(&'static str, String), (Remembered, bool)>,
+    /// The ready types the company switched off (T-0280 S2): (kind, code).
+    stopped_types: HashSet<(String, String)>,
     /// For the list in the file.
     offered: BTreeSet<String>,
 }
@@ -442,10 +444,18 @@ struct Names {
 impl Names {
     async fn load(tx: &mut TenantTx) -> Result<Names, AppError> {
         let all = entry_names::all_remembered(tx).await?;
+        let stopped_types = entry_names::stopped_types(tx).await?;
         let mut offered: BTreeSet<String> = [EntryKind::Addition, EntryKind::Deduction]
             .into_iter()
-            .flat_map(entry_names::listed)
-            .filter_map(|code| entry_names::label(code))
+            .flat_map(|kind| {
+                entry_names::listed(kind)
+                    .iter()
+                    .map(move |code| (kind, *code))
+            })
+            .filter(|(kind, code)| {
+                !stopped_types.contains(&(kind.db_value().to_owned(), (*code).to_owned()))
+            })
+            .filter_map(|(_, code)| entry_names::label(code))
             .map(|(name_ar, _)| name_ar.to_owned())
             .collect();
         offered.extend(
@@ -455,6 +465,7 @@ impl Names {
         );
         Ok(Names {
             remembered: by_typed_name(&all),
+            stopped_types,
             offered,
         })
     }
@@ -805,7 +816,12 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
                     }
                     EntryItem::Code(_) => None,
                 };
-                let stopped = known.is_some_and(|(_, stopped)| *stopped);
+                let stopped = match &item {
+                    EntryItem::Code(code) => names
+                        .stopped_types
+                        .contains(&(kind.db_value().to_owned(), code.clone())),
+                    EntryItem::Name { .. } => known.is_some_and(|(_, stopped)| *stopped),
+                };
                 let known = known.map(|(name, _)| name);
                 let item = known.map_or(item, |name| EntryItem::Code(name.0.clone()));
                 let item_text = match &item {
@@ -882,6 +898,7 @@ mod tests {
         };
         let till = known("NAME_A", "عجز الصندوق", Some("Till shortage"), false);
         Names {
+            stopped_types: HashSet::new(),
             remembered: HashMap::from([
                 (("DEDUCTION", match_key("عجز الصندوق")), till.clone()),
                 (("DEDUCTION", match_key("Till shortage")), till),

@@ -3890,7 +3890,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * @description Renames a name, stops using it, or uses it again. A name is never deleted. Needs `payroll.run.manage`.
+         * @description Renames a name, stops using it, or uses it again. The page of all pay items is `/v1/payroll/pay-items`, where an
+         *     unused name can be deleted too. Needs `payroll.run.manage`.
          *     404 unknown code. A rename shows at once in the entries of open runs; a CALCULATED run that uses the name
          *     gets `needs_recalculation`. Runs that were sent for approval and their payslips keep the old name. 400
          *     as for the name of a new entry (RESERVED_NAME, TOO_LONG, …); 409 `name_ar` NAME_TAKEN when the company
@@ -4381,6 +4382,70 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/pay-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The pay items of the company in one list (T-0280 S2): allowances, then additions, then deductions; in each
+         *     those of the contract, the ready ones every company has, then the company's own by Arabic name. The ones
+         *     that are off and joined ones are in it too. Needs `payroll.run.read`; `may_change` says whether the caller
+         *     may change them (`payroll.component.manage`).
+         */
+        get: operations["listPayItems"];
+        put?: never;
+        /**
+         * @description Adds an item, before anybody has it. An entry typed with its name, or an allowance given with it, finds it.
+         *     Needs `payroll.component.manage`. 400 `name_ar` / `name_en` REQUIRED, INVALID_VALUE, TOO_LONG, RESERVED_NAME
+         *     (a line the calculation writes); `description`, `legal_basis_note` TOO_LONG; `legal_basis` REQUIRED for a
+         *     DEDUCTION, NOT_ALLOWED for the others. 409 `name_ar` NAME_TAKEN (the company has the name in this kind, in any
+         *     spelling, maybe switched off) or LISTED_NAME (a ready type has it). Audited.
+         */
+        post: operations["createPayItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/pay-items/{kind}/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * @description Deletes an item of the company that nobody ever used. Needs `payroll.component.manage`. 404 unknown item;
+         *     409 `code` ITEM_USED (an entry, an employee or a payslip had it: switch it off instead), READY_ITEM,
+         *     CONTRACT_ITEM or NAME_JOINED; 409 `expected_version` STALE_VERSION. Audited.
+         */
+        delete: operations["deletePayItem"];
+        options?: never;
+        head?: never;
+        /**
+         * @description Changes the names, the description or the legal basis of an item, switches it off or on. Needs
+         *     `payroll.component.manage`. No amount changes, and nothing in a run that was sent or locked, nor in its
+         *     payslips. A rename shows in the open runs; a CALCULATED one that uses the item gets `needs_recalculation`.
+         *
+         *     Off (`stopped: true`): offered nowhere, refused for a new entry (`code` / `name_ar` NAME_STOPPED) and for one
+         *     more employee. An employee who has the allowance keeps it and is paid it until it is ended in his salary. It is
+         *     refused while a run that was not sent has an amount of the item: 409 `stopped` IN_OPEN_RUN, with one more
+         *     detail for each such run (field `open_run:<run id>`, code = its month `YYYY-MM`).
+         *
+         *     404 unknown item; 400 as createPayItem, and `name_ar` / `legal_basis` NOT_ALLOWED for a ready type of addition or
+         *     deduction; 409 `code` CONTRACT_ITEM (changed in the contract) or NAME_JOINED, `expected_version`
+         *     STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
+         */
+        patch: operations["updatePayItem"];
         trace?: never;
     };
     "/v1/payroll/payslip-corrections": {
@@ -13546,7 +13611,7 @@ export interface components {
         };
         EntryNameList: {
             /**
-             * @description Of the asked kind: the listed types, then at most 50 remembered names (the same name first, then
+             * @description Of the asked kind: the listed types the company did not switch off, then at most 50 remembered names (the same name first, then
              *     names that start with the letters, then the newest).
              */
             items: components["schemas"]["EntryName"][];
@@ -18634,12 +18699,16 @@ export interface components {
              * @description Leave it out: the server gives the code the company already uses for this `name_ar` (also in
              *     another spelling), else a new one that no other name has. Sent: `^[A-Z][A-Z0-9_]{0,30}$`, not a
              *     code that the contract or the calculation writes itself (BASIC, ABSENCE, LATE,
-             *     LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code` RESERVED_CODE.
+             *     LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code` RESERVED_CODE. The code of an allowance with
+             *     another name than `name_ar`: 409 `code` CODE_HAS_OTHER_NAME (nothing is saved).
              */
             code?: string | null;
             effective_from: components["schemas"]["CivilDate"];
             effective_to?: components["schemas"]["CivilDate"] | null;
-            /** @description 1–100 characters; not the name of a line that the calculation writes (RESERVED_NAME). */
+            /**
+             * @description 1–100 characters; not the name of a line that the calculation writes (RESERVED_NAME), nor of an allowance
+             *     the company switched off (NAME_STOPPED, `/v1/payroll/pay-items`).
+             */
             name_ar: string;
             /**
              * @description As `name_ar`. Optional: without it the allowance gets the English name the company already gave
@@ -18981,6 +19050,120 @@ export interface components {
             months: number;
             net_amount: components["schemas"]["Money"];
         };
+        /** @description One pay item of the company (T-0280 S2). */
+        PayItem: {
+            calculation: components["schemas"]["PayItemCalculation"];
+            /** @description Its line code, unique within its kind; never changes, also when the name does. */
+            code: string;
+            /** @description Null: none. */
+            description: string | null;
+            /**
+             * Format: int64
+             * @description ALLOWANCE: the employees who have it today or from a later day on. Null for the other kinds and CONTRACT.
+             */
+            employee_count: number | null;
+            /** @description The code of the name that took this one over (joinCompanyEntryNames): it is off for good. */
+            joined_into: string | null;
+            kind: components["schemas"]["PayItemKind"];
+            /** @description ADDITION, DEDUCTION: the newest payroll month with an entry (`YYYY-MM`). Null: none, or an ALLOWANCE. */
+            last_month: string | null;
+            legal_basis: components["schemas"]["DeductionBasis"] | null;
+            /** @description HR's own words to it; null also for a caller who may not change items. */
+            legal_basis_note: string | null;
+            name_ar: string;
+            /** @description Null: no English name, the Arabic one is shown. */
+            name_en: string | null;
+            /** @description The runs that are not sent yet and have an amount of it, by month: while there is one, it cannot be switched off. */
+            open_runs: components["schemas"]["PayItemOpenRun"][];
+            section: components["schemas"]["PayItemSection"];
+            source: components["schemas"]["PayItemSource"];
+            stopped_at: components["schemas"]["Timestamp"] | null;
+            /**
+             * Format: int64
+             * @description ADDITION, DEDUCTION: the entries in all runs. ALLOWANCE: how often it was written for an employee, ended ones too. CONTRACT: 0, not counted.
+             */
+            use_count: number;
+            /**
+             * Format: int32
+             * @description Sent back as `expected_version`. 0: nothing was changed about a ready item yet (and for CONTRACT, always).
+             */
+            version: number;
+        };
+        /**
+         * @description How the amount comes about. FIXED_AMOUNT: an amount entered per employee. More ways may be added.
+         * @enum {string}
+         */
+        PayItemCalculation: "FIXED_AMOUNT";
+        /** @description A new pay item. */
+        PayItemInput: {
+            /** @description Up to 500 characters. */
+            description?: string | null;
+            kind: components["schemas"]["PayItemKind"];
+            legal_basis?: components["schemas"]["DeductionBasis"] | null;
+            /** @description Up to 500 characters, only with a legal basis. For HR only. */
+            legal_basis_note?: string | null;
+            /** @description ALLOWANCE 1–100 characters, the others 1–60; not the name of a line the calculation writes (RESERVED_NAME). */
+            name_ar: string;
+            /** @description Optional, same limits. */
+            name_en?: string | null;
+        };
+        /**
+         * @description ALLOWANCE: paid every month, written in the employee's salary. ADDITION, DEDUCTION: of one month, entered in its run.
+         * @enum {string}
+         */
+        PayItemKind: "ALLOWANCE" | "ADDITION" | "DEDUCTION";
+        /** @description The pay items of the company. */
+        PayItemList: {
+            /** @description Allowances, additions, deductions; in each those of the contract, the ready ones, then the company's by Arabic name. */
+            items: components["schemas"]["PayItem"][];
+            /** @description The caller may add, change and delete. */
+            may_change: boolean;
+        };
+        /** @description An open run with an amount of the item. */
+        PayItemOpenRun: {
+            /**
+             * Format: int64
+             * @description How many people have it there.
+             */
+            employee_count: number;
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            run_id: string;
+            status: components["schemas"]["RunStatus"];
+        };
+        /** @description What changes; a field that is not sent stays as it is. */
+        PayItemPatch: {
+            /** @description An empty text removes it. */
+            description?: string | null;
+            /**
+             * Format: int32
+             * @description The `version` that was read.
+             */
+            expected_version: number;
+            legal_basis?: components["schemas"]["DeductionBasis"] | null;
+            /** @description Only with a legal basis; an empty text removes it. */
+            legal_basis_note?: string | null;
+            /** @description As for a new item. NOT_ALLOWED for a ready type of addition or deduction, as `name_en`. */
+            name_ar?: string | null;
+            /** @description An empty text removes it. */
+            name_en?: string | null;
+            /** @description true: switch it off; false: use it again. */
+            stopped?: boolean | null;
+        };
+        /**
+         * @description Where the item stands on the page; it says nothing about insurance or the end of service. FIXED: the salary and
+         *     the allowances every company has (BASIC, HOUSING and the ready allowances). REMAINING: the other allowances
+         *     (OTHER of the contract and the company's own). VARIABLE: additions and deductions of one month.
+         * @enum {string}
+         */
+        PayItemSection: "FIXED" | "REMAINING" | "VARIABLE";
+        /**
+         * @description CONTRACT: part of every contract, read only here. READY: every company has it, never deleted; an allowance can be
+         *     renamed, a type of addition or deduction not. COMPANY: added by the company.
+         * @enum {string}
+         */
+        PayItemSource: "CONTRACT" | "READY" | "COMPANY";
         /** @description One self-describing payslip line (ADR-0005). */
         PayLine: {
             /**
@@ -20140,6 +20323,12 @@ export interface components {
              *     legal caps (T-0125): they carry to the next run. Empty for payslips calculated before.
              */
             carried_forward?: components["schemas"]["CarriedLine"][];
+            /**
+             * @description The company's names of the allowances on this payslip on the day it was calculated (T-0280 S2): a later rename
+             *     does not change them. `component_names` of the payslip already uses them. Not sent when there are none, and
+             *     for payslips calculated before.
+             */
+            component_names?: components["schemas"]["PayComponentName"][];
             days_x100?: components["schemas"]["DaysX100"] | null;
             deduction_limit?: components["schemas"]["PayslipDeductionLimit"] | null;
             /**
@@ -37321,6 +37510,144 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayGroupSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPayItems: {
+        parameters: {
+            query?: {
+                /** @description Only the items of this kind. */
+                kind?: "ALLOWANCE" | "ADDITION" | "DEDUCTION";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The items with their state and use. Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayItemList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPayItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayItemInput"];
+            };
+        };
+        responses: {
+            /** @description The new item, in use. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayItem"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deletePayItem: {
+        parameters: {
+            query: {
+                /** @description The `version` that was read. */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                /** @description `code` of the item. */
+                code: string;
+                /** @description `kind` of the item: a code is unique within its kind. */
+                kind: "ALLOWANCE" | "ADDITION" | "DEDUCTION";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updatePayItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `code` of the item. */
+                code: string;
+                /** @description `kind` of the item: a code is unique within its kind. */
+                kind: "ALLOWANCE" | "ADDITION" | "DEDUCTION";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayItemPatch"];
+            };
+        };
+        responses: {
+            /** @description The item after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayItem"];
                 };
             };
             /** @description Any error, in the standard error format. */

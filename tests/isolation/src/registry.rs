@@ -964,6 +964,21 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, 'DEDUCTION', left(marker, 60), 'qa ' || tag FROM p"
         ),
     },
+    // T-0280 S2 (0129): an allowance of the company's list, and a ready type the company switched off.
+    TenantTable {
+        name: "public.payroll_allowances",
+        insert: with_params!(
+            "INSERT INTO payroll_allowances (tenant_id, code, name_ar, description) \
+             SELECT tenant_id, 'QA_' || upper(left(md5(tag), 12)), left(marker, 100), marker FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.payroll_ready_entry_types",
+        insert: with_params!(
+            "INSERT INTO payroll_ready_entry_types (tenant_id, kind, code, description, stopped_at) \
+             SELECT tenant_id, 'ADDITION', 'QA_' || upper(left(md5(tag), 12)), marker, now() FROM p"
+        ),
+    },
     TenantTable {
         name: "public.payroll_gosi_rates",
         insert: with_params!(
@@ -2808,6 +2823,18 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Membership,
         statement: "INSERT INTO payroll_entry_names (tenant_id, kind, name_ar, match_key, created_by_membership_id) \
                     VALUES ($2, 'DEDUCTION', 'probe', 'probe', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.payroll_allowances.payroll_allowances_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_allowances (tenant_id, code, name_ar, created_by_membership_id) \
+                    VALUES ($2, 'PROBE', 'probe', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.payroll_ready_entry_types.payroll_ready_entry_types_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_ready_entry_types (tenant_id, kind, code, created_by_membership_id) \
+                    VALUES ($2, 'ADDITION', 'PROBE', $1::uuid)",
     },
     FkProbe {
         constraint: "public.payroll_runs.payroll_runs_legal_entity_fk",

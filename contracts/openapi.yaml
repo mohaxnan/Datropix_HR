@@ -12711,6 +12711,164 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/pay-items:
+    get:
+      tags:
+        - payroll
+      operationId: listPayItems
+      description: |-
+        The pay items of the company in one list (T-0280 S2): allowances, then additions, then deductions; in each
+        those of the contract, the ready ones every company has, then the company's own by Arabic name. The ones
+        that are off and joined ones are in it too. Needs `payroll.run.read`; `may_change` says whether the caller
+        may change them (`payroll.component.manage`).
+      parameters:
+        - name: kind
+          in: query
+          description: Only the items of this kind.
+          required: false
+          schema:
+            type: string
+            enum:
+              - ALLOWANCE
+              - ADDITION
+              - DEDUCTION
+      responses:
+        "200":
+          description: The items with their state and use. Needs payroll.run.read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayItemList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - payroll
+      operationId: createPayItem
+      description: |-
+        Adds an item, before anybody has it. An entry typed with its name, or an allowance given with it, finds it.
+        Needs `payroll.component.manage`. 400 `name_ar` / `name_en` REQUIRED, INVALID_VALUE, TOO_LONG, RESERVED_NAME
+        (a line the calculation writes); `description`, `legal_basis_note` TOO_LONG; `legal_basis` REQUIRED for a
+        DEDUCTION, NOT_ALLOWED for the others. 409 `name_ar` NAME_TAKEN (the company has the name in this kind, in any
+        spelling, maybe switched off) or LISTED_NAME (a ready type has it). Audited.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayItemInput"
+        required: true
+      responses:
+        "201":
+          description: The new item, in use.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayItem"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/pay-items/{kind}/{code}:
+    delete:
+      tags:
+        - payroll
+      operationId: deletePayItem
+      description: |-
+        Deletes an item of the company that nobody ever used. Needs `payroll.component.manage`. 404 unknown item;
+        409 `code` ITEM_USED (an entry, an employee or a payslip had it: switch it off instead), READY_ITEM,
+        CONTRACT_ITEM or NAME_JOINED; 409 `expected_version` STALE_VERSION. Audited.
+      parameters:
+        - name: kind
+          in: path
+          description: "`kind` of the item: a code is unique within its kind."
+          required: true
+          schema:
+            type: string
+            enum:
+              - ALLOWANCE
+              - ADDITION
+              - DEDUCTION
+        - name: code
+          in: path
+          description: "`code` of the item."
+          required: true
+          schema:
+            type: string
+        - name: expected_version
+          in: query
+          description: The `version` that was read.
+          required: true
+          schema:
+            type: integer
+            format: int32
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      tags:
+        - payroll
+      operationId: updatePayItem
+      description: |-
+        Changes the names, the description or the legal basis of an item, switches it off or on. Needs
+        `payroll.component.manage`. No amount changes, and nothing in a run that was sent or locked, nor in its
+        payslips. A rename shows in the open runs; a CALCULATED one that uses the item gets `needs_recalculation`.
+
+        Off (`stopped: true`): offered nowhere, refused for a new entry (`code` / `name_ar` NAME_STOPPED) and for one
+        more employee. An employee who has the allowance keeps it and is paid it until it is ended in his salary. It is
+        refused while a run that was not sent has an amount of the item: 409 `stopped` IN_OPEN_RUN, with one more
+        detail for each such run (field `open_run:<run id>`, code = its month `YYYY-MM`).
+
+        404 unknown item; 400 as createPayItem, and `name_ar` / `legal_basis` NOT_ALLOWED for a ready type of addition or
+        deduction; 409 `code` CONTRACT_ITEM (changed in the contract) or NAME_JOINED, `expected_version`
+        STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
+      parameters:
+        - name: kind
+          in: path
+          description: "`kind` of the item: a code is unique within its kind."
+          required: true
+          schema:
+            type: string
+            enum:
+              - ALLOWANCE
+              - ADDITION
+              - DEDUCTION
+        - name: code
+          in: path
+          description: "`code` of the item."
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayItemPatch"
+        required: true
+      responses:
+        "200":
+          description: The item after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayItem"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/company-entry-names:
     get:
       tags:
@@ -12738,7 +12896,8 @@ paths:
         - payroll
       operationId: updateCompanyEntryName
       description: |-
-        Renames a name, stops using it, or uses it again. A name is never deleted. Needs `payroll.run.manage`.
+        Renames a name, stops using it, or uses it again. The page of all pay items is `/v1/payroll/pay-items`, where an
+        unused name can be deleted too. Needs `payroll.run.manage`.
         404 unknown code. A rename shows at once in the entries of open runs; a CALCULATED run that uses the name
         gets `needs_recalculation`. Runs that were sent for approval and their payslips keep the old name. 400
         as for the name of a new entry (RESERVED_NAME, TOO_LONG, …); 409 `name_ar` NAME_TAKEN when the company
@@ -39695,6 +39854,239 @@ components:
         monthly_total:
           $ref: "#/components/schemas/Money"
           description: Contract components + recurring components valid today (halalas).
+    PayItemKind:
+      type: string
+      description: |-
+        ALLOWANCE: paid every month, written in the employee's salary. ADDITION, DEDUCTION: of one month, entered in its run.
+      enum:
+        - ALLOWANCE
+        - ADDITION
+        - DEDUCTION
+    PayItemSource:
+      type: string
+      description: |-
+        CONTRACT: part of every contract, read only here. READY: every company has it, never deleted; an allowance can be
+        renamed, a type of addition or deduction not. COMPANY: added by the company.
+      enum:
+        - CONTRACT
+        - READY
+        - COMPANY
+    PayItemSection:
+      type: string
+      description: |-
+        Where the item stands on the page; it says nothing about insurance or the end of service. FIXED: the salary and
+        the allowances every company has (BASIC, HOUSING and the ready allowances). REMAINING: the other allowances
+        (OTHER of the contract and the company's own). VARIABLE: additions and deductions of one month.
+      enum:
+        - FIXED
+        - REMAINING
+        - VARIABLE
+    PayItemCalculation:
+      type: string
+      description: |-
+        How the amount comes about. FIXED_AMOUNT: an amount entered per employee. More ways may be added.
+      enum:
+        - FIXED_AMOUNT
+    PayItemOpenRun:
+      type: object
+      description: An open run with an amount of the item.
+      required:
+        - run_id
+        - month
+        - status
+        - employee_count
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: "`YYYY-MM`."
+          pattern: ^\d{4}-\d{2}$
+        status:
+          $ref: "#/components/schemas/RunStatus"
+        employee_count:
+          type: integer
+          format: int64
+          description: How many people have it there.
+    PayItem:
+      type: object
+      description: One pay item of the company (T-0280 S2).
+      required:
+        - kind
+        - code
+        - source
+        - section
+        - name_ar
+        - name_en
+        - description
+        - calculation
+        - stopped_at
+        - version
+        - use_count
+        - employee_count
+        - last_month
+        - open_runs
+        - joined_into
+        - legal_basis
+        - legal_basis_note
+      properties:
+        kind:
+          $ref: "#/components/schemas/PayItemKind"
+        code:
+          type: string
+          description: "Its line code, unique within its kind; never changes, also when the name does."
+        source:
+          $ref: "#/components/schemas/PayItemSource"
+        section:
+          $ref: "#/components/schemas/PayItemSection"
+        name_ar:
+          type: string
+        name_en:
+          type:
+            - string
+            - "null"
+          description: "Null: no English name, the Arabic one is shown."
+        description:
+          type:
+            - string
+            - "null"
+          description: "Null: none."
+        calculation:
+          $ref: "#/components/schemas/PayItemCalculation"
+        stopped_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+              description: "Since when it is off. Null: in use."
+            - type: "null"
+        version:
+          type: integer
+          format: int32
+          description: "Sent back as `expected_version`. 0: nothing was changed about a ready item yet (and for CONTRACT, always)."
+        use_count:
+          type: integer
+          format: int64
+          description: "ADDITION, DEDUCTION: the entries in all runs. ALLOWANCE: how often it was written for an employee, ended ones too. CONTRACT: 0, not counted."
+        employee_count:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: "ALLOWANCE: the employees who have it today or from a later day on. Null for the other kinds and CONTRACT."
+        last_month:
+          type:
+            - string
+            - "null"
+          description: "ADDITION, DEDUCTION: the newest payroll month with an entry (`YYYY-MM`). Null: none, or an ALLOWANCE."
+        open_runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayItemOpenRun"
+          description: "The runs that are not sent yet and have an amount of it, by month: while there is one, it cannot be switched off."
+        joined_into:
+          type:
+            - string
+            - "null"
+          description: "The code of the name that took this one over (joinCompanyEntryNames): it is off for good."
+        legal_basis:
+          oneOf:
+            - $ref: "#/components/schemas/DeductionBasis"
+              description: "DEDUCTION of the company: what allows it, as HR recorded it. Null: not recorded, and for every other item."
+            - type: "null"
+        legal_basis_note:
+          type:
+            - string
+            - "null"
+          description: "HR's own words to it; null also for a caller who may not change items."
+    PayItemList:
+      type: object
+      description: The pay items of the company.
+      required:
+        - items
+        - may_change
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayItem"
+          description: "Allowances, additions, deductions; in each those of the contract, the ready ones, then the company's by Arabic name."
+        may_change:
+          type: boolean
+          description: The caller may add, change and delete.
+    PayItemInput:
+      type: object
+      description: A new pay item.
+      required:
+        - kind
+        - name_ar
+      properties:
+        kind:
+          $ref: "#/components/schemas/PayItemKind"
+        name_ar:
+          type: string
+          description: "ALLOWANCE 1–100 characters, the others 1–60; not the name of a line the calculation writes (RESERVED_NAME)."
+        name_en:
+          type:
+            - string
+            - "null"
+          description: Optional, same limits.
+        description:
+          type:
+            - string
+            - "null"
+          description: Up to 500 characters.
+        legal_basis:
+          oneOf:
+            - $ref: "#/components/schemas/DeductionBasis"
+              description: "What allows the deduction (Labor Law Art. 92): needed for a DEDUCTION (REQUIRED), NOT_ALLOWED for the others."
+            - type: "null"
+        legal_basis_note:
+          type:
+            - string
+            - "null"
+          description: "Up to 500 characters, only with a legal basis. For HR only."
+      additionalProperties: false
+    PayItemPatch:
+      type: object
+      description: What changes; a field that is not sent stays as it is.
+      required:
+        - expected_version
+      properties:
+        expected_version:
+          type: integer
+          format: int32
+          description: The `version` that was read.
+        name_ar:
+          type:
+            - string
+            - "null"
+          description: "As for a new item. NOT_ALLOWED for a ready type of addition or deduction, as `name_en`."
+        name_en:
+          type:
+            - string
+            - "null"
+          description: An empty text removes it.
+        description:
+          type:
+            - string
+            - "null"
+          description: An empty text removes it.
+        stopped:
+          type:
+            - boolean
+            - "null"
+          description: "true: switch it off; false: use it again."
+        legal_basis:
+          oneOf:
+            - $ref: "#/components/schemas/DeductionBasis"
+              description: "A deduction of the company only. It can be changed, not taken away."
+            - type: "null"
+        legal_basis_note:
+          type:
+            - string
+            - "null"
+          description: "Only with a legal basis; an empty text removes it."
+      additionalProperties: false
     CompanyEntryName:
       type: object
       description: A name HR typed once and the company remembers.
@@ -40144,7 +40536,7 @@ components:
           items:
             $ref: "#/components/schemas/EntryName"
           description: |-
-            Of the asked kind: the listed types, then at most 50 remembered names (the same name first, then
+            Of the asked kind: the listed types the company did not switch off, then at most 50 remembered names (the same name first, then
             names that start with the letters, then the newest).
         other_kind:
           oneOf:
@@ -40710,7 +41102,8 @@ components:
             Leave it out: the server gives the code the company already uses for this `name_ar` (also in
             another spelling), else a new one that no other name has. Sent: `^[A-Z][A-Z0-9_]{0,30}$`, not a
             code that the contract or the calculation writes itself (BASIC, ABSENCE, LATE,
-            LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code` RESERVED_CODE.
+            LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code` RESERVED_CODE. The code of an allowance with
+            another name than `name_ar`: 409 `code` CODE_HAS_OTHER_NAME (nothing is saved).
           pattern: ^[A-Z][A-Z0-9_]{0,30}$
         effective_from:
           $ref: "#/components/schemas/CivilDate"
@@ -40721,7 +41114,9 @@ components:
             - type: "null"
         name_ar:
           type: string
-          description: 1–100 characters; not the name of a line that the calculation writes (RESERVED_NAME).
+          description: |-
+            1–100 characters; not the name of a line that the calculation writes (RESERVED_NAME), nor of an allowance
+            the company switched off (NAME_STOPPED, `/v1/payroll/pay-items`).
         name_en:
           type:
             - string
@@ -42638,6 +43033,14 @@ components:
         - overtime_minutes
         - attendance_computed_to
       properties:
+        component_names:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayComponentName"
+          description: |-
+            The company's names of the allowances on this payslip on the day it was calculated (T-0280 S2): a later rename
+            does not change them. `component_names` of the payslip already uses them. Not sent when there are none, and
+            for payslips calculated before.
         sources:
           type: array
           items:

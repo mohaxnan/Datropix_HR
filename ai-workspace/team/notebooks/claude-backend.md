@@ -37,6 +37,10 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-30 T-0280 S2 pay items (branch `task/T-0280-s2-pay-items-server`, migration 0129, stacked on #987). One list, one store per kind
+  (`payroll/src/pay_items.rs`). Traps: an allowance name must not go on `line.name_ar` (the web reads that as "entered by hand"), it is frozen in
+  `PayslipFacts::component_names`; every row of `payroll_pay_components` has its item through a trigger, so a read may JOIN `payroll_allowances`; a child that makes
+  its own missing parent cannot have a foreign key (the isolation probe wants it refused); in zsh a command kept in a variable is one word.
 - 2026-12-30 T-0280 S1 settings of a pay group (PR #987, migration 0128, stacked on #984). Traps: every employee door to a payslip asks
   `pay_group_settings::shown_to_employees`; the attendance source is asked with `source_of_run` / `source_of_month`, never the company's
   alone; a full local test build is 20 GB (it took the disk under 10 GB): run the crates one after the other and let CI run the rest.

@@ -19,7 +19,7 @@ use crate::calc::{
     PayLine,
 };
 use crate::payments::PayslipEarlierSalary;
-use crate::payslips::{CarryReason, Payslip};
+use crate::payslips::{CarryReason, PayComponentName, Payslip};
 use crate::runs::{PayrollRun, RunStatus};
 use crate::work_days::WorkDays;
 
@@ -49,10 +49,18 @@ pub struct PayslipHeader {
     /// The employee's own pay components: (code, Arabic name, English name) — printed instead of
     /// the code (T-0140, UAT L13).
     pub component_names: Vec<(String, String, String)>,
+    /// The names of the company's allowances frozen on the payslip (T-0280 S2): they win.
+    pub frozen_names: Vec<PayComponentName>,
 }
 
 /// The printed name of a line: a built-in label, else the employee's component name, else the code.
 fn label_of(code: &str, header: &PayslipHeader, language: PayslipLanguage) -> String {
+    if let Some(name) = header.frozen_names.iter().find(|name| name.code == code) {
+        return match language {
+            PayslipLanguage::Ar => name.name_ar.clone(),
+            PayslipLanguage::En => name.name_en.clone(),
+        };
+    }
     label_with(code, &header.component_names, language)
 }
 
@@ -901,6 +909,7 @@ async fn header_of(
         job_title_ar: facts.job_title_ar,
         job_title_en: facts.job_title_en,
         component_names: component_names(tx, payslip.employee_id).await?,
+        frozen_names: payslip.facts.component_names.clone(),
     })
 }
 
@@ -1033,6 +1042,7 @@ mod tests {
                     until: None,
                 }],
                 sources: Vec::new(),
+                component_names: Vec::new(),
             },
             warnings: vec![],
             component_names: vec![],
@@ -1074,6 +1084,7 @@ mod tests {
                 "بدل الهاتف".to_owned(),
                 "Phone allowance".to_owned(),
             )],
+            frozen_names: vec![],
         }
     }
 

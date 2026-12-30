@@ -96,6 +96,7 @@ pub mod pay_group_members;
 pub mod pay_group_people;
 pub mod pay_group_settings;
 pub mod pay_groups;
+pub mod pay_items;
 pub mod payments;
 pub mod payslip_files;
 pub mod payslip_pdf;

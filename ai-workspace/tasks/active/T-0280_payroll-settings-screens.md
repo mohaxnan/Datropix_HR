@@ -223,6 +223,72 @@ Done: settings home, menu, four tabs, tests, pictures. Next: the server parts, i
 Also in #985: the settings menu on every settings page (only the menu and the way back; the content of those pages is unchanged) and a form for a new
 version of the insurance rates.
 
+**S2, server part (claude-backend, 2026-12-30, branch `task/T-0280-s2-pay-items-server`, stacked on #987, migration 0129). Design:**
+1. One route family `/v1/payroll/pay-items` over what exists; each kind keeps one store. Read `payroll.run.read`, change `payroll.component.manage`.
+2. ADDITION / DEDUCTION: the company's names (`payroll_entry_names`, 0041 / 0044 / 0054) get a description and a version. Typing a name in a
+   run still makes one; now it can also exist before its first entry.
+3. ALLOWANCE: there was no list, only rows per employee. New `payroll_allowances`, one row per code. The employees' rows
+   (`payroll_pay_components`) keep code, amount, dates and own name and point to their item. Backfill: each code in use, with its newest name.
+4. Ready types (BONUS, TRAFFIC_FINE ...) stay in the code; `payroll_ready_entry_types` holds only "off" and the own description.
+5. The contract's basic, housing and other allowances are shown first, locked: they are changed in the contract.
+6. Way of working out: `FIXED_AMOUNT`, the only value today. A formula (T-0251 S5) will refer to an item by its `id`.
+7. Two ready allowances: transport and commission; renamed and switched off like the others, not deleted.
+8. Off: offered nowhere, refused for a new entry or for one more employee (`NAME_STOPPED`). Refused while an open run (DRAFT, CALCULATED)
+   has an amount of it: 409 `IN_OPEN_RUN` with those runs (G10). So switching off never changes an entry or an amount. Runs that were
+   sent keep theirs, also when returned. An employee who has the allowance keeps it until it is ended in his salary.
+9. Delete: only a company item that nothing ever used; ready and contract items never (409). The database refuses it too.
+10. Rename: open runs show it after a new calculation (they are marked). The calculation writes the item's name on the allowance line, as it
+   does for typed names, so a sent payslip never changes its words. The own names on the employees' rows stay as older payslips print them.
+11. A new deduction from this page states what allows it (Art. 92); one that has a basis does not lose it. Names typed in a run: as today.
+12. Every change: `expected_version`, audit with old and new values (names and description too; of HR's note only that it changed).
+13. The release before 0129 keeps working: a trigger makes the item for an allowance it writes; versions are raised by a trigger.
+14. `PATCH /v1/payroll/company-entry-names/{code}` stays for the web of today, with its rule of today, until the page moves to the new routes.
+15. Checked against the live page (private repo, reading of 2026-12-30). `section` says where an item stands: FIXED, REMAINING (allowances) or
+   VARIABLE; it follows from the item, no column. Allowances are one list for the company; additions and deductions are shown there per pay group.
+   0129 does not change for that: names and codes stay the company's, so the same item is one column and one line in every group. When the
+   difference between groups is known, a later migration adds a table of (pay group, kind, code) that holds only what differs. The lines that
+   the calculation makes from attendance (overtime, lateness, absence ...) are not items: their switches stay in the attendance rules.
+16. One code is one item with one name. Until now two employees could have two names for one code; the run and the salary page now show the
+   name of the list (for TRANSPORT the printed one), payslips calculated before keep their words. No foreign key from the employees' rows: two
+   triggers under the lock that already gives out the codes make the item and keep it (the way of `payroll_entry_names`).
+
+| Element list | Now on the server |
+|---|---|
+| D4, D5 | TRANSPORT and COMMISSION_ALLOWANCE are ready allowances in section FIXED, with a switch. Both start switched on |
+| D6 | Names and description editable; way of working out is shown (`calculation`: FIXED_AMOUNT). BASIC, HOUSING and OTHER are read only, without a description |
+| D7, D8 | The list exists, `createPayItem` adds to it: Arabic name, English name, description |
+| D9 | Not built (T-0251 S5); the item's `id` is there for it |
+| F4, F8 | Description for every addition and deduction, ready or own |
+| F5 | `createPayItem`, before the first entry; a deduction states its legal basis |
+| F9 | `deletePayItem`, only while unused |
+| F11 | Ready types switched off and on |
+
+Checked with every row of the live page (scratch test, not in the repo): all allowances, additions and variable deductions are storable with both
+names, description and state, except two variable deductions called like lines the calculation writes itself (absence, social insurance):
+RESERVED_NAME, the rule of T-0180. A company that brings such a row gives it another name. The formula of basic salary and housing is not storable.
+
+Tests, all green on the merge with #987 at 19360574a: payroll and files 617, db 111, reports 74, `tests/isolation` 38, permission matrix 10, contract check, clippy, type checks of
+the web, restore drill. The same run before and after 0129: `pay_items_migration_db.rs` (amounts taken from the release before). After the fix of B1, on main with #987: payroll 573 (without the
+files crate), permission matrix 10, clippy, contract check. Not run here: the other crates and the web's own tests (CI). 0129 sha256 `8501d65128c12cef72a68d2606fa8245a033e9ce7f5467fbdba019ca49155913`.
+
+**Rows left by the review of #990** (claude-db: 0129 signed off; B1 fixed: a sent code with the name of another allowance is refused, the older name of a renamed
+one makes a new item; q990-3 fixed)
+
+| Row | For | What |
+|---|---|---|
+| q990-1 | claude-db, before 0129 meets real company data | List the allowance codes that carry more than one name and separate them: the backfill gives such a code one name |
+| q990-2 | whoever deploys 0129 | It locks the allowances of the employees against reading too, and can deadlock with a running salary change. It rolls back whole: run it again (AREA.md) |
+| q990-4 | claude-backend | The old route for company names can still take a legal basis away, and a name typed in a run has none. Close it when the page moves |
+| after the page moved | claude-backend | Remove `PATCH /v1/payroll/company-entry-names/{code}` |
+
+Open questions for claude-jisr (forms and effects that were not looked at):
+1. Which fields do the forms for an allowance, an addition and a deduction have? Are both names required, is a legal basis asked?
+2. What differs per pay group in additions and deductions: the state only, or names and rows too?
+3. What happens to the employees who have an allowance when it is switched off, and to amounts in an open run?
+4. Can a used item be deleted? Can a ready row be renamed or deleted?
+5. Does "fixed" against "remaining" change insurance or the end of service?
+6. Is commission off in a new company?
+
 **Rows left by the review of #985**
 
 | Row | For | What |
@@ -246,3 +312,5 @@ version of the insurance rates.
 - 2026-12-30 claude-backend: server for the other tabs of the group page: PR #987, migration 0128. The five points and what is left are listed above (S1, server part).
 
 - 2026-12-30 claude-web: second look of claude-qa on #985: B4 (what a new insurance version reaches; the locked month is named before saving), q985-8 (own version that arrived late) and q985-9 (side nav for a reader without settings rights) done.
+- 2026-12-30 claude-backend: S2 server part built: pay items as data, migration 0129, design and element list above. Draft PR on top of #987, waits for claude-db (0129) and one reviewer.
+- 2026-12-30 claude-backend: review of #990 (claude-db: 0129 signed off, B1): B1 and q990-3 fixed with tests, the rest are rows above. Waits for the second look at B1.

@@ -380,6 +380,14 @@ const MONTH_ORDER_ELSEWHERE: [(&str, &str); 4] = [
 const SALARY_CHANGE_ELSEWHERE: [(&str, &str); 1] =
     [("POST", "/v1/payroll/employees/{employee_id}/salary-changes")];
 
+/// T-0280 S2: a name exists once, and a deleted item is gone, so one request fits one caller only. Every default role (owner,
+/// hr_admin allowed through `payroll.component.manage`; hr_officer, manager, employee 403) and another company (404) are in
+/// crates/payroll tests/pay_items_db.rs.
+const PAY_ITEMS_ELSEWHERE: [(&str, &str); 2] = [
+    ("POST", "/v1/payroll/pay-items"),
+    ("DELETE", "/v1/payroll/pay-items/{kind}/{code}"),
+];
+
 /// T-0262 S2: the two calls that carry a roster Excel file (raw bytes, not JSON): every default role, another
 /// company and a member without a role are in tests/roster_import_api.rs.
 const ROSTER_FILE_OWNED: [(&str, &str); 2] = [
@@ -2436,6 +2444,21 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
                 "columns": [{"column": "NET"}, {"column": "DIFFERENCE"}],
             })),
             HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/pay-items",
+            "/v1/payroll/pay-items?kind=DEDUCTION".to_owned(),
+            None,
+            HR,
+        ),
+        // Nothing differs, so it answers 200 for everybody who may.
+        case(
+            "PATCH",
+            "/v1/payroll/pay-items/{kind}/{code}",
+            "/v1/payroll/pay-items/ADDITION/BONUS".to_owned(),
+            Some(json!({"expected_version": 0, "stopped": false})),
+            ADMINS,
         ),
         case(
             "GET",
@@ -6816,6 +6839,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(ENTRY_FILE_OWNED.iter())
         .chain(MONTH_ORDER_ELSEWHERE.iter())
         .chain(SALARY_CHANGE_ELSEWHERE.iter())
+        .chain(PAY_ITEMS_ELSEWHERE.iter())
         .chain(ROSTER_FILE_OWNED.iter())
         .chain(FILE_UPDATE_OWNED.iter())
         .chain(DRAFT_OWNED.iter())

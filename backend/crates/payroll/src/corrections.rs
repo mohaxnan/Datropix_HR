@@ -40,7 +40,9 @@ use crate::calc::{
 use crate::correction_pdf;
 use crate::entry_names::{is_remembered, is_reserved_code, listed};
 use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, month_name};
-use crate::payslips::{CarriedLine, CarryReason, Payslip, free_names_of_lines, payslips_of};
+use crate::payslips::{
+    CarriedLine, CarryReason, PayComponentName, Payslip, free_names_of_lines, payslips_of,
+};
 use crate::runs::{
     self, EntryKind, PayrollRun, RunStatus, entries_of, free_names_of, lock_later_open,
     lock_status, mark_stale, months_of, name_lines,
@@ -981,6 +983,66 @@ async fn names_of(
         .collect())
 }
 
+/// `names_of` the lines of a correction with the names of its payslip (T-0280 S2): those frozen on it win, and an allowance
+/// the payslip does not have takes the name the company's list has now.
+fn with_payslip_names(
+    names: &HashMap<String, (String, String)>,
+    list: &HashMap<String, PayComponentName>,
+    on_payslip: &PayslipNames,
+) -> HashMap<String, (String, String)> {
+    let mut names = names.clone();
+    let added = list
+        .values()
+        .filter(|name| !on_payslip.codes.contains(&name.code));
+    names.extend(added.chain(&on_payslip.frozen).map(|name| {
+        let both = (name.name_ar.clone(), name.name_en.clone());
+        (name.code.clone(), both)
+    }));
+    names
+}
+
+/// The codes on the lines of a payslip, and the allowance names frozen on it.
+#[derive(Default)]
+struct PayslipNames {
+    codes: Vec<String>,
+    frozen: Vec<PayComponentName>,
+}
+
+/// [`PayslipNames`] of the corrected payslips, by run and employee.
+async fn payslip_names(
+    tx: &mut TenantTx,
+    stored: &[Stored],
+) -> Result<HashMap<(Uuid, Uuid), PayslipNames>, AppError> {
+    let runs: Vec<Uuid> = stored.iter().map(|c| c.run_id).collect();
+    let employees: Vec<Uuid> = stored.iter().map(|c| c.employee_id).collect();
+    type Row = (
+        Uuid,
+        Uuid,
+        Vec<String>,
+        sqlx::types::Json<Vec<PayComponentName>>,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT p.run_id, p.employee_id, ARRAY(SELECT line ->> 'code' FROM jsonb_array_elements(p.lines) AS line), \
+                COALESCE(p.facts -> 'component_names', '[]'::jsonb) \
+         FROM payroll_payslips p \
+         WHERE p.tenant_id = $1 \
+           AND (p.run_id, p.employee_id) IN (SELECT * FROM UNNEST($2::uuid[], $3::uuid[]))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&runs)
+    .bind(&employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the names on corrected payslips"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(run, employee, codes, frozen)| {
+            let frozen = frozen.0;
+            ((run, employee), PayslipNames { codes, frozen })
+        })
+        .collect())
+}
+
 /// A correction before it is stored.
 struct Built {
     seq: i32,
@@ -1081,6 +1143,12 @@ async fn build(
     by_hand.extend(typed.into_keys());
     let all: Vec<PayLine> = base.iter().chain(&right).cloned().collect();
     let names = names_of(tx, &all).await?;
+    let on_payslip = PayslipNames {
+        codes: payslip.lines.iter().map(|l| l.code.clone()).collect(),
+        frozen: payslip.facts.component_names.clone(),
+    };
+    let list = crate::components::current_names(tx).await?;
+    let names = with_payslip_names(&names, &list, &on_payslip);
     Ok(Built {
         seq,
         figures: figures(base, &right, &names),
@@ -1667,12 +1735,18 @@ async fn views(
         .cloned()
         .collect();
     let names = names_of(tx, &all).await?;
+    let list = crate::components::current_names(tx).await?;
+    let on_payslips = payslip_names(tx, &stored).await?;
+    let no_payslip = PayslipNames::default();
     stored
         .into_iter()
         .map(|c| {
             let settlements = settlements.remove(&c.id).unwrap_or_default();
             let (status, owed) = status_of(c.net_difference, c.cancel_reason, &settlements);
             let employee = people.get(&c.employee_id).cloned();
+            let on_payslip = on_payslips.get(&(c.run_id, c.employee_id));
+            let on_payslip = on_payslip.unwrap_or(&no_payslip);
+            let names = with_payslip_names(&names, &list, on_payslip);
             Ok(PayslipCorrection {
                 id: c.id,
                 run_id: c.run_id,

@@ -430,6 +430,9 @@ VALUES (:'tenant'::uuid, 'SAUDI_LEGACY', DATE '2000-01-01', 975, 1175, 150000, 4
 INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, effective_from)
 SELECT tenant_id, id, 'TRANSPORT', 'بدل نقل', 'Transport allowance', 50000, DATE '2026-01-01'
 FROM employees WHERE tenant_id = :'tenant'::uuid;
+-- T-0280 S2 (migration 0129): the rows above made their item in payroll_allowances; a ready type that is off.
+INSERT INTO payroll_ready_entry_types (tenant_id, kind, code, stopped_at)
+VALUES (:'tenant'::uuid, 'DEDUCTION', 'TRAFFIC_FINE', now());
 -- T-0180 (migration 0041): a remembered entry name.
 INSERT INTO payroll_entry_names (tenant_id, kind, name_ar, match_key)
 VALUES (:'tenant'::uuid, 'DEDUCTION', 'عجز تجريبي', 'عجز تجريبي');

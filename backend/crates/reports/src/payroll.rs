@@ -230,9 +230,13 @@ async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<PayrollRepo
     let codes: BTreeSet<&str> = by_component.iter().map(|c| c.code.as_str()).collect();
     let codes: Vec<String> = codes.into_iter().map(str::to_owned).collect();
     let labels = payroll::reporting::component_labels(&mut opened.tx, &codes).await?;
+    let frozen = payroll::payslips::free_names(&payslips);
     // A free name is already there: the one frozen on the payslips (T-0180).
     for component in by_component.iter_mut().filter(|c| c.name_ar.is_empty()) {
-        if let Some(label) = labels.get(&component.code) {
+        if let Some(name) = frozen.get(&component.code) {
+            component.name_ar.clone_from(&name.name_ar);
+            component.name_en.clone_from(&name.name_en);
+        } else if let Some(label) = labels.get(&component.code) {
             component.name_ar.clone_from(&label.name_ar);
             component.name_en.clone_from(&label.name_en);
         }
@@ -572,6 +576,7 @@ mod tests {
                 attendance_computed_to: None,
                 carried_forward: vec![],
                 sources: Vec::new(),
+                component_names: Vec::new(),
             },
             warnings: vec![],
             component_names: vec![],
