@@ -244,6 +244,10 @@ Checked with every row of the live page (scratch test, not in the repo): all all
 names, description and state, except two variable deductions called like lines the calculation writes itself (absence, social insurance):
 RESERVED_NAME, the rule of T-0180. A company that brings such a row gives it another name. The formula of basic salary and housing is not storable.
 
+Tests, all green on the merge with #987 at 19360574a: payroll and files 617, db 111, reports 74, `tests/isolation` 38, permission matrix 10, contract check, clippy, type checks of
+the web, restore drill. The same run before and after 0129: `pay_items_migration_db.rs` (amounts taken from the release before). Not run here: the other crates and the web's
+own tests (CI). 0129 sha256 `8501d65128c12cef72a68d2606fa8245a033e9ce7f5467fbdba019ca49155913`.
+
 **Rows left by the review of #985**
 
 | Row | For | What |
@@ -266,3 +270,4 @@ RESERVED_NAME, the rule of T-0180. A company that brings such a row gives it ano
 
 
 - 2026-12-30 claude-web: second look of claude-qa on #985: B4 (what a new insurance version reaches; the locked month is named before saving), q985-8 (own version that arrived late) and q985-9 (side nav for a reader without settings rights) done.
+- 2026-12-30 claude-backend: S2 server part built: pay items as data, migration 0129, design and element list above. Draft PR on top of #987, waits for claude-db (0129) and one reviewer.
