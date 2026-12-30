@@ -21,11 +21,12 @@ import { payrollApi } from '../payrollApi';
 import type { PayrollRun, RunAttendance } from '../payrollTypes';
 import { RunStatusBadge, useLegalEntities } from '../payrollUi';
 import { reopenedSinceSent } from '../reopen/reopenModel';
-import type { RunReturn } from '../ReturnedRun';
+import type { RunRequest, RunReturn } from '../ReturnedRun';
 import { Unread } from '../RunAttendanceBlock';
 import { type LoadedRunAttendance, reminderRefusalOf } from '../runAttendance';
 import { TrialBadge } from '../trial/TrialUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { ApprovalChip } from './ApprovalChip';
 import { PayNotes, type PayNotesOfRun } from './payNotes';
 import { RUN_STAGES_ID } from './RunDrawer';
 import { type SheetLook, sheetLookOf, stagesOf } from './runPageModel';
@@ -43,7 +44,7 @@ const stripClasses =
   '-mx-4 mb-6 flex min-h-14 flex-wrap items-center justify-between gap-x-8 gap-y-2 border-y border-border bg-muted px-4 py-2 outline-none md:-mx-8 md:px-8 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring';
 
 /** Across the page under its head: the stages of the run, what they do not tell, and what its attendance sheet is waiting for. */
-export function RunStages({ returned, groups, ...sheet }: SheetProps & { returned: RunReturn; groups: readonly PayGroup[] }) {
+export function RunStages({ returned, request, groups, ...sheet }: SheetProps & { returned: RunReturn; request: RunRequest; groups: readonly PayGroup[] }) {
   const { t } = usePayrollTranslation();
   const { run } = sheet;
   const stages = stagesOf(run);
@@ -69,6 +70,7 @@ export function RunStages({ returned, groups, ...sheet }: SheetProps & { returne
         </ol>
         <BesideStages run={run} groups={groups}>
           <RunState run={run} returned={returned} hasPay={stages.some(({ stage }) => stage === 'pay')} />
+          <ApprovalChip run={run} request={request} />
         </BesideStages>
       </div>
       <SheetChip {...sheet} />

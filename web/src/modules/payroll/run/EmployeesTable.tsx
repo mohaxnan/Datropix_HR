@@ -1,4 +1,4 @@
-import { ChevronDownIcon, PlusIcon, SearchIcon, UserXIcon, UsersIcon } from 'lucide-react';
+import { ChevronDownIcon, DoorOpenIcon, PlusIcon, SearchIcon, UserXIcon, UsersIcon } from 'lucide-react';
 import { Fragment, type ReactNode, Suspense, lazy, useId, useRef, useState } from 'react';
 import { Link } from '@/app/router';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { InlineMessage, Input, focusRingClasses } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
-import { useDateFormatters } from '@/lib/date';
+import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { PERMISSION } from '@/lib/permissions';
 import { useIsWide } from '@/lib/useIsWide';
 import { cn } from '@/lib/utils';
@@ -72,6 +72,8 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 import { hasDayChanges, paidDaysText } from '../WorkDays';
 import { allItems } from './allItems';
 import { AmountDrawer, type DrawerPerson } from './AmountDrawer';
+import { ColumnInfo, CutName, WholeName } from './ColumnHead';
+import { columnRule } from './columnRules';
 import { CustomiseDrawer } from './CustomiseDrawer';
 import { DifferencesDrawer } from './DifferencesDrawer';
 import { isLoanItem, takesLoan } from './loans/loanItems';
@@ -161,6 +163,7 @@ export function EmployeesTable({
   const pick = usePick();
   const directory = useRunDirectory();
   const dates = useDateFormatters();
+  const today = useTodayCivilDate();
   const comparison = useComparison(run);
   // The server's groups and sums (T-0235 slice 2 server); the columns of another run say nothing about this one.
   const grouping = named.status === 'ready' && named.data?.run_id === run.id ? named.data : null;
@@ -462,20 +465,34 @@ export function EmployeesTable({
   const scrolls = anyOpen || visible.some((id) => isFactColumn(id) || isItemColumn(id));
   const pinned = scrolls ? 'sticky start-0 z-10 border-e border-border' : '';
 
-  const sortable = (by: SortBy, label: string) => (wide ? <SortButton by={by} sort={sort} onSort={onSort} quiet={grouped}>{label}</SortButton> : label);
+  const sortable = (by: SortBy, label: ReactNode) => (wide ? <SortButton by={by} sort={sort} onSort={onSort} quiet={grouped}>{label}</SortButton> : label);
+  /** Why a column holds what it holds; on a phone the heads are off the screen. */
+  const ruleOf = (id: ColumnId) => (wide ? columnRule(id, run.day_rules) : []);
+  /** The sign is no part of the name that is read with every cell of the column. */
+  const headName = (id: ColumnId) => (ruleOf(id).length > 0 ? labelOf(id) : undefined);
+  const explained = (id: ColumnId, name: ReactNode) => {
+    const rule = ruleOf(id);
+    if (rule.length === 0) return name;
+    return (
+      <span className="inline-flex items-center gap-1 align-middle">
+        <ColumnInfo label={labelOf(id)} rule={rule} />
+        {name}
+      </span>
+    );
+  };
   const isGroup = (id: ColumnId): id is ItemGroup => id === 'allowances' || id === 'deductions';
   const head = (id: ColumnId) => {
     if (isItemColumn(id)) {
       return (
         <th key={id} scope="col" aria-sort={ariaSort(sort, id)} className={itemClasses}>
-          <span className="block text-xs">{t(`table.itemOf.${id.startsWith('EARNING') ? 'allowances' : 'deductions'}`)}</span> {sortable(id, labelOf(id))}
+          <span className="block text-xs">{t(`table.itemOf.${id.startsWith('EARNING') ? 'allowances' : 'deductions'}`)}</span> {explained(id, sortable(id, labelOf(id)))}
         </th>
       );
     }
     if (!isGroup(id)) {
       return (
-        <th key={id} scope="col" aria-sort={ariaSort(sort, id)} className={cn(isFactColumn(id) ? thClasses : moneyClasses)}>
-          {sortable(id, labelOf(id))}
+        <th key={id} scope="col" aria-label={headName(id)} aria-sort={ariaSort(sort, id)} className={cn(isFactColumn(id) ? thClasses : moneyClasses)}>
+          {explained(id, sortable(id, labelOf(id)))}
         </th>
       );
     }
@@ -522,6 +539,16 @@ export function EmployeesTable({
   };
 
   const leftOutHere = all.filter((payslip) => isLeftOut(payslip.employee_id)).length;
+  /** The last day of somebody whose service ended by the end of the month; null for everybody else. */
+  const lastDayOf = ({ employee_id: id, facts }: Payslip): string | null => {
+    const calculated = facts.employment?.last_day;
+    if (calculated && calculated < run.period_end) return calculated;
+    const recorded = directory.byId.get(id)?.end_date;
+    return recorded && recorded <= run.period_end ? recorded : null;
+  };
+  /** His service ended, the run does not pay him, and nothing was calculated for him: his amounts are no zeros but nothing at all. */
+  const isUnpaidLeaver = (payslip: Payslip) =>
+    isLeftOut(payslip.employee_id) && payslip.gross_amount === 0 && payslip.deduction_amount === 0 && lastDayOf(payslip) !== null;
   const joinedNow = (payslip: Payslip) => directory.byId.get(payslip.employee_id)?.hire_date?.slice(0, 7) === run.month;
   const checks: FilterCheck[] = [
     { name: 'entries', label: t('tools.filter.entries'), on: entriesNow, set: setEntriesOnly, off: knowsAdditions ? undefined : t('tools.filter.entriesOff') },
@@ -539,6 +566,7 @@ export function EmployeesTable({
     const noBank = known && payMethodOf(known) === 'NO_BANK_ACCOUNT' && !own.includes('NO_IBAN') && !factColumns.includes('payment') ? factOf(id, 'payment') : null;
     const days = payslip.work_days && hasDayChanges(payslip.work_days) && !factColumns.includes('workDays') ? daysOf(payslip) : null;
     const carried = carriedOf(payslip);
+    const lastDay = lastDayOf(payslip);
     return {
       money: money.map((code) => t(`money.short.${code}`)),
       general: [
@@ -547,6 +575,7 @@ export function EmployeesTable({
         ...(noBank ? [noBank] : []),
       ],
       facts: [
+        ...(lastDay ? [t('runPage.table.lastDay', { date: dates.civil(lastDay) })] : []),
         ...(days ? [days] : []),
         ...(carried.length > 0
           ? [`${t('carried.note')} ${formatSar(carriedTotal(carried))} ${t('common.sar')}${t('common.comma')}${carryReasons(carried).map(carryReason).join(t('carried.and'))}`]
@@ -559,11 +588,17 @@ export function EmployeesTable({
   const who = ({ payslip, name }: (typeof matching)[number]) => {
     const id = payslip.employee_id;
     const department = factColumns.includes('department') ? null : factOf(id, 'department');
+    const lastDay = lastDayOf(payslip);
     return (
       <>
         <span className="flex items-center gap-1.5">
           <PersonButton id={rowNameId(id)} name={name} onOpen={() => setPanel({ id, name })} />
           <RowNote name={name} notes={notesOf(payslip)} />
+          {lastDay ? (
+            <Badge tone="muted" icon={DoorOpenIcon}>
+              {t(lastDay < today ? 'runPage.table.ended' : 'runPage.table.ending')}
+            </Badge>
+          ) : null}
         </span>
         <span className={dense ? 'sr-only' : 'block text-xs font-normal whitespace-nowrap text-muted-foreground'}>
           <bdi id={rowCodeId(id)} dir="ltr">
@@ -761,10 +796,11 @@ export function EmployeesTable({
                         key={id}
                         data-column={id}
                         scope="col"
+                        aria-label={headName(id)}
                         aria-sort={ariaSort(sort, id)}
                         className={cn(gridHead, headSize, 'border-s border-b', isFactColumn(id) && 'text-start', summaryPin(id, summary), headTint(bandOf.get(id)))}
                       >
-                        {id === 'payslip' ? labelOf(id) : sortable(id, labelOf(id))}
+                        {id === 'payslip' ? labelOf(id) : isItemColumn(id) ? explained(id, <WholeName label={labelOf(id)}>{sortable(id, <CutName label={labelOf(id)} />)}</WholeName>) : explained(id, sortable(id, labelOf(id)))}
                         {id === 'deductionTotal' && bandOf.has('allowanceTotal') ? <span className="block text-xs font-normal text-muted-foreground"> {t('runPage.col.deductionHolds')}</span> : null}
                       </th>
                     ))}
@@ -776,6 +812,7 @@ export function EmployeesTable({
                     const person = { id: payslip.employee_id, name };
                     const add = addFor(payslip.employee_id, name);
                     const show = onShow(payslip.employee_id, name);
+                    const unpaidLeaver = isUnpaidLeaver(payslip);
                     /** A total with what is entered for it and not calculated yet; what it holds already is in the items beside it. */
                     const totalCell = (id: TotalColumn, kinds: readonly EntryKind[]) => {
                       const amount = totalAmount(id, payslip, sums);
@@ -801,6 +838,7 @@ export function EmployeesTable({
                           </Link>
                         );
                       }
+                      if (unpaidLeaver && id !== 'diff') return id === 'net' ? <NoPay>{leftOutBadge(payslip.employee_id)}</NoPay> : <NoPay />;
                       if (id === 'deductionTotal') return totalCell(id, ['DEDUCTION']);
                       if (isTotalColumn(id)) return totalCell(id, id === addsTo ? ['ADDITION', 'OVERTIME'] : []);
                       if (id === 'diff') {
@@ -895,6 +933,7 @@ export function EmployeesTable({
                     const person = { id: payslip.employee_id, name };
                     const add = addFor(payslip.employee_id, name);
                     const show = onShow(payslip.employee_id, name);
+                    const unpaidLeaver = isUnpaidLeaver(payslip);
                     const itemCell = (key: string, label: string) => {
                       const amount = amounts.get(key);
                       return (
@@ -918,6 +957,14 @@ export function EmployeesTable({
                       // A column of the full table only.
                       if (id === 'payslip') return null;
                       if (isFactColumn(id)) return <td key={id} className={tdClasses}>{(id === 'workDays' ? dayCount(payslip) : factOf(payslip.employee_id, id)) ?? '—'}</td>;
+                      if (unpaidLeaver && id !== 'diff') {
+                        return (
+                          <Fragment key={id}>
+                            <td className={moneyClasses}>{id === 'net' ? <NoPay>{leftOutBadge(payslip.employee_id)}</NoPay> : <NoPay />}</td>
+                            {isGroup(id) ? open[id].map((item) => <td key={item.key} className={itemClasses}><NoPay /></td>) : null}
+                          </Fragment>
+                        );
+                      }
                       if (isTotalColumn(id)) {
                         const amount = totalAmount(id, payslip, sums);
                         return <td key={id} className={cn(moneyClasses, 'font-semibold')}>{amount === undefined ? '—' : amountOf(person, id, labelOf(id), amount)}</td>;
@@ -954,7 +1001,7 @@ export function EmployeesTable({
                           <div className="flex items-start justify-between gap-1">
                             <PickOne person={person} picking={picking}>
                               {who(row)}
-                              <PhoneNet halalas={columns.net} />
+                              {unpaidLeaver ? null : <PhoneNet halalas={columns.net} />}
                               {/* Without the net column its sign stands here. */}
                               {visible.includes('net') ? null : leftOutBadge(payslip.employee_id)}
                             </PickOne>
@@ -1087,6 +1134,13 @@ export function EmployeesTable({
     </>
   );
 }
+
+/** The amount of somebody whose service ended and who gets nothing in this run: a dash, and with the net the word that says why. */
+const NoPay = ({ children }: { children?: ReactNode }) => (
+  <span className="inline-flex items-center gap-2 font-normal text-muted-foreground">
+    —{children}
+  </span>
+);
 
 /** Everybody, those the run pays, and those it leaves out; each with its number. */
 function PeopleTabs({ tab, onTab, counts }: { tab: PeopleTab; onTab: (next: PeopleTab) => void; counts: Record<PeopleTab, number> }) {

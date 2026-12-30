@@ -288,7 +288,7 @@ describe('the bank file and the sheet', () => {
     unmount();
 
     open(api, PAYROLL_PATHS.run(api.run.id));
-    expect(await screen.findByRole('link', { name: 'صرف الرواتب' })).toHaveAttribute('href', PAYROLL_PATHS.payments(api.run.id));
+    expect(await screen.findByRole('link', { name: 'الانتقال للدفع' })).toHaveAttribute('href', PAYROLL_PATHS.payments(api.run.id));
     expect(within(screen.getByRole('list', { name: 'مراحل المسير' })).getAllByRole('listitem').at(-1)).toHaveTextContent(/صُرف لبعضهم/);
     // From the run page: the bank file dialog, for everybody, with its choices (T-0244 S9a).
     await runAction(user, 'ملف البنك (حماية الأجور)');
@@ -316,7 +316,7 @@ describe('the bank file and the sheet', () => {
     const offered = await runActions(user);
     expect(offered).toContain('كشف تسليم الرواتب');
     expect(offered).not.toContain('ملف البنك (حماية الأجور)');
-    expect(screen.queryByRole('link', { name: 'صرف الرواتب' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'الانتقال للدفع' })).toBeNull();
   });
 });
 

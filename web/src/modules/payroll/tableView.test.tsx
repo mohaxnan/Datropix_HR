@@ -239,13 +239,13 @@ describe('sorting', () => {
     const byCode = page.names();
     const net = () => screen.getByRole('columnheader', { name: 'الصافي' });
     const amounts = () => page.names().map((id) => page.slips.find((slip) => slip.employee_id === id)!.net_amount);
-    await user.click(within(net()).getByRole('button'));
+    await user.click(within(net()).getByRole('button', { name: 'الصافي' }));
     expect(net()).toHaveAttribute('aria-sort', 'descending');
     expect(amounts()).toEqual([...amounts()].sort((a, b) => b - a));
-    await user.click(within(net()).getByRole('button'));
+    await user.click(within(net()).getByRole('button', { name: 'الصافي' }));
     expect(net()).toHaveAttribute('aria-sort', 'ascending');
     expect(amounts()).toEqual([...amounts()].sort((a, b) => a - b));
-    await user.click(within(net()).getByRole('button'));
+    await user.click(within(net()).getByRole('button', { name: 'الصافي' }));
     expect(net()).not.toHaveAttribute('aria-sort');
     expect(page.names()).toEqual(byCode);
   });

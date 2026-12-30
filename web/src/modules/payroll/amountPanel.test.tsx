@@ -151,7 +151,7 @@ describe('the table as Excel', () => {
     const page = await setup([{ who: 0 }]);
     await toggleColumns(page.user, 'الأساسي', 'الجنسية');
     await page.user.click(within(screen.getByRole('table')).getByRole('button', { name: 'الخصومات بندًا بندًا' }));
-    await page.user.click(within(screen.getByRole('columnheader', { name: /^الصافي/ })).getByRole('button'));
+    await page.user.click(within(screen.getByRole('columnheader', { name: /^الصافي/ })).getByRole('button', { name: /^الصافي/ }));
     await filterBy(page.user, 'تحويل بنكي');
     const onScreen = [...document.querySelectorAll('tr[data-employee]')].map((one) => one.getAttribute('data-employee'));
     expect(onScreen.length).toBeLessThan(page.paid.length);

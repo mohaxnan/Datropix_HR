@@ -199,7 +199,7 @@ describe.each(GROUP_ROLES)('the role %s in one group', (role) => {
     const actions = (await runActions(user)).join();
     expect(actions.includes('ملف البنك')).toBe(rights.exports);
     expect(actions).not.toContain('تقرير');
-    await user.click(screen.getByRole('link', { name: /^صرف الرواتب/ }));
+    await user.click(screen.getByRole('link', { name: /^الانتقال للدفع/ }));
     await screen.findByText('سجّل هنا من دفعت لهم. النظام لا يحوّل أي مبلغ.');
     expect(screen.queryAllByRole('button', { name: /^سجّل الصرف/ }).length > 0).toBe(rights.pays);
     expect(screen.queryByRole('button', { name: /^اجعله مع الراتب القادم/ })).not.toBeInTheDocument();

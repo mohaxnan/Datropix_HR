@@ -1,0 +1,187 @@
+import { todayCivilDate } from '@datropix/date-utils';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { MOCK_COLLEAGUE, createApprovalsDb, createApprovalsHandlers } from '@/mocks/approvalsHandlers';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { type PayrollDb, calculate, createPayrollDb, createPayrollHandlers, linkPayrollApprovals, sendRun } from '@/mocks/payrollHandlers';
+import { createPeopleDb } from '@/mocks/peopleData';
+import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { monthOf } from '@/modules/leave/leaveModel';
+import { renderScreen } from '@/test/fakeApi';
+import { PayrollRunPage } from '../PayrollRunPage';
+import { formatSar } from '../payrollModel';
+import type { PayrollRun, Payslip } from '../payrollTypes';
+import { CutName } from './ColumnHead';
+import { columnRule } from './columnRules';
+import { rowNote } from './runPageTestKit';
+
+// What was seen on the live reference and our page did not have (T-0278 S9).
+vi.setConfig({ testTimeout: 40_000 });
+
+const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
+const TABLE = { name: /^(رواتب الموظفين في هذا المسير|Employee pay in this run)/ };
+
+beforeEach(() => {
+  window.localStorage.clear();
+  vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+  );
+});
+afterEach(() => vi.restoreAllMocks());
+
+function setup(change: (slip: Payslip, run: PayrollRun, db: PayrollDb) => void = () => {}, reason?: 'NO_CONTRACT') {
+  const people = createPeopleDb({ count: 5 });
+  const db = createPayrollDb({ people });
+  const run = db.runs.find((one) => one.month === monthOf(todayCivilDate()))!;
+  db.entryNames.push({ code: 'NAME_A', kind: 'ADDITION', name_ar: 'بدل العمل في المواقع البعيدة عن المدينة', name_en: null, listed: false });
+  calculate(db, run);
+  const slip = db.payslips.get(run.id)![0]!;
+  change(slip, run, db);
+  const exclusions = http.get('*/v1/payroll/runs/:id/exclusions', () =>
+    HttpResponse.json({
+      run_id: run.id, month: run.month, status: run.status, total: 1,
+      groups: [{ reason, count: 1, people: [{ employee: { employee_id: slip.employee_id, employee_code: slip.employee_code }, hold_id: null, net_amount: 0, held_amount: null, given_back: false }] }],
+    }),
+  );
+  const client = createMockApiClient([...(reason ? [exclusions] : []), ...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
+  return { run, slip, show: (locale: 'ar' | 'en' = 'ar') => renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: HR, locale }) };
+}
+const table = async () => within(await screen.findByRole('table', TABLE));
+const rowOf = (slip: Payslip) => document.querySelector<HTMLElement>(`[data-employee="${slip.employee_id}"]`)!;
+const cellOf = (slip: Payslip, column: string) => {
+  const heads = [...document.querySelectorAll('[data-column]')].map((head) => head.getAttribute('data-column'));
+  return rowOf(slip).children[heads.indexOf(column) + 1]!;
+};
+/** The employment as the server sends it, ending on this day of the month. */
+const endOn = (slip: Payslip, run: PayrollRun, last: string) => {
+  slip.facts.employment = { first_day: run.period_start, last_day: last, monthly_wage: slip.gross_amount };
+};
+
+describe('the sign in the head of a column', () => {
+  it('says how the column is worked out, by pointer and keyboard, and is no part of its name', async () => {
+    const { user } = setup().show();
+    const page = await table();
+    const net = page.getByRole('columnheader', { name: 'الراتب الصافي' });
+    const sign = within(net).getByRole('button', { name: 'كيف يُحسب عمود الراتب الصافي' });
+    fireEvent.focus(sign);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('ناقص كل الخصومات');
+    fireEvent.blur(sign);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    await user.click(within(document.querySelector<HTMLElement>('[data-column="workDays"]')!).getByRole('button', { name: /^كيف يُحسب/ }));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('الأيام المخصومة يدويًا');
+    // Pressing it sorts nothing.
+    expect(document.querySelector('[data-column="workDays"]')).not.toHaveAttribute('aria-sort');
+    expect(document.querySelectorAll('[data-column-info]')).toHaveLength(3);
+  });
+
+  it('follows the rule the run is calculated with, and claims nothing the server does not say', () => {
+    const rules = { day_basis: 'DAYS_30', proration: 'CALENDAR_DAYS', joiner_difference: 'IN_PAY' } as const;
+    const basic = (day_rules: PayrollRun['day_rules']) => columnRule('EARNING:BASIC', day_rules);
+    expect(basic(rules)).toContain('part.calendar');
+    expect(basic({ ...rules, proration: 'DAY_BASIS' })).toContain('part.thirty');
+    expect(basic({ ...rules, proration: 'DAY_BASIS', day_basis: 'CALENDAR_DAYS' })).toContain('part.calendar');
+    expect(basic({ ...rules, proration: 'DAYS_BEFORE_JOINING' })).toContain('part.beforeJoining');
+    expect(basic({ ...rules, joiner_difference: 'OWN_LINES' })).toContain('basic.ownColumn');
+    expect(basic(rules)).not.toContain('basic.ownColumn');
+    expect(basic(undefined)).toEqual(['basic.full', 'basic.unpaidDays']);
+    expect(columnRule('EARNING:JOINER_DIFFERENCE_BASIC', rules)).toEqual(['joiner.basic', 'part.calendar']);
+    expect(columnRule('EARNING:HOUSING', rules)).toEqual([]);
+  });
+});
+
+describe('a long name in a head', () => {
+  it('is whole for a screen reader, and shown whole at the focus when it is cut', async () => {
+    setup().show();
+    await table();
+    const long = 'بدل العمل في المواقع البعيدة عن المدينة';
+    const sort = await screen.findByRole('button', { name: long });
+    fireEvent.focus(sort);
+    // Nothing is cut: nothing to add.
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    fireEvent.blur(sort);
+    vi.spyOn(sort.querySelector('[data-cut-name]')!, 'scrollWidth', 'get').mockReturnValue(300);
+    fireEvent.focus(sort);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(long);
+  });
+
+  it('never loses the number that tells two items of one name apart', () => {
+    const { container } = render(<CutName label="حافز المبيعات (2)" />);
+    expect(container.querySelector('[data-cut-name]')).toHaveTextContent(/^حافز المبيعات$/);
+    expect(container).toHaveTextContent('حافز المبيعات (2)');
+  });
+});
+
+describe('somebody whose service ended', () => {
+  it('keeps his amounts while the run pays him, with the chip and his last day', async () => {
+    const { slip, show } = setup((one, run) => endOn(one, run, run.period_start));
+    const { user } = show();
+    await table();
+    const row = rowOf(slip);
+    expect(within(row).getByText(slip.facts.employment!.last_day < todayCivilDate() ? 'تم إنهاء خدمته' : 'ستنتهي خدمته')).toBeInTheDocument();
+    expect(cellOf(slip, 'net')).toHaveTextContent(formatSar(slip.net_amount));
+    expect(cellOf(slip, 'EARNING:BASIC')).not.toHaveTextContent('—');
+    expect(await rowNote(user, row)).toHaveTextContent('آخر يوم في خدمته');
+    expect(screen.getAllByText(/^(تم إنهاء خدمته|ستنتهي خدمته)$/)).toHaveLength(1);
+  });
+
+  it('has dashes when the run does not pay him and nothing was calculated', async () => {
+    const { slip, show } = setup((one, run) => {
+      endOn(one, run, run.period_start);
+      Object.assign(one, { lines: [], gross_amount: 0, deduction_amount: 0, net_amount: 0, employer_contribution: 0 });
+    }, 'NO_CONTRACT');
+    show();
+    await table();
+    expect(cellOf(slip, 'net')).toHaveTextContent('—مستبعد');
+    expect(rowOf(slip)).not.toHaveTextContent('0.00');
+    expect(cellOf(slip, 'EARNING:BASIC')).toHaveTextContent(/^—$/);
+  });
+
+  it('somebody left out who did not leave keeps his zeros; a leaver with deductions keeps his amounts', async () => {
+    const empty = { lines: [], gross_amount: 0, deduction_amount: 0, net_amount: 0, employer_contribution: 0 };
+    const stays = setup((one) => void Object.assign(one, empty), 'NO_CONTRACT');
+    const { unmount } = stays.show();
+    await table();
+    expect(cellOf(stays.slip, 'net')).toHaveTextContent('0.00');
+    unmount();
+    const owes = setup((one, run) => {
+      endOn(one, run, run.period_start);
+      one.deduction_amount = one.gross_amount;
+      one.net_amount = 0;
+    }, 'NO_CONTRACT');
+    owes.show();
+    await table();
+    expect(cellOf(owes.slip, 'EARNING:BASIC')).not.toHaveTextContent('—');
+  });
+});
+
+describe('the chip of the approval', () => {
+  it('counts who approved, shows their initials, and opens the steps', async () => {
+    const people = createPeopleDb({ count: 4 });
+    const payroll = createPayrollDb({ people });
+    const approvals = createApprovalsDb({ withRequests: false });
+    linkPayrollApprovals(payroll, approvals);
+    const client = createMockApiClient([...createPeopleHandlers(people), ...createPayrollHandlers(payroll), ...createApprovalsHandlers(approvals)]);
+    const run = payroll.runs.find((candidate) => candidate.status === 'DRAFT')!;
+    calculate(payroll, run);
+    const before = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: HR });
+    await table();
+    expect(screen.queryByRole('button', { name: /^اعتمده/ })).toBeNull();
+    before.unmount();
+
+    sendRun(payroll, run);
+    const waiting = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: HR });
+    await waiting.user.click(await screen.findByRole('button', { name: 'اعتمده 0 من 1' }));
+    expect(within(await screen.findByRole('dialog', { name: 'اعتمده 0 من 1' })).getByText('بانتظاره')).toBeInTheDocument();
+    expect(document.querySelectorAll('[data-approver]')).toHaveLength(0);
+    waiting.unmount();
+
+    const request = approvals.requests.at(-1)!;
+    approvals.me = MOCK_COLLEAGUE;
+    await client.POST('/v1/approvals/requests/{request_id}/decision', { params: { path: { request_id: request.id } }, body: { decision: 'APPROVE', comment: null, activation: request.activation } });
+    renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: HR });
+    expect(await screen.findByRole('button', { name: 'اعتمده 1 من 1' })).toBeInTheDocument();
+    expect(document.querySelectorAll('[data-approver]')).toHaveLength(1);
+  });
+});

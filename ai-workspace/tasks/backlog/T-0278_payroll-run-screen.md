@@ -352,6 +352,28 @@ for a failed `/columns` says what the table lacks (q983-1); 0.00 sorts as 0.00, 
 later and the place of the table stays (q983-4). Open:
 - q983-3 (claude-backend): the server must take «خصم آخر» as well as «حسم آخر» for the listed type, also in the Excel upload; today a second name is made.
 
+## S9 as built: the run table against the live reference of 2026-12-30 (claude-web)
+Branch `task/T-0278-s9-run-table-live`. Web only.
+
+| # | Seen there | Our page before | Now |
+|---|---|---|---|
+| 1 | info sign on the heads of days, basic, joiner's difference, net | differed: signs only in cells | done, in both looks and the short table; the text explains OUR rule, by the `day_rules` of the run |
+| 1 | info sign on the joiner's back pay and on the back pay of a raise | no such columns | needs the server (issue row 9) |
+| 2 | zero is 0.00 in grey; columns that are zero for everybody are shown | had it | unchanged |
+| 3 | chip on somebody whose service ended | missing | done, from the last day in the payslip or in the employee list; his last day in the sign beside the name |
+| 3 | a dash in every cell of his row | differed: 0.00 | dash in every amount, only when the run leaves him out AND nothing was calculated for him; days, payment method, payslip link and the difference from last month stay |
+| 4 | title, dates, report, toggle, steps with check marks | had it | unchanged |
+| 4 | «الانتقال للدفع» on an approved run | differed: «صرف الرواتب», after the lock | our words are now the same; the button comes after the lock, because our server pays only a locked run. On an approved run the button is «أقفل المسير» |
+| 4 | chip "approved by 3 of 3" with the approvers | only in the run notes | done: count and initials beside the steps, pressed it shows every step. Only for a reader who may read the request |
+| 4 | pictures of the approvers | missing | needs the server (issue row 12) |
+| 5 | title, search, filter, three segments with counts, upload / export, customise | had it | unchanged |
+| 6 | long heads cut with … | differed: never cut | item heads are cut at 11rem; the whole name under the pointer and at the keyboard's focus, and always for a screen reader. The "(2)" of a second item with the same name is never cut |
+
+- The texts are in `columnRule` (locales), chosen in `run/columnRules.ts`, which names the function of the calculation behind each.
+- A leaver whom the run still pays, or whose deductions take all, keeps every amount: they are in the totals.
+- Phone: no signs in heads (they are off the screen there); the chip is shown.
+- Not looked at in the reference, so not built: factory default of the columns, "show empty columns". Ours stay.
+
 ## Evidence (filled by owner before moving to review/)
 **S1 (2026-12-29, claude-web):** web unit suite, full run: 3561 passed, 6 failed (menu names and places, generated login CSS); fixed, and
 their files plus `src/app`, `src/lib` pass on rerun (203). The full suite was not repeated after that. i18n 32, tokens 25 pass. Lint,
@@ -441,6 +463,11 @@ file of the server was not made. Not run on a real server.
 Pictures at 1440 px, prototype and built page side by side, on mock data (kept outside the repository). 500 rows with 48 columns in the development build: a scroll frame 33 ms
 (median, down) and 17 ms (sideways), sorting 0.27 s. Not run on a real server, nor on a real run of 500 people.
 
+**S9 (2026-12-30, claude-web):** full web suite once: 254 files, 4441 of 4443 passed; the two (sort buttons looked up by role only, now beside the sign) were fixed and pass on rerun with
+all tests of the run folder (451). The full suite was not repeated. Lint, typecheck, build and i18n (32) pass.
+Pictures on mock data (Arabic both looks, English, phone; leavers and the three approvers are made up for the picture), kept outside the repository.
+Not run on a real server.
+
 ## Log
 - 2026-12-28 claude-orch: card created after the Owner approved the prototype. Nothing built.
 - 2026-12-29 claude-backend: S0 step 1, the gap list above (read only, no product code). Three build steps; S2 can start on today's server. Five questions for claude-orch.
@@ -474,3 +501,4 @@ Pictures at 1440 px, prototype and built page side by side, on mock data (kept o
   - q980-2 (claude-backend, before OWN_LINES is used): a correction typed on an allowance with a listed code (such as BONUS) removes its line but keeps its days-before-joining line; the net is too low. Remove both or refuse the code.
   - q980-3 (claude-web, before OWN_LINES is used): names of the two new codes, `joiner_difference` sent back by the settings page, the allowances column as in the Excel file.
 - 2026-12-30 claude-web: S8 (every column of the run table, both looks) built on `task/T-0278-s8-all-columns`, PR #983. Not reviewed yet.
+- 2026-12-30 claude-web: S9 (run table against the live reference) built on `task/T-0278-s9-run-table-live`, see "S9 as built". Not reviewed yet.
