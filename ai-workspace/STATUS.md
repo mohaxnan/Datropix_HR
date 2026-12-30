@@ -3,7 +3,7 @@
 > Only claude-orch edits this file (after every phase change, assignment change, or Owner decision).
 > Every other file links here instead of repeating the current phase.
 
-**Last updated:** 2026-12-29 by claude-orch (merged: T-0278 S1 page frame #954 and S2 run page #955, T-0279 S1 loan skips on the server #951, migration 0124; #960 and #961 put the menu, colours and pages outside payroll back)
+**Last updated:** 2026-12-30 by claude-orch (merged since 12-29: people and amounts, entry history #966, loans in the run #971, #972, #975, #979, landing page #973, run tools #974, salary from a date #970, payroll settings menu and groups #976, #977, edit salary from the run #978, joiner difference #980, side menu #981)
 **Project location:** `~/dev/Datropix_HR` on the Owner's Mac since 2026-12-27 (before: `C:\dev\Datropix_HR`) (outside any cloud-synced folder). Private companion repo: see PRIVATE-REPO.md.
 
 ---
@@ -87,28 +87,31 @@ main has migrations **0001–0124** without gaps.
 **First work after the reset, in this order:**
 First of all, check item 1 (CI on main).
 
-0. **T-0278 (payroll run screen) and T-0279 (loan schedule), before everything below.** The Owner approved the run on 2026-12-28, loans and
-   payroll settings on 2026-12-29, and asked to go on up to 70 % of the weekly usage. Merged on 2026-12-29: T-0278 S1 (#954), S2 (#955),
-   T-0279 S1 (#951). S2 polish (#957). **Owner, 2026-12-29: the new design belongs only to the payroll screens agreed with him.** #954 had changed the
-   whole program; #961 put everything outside `/payroll/**` back to 600c95a40, and payroll keeps the new look through its own theme scope. Next page
-   for the Owner: the payroll landing page (T-0278 S5), before S3 and S4. Open: T-0278 S0 Step 1 (#956, code
-   complete, not reviewed; its payroll, isolation and api suites count only when CI is green). From 2027-01-02, in this order: the small loan fix
-   (rows qa29-1, qa29-2, l951-1), q953-2 with its corrections (`task/T-0116-unpaid-days-cap`), the rest of the button check (row qa29-8), T-0278 S3. **T-0280 (payroll settings)** comes next: its law check and ADR beside T-0278, its pages after T-0278 S1. Scope = the acceptance list named in the cards, line by line; the Owner sees
-   each slice in the demo. Items 1–8 follow, or run beside it only where they do not touch the payroll or loan files.
+0. **Payroll to full parity: T-0278, T-0279, T-0280, T-0281, before everything below.** The Owner approved the run, the loans and the payroll settings, and said on
+   2026-12-30 that the run with the loans inside it is the measure for the rest. The new design belongs only to the payroll screens agreed with him; the side menu (T-0281) is the
+   one part that changed everywhere. Weekly limit 80 %, orderly stop from 78 %. In this order after the reset:
+   - q979-7 (untrue sentence on a trial run), then q980-2 and the web part of the joiner difference (q980-3). Nobody sets OWN_LINES before both are merged.
+   - T-0279 S3: loans in the employee file with guarantors, new loan, settlement (private cheat sheet of 2026-12-30).
+   - Server work for pay groups: `current_pay_group_id` / `expected_pay_group_id` first (q976-1), then cut-off day, pay day, currency, sharing, approval path, responsible people.
+   - The approved words on the server (q979-9), upload month and last upload (q974-10, -11), landing search by employee, several loan changes in one call.
+   - T-0280 S2 to S5, the phone table (rr30-2), joiner back pay and the raise inside a month (q970-10, -15), q953-2 with its corrections.
+   Demo: main at 349b085c7 (with #981, without #980), migration 0125; salary change saved, recalculated and set back there on 2026-12-30, amounts right.
+   Scope = the acceptance list named in the cards. A slice gets a run against the real server before the Owner sees it in the demo. Items 1–8 follow, or run beside it only where
+   they do not touch the payroll or loan files.
 1. Check that CI on main passed in full on its last commit.
 2. One run against the real server, with pictures, of the pages that were only seen on mocks: exit lines (#936), Excel update with a
    file saved by Excel itself (#941), step record (#942), letter kinds with a real Arabic and English preview (#943). No customer
    uses them before that.
 3. T-0152 web: reversal of a payment, texts for the two new warnings (they show as bare codes until then), the seen amounts. With
    rows s945-1, q945-1, q945-3.
-4. T-0253 S2 part B (**0127**): half-day leave in sheet mode, then the switch. The decisions are in the card; the rows marked
+4. T-0253 S2 part B (**0128**): half-day leave in sheet mode, then the switch. The decisions are in the card; the rows marked
    "before the half-day switch is turned on" come first.
 5. T-0176: audience picker (w176-1) with S4 (request dialog), s943-1 and u943-1; q916-6 (server) before the numbering page.
 6. Resignation: rows s939-1..3, q939-1, q939-2, b257-1, the screens and T-0276. Then lift `NOT_READY_KINDS`. The kind stays off until then.
 7. T-0151 S3: completeness per employee and the filter "what is missing" (server, then web).
 8. Row q942-2: cancelling somebody else's request. T-0265 mobile part.
 
-**Migration numbers:** 0124 is merged (#951) · 0125 T-0278 S0 salary from a date (#970) · 0126 T-0264 S5 · 0127 T-0253 S2 part B · next free 0128. A number goes to work that is close to merging, never to a slice nobody has started.
+**Migration numbers:** 0125 (#970) and 0126 (#980) are merged · 0127 T-0264 S5 · 0128 T-0253 S2 part B · next free 0129. A number goes to work that is close to merging, never to a slice nobody has started.
 
 Building follows `phases/ROADMAP_CORE_HR.md`. Owner questions #36 and #37 are still open.
 

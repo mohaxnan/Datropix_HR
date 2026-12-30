@@ -4127,6 +4127,93 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - qa29-10: DONE (branch `task/T-0116-ci-node-split`): `node` = lint + typecheck + build, `node-test` = the tests in 2 Vitest shards; `ci-gate` needs both, no test dropped.
   - qa29-11 (claude-web, with the web part of #956): sentence (ar / en), icon and link for the notice ATTENDANCE_SHEET_REMINDER; cost view, reminder button and
     totals of the people in the run on the run page. The cost counts only the people the run pays (claude-orch, as built in #956).
+- Reviews of #956, #964, #965 and #966 (T-0278 server steps 1 to 3, landing page), 2026-12-29, all approved:
+  - q956-1 (claude-backend, `month.rs`): with a review by chain the month page names those who can confirm the sheet, the run page those who decide the review.
+    The attendance step uses `sheet::waits_for` too.
+  - q956-2 (claude-backend or claude-web): while the days of the sheet are not over, `waits_for` names people although nobody can confirm yet, and a press answers NOT_OVER.
+  - q956-3 (claude-web, with qa29-11): the cost leaves out the employer's share of a person whose salary is held. The label says it is the cost of the people paid in
+    this run; `change.*` compares totals and never stands beside it.
+  - q964-6 (claude-web): `useLegalEntities` reads at most 50 entities. Entities after that have no name and so no start button on the landing page, without a message; a link
+    to a group of such an entity says "does not exist or is turned off". Read all pages.
+  - q965-1 (claude-backend, then claude-web): the landing page cannot switch to `months/overview` alone: groups that are off but have a run in the month are missing, and nothing
+    tells of a later run or of a month never run. Add the fields, or keep those reads beside it.
+  - q966-1 (claude-backend, **small, next**): `GET /v1/me/payslips/{run_id}` also returns `facts.sources` (ids of the employee's own records), against the contract. Empty it in
+    `get_own`, with a test.
+  - q966-2 (claude-db): with a generic plan `audit::history::removed_since` can use `audit_events_time` and read every audit row since the run was created (240 ms for 300,000).
+  - q966-3 (claude-security): the reason of an entry is free text in an append-only log; the retention rules must cover it. (The hint on the page is in T-0278 S3.)
+  - q966-4 (claude-qa): tests: a deleted entry of the same person in another run stays out of the history; a deletion row of the first format (no `after`) is read; a stale PATCH
+    or DELETE with a reason leaves no event.
+  - q966-5 (claude-backend): joining two names writes no event for the entry; one unreadable deletion row makes the whole history answer 500.
+- Review of #967 and #968 (T-0278 S3), 2026-12-29. Blocking finding (decimal comma) and q967-1 to -4, q967-6, q968-1 go back into the two PRs. Left:
+  - q967-5 (claude-backend, claude-web): amounts from an Excel file have no reason in the history. Take the note column, or ask for one reason for the file.
+  - q967-7 (claude-web, **next**): the general add form (the only one on a phone) does not show the amount that will be saved; the drawer of one item does.
+  - q967-8 (claude-web, claude-ux, **next**): on a phone the table has no row menu and opens other dialogs: history of an amount and "stop salary" cannot be reached.
+  - q967-9 (claude-web): the "not calculated yet" mark can stand partly under the fixed net column until the table is scrolled.
+  - Run on a real server (evidence outside the repo, 2026-12-29_s3-real): amounts typed and stored agree to the halala, both views, summary and database agree. Not
+    checked: saving an edit or a deletion on a phone, files, Excel, two people on one amount, giving held pay back.
+  - q969-1 (claude-web, low, review of #969): the test tab of the request designer ignores the errors of `toAnswers`, so a refused amount is left out of the test silently.
+  - q969-2 (claude-web, low): a number pasted with an invisible direction mark is refused; the hint of the leave adjustment holds one before `-1`, so its example cannot be copied.
+- Review of #970 (salary change from a date, migration 0125 signed off by claude-db), 2026-12-29. q970-1, -2, -4, -5, -7 go into the PR. Left:
+  - q970-3 (claude-backend, **before a customer**): an end-of-service settlement already sent or approved is not marked for a new calculation after a salary change on or before
+    the last working day. Contract edits have the same gap.
+  - q970-6 (claude-db): `contract_pay_changes.history_event_id` is tied to the tenant, not to the same employee.
+  - q970-8 (claude-web, with the "edit salary" entry): the renewal form is filled with today's pay, the server renews with the pay of the last day; a sentence for
+    PAY_CHANGED_FROM_DATE in the contract form.
+  - q970-9 (claude-qa): tests for reopening or correcting a locked month after a later change, and for a salary change at the same moment as a contract edit or renewal.
+  - q970-10 (claude-orch, then claude-backend): a salary change inside a month, and one dated in a month already paid, may need lines of their own on the run (a raise
+    adjustment and a proration difference) instead of only a new basic amount. Seen so far: such lines exist; how the amount is worked out is not known yet. Decide after the
+    live look; until then the rule of #970 stays (the whole month is paid by what is in force on the last paid day).
+  - q970-11 (claude-backend / claude-web; the reviewer's comment calls it the same): changes recorded after a contract's end are hidden, but come back when the end is moved
+    later. Tell the user when that happens.
+  - q970-13 (claude-backend): when the name of an allowance was joined with another one (its code changes), a later end recorded under the old code is not recognised.
+  - q970-14 (claude-backend, then claude-web, soon): an allowance with a last day of its own loses that day when it is taken away and given back from the same date; it is then
+    open-ended and can overpay. Keep the old last day or ask for it. The answer shows `effective_to: null`.
+  - q970-15 (claude-backend, then claude-web; with q970-10 and T-0250 S2): somebody who joins inside the month is paid by the days worked, but the run shows only the reduced
+    pay. Parity needs the full month's pay, the difference for the days before joining as a line and column of its own, and a setting per group: own line or in the salary.
+    Somebody who joins after the cut-off day is paid in the next run, with the days owed; that needs the cut-off day (T-0250 S2). Labels, options and the day count wait for
+    the live look. An import of runs from another system must not read the difference line as the salary.
+    Day count to offer (rule known 2026-12-29, basic pay only): difference = basic x days before joining / 30, and work days shown = 30 minus those days, in a 31-day month
+    too. Our `DAY_BASIS` with 30 pays employed days / 30, so somebody who joins on the 16th of a 31-day month gets 16 / 30 with us and 15 / 30 by that rule: a third value
+    of the proration setting, not a silent change of today's two. February and the 31st as joining day need a written rule before the build. Three columns, for basic pay and
+    for allowances: joiner difference, joiner's back pay, raise adjustment.
+  - A new tenant table also needs a row in the restore-drill seed (infra/monitoring/restore-drill/synthetic-seed-tenant.sql).
+- Real-server run of main 340303dff, 2026-12-30 (QA stack, 47 people): no wrong money; page, API and database agree to the halala. F1, F3, F4 and F6 to F12 go to
+  task/T-0279-s2d-real-run-fixes. Open:
+  - rr30-2 (claude-web): on a phone the run shows the older table: loans cannot be opened or changed, no customise, and the row menu has only details, profile and stop salary.
+  - rr30-5 (claude-backend, then claude-web): a reader without `payroll.run.export` gets the salary Excel and the payslip PDFs, but 403 on the summary PDF, which names nobody.
+    Decision of claude-orch: every file with people's pay needs `payroll.run.export`; one's own payslip stays as it is.
+  - rr30-11 (claude-backend): the summary PDF counts 47 people where the page says 46 (one left out).
+- Review of #976 (T-0280 S1 web), 2026-12-30, approved at 75cdc6b4; q976-1 to -11 go back to the PR. Open:
+  - q976-12 (claude-backend): group names and calculation settings carry no version, so the last save wins silently.
+  - q976-1, rest (claude-backend, first of the group server work): the page cannot see that somebody moved to a group whose run is not calculated yet, so removing takes him out of
+    it. `current_pay_group_id` on the members read and `expected_pay_group_id` checked by the server when placing.
+  - The payroll strings file is at 490 of 500 kB: split it before the next payroll slices (claude-web).
+  - Server parts missing for the group pages (claude-backend, with T-0250 S2 to S4): cut-off day, pay day, currency, attendance sheet on / off, payslip sharing, approval path and
+    responsible people per group; members of a group with their current group and whether they can be moved; placing several people in one call; calendar days as an offered day basis.
+- Reviews of #973 (second round) and #975, 2026-12-29, approved:
+  - q973-5 (claude-web): after a failed count the sentence says that only calculated runs show a number; the timeline shows no number per group.
+  - q975-1 (claude-web): our own 4xx answers without `details` are doubted like a 500; after a 404 followed by a 404 "not known" stays and "load again" does nothing visible.
+    Treat every 4xx of our server as a refusal, keep the doubt for 500 and 503, say so when loading again fails.
+  - q975-2 (claude-web): two installments of one month with the same amount can be mixed up while waiting changes are saved (once in 47,800; the server refused, nothing wrong stored).
+- Review of #974 (T-0278 S4), 2026-12-29, approved at 47d34b20c; q974-1 to -9 and -12 are fixed inside #974. Open:
+  - q974-13 (claude-web, first): an unsaved loan change can disappear without a word: the save fails while somebody else has recalculated, and the person is no longer in the run or
+    reading the payslips fails; the drawer closes with its "not saved" message.
+  - q974-14 (claude-web): in dark mode the report prints as a dark page. q974-15 (claude-web): with a very long item list the first printed page holds only the two top figures.
+  - The loan sentences still write the currency as letters instead of the riyal symbol (claude-web, with q974-13).
+  - q974-10 (claude-backend): the upload file carries no month, so the server cannot notice a file that was filled for another month.
+  - q974-11 (claude-backend, then claude-web): the last-upload line with its details, and the transfers as a spreadsheet (rows 23 and 24 of the T-0278 gap list stay open).
+- Reviews of #971 and #973, 2026-12-29 (q971-1 to -5 closed in #971; q971-6 to -8 go to the follow-up task/T-0279-s2b-loan-list; q973-1 to -4 are fixed inside #973).
+  - Server reads missing for the landing page (claude-backend): the groups of a month by employee name or code (`months/overview?month=&q=`), and per group `waits_for`,
+    `waits_for_count`, `later_run`, `unrun_month` and the off groups that have a run in the month.
+  - Server reads missing for the run tools (claude-backend, from #974): last upload (who, when, accepted, refused); names of leavers in the comparison; one rule for "before" in
+    comparison and summary; Excel columns for joining date, location, employment type, employer share; one sum of both insurance shares; a spreadsheet of transfers.
+- Review of #972 (T-0279 loan fixes), 2026-12-29, approved at ab6206a80:
+  - q972-1 (claude-backend): the payout does not check whether the loan's own first month was already sent while the payment month is still open (two pay groups). The
+    installment stays in the sent month; the lock answers INPUTS_CHANGED and the run goes back to CALCULATED. No wrong deduction, but the README says it cannot happen.
+  - q972-2 (claude-backend): no loan test in `eos` reaches the lock's own check for a changed loan any more, only the check at sending; the comment above
+    `a_run_calculated_before_a_loan_change_never_locks_with_the_old_deductions` still promises it. A full early payment (qa29-14) can be used to test it.
+  - q972-3 (claude-backend): new plans hold the runs FOR UPDATE, so changes for two people in one run refuse each other with PAYROLL_BUSY and a message that wrongly says a
+    payroll run is being processed; an approved request can end NOT_APPLIED when its last attempt is busy too. Nothing is lost.
 - Review of #955 (T-0278 S2), 2026-12-29:
   - q955-2 (claude-web, with T-0278 server Step 1): rows of a new calculation can stand beside the totals of the old one, when somebody else calculates between
     the two reads (`run/runPageModel.ts`, `differsFromRun`). The page keeps one reading together and offers to refresh, but only `calculated_at` in both answers proves it.
@@ -4143,3 +4230,16 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - nr-1 (claude-web; low): the pay percent of a leave type (`leaveModel.ts`, `leaveTypesModel.ts`, `LeaveTypeDialogs.tsx`) uses `Number()`: it refuses the Arabic
     decimal mark, takes `1e1`, and rounds more than two decimals.
   - nr-2 (claude-web; low): percent readers of the court hold and court order (`holdsModel.ts`, `sendingModel.ts`, the same code twice) drop inner spaces: `5 0` is 50.
+- Review of #979 (T-0279 S2d), 2026-12-30, approved at 4cfdb25b6; q979-1 to -4 and -6 are fixed inside it (the server part of -2 stays). Open:
+  - q979-7 (claude-web, **first after the reset**): on a trial run `putOff` in `runLoans.ts` says something untrue in two cases: a payslip without `sources` says a taken loan was
+    not deducted; an installment raised after the trial says "part". Say nothing when the payslip has a loan deduction but no loan source, and when the amount taken is not the
+    sum of the first installments due. claude-backend: mark trials for recalculation after a reschedule and a payout too (seen by reading only).
+  - q979-2, rest (claude-backend): the server answers CONSENT_REQUIRED also after the employee refused, never CONSENT_REFUSED.
+  - q979-5 (claude-web): the history of one's own loan when the reader is unknown.
+  - q979-8 (claude-web): `refused.CONSENT_REQUIRED` ends with "a smaller amount is needed"; "another change is needed" also fits a skip, an undo and a postponement.
+  - q979-9 (claude-web and claude-backend together): «حسم» as a noun is left in eight `line.*` names and a few payroll texts, and the server writes «الحسميات» in the PDF, the Excel
+    file and default names. The approved word is «الخصومات» / «خصم»; «الاستقطاعات» only over the ring of the run report. `me`, `approvals`, `reports`, `custody` are a later decision.
+  - q979-10 (claude-web; low): "up to half the wage due" could add "after the other deductions".
+- Review of #978 (T-0278 S6), 2026-12-30: B1 to B3 and q978-1 to -5 closed inside it; no open row.
+- Review of #980 (T-0278 S7): rows q980-1 to -3 are in the T-0278 card. Review of #981 (T-0281): rows q981-1 to -6 are in the T-0281 card (-2, -3, -5 fixed). New from the second look:
+  - q981-7 (claude-web; low): who may read loans but manages none and opens another person's loan sees «سلفي» marked in the menu (`navModel.ts`, `ONE_LOAN`).
