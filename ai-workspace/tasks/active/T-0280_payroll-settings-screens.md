@@ -168,6 +168,11 @@ version of the insurance rates.
 12. Every change: `expected_version`, audit with old and new values (names and description too; of HR's note only that it changed).
 13. The release before 0129 keeps working: a trigger makes the item for an allowance it writes; versions are raised by a trigger.
 14. `PATCH /v1/payroll/company-entry-names/{code}` stays for the web of today, with its rule of today, until the page moves to the new routes.
+15. Checked against the live page (private repo, reading of 2026-12-30). `section` says where an item stands: FIXED, REMAINING (allowances) or
+   VARIABLE; it follows from the item, no column. Allowances are one list for the company; additions and deductions are shown there per pay group.
+   0129 does not change for that: names and codes stay the company's, so the same item is one column and one line in every group. When the
+   difference between groups is known, a later migration adds a table of (pay group, kind, code) that holds only what differs. The lines that
+   the calculation makes from attendance (overtime, lateness, absence ...) are not items: their switches stay in the attendance rules.
 
 **Rows left by the review of #985**
 

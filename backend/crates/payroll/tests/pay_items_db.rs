@@ -10,7 +10,9 @@ use group_world::{World, caller, forbidden, locked, member, meta, refused, world
 use kernel::{AppError, CivilDate, ErrorCode, Money};
 use payroll::company_names::DeductionBasis;
 use payroll::components::{PayComponent, PayComponentInput};
-use payroll::pay_items::{self, PayItem, PayItemInput, PayItemKind, PayItemPatch, PayItemSource};
+use payroll::pay_items::{
+    self, PayItem, PayItemInput, PayItemKind, PayItemPatch, PayItemSection, PayItemSource,
+};
 use payroll::runs::{EntryKind, RunEntry, RunEntryInput};
 use payroll::salary::{EmployeeSalaryChangeInput, SalaryAllowanceInput};
 use uuid::Uuid;
@@ -133,17 +135,18 @@ async fn a_new_company_finds_the_contract_and_the_ready_items() {
     let found: Vec<_> = items(&w, Allowance)
         .await
         .into_iter()
-        .map(|item| (item.code, item.source, item.version))
+        .map(|item| (item.code, item.source, item.section, item.version))
         .collect();
     let (contract, ready) = (PayItemSource::Contract, PayItemSource::Ready);
+    let (fixed, remaining) = (PayItemSection::Fixed, PayItemSection::Remaining);
     assert_eq!(
         found,
         [
-            ("BASIC".to_owned(), contract, 0),
-            ("HOUSING".to_owned(), contract, 0),
-            ("OTHER".to_owned(), contract, 0),
-            ("TRANSPORT".to_owned(), ready, 0),
-            ("COMMISSION_ALLOWANCE".to_owned(), ready, 0),
+            ("BASIC".to_owned(), contract, fixed, 0),
+            ("HOUSING".to_owned(), contract, fixed, 0),
+            ("OTHER".to_owned(), contract, remaining, 0),
+            ("TRANSPORT".to_owned(), ready, fixed, 0),
+            ("COMMISSION_ALLOWANCE".to_owned(), ready, fixed, 0),
         ]
     );
     for (kind, count) in [(Addition, 5), (Deduction, 6)] {
@@ -604,8 +607,8 @@ async fn two_people_rights_audit_and_another_company() {
     // The audit has the old and the new value, and never HR's note.
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let rows: Vec<(String, serde_json::Value)> = sqlx::query_as(
-        "SELECT action, jsonb_build_object('before', before, 'after', after) FROM audit_events \
-         WHERE action LIKE 'payroll.pay_item.%' ORDER BY id",
+        "SELECT action, jsonb_build_object('before', before_data, 'after', after_data) FROM audit_events \
+         WHERE action LIKE 'payroll.pay_item.%' ORDER BY occurred_at",
     )
     .fetch_all(&mut *tx)
     .await

@@ -39834,6 +39834,16 @@ components:
         - CONTRACT
         - READY
         - COMPANY
+    PayItemSection:
+      type: string
+      description: |-
+        Where the item stands on the page; it says nothing about insurance or the end of service. FIXED: the salary and
+        the allowances every company has (BASIC, HOUSING and the ready allowances). REMAINING: the other allowances
+        (OTHER of the contract and the company's own). VARIABLE: additions and deductions of one month.
+      enum:
+        - FIXED
+        - REMAINING
+        - VARIABLE
     PayItemCalculation:
       type: string
       description: |-
@@ -39869,6 +39879,7 @@ components:
         - kind
         - code
         - source
+        - section
         - name_ar
         - name_en
         - description
@@ -39890,6 +39901,8 @@ components:
           description: "Its line code, unique within its kind; never changes, also when the name does."
         source:
           $ref: "#/components/schemas/PayItemSource"
+        section:
+          $ref: "#/components/schemas/PayItemSection"
         name_ar:
           type: string
         name_en:

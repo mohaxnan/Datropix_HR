@@ -97,6 +97,19 @@ pub enum PayItemSource {
     Company,
 }
 
+/// Where the item stands on the page. It says nothing about insurance or the end of service.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PayItemSection {
+    /// The salary and the allowances every company has: BASIC, HOUSING and the ready allowances.
+    Fixed,
+    /// The other allowances: OTHER of the contract and the company's own.
+    Remaining,
+    /// Additions and deductions of one month.
+    Variable,
+}
+
 /// How the amount comes about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -126,6 +139,7 @@ pub struct PayItem {
     /// Its line code, unique within its kind; never changes, also when the name does.
     pub code: String,
     pub source: PayItemSource,
+    pub section: PayItemSection,
     pub name_ar: String,
     /// Null: no English name, the Arabic one is shown.
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -773,7 +787,8 @@ async fn write_audit(
             after,
         },
     )
-    .await
+    .await?;
+    Ok(())
 }
 
 /// The id of the item's row.
@@ -836,10 +851,17 @@ async fn items_of(
 }
 
 fn blank(kind: PayItemKind, source: PayItemSource, code: &str, name_ar: &str) -> PayItem {
+    let section = match (kind, source) {
+        (PayItemKind::Addition | PayItemKind::Deduction, _) => PayItemSection::Variable,
+        (_, PayItemSource::Company) => PayItemSection::Remaining,
+        _ if code == "OTHER" => PayItemSection::Remaining,
+        _ => PayItemSection::Fixed,
+    };
     PayItem {
         kind,
         code: code.to_owned(),
         source,
+        section,
         name_ar: name_ar.to_owned(),
         name_en: None,
         description: None,

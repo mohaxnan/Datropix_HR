@@ -19066,6 +19066,7 @@ export interface components {
             name_en: string | null;
             /** @description The runs that are not sent yet and have an amount of it, by month: while there is one, it cannot be switched off. */
             open_runs: components["schemas"]["PayItemOpenRun"][];
+            section: components["schemas"]["PayItemSection"];
             source: components["schemas"]["PayItemSource"];
             stopped_at: components["schemas"]["Timestamp"] | null;
             /**
@@ -19141,6 +19142,13 @@ export interface components {
             /** @description true: switch it off; false: use it again. */
             stopped?: boolean | null;
         };
+        /**
+         * @description Where the item stands on the page; it says nothing about insurance or the end of service. FIXED: the salary and
+         *     the allowances every company has (BASIC, HOUSING and the ready allowances). REMAINING: the other allowances
+         *     (OTHER of the contract and the company's own). VARIABLE: additions and deductions of one month.
+         * @enum {string}
+         */
+        PayItemSection: "FIXED" | "REMAINING" | "VARIABLE";
         /**
          * @description CONTRACT: part of every contract, read only here. READY: every company has it, never deleted; an allowance can be
          *     renamed, a type of addition or deduction not. COMPANY: added by the company.
