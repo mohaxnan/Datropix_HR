@@ -35,15 +35,29 @@ export function basisPatch(name: CompanyEntryName, { basis, note }: BasisValues)
 }
 
 /** The choice with one plain sentence about what it means, and HR's own words to it. */
-export function BasisFields({ values, error, onChange }: { values: BasisValues; error?: string; onChange: (next: BasisValues) => void }) {
+export function BasisFields({
+  values,
+  error,
+  onChange,
+  required = false,
+  basisError,
+}: {
+  values: BasisValues;
+  /** What is wrong with the note. */
+  error?: string;
+  onChange: (next: BasisValues) => void;
+  /** The server asks for a basis here (`/v1/payroll/pay-items`), or does not let it be taken away. */
+  required?: boolean;
+  basisError?: string;
+}) {
   const { t } = usePayrollTranslation();
   const { basis, note } = values;
   return (
     <>
-      <Field label={t('basis.label')} hint={basis ? t(`basis.means.${basis}`) : t('basis.hint')}>
+      <Field label={t(required ? 'basis.labelRequired' : 'basis.label')} hint={basis ? t(`basis.means.${basis}`) : t(required ? 'basis.hintRequired' : 'basis.hint')} required={required} error={basisError}>
         {(control) => (
           <Select {...control} name="legal_basis" value={basis} onChange={({ target }) => onChange({ ...values, basis: target.value as BasisValues['basis'] })}>
-            <option value="">{t('basis.none')}</option>
+            <option value="">{t(required ? 'basis.choose' : 'basis.none')}</option>
             {BASES.map((one) => (
               <option key={one} value={one}>
                 {t(`basis.name.${one}`)}

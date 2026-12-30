@@ -46,6 +46,7 @@ import { createPayrollExportHandlers, paidTo, peopleShares } from './payrollExpo
 import { createSalaryChangeHandlers, payOn } from './salaryChangeMock';
 import { createSkipHandlers } from './payrollSkipHandlers';
 import type { RunLoans } from './runLoans';
+import { type PayItemsMock, allowanceNamed, allowanceStopped, createPayItemsMock, payItemHandlers, readyStopped } from './payItemHandlers';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import { type ApprovalsDb, submitMockRequest } from './approvalsHandlers';
@@ -82,6 +83,8 @@ export interface PayrollDb {
   bulkKeys: Map<string, { entries: RunEntry[]; sent: string }>;
   /** The names of additions and deductions this company remembers (T-0180), newest last. */
   entryNames: MockEntryName[];
+  /** What the company changed about its allowances and the ready types (T-0280 S2). */
+  payItems: PayItemsMock;
   /** false: nobody has a punch in any month, so every payslip carries NO_ATTENDANCE_RECORDED (T-0182). */
   attendanceRecorded: boolean;
   /** Where the runs take attendance from, and what the sheet pays (T-0149). */
@@ -184,7 +187,7 @@ export function createPayrollDb({
   withRuns = true,
   files = null,
 }: { people?: PeopleDb; today?: string; withRuns?: boolean; files?: FilesDb | null } = {}): PayrollDb {
-  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], attendanceRecorded: true, fixes: [], attendance: createAttendanceMock(), payslips: new Map(), tracked: new Set(), places: new Map(), paymentKeys: new Map(), cashExempt: false, law: createLawMock(), carried: new Map(), unpaid: new Map(), today, seq: 0, history: createEntryHistoryMock(), reopen: createReopenMock() };
+  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], payItems: createPayItemsMock(), attendanceRecorded: true, fixes: [], attendance: createAttendanceMock(), payslips: new Map(), tracked: new Set(), places: new Map(), paymentKeys: new Map(), cashExempt: false, law: createLawMock(), carried: new Map(), unpaid: new Map(), today, seq: 0, history: createEntryHistoryMock(), reopen: createReopenMock() };
   people.employees.forEach((employee, i) => {
     if (i % 2 === 0) {
       db.components.push({
@@ -686,7 +689,7 @@ function suggest(db: PayrollDb, kind: 'ADDITION' | 'DEDUCTION', q: string) {
   const other = kind === 'ADDITION' ? 'DEDUCTION' : 'ADDITION';
   const keys = (item: EntryName) => [matchKey(item.name_ar), matchKey(item.name_en ?? '')];
   const rank = (item: EntryName) => (keys(item).includes(key) ? 0 : keys(item).some((k) => k.startsWith(key)) ? 1 : 2);
-  const listed = ENTRY_TYPES[kind].map((code): EntryName => ({ code, kind, ...printedName(code), listed: true }));
+  const listed = ENTRY_TYPES[kind].filter((code) => !readyStopped(db, code)).map((code): EntryName => ({ code, kind, ...printedName(code), listed: true }));
   const remembered = db.entryNames.filter((item) => item.kind === kind && !item.stopped_at).reverse();
   return {
     items: [
@@ -751,6 +754,7 @@ function addEntry(db: PayrollDb, run: PayrollRun, input: RunEntryInput, keptCode
     if (!code) problems.push(...nameRefusal.name('name_ar', name ?? ''), ...(english ? nameRefusal.name('name_en', english) : []));
   }
   if (isOtherEntryCode(code) && !input.note?.trim()) problems.push({ field: 'note', code: 'REQUIRED' });
+  if (readyStopped(db, code) && code !== keptCode) problems.push({ field: 'code', code: 'NAME_STOPPED' });
   if (problems.length > 0) return { problems };
   if (!paidIn(db, run).some((employee) => employee.id === input.employee_id)) {
     return { problems: [{ field: 'employee_id', code: 'NOT_IN_RUN' }] };
@@ -954,8 +958,9 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       const input = (await request.json()) as PayComponentInput;
       const id = String(params.employeeId);
       // As `components.rs`: the same name has the same code and English name in the whole company.
-      const same = db.components.find((component) => matchKey(component.name_ar) === matchKey(input.name_ar));
+      const same = allowanceNamed(db, input.name_ar);
       const code = input.code ?? same?.code ?? `PAY_${String(++db.seq).padStart(16, '0')}`;
+      if (allowanceStopped(db, code)) return error(400, 'VALIDATION_FAILED', [{ field: input.code ? 'code' : 'name_ar', code: 'NAME_STOPPED' }]);
       if (db.components.some((component) => component.employee_id === id && component.code === code && !component.effective_to)) {
         return error(409, 'CONFLICT', [{ field: 'code', code: 'DUPLICATE' }]);
       }
@@ -1126,6 +1131,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       return HttpResponse.json(run);
     }),
     ...companyNameHandlers(db),
+    ...payItemHandlers(db),
     http.get('*/v1/payroll/entry-names', ({ request }) => {
       const query = new URL(request.url).searchParams;
       const kind = query.get('kind');

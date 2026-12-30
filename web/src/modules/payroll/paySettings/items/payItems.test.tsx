@@ -5,6 +5,7 @@ import { SettingsRoutePage } from '@/modules/settings/SettingsRoutePage';
 import type { SettingView } from '@/modules/settings/settingsModel';
 import { loanSettings, setting } from '@/test/adminFixtures';
 import { errorResponse, fakeApi, jsonResponse, renderScreen } from '@/test/fakeApi';
+import type { PayItem, PayItemKind } from '../../payrollTypes';
 import { checkPolicy } from './loanPolicy';
 
 // The pay components (T-0280 S2): four tabs over what the server holds today; every control saves or is not there.
@@ -22,27 +23,42 @@ const attendance = (values: Record<string, unknown> = {}): SettingView[] =>
     ...values,
   }).map(([key, value]) => setting(key, 'ATTENDANCE', 'STRING', value, 'NONE'));
 
-const name = (code: string, more: object = {}) => ({
+const item = (kind: PayItemKind, code: string, more: Partial<PayItem> = {}): PayItem => ({
+  kind,
   code,
-  kind: 'ADDITION',
+  source: 'COMPANY',
+  section: kind === 'ALLOWANCE' ? 'REMAINING' : 'VARIABLE',
   name_ar: `اسم ${code}`,
   name_en: null,
-  entry_count: 0,
-  last_month: null,
+  description: null,
+  calculation: 'FIXED_AMOUNT',
   stopped_at: null,
+  version: 1,
+  use_count: 0,
+  employee_count: null,
+  last_month: null,
+  open_runs: [],
   joined_into: null,
   legal_basis: null,
   legal_basis_note: null,
   ...more,
 });
+const ITEMS = [
+  item('ALLOWANCE', 'BASIC', { source: 'CONTRACT', section: 'FIXED', name_ar: 'الراتب الأساسي', name_en: 'Basic salary', version: 0 }),
+  item('ALLOWANCE', 'HOUSING', { source: 'CONTRACT', section: 'FIXED', name_ar: 'بدل السكن', name_en: 'Housing allowance', version: 0 }),
+  item('ADDITION', 'BONUS', { source: 'READY', name_ar: 'مكافأة', name_en: 'Bonus', version: 0 }),
+  item('ADDITION', 'C1'),
+  item('ADDITION', 'C2', { stopped_at: '2026-12-01T00:00:00Z' }),
+  item('DEDUCTION', 'D1'),
+];
 
 /** A server that keeps the settings: `answers` decide what each save says, in turn. */
-function server(start: SettingView[], answers: Array<'ok' | 'lost' | 'lostSaved' | 'refused'> = []) {
+function server(start: SettingView[], answers: Array<'ok' | 'lost' | 'lostSaved' | 'refused'> = [], mayChange = true) {
   let now = start;
   const sent: unknown[] = [];
   const api = fakeApi({
     'GET /v1/tenancy/settings': () => jsonResponse(200, { settings: now }),
-    'GET /v1/payroll/company-entry-names': () => jsonResponse(200, { items: [name('C1'), name('C2', { stopped_at: '2026-12-01T00:00:00Z' }), name('D1', { kind: 'DEDUCTION' })] }),
+    'GET /v1/payroll/pay-items': ({ query }) => jsonResponse(200, { items: ITEMS.filter(({ kind }) => kind === query.get('kind')), may_change: mayChange }),
     'GET /v1/payroll/gosi-rates': () => jsonResponse(200, { items: [] }),
     'PATCH /v1/tenancy/settings': ({ body }) => {
       const { changes } = body as { changes: Array<{ key: string; value: unknown }> };
@@ -67,10 +83,11 @@ const row = (key: string) => within(document.querySelector<HTMLElement>(`[data-i
 afterEach(() => window.history.replaceState(null, '', '/'));
 
 describe('the tabs', () => {
-  it('are in order and open on the allowances, where nothing can be changed', async () => {
+  it('are in order and open on the allowances, where those of the contract cannot be changed', async () => {
     open(PAGE, ADMIN);
     expect(await screen.findByRole('heading', { level: 1, name: 'مكونات الراتب' })).toBeInTheDocument();
     expect(tabs()).toEqual([['البدلات', 'page'], ['السلف', null], ['الأجور المتغيرة', null], ['الخصومات', null]]);
+    await screen.findByText('Housing allowance');
     expect(row('BASIC').getByText('نشطة')).toBeInTheDocument();
     expect(row('HOUSING').getByText('Housing allowance')).toBeInTheDocument();
     expect(screen.queryByRole('switch')).toBeNull();
@@ -354,31 +371,21 @@ describe('what attendance takes', () => {
   });
 
   it('does not guess for who may not read the settings', async () => {
-    const { api } = open(`${PAGE}?tab=deductions`, ['payroll.run.read']);
+    const { api } = open(`${PAGE}?tab=deductions`, ['payroll.run.read'], server([], [], false));
     await table();
     expect(row('LATE').getByText('لا تظهر لك')).toBeInTheDocument();
     expect(row('ABSENCE').getByText('لا تظهر لك')).toBeInTheDocument();
     expect(screen.queryByRole('switch')).toBeNull();
-    expect(screen.queryByText('اسم D1')).toBeNull();
+    expect(await screen.findByText('اسم D1')).toBeInTheDocument();
     expect(api.requests.some(({ path }) => path === '/v1/tenancy/settings')).toBe(false);
   });
 });
 
-describe('the names of the company', () => {
-  it('have their switch, pencil and state; the ready names have none', async () => {
-    const { user } = open(`${PAGE}?tab=additions`, ADMIN);
-    expect(await screen.findByText('اسم C1')).toBeInTheDocument();
-    expect(screen.queryByText('اسم D1')).toBeNull();
-    expect(row('C2').getByRole('switch')).not.toBeChecked();
-    expect(row('BONUS').queryByRole('button')).toBeNull();
-    expect(row('OVERTIME').getByRole('link')).toHaveAttribute('href', '/admin/settings/payroll?focus=payroll.overtime_day_hours');
-    await user.click(row('C1').getByRole('switch'));
-    expect(await screen.findByRole('dialog', { name: 'أوقف الاسم «اسم C1»؟' })).toBeInTheDocument();
-  });
-
+describe('the variable additions', () => {
   it('overtime: the share comes from the policy, and hours come by themselves from the sheet only', async () => {
     open(`${PAGE}?tab=additions`, ADMIN);
     await screen.findByText('اسم C1');
+    expect(row('OVERTIME').getByRole('link')).toHaveAttribute('href', '/admin/settings/payroll?focus=payroll.overtime_day_hours');
     expect(row('OVERTIME').getAllByText(/من سياسة العمل الإضافي للموظف، و50٪ على الأقل/).length).toBeGreaterThan(0);
     expect(row('OVERTIME').getAllByText(/إن كان المسير يأخذ الحضور من الكشف المؤكد فالساعات المعتمدة تدخل من نفسها\. وفي غير ذلك تُكتب الساعات في المسير يدويًا/).length).toBeGreaterThan(0);
   });
@@ -388,5 +395,6 @@ describe('the names of the company', () => {
     expect(await screen.findByRole('heading', { name: 'Variable additions' })).toBeInTheDocument();
     expect(await screen.findByText('اسم C1')).toBeInTheDocument();
     expect(row('BONUS').getByText('Active')).toBeInTheDocument();
+    expect(row('C2').getByText('Not active')).toBeInTheDocument();
   });
 });
