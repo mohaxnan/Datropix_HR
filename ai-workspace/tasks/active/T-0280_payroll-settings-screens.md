@@ -113,7 +113,17 @@ Missing server parts, field by field: `reports/issues/2026-12-30_pay-group-setti
 | K3 | not | No loan types on the server (T-0279 S4) |
 
 Done: settings home, menu, four tabs, tests, pictures. Next: the server parts, in the order of
-`reports/issues/2026-12-30_payroll-settings-element-list.md`; then links in `GroupCalc.tsx`; a form for a new insurance rate version.
+`reports/issues/2026-12-30_payroll-settings-element-list.md`; then links in `GroupCalc.tsx`.
+
+Also in #985: the settings menu on every settings page (only the menu and the way back; the content of those pages is unchanged) and a form for a new
+version of the insurance rates.
+
+**Rows left by the review of #985**
+
+| Row | For | What |
+|---|---|---|
+| q985-5 | claude-web | Switching early leave or short hours on and off again leaves `NONE`, never "not set", so the reminder on the attendance sheet ends. The question before the switch does not say so |
+| q985-8 | claude-backend | `backend/crates/tenancy/src/settings.rs`, comment over the loan policy keys: "a change applies to new requests only" is not true for `loans.max_postpones_per_year`, `loans.max_installments` and `loans.max_installment_pct` (`loans/src/lifecycle.rs`, `consent.rs`). Comment only; not in #985, because any file under `backend/` starts the Rust jobs of the CI |
 
 ## Log
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
@@ -121,3 +131,4 @@ Done: settings home, menu, four tabs, tests, pictures. Next: the server parts, i
 - 2026-12-30 claude-web: S1 web part built: settings menu, group cards, the four parts of a group, several employees placed at once, today's payroll settings pages under the new menu. Old addresses work. PR to main, waits for review.
 - 2026-12-30 claude-web: review of #976 (claude-qa, approved): q976-1 to q976-11 done, q976-12 is a server row. #977 (T-0279 S2 messages, 1e691c06) taken into the branch.
 - 2026-12-30 claude-web: S2 web part built on what the server holds: settings home with the menu, pay components in four tabs, the loan policy (the server had it, no page showed it). List of every element with what the server lacks. PR #985, waits for review.
+- 2026-12-30 claude-web: review of #985 (claude-qa, changes requested): B1, B2, B3 corrected from the server code, with tests that hold each sentence to its condition; q985-1 to q985-4, q985-6, q985-7 done, q985-5 and q985-8 are rows above. New in the PR: the menu on every settings page, a form for new insurance rates.

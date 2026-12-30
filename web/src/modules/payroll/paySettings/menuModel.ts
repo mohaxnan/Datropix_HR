@@ -29,8 +29,8 @@ export function payItems(can: (code: string) => boolean): MenuItem[] {
   const any = (card: HubCard) => sectionDef(card)?.readCodes.some(can) ?? false;
   return [
     ...(can(PERMISSION.payrollRunRead) ? [{ key: 'groups', href: PAYROLL_PATHS.payGroups, part: 'groups' as const }] : []),
-    // Who manages loans and nothing else of payroll has the loan policy there.
-    ...(any('PAY_COMPONENTS') || any('LOAN_POLICY') ? [{ key: 'components', href: `${S}/pay-components`, part: 'components' as const }] : []),
+    // Who may read the loan policy and nothing else of payroll has it there.
+    ...(any('PAY_COMPONENTS') || any('LOANS') ? [{ key: 'components', href: `${S}/pay-components`, part: 'components' as const }] : []),
     ...(any('EOS') ? [{ key: 'eos', href: `${S}/eos`, part: 'eos' as const }] : []),
     ...(any('PAYROLL') ? [{ key: 'attendancePolicies', href: `${S}/payroll`, part: 'attendance' as const }] : []),
   ];

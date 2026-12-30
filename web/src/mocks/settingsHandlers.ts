@@ -99,7 +99,7 @@ function defaults(): SettingView[] {
 
 const SECTIONS: Schemas['SettingsSection'][] = [
   'COMPANY', 'ORG', 'POSITIONS', 'GENERAL', 'CALENDAR', 'PATTERNS', 'ATTENDANCE', 'LEAVE', 'PAYROLL',
-  'PAY_COMPONENTS', 'EOS', 'REQUEST_TYPES', 'DISCIPLINE', 'LETTERS', 'CUSTODY', 'USERS', 'ROLES', 'SECURITY',
+  'PAY_COMPONENTS', 'EOS', 'LOANS', 'REQUEST_TYPES', 'DISCIPLINE', 'LETTERS', 'CUSTODY', 'USERS', 'ROLES', 'SECURITY',
   'ALERTS', 'AUDIT',
 ];
 
@@ -198,6 +198,7 @@ export function createSettingsHandlers(): RequestHandler[] {
         ATTENDANCE: ['ATTENDANCE'],
         LEAVE: ['LEAVE'],
         PAYROLL: ['PAYROLL'],
+        LOANS: ['LOANS'],
         DISCIPLINE: ['DISCIPLINE'],
         SECURITY: ['SECURITY'],
         ALERTS: ['ALERTS', 'TODAY'],

@@ -66,9 +66,11 @@ describe('the menu', () => {
       ['components', '/admin/settings/pay-components'],
       ['attendancePolicies', '/admin/settings/payroll'],
     ]);
+    // The loan policy is read with the settings, and by who manages loans.
+    expect(only('loans.loan.manage')).toEqual([['components', '/admin/settings/pay-components']]);
+    expect(only('platform.settings.read').map(([key]) => key)).toEqual(['components', 'attendancePolicies']);
     expect(only('eos.rule.manage')).toEqual([['eos', '/admin/settings/eos']]);
     expect(only('payroll.run.read').map(([key]) => key)).toEqual(['groups', 'components', 'attendancePolicies']);
-    expect(only('platform.settings.read')).toEqual([['attendancePolicies', '/admin/settings/payroll']]);
     expect(only()).toEqual([]);
   });
 
@@ -147,6 +149,12 @@ describe('the menu', () => {
     await screen.findByRole('link', { name: 'الإجازات' });
     await user.type(screen.getByRole('searchbox'), word);
     expect(screen.getByRole('link', { name })).toBeInTheDocument();
+  });
+
+  it('finds the pay components by the name they had before (q985-4)', async () => {
+    const { user } = openMenu();
+    await user.type(screen.getByRole('searchbox'), 'مكوّنات الأجر والتأمينات');
+    expect(await screen.findByRole('link', { name: 'مكونات الراتب' })).toHaveAttribute('href', '/admin/settings/pay-components');
   });
 
   it('finds every list and single setting too, by the words of the settings home', async () => {

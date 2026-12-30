@@ -453,7 +453,7 @@
       },
       "loans_max_installments": {
         "label": "Most months of repayment",
-        "desc": "The most monthly installments of one loan (1–120)."
+        "desc": "The most monthly installments of one loan (1–120). It holds for new requests, and for every new schedule of a loan that is running."
       },
       "loans_min_service_months": {
         "label": "Months of service before the first loan",
@@ -461,7 +461,7 @@
       },
       "loans_max_installment_pct": {
         "label": "Taken from the wage for loans without the employee's consent (%)",
-        "desc": "The share of a month's wage that all loans of an employee take. Above it his written consent is needed. The law asks for the consent from 10% up, so a number above 10 changes nothing (1–100)."
+        "desc": "The share of a month's wage that all loans of an employee take. Above it his written consent is needed. The law asks for the consent from 10% up, so a number above 10 changes nothing (1–100). It also holds for loans asked for earlier: at the last approval, at the payout, for a new schedule, and for a postponement that makes a month heavier."
       },
       "loans_block_on_probation": {
         "label": "No loan during probation",
@@ -469,7 +469,7 @@
       },
       "loans_max_postpones_per_year": {
         "label": "Postponed installments a year",
-        "desc": "How many installments of a loan can be postponed in a calendar year. 0 means none (0–12)."
+        "desc": "How many installments of a loan can be postponed in a calendar year. 0 means none (0–12). It holds from the moment it is saved for every loan, those that are running too."
       },
       "loans_advance_enabled": {
         "label": "Salary advance",
@@ -869,7 +869,7 @@
       "AUDIT": "Audit log",
       "TASK_RULES": "Automatic tasks",
       "PAY_GROUPS": "Pay group settings",
-      "LOAN_POLICY": "Loan policy"
+      "LOANS": "Loan policy"
     },
     "desc": {
       "COMPANY": "Name, logo, registrations and the company's legal entities.",
@@ -894,7 +894,7 @@
       "AUDIT": "Every important change: who, when and what.",
       "TASK_RULES": "Which tasks open by themselves, when, and for whom.",
       "PAY_GROUPS": "Whom each group pays, its day wage basis, and who approves its run.",
-      "LOAN_POLICY": "The largest loan, the months of repayment, and who may ask for one."
+      "LOANS": "The largest loan, the months of repayment, and who may ask for one."
     },
     "link": {
       "legal_entities": "Legal entities",
@@ -937,7 +937,7 @@
       "ATTENDANCE": "late, grace, punch, fingerprint, التأخير، السماحية، البصمة، الخصم على التأخير، الحضور",
       "LEAVE": "annual leave, balance, carry over, الإجازات، الرصيد، الترحيل، الاجازة السنوية",
       "PAYROLL": "payroll, salary, deductions, allowances, الرواتب، المسير، الخصومات، البدلات, payroll rules, hour rate, overtime, قواعد الرواتب، سعر الساعة، العمل الإضافي",
-      "PAY_COMPONENTS": "gosi, social insurance, contributions, التأمينات، التأمينات الاجتماعية، الاشتراكات، نسب التأمين, allowances, variable pay, deductions, housing, basic salary, البدلات، الأجور المتغيرة، الخصومات، بدل السكن، الراتب الأساسي، إضافات",
+      "PAY_COMPONENTS": "gosi, social insurance, contributions, التأمينات، التأمينات الاجتماعية، الاشتراكات، نسب التأمين, allowances, variable pay, deductions, housing, basic salary, البدلات، الأجور المتغيرة، الخصومات، بدل السكن، الراتب الأساسي، إضافات, pay components and GOSI, مكوّنات الأجر والتأمينات، مكوّنات الأجر",
       "EOS": "end of service, gratuity, resignation, award, نهاية الخدمة، المكافأة، الاستقالة، مكافأة نهاية الخدمة",
       "REQUEST_TYPES": "requests, forms, workflow, approvals, الطلبات، النماذج، مسار الموافقة، الاعتماد",
       "DISCIPLINE": "penalties, violations, warning, deduction, objection, المخالفات، الجزاءات، الإنذار، الخصم، الاعتراض",
@@ -979,7 +979,7 @@
       "USERS": "users, invite, invitation, deactivate, reactivate, المستخدمون، دعوة، إيقاف",
       "exit_plans": "exit plans, offboarding, clearance tasks, leaver tasks, خطط إنهاء الخدمة، إخلاء الطرف",
       "PAY_GROUPS": "pay groups, pay schedule, several runs, separate run, مجموعات الرواتب، مجموعة رواتب",
-      "LOAN_POLICY": "loans, loan, salary advance, loan limit, installments, السلف، سلفة، القروض، قرض، حد السلفة، عدد الرواتب، سلفة على الراتب، تأجيل القسط"
+      "LOANS": "loans, loan, salary advance, loan limit, installments, السلف، سلفة، القروض، قرض، حد السلفة، عدد الرواتب، سلفة على الراتب، تأجيل القسط"
     },
     "key_syn": {
       "work_weekend_days": "weekend, days off, rest days, الويكند، العطلة الأسبوعية، الإجازة الأسبوعية، أيام الراحة",

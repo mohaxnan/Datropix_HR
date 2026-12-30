@@ -125,6 +125,57 @@ describe('the loan policy', () => {
     await waitFor(() => expect(save(0)).toBeDisabled());
   });
 
+  const fill = async (user: ReturnType<typeof open>['user'], field: string, value: string) => {
+    const box = await screen.findByRole('textbox', { name: field });
+    await user.clear(box);
+    await user.type(box, value);
+    return box;
+  };
+
+  // The server reads three rules again for loans that exist: loans/src/lifecycle.rs (postponement, new schedule), consent.rs (share).
+  it.each([
+    ['أكثر عدد من أشهر السداد', '24', /كل جدول سداد جديد/, /كل جدول سداد جديد يوضع لسلفة قائمة/],
+    ['ما يُخصم من الأجر للسلف بلا موافقة الموظف (٪)', '5', /عند الموافقة الأخيرة، والصرف، ووضع جدول جديد، والتأجيل الذي يزيد/, /عند الموافقة الأخيرة، والصرف، ووضع جدول جديد، والتأجيل الذي يزيد/],
+    ['مرات تأجيل القسط في السنة', '0', /يسري من لحظة الحفظ على كل السلف، والقائمة منها/, /يسري من الآن على كل السلف، والقائمة منها/],
+  ])('a rule that reaches running loans says so at the rule and after saving: %s', async (field, value, atField, after) => {
+    const { user } = open(`${PAGE}?tab=loans`, ADMIN);
+    const box = await fill(user, field, value);
+    expect(box).toHaveAccessibleDescription(atField);
+    await user.click(save());
+    const saved = await screen.findByText(/حُفظت سياسة السلف/);
+    expect(saved).toHaveTextContent(after);
+    expect(saved).not.toHaveTextContent('الطلبات الجديدة فقط');
+  });
+
+  it('says "new requests only" where that is true, and beside another rule only for the rest', async () => {
+    const { user } = open(`${PAGE}?tab=loans`, ADMIN);
+    await fill(user, 'أشهر الخدمة قبل أول سلفة', '6');
+    await user.click(save());
+    expect(await screen.findByText('حُفظت سياسة السلف. تُطبّق على الطلبات الجديدة فقط.')).toBeInTheDocument();
+    await fill(user, 'أشهر الخدمة قبل أول سلفة', '7');
+    await fill(user, 'مرات تأجيل القسط في السنة', '1');
+    await user.click(save());
+    expect(await screen.findByText(/يسري من الآن على كل السلف، والقائمة منها\. وباقي ما غيّرته للطلبات الجديدة فقط\./)).toBeInTheDocument();
+  });
+
+  it('asks before typed rules are lost: another tab, and a reload (q985-3)', async () => {
+    const { user } = open(`${PAGE}?tab=loans`, ADMIN);
+    const reload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    await months();
+    expect(reload()).toBe(true);
+    const box = await fill(user, 'أشهر الخدمة قبل أول سلفة', '6');
+    expect(reload()).toBe(false);
+    await user.click(screen.getByRole('link', { name: 'الخصومات' }));
+    const question = () => screen.findByRole('dialog', { name: 'عندك تغييرات لم تُحفظ' });
+    await user.click(within(await question()).getAllByRole('button', { name: 'ابقَ في الصفحة' })[0]!);
+    expect(box).toHaveValue('6');
+    expect(window.location.search).toBe('?tab=loans');
+    await user.click(screen.getByRole('link', { name: 'الخصومات' }));
+    await user.click(within(await question()).getByRole('button', { name: 'اخرج بلا حفظ' }));
+    expect(await screen.findByRole('heading', { name: 'خصومات متغيرة' })).toBeInTheDocument();
+    expect(reload()).toBe(true);
+  });
+
   it('refuses a number out of its limits and goes to it', async () => {
     const { api, user } = open(`${PAGE}?tab=loans`, ADMIN);
     const box = await months();
@@ -206,7 +257,7 @@ describe('the loan policy', () => {
     await user.click(dialog.getByRole('button', { name: 'إيقاف' }));
     expect(await screen.findByText('أُوقف «سلفة على الراتب».')).toBeInTheDocument();
     expect(api.value('loans.advance_enabled')).toBe(false);
-    expect(row('ADVANCE').getByText('غير نشط')).toBeInTheDocument();
+    expect(row('ADVANCE').getByText('غير نشطة')).toBeInTheDocument();
   });
 });
 
@@ -221,7 +272,7 @@ describe('what attendance takes', () => {
     await table();
     const states = ['UNPAID_LEAVE', 'SICK_LEAVE_REDUCED', 'MISSING_PUNCH', 'LATE', 'EARLY_LEAVE', 'SHORT_HOURS', 'ABSENCE', 'DISCIPLINARY_DEDUCTION'].map((key) => [
       key,
-      row(key).queryByText('نشطة') ? 'on' : row(key).queryByText('غير نشط') ? 'off' : 'unknown',
+      row(key).queryByText('نشطة') ? 'on' : row(key).queryByText('غير نشطة') ? 'off' : 'unknown',
       row(key).queryByRole('switch') !== null,
     ]);
     expect(states).toEqual([
@@ -242,7 +293,7 @@ describe('what attendance takes', () => {
     await table();
     expect(row('LATE').getByText('نشطة')).toBeInTheDocument();
     expect(row('SHORT_HOURS').getByRole('switch')).toBeChecked();
-    expect(row('SHORT_HOURS').getByText('غير نشط')).toBeInTheDocument();
+    expect(row('SHORT_HOURS').getByText('غير نشطة')).toBeInTheDocument();
     expect(row('SHORT_HOURS').getAllByText(/من الكشف المؤكد/).length).toBeGreaterThan(0);
   });
 
@@ -255,6 +306,42 @@ describe('what attendance takes', () => {
     await user.click(dialog.getByRole('button', { name: 'تفعيل' }));
     await waitFor(() => expect(row('LATE').getByText('نشطة')).toBeInTheDocument());
     expect(api.sent).toEqual([[{ key: 'payroll.late_deduction', value: 'MINUTE_RATE' }]]);
+  });
+
+  // Server: a confirmed sheet keeps its rule (attendance/src/sheet/mod.rs scope_of); live, lateness alone is deducted, and the
+  // lock sends an approved run back (payroll/src/runs.rs). Each kind by each source, both ways.
+  const SHEET = /الشهر الذي أُكد كشفه يبقى على ما أُكد به/;
+  const LIVE = /المرسل أو المعتمد إذا تغيّر فيه راتب موظف لا يُقفل، بل يعود محسوبًا.*المقفل وحده لا يتغيّر/;
+  const NOT_NOW = /لا يُخصم الآن/;
+  const ALL = [SHEET, LIVE, NOT_NOW];
+  it.each([
+    ['LATE', 'CONFIRMED_SHEET', [SHEET]],
+    ['LATE', 'LIVE', [LIVE]],
+    ['LATE', 'NONE', [NOT_NOW]],
+    ['LATE', undefined, [SHEET, LIVE]],
+    ['EARLY_LEAVE', 'CONFIRMED_SHEET', [SHEET]],
+    ['EARLY_LEAVE', 'LIVE', [NOT_NOW]],
+    ['EARLY_LEAVE', 'NONE', [NOT_NOW]],
+    ['EARLY_LEAVE', undefined, [SHEET]],
+    ['SHORT_HOURS', 'CONFIRMED_SHEET', [SHEET]],
+    ['SHORT_HOURS', 'LIVE', [NOT_NOW]],
+    ['SHORT_HOURS', 'NONE', [NOT_NOW]],
+    ['SHORT_HOURS', undefined, [SHEET]],
+  ] as const)('the question before %s says from when it holds, with attendance from %s', async (kind, source, said) => {
+    const key = { LATE: 'payroll.late_deduction', EARLY_LEAVE: 'payroll.early_leave_deduction', SHORT_HOURS: 'payroll.short_hours_deduction' }[kind];
+    for (const value of ['NONE', 'MINUTE_RATE']) {
+      const settings = attendance({ 'payroll.attendance_source': source, [key]: value }).filter((one) => one.value !== undefined);
+      const { user, unmount } = open(`${PAGE}?tab=deductions`, ADMIN, server(settings));
+      await table();
+      await user.click(row(kind).getByRole('switch'));
+      const text = (await screen.findByRole('dialog')).textContent ?? '';
+      for (const one of ALL) expect([value, String(one), one.test(text)]).toEqual([value, String(one), (said as readonly RegExp[]).includes(one)]);
+      expect(/لا يظهر لك هذا الإعداد/.test(text)).toBe(source === undefined);
+      // Off with the confirmed sheet stops only the months that are not confirmed; live, every run that is not locked.
+      expect(/كل شهر لم يُؤكد كشفه بعد/.test(text)).toBe(value === 'MINUTE_RATE' && source === 'CONFIRMED_SHEET');
+      expect(/كل مسير لم يُقفل/.test(text)).toBe(value === 'MINUTE_RATE' && source === 'LIVE' && kind === 'LATE');
+      unmount();
+    }
   });
 
   it('a question that lost its answer says so and stays open', async () => {
@@ -287,6 +374,13 @@ describe('the names of the company', () => {
     expect(row('OVERTIME').getByRole('link')).toHaveAttribute('href', '/admin/settings/payroll?focus=payroll.overtime_day_hours');
     await user.click(row('C1').getByRole('switch'));
     expect(await screen.findByRole('dialog', { name: 'أوقف الاسم «اسم C1»؟' })).toBeInTheDocument();
+  });
+
+  it('overtime: the share comes from the policy, and hours come by themselves from the sheet only', async () => {
+    open(`${PAGE}?tab=additions`, ADMIN);
+    await screen.findByText('اسم C1');
+    expect(row('OVERTIME').getAllByText(/من سياسة العمل الإضافي للموظف، و50٪ على الأقل/).length).toBeGreaterThan(0);
+    expect(row('OVERTIME').getAllByText(/إن كان المسير يأخذ الحضور من الكشف المؤكد فالساعات المعتمدة تدخل من نفسها\. وفي غير ذلك تُكتب الساعات في المسير يدويًا/).length).toBeGreaterThan(0);
   });
 
   it('are in English too', async () => {

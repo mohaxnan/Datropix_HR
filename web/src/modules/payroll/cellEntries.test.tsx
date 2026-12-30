@@ -106,7 +106,7 @@ describe('taking a wrong entry back from the table', () => {
     const list = within(await screen.findByRole('dialog', { name: `This month's overtime hours: ${api.nameEn}` }));
     expect(list.getAllByRole('listitem')).toHaveLength(1);
     expect(list.getByText('2:00 h')).toBeInTheDocument();
-    expect(list.getByText(/full hourly wage plus half the hourly basic salary/)).toBeInTheDocument();
+    expect(list.getByText(/full hourly wage plus a share of the hourly basic salary\. The share comes from the employee's overtime policy and is never below 50%/)).toBeInTheDocument();
     await user.click(list.getByRole('button', { name: 'Close' }));
     await user.click(screen.getByRole('button', { name: 'Recalculate' }));
     // How the value came about: behind the amount, the hours and what one of them was worth.

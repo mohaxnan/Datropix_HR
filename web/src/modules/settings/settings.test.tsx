@@ -3,7 +3,7 @@ import { adminResources } from '@datropix/i18n/admin';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ROUTE_PERMISSIONS } from '@/app/routePermissions';
+import { mayListRoute, ROUTE_PERMISSIONS } from '@/app/routePermissions';
 import { allSettings, loanSettings, auditEvent, fields, setting } from '@/test/adminFixtures';
 import { grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
@@ -865,7 +865,8 @@ describe('settings hub (spec 08 §1)', () => {
   });
 
   it('the pay groups and the loan policy have a card of their own, for who may open them (T-0280 S2)', async () => {
-    const { client } = hubApi({ 'GET /v1/tenancy/settings': () => jsonResponse(200, { settings: loanSettings() }) });
+    const sections = [...HUB_SECTIONS, hubSection('LOANS', { changed_count: 0 })];
+    const { client } = hubApi({ 'GET /v1/settings/hub': () => jsonResponse(200, { sections }), 'GET /v1/tenancy/settings': () => jsonResponse(200, { settings: loanSettings() }) });
     const { user } = renderScreen(<SettingsHubPage />, { client, locale: 'en', permissions: grantedPermissions(['payroll.run.read', 'loans.loan.manage']) });
     const pay = await screen.findByRole('region', { name: 'Pay and entitlements' });
     expect(within(pay).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['/payroll/pay-groups', '/admin/settings/pay-components?tab=loans', '/admin/settings/payroll']);
@@ -874,6 +875,20 @@ describe('settings hub (spec 08 §1)', () => {
     expect(await screen.findByRole('option', { name: /No loan during probation/ })).toHaveTextContent('Loan policy › Loans');
     await user.keyboard('{Enter}');
     expect(window.location.pathname + window.location.search).toBe('/admin/settings/pay-components?tab=loans&focus=loans.block_on_probation');
+  });
+
+  it('the loan policy is there for a reader of the settings too, and not without the server saying so (q985-2)', async () => {
+    const loans = () => screen.queryByRole('link', { name: /Loan policy/ });
+    const reader = grantedPermissions(['platform.settings.read']);
+    const with_ = hubApi({ 'GET /v1/settings/hub': () => jsonResponse(200, { sections: [hubSection('GENERAL'), hubSection('LOANS', { can_change: false })] }) });
+    const first = renderScreen(<SettingsHubPage />, { client: with_.client, locale: 'en', permissions: reader });
+    await screen.findByRole('link', { name: /General and dates/ });
+    expect(loans()).toHaveTextContent('View only');
+    first.unmount();
+    const without = hubApi({ 'GET /v1/settings/hub': () => jsonResponse(200, { sections: [hubSection('GENERAL')] }) });
+    renderScreen(<SettingsHubPage />, { client: without.client, locale: 'en', permissions: reader });
+    await screen.findByRole('link', { name: /General and dates/ });
+    expect(loans()).toBeNull();
   });
 
   it('denied when the caller may open no section', async () => {
@@ -1009,6 +1024,8 @@ describe('search index and catalog', () => {
       }
     }
     expect([...(ROUTE_PERMISSIONS['/admin/settings'] ?? [])].sort()).toEqual([...HUB_MENU_CODES].sort());
+    // Who manages loans and nothing else has the way to the loan policy (q985-1).
+    expect(mayListRoute('/admin/settings', (code) => code === 'loans.loan.manage')).toBe(true);
   });
 
   it('history rows keep only the given keys', () => {
