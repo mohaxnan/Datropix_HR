@@ -14,7 +14,8 @@ Rules: `backend/crates/payroll/README.md`, section "Approvers and managers of a 
 matrix rows, isolation registries, the restore-drill seed, the deploy note.
 
 ## Test numbers (local, PostgreSQL 17)
-See card T-0250, Evidence, S3.
+CI on 78032511: every job that ran is green (rust, rust-test 1-3, isolation, contract, restore-drill, node, e2e). Local, PostgreSQL 17: payroll, approvals, files, reports, people 1005 passed, 0 failed; permission matrix, isolation suite, clippy, contract check passed. No existing test was changed.
+Not run: a real server or worker with the page, the demo.
 
 ## Conflicts or Warnings
 None. Card T-0250 S3 asked for a chain with a condition on the pay group; built is a chain bound to the group, as the later order allows.
