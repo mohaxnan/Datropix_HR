@@ -4243,3 +4243,22 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - Review of #978 (T-0278 S6), 2026-12-30: B1 to B3 and q978-1 to -5 closed inside it; no open row.
 - Review of #980 (T-0278 S7): rows q980-1 to -3 are in the T-0278 card. Review of #981 (T-0281): rows q981-1 to -6 are in the T-0281 card (-2, -3, -5 fixed). New from the second look:
   - q981-7 (claude-web; low): who may read loans but manages none and opens another person's loan sees «سلفي» marked in the menu (`navModel.ts`, `ONE_LOAN`).
+- Reviews of 2026-12-30, payroll settings and pay groups (#983 to #990). Rows q987-3, -4, -6, -7 and q990-1, -2, -4 are in the T-0280 card; q983-3 belongs to q979-9 (words on the server).
+  - q983-7 (claude-web; low): `useKeptPlace` holds the middle column; when late names come in, the focused column can move. Hold the focused one first.
+  - q984-3 (claude-security, claude-backend): giving a payroll role in a group raises no security alert and is missing from the "who can do this" lists.
+  - q984-4 (claude-db; low): the database does not check that `approval_chain_id` is the chain bound to that group; the code does.
+  - q984-5 (claude-devops): a run sent by a service of the release before goes the company's path although the group's switch is on. Deploy api and worker first, then the web.
+  - q984-7 (claude-backend; low): `cargo test -p payroll` alone does not build `payslip_files_db` (needs `files/test-util`).
+  - q985-5 (claude-web): a deduction switch turned on and off again leaves "no deduction", not "not set".
+  - q985-10 (claude-web; low): a reader with one settings right only sees the settings menu on the home, the side nav on the page he opens from it (`AppShell.tsx`).
+  - q985-11 (claude-web; low): the warning of a new insurance rate reads the newest 200 locked runs; an older one gives no warning.
+  - q985-B1 (claude-backend; low): the comment on the attendance source in `tenancy/src/settings.rs` is misleading.
+  - q987-8 (claude-backend): sharing off at the lock, turned on before the sharing day: neither the payslip notice nor the salary question comes on that day.
+  - q987-9 (claude-backend): somebody told of a recorded sheet while his payslip was hidden is not told when the payment is taken back.
+  - q987-10 (claude-backend; low): the contract text of `NotificationParams.state` lost the PUNCH_REMINDER values.
+  - q989-4 (claude-backend, claude-web): a person with two saved moves; the result names no end, because only the next move is sent.
+  - q989-5 (claude-web; low): the add panel closed after a partial try does not name the people left out.
+  - q988-4 (claude-web): `EmployeeEntryDialog.tsx` creates a month by legal entity, so for a person of another group it makes the run of the main group (same fault as q988-1).
+  - q990-5 (claude-backend): a stored correction reads the name of an allowance from the list each time; a later rename changes its words. Keep the name with the correction.
+- perf-1 (claude-devops): "release build + perf" is red on main since 2026-12-28: the bench gets 429 at `GET /v1/letters/{letter}/pdf`, call 28 of 50 (our own rate limit). Fix
+  `.github/scripts/api-bench.mjs` (pace the calls), not the limit.
