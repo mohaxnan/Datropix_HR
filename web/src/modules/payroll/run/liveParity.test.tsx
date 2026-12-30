@@ -13,12 +13,18 @@ import { renderScreen } from '@/test/fakeApi';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { formatSar } from '../payrollModel';
 import type { PayrollRun, Payslip } from '../payrollTypes';
+import { DEFAULT_VIEW, saveView } from '../tableView';
 import { CutName } from './ColumnHead';
 import { columnRule } from './columnRules';
 import { rowNote } from './runPageTestKit';
 
 // What was seen on the live reference and our page did not have (T-0278 S9).
 vi.setConfig({ testTimeout: 40_000 });
+
+vi.mock('@/modules/auth/session', async (original) => ({
+  ...(await original<typeof import('@/modules/auth/session')>()),
+  useOptionalSession: () => ({ state: { status: 'signed-in', session: { membership_id: 'member-1', memberships: [] } } }),
+}));
 
 const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 const TABLE = { name: /^(رواتب الموظفين في هذا المسير|Employee pay in this run)/ };
@@ -83,10 +89,14 @@ describe('the sign in the head of a column', () => {
     expect(basic({ ...rules, proration: 'DAY_BASIS' })).toContain('part.thirty');
     expect(basic({ ...rules, proration: 'DAY_BASIS', day_basis: 'CALENDAR_DAYS' })).toContain('part.calendar');
     expect(basic({ ...rules, proration: 'DAYS_BEFORE_JOINING' })).toContain('part.beforeJoining');
-    expect(basic({ ...rules, joiner_difference: 'OWN_LINES' })).toContain('basic.ownColumn');
+    expect(basic({ ...rules, joiner_difference: 'OWN_LINES' })).toEqual(expect.arrayContaining(['basic.ownColumn', 'leaver.calendar']));
+    // The cell of a joiner holds the whole amount then: what he is paid is not its rule.
+    expect(basic({ ...rules, joiner_difference: 'OWN_LINES' })).not.toContain('part.calendar');
+    expect(basic({ ...rules, joiner_difference: 'OWN_LINES', proration: 'DAYS_BEFORE_JOINING' })).toContain('leaver.thirty');
     expect(basic(rules)).not.toContain('basic.ownColumn');
     expect(basic(undefined)).toEqual(['basic.full', 'basic.unpaidDays']);
-    expect(columnRule('EARNING:JOINER_DIFFERENCE_BASIC', rules)).toEqual(['joiner.basic', 'part.calendar']);
+    expect(columnRule('EARNING:JOINER_DIFFERENCE_BASIC', rules)).toEqual(['joiner.basic', 'difference.calendar']);
+    expect(columnRule('EARNING:JOINER_DIFFERENCE_ALLOWANCE', { ...rules, proration: 'DAYS_BEFORE_JOINING' })).toEqual(['joiner.allowances', 'difference.beforeJoining']);
     expect(columnRule('EARNING:HOUSING', rules)).toEqual([]);
   });
 });
@@ -136,6 +146,34 @@ describe('somebody whose service ended', () => {
     expect(cellOf(slip, 'net')).toHaveTextContent('—مستبعد');
     expect(rowOf(slip)).not.toHaveTextContent('0.00');
     expect(cellOf(slip, 'EARNING:BASIC')).toHaveTextContent(/^—$/);
+  });
+
+  it('an entry made after the calculation is not hidden by the dash: at its item, or in the total when that has no column', async () => {
+    const empty = (one: Payslip, run: PayrollRun, db: PayrollDb) => {
+      endOn(one, run, run.period_start);
+      Object.assign(one, { lines: [], gross_amount: 0, deduction_amount: 0, net_amount: 0, employer_contribution: 0 });
+      db.entries.push({ id: 'later', run_id: run.id, employee_id: one.employee_id, kind: 'ADDITION', code: 'BONUS', amount: 12_300, overtime_minutes: null, note: null, file_count: 0, created_at: new Date(Date.parse(run.calculated_at!) + 60_000).toISOString() });
+    };
+    const first = setup(empty, 'NO_CONTRACT');
+    const { unmount } = first.show();
+    await table();
+    await waitFor(() => expect(cellOf(first.slip, 'EARNING:BONUS')).toHaveTextContent(/^—.*123\.00/));
+    expect(cellOf(first.slip, 'additionTotal')).toHaveTextContent(/^—$/);
+    unmount();
+
+    saveView('member-1', { ...DEFAULT_VIEW, hidden: ['EARNING:BONUS'] });
+    const second = setup(empty, 'NO_CONTRACT');
+    const hidden = second.show();
+    await table();
+    await waitFor(() => expect(cellOf(second.slip, 'additionTotal')).toHaveTextContent(/^—.*123\.00/));
+    hidden.unmount();
+
+    saveView('member-1', { ...DEFAULT_VIEW, layout: 'compact' });
+    const third = setup(empty, 'NO_CONTRACT');
+    third.show();
+    await table();
+    await waitFor(() => expect(rowOf(third.slip)).toHaveTextContent('123.00'));
+    expect(rowOf(third.slip)).not.toHaveTextContent(/(^|[^\d.])0\.00/);
   });
 
   it('somebody left out who did not leave keeps his zeros; a leaver with deductions keeps his amounts', async () => {

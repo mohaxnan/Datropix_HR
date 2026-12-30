@@ -820,7 +820,7 @@ export function EmployeesTable({
                         <span className="inline-flex items-center gap-1.5">
                           {/* The row stays the place to work (T-0197): here an item that has no column of its own yet. */}
                           {add ? kinds.filter((kind) => kind !== 'OVERTIME' || !(byHand.has(OVERTIME_ITEM) && visible.includes(OVERTIME_ITEM))).map((kind) => <AddEntryButton key={kind} compact kind={kind} name={name} onAdd={add} />) : null}
-                          {amount === undefined ? '—' : id === 'cost' ? <Sar halalas={amount} /> : amountOf(person, id, labelOf(id), amount)}
+                          {unpaidLeaver ? <NoPay /> : amount === undefined ? '—' : id === 'cost' ? <Sar halalas={amount} /> : amountOf(person, id, labelOf(id), amount)}
                           {kinds.map((kind) => (
                             <EntryMarks key={kind} only="changes" changes={elsewhere} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} editable={month.editable} />
                           ))}
@@ -838,9 +838,14 @@ export function EmployeesTable({
                           </Link>
                         );
                       }
-                      if (unpaidLeaver && id !== 'diff') return id === 'net' ? <NoPay>{leftOutBadge(payslip.employee_id)}</NoPay> : <NoPay />;
                       if (id === 'deductionTotal') return totalCell(id, ['DEDUCTION']);
                       if (isTotalColumn(id)) return totalCell(id, id === addsTo ? ['ADDITION', 'OVERTIME'] : []);
+                      if (unpaidLeaver && id === 'net') return <NoPay>{leftOutBadge(payslip.employee_id)}</NoPay>;
+                      if (unpaidLeaver && isItemColumn(id)) {
+                        // What was entered after the calculation is never hidden by the dash.
+                        const kind = byHand.get(id)?.kind;
+                        return <NoPay>{kind && waiting.has(id) ? <EntryMarks only="changes" changes={waiting.get(id)!} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} editable={month.editable} /> : null}</NoPay>;
+                      }
                       if (id === 'diff') {
                         return (
                           <DiffCell diff={diff} amount={(halalas) => amountOf(person, id, labelOf(id), halalas, true)} joined={joinedNow(payslip)} />
@@ -938,7 +943,7 @@ export function EmployeesTable({
                       const amount = amounts.get(key);
                       return (
                         <td key={key} className={itemClasses}>
-                          {amount === undefined ? noAmount(payslip, person, key, label) : amountOf(person, key, label, amount)}
+                          {unpaidLeaver ? <NoPay /> : amount === undefined ? noAmount(payslip, person, key, label) : amountOf(person, key, label, amount)}
                         </td>
                       );
                     };
@@ -946,7 +951,7 @@ export function EmployeesTable({
                     const entryCell = (kind: EntryKind, id: 'allowances' | 'overtime' | 'deductions', amount: number) => (
                       <td className={moneyClasses}>
                         <div className="flex flex-col items-end gap-1.5">
-                          {amountOf(person, id, labelOf(id), amount)}
+                          {unpaidLeaver ? <NoPay /> : amountOf(person, id, labelOf(id), amount)}
                           {kind === 'OVERTIME' ? <OvertimeRate payslip={payslip} /> : null}
                           {wide ? <EntryMarks changes={changes} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} editable={month.editable} /> : null}
                           {wide && add ? <AddEntryButton kind={kind} name={name} onAdd={add} /> : null}
@@ -957,12 +962,12 @@ export function EmployeesTable({
                       // A column of the full table only.
                       if (id === 'payslip') return null;
                       if (isFactColumn(id)) return <td key={id} className={tdClasses}>{(id === 'workDays' ? dayCount(payslip) : factOf(payslip.employee_id, id)) ?? '—'}</td>;
-                      if (unpaidLeaver && id !== 'diff') {
+                      // The cells with entries keep the marks of what is not calculated yet beside their dash.
+                      if (unpaidLeaver && !isItemColumn(id) && !isGroup(id) && id !== 'overtime' && id !== 'diff') {
                         return (
-                          <Fragment key={id}>
-                            <td className={moneyClasses}>{id === 'net' ? <NoPay>{leftOutBadge(payslip.employee_id)}</NoPay> : <NoPay />}</td>
-                            {isGroup(id) ? open[id].map((item) => <td key={item.key} className={itemClasses}><NoPay /></td>) : null}
-                          </Fragment>
+                          <td key={id} className={moneyClasses}>
+                            <NoPay>{id === 'net' ? leftOutBadge(payslip.employee_id) : null}</NoPay>
+                          </td>
                         );
                       }
                       if (isTotalColumn(id)) {

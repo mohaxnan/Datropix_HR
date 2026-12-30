@@ -502,3 +502,4 @@ Not run on a real server.
   - q980-3 (claude-web, before OWN_LINES is used): names of the two new codes, `joiner_difference` sent back by the settings page, the allowances column as in the Excel file.
 - 2026-12-30 claude-web: S8 (every column of the run table, both looks) built on `task/T-0278-s8-all-columns`, PR #983. Not reviewed yet.
 - 2026-12-30 claude-web: S9 (run table against the live reference) built on `task/T-0278-s9-run-table-live`, see "S9 as built". Not reviewed yet.
+- 2026-12-30 claude-web: review of #993: B1 and q993-1, -2, -3 fixed (words of the column rules; an entry made after the calculation shows beside the dash). Second look at the texts needed.

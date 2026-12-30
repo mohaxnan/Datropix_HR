@@ -4493,7 +4493,7 @@
   "columnRule": {
     "about": "How the column {{name}} is worked out",
     "workDays": {
-      "count": "The days of the month, less the days not paid: before the start date, after the end of service, absence, unpaid leave, sick leave without pay, days no contract covers, and days taken off by hand.",
+      "count": "The days of the month, less the days not paid: before the start date, after the end of service, absence, unpaid leave, sick leave without pay, and days taken off by hand. The whole month is not paid when no contract covers any day of it.",
       "added": "Days added by hand are written after it, on their own.",
       "partly": "A sick day paid in part counts as paid. Half a day not paid does not lower the number until it makes a whole day.",
       "thirty": "For somebody who starts or leaves during the month, the days are counted out of 30."
@@ -4506,7 +4506,7 @@
     "part": {
       "calendar": "For somebody who starts or leaves during the month: the monthly amount × the days employed in the month ÷ the days of the month.",
       "thirty": "For somebody who starts or leaves during the month: the monthly amount × the days employed in the month ÷ 30, and never more than the monthly amount.",
-      "beforeJoining": "Somebody who starts during the month loses one thirtieth of the monthly amount for each day before the start date. For somebody who leaves during the month: the monthly amount × the days employed in the month ÷ 30. With both in one month the smaller amount counts, and never less than one day."
+      "beforeJoining": "Somebody who starts during the month loses one thirtieth of the monthly amount for each day before the start date. For somebody who leaves during the month: the monthly amount × the days employed in the month ÷ 30. With both in one month the smaller amount counts. In every case at least one day is paid."
     },
     "joiner": {
       "basic": "What is not paid of the basic salary for the days before the start date. It is below zero and lowers the gross pay.",
@@ -4516,6 +4516,15 @@
       "sum": "Salary, allowances and additions, less every deduction, loans and the employee’s share of social insurance included.",
       "employer": "The company’s share of social insurance is not taken from the employee.",
       "carried": "What the legal limit on deductions moved to a later month is not taken here."
+    },
+    "leaver": {
+      "calendar": "For somebody who leaves during the month: the monthly amount × the days from the first of the month to the last day of service ÷ the days of the month.",
+      "thirty": "For somebody who leaves during the month: the monthly amount × the days from the first of the month to the last day of service ÷ 30, and never more than the monthly amount."
+    },
+    "difference": {
+      "calendar": "The monthly amount × the days before the start date ÷ the days of the month.",
+      "thirty": "The amount shown in its own column, less the monthly amount × the days employed in the month ÷ 30.",
+      "beforeJoining": "One thirtieth of the monthly amount for each day before the start date; at least one day stays paid."
     }
   }
 }
