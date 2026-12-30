@@ -648,6 +648,17 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         insert: "INSERT INTO payroll_entry_names (tenant_id, kind, name_ar, match_key) \
                  VALUES ($1, 'DEDUCTION', 'عجز', 'fx ' || md5($2::text))",
     },
+    // T-0280 S2: an allowance of the company's list and what it changed about a ready type.
+    TenantTable {
+        name: "payroll_allowances",
+        insert: "INSERT INTO payroll_allowances (tenant_id, code, name_ar) \
+                 VALUES ($1, 'FXA_' || upper(left(md5($2::text), 12)), 'بدل')",
+    },
+    TenantTable {
+        name: "payroll_ready_entry_types",
+        insert: "INSERT INTO payroll_ready_entry_types (tenant_id, kind, code, stopped_at) \
+                 VALUES ($1, 'DEDUCTION', 'FXR_' || upper(left(md5($2::text), 12)), now())",
+    },
     // T-0121 payroll tables: dates derive from the user id (unique per runtime role); the run of
     // an entry / payslip is created in the same statement.
     TenantTable {
@@ -1624,6 +1635,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          VALUES ($1, 'SAUDI_LEGACY', DATE '2000-01-01', 975, 1175, 4500000)",
         "INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, effective_from) \
          SELECT $1, id, 'TRANSPORT', 'بدل نقل', 'Transport', 50000, DATE '2026-01-01' FROM employees WHERE tenant_id = $1",
+        // The component above made its item in payroll_allowances (trigger of 0129).
+        "INSERT INTO payroll_ready_entry_types (tenant_id, kind, code, description, stopped_at, created_by_membership_id) \
+         VALUES ($1, 'ADDITION', 'BONUS', 'Seed', now(), $3)",
         "INSERT INTO payroll_entry_names (tenant_id, kind, name_ar, name_en, match_key, match_key_en, \
          created_by_membership_id) VALUES ($1, 'DEDUCTION', 'عجز الصندوق', 'Till shortage', 'عجز الصندوق', \
          'till shortage', $3)",

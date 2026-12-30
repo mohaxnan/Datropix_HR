@@ -307,7 +307,7 @@ pub async fn salary_on(
 /// Records the salary of `employee_id` from a date on. Rights and rules: the module text. Refusals: 400 `reason` LENGTH,
 /// the amounts NEGATIVE / OUT_OF_RANGE, `allowances` (MISSING with `allowance:<id>`, TOO_MANY), `allowances[i].id`
 /// (NOT_PAID_THEN, DUPLICATE), `allowances[i].name_ar` (REQUIRED, NOT_ALLOWED, INVALID_VALUE, RESERVED_NAME,
-/// ALREADY_PAID), `salary` NO_CHANGE; 403; 404 unknown person; 409 `employee_id` OWN_RECORD, `effective_from` as
+/// NAME_STOPPED, ALREADY_PAID), `salary` NO_CHANGE; 403; 404 unknown person; 409 `employee_id` OWN_RECORD, `effective_from` as
 /// [`salary_on`] and [`MONTH_CLOSED`], `expected_version` STALE_VERSION, `keep_later_changes` [`LATER_PAY_EXISTS`],
 /// `month` PAYROLL_BUSY.
 pub async fn change(
@@ -461,7 +461,10 @@ async fn begin(module: &Payroll, caller: &Caller<'_>) -> Result<TenantTx, AppErr
     Ok(tx)
 }
 
-async fn may_change_allowances(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<bool, AppError> {
+pub(crate) async fn may_change_allowances(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+) -> Result<bool, AppError> {
     match caller.require(tx, COMPONENT_MANAGE).await {
         Ok(()) => Ok(true),
         Err(error) if error.code == ErrorCode::Forbidden => Ok(false),
@@ -882,6 +885,8 @@ impl AllowanceMove {
                         code: old.code.clone(),
                         name_ar: old.name_ar.clone(),
                         name_en: old.name_en.clone(),
+                        // Who has an allowance keeps it, also one the company switched off.
+                        stopped: false,
                     };
                     let to = old.effective_to.map(|day| day.as_naive());
                     components::insert(tx, employee_id, &named, *amount, from, to).await?;
@@ -956,7 +961,12 @@ fn allowance_moves(
         };
         let name_ar = trimmed(&allowance.name_ar).unwrap_or_default();
         let named = name(&name_ar, trimmed(&allowance.name_en));
-        if codes.insert(named.code.clone()) {
+        if named.stopped {
+            problems.push(field_error(
+                format!("allowances[{index}].name_ar"),
+                components::NAME_STOPPED,
+            ));
+        } else if codes.insert(named.code.clone()) {
             moves.push(AllowanceMove::Add { named, amount });
         } else {
             problems.push(field_error(

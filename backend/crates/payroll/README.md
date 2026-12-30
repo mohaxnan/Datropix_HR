@@ -349,6 +349,24 @@ Only for an open run, all with `payroll.run.edit_amounts`. No table and no file 
 - Reading: `calamine` (rust_xlsxwriter only writes). The file is untrusted: 2 MiB, 10 MiB unpacked (measured before it is parsed), 1000
   filled rows, at most two files read at once. Formulas are never evaluated, the saved value counts. Text is written as text cells.
 
+## The pay items of the company (src/pay_items.rs, T-0280 S2, migration 0129)
+`/v1/payroll/pay-items` (read `payroll.run.read`, change `payroll.component.manage`): allowances, additions and deductions in one list; add, change,
+switch off and on, delete. One store per kind, no second catalogue: ALLOWANCE = `payroll_allowances` (new; the amounts stay on the employees' rows,
+which point to it by code), ADDITION / DEDUCTION = the company's names of the next section, and the ready types of `entry_names.rs` with what the
+company changed about them (`payroll_ready_entry_types`). BASIC, HOUSING and OTHER of the contract are shown and are changed in the contract.
+- **Off** is refused while an open run has an amount of the item (409 `stopped: IN_OPEN_RUN` + one detail `open_run:<run id>` per run, code = its month).
+  Afterwards: offered nowhere, `NAME_STOPPED` for a new entry (typed, bulk, file) and for one more employee. Who has the allowance keeps it and is paid.
+- **Names.** The calculation writes the allowance names of the day into `PayslipFacts::component_names`; a later rename marks calculated open runs
+  (`needs_recalculation`) and never reaches a sent or locked one. A payslip calculated before has none: it is printed with the names of the employees' rows,
+  which a rename does not touch. The names are no input: `inputs.rs` does not compare them.
+- **One code, one name.** A typed name is matched with the names of the list only: the older name of a renamed item makes a new item. A sent code that
+  has another name: 409 `code: CODE_HAS_OTHER_NAME`. A correction names an allowance the payslip does not have as the list does.
+- **Delete** only what nobody ever used (`ITEM_USED`; the database refuses it too). Ready items are switched off, not deleted (`READY_ITEM`).
+- A new deduction needs its `legal_basis` here. A name typed in a run is remembered as before, without one.
+- `calculation` is FIXED_AMOUNT for all; a formula (T-0251 S5) refers to the item by its id. There is no column for it yet.
+- `expected_version`: 409 STALE_VERSION. A ready item nobody changed has version 0 and no row.
+- Lock order: allowance codes, open runs, the item.
+
 ## The company's names, put in order (src/company_names.rs, T-0170, migration 0044)
 `GET /v1/payroll/company-entry-names` and `PATCH …/{code}` (`payroll.run.manage`): rename, stop, use again; never delete.
 - A rename keeps the line code. Runs sent for approval or locked keep the old name: payslip lines carry it and are frozen, and

@@ -89,6 +89,10 @@ pub struct PayslipFacts {
     /// Not sent when there are none, and for payslips calculated before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sources: Vec<PayslipSource>,
+    /// The names the company gave its allowances on this payslip when it was calculated (T-0280 S2): a later change of a name
+    /// never changes them. Not sent when there are none, and for payslips calculated before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub component_names: Vec<PayComponentName>,
 }
 
 /// What kind of record an amount came from.
@@ -249,7 +253,7 @@ pub struct Payslip {
 }
 
 /// The company's name of a pay component code.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayComponentName {
     pub code: String,
@@ -260,24 +264,32 @@ pub struct PayComponentName {
 /// Fills [`Payslip::component_names`]: the codes of this payslip only.
 async fn name_components(tx: &mut TenantTx, payslip: &mut Payslip) -> Result<(), AppError> {
     let names = payslip_pdf::component_names(tx, payslip.employee_id).await?;
+    let free = free_names(std::slice::from_ref(payslip));
     payslip.component_names = names
         .into_iter()
-        .filter(|(code, _, _)| payslip.lines.iter().any(|line| line.code == *code))
+        .filter(|(code, _, _)| {
+            !free.contains_key(code) && payslip.lines.iter().any(|line| line.code == *code)
+        })
         .map(|(code, name_ar, name_en)| PayComponentName {
             code,
             name_ar,
             name_en,
         })
         .collect();
-    let free = free_names(std::slice::from_ref(payslip));
     payslip.component_names.extend(free.into_values());
     Ok(())
 }
 
-/// The free names on the lines of `payslips` (T-0180), by code; the Arabic name stands in for a missing
-/// English one.
-pub(crate) fn free_names(payslips: &[Payslip]) -> BTreeMap<String, PayComponentName> {
-    free_names_of_lines(payslips.iter().flat_map(|p| &p.lines))
+/// The names frozen on `payslips`, by code: the free names on the lines (T-0180; the Arabic name stands in for a missing
+/// English one) and those of the company's allowances (T-0280 S2).
+pub fn free_names(payslips: &[Payslip]) -> BTreeMap<String, PayComponentName> {
+    let mut names = free_names_of_lines(payslips.iter().flat_map(|p| &p.lines));
+    for name in payslips.iter().flat_map(|p| &p.facts.component_names) {
+        names
+            .entry(name.code.clone())
+            .or_insert_with(|| name.clone());
+    }
+    names
 }
 
 /// [`free_names`] of single lines. The name of a correction line carries its month (T-0203): it is the name of
@@ -1376,6 +1388,7 @@ mod tests {
                 attendance_computed_to: None,
                 carried_forward: vec![],
                 sources: Vec::new(),
+                component_names: Vec::new(),
             },
             warnings: vec![],
             component_names: vec![],

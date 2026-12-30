@@ -1,0 +1,819 @@
+//! The pay items of the company (T-0280 S2, migration 0129): the list, adding, changing, switching off, deleting; what a
+//! change does to open and to locked runs; rights, audit and tenant isolation. Synthetic data only.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod group_world;
+
+use PayItemKind::{Addition, Allowance, Deduction};
+use access::DefaultRole;
+use group_world::{World, caller, forbidden, locked, member, meta, refused, world};
+use kernel::{AppError, CivilDate, ErrorCode, Money};
+use payroll::company_names::DeductionBasis;
+use payroll::components::{PayComponent, PayComponentInput};
+use payroll::pay_items::{
+    self, PayItem, PayItemInput, PayItemKind, PayItemPatch, PayItemSection, PayItemSource,
+};
+use payroll::runs::{EntryKind, RunEntry, RunEntryInput};
+use payroll::salary::{EmployeeSalaryChangeInput, SalaryAllowanceInput};
+use uuid::Uuid;
+
+fn new_item(kind: PayItemKind, name_ar: &str) -> PayItemInput {
+    PayItemInput {
+        kind,
+        name_ar: name_ar.into(),
+        name_en: None,
+        description: None,
+        legal_basis: (kind == Deduction).then_some(DeductionBasis::WrittenConsent),
+        legal_basis_note: None,
+    }
+}
+
+async fn create(w: &World, input: &PayItemInput) -> Result<PayItem, AppError> {
+    pay_items::create(&w.module, &caller(&w.hr), &meta(), input).await
+}
+
+async fn items(w: &World, kind: PayItemKind) -> Vec<PayItem> {
+    pay_items::list(&w.module, &caller(&w.hr), Some(kind))
+        .await
+        .unwrap()
+        .items
+}
+
+async fn read(w: &World, kind: PayItemKind, code: &str) -> PayItem {
+    let found = items(w, kind).await;
+    found.into_iter().find(|item| item.code == code).unwrap()
+}
+
+/// A change of the item as it stands now.
+async fn change(w: &World, item: &PayItem, patch: PayItemPatch) -> Result<PayItem, AppError> {
+    let now = read(w, item.kind, &item.code).await;
+    let patch = PayItemPatch {
+        expected_version: now.version,
+        ..patch
+    };
+    pay_items::update(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        item.kind,
+        &item.code,
+        &patch,
+    )
+    .await
+}
+
+fn off(stopped: bool) -> PayItemPatch {
+    PayItemPatch {
+        stopped: Some(stopped),
+        ..Default::default()
+    }
+}
+
+fn rename(name_ar: &str) -> PayItemPatch {
+    PayItemPatch {
+        name_ar: Some(name_ar.into()),
+        ..Default::default()
+    }
+}
+
+async fn delete(w: &World, item: &PayItem) -> Result<(), AppError> {
+    let by = caller(&w.hr);
+    pay_items::delete(&w.module, &by, &meta(), item.kind, &item.code, item.version).await
+}
+
+async fn give(w: &World, who: Uuid, name_ar: &str, amount: i64) -> Result<PayComponent, AppError> {
+    let input = PayComponentInput {
+        code: None,
+        name_ar: name_ar.into(),
+        name_en: None,
+        amount: Money::from_halalas(amount),
+        effective_from: CivilDate::from_ymd(2027, 1, 1).unwrap(),
+        effective_to: None,
+    };
+    payroll::components::create(&w.module, &caller(&w.hr), &meta(), who, &input).await
+}
+
+async fn enter(
+    w: &World,
+    run: Uuid,
+    kind: EntryKind,
+    code: Option<&str>,
+    name_ar: Option<&str>,
+) -> Result<RunEntry, AppError> {
+    let input = RunEntryInput {
+        employee_id: w.people[0],
+        kind,
+        code: code.map(str::to_owned),
+        name_ar: name_ar.map(str::to_owned),
+        name_en: None,
+        amount: Some(Money::from_halalas(10_000)),
+        overtime_minutes: None,
+        days: None,
+        note: None,
+        idempotency_key: None,
+        consent_on: None,
+        reason: None,
+    };
+    payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), run, &input).await
+}
+
+/// The names the payslip of the first employee shows for `code`.
+async fn printed(w: &World, run: Uuid, code: &str) -> Vec<String> {
+    let slip = payroll::payslips::get(&w.module, &caller(&w.hr), run, w.people[0])
+        .await
+        .unwrap();
+    slip.component_names
+        .into_iter()
+        .filter(|name| name.code == code)
+        .map(|name| name.name_ar)
+        .collect()
+}
+
+#[tokio::test]
+async fn a_new_company_finds_the_contract_and_the_ready_items() {
+    let w = world().await;
+    let found: Vec<_> = items(&w, Allowance)
+        .await
+        .into_iter()
+        .map(|item| (item.code, item.source, item.section, item.version))
+        .collect();
+    let (contract, ready) = (PayItemSource::Contract, PayItemSource::Ready);
+    let (fixed, remaining) = (PayItemSection::Fixed, PayItemSection::Remaining);
+    assert_eq!(
+        found,
+        [
+            ("BASIC".to_owned(), contract, fixed, 0),
+            ("HOUSING".to_owned(), contract, fixed, 0),
+            ("OTHER".to_owned(), contract, remaining, 0),
+            ("TRANSPORT".to_owned(), ready, fixed, 0),
+            ("COMMISSION_ALLOWANCE".to_owned(), ready, fixed, 0),
+        ]
+    );
+    for (kind, count) in [(Addition, 5), (Deduction, 6)] {
+        let found = items(&w, kind).await;
+        assert_eq!(found.len(), count);
+        assert!(
+            found
+                .iter()
+                .all(|i| i.source == ready && i.stopped_at.is_none())
+        );
+    }
+    // The ready allowance takes its code when somebody gets it, also when it is written with another spelling.
+    assert_eq!(
+        give(&w, w.people[0], "بدل نقل", 1_000).await.unwrap().code,
+        "TRANSPORT"
+    );
+    assert_eq!(
+        give(&w, w.people[0], "العمولة", 1_000).await.unwrap().code,
+        "COMMISSION_ALLOWANCE"
+    );
+    let basic = read(&w, Allowance, "BASIC").await;
+    refused(
+        change(&w, &basic, off(true)).await,
+        ErrorCode::Conflict,
+        "code",
+        "CONTRACT_ITEM",
+    );
+    refused(
+        delete(&w, &basic).await,
+        ErrorCode::Conflict,
+        "code",
+        "CONTRACT_ITEM",
+    );
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn an_item_exists_before_its_first_entry_and_the_entry_finds_it() {
+    let w = world().await;
+    let run = {
+        let group = w.default_group().await;
+        w.open(group, "2027-01").await
+    };
+    for (kind, entry) in [
+        (Addition, EntryKind::Addition),
+        (Deduction, EntryKind::Deduction),
+    ] {
+        let input = PayItemInput {
+            name_en: Some("Synthetic item".into()),
+            description: Some("  وصف  ".into()),
+            ..new_item(kind, "بند تجريبي")
+        };
+        let made = create(&w, &input).await.unwrap();
+        assert_eq!(
+            (made.use_count, made.description.as_deref(), made.source),
+            (0, Some("وصف"), PayItemSource::Company)
+        );
+        // Typed in another spelling, it is the same item.
+        let typed = enter(&w, run, entry, None, Some("بَند  تجريبي"))
+            .await
+            .unwrap();
+        assert_eq!(typed.code, made.code);
+        let now = read(&w, kind, &made.code).await;
+        assert_eq!(
+            (now.use_count, now.last_month.as_deref()),
+            (1, Some("2027-01"))
+        );
+        assert_eq!(now.open_runs.len(), 1);
+        assert_eq!(
+            (now.open_runs[0].run_id, now.open_runs[0].employee_count),
+            (run, 1)
+        );
+        refused(
+            create(&w, &new_item(kind, "بند تجريبي")).await,
+            ErrorCode::Conflict,
+            "name_ar",
+            "NAME_TAKEN",
+        );
+    }
+    let made = create(&w, &new_item(Allowance, "بدل الهاتف"))
+        .await
+        .unwrap();
+    assert_eq!(
+        give(&w, w.people[1], "بدل هاتف", 5_000).await.unwrap().code,
+        made.code
+    );
+    let now = read(&w, Allowance, &made.code).await;
+    assert_eq!(
+        (now.use_count, now.employee_count, now.open_runs.len()),
+        (1, Some(1), 1)
+    );
+    // With and without the article it is one allowance; so is the ready one.
+    for taken in ["بدل هاتف", "بدل نقل"] {
+        refused(
+            create(&w, &new_item(Allowance, taken)).await,
+            ErrorCode::Conflict,
+            "name_ar",
+            "NAME_TAKEN",
+        );
+    }
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn what_a_new_item_must_say() {
+    let w = world().await;
+    let bad = ErrorCode::ValidationFailed;
+    let basis = |basis| PayItemInput {
+        legal_basis: basis,
+        ..new_item(Deduction, "خصم تجريبي")
+    };
+    refused(
+        create(&w, &basis(None)).await,
+        bad,
+        "legal_basis",
+        "REQUIRED",
+    );
+    let on_allowance = PayItemInput {
+        legal_basis: Some(DeductionBasis::CourtOrder),
+        ..new_item(Allowance, "بدل تجريبي")
+    };
+    refused(
+        create(&w, &on_allowance).await,
+        bad,
+        "legal_basis",
+        "NOT_ALLOWED",
+    );
+    for kind in [Allowance, Addition, Deduction] {
+        refused(
+            create(&w, &new_item(kind, " ")).await,
+            bad,
+            "name_ar",
+            "REQUIRED",
+        );
+        refused(
+            create(&w, &new_item(kind, "غياب")).await,
+            bad,
+            "name_ar",
+            "RESERVED_NAME",
+        );
+        refused(
+            create(&w, &new_item(kind, &"ب".repeat(101))).await,
+            bad,
+            "name_ar",
+            "TOO_LONG",
+        );
+        let long = PayItemInput {
+            description: Some("و".repeat(501)),
+            ..new_item(kind, "بند")
+        };
+        refused(create(&w, &long).await, bad, "description", "TOO_LONG");
+    }
+    refused(
+        create(&w, &new_item(Addition, "مكافأة")).await,
+        ErrorCode::Conflict,
+        "name_ar",
+        "LISTED_NAME",
+    );
+    // The basis of a deduction can be changed, a ready type has none to state and no name to change.
+    let made = create(&w, &basis(Some(DeductionBasis::CourtOrder)))
+        .await
+        .unwrap();
+    let patch = PayItemPatch {
+        legal_basis: Some(DeductionBasis::SavingsFund),
+        ..Default::default()
+    };
+    let after = change(&w, &made, patch.clone()).await.unwrap();
+    assert_eq!(after.legal_basis, Some(DeductionBasis::SavingsFund));
+    let fine = read(&w, Deduction, "TRAFFIC_FINE").await;
+    refused(
+        change(&w, &fine, patch).await,
+        bad,
+        "legal_basis",
+        "NOT_ALLOWED",
+    );
+    refused(
+        change(&w, &fine, rename("اسم")).await,
+        bad,
+        "name_ar",
+        "NOT_ALLOWED",
+    );
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn an_item_with_an_amount_in_an_open_run_is_not_switched_off() {
+    let w = world().await;
+    let group = w.default_group().await;
+    let run = w.open(group, "2027-01").await;
+    let own = create(&w, &new_item(Addition, "حافز المبيعات"))
+        .await
+        .unwrap();
+    enter(&w, run, EntryKind::Addition, Some(&own.code), None)
+        .await
+        .unwrap();
+    enter(&w, run, EntryKind::Addition, Some("BONUS"), None)
+        .await
+        .unwrap();
+    let phone = give(&w, w.people[0], "بدل الهاتف", 5_000).await.unwrap();
+    let bonus = read(&w, Addition, "BONUS").await;
+    let phone = read(&w, Allowance, &phone.code).await;
+    let used = [&own, &bonus, &phone];
+    for item in used {
+        let error = change(&w, item, off(true)).await.unwrap_err();
+        let said: Vec<_> = error
+            .details
+            .iter()
+            .map(|d| (d.field.clone(), d.code.clone()))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("stopped".to_owned(), "IN_OPEN_RUN".to_owned()),
+                (format!("open_run:{run}"), "2027-01".to_owned()),
+            ]
+        );
+    }
+    // Locked: they can go off, and the payslips stay as they are.
+    let before = locked(&w, run).await;
+    let slip = async || {
+        payroll::payslips::get(&w.module, &caller(&w.hr), run, w.people[0])
+            .await
+            .unwrap()
+    };
+    let paid = slip().await;
+    for item in used {
+        assert!(
+            change(&w, item, off(true))
+                .await
+                .unwrap()
+                .stopped_at
+                .is_some()
+        );
+    }
+    assert_eq!(slip().await, paid);
+    assert_eq!(w.run(run).await, before);
+
+    // Off: no new entry by code or by name, no offer, nobody else gets the allowance, by either way.
+    let next = w.open(group, "2027-02").await;
+    let bad = ErrorCode::ValidationFailed;
+    refused(
+        enter(&w, next, EntryKind::Addition, Some("BONUS"), None).await,
+        bad,
+        "code",
+        "NAME_STOPPED",
+    );
+    refused(
+        enter(&w, next, EntryKind::Addition, None, Some("مكافأة")).await,
+        bad,
+        "code",
+        "NAME_STOPPED",
+    );
+    refused(
+        enter(&w, next, EntryKind::Addition, Some(&own.code), None).await,
+        bad,
+        "code",
+        "NAME_STOPPED",
+    );
+    let offered =
+        payroll::entry_names::suggest(&w.module, &caller(&w.hr), EntryKind::Addition, None)
+            .await
+            .unwrap();
+    assert!(
+        offered
+            .items
+            .iter()
+            .all(|name| name.code != "BONUS" && name.code != own.code)
+    );
+    refused(
+        give(&w, w.people[1], "بدل هاتف", 5_000).await,
+        bad,
+        "name_ar",
+        "NAME_STOPPED",
+    );
+    let on = CivilDate::from_ymd(2027, 2, 1).unwrap();
+    let by = caller(&w.hr);
+    let pay = payroll::salary::salary_on(&w.module, &by, w.people[1], Some(on))
+        .await
+        .unwrap();
+    let raise = EmployeeSalaryChangeInput {
+        effective_from: on,
+        basic_salary: pay.basic_salary,
+        housing_allowance: pay.housing_allowance,
+        other_allowances: pay.other_allowances,
+        allowances: vec![SalaryAllowanceInput {
+            name_ar: Some("بدل هاتف".into()),
+            amount: Money::from_halalas(5_000),
+            ..Default::default()
+        }],
+        reason: "synthetic".into(),
+        expected_version: pay.version,
+        keep_later_changes: false,
+    };
+    let answer = payroll::salary::change(&w.module, &by, &meta(), w.people[1], &raise).await;
+    refused(answer, bad, "allowances[0].name_ar", "NAME_STOPPED");
+
+    // Who has the allowance keeps it: the next month pays it.
+    w.calculate(next).await;
+    let slip = payroll::payslips::get(&w.module, &by, next, w.people[0])
+        .await
+        .unwrap();
+    let line = slip
+        .lines
+        .iter()
+        .find(|line| line.code == phone.code)
+        .unwrap();
+    assert_eq!(line.amount, 5_000);
+    // On again, all three.
+    for item in used {
+        assert_eq!(change(&w, item, off(false)).await.unwrap().stopped_at, None);
+    }
+    enter(&w, next, EntryKind::Addition, Some("BONUS"), None)
+        .await
+        .unwrap();
+    give(&w, w.people[1], "بدل هاتف", 5_000).await.unwrap();
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_rename_reaches_open_runs_and_never_a_locked_one() {
+    let w = world().await;
+    let group = w.default_group().await;
+    let phone = give(&w, w.people[0], "بدل الهاتف", 5_000).await.unwrap();
+    let item = read(&w, Allowance, &phone.code).await;
+    let january = w.open(group, "2027-01").await;
+    locked(&w, january).await;
+    let february = w.open(group, "2027-02").await;
+    let before = w.calculate(february).await;
+    assert_eq!(printed(&w, january, &phone.code).await, ["بدل الهاتف"]);
+
+    change(&w, &item, rename("بدل اتصالات")).await.unwrap();
+    let marked = w.run(february).await;
+    assert!(marked.needs_recalculation);
+    let after = w.calculate(february).await;
+    assert_eq!(
+        (after.gross_total, after.net_total),
+        (before.gross_total, before.net_total)
+    );
+    assert_eq!(printed(&w, february, &phone.code).await, ["بدل اتصالات"]);
+    assert_eq!(printed(&w, january, &phone.code).await, ["بدل الهاتف"]);
+    // The employee's salary shows the new name; so do the columns of the open run, and those of the locked one stay.
+    let pay = payroll::components::employee_pay(&w.module, &caller(&w.hr), w.people[0])
+        .await
+        .unwrap();
+    assert_eq!(pay.components[0].name_ar, "بدل اتصالات");
+    for (run, name) in [(january, "بدل الهاتف"), (february, "بدل اتصالات")] {
+        let table = payroll::columns::run_columns(&w.module, &caller(&w.hr), run)
+            .await
+            .unwrap();
+        let column = table.columns.iter().find(|c| c.code == phone.code).unwrap();
+        assert_eq!(column.name_ar, name);
+    }
+    // The old name is free again, for another allowance with a code of its own.
+    let other = create(&w, &new_item(Allowance, "بدل الهاتف"))
+        .await
+        .unwrap();
+    assert_ne!(other.code, phone.code);
+    refused(
+        change(&w, &other, rename("بدل الاتصالات")).await,
+        ErrorCode::Conflict,
+        "name_ar",
+        "NAME_TAKEN",
+    );
+    w.db.drop_database().await;
+}
+
+/// B1 of the review of #990, with a code: an allowance is never paid under the name of another one.
+#[tokio::test]
+async fn a_sent_code_with_the_name_of_another_allowance_is_refused() {
+    let w = world().await;
+    let send = async |code: &str, name_ar: &str| {
+        let input = PayComponentInput {
+            code: Some(code.into()),
+            name_ar: name_ar.into(),
+            name_en: None,
+            amount: Money::from_halalas(5_000),
+            effective_from: CivilDate::from_ymd(2027, 1, 1).unwrap(),
+            effective_to: None,
+        };
+        let by = caller(&w.hr);
+        payroll::components::create(&w.module, &by, &meta(), w.people[1], &input).await
+    };
+    let mobile = give(&w, w.people[0], "بدل الجوال", 5_000).await.unwrap();
+    let other = |answer| refused(answer, ErrorCode::Conflict, "code", "CODE_HAS_OTHER_NAME");
+    other(send(&mobile.code, "بدل طعام").await);
+    // Also a ready allowance that nobody has yet.
+    other(send("COMMISSION_ALLOWANCE", "بدل طعام").await);
+    assert_eq!(read(&w, Allowance, &mobile.code).await.use_count, 1);
+    // Its own name, in any spelling, is fine; so is a new code.
+    let made = send(&mobile.code, "بدل جوال").await.unwrap();
+    assert_eq!(
+        (made.code, made.name_ar),
+        (mobile.code, "بدل الجوال".into())
+    );
+    assert_eq!(send("FOOD", "بدل طعام").await.unwrap().name_ar, "بدل طعام");
+    w.db.drop_database().await;
+}
+
+/// B1 of the review of #990, without a code: the older name of a renamed item, still on the first employee's row, is a new
+/// allowance for the next one, on the page of allowances and in a salary change.
+#[tokio::test]
+async fn the_older_name_of_a_renamed_allowance_makes_a_new_one() {
+    let w = world().await;
+    let phone = give(&w, w.people[0], "بدل الهاتف", 5_000).await.unwrap();
+    let item = read(&w, Allowance, &phone.code).await;
+    change(&w, &item, rename("بدل السيارة")).await.unwrap();
+
+    let on = CivilDate::from_ymd(2027, 1, 1).unwrap();
+    let by = caller(&w.hr);
+    let read_pay = async || {
+        payroll::salary::salary_on(&w.module, &by, w.people[1], Some(on))
+            .await
+            .unwrap()
+    };
+    let pay = read_pay().await;
+    let raise = EmployeeSalaryChangeInput {
+        effective_from: on,
+        basic_salary: pay.basic_salary,
+        housing_allowance: pay.housing_allowance,
+        other_allowances: pay.other_allowances,
+        allowances: vec![SalaryAllowanceInput {
+            name_ar: Some("بدل الهاتف".into()),
+            amount: Money::from_halalas(7_000),
+            ..Default::default()
+        }],
+        reason: "synthetic".into(),
+        expected_version: pay.version,
+        keep_later_changes: false,
+    };
+    payroll::salary::change(&w.module, &by, &meta(), w.people[1], &raise)
+        .await
+        .unwrap();
+    let made = read_pay().await.allowances.remove(0);
+    assert_eq!(made.name_ar, "بدل الهاتف");
+    assert_ne!(made.code, phone.code);
+    let again = give(&w, w.people[0], "بدل الهاتف", 1_000).await.unwrap();
+    assert_eq!((again.code, again.name_ar), (made.code, made.name_ar));
+    let car = read(&w, Allowance, &phone.code).await;
+    assert_eq!((car.name_ar.as_str(), car.use_count), ("بدل السيارة", 1));
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn only_an_unused_item_of_the_company_is_deleted() {
+    let w = world().await;
+    let run = {
+        let group = w.default_group().await;
+        w.open(group, "2027-01").await
+    };
+    let conflict = ErrorCode::Conflict;
+    for (kind, entry) in [
+        (Addition, EntryKind::Addition),
+        (Deduction, EntryKind::Deduction),
+    ] {
+        let (free, used) = (
+            create(&w, &new_item(kind, "بند أول")).await.unwrap(),
+            create(&w, &new_item(kind, "بند ثان")).await.unwrap(),
+        );
+        enter(&w, run, entry, Some(&used.code), None).await.unwrap();
+        refused(delete(&w, &used).await, conflict, "code", "ITEM_USED");
+        delete(&w, &free).await.unwrap();
+        assert_eq!(
+            delete(&w, &free).await.unwrap_err().code,
+            ErrorCode::NotFound
+        );
+        // The database says the same without the service.
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let error = sqlx::query("DELETE FROM payroll_entry_names WHERE code = $1")
+            .bind(&used.code)
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.as_database_error().unwrap().code().as_deref(),
+            Some("23503")
+        );
+    }
+    let bonus = read(&w, Addition, "BONUS").await;
+    refused(delete(&w, &bonus).await, conflict, "code", "READY_ITEM");
+    let free = create(&w, &new_item(Allowance, "بدل سكن إضافي"))
+        .await
+        .unwrap();
+    delete(&w, &free).await.unwrap();
+    // The database says the same without the service.
+    let outdoor = give(&w, w.people[1], "بدل طبيعة عمل", 5_000).await.unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let error = sqlx::query("DELETE FROM payroll_allowances WHERE code = $1")
+        .bind(&outdoor.code)
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("23503")
+    );
+    drop(tx);
+    // Used: also when the employee's row is gone and only a payslip still has it.
+    let phone = give(&w, w.people[0], "بدل الهاتف", 5_000).await.unwrap();
+    let item = read(&w, Allowance, &phone.code).await;
+    refused(delete(&w, &item).await, conflict, "code", "ITEM_USED");
+    w.calculate(run).await;
+    payroll::components::delete(&w.module, &caller(&w.hr), &meta(), phone.id)
+        .await
+        .unwrap();
+    refused(delete(&w, &item).await, conflict, "code", "ITEM_USED");
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn two_people_rights_audit_and_another_company() {
+    let w = world().await;
+    let input = PayItemInput {
+        legal_basis_note: Some("ملاحظة داخلية".into()),
+        ..new_item(Deduction, "خصم تجريبي")
+    };
+    let made = create(&w, &input).await.unwrap();
+    let by = caller(&w.hr);
+    let patch = PayItemPatch {
+        expected_version: made.version,
+        name_ar: Some("خصم معدل".into()),
+        description: Some("وصف".into()),
+        legal_basis_note: Some("ملاحظة أخرى".into()),
+        ..Default::default()
+    };
+    let update = async |kind, code: &str, patch: &PayItemPatch| {
+        pay_items::update(&w.module, &by, &meta(), kind, code, patch).await
+    };
+    let after = update(Deduction, &made.code, &patch).await.unwrap();
+    assert!(after.version > made.version);
+    let stale = |answer| {
+        refused(
+            answer,
+            ErrorCode::Conflict,
+            "expected_version",
+            "STALE_VERSION",
+        )
+    };
+    stale(update(Deduction, &made.code, &patch).await);
+    // A ready item that nobody changed has version 0, and two people cannot both change that.
+    update(Deduction, "TRAFFIC_FINE", &off(true)).await.unwrap();
+    stale(update(Deduction, "TRAFFIC_FINE", &off(false)).await);
+    update(Allowance, "TRANSPORT", &rename("بدل مواصلات"))
+        .await
+        .unwrap();
+    stale(update(Allowance, "TRANSPORT", &off(true)).await);
+
+    // The audit has the old and the new value, and never HR's note.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let rows: Vec<(String, serde_json::Value)> = sqlx::query_as(
+        "SELECT action, jsonb_build_object('before', before_data, 'after', after_data) FROM audit_events \
+         WHERE action LIKE 'payroll.pay_item.%' ORDER BY occurred_at",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    drop(tx);
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[1].0, "payroll.pay_item.update");
+    assert_eq!(rows[1].1["before"]["name_ar"], "خصم تجريبي");
+    assert_eq!(rows[1].1["after"]["name_ar"], "خصم معدل");
+    assert_eq!(rows[1].1["after"]["legal_basis_note_changed"], true);
+    assert!(
+        rows.iter()
+            .all(|(_, row)| !row.to_string().contains("ملاحظة"))
+    );
+
+    // An HR officer reads, without the note, and changes nothing; an employee reads nothing.
+    let officer = member(&w, DefaultRole::HrOfficer).await;
+    let read = pay_items::list(&w.module, &caller(&officer), None)
+        .await
+        .unwrap();
+    assert!(!read.may_change);
+    let seen = read
+        .items
+        .iter()
+        .find(|item| item.code == made.code)
+        .unwrap();
+    assert_eq!(
+        (seen.legal_basis, seen.legal_basis_note.as_ref()),
+        (made.legal_basis, None)
+    );
+    let officer = caller(&officer);
+    forbidden(
+        pay_items::create(&w.module, &officer, &meta(), &new_item(Addition, "بند")).await,
+        "create",
+    );
+    let answer =
+        pay_items::update(&w.module, &officer, &meta(), Deduction, &made.code, &patch).await;
+    forbidden(answer, "update");
+    let answer = pay_items::delete(
+        &w.module,
+        &officer,
+        &meta(),
+        Deduction,
+        &made.code,
+        after.version,
+    )
+    .await;
+    forbidden(answer, "delete");
+    let employee = member(&w, DefaultRole::Employee).await;
+    forbidden(
+        pay_items::list(&w.module, &caller(&employee), None).await,
+        "list",
+    );
+
+    // Every default role, for the two calls the api's permission matrix leaves to this test.
+    for (role, may) in [
+        (DefaultRole::Owner, true),
+        (DefaultRole::HrAdmin, true),
+        (DefaultRole::HrOfficer, false),
+        (DefaultRole::Manager, false),
+        (DefaultRole::Employee, false),
+    ] {
+        let who = member(&w, role).await;
+        let who = caller(&who);
+        let made =
+            pay_items::create(&w.module, &who, &meta(), &new_item(Addition, "بند الدور")).await;
+        if may {
+            let made = made.unwrap();
+            pay_items::delete(&w.module, &who, &meta(), Addition, &made.code, made.version)
+                .await
+                .unwrap();
+        } else {
+            forbidden(made, "create");
+            forbidden(
+                pay_items::delete(&w.module, &who, &meta(), Addition, "BONUS", 0).await,
+                "delete",
+            );
+        }
+    }
+
+    // Another company sees and reaches none of it, and its own ready items are untouched.
+    let other = access::testing::tenant_with_roles(
+        w.db.migrator(),
+        w.db.app_user(),
+        &group_world::REGISTRY,
+    )
+    .await;
+    let stranger = access::testing::member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        other,
+        DefaultRole::Owner,
+    )
+    .await;
+    let stranger = caller(&stranger);
+    let theirs = pay_items::list(&w.module, &stranger, None)
+        .await
+        .unwrap()
+        .items;
+    assert!(
+        theirs.iter().all(|i| i.source != PayItemSource::Company
+            && i.version == 0
+            && i.stopped_at.is_none())
+    );
+    let answer =
+        pay_items::update(&w.module, &stranger, &meta(), Deduction, &made.code, &patch).await;
+    assert_eq!(answer.unwrap_err().code, ErrorCode::NotFound);
+    let answer = pay_items::delete(
+        &w.module,
+        &stranger,
+        &meta(),
+        Deduction,
+        &made.code,
+        after.version,
+    )
+    .await;
+    assert_eq!(answer.unwrap_err().code, ErrorCode::NotFound);
+    w.db.drop_database().await;
+}

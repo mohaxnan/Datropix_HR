@@ -60,7 +60,11 @@ pub fn now() -> DateTime<Utc> {
 }
 
 pub async fn world() -> World {
-    let db = TestDb::create().await;
+    world_in(TestDb::create().await).await
+}
+
+/// [`world`] in a database that may stand at an earlier migration: everything here is written by SQL.
+pub async fn world_in(db: TestDb) -> World {
     let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
     let owner = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Owner).await;
     let hr = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrAdmin).await;

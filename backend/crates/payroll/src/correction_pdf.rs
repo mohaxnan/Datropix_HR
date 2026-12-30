@@ -337,6 +337,7 @@ mod tests {
             job_title_ar: None,
             job_title_en: None,
             component_names: vec![],
+            frozen_names: vec![],
         }
     }
 

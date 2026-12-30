@@ -761,6 +761,7 @@ mod tests {
                 attendance_computed_to: None,
                 carried_forward: vec![],
                 sources: Vec::new(),
+                component_names: Vec::new(),
             },
             warnings: vec![],
             component_names: vec![],

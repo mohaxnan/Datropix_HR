@@ -47,7 +47,7 @@ macro_rules! names_from {
 }
 
 /// Longest note of a legal basis, in characters.
-const MAX_BASIS_NOTE: usize = 500;
+pub(crate) const MAX_BASIS_NOTE: usize = 500;
 
 /// What allows a deduction with this name (Labor Law Art. 92; R-DD-01 in
 /// `ai-workspace/knowledge/saudi-labor-rules.md`). Recorded by HR, not checked by the system.
@@ -81,7 +81,7 @@ impl DeductionBasis {
         DeductionBasis::CourtOrder,
     ];
 
-    const fn db_value(self) -> &'static str {
+    pub(crate) const fn db_value(self) -> &'static str {
         match self {
             DeductionBasis::WrittenConsent => "WRITTEN_CONSENT",
             DeductionBasis::EmployerLoan => "EMPLOYER_LOAN",
@@ -93,7 +93,7 @@ impl DeductionBasis {
         }
     }
 
-    fn from_db(value: &str) -> Option<Self> {
+    pub(crate) fn from_db(value: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
             .find(|basis| basis.db_value() == value)
@@ -245,13 +245,62 @@ pub async fn update(
     if before.joined_into.is_some() {
         return Err(is_joined("code"));
     }
-    let (name_ar, name_en) = new_names(&before, patch)?;
+    let Some(change) = change_in(&mut tx, &before, patch).await? else {
+        return Ok(before);
+    };
+    let NameChange {
+        renamed,
+        stopped,
+        basis,
+        basis_note,
+    } = change;
+    let name_id = id_of(&mut tx, code).await?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: ENTRY_NAME_UPDATED,
+            entity_type: "payroll_entry_name",
+            entity_id: Some(name_id),
+            before: Some(json!({
+                "stopped": before.stopped_at.is_some(), "legal_basis": before.legal_basis,
+            })),
+            after: Some(json!({
+                "stopped": stopped, "renamed": renamed, "legal_basis": basis,
+                "legal_basis_note_changed": basis_note != before.legal_basis_note,
+            })),
+        },
+    )
+    .await?;
+    let after = one(&mut tx, code).await?.ok_or_else(AppError::internal)?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+/// What [`change_in`] wrote.
+pub(crate) struct NameChange {
+    pub renamed: bool,
+    pub stopped: bool,
+    pub basis: Option<DeductionBasis>,
+    pub basis_note: Option<String>,
+}
+
+/// Checks and writes `patch` on a name that is not joined; `None` when it changes nothing. The caller holds the open runs and
+/// the name, and audits. A calculated run that uses a renamed name asks for a new calculation.
+pub(crate) async fn change_in(
+    tx: &mut TenantTx,
+    before: &CompanyEntryName,
+    patch: &CompanyEntryNamePatch,
+) -> Result<Option<NameChange>, AppError> {
+    let code = before.code.as_str();
+    let (name_ar, name_en) = new_names(before, patch)?;
     let renamed = name_ar != before.name_ar || name_en != before.name_en;
     let stopped = patch.stopped.unwrap_or(before.stopped_at.is_some());
-    let (basis, basis_note) = new_basis(&before, patch)?;
+    let (basis, basis_note) = new_basis(before, patch)?;
     let same_basis = basis == before.legal_basis && basis_note == before.legal_basis_note;
     if !renamed && same_basis && stopped == before.stopped_at.is_some() {
-        return Ok(before);
+        return Ok(None);
     }
     sqlx::query(
         "UPDATE payroll_entry_names SET name_ar = $3, match_key = $4, name_en = $5, match_key_en = $6, \
@@ -268,7 +317,7 @@ pub async fn update(
     .bind(stopped)
     .bind(basis.map(DeductionBasis::db_value))
     .bind(&basis_note)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .map_err(|error| {
         if error.as_database_error().and_then(|e| e.constraint())
@@ -292,32 +341,16 @@ pub async fn update(
         )
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(code)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(query_failed("mark runs for recalculation"))?;
     }
-    let name_id = id_of(&mut tx, code).await?;
-    audit::record(
-        &mut tx,
-        &Actor::from_principal(&caller.principal),
-        meta,
-        AuditEvent {
-            action: ENTRY_NAME_UPDATED,
-            entity_type: "payroll_entry_name",
-            entity_id: Some(name_id),
-            before: Some(json!({
-                "stopped": before.stopped_at.is_some(), "legal_basis": before.legal_basis,
-            })),
-            after: Some(json!({
-                "stopped": stopped, "renamed": renamed, "legal_basis": basis,
-                "legal_basis_note_changed": basis_note != before.legal_basis_note,
-            })),
-        },
-    )
-    .await?;
-    let after = one(&mut tx, code).await?.ok_or_else(AppError::internal)?;
-    tx.commit().await?;
-    Ok(after)
+    Ok(Some(NameChange {
+        renamed,
+        stopped,
+        basis,
+        basis_note,
+    }))
 }
 
 /// The names after the change, checked like those of a new entry. Names that stay as they are are not
