@@ -2235,6 +2235,11 @@
 - Creating a run for something on a run: by its `pay_group_id`, never by legal entity (that is the main group).
 - `place` keeps one move for each month and overwrites the one of the same month. Before a move, read the people FOR that month: `since_month` equal to it means a saved move would be replaced (`savedMoves.tsx`); `next_move` of another month's list names the first one only.
 
+## 2026-12-30 — T-0278 S9: run table against the live reference (branch `task/T-0278-s9-run-table-live`)
+- What a column head explains stands in `run/columnRules.ts`, by the `day_rules` of the run. A change in `calc.rs` or `work_days.rs` changes these sentences too.
+- A sign inside a `th` becomes part of the name read with every cell: give the `th` an `aria-label`. Tests compare the text of heads, so a sign has only an `aria-label`.
+- A small sign with a tooltip: `NoteSign` in `run/RowNote.tsx` (pointer, focus, tap).
+- "Left the company" is not `leftOut`: a leaver is usually paid for his days. Dashes only when he is left out and nothing was calculated.
 ## 2026-12-30 — T-0280 S2: pay items on the new routes (branch `task/T-0280-s2-pay-items-edit-web`)
 - The page is in `payroll/paySettings/items`, not in `settings`. `itemChanges.ts` decides what became of a save; the dialogs only say it. The mock is `mocks/payItemHandlers.ts`.
 - An allowance somebody has is in nearly every open run, so switching it off is mostly refused: the question shows the months and "check again" in place of "turn off".

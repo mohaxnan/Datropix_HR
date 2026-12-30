@@ -3,7 +3,7 @@ import { Link } from '@/app/router';
 import { cn } from '@/lib/utils';
 import { Badge, usePick, useRoleName, useRoleNamesFor, useStepActorLabel } from '@/modules/approvals/approvalsUi';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
-import { type StepState, type StepView, approvalProgress, initials } from './approvalSteps';
+import { type ApprovalProgress as Progress, type StepState, type StepView, approvalProgress, initials } from './approvalSteps';
 import type { RunRequest } from './ReturnedRun';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
@@ -26,18 +26,23 @@ const RING: Record<StepState, string> = {
   later: 'border-dashed border-border bg-background text-muted-foreground',
 };
 
+/** Null while the request is read, when the server does not let this reader see it, and when it is another request. */
+export function progressOf({ id, state }: RunRequest): Progress | null {
+  const detail = state.status === 'ready' ? state.data : null;
+  return detail && detail.request.id === id ? approvalProgress(detail) : null;
+}
+
 /**
  * "Approved by N of M" with every step of the company's chain for this run (T-0235). Shown only to a reader the server lets
  * read the request; while it loads or when it is refused, the page says what the run itself shows and nothing more.
  */
-export function ApprovalProgress({ request }: { request: RunRequest }) {
+export function ApprovalProgress({ request, bare = false }: { request: RunRequest; /** Without a frame of its own: inside something that has one. */ bare?: boolean }) {
   const { t } = usePayrollTranslation();
-  const detail = request.state.status === 'ready' ? request.state.data : null;
-  const progress = detail && detail.request.id === request.id ? approvalProgress(detail) : null;
+  const progress = progressOf(request);
   const roles = useRoleNamesFor(progress ? progress.steps.flatMap((step) => [step.roleCode, step.spec.role_code]) : []);
   if (!progress || progress.total === 0 || !request.id) return null;
   return (
-    <section aria-labelledby="run-approval-progress" className="rounded-card border border-border bg-card p-3">
+    <section aria-labelledby="run-approval-progress" className={bare ? undefined : 'rounded-card border border-border bg-card p-3'}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 id="run-approval-progress" className="text-sm font-semibold">
           {t('approvalProgress.count', { approved: progress.approved, total: progress.total })}

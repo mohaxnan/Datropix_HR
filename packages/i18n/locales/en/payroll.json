@@ -3151,7 +3151,10 @@
       "leftOut": "Left out",
       "upload": "Upload additions and deductions",
       "uploadExport": "Upload and export",
-      "back": "Back to the employee table"
+      "back": "Back to the employee table",
+      "ended": "Service ended",
+      "ending": "Service is ending",
+      "lastDay": "Last day of service: {{date}}"
     },
     "tabs": {
       "label": "Who the table shows",
@@ -3252,7 +3255,8 @@
       "hidden_other": "{{count}} of them aren't in the table on screen, and are included in what you do here."
     },
     "sendUnread": "The warnings that may mean wrong pay couldn't be checked. The run can't be sent before they are.",
-    "nobodyLeftOut": "Nobody is left out of this run."
+    "nobodyLeftOut": "Nobody is left out of this run.",
+    "toPayment": "Go to payment"
   },
   "landing": {
     "title": "Payroll",
@@ -4485,5 +4489,42 @@
     "failed": "Your role in the pay groups could not be read, so something your role allows may be missing here.",
     "retry": "Try again",
     "corrections": "Payslip corrections that are not settled yet are not shown to you here. Before you pay, ask whoever manages the company's payroll if anyone has one."
+  },
+  "columnRule": {
+    "about": "How the column {{name}} is worked out",
+    "workDays": {
+      "count": "The days of the month, less the days not paid: before the start date, after the end of service, absence, unpaid leave, sick leave without pay, and days taken off by hand. The whole month is not paid when no contract covers any day of it.",
+      "added": "Days added by hand are written after it, on their own.",
+      "partly": "A sick day paid in part counts as paid. Half a day not paid does not lower the number until it makes a whole day.",
+      "thirty": "For somebody who starts or leaves during the month, the days are counted out of 30."
+    },
+    "basic": {
+      "full": "The basic salary of a full month, as it is on the last paid day of the month.",
+      "ownColumn": "For somebody who starts during the month, it is shown as if they had started on the first day. What is not paid for the days before is in a column of its own.",
+      "unpaidDays": "Absence and unpaid leave do not lower this column. They are among the deductions."
+    },
+    "part": {
+      "calendar": "For somebody who starts or leaves during the month: the monthly amount × the days employed in the month ÷ the days of the month.",
+      "thirty": "For somebody who starts or leaves during the month: the monthly amount × the days employed in the month ÷ 30, and never more than the monthly amount.",
+      "beforeJoining": "Somebody who starts during the month loses one thirtieth of the monthly amount for each day before the start date. For somebody who leaves during the month: the monthly amount × the days employed in the month ÷ 30. With both in one month the smaller amount counts. In every case at least one day is paid."
+    },
+    "joiner": {
+      "basic": "What is not paid of the basic salary for the days before the start date. It is below zero and lowers the gross pay.",
+      "allowances": "What is not paid of the monthly allowances for the days before the start date. It is below zero and lowers the gross pay."
+    },
+    "net": {
+      "sum": "Salary, allowances and additions, less every deduction, loans and the employee’s share of social insurance included.",
+      "employer": "The company’s share of social insurance is not taken from the employee.",
+      "carried": "What the legal limit on deductions moved to a later month is not taken here."
+    },
+    "leaver": {
+      "calendar": "For somebody who leaves during the month: the monthly amount × the days from the first of the month to the last day of service ÷ the days of the month.",
+      "thirty": "For somebody who leaves during the month: the monthly amount × the days from the first of the month to the last day of service ÷ 30, and never more than the monthly amount."
+    },
+    "difference": {
+      "calendar": "The monthly amount × the days before the start date ÷ the days of the month.",
+      "thirty": "The amount shown in its own column, less the monthly amount × the days employed in the month ÷ 30.",
+      "beforeJoining": "One thirtieth of the monthly amount for each day before the start date; at least one day stays paid."
+    }
   }
 }

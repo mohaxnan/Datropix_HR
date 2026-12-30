@@ -826,7 +826,7 @@ describe('a run that pays nobody (T-0250 S1)', () => {
     expect(notes.getByText(/ليس له خطوة صرف ولا ملف بنك\. أُقفل ليمكن إنشاء مسير الشهر التالي لمجموعته\./)).toBeInTheDocument();
     await closePanel(empty.user);
     expect(within(screen.getByRole('list', { name: 'مراحل المسير' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual([expect.stringContaining('احتساب'), expect.stringContaining('مراجعة')]);
-    expect(screen.queryByRole('link', { name: 'صرف الرواتب' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'الانتقال للدفع' })).toBeNull();
     // No bank file and no handover sheet either (u866-7).
     const offered = await runActions(empty.user);
     expect(offered).not.toContain(BANK_FILE);
@@ -835,7 +835,7 @@ describe('a run that pays nobody (T-0250 S1)', () => {
 
     const other = renderScreen(<ThemeScopeProvider value="payroll"><PayrollRunPage runId={paying.id} /></ThemeScopeProvider>, { client: api.client, permissions });
     await screen.findByRole('heading', { level: 1 });
-    const ways = await screen.findAllByRole('link', { name: 'صرف الرواتب' });
+    const ways = await screen.findAllByRole('link', { name: 'الانتقال للدفع' });
     expect(ways.some((link) => link.getAttribute('href') === PAYROLL_PATHS.payments(paying.id))).toBe(true);
     expect(within(screen.getByRole('list', { name: 'مراحل المسير' })).getAllByRole('listitem')).toHaveLength(3);
     expect(await runActions(other.user)).toContain(BANK_FILE);

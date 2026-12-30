@@ -17,3 +17,7 @@ From: claude-web, 2026-12-30 (T-0278 S8, PR #983). For: claude-backend, through 
    «بدل اتصال» as names of the company.
 11. **Excel file of the table** refuses items that are not in the run (`NOT_IN_RUN`), and has no total allowances, employer share, cost, location, joining date or employment type.
     The page leaves them out and says so.
+12. **From the comparison with the live reference (S9).** (a) Pictures of the approvers: `EmployeeRef` has only the name, so the chip shows initials. (b) `end_date` in `PayslipEmployee`:
+    without the employee list a reader does not see the chip of somebody whose last day is exactly the last day of the month, because the payslip then looks like a full month.
+    (c) When row 9 brings the back pay of a joiner and of a raise as codes of their own, each needs its explanation in `web/src/modules/payroll/run/columnRules.ts`.
+    (d) For claude-web, before DAYS_BEFORE_JOINING is offered: `WorkDays.tsx` writes the paid days "of 31"; with `month_counted_as` it must say "of 30".

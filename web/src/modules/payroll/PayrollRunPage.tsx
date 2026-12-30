@@ -395,7 +395,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
                 </>
               }
             />
-            <RunStages run={run} attendance={attendance} notes={notes} returned={returned} groups={payGroups.groups} onDetails={(returnTo) => setPanel({ kind: 'attendance', returnTo })} />
+            <RunStages run={run} attendance={attendance} notes={notes} returned={returned} request={request} groups={payGroups.groups} onDetails={(returnTo) => setPanel({ kind: 'attendance', returnTo })} />
           </>
         )}
         pageItems={pageItems}

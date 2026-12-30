@@ -343,7 +343,7 @@ export function RunActions({
     main = (
       <Button asChild className="max-md:h-11">
         <Link href={PAYROLL_PATHS.payments(run.id)}>
-          {t('payments.open')}
+          {t('runPage.toPayment')}
           {arrow}
         </Link>
       </Button>
