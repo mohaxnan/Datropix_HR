@@ -39,6 +39,7 @@ export function RunTableActions({
   shownByCode,
   all,
   columns,
+  emptyColumns,
   labelOf,
   print,
   outdated,
@@ -59,6 +60,8 @@ export function RunTableActions({
   shownByCode: readonly string[];
   all: readonly string[];
   columns: readonly ColumnId[];
+  /** The table also shows items without an amount in the run, which the file does not have. */
+  emptyColumns: boolean;
   labelOf: (id: ColumnId) => string;
   print: PayslipPrint;
   /** Entries changed after the calculation. */
@@ -201,6 +204,7 @@ export function RunTableActions({
             </DropdownMenuItem>
             <p id={contents} className="ps-9 pe-2 pb-1.5 text-xs text-muted-foreground">
               {t('tools.export.contents')}
+              {emptyColumns ? ` ${t('tools.export.noEmpty')}` : null}
               {lacks ? ` ${t('tools.export.lacks', { names: lacks })}` : null}
             </p>
             {onReport ? (

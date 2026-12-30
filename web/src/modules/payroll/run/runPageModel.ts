@@ -34,14 +34,13 @@ export const sheetLookOf = (state: RunAttendance['state']): SheetLook => (state 
 
 // --- the order of the pay items ----------------------------------------------------------------------
 
-const TRANSPORT = 2;
-const PHONE = 3;
-const OWN = 4;
-const LAST = 5;
+/** What a fixed item is, for its place: one of the usual ones, or the company's own. */
+export type PayPlace = 'BASIC' | 'HOUSING' | 'TRANSPORT' | 'PHONE' | 'OWN' | 'OTHER';
+const PAY_ORDER: readonly PayPlace[] = ['BASIC', 'HOUSING', 'TRANSPORT', 'PHONE', 'OWN', 'OTHER'];
 /** The usual codes; a company that made its own name for one of them has a code that says nothing, so the name counts too. */
-const PLACE: Readonly<Record<string, number>> = { BASIC: 0, HOUSING: 1, TRANSPORT, TRANSPORTATION: TRANSPORT, PHONE, COMMUNICATION: PHONE, MOBILE: PHONE, OTHER: LAST };
-const placeOf = ({ code, name_ar: ar, name_en: en }: Pick<RunColumn, 'code' | 'name_ar' | 'name_en'>): number =>
-  PLACE[code] ?? (/نقل|مواصلات/.test(ar) || /transport/i.test(en) ? TRANSPORT : /اتصال|جوال|هاتف/.test(ar) || /phone|mobile|communication/i.test(en) ? PHONE : OWN);
+const PLACE: Readonly<Record<string, PayPlace>> = { BASIC: 'BASIC', HOUSING: 'HOUSING', TRANSPORT: 'TRANSPORT', TRANSPORTATION: 'TRANSPORT', PHONE: 'PHONE', COMMUNICATION: 'PHONE', MOBILE: 'PHONE', OTHER: 'OTHER' };
+export const payPlaceOf = ({ code, name_ar: ar, name_en: en }: Pick<RunColumn, 'code' | 'name_ar' | 'name_en'>): PayPlace =>
+  PLACE[code] ?? (/نقل|مواصلات/.test(ar) || /transport/i.test(en) ? 'TRANSPORT' : /اتصال|جوال|هاتف/.test(ar) || /phone|mobile|communication/i.test(en) ? 'PHONE' : 'OWN');
 
 /**
  * The columns with the salary items as people read them: basic, housing, transport, phone, the company's own, and "other"
@@ -50,7 +49,7 @@ const placeOf = ({ code, name_ar: ar, name_en: en }: Pick<RunColumn, 'code' | 'n
  */
 export function inPayOrder(columns: readonly RunColumn[]): RunColumn[] {
   const isPay = ({ group }: RunColumn) => group === 'FIXED_PAY';
-  const pay = columns.filter(isPay).sort((a, b) => placeOf(a) - placeOf(b));
+  const pay = columns.filter(isPay).sort((a, b) => PAY_ORDER.indexOf(payPlaceOf(a)) - PAY_ORDER.indexOf(payPlaceOf(b)));
   return columns.map((column) => (isPay(column) ? pay.shift()! : column));
 }
 

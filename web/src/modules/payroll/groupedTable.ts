@@ -1,16 +1,18 @@
 import { type RunItem, itemKey, runItems } from './payrollModel';
-import type { Payslip, RunColumn, RunColumns, RunGroupTotals } from './payrollTypes';
+import type { PayLine, Payslip, RunColumn, RunColumns, RunGroupTotals } from './payrollTypes';
 import type { RowFact } from './runSelectionModel';
-import { type ColumnId, EXTRA_COLUMNS, type ExtraColumn, type ItemColumn, type TotalColumn, isItemColumn } from './tableView';
+import { type ColumnId, EXTRA_COLUMNS, type ExtraColumn, type ItemColumn, type TableDesign, type TotalColumn, isFactColumn, isItemColumn } from './tableView';
 
 // The run's table as a payroll officer reads it (T-0235): one column per item of the run, grouped under its bands.
 // Which earning is salary and which an addition is the server's word (`RunColumn.group`, slice 2 server): never guessed here.
 
 /**
- * `fixedPay` + `additions` when the server sent the group of every earning; otherwise the one band `earnings` that ends
- * with the gross, as before the server knew the groups. `facts` and `extra` hold only what the reader added.
+ * The bands of both looks (T-0278 S8). The old one: the salary with its allowances, the additions, every deduction. The
+ * new one has the allowances, the loans and the social insurance apart. Without the group of every earning there is one
+ * band `earnings` that ends with the gross, as before the server knew the groups. `facts`, `payInfo` and `extra` hold
+ * only what stands beside the amounts; `payment` stays in view.
  */
-export const BANDS = ['facts', 'fixedPay', 'additions', 'earnings', 'deductions', 'extra', 'payment'] as const;
+export const BANDS = ['facts', 'fixedPay', 'salary', 'allowances', 'additions', 'earnings', 'deductions', 'loans', 'insurance', 'payInfo', 'extra', 'payment'] as const;
 export type Band = (typeof BANDS)[number];
 
 export interface BandColumns {
@@ -42,44 +44,71 @@ export function groupedItems(
   };
 }
 
-const EXTRA_BAND: readonly ExtraColumn[] = ['gross', 'employer', 'diff'];
+/** The basic pay, and what a joiner is not paid of it: every other fixed item is an allowance. */
+const SALARY: ReadonlySet<string> = new Set(['BASIC', 'JOINER_DIFFERENCE_BASIC']);
+export const isAllowance = ({ code }: Pick<RunItem, 'code'>): boolean => !SALARY.has(code);
+const LOANS: ReadonlySet<string> = new Set(['LOAN_INSTALLMENT', 'SALARY_ADVANCE', 'ADVANCE_RECOVERY']);
+const INSURANCE = 'GOSI_EMPLOYEE';
+
+const PAY_INFO: readonly ExtraColumn[] = ['payment'];
+const EXTRA_BAND: readonly ExtraColumn[] = ['diff', 'payslip'];
+const SUMMARY: readonly ExtraColumn[] = ['gross', 'cost'];
+const APART: readonly ExtraColumn[] = [...PAY_INFO, ...EXTRA_BAND, ...SUMMARY, 'employer'];
 
 /**
- * The bands with their columns, in the order they stand: each band of amounts ends with its total, and the net stands
- * last, alone, so that it can stay in view. `added` is what the reader wants beside the items, in his order: facts about
- * the employee stand first; the gross, the employer's share and the difference from last month before the net. `hidden`
- * items have no column; the total of their band stays and holds them.
+ * The bands with their columns, in the order they stand: each band of money ends with its total, and the net stands in
+ * the last one, so that it can stay in view. `added` is what stands beside the items, in the reader's order: facts about
+ * the employee first; how he is paid and his payslip before the summary. `hidden` items have no column; the total of
+ * their band stays and holds them. In the new look the total of the deductions also holds the loans and the insurance.
  */
 export function groupedColumns(
   items: Pick<GroupedItems, 'earnings' | 'deductions'> & { split?: GroupedItems['split'] },
   added: readonly ExtraColumn[],
   hidden: readonly ItemColumn[] = [],
+  design: TableDesign = 'old',
 ): BandColumns[] {
   const keys = (list: readonly RunItem[]) => list.map((item) => itemKey(item)).filter(isItemColumn).filter((id) => !hidden.includes(id));
-  const earnings: BandColumns[] = items.split
+  const has = (id: ExtraColumn): ExtraColumn[] => (added.includes(id) ? [id] : []);
+  const { split, deductions } = items;
+  const apart = design === 'new' && !!split;
+  const isLoan = ({ code }: RunItem) => LOANS.has(code);
+  const money: BandColumns[] = !split
     ? [
-        { band: 'fixedPay', columns: [...keys(items.split.fixedPay), 'fixedPay'] },
-        { band: 'additions', columns: [...keys(items.split.additions), 'additionTotal'] },
+        { band: 'earnings', columns: [...keys(items.earnings), 'gross'] },
+        { band: 'deductions', columns: [...keys(deductions), 'deductionTotal'] },
       ]
-    : [{ band: 'earnings', columns: [...keys(items.earnings), 'gross'] }];
+    : !apart
+      ? [
+          { band: 'fixedPay', columns: [...keys(split.fixedPay), 'fixedPay'] },
+          { band: 'additions', columns: [...keys(split.additions), 'additionTotal'] },
+          { band: 'deductions', columns: [...keys(deductions), 'deductionTotal'] },
+        ]
+      : [
+          { band: 'salary', columns: [...has('workDays'), ...keys(split.fixedPay.filter((item) => !isAllowance(item)))] },
+          { band: 'allowances', columns: [...keys(split.fixedPay.filter(isAllowance)), 'allowanceTotal'] },
+          { band: 'additions', columns: [...keys(split.additions), 'additionTotal'] },
+          { band: 'deductions', columns: [...keys(deductions.filter((item) => !isLoan(item) && item.code !== INSURANCE)), 'deductionTotal'] },
+          { band: 'loans', columns: keys(deductions.filter(isLoan)) },
+          { band: 'insurance', columns: [...keys(deductions.filter(({ code }) => code === INSURANCE)), ...has('employer')] },
+        ];
   const bands: BandColumns[] = [
-    { band: 'facts', columns: added.filter((id) => !EXTRA_BAND.includes(id)) },
-    ...earnings,
-    { band: 'deductions', columns: [...keys(items.deductions), 'deductionTotal'] },
+    { band: 'facts', columns: added.filter((id) => !APART.includes(id) && !(apart && id === 'workDays')) },
+    ...money,
+    { band: 'payInfo', columns: added.filter((id) => PAY_INFO.includes(id)) },
+    { band: 'extra', columns: [...(apart ? [] : has('employer')), ...added.filter((id) => EXTRA_BAND.includes(id))] },
     // Without the server's groups the gross ends the earnings already.
-    { band: 'extra', columns: added.filter((id) => EXTRA_BAND.includes(id) && (id !== 'gross' || !!items.split)) },
-    { band: 'payment', columns: ['net'] },
+    { band: 'payment', columns: [...(split ? has('gross') : []), 'net', ...has('cost')] },
   ];
   return bands.filter(({ columns }) => columns.length > 0);
 }
 
 /**
- * What the reader can add to the grouped table of this run: the facts the server sends about the people, the gross
- * (`split`: not a column already), and the difference from last month, unless the run is known to have no month to
+ * What can stand beside the items in the grouped table of this run: the facts the server sends about the people, the
+ * payslip, the gross and the cost (`split`: the server's groups are there), and the difference from last month, unless the run is known to have no month to
  * compare with. `previous` null = not known yet (loading or failed): the place stays, so nothing jumps.
  */
-export function extraOffered(facts: readonly RowFact[], previous: boolean | null, split = true, employer = split): ExtraColumn[] {
-  return EXTRA_COLUMNS.filter((id) => (id === 'diff' ? previous !== false : id === 'gross' ? split : id === 'employer' ? split && employer : facts.includes(id)));
+export function extraOffered(facts: readonly RowFact[], previous: boolean | null, split = true): ExtraColumn[] {
+  return EXTRA_COLUMNS.filter((id) => (isFactColumn(id) ? facts.includes(id) : id === 'diff' ? previous !== false : id === 'payslip' || split));
 }
 
 /**
@@ -95,7 +124,7 @@ export function rowGroupTotals(columns: Pick<RunColumns, 'rows'> | null | undefi
   return new Map((columns?.rows ?? []).map((row) => [row.employee_id, row.totals]));
 }
 
-const GROUP_OF: Readonly<Record<TotalColumn, keyof RunGroupTotals>> = {
+const GROUP_OF: Readonly<Record<Exclude<TotalColumn, 'allowanceTotal' | 'cost'>, keyof RunGroupTotals>> = {
   fixedPay: 'fixed_pay',
   additionTotal: 'additions',
   gross: 'gross',
@@ -103,19 +132,30 @@ const GROUP_OF: Readonly<Record<TotalColumn, keyof RunGroupTotals>> = {
   employer: 'employer',
 };
 
-/** A total column of the server's sums (of the run, or of one payslip). */
-export const groupTotal = (id: TotalColumn, totals: RunGroupTotals): number => totals[GROUP_OF[id]];
+/**
+ * The amount of a total column by the server's sums (of the run, or of one payslip). `lines` = the items those sums are
+ * made of; without them the allowances are not known.
+ */
+export function groupTotal(id: TotalColumn, totals: RunGroupTotals, lines?: ReadonlyArray<Pick<PayLine, 'code' | 'kind' | 'amount'>>): number | undefined {
+  if (id === 'cost') return totals.net + totals.employer;
+  if (id !== 'allowanceTotal') return totals[GROUP_OF[id]];
+  if (!lines || (lines.length === 0 && totals.fixed_pay !== 0)) return undefined;
+  return lines.filter((line) => line.kind === 'EARNING' && !isAllowance(line)).reduce((left, line) => left - line.amount, totals.fixed_pay);
+}
+
+/** The lines of this payslip were not sent although it has pay: what is not known must never look like nothing. */
+export const isWithheld = ({ lines, gross_amount: gross }: Pick<Payslip, 'lines' | 'gross_amount'>): boolean => lines.length === 0 && gross !== 0;
 
 /**
- * The amount of a total column for one payslip, in halalas, always as the server wrote it: its group sums when they
- * came, else the payslip's own gross and deductions; salary and additions are unknown without the groups.
+ * The amount of a total column for one payslip, in halalas: the server's group sums when they came, else the payslip's
+ * own gross and deductions; the others are unknown without the groups.
  */
 export function totalAmount(
   id: TotalColumn,
-  payslip: Pick<Payslip, 'gross_amount' | 'deduction_amount'>,
+  payslip: Pick<Payslip, 'gross_amount' | 'deduction_amount' | 'lines'>,
   groups: RunGroupTotals | undefined,
 ): number | undefined {
-  if (groups) return groupTotal(id, groups);
+  if (groups) return groupTotal(id, groups, payslip.lines);
   if (id === 'gross') return payslip.gross_amount;
   return id === 'deductionTotal' ? payslip.deduction_amount : undefined;
 }

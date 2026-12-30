@@ -599,7 +599,9 @@ describe('the two looks of the page', () => {
     await table();
     const count = api.slips().length;
     expect(count).toBeGreaterThan(40);
-    expect(shownPeople()).toHaveLength(count);
+    // All of them in one table; a long one makes only the rows near the ones in view, and says how many it has.
+    expect(await table()).toHaveAttribute('aria-rowcount', String(count + 3));
+    expect(shownPeople().length).toBeLessThan(count);
     expect(screen.queryByRole('navigation', { name: 'صفحات الجدول' })).toBeNull();
 
     await user.click(screen.getByRole('switch', SWITCH));
@@ -622,7 +624,7 @@ describe('the two looks of the page', () => {
     await user.click(screen.getByRole('button', { name: 'عدد الموظفين في الصفحة: 30' }));
     expect((await screen.findAllByRole('menuitemradio')).map((one) => one.textContent)).toEqual(['10', '20', '30', '40', '50', 'الكل']);
     await user.click(screen.getByRole('menuitemradio', { name: 'الكل' }));
-    expect(shownPeople()).toHaveLength(count);
+    expect(await table()).toHaveAttribute('aria-rowcount', String(count + 3));
     expect(screen.queryByRole('navigation', { name: 'صفحات الجدول' })).toBeNull();
   });
 });

@@ -274,7 +274,7 @@ describe('entries from one Excel file', () => {
     const { user } = await start();
     await openDialog(user);
     await pick(user, file([0, 'إضافة,مكافأة نجاح,500,,'], [1, 'حسم,عجز الصندوق,-50,,']));
-    expect(await dialog().findByText(/الحسم يُكتب بمبلغ موجب والنوع «حسم»/)).toBeInTheDocument();
+    expect(await dialog().findByText(/الخصم يُكتب بمبلغ موجب والنوع «حسم»/)).toBeInTheDocument();
     await user.click(dialog().getByRole('button', { name: 'احفظ الصف الجاهز' }));
     await dialog().findByText('حُفظ بند واحد في المسير.');
     await pick(user, file([0, 'إضافة,مكافأة نجاح,500,,']));

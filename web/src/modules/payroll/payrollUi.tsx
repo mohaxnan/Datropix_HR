@@ -90,8 +90,9 @@ export function useLineLabel(names: readonly Payslip['component_names'][number][
   return (line: string | NamedLine) => {
     const { code, name_ar, name_en }: NamedLine = typeof line === 'string' ? { code: line } : line;
     if (name_ar) return pick(name_ar, name_en ?? '');
-    if (isKnownLineCode(code)) return t(`line.${code}`);
     const own = names.find((name) => name.code === code);
+    // An ordinary allowance of the company that also has a name here: the company's own name goes first.
+    if (isKnownLineCode(code) && !(own && code === 'TRANSPORT')) return t(`line.${code}`);
     return own ? pick(own.name_ar, own.name_en) : readableCode(code);
   };
 }

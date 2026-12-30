@@ -1,3 +1,4 @@
+import { isAllowance } from './groupedTable';
 import { itemGroupOf, itemKey } from './payrollModel';
 import type { PayLine, Payslip, RunColumnGroup, RunTableColumn, TableColumnName } from './payrollTypes';
 import { type ColumnId, isItemColumn } from './tableView';
@@ -15,6 +16,7 @@ export function linesOf(lines: readonly PayLine[], column: string, groups?: Item
   return lines.filter((line) => {
     if (isItemColumn(column)) return itemKey(line) === column;
     if (column === 'fixedPay') return line.kind === 'EARNING' && groups?.get(itemKey(line)) === 'FIXED_PAY';
+    if (column === 'allowanceTotal') return line.kind === 'EARNING' && groups?.get(itemKey(line)) === 'FIXED_PAY' && isAllowance(line);
     if (column === 'additionTotal') return line.kind === 'EARNING' && groups?.get(itemKey(line)) === 'ADDITION';
     if (column === 'allowances' || column === 'deductions') return itemGroupOf(line) === column;
     if (column === 'employer') return line.kind === 'EMPLOYER';
@@ -50,7 +52,7 @@ export function itemSums(payslips: ReadonlyArray<Pick<Payslip, 'lines'>>, pick: 
   return [...sums.values()];
 }
 
-/** `employer` and three facts have no column in the server's file; the employee number always stands first in it. */
+/** `employer`, the total of the allowances, the cost and three facts have no column in the server's file; the employee number always stands first in it. */
 const API_COLUMNS: Partial<Record<Exclude<ColumnId, `${string}:${string}`>, TableColumnName>> = {
   fixedPay: 'FIXED_PAY_TOTAL',
   additionTotal: 'ADDITIONS_TOTAL',

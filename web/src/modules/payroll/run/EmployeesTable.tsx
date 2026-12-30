@@ -1,5 +1,6 @@
 import { ChevronDownIcon, PlusIcon, SearchIcon, UserXIcon, UsersIcon } from 'lucide-react';
-import { Fragment, type ReactNode, Suspense, lazy, useId, useState } from 'react';
+import { Fragment, type ReactNode, Suspense, lazy, useId, useRef, useState } from 'react';
+import { Link } from '@/app/router';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage, Input, focusRingClasses } from '@/components/ui/field';
@@ -14,11 +15,13 @@ import { useEmployeeDirectory } from '@/modules/time/timeUi';
 import { AmountButton, AmountPanel, TotalPanel } from '../AmountPanel';
 import type { ItemGroups } from '../amountParts';
 import { useCarryReason } from '../CarriedForward';
-import { type Band, extraOffered, groupTotal, groupedColumns, groupedItems, rowGroupTotals, runGroupTotals, totalAmount } from '../groupedTable';
+import { type Band, extraOffered, groupTotal, groupedColumns, groupedItems, isWithheld, rowGroupTotals, runGroupTotals, totalAmount } from '../groupedTable';
 import { isOpenRun } from '../entryMonth';
 import { moneyWarnings } from '../MoneyWarnings';
+import { PAYROLL_PATHS } from '../paths';
 import { payrollApi } from '../payrollApi';
 import {
+  ENTRY_TYPES,
   carriedOf,
   carriedTotal,
   carryReasons,
@@ -35,10 +38,11 @@ import {
   payslipColumns,
   warningText,
 } from '../payrollModel';
-import type { ComparisonItem, EntryKind, PayrollRun, Payslip, RunComparison } from '../payrollTypes';
+import type { ComparisonItem, EntryKind, PayrollRun, Payslip, RunComparison, RunEntry } from '../payrollTypes';
 import { PhoneNet, Sar, moneyClasses, tdClasses, thClasses, useLineLabel } from '../payrollUi';
 import { lineSource } from '../lineSource';
 import { leftRowOf, useReturnToRow } from '../returnToRow';
+import { useKeptPlace } from './useKeptPlace';
 import { type ChangedEntry, uncalculatedChanges } from '../runEntries';
 import { RunRowMenu } from '../RunRowMenu';
 import { PrintResult, usePayslipPrint } from '../RunSelection';
@@ -54,6 +58,7 @@ import {
   type Filters,
   type SortBy,
   type TotalColumn,
+  extraOf,
   filterOptions,
   isFactColumn,
   isItemColumn,
@@ -66,6 +71,7 @@ import {
 import { useIdSearch } from '../useIdSearch';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { hasDayChanges, paidDaysText } from '../WorkDays';
+import { allItems } from './allItems';
 import { AmountDrawer, type DrawerPerson } from './AmountDrawer';
 import { CustomiseDrawer } from './CustomiseDrawer';
 import { DifferencesDrawer } from './DifferencesDrawer';
@@ -78,11 +84,13 @@ import { RowNote, RowNoteProvider, type RowNotes } from './RowNote';
 import type { RunData } from './runData';
 import { LineButton, RunLine } from './RunLine';
 import type { AddFor, RunMonth, ShowFor } from './runMonth';
+import { ALL_ROWS, WindowedRows } from './WindowedRows';
 import { DEFAULT_PAGE_SIZE, type PageSize, type PeopleTab, inTab, pageCount, pageOfRow, pageRows } from './runPageModel';
 
 /** Only once somebody opens the loans of a person (T-0279 S2): its own chunk. */
 const LoanDrawer = lazy(() => import('./loans/LoanDrawer').then((module) => ({ default: module.LoanDrawer })));
 
+const idOfRow = ({ payslip }: { payslip: Payslip }) => payslip.employee_id;
 const isItem = (column: string) => /^(EARNING|DEDUCTION):/.test(column);
 const OVERTIME_ITEM = 'EARNING:OVERTIME';
 /** The line of what a court-order hold keeps back. */
@@ -100,6 +108,17 @@ const pinnedStart =
   'sticky start-0 z-10 after:pointer-events-none after:absolute after:inset-y-0 after:start-full after:w-2 after:bg-linear-to-r after:from-foreground/10 rtl:after:bg-linear-to-l';
 const pinnedEnd =
   'sticky end-0 z-10 before:pointer-events-none before:absolute before:inset-y-0 before:end-full before:w-2 before:bg-linear-to-l before:from-foreground/10 rtl:before:bg-linear-to-r';
+/** With the gross and the cost beside it the net stays alone below `lg`; from there on all of them stay, each as wide as its place. */
+const SUMMARY_END = ['lg:end-0', 'lg:end-32', 'lg:end-64'];
+const summaryWidth = 'px-2 lg:w-32 lg:max-w-32 lg:min-w-32';
+const summaryEdge =
+  'lg:before:pointer-events-none lg:before:absolute lg:before:inset-y-0 lg:before:end-full lg:before:block lg:before:w-2 lg:before:bg-linear-to-l lg:before:from-foreground/10 lg:rtl:before:bg-linear-to-r';
+function summaryPin(id: ColumnId, summary: readonly ColumnId[]): string | null {
+  const place = summary.indexOf(id);
+  if (place < 0) return null;
+  if (summary.length === 1) return cn('min-w-30', pinnedEnd);
+  return cn(id === 'net' ? pinnedEnd : 'lg:sticky lg:z-10', SUMMARY_END[summary.length - 1 - place], summaryWidth, place === 0 ? summaryEdge : 'lg:before:hidden');
+}
 
 /** Everybody the calculation made a payslip for, in both views of the page: one list, one set of figures. */
 export function EmployeesTable({
@@ -149,7 +168,8 @@ export function EmployeesTable({
   const runSums = runGroupTotals(grouping, run.id);
   const rowSums = rowGroupTotals(grouping);
   const itemGroups: ItemGroups = new Map(printed.map((column) => [itemKey(column), column.group]));
-  const lineLabel = useLineLabel(printed);
+  // A phone allowance nobody has: it has no line that could name it.
+  const lineLabel = useLineLabel([...printed, { code: 'PHONE', name_ar: t('runPage.col.phone'), name_en: t('runPage.col.phone') }]);
   const carryReason = useCarryReason();
   const wide = useIsWide();
   const [opened, setOpened] = useState<Record<ItemGroup, boolean>>({ allowances: false, deductions: false });
@@ -265,25 +285,36 @@ export function EmployeesTable({
     });
   const items = itemColumns(all, printed);
   const offeredIds = offeredColumns(offered, items);
-  // Every item of the run with a name of its own; two items with one name never look like one column.
-  const everyItem = groupedItems(all, printed);
+  // Every item of the company, also when nobody has it (T-0278 S8); two items with one name never look like one column.
+  const inRun = groupedItems(all, printed);
+  const company = data.company.status === 'ready' ? data.company.data : null;
+  const everyItem = rowSums.size > 0 ? allItems(inRun, printed, company?.items ?? [], view.design) : inRun;
+  /** The items somebody has a line of: the others are 0.00 for everybody, and are not in the file. */
+  const withLine = new Set([...inRun.earnings, ...inRun.deductions].map((item) => itemKey(item)));
   const listed = [...everyItem.earnings, ...everyItem.deductions];
   const itemLabels = new Map(distinctLabels(listed.map((item) => lineLabel(item))).map((label, index) => [itemKey(listed[index]!), label]));
-  const labelOf = (id: ColumnId) =>
-    isItemColumn(id) ? itemLabels.get(id) ?? '' : id === 'deductionTotal' ? t('runPage.col.deductionTotal') : t(isFactColumn(id) ? `facts.${id}` : id === 'employer' ? 'tools.employer' : `col.${id}`);
   // The grouped table of a wide screen: every item a column, under its band (T-0235). A phone shows the standard columns.
   const grouped = wide && view.layout === 'grouped';
+  const old = view.design === 'old';
+  const labelOf = (id: ColumnId) =>
+    id === 'payslip' || id === 'allowanceTotal' || id === 'cost' || (grouped && !old && (id === 'gross' || id === 'net')) ? t(`runPage.col.${id}`) :
+    grouped && id === 'net' ? t('runPage.col.netOld') :
+    isItemColumn(id) ? itemLabels.get(id) ?? '' : id === 'deductionTotal' ? t('runPage.col.deductionTotal') : t(isFactColumn(id) ? `facts.${id}` : id === 'employer' ? 'tools.employer' : `col.${id}`);
   // Null while last month is not known: its column keeps its place until the comparison says there is none.
   const previous = comparison.state.status === 'ready' ? compared !== undefined : null;
   // The salary and the additions get a band each only when the server sent the groups and the sums of the rows.
   const split = rowSums.size > 0 ? everyItem.split : null;
   const extras = extraOffered(offered, previous, split !== null);
-  const bands = grouped ? groupedColumns({ ...everyItem, split }, view.extra.filter((id) => extras.includes(id)), view.hidden) : [];
-  /** Every item of this run under its band, for the drawer that hides them, and how many of them have no column now. */
-  const itemBands = groupedColumns({ ...everyItem, split }, []).map(({ band, columns }) => ({ band, items: columns.filter(isItemColumn) }));
+  const amountsInRun = new Set([...printed.filter(({ amount }) => amount !== 0), ...all.flatMap(({ lines }) => lines).filter(({ amount }) => amount !== 0)].map((item) => itemKey(item)));
+  const emptyItems = listed.map((item) => itemKey(item)).filter(isItemColumn).filter((id) => !amountsInRun.has(id));
+  const bands = grouped
+    ? groupedColumns({ ...everyItem, split }, extraOf(view).filter((id) => extras.includes(id)), view.hideEmpty ? [...view.hidden, ...emptyItems] : view.hidden, view.design)
+    : [];
+  /** Every item under its band, for the drawer that hides them, and how many of them have no column now. */
+  const itemBands = groupedColumns({ ...everyItem, split }, [], [], view.design).map(({ band, columns }) => ({ band, items: columns.filter(isItemColumn) }));
   const hiddenItems = grouped ? itemBands.flatMap(({ items: own }) => own).filter((id) => view.hidden.includes(id)).length : 0;
-  const old = view.design === 'old';
   const bandOf = new Map(bands.flatMap(({ band, columns }) => columns.map((id) => [id, band] as const)));
+  const summary = bands.find(({ band }) => band === 'payment')?.columns ?? [];
   const visible = grouped ? bands.flatMap(({ columns }) => columns) : (wide ? view.columns : DEFAULT_VIEW.columns).filter((id) => offeredIds.includes(id));
   const factColumns = visible.filter(isFactColumn);
   const missing = wide && !grouped ? view.columns.filter((id) => isItemColumn(id) && !offeredIds.includes(id)).length : 0;
@@ -292,8 +323,9 @@ export function EmployeesTable({
     if (by === 'workDays') return payslip.work_days?.days_paid ?? null;
     if (isFactColumn(by)) return factOf(payslip.employee_id, by);
     if (by === 'diff') return diff && diff.change !== 'NEW' ? diff.net_difference : null;
+    if (by === 'payslip') return null;
     if (isTotalColumn(by)) return totalAmount(by, payslip, sums) ?? null;
-    return isItemColumn(by) ? amounts.get(by) ?? null : columns[by];
+    return isItemColumn(by) ? amounts.get(by) ?? (isWithheld(payslip) ? null : 0) : columns[by];
   };
   // Never sorted by a column that is not on screen.
   const sort = view.sort && (view.sort.by === 'employee' || (wide ? visible : offeredIds).includes(view.sort.by)) ? view.sort : null;
@@ -374,7 +406,7 @@ export function EmployeesTable({
     <AmountButton
       quiet={grouped}
       // Beside what is added and taken: there is more behind it than a figure.
-      info={grouped && !zero && person !== null && isItem(column) && ['additions', 'deductions'].includes(bandOf.get(column as ColumnId) ?? '')}
+      info={grouped && !zero && person !== null && isItem(column) && ['additions', 'deductions', 'loans', 'insurance'].includes(bandOf.get(column as ColumnId) ?? '')}
       halalas={halalas}
       signed={signed}
       zero={zero}
@@ -383,19 +415,40 @@ export function EmployeesTable({
     />
   );
   /** Items that people enter in the run: their cells have a "+". */
-  const byHand = new Map(listed.filter((item) => lineSource(item, []) === 'entered').map((item) => [itemKey(item), { code: item.code, kind: kindOf(item) }]));
+  const typedByHand = (item: (typeof listed)[number]) => (split ? !split.fixedPay.includes(item) : true) && (lineSource(item, []) === 'entered' || ENTRY_TYPES.DEDUCTION.some((code) => code === item.code && item.kind === 'DEDUCTION'));
+  const byHand = new Map(listed.filter(typedByHand).map((item) => [itemKey(item), { code: item.code, kind: kindOf(item) }]));
+  /** What is not calculated yet stands at the item it is for, so that its amount never looks up to date; in the total only what has no column. */
+  const itemOf = ({ kind, code }: Pick<RunEntry, 'kind' | 'code'>) => `${kind === 'DEDUCTION' ? 'DEDUCTION' : 'EARNING'}:${code}`;
+  const shownByHand = new Set(visible.filter((id) => byHand.has(id)) as string[]);
+  const changesOf = (belongs: (item: string) => boolean) =>
+    uncalculatedChanges(entered.filter((entry) => belongs(itemOf(entry))), changedEntries.filter(({ entry }) => belongs(itemOf(entry))), payslips.data.calculatedAt, run.needs_recalculation);
+  const itemsWithEntries = new Set([...entered, ...changedEntries.map(({ entry }) => entry)].map(itemOf).filter((item) => shownByHand.has(item)));
+  const waiting = new Map([...itemsWithEntries].map((item) => [item, changesOf((one) => one === item)]));
+  const elsewhere = changesOf((item) => !shownByHand.has(item));
   const drawerPerson = (id: string): DrawerPerson => ({ id, name: nameOf(id), code: all.find((one) => one.employee_id === id)?.employee_code ?? '', job: factOf(id, 'jobTitle') });
   const partsOf = parts?.person ? all.find((payslip) => payslip.employee_id === parts.person?.id) : undefined;
   const itemSums = new Map(printed.map((column) => [itemKey(column), column.amount]));
   /** The total of an item: of the whole run the server's own sum, when it sent one. */
-  const sumItem = (key: string) => (partial ? undefined : itemSums.get(key)) ?? summed.reduce((total, row) => total + (row.amounts.get(key) ?? 0), 0);
+  const sumItem = (key: string): number | undefined => {
+    const whole = partial ? undefined : itemSums.get(key);
+    if (whole !== undefined) return whole;
+    // Not in the columns of the run: nobody has it. Added up here only when every row shows its lines.
+    if (!partial && grouping) return 0;
+    return summed.some(({ payslip }) => isWithheld(payslip)) ? undefined : summed.reduce((total, row) => total + (row.amounts.get(key) ?? 0), 0);
+  };
+  /** The sum of an item with what is behind it; nothing is behind an item nobody has. */
+  const itemTotal = (key: string, label: string): ReactNode => {
+    const amount = sumItem(key);
+    if (amount === undefined) return '—';
+    return withLine.has(key) ? amountOf(null, key, label, amount) : <Sar halalas={amount} />;
+  };
   const netTotal = !partial && runSums ? runSums.net : sum((c) => c.net);
   /**
    * A total of the last row: the whole run is the server's own sum; for a part of it, the server's amounts of the rows
    * that match added up (whole halalas). Unknown when any row's amount is.
    */
   const shownTotal = (id: TotalColumn): number | undefined => {
-    if (!partial && runSums) return groupTotal(id, runSums);
+    if (!partial && runSums) return groupTotal(id, runSums, printed);
     let total = 0;
     for (const row of summed) {
       const amount = totalAmount(id, row.payslip, row.sums);
@@ -453,8 +506,8 @@ export function EmployeesTable({
   };
   /** The last row: exact sums, in halalas, of the rows on screen. */
   const totalCells = (id: ColumnId) => {
-    if (isFactColumn(id) || id === 'diff') return <td key={id} className={tdClasses} />;
-    if (isItemColumn(id)) return <td key={id} className={itemClasses}>{amountOf(null, id, labelOf(id), sumItem(id))}</td>;
+    if (isFactColumn(id) || id === 'diff' || id === 'payslip') return <td key={id} className={tdClasses} />;
+    if (isItemColumn(id)) return <td key={id} className={itemClasses}>{itemTotal(id, labelOf(id))}</td>;
     if (isTotalColumn(id)) {
       const amount = shownTotal(id);
       return <td key={id} className={cn(moneyClasses, 'bg-accent')}>{amount === undefined ? '—' : amountOf(null, id, labelOf(id), amount)}</td>;
@@ -462,7 +515,7 @@ export function EmployeesTable({
     return (
       <Fragment key={id}>
         <td className={moneyClasses}>{amountOf(null, id, labelOf(id), id === 'net' ? netTotal : sum((c) => c[id]))}</td>
-        {isGroup(id) ? open[id].map((item) => <td key={item.key} className={itemClasses}>{amountOf(null, item.key, item.label, sumItem(item.key))}</td>) : null}
+        {isGroup(id) ? open[id].map((item) => <td key={item.key} className={itemClasses}>{itemTotal(item.key, item.label)}</td>) : null}
       </Fragment>
     );
   };
@@ -539,7 +592,7 @@ export function EmployeesTable({
    * An item that is no part of somebody's pay is zero. Not so when his lines were not sent although he has pay: what
    * is withheld must never look like nothing.
    */
-  const nothing = ({ lines, gross_amount: gross }: Payslip) => <span className="font-normal text-muted-foreground">{lines.length === 0 && gross !== 0 ? '—' : <Sar halalas={0} />}</span>;
+  const nothing = (payslip: Payslip) => <span className="font-normal text-muted-foreground">{isWithheld(payslip) ? '—' : <Sar halalas={0} />}</span>;
 
   const noAmount = (payslip: Payslip, person: Person, item: string, label: string) =>
     readsLoans && isLoanItem(item) && payslip.lines.length > 0 ? amountOf(person, item, label, 0, false, true) : nothing(payslip);
@@ -554,11 +607,11 @@ export function EmployeesTable({
     </>
   );
   const gridTotal = (id: ColumnId): ReactNode => {
-    if (isFactColumn(id) || id === 'diff') return null;
+    if (isFactColumn(id) || id === 'diff' || id === 'payslip') return null;
     if (id === 'net') return amountOf(null, id, labelOf(id), netTotal);
-    if (!isTotalColumn(id)) return amountOf(null, id, labelOf(id), sumItem(id));
+    if (!isTotalColumn(id)) return itemTotal(id, labelOf(id));
     const amount = shownTotal(id);
-    return amount === undefined ? '—' : amountOf(null, id, labelOf(id), amount);
+    return amount === undefined ? '—' : id === 'cost' ? <Sar halalas={amount} /> : amountOf(null, id, labelOf(id), amount);
   };
   const headSize = old ? 'h-10' : 'h-14';
   const dense = grouped && view.dense;
@@ -578,7 +631,8 @@ export function EmployeesTable({
         shown={shown.map(({ id }) => id)}
         shownByCode={matching.map(({ payslip }) => payslip.employee_id)}
         all={all.map((payslip) => payslip.employee_id)}
-        columns={onScreen}
+        columns={onScreen.filter((id) => id !== 'payslip' && (!isItemColumn(id) || withLine.has(id)))}
+        emptyColumns={onScreen.some((id) => isItemColumn(id) && !withLine.has(id))}
         labelOf={labelOf}
         print={print}
         outdated={changed}
@@ -647,11 +701,16 @@ export function EmployeesTable({
       {missing > 0 ? <p className="mb-2 text-sm text-muted-foreground">{t('view.missing', { count: missing })}</p> : null}
       {(anyOpen || grouped) && named.status === 'failed' ? (
         <InlineMessage tone="warning" role="status" className="mb-2">
-          <p>{t('table.namesFailed')}</p>
+          <p>{t(grouped ? 'table.columnsFailed' : 'table.namesFailed')}</p>
           <Button type="button" size="sm" variant="outline" className="mt-2" onClick={data.reloadColumns}>
             {t('table.namesRetry')}
           </Button>
         </InlineMessage>
+      ) : null}
+      {grouped && data.company.status === 'failed' ? (
+        <RunLine tone="warning" className="mb-3" actions={<LineButton onClick={data.reloadCompany}>{t('approval.retry')}</LineButton>}>
+          {t('tools.columnsFailed')}
+        </RunLine>
       ) : null}
       {rows.length === 0 ? (
         <EmptyState
@@ -662,9 +721,9 @@ export function EmployeesTable({
         />
       ) : (
         <RowNoteProvider>
-          <RunTableRegion label={caption} bounded={grouped}>
+          <RunTableRegion label={caption} bounded={grouped} summary={summary.length} columnKey={visible.join(' ')} waiting={data.companyComing}>
             {grouped ? (
-              <table ref={tableRef} data-own-rows="" data-design={view.design} className="w-full border-separate border-spacing-0 text-sm">
+              <table ref={tableRef} aria-rowcount={onPage.length > ALL_ROWS ? onPage.length + 3 : undefined} data-own-rows="" data-design={view.design} className="w-full border-separate border-spacing-0 text-sm">
                 <caption className="sr-only">{caption}</caption>
                 <colgroup>
                   <col />
@@ -683,9 +742,10 @@ export function EmployeesTable({
                         key={band}
                         scope="colgroup"
                         colSpan={columns.length}
-                        className={cn(gridHead, headSize, 'border-s border-b', band === 'payment' && pinnedEnd, headTint(band))}
+                        className={cn(gridHead, headSize, 'border-b', !(band === 'facts' && !old) && 'border-s', band === 'payment' && (columns.length === 1 ? pinnedEnd : cn('lg:sticky lg:end-0 lg:z-10', summaryEdge)), headTint(band))}
                       >
-                        {t(`runPage.band.${band}`)}
+                        {/* The name of a wide band stays in view while its columns pass. In the new look the facts go on under the head of the pinned name. */}
+                        <span className={band === 'facts' && !old ? 'sr-only' : cn(band !== 'payment' && 'sticky inline-block', picking.onEnd ? 'start-76 lg:start-88' : 'start-64 lg:start-76', summary.length > 1 ? 'end-32 lg:end-100' : 'end-36')}>{t(`runPage.band.${band === 'facts' && !old ? 'employee' : band}`)}</span>
                       </th>
                     ))}
                   </tr>
@@ -698,17 +758,19 @@ export function EmployeesTable({
                     {visible.map((id) => (
                       <th
                         key={id}
+                        data-column={id}
                         scope="col"
                         aria-sort={ariaSort(sort, id)}
-                        className={cn(gridHead, headSize, 'border-s border-b', isFactColumn(id) && 'text-start', id === 'net' && cn('min-w-30', pinnedEnd), headTint(bandOf.get(id)))}
+                        className={cn(gridHead, headSize, 'border-s border-b', isFactColumn(id) && 'text-start', summaryPin(id, summary), headTint(bandOf.get(id)))}
                       >
-                        {sortable(id, labelOf(id))}
+                        {id === 'payslip' ? labelOf(id) : sortable(id, labelOf(id))}
+                        {id === 'deductionTotal' && bandOf.has('allowanceTotal') ? <span className="block text-xs font-normal text-muted-foreground"> {t('runPage.col.deductionHolds')}</span> : null}
                       </th>
                     ))}
                   </tr>
                 </thead>
-                <tbody>
-                  {onPage.map((row) => {
+                <WindowedRows rows={onPage} idOf={idOfRow} start={onPage.findIndex(({ payslip }) => payslip.employee_id === returnTo)} headRows={2} columnKey={visible.join(' ')}>
+                  {(row, place) => {
                     const { payslip, columns, amounts, sums, diff, name } = row;
                     const person = { id: payslip.employee_id, name };
                     const add = addFor(payslip.employee_id, name);
@@ -719,10 +781,10 @@ export function EmployeesTable({
                       return (
                         <span className="inline-flex items-center gap-1.5">
                           {/* The row stays the place to work (T-0197): here an item that has no column of its own yet. */}
-                          {add ? kinds.filter((kind) => kind !== 'OVERTIME' || !byHand.has(OVERTIME_ITEM)).map((kind) => <AddEntryButton key={kind} compact kind={kind} name={name} onAdd={add} />) : null}
-                          {amount === undefined ? '—' : amountOf(person, id, labelOf(id), amount)}
+                          {add ? kinds.filter((kind) => kind !== 'OVERTIME' || !(byHand.has(OVERTIME_ITEM) && visible.includes(OVERTIME_ITEM))).map((kind) => <AddEntryButton key={kind} compact kind={kind} name={name} onAdd={add} />) : null}
+                          {amount === undefined ? '—' : id === 'cost' ? <Sar halalas={amount} /> : amountOf(person, id, labelOf(id), amount)}
                           {kinds.map((kind) => (
-                            <EntryMarks key={kind} only="changes" changes={changes} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} editable={month.editable} />
+                            <EntryMarks key={kind} only="changes" changes={elsewhere} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} editable={month.editable} />
                           ))}
                         </span>
                       );
@@ -731,6 +793,13 @@ export function EmployeesTable({
                     const addsTo: TotalColumn = split ? 'additionTotal' : 'gross';
                     const content = (id: ColumnId): ReactNode => {
                       if (isFactColumn(id)) return (id === 'workDays' ? dayCount(payslip) : factOf(payslip.employee_id, id)) ?? '—';
+                      if (id === 'payslip') {
+                        return (
+                          <Link href={PAYROLL_PATHS.payslip(run.id, payslip.employee_id)} className={cn('rounded-input font-semibold text-primary underline underline-offset-4', focusRingClasses)}>
+                            {t('runPage.payslipOpen')} <span className="sr-only">({name})</span>
+                          </Link>
+                        );
+                      }
                       if (id === 'deductionTotal') return totalCell(id, ['DEDUCTION']);
                       if (isTotalColumn(id)) return totalCell(id, id === addsTo ? ['ADDITION', 'OVERTIME'] : []);
                       if (id === 'diff') {
@@ -754,11 +823,12 @@ export function EmployeesTable({
                         <span className="inline-flex items-center gap-1.5">
                           <AddEntryButton compact kind={item.kind} item={labelOf(id)} name={name} onAdd={(kind) => add(kind, { code: item.code, label: labelOf(id) })} />
                           {cell}
+                          {waiting.has(id) ? <EntryMarks only="changes" changes={waiting.get(id)!} employeeId={payslip.employee_id} name={name} kind={item.kind} onShow={show} editable={month.editable} /> : null}
                         </span>
                       );
                     };
                     return (
-                      <tr key={payslip.employee_id} data-employee={payslip.employee_id} className="group/row">
+                      <tr {...place} data-employee={payslip.employee_id} className="group/row">
                         <th scope="row" className={cn('border-b border-border px-3.5 text-start', dense ? 'py-0.5' : 'py-2', bodySize, pinnedStart, bodyTint())}>
                           <div className="flex items-center justify-between gap-2">
                             <PickOne person={person} picking={picking} avatar={!old && !dense}>
@@ -782,7 +852,7 @@ export function EmployeesTable({
                               old && 'border-s',
                               isFactColumn(id) && 'text-start',
                               (isTotalColumn(id) || id === 'net') && 'font-semibold',
-                              id === 'net' && pinnedEnd,
+                              summaryPin(id, summary),
                               bodyTint(bandOf.get(id)),
                             )}
                           >
@@ -791,15 +861,15 @@ export function EmployeesTable({
                         ))}
                       </tr>
                     );
-                  })}
-                </tbody>
+                  }}
+                </WindowedRows>
                 <tfoot className="sticky bottom-0 z-20 font-semibold">
                   <tr>
                     <th scope="row" className={cn('h-11 border-t border-border bg-muted px-3.5 py-2 text-start', pinnedStart)}>
                       {footLabel}
                     </th>
                     {visible.map((id) => (
-                      <td key={id} className={cn('h-11 border-t border-border bg-muted px-3.5 text-center tabular-nums whitespace-nowrap', old && 'border-s', id === 'net' && pinnedEnd)}>
+                      <td key={id} className={cn('h-11 border-t border-border bg-muted px-3.5 text-center tabular-nums whitespace-nowrap', old && 'border-s', summaryPin(id, summary))}>
                         {gridTotal(id)}
                       </td>
                     ))}
@@ -844,6 +914,8 @@ export function EmployeesTable({
                       </td>
                     );
                     const cells = (id: ColumnId) => {
+                      // A column of the full table only.
+                      if (id === 'payslip') return null;
                       if (isFactColumn(id)) return <td key={id} className={tdClasses}>{(id === 'workDays' ? dayCount(payslip) : factOf(payslip.employee_id, id)) ?? '—'}</td>;
                       if (isTotalColumn(id)) {
                         const amount = totalAmount(id, payslip, sums);
@@ -924,7 +996,7 @@ export function EmployeesTable({
         <PrintResult print={print} scope="chosen" run={run} outdated={changed} nameOf={nameOf} />
       </PickBar>
       {tool === 'customise' ? (
-        <CustomiseDrawer view={{ ...view, sort }} offered={offeredIds} extraOffered={extras} itemBands={itemBands} labelOf={labelOf} onView={setView} onClose={() => setTool(null)} />
+        <CustomiseDrawer view={{ ...view, sort }} offered={offeredIds} extraOffered={extras} itemBands={itemBands} incomplete={company?.complete === false} labelOf={labelOf} onView={setView} onClose={() => setTool(null)} />
       ) : null}
       {tool === 'differences' ? (
         <DifferencesDrawer
@@ -1052,13 +1124,17 @@ const rowCodeId = (employeeId: string) => `run-row-code-${employeeId}`;
  * so that its head and its last row stay while the rows move: a frame that scrolls only sideways would carry the head away
  * with the page. The scroll padding keeps a row reached by the keyboard out from under the head.
  */
-function RunTableRegion({ label, bounded, children }: { label: string; bounded: boolean; children: ReactNode }) {
+function RunTableRegion({ label, bounded, summary, columnKey, waiting, children }: { label: string; bounded: boolean; /** How many columns stay at the end. */ summary: number; columnKey: string; /** More columns may come. */ waiting: boolean; children: ReactNode }) {
+  const frame = useRef<HTMLDivElement>(null);
+  useKeptPlace(frame, columnKey, waiting && bounded);
   return (
     <div
+      ref={frame}
       className={cn(
         'rounded-card border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
         // On paper every row is printed, not one screen of them.
         bounded ? 'max-h-(--below-topbar-height) scroll-ps-60 scroll-pe-32 scroll-pt-28 scroll-pb-14 overflow-auto lg:scroll-ps-72 print:max-h-none print:overflow-visible' : 'overflow-x-auto',
+        bounded && summary > 1 && 'lg:scroll-pe-96',
       )}
       role="region"
       aria-label={label}

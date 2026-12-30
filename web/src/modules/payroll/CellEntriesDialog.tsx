@@ -25,8 +25,9 @@ export function CellEntriesDialog({
   onClose: () => void;
 }) {
   const { t } = usePayrollTranslation();
-  // The button that opened the list goes away with the last entry: then the row's "+" takes the focus.
+  // The button that opened the list goes away with the last entry: then the "+" of its cell takes the focus, else the first of the row.
   const [opener] = useState(() => document.activeElement);
+  const cell = useRef(opener?.closest('td') ?? null);
   const row = useRef(opener?.closest('tr') ?? null);
   const entries = items.filter((item) => item.employee_id === employeeId && item.kind === kind);
   const canEdit = entries.some((entry) => entry.version !== undefined);
@@ -37,7 +38,7 @@ export function CellEntriesDialog({
         closeLabel={t('cell.close')}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          const back = opener?.isConnected ? opener : row.current?.querySelector(`[data-add="${kind}"]`);
+          const back = opener?.isConnected ? opener : (cell.current?.isConnected && cell.current.querySelector('[data-add]')) || row.current?.querySelector(`[data-add="${kind}"]`);
           if (back instanceof HTMLElement) back.focus();
         }}
       >

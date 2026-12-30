@@ -197,7 +197,7 @@ describe('work days', () => {
     await user.type(days, '2');
     expect(form.getByText(/سيُحسم من راتب .* أجر: يومان/)).toBeInTheDocument();
     await confirmWith(user, form, 'احفظ الخصم');
-    expect(await form.findByText('اكتب في الملاحظة سبب إضافة الأيام أو حسمها.')).toBeInTheDocument();
+    expect(await form.findByText('اكتب في الملاحظة سبب إضافة الأيام أو خصمها.')).toBeInTheDocument();
     expect(sent).toEqual([]);
     await user.type(form.getByLabelText(/^ملاحظة/), 'انصرف مبكرًا مرتين');
     await confirmWith(user, form, 'احفظ الخصم');
@@ -218,7 +218,7 @@ describe('work days', () => {
 
     renderScreen(<PayslipPage runId={api.run.id} employeeId={api.person.id} />, { client: api.client });
     const table = within(await screen.findByRole('table', { name: 'أيام العمل' }));
-    expect(table.getByRole('row', { name: /^حسم أيام عمل 2 -/ })).toBeInTheDocument();
+    expect(table.getByRole('row', { name: /^خصم أيام عمل 2 -/ })).toBeInTheDocument();
   });
 
   it('a day added stands apart from the days of the month, in the row and on the payslip', async () => {

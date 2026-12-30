@@ -167,7 +167,7 @@ describe('Payroll run', () => {
       'مخالفة مرورية',
       'فاتورة هاتف',
       'استرداد مبلغ صُرف بالزيادة سابقًا',
-      'حسم آخر',
+      'خصم آخر',
     ]);
     await user.type(within(dialog).getByLabelText(/المبلغ بالريال/), '150');
     // No type → asked for one, nothing sent.
@@ -436,10 +436,10 @@ describe('Payslip', () => {
     slip.warnings = ['ATTENDANCE_NOT_PRICED'];
     const payslip = renderScreen(<PayslipPage runId={previous.id} employeeId={employee.id} />, { client });
     const deductions = await screen.findByRole('table', { name: 'الخصومات' });
-    const partly = within(deductions).getByRole('row', { name: /حسم الإجازة المرضية.*25\.00/ });
+    const partly = within(deductions).getByRole('row', { name: /خصم الإجازة المرضية.*25\.00/ });
     expect(partly).toHaveTextContent('6 أيام');
     expect(partly).toHaveTextContent('450.00');
-    expect(within(deductions).getByRole('row', { name: /حسم الإجازة المرضية.*100\.00/ })).toHaveTextContent('600.00');
+    expect(within(deductions).getByRole('row', { name: /خصم الإجازة المرضية.*100\.00/ })).toHaveTextContent('600.00');
     expect(screen.getByText(/في الحضور ما لم يغيّر الراتب/)).toHaveTextContent(/120.*45.*3/);
     payslip.unmount();
 

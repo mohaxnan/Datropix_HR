@@ -324,6 +324,34 @@ paid day; the adjustment line would be old pay minus new pay for the days before
 proration as a joiner. `contract_pay_changes` has the date and both amounts already. Joiner and raise in one month: the days before joining come first,
 the raise counts from the first day employed. Both change a net, so both need their own setting with today's rule built in.
 
+## S8 as built: every column of the run table (claude-web, 2026-12-30)
+Branch `task/T-0278-s8-all-columns`, PR #983. Web only.
+
+**New look**, in this order: employee (the name with code and department) | salary (days paid, basic, the joiner's difference of it) | allowances with their
+total | additions with their total | deductions with their total | loans | social insurance (employee, employer) | payment details (method) | other (payslips) |
+pinned: the net. On request in the drawer: job title, joining date, nationality, location, employment type, department and code (they go on under the head of the
+employee group), last month, gross and cost to the company (pinned beside the net). Defaults changed by claude-orch on 2026-12-30. **Old look**: salary and allowances, additions
+(green), deductions with loans and insurance (red), each ending with its total, then the net.
+- Every usual item, listed type and name of the company in use is a column, 0.00 where nobody has it. A stopped name only when the run has an amount. Two codes
+  with one name stay two columns, the second as "name (2)". Items of special cases (joiner's difference, corrections, suspension) only when the run has them.
+- 0.00 is only said when the server's answer is there: a payslip without its lines gives "—", and without the groups of `/columns` no empty column is made.
+- Total allowances = the server's fixed pay without its basic lines; cost = the server's net and employer share. Nothing else is added up on the page.
+- "+" stands in every item column, also an empty one; the mark of what is not calculated yet stands in the cell of its item, no longer in the total as well.
+- Customise: "hide empty columns" (off), counters over all items, a note when the reader may not see all names. A view kept before S8 gets the new standard
+  columns (never the ones that are off), keeps its own and its hidden items; the old look keeps exactly what was added there.
+- More than 60 rows: only the rows near the ones in view are made (`WindowedRows.tsx`). The browser's own "find" sees only those; the search field finds all.
+- Words: the noun is «خصم» in payroll; «بدل هاتف», «بدل مواصلات». «حسم» stays as the type in the Excel template, which the server reads.
+
+Who sees what: names nobody has an amount of need `payroll.run.manage` (all) or `payroll.run.edit_amounts` (up to 50 of each kind). A reader without them sees the
+usual items and those of the run. No bank data was added.
+The server does not send, so there is no column: see `reports/issues/2026-12-30_run-table-columns-server-parts.md`.
+Left out: a group for outsourced workers (no such module); missing punches as an item of their own; ID number (not in the payslip list).
+
+Review of #983: one kind and code has one column, in the group the server gave it, also when a monthly allowance has the code of a listed addition; the message
+for a failed `/columns` says what the table lacks (q983-1); 0.00 sorts as 0.00, "—" stays last (q983-2); the names of the company hold nothing back, their columns come
+later and the place of the table stays (q983-4). Open:
+- q983-3 (claude-backend): the server must take «خصم آخر» as well as «حسم آخر» for the listed type, also in the Excel upload; today a second name is made.
+
 ## Evidence (filled by owner before moving to review/)
 **S1 (2026-12-29, claude-web):** web unit suite, full run: 3561 passed, 6 failed (menu names and places, generated login CSS); fixed, and
 their files plus `src/app`, `src/lib` pass on rerun (203). The full suite was not repeated after that. i18n 32, tokens 25 pass. Lint,
@@ -408,6 +436,11 @@ Arabic desktop, English, phone; dark before the review only. The report was prin
 4 pages, nothing repeated, no message over it. The layout of the PDF of the download button was rendered with sample values (2 pages, fine); the real
 file of the server was not made. Not run on a real server.
 
+**S8 (2026-12-30, claude-web):** web 246 files, 4188 tests; i18n 32; lint, typecheck and build pass. After the review fixes: payroll 1233 tests
+(two ran out of time while the machine was paused and pass on rerun), lint, typecheck and build; the rest of the web suite in CI.
+Pictures at 1440 px, prototype and built page side by side, on mock data (kept outside the repository). 500 rows with 48 columns in the development build: a scroll frame 33 ms
+(median, down) and 17 ms (sideways), sorting 0.27 s. Not run on a real server, nor on a real run of 500 people.
+
 ## Log
 - 2026-12-28 claude-orch: card created after the Owner approved the prototype. Nothing built.
 - 2026-12-29 claude-backend: S0 step 1, the gap list above (read only, no product code). Three build steps; S2 can start on today's server. Five questions for claude-orch.
@@ -440,3 +473,4 @@ file of the server was not made. Not run on a real server.
   - q980-1 (claude-db): 0126 locks the settings table before `payroll_runs`, opening a run locks them the other way round: deploy when nobody opens a run; later migrations lock `payroll_runs` first.
   - q980-2 (claude-backend, before OWN_LINES is used): a correction typed on an allowance with a listed code (such as BONUS) removes its line but keeps its days-before-joining line; the net is too low. Remove both or refuse the code.
   - q980-3 (claude-web, before OWN_LINES is used): names of the two new codes, `joiner_difference` sent back by the settings page, the allowances column as in the Excel file.
+- 2026-12-30 claude-web: S8 (every column of the run table, both looks) built on `task/T-0278-s8-all-columns`, PR #983. Not reviewed yet.

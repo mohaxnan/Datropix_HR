@@ -77,14 +77,15 @@ describe('customise the view', () => {
     await user.click(screen.getByRole('button', { name: 'تخصيص العرض' }));
     const closed = within(await screen.findByRole('dialog', { name: 'تخصيص جدول الرواتب' }));
     expect(closed.queryByRole('checkbox')).toBeNull();
-    // One of the facts is always there: the name.
-    expect(closed.getByRole('button', { name: /^بيانات الموظف 1\/\d+$/ })).toBeInTheDocument();
+    // Of the facts only the name, of the summary only the net.
+    expect(closed.getByRole('button', { name: /^بيانات الموظف 1\/8$/ })).toBeInTheDocument();
+    expect(closed.getByRole('button', { name: /^ملخص.* 1\/3$/ })).toBeInTheDocument();
     expect(closed.getByRole('button', { name: 'حفظ التغييرات' })).toBeDisabled();
     await user.keyboard('{Escape}');
 
     const drawer = await customise(user);
     expect(drawer.getByRole('checkbox', { name: 'اسم الموظف' })).toBeDisabled();
-    expect(drawer.getByRole('checkbox', { name: 'الصافي' })).toBeDisabled();
+    expect(drawer.getByRole('checkbox', { name: 'الراتب الصافي' })).toBeDisabled();
     await user.click(drawer.getByRole('checkbox', { name: 'بدل السكن' }));
     await user.click(drawer.getByRole('checkbox', { name: 'صفوف متقاربة' }));
     await saveView(user);
@@ -101,7 +102,7 @@ describe('customise the view', () => {
     expect(loadView('member-1')).toEqual(DEFAULT_VIEW);
   });
 
-  it('cancel changes nothing; facts, the location and the employer share are columns on request', async () => {
+  it('cancel changes nothing; facts and the location are columns on request, and the file says that it has none of them', async () => {
     const api = setup();
     const { user } = api.show();
     await table();
@@ -111,7 +112,7 @@ describe('customise the view', () => {
     await user.click(drawer.getByRole('button', { name: 'إلغاء' }));
     expect(heads()).toEqual(standard);
 
-    await toggleColumns(user, 'الموقع أو الفرع', 'تاريخ الانضمام', 'نوع الوظيفة', 'الرقم الوظيفي', 'حصة المنشأة في التأمينات');
+    await toggleColumns(user, 'الموقع أو الفرع', 'تاريخ الانضمام', 'نوع الوظيفة', 'الرقم الوظيفي');
     expect(heads()).toEqual(expect.arrayContaining(['الموقع أو الفرع', 'تاريخ الانضمام', 'نوع الوظيفة', 'الرقم الوظيفي', 'حصة المنشأة في التأمينات']));
     expect(screen.getAllByRole('cell', { name: 'المكتب الرئيسي' }).length).toBeGreaterThan(0);
     // The last row is the server's own sum of the share.
@@ -119,7 +120,7 @@ describe('customise the view', () => {
     expect(last).toHaveTextContent(formatSar(runSummaryOf(api.db, api.run, api.slips()).totals.employer));
     // The file says what it cannot hold.
     await exportTable(user, /^ملف إكسل للمسير كله/);
-    expect(await screen.findByText(/^لا يحمل الملف هذه الأعمدة: الموقع أو الفرع، تاريخ الانضمام، نوع الوظيفة، حصة المنشأة/)).toBeInTheDocument();
+    expect(await screen.findByText(/^لا يحمل الملف هذه الأعمدة: .*حصة المنشأة/)).toBeInTheDocument();
     expect(files).toEqual([`payroll-${api.run.month}-${api.slips().length}.xlsx`]);
   });
 

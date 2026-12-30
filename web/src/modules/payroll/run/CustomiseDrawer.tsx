@@ -3,14 +3,15 @@ import { useState } from 'react';
 import { ColumnPanel } from '@/components/common/ColumnPanel';
 import { Button } from '@/components/ui/button';
 import { type Band, type BandColumns } from '../groupedTable';
-import { type ColumnId, DEFAULT_VIEW, type ExtraColumn, type ItemColumn, type TableLayout, type TableView, isFactColumn, isItemColumn, withoutLostSort } from '../tableView';
+import { type ColumnId, DEFAULT_VIEW, type ExtraColumn, type ItemColumn, type TableLayout, type TableView, extraOf, isFactColumn, isItemColumn, withoutLostSort } from '../tableView';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { CheckRow, DrawerSection } from './drawerParts';
 import { SideDrawer } from './SideDrawer';
 
 /** What the drawer changes; the rest of the view (its look, its order) is set elsewhere. */
-type Draft = Pick<TableView, 'layout' | 'columns' | 'extra' | 'hidden' | 'dense'>;
-const draftOf = ({ layout, columns, extra, hidden, dense }: TableView): Draft => ({ layout, columns, extra, hidden, dense });
+type Draft = Pick<TableView, 'layout' | 'columns' | 'extra' | 'hidden' | 'hideEmpty' | 'dense'>;
+/** `extra` = what stands beside the items in the look on screen; the other look keeps its own. */
+const draftOf = (view: TableView): Draft => ({ layout: view.layout, columns: view.columns, extra: extraOf(view), hidden: view.hidden, hideEmpty: view.hideEmpty, dense: view.dense });
 /** The same choice, whatever the order of what is hidden. */
 const marked = (draft: Draft) => JSON.stringify({ ...draft, hidden: [...draft.hidden].sort() });
 
@@ -26,6 +27,7 @@ export function CustomiseDrawer({
   offered,
   extraOffered,
   itemBands,
+  incomplete,
   labelOf,
   onView,
   onClose,
@@ -35,8 +37,10 @@ export function CustomiseDrawer({
   offered: readonly ColumnId[];
   /** What this run lets the reader add to the full table (only what the server sends). */
   extraOffered: readonly ExtraColumn[];
-  /** The items of this run under their bands, hidden or not. */
+  /** Every item under its band, hidden or not. */
   itemBands: ReadonlyArray<Pick<BandColumns, 'band'> & { items: readonly ItemColumn[] }>;
+  /** The company may have more items than this reader is told. */
+  incomplete: boolean;
   labelOf: (id: ColumnId) => string;
   onView: (next: TableView) => void;
   onClose: () => void;
@@ -44,12 +48,18 @@ export function CustomiseDrawer({
   const { t } = usePayrollTranslation();
   const [draft, setDraft] = useState(() => draftOf(view));
   const change = (next: Partial<Draft>) => setDraft((prev) => ({ ...prev, ...next }));
-  const facts = extraOffered.filter(isFactColumn);
-  const beside = extraOffered.filter((id) => !isFactColumn(id));
+  /** In the new look the days paid stand in the salary group, and the employer's share in the one of the insurance. */
+  const inBandOf = (band: Band) => extraOffered.filter((id) => (band === 'salary' && id === 'workDays') || (band === 'insurance' && id === 'employer'));
+  const amongItems = itemBands.flatMap(({ band }) => inBandOf(band));
+  const facts = extraOffered.filter((id) => isFactColumn(id) && id !== 'payment' && !amongItems.includes(id));
+  const payInfo = extraOffered.filter((id) => id === 'payment');
+  const others: readonly ExtraColumn[] = extraOffered.filter((id) => id === 'diff' || id === 'payslip');
+  const beside = extraOffered.filter((id) => !isFactColumn(id) && !others.includes(id) && !amongItems.includes(id));
   const items = itemBands.flatMap((band) => band.items);
-  const counted = (fixed: number, ids: readonly ExtraColumn[]) => `${fixed + ids.filter((id) => draft.extra.includes(id)).length}/${fixed + ids.length}`;
+  const counted = (on: number, ids: readonly ExtraColumn[], of = on) => `${on + ids.filter((id) => draft.extra.includes(id)).length}/${of + ids.length}`;
   const save = (next: Draft) => {
-    onView(withoutLostSort({ ...view, ...next }));
+    const { extra, ...rest } = next;
+    onView(withoutLostSort({ ...view, ...rest, ...(view.design === 'old' ? { extraOld: extra } : { extra }) }));
     onClose();
   };
   const extraRow = (id: ExtraColumn) => (
@@ -62,7 +72,7 @@ export function CustomiseDrawer({
       onClose={onClose}
       footer={
         <>
-          <Button type="button" variant="outline" className="me-auto border-danger-fg text-danger-fg hover:text-danger-fg max-md:h-11" onClick={() => save(draftOf(DEFAULT_VIEW))}>
+          <Button type="button" variant="outline" className="me-auto border-danger-fg text-danger-fg hover:text-danger-fg max-md:h-11" onClick={() => save(draftOf({ ...DEFAULT_VIEW, design: view.design }))}>
             <RotateCcwIcon aria-hidden="true" />
             {t('tools.customise.reset')}
           </Button>
@@ -85,21 +95,35 @@ export function CustomiseDrawer({
             <CheckRow name="column-employee" label={t('runPage.table.name')} checked fixed />
             {facts.map(extraRow)}
           </DrawerSection>
-          <DrawerSection title={t('tools.customise.pay')} hint={t('tools.customise.payHint')} count={`${items.filter((id) => !draft.hidden.includes(id)).length}/${items.length}`}>
+          <DrawerSection title={t('tools.customise.pay')} hint={t('tools.customise.payHint')} count={counted(items.filter((id) => !draft.hidden.includes(id)).length, amongItems, items.length)}>
+            <CheckRow name="hide-empty" label={t('tools.customise.hideEmpty')} hint={t('tools.customise.hideEmptyHint')} checked={draft.hideEmpty} onChange={(hideEmpty) => change({ hideEmpty })} />
             {itemBands.map(({ band, items: inBand }) =>
               inBand.length > 0 ? (
-                <fieldset key={band} className="mt-3 first:mt-0">
+                <fieldset key={band} className="mt-3">
                   <legend className="font-semibold">{t(`runPage.band.${band satisfies Band}`)}</legend>
+                  {band === 'salary' ? inBandOf(band).map(extraRow) : null}
                   {inBand.map((id) => (
                     <CheckRow key={id} name={`column-${id}`} label={labelOf(id)} checked={!draft.hidden.includes(id)} onChange={(on) => change({ hidden: toggled(draft.hidden, id, !on) })} />
                   ))}
+                  {band === 'insurance' ? inBandOf(band).map(extraRow) : null}
                 </fieldset>
               ) : null,
             )}
             <p className="mt-2 text-sm text-muted-foreground">{t('tools.customise.payTotals')}</p>
+            {incomplete ? <p className="mt-2 text-sm text-muted-foreground">{t('tools.customise.incomplete')}</p> : null}
           </DrawerSection>
+          {payInfo.length > 0 ? (
+            <DrawerSection title={t('runPage.band.payInfo')} count={counted(0, payInfo)}>
+              {payInfo.map(extraRow)}
+            </DrawerSection>
+          ) : null}
+          {others.length > 0 ? (
+            <DrawerSection title={t('runPage.band.extra')} count={counted(0, others)}>
+              {others.map(extraRow)}
+            </DrawerSection>
+          ) : null}
           <DrawerSection title={t('tools.customise.summary')} count={counted(1, beside)}>
-            <CheckRow name="column-net" label={t('col.net')} checked fixed />
+            <CheckRow name="column-net" label={labelOf('net')} checked fixed />
             {beside.map(extraRow)}
           </DrawerSection>
         </>

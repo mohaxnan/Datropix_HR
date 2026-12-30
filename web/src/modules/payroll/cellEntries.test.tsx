@@ -71,7 +71,7 @@ describe('taking a wrong entry back from the table', () => {
     expect(api.db.entries).toEqual([]);
     expect(screen.queryByText('+5,000.00')).toBeNull();
     // The right amount comes next.
-    await waitFor(() => expect(screen.getByRole('button', { name: `أضف: خصم (${api.name})` })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('button', { name: `أضف: فاتورة هاتف (${api.name})` })).toHaveFocus());
   });
 
   it('after a recalculation the cell still says what was entered, and opens it', async () => {
