@@ -13,7 +13,8 @@ import type { PayGroup } from './payGroupsModel';
 import { useGroupName } from './PayGroupUi';
 import { MorePeople, PeopleSearch, PeopleShown, PersonCell, cellClasses, headClasses, usePersonWords } from './peopleUi';
 import { PlacingResults, usePlacing } from './placing';
-import { type GroupPerson, groupIn, useMemberPages } from './useMemberPages';
+import { SavedMovesQuestion, type Seen, useSavedMoves } from './savedMoves';
+import { type GroupPerson, useMemberPages } from './useMemberPages';
 
 /**
  * Employees are paid by this group from a month on (T-0250 S1, `placePayGroupMember`): one or several, chosen in a panel.
@@ -48,7 +49,9 @@ export function PeoplePicker({
   const list = useMemberPages(group.id, { month: asked, who: 'OTHERS' });
   const month = typedMonth ?? list.month ?? '';
   /** With the month of the list each was seen in. */
-  const [chosen, setChosen] = useState<ReadonlyMap<string, { person: GroupPerson; listed: string }>>(new Map());
+  const [chosen, setChosen] = useState<ReadonlyMap<string, Seen>>(new Map());
+  const [round, setRound] = useState(0);
+  const moves = useSavedMoves({ groupId: group.id, first: 'OTHERS', seen: [...chosen.values()], month, target: group.id, leaving: null, groups, round });
   const [errors, setErrors] = useState<{ people?: string; month?: string }>({});
   const placing = usePlacing(group);
   const saving = placing.progress !== null;
@@ -84,7 +87,7 @@ export function PeoplePicker({
   function close() {
     if (saving) return;
     const done = placing.summary();
-    if (done) onPlaced(done.message, done.complete);
+    if (done) onPlaced([done.message, moves.leftOut].filter(Boolean).join('\n'), done.complete && !moves.leftOut);
     else onClose();
   }
 
@@ -95,13 +98,21 @@ export function PeoplePicker({
     if (!isMonth(month)) next.month = 'groups.place.err.monthRequired';
     setErrors(next);
     if (next.people || next.month) return;
-    const people = [...chosen.values()].map(({ person, listed }) => ({ id: person.employee.id, label: labelOf(person), expected: groupIn(person, listed, month) }));
-    const { rest, summary } = await placing.place(people, month);
-    if (rest.length === 0 && summary) {
-      onPlaced(summary.message, summary.complete);
+    // Not known yet who has a saved move: the question stands above the button.
+    if (!moves.ready) return;
+    if (moves.people.length === 0) {
+      setErrors({ people: 'paySettings.people.saved.nobodyLeft' });
       return;
     }
-    setChosen(new Map([...chosen].filter(([id]) => rest.some((one) => one.id === id))));
+    const { leftOut } = moves;
+    const { rest, summary } = await placing.place(moves.people, month);
+    if (rest.length === 0 && summary) {
+      onPlaced([summary.message, leftOut].filter(Boolean).join('\n'), summary.complete && !leftOut);
+      return;
+    }
+    const stay = new Set([...rest.map(({ id }) => id), ...(leftOut ? moves.held.map(({ id }) => id) : [])]);
+    setChosen(new Map([...chosen].filter(([id]) => stay.has(id)).map(([id, { person }]) => [id, { person, listed: '' }])));
+    setRound((before) => before + 1);
     // Who was moved is no longer one of the others, and somebody may have moved meanwhile.
     list.reload();
     // What happened stands at the top of the panel.
@@ -148,7 +159,7 @@ export function PeoplePicker({
                 onChange={(event) => {
                   setTypedMonth(event.target.value);
                   if (isMonth(event.target.value)) setAsked(event.target.value);
-                  setErrors((before) => ({ ...before, month: undefined }));
+                  setErrors({});
                 }}
               />
             )}
@@ -194,6 +205,7 @@ export function PeoplePicker({
                     {found.map((person) => {
                       const { id, employee_code: code } = person.employee;
                       const reason = reasonOf(person);
+                      const note = reason ?? nextMoveOf(person);
                       return (
                         <tr key={id} className="border-t border-border">
                           <td className={cellClasses}>
@@ -201,14 +213,14 @@ export function PeoplePicker({
                               type="checkbox"
                               className="block size-4 accent-primary disabled:opacity-50"
                               aria-label={labelOf(person)}
-                              aria-describedby={reason ? `why-${id}` : undefined}
+                              aria-describedby={note ? `why-${id}` : undefined}
                               checked={chosen.has(id)}
                               // Who was chosen for another month can still be taken out.
                               disabled={saving || (reason !== null && !chosen.has(id))}
                               onChange={(event) => choose([person], event.target.checked)}
                             />
                           </td>
-                          <PersonCell name={nameOf(person)} code={code} note={reason} noteId={`why-${id}`} />
+                          <PersonCell name={nameOf(person)} code={code} note={note} noteId={`why-${id}`} />
                           <td className={cn(cellClasses, 'text-muted-foreground')}>{groupOf(person.pay_group_id)}</td>
                           <td className={cellClasses}>{unitOf(person) || '—'}</td>
                         </tr>
@@ -220,6 +232,9 @@ export function PeoplePicker({
               <MorePeople list={list} />
             </>
           )}
+        </div>
+        <div className="max-h-1/2 shrink-0 overflow-y-auto border-t border-border px-5.5 py-3 empty:hidden">
+          {chosen.size > 0 ? <SavedMovesQuestion moves={moves} month={month} disabled={saving} denied={t('groups.place.peopleDenied')} /> : null}
         </div>
         <div className="flex flex-wrap items-center gap-2 border-t border-border px-5.5 py-4.5">
           <Button type="button" variant="outline" className="max-md:h-11" disabled={saving} onClick={close}>

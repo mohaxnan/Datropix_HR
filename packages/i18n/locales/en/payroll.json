@@ -2930,7 +2930,7 @@
     "place": {
       "search": "Find the employee",
       "none": "No employee of this legal entity matches the search.",
-      "peopleDenied": "You don't have the right to read employee records, so you can't choose an employee.",
+      "peopleDenied": "You don't have the right to manage payroll runs, so you can't add an employee to the group.",
       "month": "From month",
       "err": {
         "monthRequired": "Choose the month.",
@@ -4062,7 +4062,19 @@
       "moveSubmit": "Move",
       "target": "The group that will pay them",
       "targetChoose": "Choose the group",
-      "targetRequired": "Choose the group."
+      "targetRequired": "Choose the group.",
+      "saved": {
+        "title": "A move from {{month}} is already saved for these people. They are moved only if you say so:",
+        "list": "Who has a saved move",
+        "to": "saved move to “{{group}}” from {{month}}",
+        "confirm": "Move them too; this replaces their saved move.",
+        "earlier": "By a saved move, which stays, “{{group}}” pays him from {{month}} to the end of {{last}}.",
+        "later": "By a saved move, which stays, he goes to “{{group}}” from {{month}}.",
+        "placedUntil": "The group “{{group}}” pays {{employee}} from {{month}} to the end of {{last}}. Then “{{next}}” pays him from {{from}}, by a move saved before.",
+        "leftOut": "These people were not moved and keep their saved move: {{names}}.",
+        "nobodyLeft": "Everybody you chose has a saved move from this month. Say that they are moved too, or choose another month.",
+        "unread": "The saved moves of those you chose could not be read, so nobody is moved before that."
+      }
     },
     "roles": {
       "link": "See and change the approval path"
@@ -4343,7 +4355,7 @@
       "fromLock": "The group has no pay day, so the days count from the day the run is locked.",
       "daysEffect": "It counts for runs locked after you save. When a locked run is reopened and locked again, its day is worked out anew, so its payslips may be hidden until that day comes.",
       "offEffect": "After you save, employees no longer see any payslip of this group, old ones included, and get no notice that one is ready. HR still sees, prints and sends them.",
-      "onEffect": "After you save, employees see the payslips of locked runs whose day has come, old ones included, and get no notice that the old ones are ready. Whoever was recorded as paid and was not asked whether the money arrived is asked. For runs locked after you save they get the notice.",
+      "onEffect": "After you save, employees see the payslips of locked runs whose day has come, old ones included. They may get no notice that the old ones are ready. Whoever was recorded as paid and was not asked whether the money arrived is asked. For runs locked after you save they get the notice.",
       "isOff": "Payslips are not shared for this group: employees do not see them, HR sees and sends them.",
       "mail": "Send the payslip to the employee by e-mail",
       "mailShort": "Message to the employee by e-mail",

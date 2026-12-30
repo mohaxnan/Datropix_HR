@@ -157,7 +157,7 @@ describe('the sharing of payslips', () => {
     expect(api.puts[0]).toMatchObject({ payslip_sharing: { enabled: false, share_after_days: null, email: true } });
     // On again: the old payslips open without a notice that they are ready; the question about the money is asked.
     await user.click(sharing.getByRole('switch'));
-    expect(sharing.getByText(/ولا يصلهم تنبيه أن القديمة جاهزة\. ومن سُجّل صرف راتبه ولم يُسأل هل استلمه يصله السؤال/)).toBeInTheDocument();
+    expect(sharing.getByText(/وقد لا يصلهم تنبيه أن القديمة جاهزة\. ومن سُجّل صرف راتبه ولم يُسأل هل استلمه يصله السؤال/)).toBeInTheDocument();
   });
 
   it('the days are counted from the pay day, or from the lock when there is none; locked again they count again', async () => {

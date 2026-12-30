@@ -2233,3 +2233,4 @@
 - An item with `grow basis-*` inside a column grows in height: wrap it in a row. jsdom does not show it.
 - `vite --mode mock` is the app with mock data; `demo` or no mode asks the real server.
 - Creating a run for something on a run: by its `pay_group_id`, never by legal entity (that is the main group).
+- `place` keeps one move for each month and overwrites the one of the same month. Before a move, read the people FOR that month: `since_month` equal to it means a saved move would be replaced (`savedMoves.tsx`); `next_move` of another month's list names the first one only.

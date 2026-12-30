@@ -186,6 +186,8 @@ Checks: see the report `2026-12-30_claude-web_T-0280-s1b.md`.
 
 Rows of #988: q988-1 (next month by the group of the run, own sentence for 403 and for a month never run), q988-2 (payment on the payslip per role), q988-3 (who decides when the only approver sent the run): done.
 
+Review of #989: a saved move of the chosen month is named and replaced only with a checkbox; one of a later or an earlier month stays and is said (`payGroups/savedMoves.tsx`, one code for add, move and remove). q989-1, q989-2, q989-3 done.
+
 **Evidence S1d:** see `reports/daily/2026-12-30_claude-web_T-0280-s1d.md`. Entry file 98.2 of 101 kB (`ApiStatus` is loaded apart).
 
 **S1c, a role in a pay group works in the web (claude-web, 2026-12-30, branch `task/T-0280-s1c-group-rights-web`, PR #988, on top of #986, #984 and #985).**

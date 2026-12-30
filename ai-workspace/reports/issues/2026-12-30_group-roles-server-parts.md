@@ -27,6 +27,7 @@ What the page of a pay group still needs. The web shows none of it, so there is 
 Found while building T-0280 S1d (P2):
 - `GET …/members` has no filter by department or by present group, so both lists have only a search.
 - For the members of the default group `movable_from` is always null. Moving them starts from the first month without a run of that group; a run of the new group is only known from the refusal (`MONTH_OPENED`, with its month).
+- **A saved move can be replaced without a word by a direct call:** `pay_groups::place` overwrites the row of the same month (`ON CONFLICT DO UPDATE`), and `expected_pay_group_id` passes when it names that group. The web asks first (review of #989). Wanted: 409 with the saved move unless the caller says that he replaces it.
 - Web, not server: `EmployeeEntryDialog.tsx` still creates a month by legal entity, so for somebody of another group the main group's run is made. It needs the group of the employee in that month.
 - Web, not server: line 12 below is now possible with `…/members` (open to the role): names before the first calculation.
 

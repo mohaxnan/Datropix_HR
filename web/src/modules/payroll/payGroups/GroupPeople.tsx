@@ -16,7 +16,8 @@ import { useGroupName } from './PayGroupUi';
 import { PeoplePicker } from './PeoplePicker';
 import { MorePeople, PeopleSearch, PeopleShown, PersonCell, cellClasses, headClasses, usePersonWords } from './peopleUi';
 import { PlacingResults, usePlacing } from './placing';
-import { type GroupPerson, type MemberPages, groupIn, latestOf, useMemberPages } from './useMemberPages';
+import { SavedMovesQuestion, type Seen, useSavedMoves } from './savedMoves';
+import { type GroupPerson, type MemberPages, latestOf, useMemberPages } from './useMemberPages';
 
 /** The second part: whom the group pays in a month, the one it runs next to begin with. Adding and removing count from a month on. */
 export function GroupPeople({ group, groups, runs, entity, onOpen, onPlaced }: { group: PayGroup; groups: readonly PayGroup[]; /** Those of this group. */ runs: readonly PayrollRun[]; entity: string; /** A panel opens. */ onOpen: () => void; onPlaced: (message: string, complete: boolean) => void }) {
@@ -111,7 +112,7 @@ export function GroupPeople({ group, groups, runs, entity, onOpen, onPlaced }: {
       />
       {group.is_default ? <p className="text-sm text-muted-foreground">{t('paySettings.people.defaultHint')}</p> : null}
       {adding ? <PeoplePicker group={group} groups={groups} entity={entity} onClose={() => setAdding(false)} onPlaced={placed} /> : null}
-      {leaving ? <LeaveDialog {...leaving} from={group} after={last ? shiftMonth(last, 1) : ''} onClose={() => setLeaving(null)} onPlaced={placed} /> : null}
+      {leaving ? <LeaveDialog {...leaving} from={group} groups={groups} after={last ? shiftMonth(last, 1) : ''} onClose={() => setLeaving(null)} onPlaced={placed} /> : null}
     </SettingsCard>
   );
 }
@@ -256,25 +257,29 @@ function MembersTable({
 }
 
 /** Out of the group from a month on, into the one of `targets` that is chosen; the default group alone means they are removed from this one. */
-function LeaveDialog({ people, listed, targets, from, after, onClose, onPlaced }: { people: readonly GroupPerson[]; /** The month they were seen in. */ listed: string; targets: readonly PayGroup[]; from: PayGroup; /** The first month this group has no run of; '' = it has none. */ after: string; onClose: () => void; onPlaced: (message: string, complete: boolean) => void }) {
+function LeaveDialog({ people, listed, targets, from, groups, after, onClose, onPlaced }: { people: readonly GroupPerson[]; /** The month they were seen in. */ listed: string; targets: readonly PayGroup[]; from: PayGroup; groups: readonly PayGroup[]; /** The first month this group has no run of; '' = it has none. */ after: string; onClose: () => void; onPlaced: (message: string, complete: boolean) => void }) {
   const { t } = usePayrollTranslation();
   const groupName = useGroupName();
   const monthLabel = useMonthLabel();
-  const { labelOf } = usePersonWords([]);
   const only = targets.length === 1 && targets[0]!.is_default ? targets[0]! : null;
   const [wanted, setWanted] = useState(only?.id ?? '');
   const target = targets.find(({ id }) => id === wanted) ?? null;
   const placing = usePlacing(target ?? targets[0]!);
-  const [left, setLeft] = useState(people);
+  const [left, setLeft] = useState<readonly Seen[]>(() => people.map((person) => ({ person, listed })));
+  const [round, setRound] = useState(0);
   // No run of this group covers it, and the default group takes them then; whether another one does, the server says.
   const known = latestOf(people, listed);
   const first = after > known ? after : known;
   const [month, setMonth] = useState(first);
-  const [errors, setErrors] = useState<{ month?: string; target?: string }>({});
+  const [errors, setErrors] = useState<{ month?: string; target?: string; people?: string }>({});
+  const moves = useSavedMoves({ groupId: from.id, first: 'MEMBERS', seen: left, month, target: target?.id ?? null, leaving: { group: from.id, listed }, groups, round });
+  const held = new Set(moves.confirmed ? [] : moves.held.map(({ id }) => id));
+  const { labelOf } = usePersonWords(groups);
+  const going = left.filter(({ person }) => !held.has(person.employee.id));
 
   function close() {
     const done = placing.summary();
-    if (done) onPlaced(done.message, done.complete);
+    if (done) onPlaced([done.message, moves.leftOut].filter(Boolean).join('\n'), done.complete && !moves.leftOut);
     else onClose();
   }
 
@@ -282,9 +287,21 @@ function LeaveDialog({ people, listed, targets, from, after, onClose, onPlaced }
     const next = { month: isMonth(month) ? undefined : t('groups.place.err.monthRequired'), target: target ? undefined : t('paySettings.people.targetRequired') };
     setErrors(next);
     if (next.month || next.target) return true;
-    const { rest, summary } = await placing.place(left.map((person) => ({ id: person.employee.id, label: labelOf(person), expected: groupIn(person, listed, month) })), month);
-    if (rest.length === 0 && summary) onPlaced(summary.message, summary.complete);
-    else setLeft(left.filter(({ employee }) => rest.some(({ id }) => id === employee.id)));
+    // Not known yet who has a saved move: the question stands in the dialog.
+    if (!moves.ready) return false;
+    if (moves.people.length === 0) {
+      setErrors({ people: t('paySettings.people.saved.nobodyLeft') });
+      return false;
+    }
+    const { leftOut } = moves;
+    const { rest, summary } = await placing.place(moves.people, month);
+    if (rest.length === 0 && summary) {
+      onPlaced([summary.message, leftOut].filter(Boolean).join('\n'), summary.complete && !leftOut);
+      return false;
+    }
+    const stay = new Set([...rest.map(({ id }) => id), ...held]);
+    setLeft(left.filter(({ person }) => stay.has(person.employee.id)).map(({ person }) => ({ person, listed: '' })));
+    setRound((before) => before + 1);
     return false;
   }
 
@@ -302,12 +319,21 @@ function LeaveDialog({ people, listed, targets, from, after, onClose, onPlaced }
       dismissLabel={placing.results.length > 0 ? t('common.close') : undefined}
     >
       <PlacingResults results={placing.results} groupOff={placing.groupOff} />
-      <ul aria-label={t(only ? 'paySettings.people.removeList' : 'paySettings.people.moveList')} className="max-h-48 list-disc overflow-y-auto rounded-input bg-muted py-3 ps-8 pe-3 text-sm">
-        {left.map((person) => (
-          <li key={person.employee.id}>
-            <bdi>{labelOf(person)}</bdi>
-          </li>
-        ))}
+      {errors.people ? (
+        <InlineMessage tone="danger" role="alert">
+          {errors.people}
+        </InlineMessage>
+      ) : null}
+      <ul aria-label={t(only ? 'paySettings.people.removeList' : 'paySettings.people.moveList')} className="max-h-48 list-disc overflow-y-auto rounded-input bg-muted py-3 ps-8 pe-3 text-sm empty:hidden">
+        {going.map(({ person }) => {
+          const note = moves.notes.get(person.employee.id);
+          return (
+            <li key={person.employee.id}>
+              <bdi>{labelOf(person)}</bdi>
+              {note ? <span className="block text-xs text-warning-fg">{note}</span> : null}
+            </li>
+          );
+        })}
       </ul>
       {only ? null : (
         <Field label={t('paySettings.people.target')} required error={errors.target}>
@@ -319,7 +345,7 @@ function LeaveDialog({ people, listed, targets, from, after, onClose, onPlaced }
               disabled={placing.results.length > 0}
               onChange={(event) => {
                 setWanted(event.target.value);
-                setErrors((before) => ({ ...before, target: undefined }));
+                setErrors((before) => ({ ...before, target: undefined, people: undefined }));
               }}
             >
               <option value="">{t('paySettings.people.targetChoose')}</option>
@@ -340,11 +366,12 @@ function LeaveDialog({ people, listed, targets, from, after, onClose, onPlaced }
             value={month}
             onChange={(event) => {
               setMonth(event.target.value);
-              setErrors((before) => ({ ...before, month: undefined }));
+              setErrors((before) => ({ ...before, month: undefined, people: undefined }));
             }}
           />
         )}
       </Field>
+      <SavedMovesQuestion moves={moves} month={month} disabled={placing.progress !== null} />
     </FormDialog>
   );
 }

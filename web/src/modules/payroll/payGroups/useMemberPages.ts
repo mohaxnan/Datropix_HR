@@ -71,11 +71,5 @@ export function useMemberPages(groupId: string, { month, who }: Asked) {
 }
 export type MemberPages = ReturnType<typeof useMemberPages>;
 
-/** The group that pays him in a month from the one of the list on; undefined = not known, so the server is not told to check it. */
-export function groupIn(person: GroupPerson, listed: string, month: string): string | undefined {
-  if (month < listed) return undefined;
-  return person.next_move && month >= person.next_move.from_month ? person.next_move.pay_group_id : person.pay_group_id;
-}
-
 /** From which month at the earliest these people can all be moved; none of them stands without one. */
 export const latestOf = (people: readonly GroupPerson[], from: string): string => people.reduce((last, { movable_from: first }) => (first && first > last ? first : last), from);

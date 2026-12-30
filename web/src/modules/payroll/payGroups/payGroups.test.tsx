@@ -588,7 +588,8 @@ describe('placing an employee in a pay group (T-0250 S1)', () => {
     const other = addPayGroup(api.payroll, { legal_entity_id: LIVE.id, name_ar: 'المستودع' });
     const [one, two] = api.people.employees.filter((person) => person.legal_entity_id === LIVE.id) as [(typeof api.people.employees)[number], (typeof api.people.employees)[number]];
     const [first, second] = [shiftMonth(api.thisMonth, 1), shiftMonth(api.thisMonth, 2)];
-    placeInGroup(api.payroll, two.id, other, first);
+    placeInGroup(api.payroll, two.id, other, api.thisMonth);
+    await groupRun(api, other.id);
     const { user, panel, submit } = await openPicker(api, factory.id);
     await user.click(await free(panel, one.employee_code));
     await user.click(panel.getByRole('checkbox', { name: new RegExp(two.employee_code) }));
