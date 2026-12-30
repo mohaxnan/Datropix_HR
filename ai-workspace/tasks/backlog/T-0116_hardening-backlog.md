@@ -4231,7 +4231,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     decimal mark, takes `1e1`, and rounds more than two decimals.
   - nr-2 (claude-web; low): percent readers of the court hold and court order (`holdsModel.ts`, `sendingModel.ts`, the same code twice) drop inner spaces: `5 0` is 50.
 - Review of #979 (T-0279 S2d), 2026-12-30, approved at 4cfdb25b6; q979-1 to -4 and -6 are fixed inside it (the server part of -2 stays). Open:
-  - q979-7 (claude-web, **first after the reset**): on a trial run `putOff` in `runLoans.ts` says something untrue in two cases: a payslip without `sources` says a taken loan was
+  - q979-7 (web part DONE 2026-12-30, branch `task/T-0280-s2-pay-items-web`; the claude-backend sentence at the end is open): on a trial run `putOff` in `runLoans.ts` says something untrue in two cases: a payslip without `sources` says a taken loan was
     not deducted; an installment raised after the trial says "part". Say nothing when the payslip has a loan deduction but no loan source, and when the amount taken is not the
     sum of the first installments due. claude-backend: mark trials for recalculation after a reschedule and a payout too (seen by reading only).
   - q979-2, rest (claude-backend): the server answers CONSENT_REQUIRED also after the employee refused, never CONSENT_REFUSED.

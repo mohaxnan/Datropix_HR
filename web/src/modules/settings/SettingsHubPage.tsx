@@ -12,30 +12,20 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useAdminTranslation } from '@/lib/useAdminTranslation';
 import { cn } from '@/lib/utils';
 import { SetupChecklist } from './SetupChecklist';
-import { type SettingGroup, i18nKeyOf } from './settingsModel';
-import { type SearchEntry, buildIndex, search } from './settingsSearch';
+import { type Visible, useSettingKeys, useSettingsIndex, useVisibleSections } from './settingsIndex';
+import { type SearchEntry, search } from './settingsSearch';
 import {
   CLUSTER_ORDER,
   type Cluster,
-  type HubSection,
-  SECTIONS,
-  type SectionDef,
   isKeySection,
   popularSections,
   readRecent,
   rememberRecent,
-  sectionDef,
-  sectionOfGroup,
 } from './settingsSections';
 import { ForwardChevron, useChangerName } from './settingsUi';
 
 // With the texts of the leave module: read only here, and shown only to a company that has not answered yet (T-0229).
 const SickPaperQuestion = lazy(() => import('@/modules/leave/SickPaperQuestion').then((m) => ({ default: m.SickPaperQuestionLoader })));
-
-type Visible = { def: SectionDef; hub: Omit<HubSection, 'section'> };
-
-/** The status of a card the server's hub does not list: nothing to count, and its holder may change it. */
-const NO_STATUS: Visible['hub'] = { can_change: true, changed_count: null, last_changed_at: null, last_changed_by: null, list_count: null };
 
 /** True when the key press happened in a text field (the «/» shortcut must not steal typing). */
 function isTyping(target: EventTarget | null): boolean {
@@ -55,19 +45,11 @@ export function SettingsHubPage() {
   const hub = useApiLoad(() => client.GET('/v1/settings/hub'), [client]);
   // Both optional: a failure only hides the setup bar / the key results of the search.
   const setup = useApiLoad(() => client.GET('/v1/settings/setup'), [client]);
-  const keys = useApiLoad(() => client.GET('/v1/tenancy/settings'), [client]);
+  const settingKeys = useSettingKeys(client);
   const [setupOpen, setSetupOpen] = useState(false);
   const [setupHidden, setSetupHidden] = useState(false);
 
-  const visible: Visible[] = useMemo(() => {
-    if (hub.state.status !== 'ready') return [];
-    const sections = Array.isArray(hub.state.data.sections) ? hub.state.data.sections : [];
-    const listed: Visible[] = sections.flatMap((section) => {
-      const def = sectionDef(section.section);
-      return def ? [{ def, hub: section }] : [];
-    });
-    return [...listed, ...SECTIONS.filter((def) => def.needs && can(def.needs)).map((def) => ({ def, hub: NO_STATUS }))];
-  }, [hub.state, can]);
+  const visible = useVisibleSections(hub.state);
 
   if (hub.state.status === 'loading') {
     return (
@@ -90,7 +72,6 @@ export function SettingsHubPage() {
   const done = steps.filter((step) => step.done).length;
   const showSetupBar =
     setup.state.status === 'ready' && !setup.state.data.hidden && !setupHidden && steps.length > 0 && done < steps.length;
-  const settings = keys.state.status === 'ready' && Array.isArray(keys.state.data.settings) ? keys.state.data.settings : [];
 
   return (
     <>
@@ -100,7 +81,7 @@ export function SettingsHubPage() {
           <SickPaperQuestion />
         </Suspense>
       ) : null}
-      <SettingsSearch visible={visible} settingKeys={settings.map((s) => ({ key: s.key, group: s.group }))} />
+      <SettingsSearch visible={visible} settingKeys={settingKeys} />
       <RecentSections visible={visible} />
       {showSetupBar ? (
         <div className="mb-6 flex flex-wrap items-center gap-3 rounded-card border border-info-border bg-info-bg px-4 py-3 text-info-fg">
@@ -250,65 +231,24 @@ function SectionCard({ def, hub }: Visible) {
 }
 
 /**
- * The search box (spec 08 §1, §6.2, §7): a WAI-ARIA combobox over sections, their lists and their keys,
- * grouped «أقسام» / «إعدادات»; ↑↓ move, Enter opens, Escape clears; «/» focuses it from anywhere.
+ * The search box (spec 08 §1, §6.2, §7) of a phone; from `md` up the menu beside the page searches the same things
+ * (T-0280 S2). A WAI-ARIA combobox over sections, their lists and their keys, grouped «أقسام» / «إعدادات»; ↑↓ move, Enter opens, Escape clears; «/» focuses it from anywhere.
  */
 function SettingsSearch({
   visible,
   settingKeys,
 }: {
   visible: readonly Visible[];
-  settingKeys: ReadonlyArray<{ key: string; group: SettingGroup }>;
+  settingKeys: ReturnType<typeof useSettingKeys>;
 }) {
   const { t } = useAdminTranslation();
-  const { can } = usePermissions();
   const inputRef = useRef<HTMLInputElement>(null);
   const baseId = useId();
   const listId = `${baseId}-list`;
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
 
-  const index = useMemo(() => {
-    const entries: SearchEntry[] = [];
-    const shown = new Set(visible.map(({ def }) => def.section));
-    for (const { def } of visible) {
-      const name = t(`hub.section.${def.section}`);
-      entries.push({
-        id: `section:${def.section}`,
-        kind: 'section',
-        label: name,
-        breadcrumb: t(`hub.cluster.${def.cluster}`),
-        href: def.href,
-        words: `${t(`hub.syn.${def.section}`, { defaultValue: '' })} ${t(`hub.desc.${def.section}`)}`,
-      });
-      for (const link of def.links) {
-        if (link.href === def.href || (link.needs && !can(link.needs))) continue;
-        entries.push({
-          id: `link:${def.section}:${link.id}`,
-          kind: 'section',
-          label: t(`hub.link.${link.id}`),
-          breadcrumb: name,
-          href: link.href,
-          words: t(`hub.syn.${link.id}`, { defaultValue: '' }),
-        });
-      }
-    }
-    for (const { key, group } of settingKeys) {
-      const def = sectionOfGroup(group);
-      if (!def || !shown.has(def.section)) continue;
-      const known = i18nKeyOf(key);
-      entries.push({
-        id: `key:${key}`,
-        kind: 'setting',
-        label: t(`settings.key.${known}.label`, { defaultValue: key }),
-        breadcrumb: `${t(`hub.section.${def.section}`)} › ${t(`settings.group.${group}`, { defaultValue: group })}`,
-        href: `${def.href}?focus=${encodeURIComponent(key)}`,
-        words: `${t(`hub.key_syn.${known}`, { defaultValue: '' })} ${t(`settings.key.${known}.desc`, { defaultValue: '' })} ${key}`,
-      });
-    }
-    return buildIndex(entries);
-  }, [visible, settingKeys, t, can]);
-
+  const index = useSettingsIndex(visible, settingKeys);
   const results = useMemo(() => search(index, query), [index, query]);
   const sections = results.filter((r) => r.kind === 'section');
   const keys = results.filter((r) => r.kind === 'setting');
@@ -386,7 +326,7 @@ function SettingsSearch({
   }
 
   return (
-    <div className="sticky top-0 z-10 -mx-1 mb-4 bg-background px-1 pt-1 pb-2">
+    <div className="sticky top-0 z-10 -mx-1 mb-4 bg-background px-1 pt-1 pb-2 md:hidden">
       <label htmlFor={`${baseId}-input`} className="sr-only">
         {t('hub.search.label')}
       </label>

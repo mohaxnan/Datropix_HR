@@ -75,6 +75,17 @@ function defaults(): SettingView[] {
     row('time.device_binding.mode', 'ATTENDANCE', 'STRING', 'OFF'),
     row('privacy.contact', 'GENERAL', 'STRING', ''),
     row('privacy.dpo_contact', 'GENERAL', 'STRING', ''),
+    // The loan policy (T-0154).
+    row('loans.min_amount', 'LOANS', 'INTEGER', 100),
+    row('loans.max_amount', 'LOANS', 'INTEGER', 1_000_000_000),
+    row('loans.max_wage_multiple', 'LOANS', 'INTEGER', 3, 0),
+    row('loans.max_installments', 'LOANS', 'INTEGER', 120),
+    row('loans.min_service_months', 'LOANS', 'INTEGER', 0),
+    row('loans.one_active', 'LOANS', 'BOOLEAN', false),
+    row('loans.max_installment_pct', 'LOANS', 'INTEGER', 10),
+    row('loans.block_on_probation', 'LOANS', 'BOOLEAN', false),
+    row('loans.max_postpones_per_year', 'LOANS', 'INTEGER', 2),
+    row('loans.advance_enabled', 'LOANS', 'BOOLEAN', true),
     row('alerts.lead_days', 'ALERTS', 'INTEGER_LIST', [60, 30, 7]),
     row('alerts.custody_ack_days', 'ALERTS', 'INTEGER', 3),
     row('alerts.approval_pending_days', 'ALERTS', 'INTEGER', 3),
@@ -88,7 +99,7 @@ function defaults(): SettingView[] {
 
 const SECTIONS: Schemas['SettingsSection'][] = [
   'COMPANY', 'ORG', 'POSITIONS', 'GENERAL', 'CALENDAR', 'PATTERNS', 'ATTENDANCE', 'LEAVE', 'PAYROLL',
-  'PAY_COMPONENTS', 'EOS', 'REQUEST_TYPES', 'DISCIPLINE', 'LETTERS', 'CUSTODY', 'USERS', 'ROLES', 'SECURITY',
+  'PAY_COMPONENTS', 'EOS', 'LOANS', 'REQUEST_TYPES', 'DISCIPLINE', 'LETTERS', 'CUSTODY', 'USERS', 'ROLES', 'SECURITY',
   'ALERTS', 'AUDIT',
 ];
 
@@ -129,6 +140,24 @@ const HALF_DAY_ATTENDANCE_READY: boolean = false;
 /** Settings hub, setup checklist, company settings, GOSI rates and EOS rules (T-0146w). */
 export function createSettingsHandlers(): RequestHandler[] {
   let settings = defaults();
+  let gosiRates: Schemas['GosiRate'][] = (
+    [
+      ['SAUDI_LEGACY', 975, 1175],
+      ['SAUDI_NEW', 975, 1175],
+      ['NON_SAUDI', 0, 200],
+    ] as const
+  ).map(([regime, employee, employer], index) => ({
+    id: `00000000-0000-4000-8000-00000000000${index}`,
+    regime,
+    effective_from: '2024-07-03',
+    employee_rate_bp: employee,
+    employer_rate_bp: employer,
+    min_wage: 150000,
+    max_wage: 4500000,
+    needs_verification: true,
+    note: null,
+    created_at: '2026-01-01T00:00:00Z',
+  }));
   return [
     http.get('*/v1/tenancy/settings', () => HttpResponse.json({ settings })),
     http.patch('*/v1/tenancy/settings', async ({ request }) => {
@@ -169,6 +198,7 @@ export function createSettingsHandlers(): RequestHandler[] {
         ATTENDANCE: ['ATTENDANCE'],
         LEAVE: ['LEAVE'],
         PAYROLL: ['PAYROLL'],
+        LOANS: ['LOANS'],
         DISCIPLINE: ['DISCIPLINE'],
         SECURITY: ['SECURITY'],
         ALERTS: ['ALERTS', 'TODAY'],
@@ -200,26 +230,19 @@ export function createSettingsHandlers(): RequestHandler[] {
         ],
       }),
     ),
-    http.get('*/v1/payroll/gosi-rates', () =>
-      HttpResponse.json({
-        items: [
-          { regime: 'SAUDI_LEGACY', employee: 975, employer: 1175 },
-          { regime: 'SAUDI_NEW', employee: 975, employer: 1175 },
-          { regime: 'NON_SAUDI', employee: 0, employer: 200 },
-        ].map(({ regime, employee, employer }, index) => ({
-          id: `00000000-0000-4000-8000-00000000000${index}`,
-          regime,
-          effective_from: '2024-07-03',
-          employee_rate_bp: employee,
-          employer_rate_bp: employer,
-          min_wage: 150000,
-          max_wage: 4500000,
-          needs_verification: true,
-          note: null,
-          created_at: '2026-01-01T00:00:00Z',
-        })),
-      }),
-    ),
+    http.get('*/v1/payroll/gosi-rates', () => HttpResponse.json({ items: gosiRates })),
+    http.post('*/v1/payroll/gosi-rates', async ({ request }) => {
+      const input = (await request.json()) as Schemas['GosiRateInput'];
+      if (gosiRates.some(({ regime, effective_from }) => regime === input.regime && effective_from === input.effective_from)) {
+        return HttpResponse.json(
+          { error: { code: 'CONFLICT', message: 'mock', request_id: 'mock', details: [{ field: 'effective_from', code: 'DUPLICATE' }] } },
+          { status: 409 },
+        );
+      }
+      const created: Schemas['GosiRate'] = { ...input, note: input.note ?? null, id: crypto.randomUUID(), needs_verification: false, created_at: new Date().toISOString() };
+      gosiRates = [created, ...gosiRates].sort((a, b) => a.regime.localeCompare(b.regime) || b.effective_from.localeCompare(a.effective_from));
+      return HttpResponse.json(created, { status: 201 });
+    }),
     http.get('*/v1/eos/rules', () =>
       HttpResponse.json({
         items: [

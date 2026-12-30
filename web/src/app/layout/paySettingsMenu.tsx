@@ -1,7 +1,7 @@
 import { deferredControl } from './deferredControl';
 import { SideNav } from './SideNav';
 
-// The menu of the payroll settings and its strings are not a part of the start-up JS: they load with those pages.
+// The menu of the settings and its strings are not a part of the start-up JS: they load with those pages.
 const load = () => import('@/modules/payroll/paySettings/SettingsMenu');
 
 function MenuPlaceholder() {
