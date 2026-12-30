@@ -2206,4 +2206,5 @@
 - 0.00 needs an answer: `isWithheld` and `groupTotal(...) === undefined` give "—".
 - `WindowedRows` leaves rows out above 60. In jsdom there is no height, so a test with more people sees 30 rows: check `aria-rowcount`.
 - About 50 columns times 500 rows: measure sorting and scrolling before and after a change of a cell.
+- `useKept` answers "ready" while it reads again: ask the raw state when "more is coming" matters.
 - A test that seems to take ten minutes: the machine slept. Run it again before looking for a cause.

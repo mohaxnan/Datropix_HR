@@ -35,13 +35,13 @@ export function useRunData(run: PayrollRun) {
   );
   const exclusions = useRunExclusions(run);
   const company = useCompanyItems(calculatedAt);
+  const companyItems = useKept(company.state);
 
   const settled =
     (payslips.state.status === 'failed' || (payslips.state.status === 'ready' && payslips.state.data.calculatedAt === calculatedAt)) &&
     (read.state.status === 'failed' || (read.state.status === 'ready' && read.state.data.at === calculatedAt)) &&
-    exclusions.state.status !== 'loading' &&
-    company.state.status !== 'loading';
-  const now = { payslips: payslips.state, columns, leftOut: exclusions.ids, leftOutTotal: exclusions.total, company: company.state };
+    exclusions.state.status !== 'loading';
+  const now = { payslips: payslips.state, columns, leftOut: exclusions.ids, leftOutTotal: exclusions.total, };
   const [kept, setKept] = useState<typeof now | null>(null);
   const isKept = kept && (Object.keys(now) as Array<keyof typeof now>).every((key) => kept[key] === now[key]);
   if (settled && !isKept) setKept(now);
@@ -52,6 +52,10 @@ export function useRunData(run: PayrollRun) {
   const payslipsNow: typeof state = state.status === 'ready' && state.data.calculatedAt !== calculatedAt ? { status: 'loading' } : state;
   return {
     ...shown,
+    /** Names without an amount: pay that is loaded never waits for them; their columns come when they are there. */
+    company: companyItems,
+    /** They are being read, also again after a calculation while the ones of before stand. */
+    companyComing: company.state.status === 'loading',
     payslipsNow,
     /** The table waits for all of them: its bands and tabs stand from the start. The figures need only the columns. */
     complete: settled || refreshing,

@@ -58,8 +58,15 @@ const DEDUCTIONS: Readonly<Record<TableDesign, readonly string[]>> = {
   old: ['UNPAID_LEAVE', 'DISCIPLINARY_DEDUCTION', 'LOAN_INSTALLMENT', 'ADVANCE_RECOVERY', ...FROM_ATTENDANCE, 'CUSTODY_DAMAGE', ...TYPED],
 };
 
-/** `found` in the order of `codes`, and each of these codes that is not in the run as an item without an amount. */
-function complete(found: readonly RunItem[], kind: RunItem['kind'], codes: readonly string[], names: readonly CompanyItem[]): RunItem[] {
+/**
+ * `found` in the order of `codes`, and each of these codes that is not in the run as an item without an amount.
+ * `elsewhere`: items of the same kind that the server put in another group, as a monthly allowance with the code of a
+ * listed addition. One code has one column in the table, where the server put it.
+ */
+function complete(found: readonly RunItem[], kind: RunItem['kind'], order: readonly string[], company: readonly CompanyItem[], elsewhere: readonly RunItem[] = []): RunItem[] {
+  const taken = new Set(elsewhere.map(({ code }) => code));
+  const codes = order.filter((code) => !taken.has(code));
+  const names = company.filter(({ code }) => !taken.has(code));
   const inRun = new Map(found.map((item) => [item.code, item]));
   const known = new Set([...codes, ...names.map(({ code }) => code)]);
   const others = found.filter(({ code }) => !known.has(code));
@@ -85,6 +92,7 @@ function fixedPay(found: readonly RunItem[], printed: readonly RunColumn[], desi
   const columns = new Map(printed.map((column) => [itemKey(column), column]));
   const placed = found.map((item) => ({ item, place: payPlaceOf(columns.get(itemKey(item)) ?? { code: item.code, name_ar: '', name_en: '' }) }));
   const taken = new Set(placed.map(({ place }) => place));
+  // Not when the run has the code already, in whatever group.
   const usual = FIXED_PAY.filter((code) => !taken.has(code) && !columns.has(`EARNING:${code}`)).map((code) => ({ item: { code, kind: 'EARNING' as const }, place: code }));
   const at = ({ item, place }: { item: RunItem; place: string }) => {
     if (item.code === 'JOINER_DIFFERENCE_BASIC') return 0.5;
@@ -102,7 +110,7 @@ export function allItems(found: GroupedItems, printed: readonly RunColumn[], com
   const names = (kind: EntryKind) => company.filter((name) => name.kind === kind);
   const split = {
     fixedPay: fixedPay(found.split.fixedPay, printed, design),
-    additions: complete(found.split.additions, 'EARNING', ADDITIONS, names('ADDITION')),
+    additions: complete(found.split.additions, 'EARNING', ADDITIONS, names('ADDITION'), found.split.fixedPay),
   };
   return { earnings: [...split.fixedPay, ...split.additions], deductions: complete(found.deductions, 'DEDUCTION', DEDUCTIONS[design], names('DEDUCTION')), split };
 }

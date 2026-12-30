@@ -1,6 +1,7 @@
 import { todayCivilDate } from '@datropix/date-utils';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
+import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
@@ -9,13 +10,14 @@ import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
-import type { GroupedItems } from '../groupedTable';
+import { type GroupedItems, groupedColumns } from '../groupedTable';
 import { PayrollRunPage } from '../PayrollRunPage';
-import { formatSar } from '../payrollModel';
+import { ENTRY_TYPES, type RunItem, formatSar } from '../payrollModel';
 import type { RunColumn } from '../payrollTypes';
 import { DEFAULT_VIEW, loadView, viewKey } from '../tableView';
 import { type CompanyItem, allItems } from './allItems';
 import { customise, exportTable, saveView, toggleColumns } from './runPageTestKit';
+import { useKeptPlace } from './useKeptPlace';
 import { WindowedRows } from './WindowedRows';
 
 // Every pay item of the company is a column of the run, 0.00 where nobody has it (T-0278 S8).
@@ -146,7 +148,8 @@ describe('every item is a column', () => {
     const broken = setup(() => [http.get('*/v1/payroll/runs/:runId/columns', () => HttpResponse.error())]);
     broken.show();
     await table();
-    await screen.findByRole('button', { name: /حمّل الأسماء|الأسماء/ });
+    // It is said what is missing, not only the names.
+    expect(await screen.findByText(/^تعذّر تحميل أعمدة المسير\. ينقص الجدول الأعمدة التي لا مبلغ لها، وبعض المجموعات، وإجماليات/)).toBeInTheDocument();
     // Nothing is claimed about items that are not in the payslips.
     expect(columnOf('عمولة')).toBe(-1);
     expect(columnOf('التكلفة على المنشأة')).toBe(-1);
@@ -179,6 +182,56 @@ describe('every item is a column', () => {
     // Without the server's groups nothing is added.
     const plain = { ...found, split: null } as GroupedItems;
     expect(allItems(plain, printed, [], 'old')).toBe(plain);
+  });
+});
+
+describe('one kind and code has one column, where the server put it', () => {
+  const EARNINGS = [...ENTRY_TYPES.ADDITION, 'BASIC', 'HOUSING', 'TRANSPORT', 'PHONE', 'OTHER', 'OVERTIME', 'WORK_DAYS_ADDED', 'NAME_1', 'MOVE'];
+  const DEDUCTIONS = [...ENTRY_TYPES.DEDUCTION, 'ABSENCE', 'GOSI_EMPLOYEE', 'LOAN_INSTALLMENT', 'NAME_1', 'BONUS', 'HOUSING'];
+  const company = [{ code: 'NAME_1', kind: 'ADDITION', name_ar: 'اسم', name_en: null }, { code: 'NAME_1', kind: 'DEDUCTION', name_ar: 'اسم', name_en: null }] as unknown as CompanyItem[];
+
+  it.each([
+    ...EARNINGS.flatMap((code) => [[code, 'FIXED_PAY'], [code, 'ADDITION']]),
+    ...DEDUCTIONS.map((code) => [code, 'DEDUCTION']),
+  ])('%s in %s', (code, group) => {
+    const item = { code, kind: group === 'DEDUCTION' ? 'DEDUCTION' : 'EARNING' } as RunItem;
+    const at = (name: string) => (group === name ? [item] : []);
+    const found = { earnings: item.kind === 'EARNING' ? [item] : [], deductions: at('DEDUCTION'), split: { fixedPay: at('FIXED_PAY'), additions: at('ADDITION') } } as GroupedItems;
+    const printed = [{ ...item, group, name_ar: 'اسم', name_en: 'Name' }] as unknown as RunColumn[];
+    for (const design of ['new', 'old'] as const) {
+      const all = allItems(found, printed, company, design);
+      const keys = (items: readonly RunItem[]) => items.map((one) => `${one.kind}:${one.code}`);
+      const everywhere = [...keys(all.split!.fixedPay), ...keys(all.split!.additions), ...keys(all.deductions)];
+      expect(new Set(everywhere).size).toBe(everywhere.length);
+      const own = { FIXED_PAY: all.split!.fixedPay, ADDITION: all.split!.additions, DEDUCTION: all.deductions }[group]!;
+      expect(keys(own)).toContain(`${item.kind}:${code}`);
+      const columns = groupedColumns(all, [], [], design).flatMap((band) => band.columns);
+      expect(new Set(columns).size).toBe(columns.length);
+    }
+  });
+
+  it('a monthly allowance with the code of a listed addition: once in the row and in the last row, and no "+"', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const api = setup();
+    const slip = api.slips()[0]!;
+    slip.lines.push({ ...slip.lines[0]!, code: 'BONUS', amount: 77_700 });
+    slip.gross_amount += 77_700;
+    slip.net_amount += 77_700;
+    api.db.components.push({ ...api.db.components[0]!, id: 'c-bonus', employee_id: slip.employee_id, code: 'BONUS', name_ar: 'مكافأة', name_en: 'Bonus', amount: 77_700 });
+    api.show();
+    await table();
+    await ready();
+    const all = groups();
+    expect(all['البدلات']).toContain('مكافأة');
+    expect(all['الإضافات']).not.toContain('مكافأة');
+    const row = document.querySelector(`tr[data-employee="${slip.employee_id}"]`)!;
+    const last = within(screen.getByRole('table', TABLE)).getAllByRole('row').at(-1)!;
+    for (const line of [row, last]) {
+      expect([...line.children].filter((cell) => cell.textContent!.startsWith('777.00'))).toHaveLength(1);
+      expect(line.children[columnOf('إجمالي الإضافات')]).toHaveTextContent('0.00');
+    }
+    expect(row.children[columnOf('مكافأة')]!.querySelector('[data-add]')).toBeNull();
+    expect(errors.mock.calls.filter(([text]) => /same key/.test(String(text)))).toEqual([]);
   });
 });
 
@@ -238,6 +291,53 @@ describe('working in the columns', () => {
     await user.click(within(line.closest('[role]') ?? line.parentElement!).getByRole('button'));
     await ready();
     expect(screen.queryByText(/^تعذّر تحميل أسماء البنود التي أضافتها المنشأة/)).toBeNull();
+  });
+
+  it('sorting: who has nothing of an item is 0.00, below zero and above it; an unknown amount is last both ways', async () => {
+    const api = setup((db) => [
+      http.get('*/v1/payroll/runs/:runId/payslips', ({ params }) => {
+        const items = db.payslips.get(String(params.runId))!.map((slip, index) => {
+          if (index === 0) return { ...slip, lines: [] };
+          const amount = index === 1 ? 5_000 : index === 2 ? -3_000 : null;
+          return amount === null ? slip : { ...slip, lines: [...slip.lines, { ...slip.lines[0]!, code: 'COMMISSION', amount }] };
+        });
+        return HttpResponse.json({ items, page: { has_more: false, next_cursor: null } });
+      }),
+      http.get('*/v1/payroll/runs/:runId/columns', ({ params }) => {
+        const real = runColumnsOf(db, String(params.runId), db.payslips.get(String(params.runId))!);
+        return HttpResponse.json({ ...real, columns: [...real.columns, { ...real.columns[0]!, code: 'COMMISSION', group: 'ADDITION', name_ar: 'عمولة', name_en: 'Commission', amount: 2_000 }] });
+      }),
+    ]);
+    const { user } = api.show();
+    await table();
+    await ready();
+    const ids = api.slips().map((slip) => slip.employee_id);
+    const order = () => [...document.querySelectorAll('tr[data-employee]')].map((row) => ids.indexOf(row.getAttribute('data-employee')!));
+    const head = within(screen.getByRole('columnheader', { name: 'عمولة' })).getByRole('button');
+    await user.click(head);
+    const one = order();
+    await user.click(head);
+    const other = order();
+    const [up, down] = one[0] === 2 ? [one, other] : [other, one];
+    expect(up).toEqual([2, ...ids.keys()].filter((id, at) => at === 0 || id > 2).concat([1, 0]));
+    expect(down[0]).toBe(1);
+    expect(down.slice(-2)).toEqual([2, 0]);
+  });
+
+  it('a slow answer with the names of the company holds nothing back; its columns come when it is there', async () => {
+    let answer: () => void = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    const api = setup(() => [http.get('*/v1/payroll/company-entry-names', async () => { await held; })]);
+    api.show();
+    await table();
+    const row = document.querySelector(`tr[data-employee="${api.slips()[0]!.employee_id}"]`)!;
+    expect(row).toHaveTextContent(formatSar(api.slips()[0]!.net_amount));
+    expect(columnOf('عمولة')).toBeGreaterThan(0);
+    expect(columnOf('حافز المبيعات')).toBe(-1);
+    answer();
+    await ready();
+    // The same rows, with more columns.
+    expect(row).toBeInTheDocument();
   });
 
   it('"hide empty columns" is off at first, is remembered, and leaves what somebody has', async () => {
@@ -302,6 +402,31 @@ describe('working in the columns', () => {
     const all = groups();
     expect(Object.keys(all)).toEqual(['Employee details', 'Salary', 'Allowances', 'Additions', 'Deductions', 'Loans', 'Social insurance', 'Payment details', 'Other', 'Pay summary']);
     expect(all['Pay summary']).toEqual(['Net pay']);
+  });
+});
+
+describe('columns that come late', () => {
+  /** A table whose heads stand 100 px apart, from the left, in a frame of 500. */
+  function Late({ columns, waiting }: { columns: readonly string[]; waiting: boolean }) {
+    const frame = useRef<HTMLDivElement>(null);
+    useKeptPlace(frame, columns.join(' '), waiting);
+    return <div ref={frame} data-testid="late"><table><thead><tr>{columns.map((id) => <th key={id} data-column={id}>{id}</th>)}</tr></thead></table></div>;
+  }
+
+  it.each([[300, 500], [0, 0]])('scrolled to %i before, %i after two came in front', (before, after) => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(500);
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const at = this instanceof HTMLTableCellElement ? this.cellIndex * 100 - this.closest('div')!.scrollLeft : 0;
+      return { left: at } as DOMRect;
+    });
+    const columns = Array.from({ length: 12 }, (_, index) => `c${index}`);
+    const { rerender } = render(<Late columns={columns} waiting />);
+    const frame = screen.getByTestId('late');
+    frame.scrollLeft = before;
+    fireEvent.scroll(frame);
+    rerender(<Late columns={['new1', 'new2', ...columns]} waiting={false} />);
+    expect(frame.scrollLeft).toBe(after);
   });
 });
 

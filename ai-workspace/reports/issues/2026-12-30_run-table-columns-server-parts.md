@@ -10,8 +10,10 @@ From: claude-web, 2026-12-30 (T-0278 S8, PR #983). For: claude-backend, through 
 6. **Per person in the payslip list:** ID or iqama number, document number, tags, business unit, a note for this run.
 7. **Social insurance:** the insurable wage, the sum of both shares, the establishment it is registered under.
 8. **A loan paid out in the run.**
-9. **Words.** `payslip_pdf.rs` prints «حسم …», «الحسميات» and «بدل النقل»; the screens say «خصم …», «الخصومات» and «بدل مواصلات». `entry-names` returns «حسم آخر»:
-   somebody who types «خصم آخر» does not find it and makes a second name, so the server should take both. The Excel template has the type «حسم». The demo data has «بدل نقل» and
+9. **Items of their own that payroll does not calculate yet**, so there is no code to show: leave pay settled in the run; back pay of a raise, for the salary and for the
+   allowances; back pay of somebody who joined before this month and was in no run; allowances for leave that lies over two months or over another leave.
+10. **Words.** `payslip_pdf.rs` prints «حسم …», «الحسميات» and «بدل النقل»; the screens say «خصم …», «الخصومات» and «بدل مواصلات». `entry-names` returns «حسم آخر»:
+   somebody who types «خصم آخر» does not find it and makes a second name, so the server should take both words, in the form and in the Excel upload (q983-3). The Excel template has the type «حسم». The demo data has «بدل نقل» and
    «بدل اتصال» as names of the company.
-10. **Excel file of the table** refuses items that are not in the run (`NOT_IN_RUN`), and has no total allowances, employer share, cost, location, joining date or employment type.
+11. **Excel file of the table** refuses items that are not in the run (`NOT_IN_RUN`), and has no total allowances, employer share, cost, location, joining date or employment type.
     The page leaves them out and says so.

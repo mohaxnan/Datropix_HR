@@ -1,5 +1,5 @@
 import { ChevronDownIcon, PlusIcon, SearchIcon, UserXIcon, UsersIcon } from 'lucide-react';
-import { Fragment, type ReactNode, Suspense, lazy, useId, useState } from 'react';
+import { Fragment, type ReactNode, Suspense, lazy, useId, useRef, useState } from 'react';
 import { Link } from '@/app/router';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -42,6 +42,7 @@ import type { ComparisonItem, EntryKind, PayrollRun, Payslip, RunComparison, Run
 import { PhoneNet, Sar, moneyClasses, tdClasses, thClasses, useLineLabel } from '../payrollUi';
 import { lineSource } from '../lineSource';
 import { leftRowOf, useReturnToRow } from '../returnToRow';
+import { useKeptPlace } from './useKeptPlace';
 import { type ChangedEntry, uncalculatedChanges } from '../runEntries';
 import { RunRowMenu } from '../RunRowMenu';
 import { PrintResult, usePayslipPrint } from '../RunSelection';
@@ -324,7 +325,7 @@ export function EmployeesTable({
     if (by === 'diff') return diff && diff.change !== 'NEW' ? diff.net_difference : null;
     if (by === 'payslip') return null;
     if (isTotalColumn(by)) return totalAmount(by, payslip, sums) ?? null;
-    return isItemColumn(by) ? amounts.get(by) ?? null : columns[by];
+    return isItemColumn(by) ? amounts.get(by) ?? (isWithheld(payslip) ? null : 0) : columns[by];
   };
   // Never sorted by a column that is not on screen.
   const sort = view.sort && (view.sort.by === 'employee' || (wide ? visible : offeredIds).includes(view.sort.by)) ? view.sort : null;
@@ -700,7 +701,7 @@ export function EmployeesTable({
       {missing > 0 ? <p className="mb-2 text-sm text-muted-foreground">{t('view.missing', { count: missing })}</p> : null}
       {(anyOpen || grouped) && named.status === 'failed' ? (
         <InlineMessage tone="warning" role="status" className="mb-2">
-          <p>{t('table.namesFailed')}</p>
+          <p>{t(grouped ? 'table.columnsFailed' : 'table.namesFailed')}</p>
           <Button type="button" size="sm" variant="outline" className="mt-2" onClick={data.reloadColumns}>
             {t('table.namesRetry')}
           </Button>
@@ -720,7 +721,7 @@ export function EmployeesTable({
         />
       ) : (
         <RowNoteProvider>
-          <RunTableRegion label={caption} bounded={grouped} summary={summary.length}>
+          <RunTableRegion label={caption} bounded={grouped} summary={summary.length} columnKey={visible.join(' ')} waiting={data.companyComing}>
             {grouped ? (
               <table ref={tableRef} aria-rowcount={onPage.length > ALL_ROWS ? onPage.length + 3 : undefined} data-own-rows="" data-design={view.design} className="w-full border-separate border-spacing-0 text-sm">
                 <caption className="sr-only">{caption}</caption>
@@ -757,6 +758,7 @@ export function EmployeesTable({
                     {visible.map((id) => (
                       <th
                         key={id}
+                        data-column={id}
                         scope="col"
                         aria-sort={ariaSort(sort, id)}
                         className={cn(gridHead, headSize, 'border-s border-b', isFactColumn(id) && 'text-start', summaryPin(id, summary), headTint(bandOf.get(id)))}
@@ -1122,9 +1124,12 @@ const rowCodeId = (employeeId: string) => `run-row-code-${employeeId}`;
  * so that its head and its last row stay while the rows move: a frame that scrolls only sideways would carry the head away
  * with the page. The scroll padding keeps a row reached by the keyboard out from under the head.
  */
-function RunTableRegion({ label, bounded, summary, children }: { label: string; bounded: boolean; /** How many columns stay at the end. */ summary: number; children: ReactNode }) {
+function RunTableRegion({ label, bounded, summary, columnKey, waiting, children }: { label: string; bounded: boolean; /** How many columns stay at the end. */ summary: number; columnKey: string; /** More columns may come. */ waiting: boolean; children: ReactNode }) {
+  const frame = useRef<HTMLDivElement>(null);
+  useKeptPlace(frame, columnKey, waiting && bounded);
   return (
     <div
+      ref={frame}
       className={cn(
         'rounded-card border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
         // On paper every row is printed, not one screen of them.

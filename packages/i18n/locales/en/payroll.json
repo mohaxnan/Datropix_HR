@@ -204,6 +204,7 @@
       "deductions": "Of deductions:"
     },
     "namesFailed": "The item names couldn't be loaded, so a code may show instead of a name. The amounts are correct.",
+    "columnsFailed": "The columns of this run couldn't be loaded. Columns without an amount, some groups, and totals such as total allowances and company cost are missing, and a code may show instead of a name. The amounts shown are correct.",
     "namesRetry": "Load the names again",
     "notCalculatedTitle": "The run isn't calculated yet",
     "notCalculated": "After calculating, each employee's pay and its items appear here.",

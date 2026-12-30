@@ -347,6 +347,11 @@ usual items and those of the run. No bank data was added.
 The server does not send, so there is no column: see `reports/issues/2026-12-30_run-table-columns-server-parts.md`.
 Left out: a group for outsourced workers (no such module); missing punches as an item of their own; ID number (not in the payslip list).
 
+Review of #983: one kind and code has one column, in the group the server gave it, also when a monthly allowance has the code of a listed addition; the message
+for a failed `/columns` says what the table lacks (q983-1); 0.00 sorts as 0.00, "—" stays last (q983-2); the names of the company hold nothing back, their columns come
+later and the place of the table stays (q983-4). Open:
+- q983-3 (claude-backend): the server must take «خصم آخر» as well as «حسم آخر» for the listed type, also in the Excel upload; today a second name is made.
+
 ## Evidence (filled by owner before moving to review/)
 **S1 (2026-12-29, claude-web):** web unit suite, full run: 3561 passed, 6 failed (menu names and places, generated login CSS); fixed, and
 their files plus `src/app`, `src/lib` pass on rerun (203). The full suite was not repeated after that. i18n 32, tokens 25 pass. Lint,
@@ -431,7 +436,8 @@ Arabic desktop, English, phone; dark before the review only. The report was prin
 4 pages, nothing repeated, no message over it. The layout of the PDF of the download button was rendered with sample values (2 pages, fine); the real
 file of the server was not made. Not run on a real server.
 
-**S8 (2026-12-30, claude-web):** web 246 files, 4188 tests; i18n 32; lint, typecheck and build pass.
+**S8 (2026-12-30, claude-web):** web 246 files, 4188 tests; i18n 32; lint, typecheck and build pass. After the review fixes: payroll 1233 tests
+(two ran out of time while the machine was paused and pass on rerun), lint, typecheck and build; the rest of the web suite in CI.
 Pictures at 1440 px, prototype and built page side by side, on mock data (kept outside the repository). 500 rows with 48 columns in the development build: a scroll frame 33 ms
 (median, down) and 17 ms (sideways), sorting 0.27 s. Not run on a real server, nor on a real run of 500 people.
 
