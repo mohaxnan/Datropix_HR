@@ -7,6 +7,7 @@ import { type PayGroup, type PayGroupUnrunMonth, hasOwnGroups, unrunGroupsOf } f
 import { PAYROLL_MAX_PAGE, payrollApi } from '../payrollApi';
 import type { PayrollRun } from '../payrollTypes';
 import type { StepPeople } from './landingModel';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 
 // Everything the landing page and the page of a group read, in one place. The month overview of the server gives the
 // figures only: it leaves out a group that is off but has a run in the month, a later run and a month never run, so the
@@ -76,6 +77,11 @@ function useMonthStates(entities: readonly string[], month: string) {
   return { states: (answer ?? NONE).states, failed: (answer ?? NONE).failed, loading: !answer && entities.length > 0, reload };
 }
 
+const NO_GROUPS: readonly PayGroup[] = [];
+
+/** `months/state` is of a whole legal entity: the server refuses it to a role in a pay group, so it is not asked for. */
+const useMonthReader = () => usePermissions().can(PERMISSION.payrollRunRead);
+
 const entitiesOf = (groups: readonly PayGroup[]) => [...new Set(groups.map((group) => group.legal_entity_id))];
 
 interface UnrunMonths {
@@ -94,7 +100,8 @@ interface UnrunMonths {
  * The groups with people in a month they never ran, up to `month`. Asked only where a legal entity has groups of its own:
  * nobody can be placed elsewhere. An answer that cannot be read is named, never taken for "no such month".
  */
-export function useUnrunMonths(groups: readonly PayGroup[], month: string): UnrunMonths {
+export function useUnrunMonths(all: readonly PayGroup[], month: string): UnrunMonths {
+  const groups = useMonthReader() ? all : NO_GROUPS;
   const asked = entitiesOf(groups).filter((id) => hasOwnGroups(groups, id));
   const read = useMonthStates(asked, month);
   return { ...read, unread: read.loading ? asked : read.failed, months: read.states.flatMap(unrunGroupsOf) };
@@ -104,7 +111,8 @@ export function useUnrunMonths(groups: readonly PayGroup[], month: string): Unru
  * Whom the step to do now waits for, by group. The server says it for the default group of a legal entity only
  * (`months/state`). `known` were read already. An answer that cannot be read leaves the person of the step out.
  */
-export function useStepPeople(groups: readonly PayGroup[], month: string, known: readonly MonthState[]) {
+export function useStepPeople(all: readonly PayGroup[], month: string, known: readonly MonthState[]) {
+  const groups = useMonthReader() ? all : NO_GROUPS;
   const { states, reload } = useMonthStates(entitiesOf(groups).filter((id) => !hasOwnGroups(groups, id)), month);
   const byGroup = new Map<string, StepPeople>();
   for (const state of [...known, ...states]) {

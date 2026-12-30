@@ -4,7 +4,7 @@ import { Link } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { InlineMessage, focusRingClasses } from '@/components/ui/field';
 import { useDateFormatters } from '@/lib/date';
-import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { PERMISSION } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
@@ -22,6 +22,7 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 import type { DrawerPerson } from './AmountDrawer';
 import { type RunMonth, panelMonth } from './runMonth';
 import { PersonHead, SideDrawer } from './SideDrawer';
+import { useRecordRights } from '../groupRights';
 
 /** An amount of one group; undefined = the server did not say how the earnings are split. */
 interface Sums {
@@ -190,7 +191,7 @@ function EmployeeData({ facts, code, legalEntityId }: { facts: PayslipEmployee |
     ['nationality', factText(facts, 'nationality', pick, t)],
     ['department', factText(facts, 'department', pick, t)],
     ['place', place || null],
-    ['entity', entities.name(legalEntityId)],
+    ['entity', entities.list.some(({ id }) => id === legalEntityId) ? entities.name(legalEntityId) : null],
     ['kind', facts.employment_kind ? t(`person.kind.${facts.employment_kind}`) : null],
   ];
   return (
@@ -213,7 +214,7 @@ function EmployeeData({ facts, code, legalEntityId }: { facts: PayslipEmployee |
 /** To the pay of the employee in his file, for who may open it. */
 function FileButton({ employeeId }: { employeeId: string }) {
   const { t } = usePayrollTranslation();
-  if (!usePermissions().can(PERMISSION.employeeRead)) return null;
+  if (!useRecordRights().can(PERMISSION.employeeRead)) return null;
   return (
     <Button asChild variant="outline" className="w-full max-md:h-11">
       <Link href={PEOPLE_PATHS.employeePay(employeeId)}>

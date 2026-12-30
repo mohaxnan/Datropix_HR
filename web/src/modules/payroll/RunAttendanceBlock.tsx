@@ -17,6 +17,7 @@ import { Sar, useLegalEntities } from './payrollUi';
 import type { LoadedRunAttendance } from './runAttendance';
 import { ConsentDate, WaitingDifferences } from './sending/WaitingDifferences';
 import { usePayrollTranslation } from './usePayrollTranslation';
+import { useRecordRights } from './groupRights';
 
 type Employee = RunAttendance['left_out'][number];
 
@@ -152,7 +153,7 @@ export function RunAttendanceDetails({ run, attendance, ...given }: { run: Payro
 export function SheetLinks({ run, attendance, openOnly, asButtons = false }: { run: PayrollRun; attendance: RunAttendance | null; openOnly: boolean; /** Where the link is the main thing to do. */ asButtons?: boolean }) {
   const { t } = usePayrollTranslation();
   const entities = useLegalEntities();
-  const mayOpen = usePermissions().can(PERMISSION.timeAttendanceRead);
+  const mayOpen = useRecordRights().can(PERMISSION.timeAttendanceRead);
   if (!mayOpen) return openOnly ? <p>{t('runAttendance.who')}</p> : null;
   const known = (attendance?.sheets ?? []).filter((sheet) => !openOnly || sheet.status === 'OPEN').map((sheet) => sheet.legal_entity_id);
   const wanted = known.length > 0 ? known : [run.legal_entity_id];

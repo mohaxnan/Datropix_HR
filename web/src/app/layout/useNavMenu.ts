@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useApiClient } from '@/lib/api';
 import { callApi } from '@/lib/apiResult';
+import { usePayGroupRoles } from '@/lib/payGroupRoles';
 import { usePermissions } from '@/lib/permissions';
 import { useSelfServiceOnly } from '@/lib/selfService';
 import { mayListRoute } from '../routePermissions';
@@ -34,5 +35,7 @@ export function useNavMenu(currentPath: string): NavMenu {
   const { can } = usePermissions();
   const selfService = useSelfServiceOnly();
   const approves = useSomethingToApprove(selfService, currentPath);
-  return menuFor({ selfService, approves, may: (href) => mayListRoute(href, can) });
+  const { state } = usePayGroupRoles();
+  const managesGroup = state.status === 'ready' && state.groups.some(({ rights }) => rights.includes('VIEW'));
+  return menuFor({ selfService, approves, managesGroup, may: (href) => mayListRoute(href, can) });
 }

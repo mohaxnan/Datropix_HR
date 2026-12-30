@@ -14,6 +14,8 @@ import { wasLocked } from '../trial/trialModel';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import type { LandingData } from './landingData';
 import { RunPeople } from './RunPeople';
+import { useGroupRights } from '../groupRights';
+import { RunPeopleOf } from '../run/RunPeopleOf';
 
 const PeoplePicker = lazy(() => import('../payGroups/PeoplePicker').then((module) => ({ default: module.PeoplePicker })));
 const SkipRunDialog = lazy(() => import('../skip/SkipRunDialog').then((module) => ({ default: module.SkipRunDialog })));
@@ -30,15 +32,17 @@ export type GroupTask =
 
 export interface GroupTasks {
   open: (task: GroupTask) => void;
-  /** Runs may be started and months skipped: he has the right, and the legal entity of the group can be named to him. */
+  /** Runs may be started: he has the right in this group, and with the right of the company the legal entity can be named to him. */
   mayRun: (group: PayGroup) => boolean;
+  /** Months skipped and people moved: with the right of the whole company only. */
+  mayManage: (group: PayGroup) => boolean;
   /** The link asks for a run of a group that is gone or off: nothing was opened. */
   lostGroup: boolean;
   /** Reads the months never run again. */
   retryMonths: () => void;
   /** A trial run may still be made for the group, as far as the page knows. */
   mayTry: (group: PayGroup) => boolean;
-  /** The settings of the groups are worth opening: there is something to read, or he may change them. */
+  /** The settings of the group are worth opening: there is something to read, or he may change them. */
   maySettings: boolean;
   /** The dialogs and the short message; stands outside of what is read again, so a dialog outlives a reload. */
   dialogs: ReactNode;
@@ -51,8 +55,9 @@ export function useGroupTasks({ data, entities, first = null, onFirstDone, onCha
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const { can } = usePermissions();
+  const { may, byRole } = useGroupRights();
   const mayManage = can(PERMISSION.payrollRunManage);
-  const [task, setTask] = useState<GroupTask | null>(mayManage ? first : null);
+  const [task, setTask] = useState<GroupTask | null>(first);
   const [said, setSaid] = useState<Said | null>(null);
   /** Groups the server refused a trial run for in this visit (409 LIVE_RUN_LOCKED). */
   const [refusedTrial, setRefusedTrial] = useState<readonly string[]>([]);
@@ -69,28 +74,35 @@ export function useGroupTasks({ data, entities, first = null, onFirstDone, onCha
 
   const allEntities = entities.list.map(({ id }) => ({ id, name: entities.name(id) }));
   const isNamed = (entityId: string | null) => allEntities.some(({ id }) => id === entityId);
-  const mayRun = (group: PayGroup) => mayManage && isNamed(group.legal_entity_id);
+  const mayOfCompany = (group: PayGroup) => mayManage && isNamed(group.legal_entity_id);
+  // With a role alone the group is named, never its legal entity: that list is refused to him.
+  const mayRun = (group: PayGroup) => (mayManage ? isNamed(group.legal_entity_id) : may('PREPARE', group.id));
 
   // A link is followed before anything is read. Its dialog waits for all of it: without the groups the run would be made
   // for the default group, without a word.
   const linked = task?.what === 'startAny' ? task : null;
-  const ready = data !== null && entities.load.state.status === 'ready';
-  const linkedGroup = linked?.group ? (groups.find((group) => group.id === linked.group && group.active && isNamed(group.legal_entity_id)) ?? null) : null;
-  const lostGroup = ready && !!linked?.group && !linkedGroup;
-  const creating = task && (task.what === 'start' || task.what === 'trial' || (task.what === 'startAny' && ready && !lostGroup)) ? task : null;
+  const ready = data !== null && (mayManage ? entities.load.state.status === 'ready' : entities.load.state.status !== 'loading');
+  const linkedGroup = linked?.group ? (groups.find((group) => group.id === linked.group && group.active && mayRun(group)) ?? null) : null;
+  // Without the right nothing was going to open, for a reader of the runs as for anybody.
+  const mayStart = mayManage || groups.some(mayRun);
+  const lostGroup = ready && mayStart && !!linked?.group && !linkedGroup;
+  const creating = task && (task.what === 'start' || task.what === 'trial' || (task.what === 'startAny' && ready && mayStart && !lostGroup)) ? task : null;
   const wanted = !creating
     ? null
     : creating.what === 'startAny'
       ? { entity: linkedGroup?.legal_entity_id ?? (isNamed(creating.entity) ? creating.entity : null), group: linkedGroup?.id ?? null }
       : { entity: creating.group.legal_entity_id, group: creating.group.id };
 
+  const maySettings = mayManage || byRole || hasOwnGroups(groups);
+
   return {
     open: (next) => setTask(next),
     mayRun,
+    mayManage: mayOfCompany,
     lostGroup,
     retryMonths,
     mayTry: (group) => mayRun(group) && group.active && !lockedGroups.has(group.id) && !refusedTrial.includes(group.id),
-    maySettings: mayManage || hasOwnGroups(groups),
+    maySettings,
     dialogs: (
       <>
         <RunToast said={said} />
@@ -101,7 +113,8 @@ export function useGroupTasks({ data, entities, first = null, onFirstDone, onCha
             // With several entities HR chooses: a run of the wrong one is easy to miss (walk 8).
             defaultEntity={wanted.entity ?? (allEntities.length === 1 ? allEntities[0]!.id : '')}
             defaultMonth={creating.month}
-            groups={groups}
+            groups={mayManage ? groups : groups.filter(mayRun)}
+            byGroup={!mayManage}
             defaultGroup={wanted.group}
             lockedGroups={lockedGroups}
             onTrialRefused={(id) => {
@@ -142,10 +155,12 @@ export function useGroupTasks({ data, entities, first = null, onFirstDone, onCha
               }}
             />
           ) : task?.what === 'bankFile' ? (
-            <BankFileDialog run={task.run} onClose={close} />
+            <RunPeopleOf run={task.run}>
+              <BankFileDialog run={task.run} onClose={close} />
+            </RunPeopleOf>
           ) : null}
         </Suspense>
-        {task?.what === 'people' ? <RunPeople run={task.run} group={task.name} groupId={task.run.pay_group_id ?? null} settings={mayManage || hasOwnGroups(groups)} onClose={close} /> : null}
+        {task?.what === 'people' ? <RunPeople run={task.run} group={task.name} groupId={task.run.pay_group_id ?? null} settings={maySettings} onClose={close} /> : null}
         {task?.what === 'leftOut' ? <LeftOut run={task.run} onClose={close} /> : null}
       </>
     ),

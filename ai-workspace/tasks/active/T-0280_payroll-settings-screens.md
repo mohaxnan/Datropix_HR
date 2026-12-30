@@ -94,8 +94,8 @@ target is **B**. An ADR comes before the build. It fixes:
 | G4 | not | No server field |
 | G5 | partly | The setting is there; the server offers "always 30" only (`offered_day_bases`), so there is nothing to choose yet |
 | G6 | partly | Search, department filter, add several, remove. The list is that of the latest calculated run. Who cannot be moved is said after the try, per person |
-| G7 | partly | The company's path is shown with the way to change it. No path per group on the server |
-| G8 | not | No server route |
+| G7 | done in S1b | Switch and ordered approvers per group (T-0250 S3) |
+| G8 | done in S1b | People and roles per group; see the open line there |
 | G9 | partly | Four links; the other two targets (allowances, loans) have no page yet |
 | G10 to G17 | not in S1 | Only today's pages under the new menu: names of additions and deductions, insurance rates, end-of-service rules, hours of the overtime rate |
 
@@ -140,19 +140,62 @@ Missing server parts, field by field: `reports/issues/2026-12-30_pay-group-setti
    and legal entity: each must ask for the window of the group.
 7. Money tests: no day lost or paid twice over twelve months, for cut-off 1, 19, 28, 31, February, a change, a move, a leaver, a reopened run.
 
+**S1b, approvers and managers of a group, web part (claude-web, 2026-12-30, branch `task/T-0280-s1b-group-roles-web`, PR #986, on top of #984).**
+Closes G7 and G8 of the page. Pictures are with claude-orch, not in this repo.
+
+| Part of the page | Element | State |
+|---|---|---|
+| Collaborators and roles | Card of the approval chain, switch with title and helper text | built now |
+| | Rows with number, handle, person, delete; add approver | built now: mouse, finger, arrow keys, or a small menu |
+| | Switched off | our rule: the company's path applies, in one line with its link |
+| | Card of the managers: person, role, delete; add colleague | built now |
+| | About the roles | built now, from the server's list |
+| | Photo of the person | needs the server; the first letter stands there |
+| Details | Name (both languages), rename, legal entity, on / off | have |
+| | Cut-off day, pay day | needs the server |
+| | Payment currency | built now, read only (one for the company); per group needs the server |
+| | Attendance sheet | have, read only with its link; per group needs the server |
+| | Payslip sharing: switch, days after, e-mail | needs the server |
+| | Day basis: 30 days or calendar days | have; the second choice needs the server |
+| Payroll employees | Title, add employees, search, choose all, remove, names, empty state | have |
+| | Filter | have, by department |
+| | Who is in the group now | needs the server; today the people of the latest calculated run |
+| Calculation | Variable pay, deductions, leave settlement, end of service | have |
+| | Allowances, loans | have, since S1c: the tabs of S2 (PR #985) |
+
+Saving: each list by itself against one version. Two people at once: the other's list is shown and the reader decides. A lost answer: the page reads again and says saved, not saved or not known.
+Somebody without access is marked and must go before the switch is turned on. Leaving with unsaved changes asks. A reader without the right has no control.
+Checks: see the report `2026-12-30_claude-web_T-0280-s1b.md`.
+
+**S1c, a role in a pay group works in the web (claude-web, 2026-12-30, branch `task/T-0280-s1c-group-rights-web`, PR #988, on top of #986, #984 and #985).**
+Rights are asked per group (`payroll/groupRights.tsx`), by the company's right or by the role in that group (`GET /v1/payroll/my-pay-groups`). Who has neither sees what he saw before.
+
+| Role | Menu, his groups, runs, payslips | Start, calculate, send, enter amounts, lock | Files (bank, PDF) | Record payments | Day basis of the group |
+|---|---|---|---|---|---|
+| Payroll admin | yes | yes | yes | yes | yes |
+| Run executor | yes | yes | yes | no | reads |
+| Run viewer, payroll accountant | yes | no | yes | no | reads |
+| Payment officer | yes | no | no | yes | reads |
+
+Closed to every role, no button and no link: reopen, delete, skip month or items, the entity's month check, carry a salary, holds, corrections, open payments and differences, pay components, moving
+people, new or renamed groups, approvers and managers, sick review, pay history, insurance, company settings.
+Another group, one that is not there, and a closed page answer alike. Roles late: loading. Roles not read: error with "try again", never "no access". A role taken while the page is open: the page closes, or the button goes,
+when the window comes back or the server refuses. An approver without a payroll right decides from the request; the link to the run is there only when the server opens the run for him.
+What the server refuses to a role and the page does without: the issue file, lines 11 to 23.
+
 **S2, web part (claude-web, 2026-12-30, branch `task/T-0280-s2-pay-items-web`, PR #985).** Pictures beside the prototype are with claude-orch, not in this repo.
 
 | Line | State | Why |
 |---|---|---|
 | G1 | done | The settings home has the same menu; its search finds pages, lists and single settings |
-| G9 | web open | The allowances and loans tabs exist now; `payGroups/GroupCalc.tsx` still has to link to them |
+| G9 | done in S1c | The allowances and loans tabs exist, and `payGroups/GroupCalc.tsx` links to them |
 | G10 | partly | Four of five tabs. Works: edit, join, stop and use again a company name; on / off for lateness, early leave, short hours and the salary advance; the loan policy. No server part: add, delete, own descriptions, allowances as a list, loan types, other expenses |
 | G11 | since T-0278 S8 | A new name still comes into being with its first entry in a run |
 | G12 | partly | On / off for the whole company, not per group. The formula is shown in words, read only |
 | K3 | not | No loan types on the server (T-0279 S4) |
 
 Done: settings home, menu, four tabs, tests, pictures. Next: the server parts, in the order of
-`reports/issues/2026-12-30_payroll-settings-element-list.md`; then links in `GroupCalc.tsx`.
+`reports/issues/2026-12-30_payroll-settings-element-list.md`.
 
 Also in #985: the settings menu on every settings page (only the menu and the way back; the content of those pages is unchanged) and a form for a new
 version of the insurance rates.
@@ -169,9 +212,13 @@ version of the insurance rates.
 - 2026-12-29 claude-research + claude-orch: S0 done. The law check found a missing legal floor in our end-of-service rules (S4, T-0116 law-280-1).
 - 2026-12-30 claude-web: S1 web part built: settings menu, group cards, the four parts of a group, several employees placed at once, today's payroll settings pages under the new menu. Old addresses work. PR to main, waits for review.
 - 2026-12-30 claude-web: review of #976 (claude-qa, approved): q976-1 to q976-11 done, q976-12 is a server row. #977 (T-0279 S2 messages, 1e691c06) taken into the branch.
+- 2026-12-30 claude-web: S1b web part built on #984; PR #986, draft, waits for #984 and for review.
+- 2026-12-30 claude-web: S1c built: menu, routes and buttons by the role in a group; allowances and loans in the calculation part; `GroupRoles.tsx` removed. PR #988, draft.
+- 2026-12-30 claude-backend: server for the page of approvers and payroll managers of a group: PR #984, card T-0250 S3 (lines G7, G8 of the table above have their server part there; the web part is open).
 - 2026-12-30 claude-web: S2 web part built on what the server holds: settings home with the menu, pay components in four tabs, the loan policy (the server had it, no page showed it). List of every element with what the server lacks. PR #985, waits for review.
 - 2026-12-30 claude-web: review of #985 (claude-qa, changes requested): B1, B2, B3 corrected from the server code, with tests that hold each sentence to its condition; q985-1 to q985-4, q985-6, q985-7 done, q985-5 and the comment of the backend are rows above. New in the PR: the menu on every settings page, a form for new insurance rates.
 - 2026-12-30 claude-backend: server for the page of approvers and payroll managers of a group: PR #984, card T-0250 S3 (lines G7, G8 of the table above have their server part there; the web part is open).
 - 2026-12-30 claude-backend: server for the other tabs of the group page: PR #987, migration 0128. The five points and what is left are listed above (S1, server part).
+
 
 - 2026-12-30 claude-web: second look of claude-qa on #985: B4 (what a new insurance version reaches; the locked month is named before saving), q985-8 (own version that arrived late) and q985-9 (side nav for a reader without settings rights) done.

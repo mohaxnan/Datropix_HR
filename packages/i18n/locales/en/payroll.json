@@ -3985,6 +3985,12 @@
       "about": "This is one setting for the whole company, not for this group alone.",
       "link": "Open it in the attendance settings"
     },
+    "currency": {
+      "title": "Payment currency",
+      "name": "Currency",
+      "SAR": "Saudi riyal (SAR)",
+      "about": "One currency for the salaries of every group, from the company settings."
+    },
     "effect": {
       "first": "This group has no run yet, so a change counts from its first run.",
       "after": "The latest run of this group is that of {{month}}, and it keeps what it was created with. A change counts from the run of {{next}}."
@@ -4042,15 +4048,97 @@
       "cameFromLost": "The first answer about these was lost, so it is not known whether they left a group other than \"{{group}}\": {{names}}."
     },
     "roles": {
-      "title": "Approval of the run",
-      "about": "One path serves the runs of every group, and a run is not locked before it is complete.",
-      "missing": "The approval request of the run is not among the request types you can see.",
-      "none": "There is no active approval path for the run.",
-      "link": "See and change the approval path",
-      "aboutSeveral": "The run has more than one approval path, and the conditions of each decide which runs it takes. The conditions are on the page of the paths. A run is not locked before its path is complete."
+      "link": "See and change the approval path"
+    },
+    "team": {
+      "approval": "Approval chain of the run",
+      "required": "The payroll run must be approved",
+      "requiredHint": "Turn this on to manage the approval chain of the run",
+      "onEffect": "They approve in this order, one after the other, and nobody approves a run he sent himself. A run sent before stays with the people it was sent to.",
+      "company": "Approval is off here, so the runs of this group go through the company's approval path.",
+      "approvers": "Approvers in their order",
+      "approver": "Approver {{n}}",
+      "addApprover": "Add approver",
+      "noApprovers": "This group has no approvers.",
+      "fullApprovers": "You have reached the highest number of approvers: {{n}}.",
+      "managers": "Payroll managers",
+      "managersAbout": "The people who help prepare and run the payroll",
+      "manager": "Colleague {{n}}",
+      "addManager": "Add colleague",
+      "noManagers": "This group has no managers.",
+      "fullManagers": "You have reached the highest number of managers: {{n}}.",
+      "aboutRoles": "About the roles",
+      "rolesAbout": "Each role holds for the runs of this group only. Approving a run is up to the people in the approval chain.",
+      "someRoles": "You can give or take a role only if you hold all of its rights for the whole company, so no other roles are offered here.",
+      "roleOf": "Role of {{name}}",
+      "chooseRole": "Choose the role",
+      "role": {
+        "PAYROLL_ADMIN": "Payroll supervisor",
+        "RUN_EXECUTOR": "Payroll run officer",
+        "RUN_VIEWER": "Payroll run viewer",
+        "PAYROLL_ACCOUNTANT": "Payroll accountant",
+        "PAYMENT_OFFICER": "Payment officer"
+      },
+      "right": {
+        "VIEW": "See the run, the payslips and the payments",
+        "PREPARE": "Create the run, calculate it and send it for approval",
+        "EDIT_AMOUNTS": "Change additions, deductions and overtime of an open run",
+        "LOCK": "Lock the run after its approval",
+        "EXPORT": "Download the bank file and the run summary",
+        "RECORD_PAYMENTS": "Record salaries as paid or received, and take it back",
+        "CHANGE_SETTINGS": "Change the calculation settings of the group",
+        "other": "Another right this version of the page does not know"
+      },
+      "choosePerson": "Choose the person",
+      "search": "Search for a person: {{label}}",
+      "loading": "Loading the people…",
+      "listFailed": "The list of people could not be loaded.",
+      "listDenied": "You may not see the users of the company, so you cannot choose a new person here. You can change and remove what is there.",
+      "nobodyLeft": "Everybody who can be chosen is in the list already.",
+      "accountsOnly": "Only people with an active account are listed here.",
+      "noRecord": "User without an employee file ({{ref}})",
+      "order": "Order of {{name}}: {{n}} of {{of}}. Drag it or use the up and down arrows",
+      "up": "Move up",
+      "down": "Move down",
+      "moved": "{{name}} is now number {{n}} of {{of}}.",
+      "remove": "Remove {{name}}",
+      "noAccess": {
+        "approver": "This person no longer has access to the system. In a run sent now, this step goes to HR admin or, if there is none, to the owner.",
+        "manager": "This person no longer has access to the system, so the role gives nothing."
+      },
+      "err": {
+        "person": "Choose the person, or remove the row.",
+        "role": "Choose the role.",
+        "gone": "This person no longer has access to the system. Choose somebody else or remove the row.",
+        "twice": "This person is in the list twice.",
+        "empty": "Add at least one approver, or turn the approval off."
+      },
+      "save": "Save changes",
+      "saving": "Saving…",
+      "unsaved": "You have unsaved changes.",
+      "saved": "The changes are saved.",
+      "lost": "The server did not answer, so we do not know whether the change was saved. Press \"Save changes\" again: it is not saved twice.",
+      "notSaved": "The connection broke and the change was not saved. Press \"Save changes\" again.",
+      "rowsRefused": "The change was not saved. The reason is written at the row.",
+      "conflict": {
+        "title": "Somebody else changed this list after you opened it, so your change was not saved.",
+        "now": "Saved now:",
+        "take": "Keep what is saved, drop my change",
+        "over": "Save my change in its place"
+      },
+      "nowOn": "The runs of this group are approved by its own approvers.",
+      "nowOff": "The group's own approval is off.",
+      "leave": {
+        "title": "You have unsaved changes",
+        "text": "If you leave now, the changes you did not save are lost.",
+        "stay": "Stay on the page",
+        "go": "Leave without saving"
+      }
     },
     "calc": {
       "open": "Go to the settings",
+      "allowances": "Allowances",
+      "loans": "Loans",
       "additions": "Variable pay",
       "deductions": "Deductions",
       "leave": "Leave settlement",
@@ -4234,5 +4322,10 @@
       "failed": "The change couldn't be saved.",
       "next": "Check the items of the run as they are now, then repeat what was not saved if it is still needed."
     }
+  },
+  "roles": {
+    "failed": "Your role in the pay groups could not be read, so something your role allows may be missing here.",
+    "retry": "Try again",
+    "corrections": "Payslip corrections that are not settled yet are not shown to you here. Before you pay, ask whoever manages the company's payroll if anyone has one."
   }
 }

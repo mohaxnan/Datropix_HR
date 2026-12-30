@@ -31,6 +31,7 @@ function monthOrderKey(order: NonNullable<ReturnType<typeof monthOrderRefusal>>)
 export function NewRunDialog({
   trial,
   entities,
+  byGroup = false,
   defaultEntity,
   defaultMonth,
   groups,
@@ -54,6 +55,8 @@ export function NewRunDialog({
   /** The group the list is filtered by, offered first. */
   defaultGroup: string | null;
   entities: ReadonlyArray<{ id: string; name: string }>;
+  /** The reader may start runs of these groups only: he chooses among them, and the run is asked for by its group. */
+  byGroup?: boolean;
   defaultEntity: string;
   /** Null: this month. */
   defaultMonth: string | null;
@@ -64,15 +67,17 @@ export function NewRunDialog({
   const client = useApiClient();
   const today = useTodayCivilDate();
   const monthLabel = useMonthLabel();
-  const [entityId, setEntityId] = useState(defaultEntity);
+  const [chosenEntity, setEntityId] = useState(defaultEntity);
   const [month, setMonth] = useState(() => defaultMonth ?? monthOf(today));
   const [groupId, setGroupId] = useState(defaultGroup ?? '');
   const groupName = useGroupName();
   const [errors, setErrors] = useState<{ entity?: string; month?: string; group?: string }>({});
   // Hidden while the entity has its default group only: the run is then made as it always was.
-  const offered = entityId && hasGroupChoice(groups, entityId) ? openGroupsOf(groups, entityId).filter(({ id }) => !trial || !lockedGroups.has(id)) : [];
+  const open = byGroup ? groups.filter(({ active }) => active) : chosenEntity && hasGroupChoice(groups, chosenEntity) ? openGroupsOf(groups, chosenEntity) : [];
+  const offered = open.filter(({ id }) => !trial || !lockedGroups.has(id));
   /** The group of the new run: the chosen one, else the default group. Null = no choice was offered. */
   const chosenGroup = offered.find(({ id }) => id === groupId) ?? offered.find((item) => item.is_default) ?? offered[0] ?? null;
+  const entityId = byGroup ? (chosenGroup?.legal_entity_id ?? '') : chosenEntity;
   /** The month is out of order (T-0244 S5): which month is in the way, and its status. */
   const [order, setOrder] = useState<ReturnType<typeof monthOrderRefusal>>(null);
   /** The group has people from an earlier month it never ran (409 MEMBER_MONTH_UNRUN): that month, to be run first. */
@@ -105,7 +110,7 @@ export function NewRunDialog({
     setFailure(null);
     const body = { legal_entity_id: entityId, month };
     // The default group's run is the run of the legal entity, made as before; another group's run names its group.
-    const ofGroup = chosenGroup && !chosenGroup.is_default ? chosenGroup.id : null;
+    const ofGroup = chosenGroup && (byGroup || !chosenGroup.is_default) ? chosenGroup.id : null;
     const outcome: CallOutcome<Pick<PayrollRun, 'id'>> = ofGroup
       ? await callApi(() => payGroupsApi.createRun(client, ofGroup, { month, is_trial: trial }))
       : await callApi(() => (trial ? payrollApi.createTrialRun(client, body) : payrollApi.createRun(client, body)));
@@ -171,23 +176,25 @@ export function NewRunDialog({
           </ul>
         </InlineMessage>
       ) : null}
-      <Field label={t('runs.entity')} required error={errors.entity ? t(errors.entity) : undefined}>
-        {(control) => (
-          <Select {...control} value={entityId} onChange={(event) => {
-              setEntityId(event.target.value);
-              // Another entity may have no run in this month yet.
-              setErrors({});
-            }}
-          >
-            <option value="">{t('runs.pickEntity')}</option>
-            {entities.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </Select>
-        )}
-      </Field>
+      {byGroup ? null : (
+        <Field label={t('runs.entity')} required error={errors.entity ? t(errors.entity) : undefined}>
+          {(control) => (
+            <Select {...control} value={entityId} onChange={(event) => {
+                setEntityId(event.target.value);
+                // Another entity may have no run in this month yet.
+                setErrors({});
+              }}
+            >
+              <option value="">{t('runs.pickEntity')}</option>
+              {entities.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      )}
       {offered.length > 0 ? (
         <Field label={t('groups.run.group')} required hint={t('groups.run.groupHint')} error={errors.group ? t(errors.group) : undefined}>
           {(control) => (

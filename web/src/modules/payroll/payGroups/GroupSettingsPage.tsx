@@ -4,11 +4,13 @@ import { Link, useLocationSearch, usePathname } from '@/app/router';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage, focusRingClasses } from '@/components/ui/field';
-import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { usePermissions } from '@/lib/permissions';
+import { useSelfServiceOnly } from '@/lib/selfService';
 import { useCurrentInView } from '@/lib/useCurrentInView';
 import { cn } from '@/lib/utils';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
 import { sectionDef } from '@/modules/settings/settingsSections';
+import { RolesGate } from '../groupRights';
 import { type LandingData, useLandingData } from '../landing/landingData';
 import { useRowName } from '../landing/parts';
 import { SettingsHead } from '../paySettings/SettingsHead';
@@ -18,13 +20,18 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 import { GroupCalc, calcLinks } from './GroupCalc';
 import { GroupData } from './GroupData';
 import { GroupPeople } from './GroupPeople';
-import { GroupRoles } from './GroupRoles';
+import { GroupTeam } from './GroupTeam';
 import type { PayGroup } from './payGroupsModel';
 
 /** `/payroll/pay-groups/<id>` — the settings of one pay group in parts (`?part=`), as the approved design has them (T-0280 S1). */
 export function GroupSettingsPage() {
   const id = readPayGroupPath(usePathname());
-  return id ? <Group key={id} id={id} /> : <NotFoundPage />;
+  if (!id) return <NotFoundPage />;
+  return (
+    <RolesGate key={id} group={id}>
+      <Group id={id} />
+    </RolesGate>
+  );
 }
 
 interface Said {
@@ -55,11 +62,13 @@ function Group({ id }: { id: string }) {
   const shown: Record<PayGroupPart, boolean> = {
     data: true,
     people: true,
-    roles: can(PERMISSION.approvalsUse) || can(PERMISSION.approvalsTypeManage),
+    roles: true,
     calc: calcLinks(can, (card) => sectionDef(card)?.readCodes.some(can) ?? false).length > 0,
   };
   const wanted = readPayGroupPart(useLocationSearch());
   const part = shown[wanted] ? wanted : 'data';
+  // The settings home is not open to him: there is no path to it.
+  const ownPagesOnly = useSelfServiceOnly();
   const strip = useCurrentInView<HTMLElement>(part);
   // As the list of runs names it, and whose it is: every legal entity has a main group (q976-13).
   const { name, beside } = group && entities.load.state.status !== 'loading' ? nameOf(group) : { name: null, beside: null };
@@ -90,7 +99,7 @@ function Group({ id }: { id: string }) {
 
   return (
     <>
-      <SettingsHead title={named ? t('paySettings.group.title', { group: named }) : t('paySettings.group.untitled')} />
+      <SettingsHead first={ownPagesOnly} title={named ? t('paySettings.group.title', { group: named }) : t('paySettings.group.untitled')} />
       {state.status === 'failed' ? (
         <ApiFailureState failure={state.failure} onRetry={reload} />
       ) : (
@@ -128,7 +137,7 @@ function Group({ id }: { id: string }) {
             ) : part === 'people' ? (
               <GroupPeople group={group} groups={data.groups} runs={data.runs} entity={entities.name(group.legal_entity_id)} onOpen={() => setDone(null)} onPlaced={(message, complete) => setDone({ message, complete })} />
             ) : part === 'roles' ? (
-              <GroupRoles />
+              <GroupTeam groupId={group.id} />
             ) : part === 'calc' ? (
               <GroupCalc />
             ) : (

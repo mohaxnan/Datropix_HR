@@ -2,7 +2,7 @@ import { BanknoteIcon, SearchIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, navigate, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
-import { ApiFailureState, DeniedState, EmptyState, LoadingState } from '@/components/states';
+import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage, Input } from '@/components/ui/field';
 import { useTodayCivilDate } from '@/lib/date';
@@ -26,6 +26,7 @@ import { useLegalEntities } from './payrollUi';
 import { UnderpaidSickLine } from './UnderpaidSickLeave';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { WaitingMoneyLines } from './waiting/OpenSalaries';
+import { RolesGate, useGroupRights } from './groupRights';
 
 const NO_GROUPS: PayGroup[] = [];
 const NO_RUNS: PayrollRun[] = [];
@@ -40,15 +41,13 @@ export function PayrollRunsPage() {
   useEffect(() => {
     if (toGroup) navigate(PAYROLL_PATHS.groupRuns(toGroup), { replace: true });
   }, [toGroup]);
-  const mayRead = usePermissions().can(PERMISSION.payrollRunRead);
-  if (!mayRead) return <DeniedState />;
-  if (toGroup) return <LoadingState label={t('landing.title')} />;
-  return <Landing query={query} only={readGroupState(search)} />;
+  return <RolesGate needsRole>{toGroup ? <LoadingState label={t('landing.title')} /> : <Landing query={query} only={readGroupState(search)} />}</RolesGate>;
 }
 
 function Landing({ query: { entity, group, month: wanted, newMonth, view }, only }: { query: ReturnType<typeof readRunsQuery>; /** Only the groups in this state. */ only: GroupState | null }) {
   const { t } = usePayrollTranslation();
   const { can } = usePermissions();
+  const { may } = useGroupRights();
   const today = useTodayCivilDate();
   const monthLabel = useMonthLabel();
   const deleted = useDeletedRun();
@@ -57,7 +56,7 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view }, only
   const data = state.status === 'ready' ? state.data : null;
   const [typed, setTyped] = useState('');
   const month = wanted ?? newMonth ?? monthOf(today);
-  const groups = (data?.groups ?? NO_GROUPS).filter((item) => !entity || item.legal_entity_id === entity);
+  const groups = (data?.groups ?? NO_GROUPS).filter((item) => (!entity || item.legal_entity_id === entity) && may('VIEW', item.id));
   const unrun = useUnrunMonths(groups, month);
   const people = useGroupPeople(month);
   const steps = useStepPeople(view === 'time' ? groups : NO_GROUPS, month, unrun.states);
@@ -178,7 +177,7 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view }, only
         <ApiFailureState failure={state.failure} onRetry={reload} />
       ) : reading || !data ? (
         <LoadingState lines={6} />
-      ) : data.groups.length === 0 ? (
+      ) : groups.length === 0 && !entity ? (
         <EmptyState icon={BanknoteIcon} title={t('groups.emptyTitle')} description={t('groups.empty')} />
       ) : only && named.length > 0 && shown.length === 0 ? (
         <div role="status">

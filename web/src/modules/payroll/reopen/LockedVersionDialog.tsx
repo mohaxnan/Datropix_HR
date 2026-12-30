@@ -8,12 +8,13 @@ import { type ClientResult, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { TableRegion } from '@/modules/approvals/approvalsUi';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
-import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
+import { useMonthLabel } from '@/modules/time/timeUi';
 import { payrollApi } from '../payrollApi';
 import type { PayrollRun } from '../payrollTypes';
 import { Sar, tdClasses, thClasses } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { versionTotals } from './reopenModel';
+import { useRunDirectory } from '../run/runDirectory';
 
 type Copy = Schemas['ReopenedPayslip'];
 
@@ -39,7 +40,7 @@ export function LockedVersionDialog({ run, count, onClose }: { run: PayrollRun; 
   const client = useApiClient();
   const monthLabel = useMonthLabel();
   const dates = useDateFormatters();
-  const directory = useEmployeeDirectory();
+  const directory = useRunDirectory();
   const version = useApiLoad(() => readVersion(client, run.id, count), [client, run.id, count]);
   const items = version.state.status === 'ready' ? version.state.data : [];
   const first = items[0];

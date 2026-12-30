@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { useApiClient } from '@/lib/api';
 import { type ClientResult, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
-import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { PERMISSION } from '@/lib/permissions';
 import { CUSTODY_PATHS } from '@/modules/custody/paths';
 import { disciplineApi } from '@/modules/discipline/disciplineApi';
 import { ViolationStatusBadge, usePenaltyLabel, useTypeName } from '@/modules/discipline/disciplineUi';
@@ -21,11 +21,12 @@ import type { LineSource } from '../lineSource';
 import type { PayrollRun, Payslip, PayslipSource } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type Fact, FactRows, SideDrawer } from './SideDrawer';
+import { useRecordRights } from '../groupRights';
 
 /** Where an amount that nobody typed comes from (T-0278 S3): its record, for who may read that record; nothing otherwise. */
 export function SourceButtons({ run, payslip, code, source, whose, onLoans }: { run: PayrollRun; payslip: Payslip; code: string; source: LineSource; whose: ReactNode; /** Opens his loans over this drawer (T-0279 S2). */ onLoans?: () => void }) {
   const { t } = usePayrollTranslation();
-  const { can } = usePermissions();
+  const { can } = useRecordRights();
   const [open, setOpen] = useState<PayslipSource | null>(null);
   const records = (payslip.facts.sources ?? []).filter((one) => one.code === code);
   const link = (key: string, href: string, label: string) => (

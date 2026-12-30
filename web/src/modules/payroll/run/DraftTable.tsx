@@ -14,6 +14,7 @@ import { AddEntryButton, EntryMarks, PhoneEntries } from '../RunTableEntries';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type Person, PersonButton, PickAll, PickOne, PickBar, type Picking } from './picking';
 import { type AddFor, type RunMonth, type ShowFor, panelMonth } from './runMonth';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 
 /**
  * Before the first calculation there are no salaries, but the month can be filled in: the active
@@ -41,10 +42,12 @@ export function DraftTable({
   const lineLabel = useLineLabel();
   const wide = useIsWide();
   const [query, setQuery] = useState('');
+  const mayList = usePermissions().can(PERMISSION.employeeRead);
   const state = directory.people.state;
   if (state.status === 'loading') return <LoadingState lines={6} />;
   const people = directory.list.filter((employee) => employee.legal_entity_id === run.legal_entity_id);
-  if (!onAdd || state.status === 'failed' || people.length === 0) {
+  // Without the employee list the directory holds the reader's own team, who need not be in the group (T-0280 S1c).
+  if (!mayList || !onAdd || state.status === 'failed' || people.length === 0) {
     return <EmptyState icon={CalculatorIcon} title={t('table.notCalculatedTitle')} description={t('table.notCalculated')} />;
   }
   const changes = uncalculatedChanges(items, [], null);
