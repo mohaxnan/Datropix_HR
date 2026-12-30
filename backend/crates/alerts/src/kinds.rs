@@ -422,7 +422,8 @@ pub struct NotificationParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub given_to_employee_id: Option<Uuid>,
     /// EMAIL_DELIVERY_FAILING: AUTH_FAILED (sending is paused: the server refused the sign-in) or
-    /// FAILING (recent mails failed; T-0173 E10).
+    /// FAILING (recent mails failed; T-0173 E10). SALARY_SHEET_RECORDED, ATTENDANCE_DIFFERENCE_ADDED: ASK_HR = questions go
+    /// to HR, there is no payslip to open; left out = the payslip answers them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
 }

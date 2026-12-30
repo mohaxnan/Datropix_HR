@@ -573,8 +573,9 @@ async fn passed_months(
 }
 
 /// Tells everybody whose payslip in the locked `run` settles a difference, once per attendance month:
-/// now it is in his salary. No amount, no day and no reason is part of the notice.
-pub(crate) async fn notify(tx: &mut TenantTx, run: Uuid) -> Result<(), AppError> {
+/// now it is in his salary. No amount, no day and no reason is part of the notice. It names
+/// the payslip only when he can open it `today` (T-0280).
+pub(crate) async fn notify(tx: &mut TenantTx, run: Uuid, today: NaiveDate) -> Result<(), AppError> {
     let payslips = payslips_of(tx, run, None).await?;
     let settled: Vec<(Uuid, &PaidDifference)> = payslips
         .iter()
@@ -585,6 +586,9 @@ pub(crate) async fn notify(tx: &mut TenantTx, run: Uuid) -> Result<(), AppError>
     if settled.is_empty() {
         return Ok(());
     }
+    let shown = !crate::pay_group_settings::shown_runs(tx, &[run], today)
+        .await?
+        .is_empty();
     let employees: Vec<Uuid> = settled.iter().map(|(employee, _)| *employee).collect();
     let memberships = people::directory::memberships_of(tx, &employees).await?;
     for (employee, difference) in settled {
@@ -599,6 +603,7 @@ pub(crate) async fn notify(tx: &mut TenantTx, run: Uuid) -> Result<(), AppError>
         .about(Some(employee))
         .with(alerts::NotificationParams {
             period: Some(difference.month.clone()),
+            state: (!shown).then(|| crate::receipts::ASK_HR.to_owned()),
             ..alerts::NotificationParams::default()
         })
         .once_per(run.simple().to_string());

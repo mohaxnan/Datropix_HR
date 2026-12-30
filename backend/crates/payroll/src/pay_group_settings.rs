@@ -17,6 +17,8 @@
 //! Rights: to read as the runs of the group; to change `payroll.component.manage`, the right of the calculation settings, or
 //! the role PAYROLL_ADMIN in the group. Audited with the old and the new value.
 
+use std::collections::HashSet;
+
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Datelike, Days, Months, NaiveDate, NaiveTime, Utc};
@@ -31,6 +33,7 @@ use uuid::Uuid;
 
 use crate::group_rights::{GroupRight, may_on_group, on_group};
 use crate::pay_group_people::STALE_VERSION;
+use crate::receipts;
 use crate::runs::{PayrollRun, RunStatus};
 use crate::{Payroll, conflict, invalid, query_failed};
 
@@ -44,6 +47,15 @@ const NOTICE_HOUR_UTC: u32 = 6;
 const PAY_DAYS: std::ops::RangeInclusive<i32> = 1..=31;
 const SHARE_AFTER: std::ops::RangeInclusive<i32> = 0..=31;
 
+/// A value that may be null but not left out: a PUT replaces everything, so a forgotten field is refused, never cleared.
+fn stated<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::deserialize(deserializer)
+}
+
 /// How the people of a group get their payslips.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -54,6 +66,7 @@ pub struct PayslipSharing {
     /// 0-31 days after the pay day, or after the lock when the group has no pay day; null = as soon as the run is locked.
     /// Never before the lock.
     #[cfg_attr(feature = "openapi", schema(required = true))]
+    #[serde(deserialize_with = "stated")]
     pub share_after_days: Option<i32>,
     /// The notice that the payslip is ready also goes by e-mail, without any amount. Needs the company's e-mail: see
     /// `email_ready`.
@@ -93,9 +106,11 @@ pub struct PayGroupSettingsInput {
         feature = "openapi",
         schema(required = true, minimum = 1, maximum = 31)
     )]
+    #[serde(deserialize_with = "stated")]
     pub pay_day: Option<i32>,
     /// Null = follow the company.
     #[cfg_attr(feature = "openapi", schema(required = true))]
+    #[serde(deserialize_with = "stated")]
     pub attendance_source: Option<SheetAttendanceSource>,
     pub payslip_sharing: PayslipSharing,
     /// The `version` the caller read.
@@ -276,6 +291,11 @@ pub async fn set(
             },
         )
         .await?;
+        if after.sharing.enabled && !before.sharing.enabled {
+            // He was not asked about a salary paid while he could not open the payslip.
+            let scope = receipts::PaidIn::Group(pay_group_id);
+            receipts::ask_when_shown(&mut tx, scope, module.today()).await?;
+        }
     }
     let settings = read(&mut tx, caller, pay_group_id).await?;
     tx.commit().await?;
@@ -392,25 +412,44 @@ async fn share(job: &JobContext) -> Result<(), JobFailure> {
         crate::runs::notify_payslips(&mut tx, &run, stored.sharing.email)
             .await
             .map_err(retry)?;
+        // The planned day is here, whatever the clock of this machine says about the time zone.
+        receipts::ask_when_shown(&mut tx, receipts::PaidIn::Run(run.id), payload.shared_from)
+            .await
+            .map_err(retry)?;
     }
     tx.commit().await?;
     Ok(())
 }
 
-/// The employees see the payslips of `run` themselves on `today`: it is locked, never a trial run, its group shares them
-/// and their day has come. The one rule beside the query of [`crate::payslips::list_own`].
+/// Those of `runs` whose payslips the employees see themselves on `today`: locked, never a trial run, their group shares
+/// them and their day has come. The one rule beside the query of [`crate::payslips::list_own`].
+pub(crate) async fn shown_runs(
+    tx: &mut TenantTx,
+    runs: &[Uuid],
+    today: NaiveDate,
+) -> Result<HashSet<Uuid>, AppError> {
+    let shown: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT r.id FROM payroll_runs r \
+         JOIN payroll_pay_groups g ON g.tenant_id = r.tenant_id AND g.id = r.pay_group_id AND g.payslip_sharing \
+         WHERE r.tenant_id = $1 AND r.id = ANY($2) AND r.status = 'LOCKED' AND NOT r.is_trial \
+           AND (r.payslips_shared_from IS NULL OR r.payslips_shared_from <= $3)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(runs)
+    .bind(today)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read which payslips are shown"))?;
+    Ok(shown.into_iter().collect())
+}
+
+/// [`shown_runs`] for one run.
 pub(crate) async fn shown_to_employees(
     tx: &mut TenantTx,
     run: &PayrollRun,
     today: NaiveDate,
 ) -> Result<bool, AppError> {
-    if run.status != RunStatus::Locked
-        || run.is_trial
-        || run.payslips_shared_from.is_some_and(|day| day > today)
-    {
-        return Ok(false);
-    }
-    Ok(stored(tx, run.pay_group_id, false).await?.0.sharing.enabled)
+    Ok(shown_runs(tx, &[run.id], today).await?.contains(&run.id))
 }
 
 #[cfg(test)]
@@ -442,6 +481,26 @@ mod tests {
         // Without a pay day the days count from the lock; a late lock shares at once.
         assert_eq!(shared_from(locked, None, Some(7)), day(2027, 2, 4));
         assert_eq!(shared_from(day(2027, 3, 1), pay, Some(7)), day(2027, 3, 1));
+    }
+
+    #[test]
+    fn a_field_that_is_left_out_is_refused_and_null_is_not() {
+        let whole = json!({
+            "pay_day": null,
+            "attendance_source": null,
+            "payslip_sharing": {"enabled": true, "share_after_days": null, "email": true},
+            "expected_version": 1,
+        });
+        assert!(serde_json::from_value::<PayGroupSettingsInput>(whole.clone()).is_ok());
+        for field in ["pay_day", "attendance_source"] {
+            let mut left_out = whole.clone();
+            left_out.as_object_mut().unwrap().remove(field);
+            assert!(serde_json::from_value::<PayGroupSettingsInput>(left_out).is_err());
+        }
+        let mut left_out = whole;
+        let sharing = left_out["payslip_sharing"].as_object_mut().unwrap();
+        sharing.remove("share_after_days");
+        assert!(serde_json::from_value::<PayGroupSettingsInput>(left_out).is_err());
     }
 
     #[test]

@@ -1800,7 +1800,7 @@ pub async fn record(
         let amounts = pick(&mut tx, caller, run_id, &input.payslips, action).await?;
         let places = hand_over(&mut tx, run_id, &amounts, &fields).await?;
         log_save(&mut tx, caller, meta, &save, Some(key), &places, &amounts).await?;
-        receipts::tell_paid(&mut tx, &places).await?;
+        receipts::tell_paid(&mut tx, &places, module.today()).await?;
     }
     receipts::finish(tx, caller, &run, &save.payslips).await
 }

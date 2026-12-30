@@ -101,6 +101,45 @@ target is **B**. An ADR comes before the build. It fixes:
 
 Missing server parts, field by field: `reports/issues/2026-12-30_pay-group-settings-server-parts.md`.
 
+**S1, server part for the group page (claude-backend, 2026-12-30, branch `task/T-0280-s1-group-data-server`, stacked on #984, migration 0128).** Done / next:
+- [x] 1. Two reads: `GET /v1/payroll/pay-groups/{id}/members` (whom the next run pays; `who=OTHERS` = who can be added; `movable_from`) and
+  `GET …/candidates` (who can be chosen as approver or manager). `expected_pay_group_id` when somebody is moved (q976-1).
+- [x] 2. Payslip sharing: on / off, days after the pay day (without one: after the lock), e-mail yes / no. `GET / PUT …/pay-groups/{id}/settings`.
+  The e-mail has a ready path: it says only that the payslip is ready, with a link. `email_ready` says whether the company sends it.
+- [x] 3. Attendance source per group; a run keeps the one it was opened with. A run whose group states nothing follows the company live, as before.
+- [x] 4. Pay day 1-31, the last day in a shorter month: `pay_date` on the run, the month overview; `pay_day` on the group. No amount changes.
+- [x] 5. Day bases: **CALENDAR_DAYS is not offered**, the calculation is not ready for it (ADR-0018). Missing:
+  - February: a deducted day would be divided by 28 or 29. The ADR wants at least 30 for a deducted day, at most 30 for a paid one.
+  - Fixed 30 still stands in: corrections of an earlier payslip, the sick review, attendance differences of an earlier month, and the
+    day divisor printed on the payslip (`work_days.rs`). These must take the basis of the run they correct.
+  - Then money tests for February, 30 and 31 days, and `OFFERED_DAY_BASES` gets the second value.
+
+- [x] 6. From the review of #984: q984-1 a new hire who only fills his file is no manager or approver (code, database trigger, candidates);
+  q984-2 who may not open approval requests is refused as approver (`CANNOT_DECIDE`, as when a step is handed over) and marked `can_decide: false`;
+  q984-6 managers stay in the order saved.
+
+**Rows left by the review of #987** (B1, q987-1, q987-2 and q987-5 are done)
+
+| Row | For | What |
+|---|---|---|
+| q987-3 | claude-backend | Sharing turned on after the lock shows the payslips without the notice that they are ready |
+| q987-4 | claude-backend | A run already shown, reopened and locked again after `share_after_days` was set, is hidden again until the new day |
+| q987-6 | claude-backend, claude-web | The attendance sheet page shows the company's attendance source, also when a group uses another |
+| q987-7 | claude-db | Approvers have no database guard against a pre-hire membership; the code refuses it |
+
+**What the cut-off day (T-0250 S2) needs, not built here:**
+1. An attendance window per group: today a run and its confirmed sheet are one calendar month of a legal entity. The sheet must be
+   confirmed and read by date range, also over two months, with two groups of one legal entity having different windows.
+2. The run stores its window (from, to) when it is opened, and the payslip facts name the days read. Salary, joining and leaving stay on
+   the calendar month; only absence, lateness, overtime and unpaid leave follow the window. The Owner should confirm that split.
+3. Every day is in exactly one window: first month after a change (a short or a long window), last salary of a leaver (days after the
+   cut-off go into it or into the settlement), first month of a joiner.
+4. A person moved between groups with different windows: name the days that would be paid twice or not at all, and refuse or settle them.
+5. A change counts from the next month without a run, and is refused while a run of the group is open; reopening keeps the old window.
+6. `PayrollLocks` (a schedule or punch change inside a locked month), attendance differences, the estimate and the run gate work by month
+   and legal entity: each must ask for the window of the group.
+7. Money tests: no day lost or paid twice over twelve months, for cut-off 1, 19, 28, 31, February, a change, a move, a leaver, a reopened run.
+
 **S1b, approvers and managers of a group, web part (claude-web, 2026-12-30, branch `task/T-0280-s1b-group-roles-web`, PR #986, on top of #984).**
 Closes G7 and G8 of the page. Pictures are with claude-orch, not in this repo.
 
@@ -164,34 +203,6 @@ people, new or renamed groups, approvers and managers, sick review, pay history,
 Another group, one that is not there, and a closed page answer alike. Roles late: loading. Roles not read: error with "try again", never "no access". A role taken while the page is open: the page closes, or the button goes,
 when the window comes back or the server refuses. An approver without a payroll right decides from the request; the link to the run is there only when the server opens the run for him.
 What the server refuses to a role and the page does without: the issue file, lines 11 to 23.
-
-**S1, server part for the group page (claude-backend, 2026-12-30, branch `task/T-0280-s1-group-data-server`, stacked on #984, migration 0128).** Done / next:
-- [x] 1. Two reads: `GET /v1/payroll/pay-groups/{id}/members` (whom the next run pays; `who=OTHERS` = who can be added; `movable_from`) and
-  `GET …/candidates` (who can be chosen as approver or manager). `expected_pay_group_id` when somebody is moved (q976-1).
-- [x] 2. Payslip sharing: on / off, days after the pay day (without one: after the lock), e-mail yes / no. `GET / PUT …/pay-groups/{id}/settings`.
-  The e-mail has a ready path: it says only that the payslip is ready, with a link. `email_ready` says whether the company sends it.
-- [x] 3. Attendance source per group; a run keeps the one it was opened with. A run whose group states nothing follows the company live, as before.
-- [x] 4. Pay day 1-31, the last day in a shorter month: `pay_date` on the run, the month overview; `pay_day` on the group. No amount changes.
-- [x] 5. Day bases: **CALENDAR_DAYS is not offered**, the calculation is not ready for it (ADR-0018). Missing:
-  - February: a deducted day would be divided by 28 or 29. The ADR wants at least 30 for a deducted day, at most 30 for a paid one.
-  - Fixed 30 still stands in: corrections of an earlier payslip, the sick review, attendance differences of an earlier month, and the
-    day divisor printed on the payslip (`work_days.rs`). These must take the basis of the run they correct.
-  - Then money tests for February, 30 and 31 days, and `OFFERED_DAY_BASES` gets the second value.
-- [x] 6. From the review of #984: q984-1 a new hire who only fills his file is no manager or approver (code, database trigger, candidates);
-  q984-2 who may not open approval requests is refused as approver (`CANNOT_DECIDE`, as when a step is handed over) and marked `can_decide: false`;
-  q984-6 managers stay in the order saved.
-**What the cut-off day (T-0250 S2) needs, not built here:**
-1. An attendance window per group: today a run and its confirmed sheet are one calendar month of a legal entity. The sheet must be
-   confirmed and read by date range, also over two months, with two groups of one legal entity having different windows.
-2. The run stores its window (from, to) when it is opened, and the payslip facts name the days read. Salary, joining and leaving stay on
-   the calendar month; only absence, lateness, overtime and unpaid leave follow the window. The Owner should confirm that split.
-3. Every day is in exactly one window: first month after a change (a short or a long window), last salary of a leaver (days after the
-   cut-off go into it or into the settlement), first month of a joiner.
-4. A person moved between groups with different windows: name the days that would be paid twice or not at all, and refuse or settle them.
-5. A change counts from the next month without a run, and is refused while a run of the group is open; reopening keeps the old window.
-6. `PayrollLocks` (a schedule or punch change inside a locked month), attendance differences, the estimate and the run gate work by month
-   and legal entity: each must ask for the window of the group.
-7. Money tests: no day lost or paid twice over twelve months, for cut-off 1, 19, 28, 31, February, a change, a move, a leaver, a reopened run.
 
 **S2, web part (claude-web, 2026-12-30, branch `task/T-0280-s2-pay-items-web`, PR #985).** Pictures beside the prototype are with claude-orch, not in this repo.
 
