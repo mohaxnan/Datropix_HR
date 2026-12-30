@@ -46,17 +46,17 @@ Every page, tab, card, column, field, option and button of the approved payroll 
 | B9 | Salary days: calendar days, or always 30 | SERVER (page is there, the server offers 30 only) |
 | B9a | Inside "always 30": a choice of the fixed number of days | SERVER, no field for it. The design source shows one value, 30 |
 | B10 | People: search, filter, add several, remove, who cannot be added | HAVE; the list is that of the latest calculated run: SERVER for a members list |
-| B11 | Approval chain of a group: switch, ordered people, add, remove, order | SERVER in work (#984), then WEB |
-| B12 | People responsible with a role each, add, remove, explanation of the roles | SERVER in work (#984), then WEB |
+| B11 | Approval chain of a group: switch, ordered people, add, remove, order | WEB: the server part came with #984 |
+| B12 | People responsible with a role each, add, remove, explanation of the roles | WEB: the server part came with #984 |
 | B13 | Six links to the kinds of amounts | four HAVE; allowances and loans are WEB now that both tabs exist (`GroupCalc.tsx`) |
-| B14 | Creating a group in three steps | T-0278 S5; third step SERVER in work (#984) and UNSEEN |
+| B14 | Creating a group in three steps | T-0278 S5; third step WEB (server part with #984) and UNSEEN |
 | B14a | Step 1: name | WEB in the steps; the server has it |
 | B14b | Step 1: currency (required) | SERVER (as B6) |
 | B14c | Step 1: current pay period, read only | WEB |
 | B14d | Step 1: cut-off day (required); pay day (required, only after the cut-off day) | SERVER (as B5) |
 | B14e | Step 1: is attendance needed for this group, switch | SERVER (as B7) |
 | B14f | Step 2: choose employees, at least one; number and first ones shown | WEB in the steps; placing works on the group page (B10) |
-| B14g | Step 3: people responsible, each with a role, add and remove | SERVER in work (#984); UNSEEN |
+| B14g | Step 3: people responsible, each with a role, add and remove | WEB (server part with #984); UNSEEN |
 | B14h | Line of the three steps, back, next, a message at each empty required field | WEB |
 
 ## C. Pay components: what all tabs share

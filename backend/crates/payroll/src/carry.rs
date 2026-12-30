@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::group_rights::{GroupRight, on_run};
 use crate::pay_groups::run_pays;
 use crate::payments::{
     Amount, PAYMENT_RECORD, PayslipEarlierSalary, REASON, RunPaymentSummary, RunPayments,
@@ -34,7 +35,7 @@ use crate::payments::{
 use crate::payslips::PayslipEmployee;
 use crate::receipts;
 use crate::runs::{PayrollRun, RunStatus, load, lock_later_open};
-use crate::{Payroll, RUN_READ, conflict, field_error, invalid, query_failed};
+use crate::{Payroll, conflict, field_error, invalid, query_failed};
 
 pub const SALARY_CARRIED: Action = Action::new("payroll.payment.carry");
 pub const SALARY_CARRY_UNDONE: Action = Action::new("payroll.payment.carry_undo");
@@ -510,7 +511,7 @@ pub async fn of_run(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_READ).await?;
+    on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     let run = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;

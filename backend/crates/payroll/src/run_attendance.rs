@@ -20,10 +20,11 @@ use uuid::Uuid;
 use crate::attendance_month::{
     PayslipAttendance, SheetKey, Used, chosen, repeats_check, used_by_run,
 };
+use crate::group_rights::{GroupRight, on_run};
 use crate::one_calculation::{Attempts, stands};
 use crate::payslips::{CarryReason, Payslip, payslips_of};
 use crate::runs::{load, not_open};
-use crate::{Payroll, RUN_MANAGE, RUN_READ, conflict};
+use crate::{Payroll, conflict};
 
 /// Somebody reminded those who can confirm the attendance sheet of a run.
 pub const RUN_ATTENDANCE_REMINDED: Action = Action::new("payroll.run.remind_attendance");
@@ -171,7 +172,7 @@ pub async fn of_run(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_READ).await?;
+    on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     let mut attempts = Attempts::new();
     let (run, used, payslips) = loop {
         let run = attempts.run(&mut tx, run_id).await?;
@@ -320,7 +321,7 @@ pub async fn remind(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_MANAGE).await?;
+    on_run(&mut tx, caller, GroupRight::Prepare, run_id).await?;
     let run = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;

@@ -71,7 +71,7 @@ its own run per month. One default group keeps today's behaviour, so a company t
 - [ ] S1: an employee moved between groups mid-month is paid once, by the group that held him when the month opened.
 - [ ] S2: with cut-off day 25, an absence on the 27th is in next month's run; the run page shows the window and the pay day.
 - [ ] S2: a cut-off change is refused while a run of that group is open.
-- [ ] S3: a chain with a condition on pay group is chosen for that group's run only.
+- [x] S3: the approvers of a pay group are asked for that group's run only (built as a chain bound to the group, not as a condition).
 - [ ] S1: one group skips a month with a reason while another group of the same entity runs it; a run with every member left out closes as "nobody to pay" and the next month opens.
 - [ ] S4: a bulk move of ten employees with two inside a closed run moves eight and lists the two with the reason; a move between groups with different windows never leaves a day unpaid or paid twice (money test).
 - [ ] Money tests with real edge cases (joiner and leaver across the cut-off, February, group move); isolation test for the new tables; RLS on each.
@@ -88,6 +88,14 @@ its own run per month. One default group keeps today's behaviour, so a company t
   `month_order_db`, `skip_items_db`, `month_db`, `trial_db`, `carry_db` 123 passed; api `permission_matrix` + `money_types`
   10 passed; contract check OK; web lint + typecheck clean, payroll + eos + people 1139 passed, i18n 32 passed, build
   inside the budget. Not run locally: workspace clippy (disk), and nothing again after the merge of main b6f8e3f01.
+
+- **S3 server (claude-backend, 2026-12-30, branch `task/T-0250-s3-group-approvals`, migration 0127).** Approvers and payroll managers of a
+  group. Done / next:
+  - [x] migration, contract, client, matrix rows, isolation registries, restore-drill seed
+  - [x] `pay_group_people_db.rs`: 11 tests green on a local PostgreSQL
+  - [x] CI on 78032511: every job that ran is green (rust, rust-test 1-3, isolation, contract, restore-drill, node, e2e). Local, PostgreSQL 17: payroll, approvals, files, reports, people 1005 passed, 0 failed; permission matrix, isolation suite, clippy, contract check passed. No existing test was changed.
+  - [ ] claude-db sign-off of 0127; review by claude-qa, and claude-security for the rights of a role
+  - [ ] web: the page (cards 1 and 2) and the route gates from `GET /v1/payroll/my-pay-groups`
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-01). Nothing built or run.
@@ -117,3 +125,4 @@ its own run per month. One default group keeps today's behaviour, so a company t
   web texts of q917-5 on the settlement page.
 - 2026-12-27 claude-web: S1 web, PR #866. `/payroll/pay-groups` (payroll.run.read; controls with payroll.run.manage): groups per legal entity with the default one marked, new group, rename, on / off, placing an employee from a month; refusals in sentences (GROUP_HAS_UNRUN_MONTHS and MONTH_OPENED name their month). Runs: group badge in the list and on the run, `?group=` filter, group choice in the new-run and trial dialogs only where an entity has an own group that is on, trial offer per pay group; `nobody_to_pay` said in words, no payment step. Linked from the payroll settings card and the runs list. Not built: a list of the members of a group (no route in the contract), reach limited to chosen groups (server note above). The month check / month page still read the default group's run (server note above): no change on the web.
 - 2026-12-28 claude-web: web part of q852-6, in PR of branch `task/T-0251-s1-web` (with T-0251 S1 web). The month page names each pay group that has people for a month it never ran, with its oldest such month and a link to the new-run dialog of that month and group (`unrun_pay_group_months` of the month state, else of the last check; said once; nothing when the list is empty or left out); the month card on the runs page counts them after a check. Without `payroll.run.manage` the groups are named without the link. Tests `payGroups/unrunMonths.test.tsx` (11).
+- 2026-12-30 claude-backend: S3 server, PR #984 (approvers and payroll managers of a group, migration 0127). State and next steps: Evidence, S3.

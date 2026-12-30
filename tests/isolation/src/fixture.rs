@@ -131,6 +131,8 @@ pub struct Tenant {
     pub async_operation: Uuid,
     /// T-0250 S1: a pay group (not the default) of the tenant's legal entity.
     pub pay_group: Uuid,
+    /// T-0250 S3: an approval chain that belongs to that pay group.
+    pub approval_chain: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -641,6 +643,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         salary_hold: Uuid::nil(),
         async_operation: Uuid::nil(),
         pay_group: Uuid::nil(),
+        approval_chain: Uuid::nil(),
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {
@@ -1293,6 +1296,18 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("pay group");
+    // T-0250 S3: the approvers of that group, as a chain of its own.
+    tenant.approval_chain = sqlx::query_scalar(
+        "INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, steps, active, bound_to) \
+         VALUES ($1, $2, $3, 0, '[{\"actor\": \"ROLE\"}]', false, $4) RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.approval_request_type)
+    .bind(&tenant.marker)
+    .bind(tenant.pay_group)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("approval chain of a pay group");
     tx.commit().await.expect("commit approval request");
     tenant
 }

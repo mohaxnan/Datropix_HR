@@ -15,7 +15,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use access::{Caller, Permission, Target};
+use access::{Caller, Permission};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use db::TenantTx;
@@ -29,6 +29,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::carry::SalaryCarryStep;
+use crate::group_rights::{GroupRight, holds, may_on_run, on_run};
 use crate::payslips::PayslipEmployee;
 use crate::receipts;
 use crate::runs::{PayrollRun, RunStatus, load};
@@ -1066,17 +1067,28 @@ pub(crate) async fn amounts_of(
 struct Viewer {
     own: Option<Uuid>,
     records: bool,
+    /// Paying with the next salary reaches a later run, maybe of another pay group: a company right only.
+    carries: bool,
 }
 
 impl Viewer {
-    async fn of(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<Self, AppError> {
-        let principal = &caller.principal;
-        let own = people::directory::employee_of_membership(tx, principal.membership_id).await?;
-        let grants = caller.access.grants(tx, principal, PAYMENT_RECORD).await?;
+    async fn of(tx: &mut TenantTx, caller: &Caller<'_>, run_id: Uuid) -> Result<Self, AppError> {
+        let member = caller.principal.membership_id;
         Ok(Viewer {
-            own,
-            records: grants.covers(principal, &Target::Tenant),
+            own: people::directory::employee_of_membership(tx, member).await?,
+            records: may_on_run(tx, caller, GroupRight::RecordPayments, run_id).await?,
+            carries: holds(tx, caller, PAYMENT_RECORD).await?,
         })
+    }
+
+    fn may(&self, action: SalaryPaymentAction) -> bool {
+        match action {
+            SalaryPaymentAction::Carry | SalaryPaymentAction::UndoCarry => self.carries,
+            SalaryPaymentAction::Record
+            | SalaryPaymentAction::Undo
+            | SalaryPaymentAction::RecordReceipt
+            | SalaryPaymentAction::UndoReceipt => self.records,
+        }
     }
 }
 
@@ -1149,8 +1161,12 @@ async fn items_of(
             has_login: logins
                 .get(&amount.employee_id)
                 .is_some_and(|membership| active.contains(membership)),
-            allowed_actions: if viewer.records && !is_own {
-                moves(amount.standing, amount.status, amount.via).to_vec()
+            allowed_actions: if !is_own {
+                moves(amount.standing, amount.status, amount.via)
+                    .iter()
+                    .copied()
+                    .filter(|action| viewer.may(*action))
+                    .collect()
             } else {
                 Vec::new()
             },
@@ -1197,7 +1213,7 @@ pub async fn list(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_READ).await?;
+    on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     let run = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;
@@ -1225,7 +1241,7 @@ pub(crate) async fn rows_now(
     run: &PayrollRun,
     only: Option<&BTreeSet<Uuid>>,
 ) -> Result<RunPayments, AppError> {
-    let viewer = Viewer::of(tx, caller).await?;
+    let viewer = Viewer::of(tx, caller, run.id).await?;
     let mut amounts = amounts_of(tx, run.id, None).await?;
     let summary = summarize(
         true,
@@ -1259,7 +1275,6 @@ pub async fn history(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_READ).await?;
     let found: Option<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT run_id, employee_id FROM payroll_payslips WHERE tenant_id = $1 AND id = $2",
     )
@@ -1268,12 +1283,16 @@ pub async fn history(
     .fetch_optional(&mut *tx)
     .await
     .map_err(query_failed("find the payslip of a payment"))?;
-    let (run_id, employee_id) = found.ok_or_else(AppError::not_found)?;
+    let Some((run_id, employee_id)) = found else {
+        caller.require(&mut tx, RUN_READ).await?;
+        return Err(AppError::not_found());
+    };
+    on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     let run = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::internal)?;
     require_tracked(&run)?;
-    let viewer = Viewer::of(&mut tx, caller).await?;
+    let viewer = Viewer::of(&mut tx, caller, run_id).await?;
     let amounts = amounts_of(&mut tx, run_id, Some(employee_id)).await?;
     let item = items_of(&mut tx, &viewer, amounts)
         .await?
@@ -1764,7 +1783,7 @@ pub async fn record(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, PAYMENT_RECORD).await?;
+    on_run(&mut tx, caller, GroupRight::RecordPayments, run_id).await?;
     check_targets(&input.payslips)?;
     let run = lock_runs(&mut tx, run_id, &input.payslips).await?;
     require_tracked(&run)?;
@@ -1891,7 +1910,7 @@ pub async fn undo(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, PAYMENT_RECORD).await?;
+    on_run(&mut tx, caller, GroupRight::RecordPayments, run_id).await?;
     check_targets(&input.payslips)?;
     let reason = input.reason.trim();
     if !REASON.contains(&reason.chars().count()) {

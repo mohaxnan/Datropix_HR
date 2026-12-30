@@ -31,11 +31,12 @@ use kernel::{AppError, Money};
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::group_rights::{GroupRight, on_run};
 use crate::payments::not_to_send;
 use crate::payslips::{Payslip, payslips_of};
 use crate::runs::{PayrollRun, RunStatus, load};
 use crate::wps::{SkipReason, Split, WageType, skip_reasons, split};
-use crate::{Payroll, RUN_READ, conflict, query_failed};
+use crate::{Payroll, conflict, query_failed};
 
 /// What Mudad will say of a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
@@ -229,7 +230,7 @@ pub async fn check(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_READ).await?;
+    on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     let run = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;

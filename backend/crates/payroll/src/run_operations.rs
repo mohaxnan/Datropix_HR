@@ -38,10 +38,11 @@ use kernel::{AppError, ErrorCode, UserId};
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::group_rights::{GroupRight, on_run};
 use crate::reopen::{self, PayrollRunReopenInput, ReopenTerms};
 use crate::runs::{self, RunStatus};
 
-use crate::{Payroll, RUN_LOCK, RUN_MANAGE, RUN_READ, RUN_REOPEN, invalid};
+use crate::{Payroll, RUN_REOPEN, invalid};
 pub use jobs::operations::{Operation, OperationStatus};
 pub use jobs::{IDEMPOTENCY_KEY_FIELD, IDEMPOTENCY_KEY_REUSED};
 
@@ -84,12 +85,20 @@ impl RunAction {
         }
     }
 
+    /// The right in the pay group of the run that is enough beside the company's permission; reopening has none.
+    const fn group_right(self) -> Option<GroupRight> {
+        match self {
+            RunAction::Calculate | RunAction::Review => Some(GroupRight::Prepare),
+            RunAction::Lock => Some(GroupRight::Lock),
+            RunAction::Reopen => None,
+        }
+    }
+
     /// The right the synchronous endpoint checks first.
     pub const fn right(self) -> Permission {
-        match self {
-            RunAction::Calculate | RunAction::Review => RUN_MANAGE,
-            RunAction::Lock => RUN_LOCK,
-            RunAction::Reopen => RUN_REOPEN,
+        match self.group_right() {
+            Some(right) => right.permission(),
+            None => RUN_REOPEN,
         }
     }
 
@@ -118,7 +127,10 @@ pub async fn start(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, action.right()).await?;
+    match action.group_right() {
+        Some(right) => on_run(&mut tx, caller, right, run_id).await?,
+        None => caller.require(&mut tx, action.right()).await?,
+    }
     let request = match (action, accept_repeats) {
         (RunAction::Review, Some(mark)) => {
             if mark.chars().count() > MAX_MARK_CHARS {
@@ -253,8 +265,7 @@ pub async fn read(
         .filter(|operation| is_payroll_kind(&operation.kind))
         .ok_or_else(AppError::not_found)?;
     if operation.requested_by_membership_id != caller.principal.membership_id {
-        caller
-            .require(&mut tx, RUN_READ)
+        on_run(&mut tx, caller, GroupRight::View, operation.subject_id)
             .await
             .map_err(|error| match error.code {
                 ErrorCode::Forbidden => AppError::not_found(),
@@ -441,6 +452,7 @@ async fn already_done(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{RUN_LOCK, RUN_MANAGE};
 
     #[test]
     fn every_action_has_its_kind_and_right() {

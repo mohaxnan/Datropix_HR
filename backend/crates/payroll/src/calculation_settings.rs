@@ -34,6 +34,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::calc::{DayBasis, DayRules, JoinerDifference, Proration, paid_share};
+use crate::group_rights::{GroupRight, on_group};
 use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, invalid, query_failed};
 
 pub const CALCULATION_SETTINGS_UPDATED: Action = Action::new("payroll.calculation_setting.update");
@@ -357,7 +358,10 @@ pub async fn get(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_READ).await?;
+    match pay_group_id {
+        Some(group) => on_group(&mut tx, caller, GroupRight::View, group).await?,
+        None => caller.require(&mut tx, RUN_READ).await?,
+    }
     if let Some(group) = pay_group_id {
         known_group(&mut tx, group).await?;
     }
@@ -381,7 +385,10 @@ pub async fn set(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, COMPONENT_MANAGE).await?;
+    match pay_group_id {
+        Some(group) => on_group(&mut tx, caller, GroupRight::ChangeSettings, group).await?,
+        None => caller.require(&mut tx, COMPONENT_MANAGE).await?,
+    }
     if let Some(group) = pay_group_id {
         known_group(&mut tx, group).await?;
     }
