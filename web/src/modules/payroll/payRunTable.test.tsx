@@ -78,7 +78,7 @@ describe('the grouped table (wide screen, the default)', () => {
     const [bandRow, columnRow] = grid.getAllByRole('row');
     await waitFor(() =>
       expect(within(bandRow!).getAllByRole('columnheader').slice(1).map((cell) => cell.textContent)).toEqual([
-        'معلومات إضافية', 'الراتب', 'البدلات', 'الإضافات', 'الخصومات', 'السلف', 'التأمينات', 'معلومات الدفع', 'أخرى', 'ملخص الرواتب',
+        'الراتب', 'البدلات', 'الإضافات', 'الخصومات', 'السلف', 'التأمينات', 'معلومات الدفع', 'أخرى', 'ملخص الرواتب',
       ]),
     );
     const bands = within(bandRow!).getAllByRole('columnheader').slice(1);
@@ -102,8 +102,9 @@ describe('the grouped table (wide screen, the default)', () => {
     // What the total of the deductions holds besides its own band is said under its name.
     expect(under('الخصومات').at(-1)).toMatch(/^إجمالي الخصومات/);
     expect(under('التأمينات')).toHaveLength(2);
-    // The summary stands last: gross, net and what it costs the company.
-    expect(under('ملخص الرواتب')).toEqual(['الراتب الإجمالي', 'الراتب الصافي', 'التكلفة على المنشأة']);
+    // The salary stands beside the name, and the net alone at the end.
+    expect(bands[0]).toHaveTextContent('الراتب');
+    expect(under('ملخص الرواتب')).toEqual(['الراتب الصافي']);
     // Every row of the body and the total has one cell per head, plus the employee.
     const widths = grid.getAllByRole('row').slice(2).map((row) => row.children.length);
     expect(new Set(widths)).toEqual(new Set([heads.length + 1]));
@@ -121,7 +122,6 @@ describe('the grouped table (wide screen, the default)', () => {
     expect(row.getByRole('button', { name: amount(25_000, 'إجمالي الإضافات') })).toBeInTheDocument();
     const basic = slip.lines.find((line) => line.code === 'BASIC')!.amount;
     expect(row.getByRole('button', { name: amount(slip.gross_amount - 25_000 - basic, 'إجمالي البدلات') })).toBeInTheDocument();
-    expect(row.getByRole('button', { name: amount(slip.gross_amount, 'الراتب الإجمالي') })).toBeInTheDocument();
     // Every item has its own "+" in its column; an item of another kind is added in the total. Hours have their column.
     const additionsCell = row.getByRole('button', { name: amount(25_000, 'إجمالي الإضافات') }).closest('td')!;
     expect(additionsCell.querySelectorAll('[data-add="ADDITION"]')).toHaveLength(1);
@@ -154,6 +154,8 @@ describe('the grouped table (wide screen, the default)', () => {
     who = page.person.id;
     const { user } = page.show();
     const grid = await table();
+    // The gross and the cost are columns on request.
+    await toggleColumns(user, 'الراتب الإجمالي', 'التكلفة على المنشأة');
     const region = screen.getByRole('region', { name: 'إجماليات المسير' });
     const tile = (key: string) => region.querySelector(`[data-tile="${key}"]`)?.textContent;
     await showNet(user);
@@ -188,14 +190,16 @@ describe('the grouped table (wide screen, the default)', () => {
     const page = await setup();
     const { user } = page.show(READER);
     await table();
-    expect((await table()).getByRole('columnheader', { name: 'الجنسية' })).toBeInTheDocument();
-    const before = Number((await table()).getByRole('columnheader', { name: 'معلومات إضافية' }).getAttribute('colspan'));
-    await toggleColumns(user, 'القسم');
+    expect((await table()).queryByRole('columnheader', { name: 'الجنسية' })).toBeNull();
+    await toggleColumns(user, 'الجنسية', 'القسم');
     const grid = await table();
-    expect(grid.getByRole('columnheader', { name: 'معلومات إضافية' })).toHaveAttribute('colspan', String(before + 1));
+    // They go on under the head of the employee's own group.
+    const [name, facts] = grid.getAllByRole('columnheader', { name: 'بيانات الموظف' });
+    expect(name).not.toHaveAttribute('colspan');
+    expect(facts).toHaveAttribute('colspan', '2');
     const row = within(grid.getByRole('row', { name: new RegExp(page.person.employee_code) }));
     const unit = page.db.people.orgUnits.find((one) => one.id === page.person.org_unit_id)?.name_ar;
-    expect(row.getAllByRole('cell')[before]).toHaveTextContent(unit!);
+    expect(row.getAllByRole('cell')[1]).toHaveTextContent(unit!);
   });
 
   it('the compact table is one press away, and each person keeps his choice', async () => {
@@ -233,12 +237,12 @@ describe('the grouped table (wide screen, the default)', () => {
     const { user, unmount } = page.show();
     await table();
     await customise(user);
-    // What the rows carry is a column at first, except what the name cell says already and last month.
+    // The payment is a column at first; the facts and last month are on request.
     expect(screen.getByRole('checkbox', { name: 'طريقة الدفع' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'القسم' })).not.toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'الفرق عن الشهر السابق' })).not.toBeChecked();
     // They stand in the order they were ticked.
-    for (const name of ['الجنسية', 'المسمى الوظيفي', 'تاريخ الانضمام', 'الموقع أو الفرع', 'نوع الوظيفة']) await user.click(screen.getByRole('checkbox', { name }));
+    for (const name of ['الجنسية', 'المسمى الوظيفي', 'تاريخ الانضمام', 'الموقع أو الفرع', 'نوع الوظيفة']) expect(screen.getByRole('checkbox', { name })).not.toBeChecked();
     await user.click(screen.getByRole('checkbox', { name: 'القسم' }));
     await user.click(screen.getByRole('checkbox', { name: 'المسمى الوظيفي' }));
     // Nothing moves before it is saved.
@@ -246,7 +250,7 @@ describe('the grouped table (wide screen, the default)', () => {
     await saveView(user);
     const grid = await table();
     const [bandRow, columnRow] = grid.getAllByRole('row');
-    expect(within(bandRow!).getAllByRole('columnheader')[1]).toHaveTextContent('معلومات إضافية');
+    expect(within(bandRow!).getAllByRole('columnheader')[1]).toHaveTextContent('بيانات الموظف');
     expect(within(bandRow!).getAllByRole('columnheader')[1]).toHaveAttribute('colspan', '2');
     expect(within(columnRow!).getAllByRole('columnheader').slice(1, 3).map((cell) => cell.textContent)).toEqual(['القسم', 'المسمى الوظيفي']);
     const row = within(grid.getByRole('row', { name: new RegExp(page.person.full_name_ar) }));
@@ -260,7 +264,7 @@ describe('the grouped table (wide screen, the default)', () => {
     unmount();
 
     page.show();
-    expect((await table()).getByRole('columnheader', { name: 'معلومات إضافية' })).toBeInTheDocument();
+    expect((await table()).getByRole('columnheader', { name: 'القسم' })).toBeInTheDocument();
   });
 
   it('last month: the difference is a column on request; a run without a month before has none to offer', async () => {
@@ -273,7 +277,7 @@ describe('the grouped table (wide screen, the default)', () => {
     // Before the summary, which stays last.
     const heads = within((await table()).getAllByRole('row')[1]!).getAllByRole('columnheader').map((cell) => cell.textContent);
     expect(heads.indexOf(diff.name)).toBeGreaterThan(-1);
-    expect(heads.indexOf(diff.name)).toBeLessThan(heads.length - 3);
+    expect(heads.indexOf(diff.name)).toBeLessThan(heads.length - 1);
     await toggleColumns(user, diff.name);
     expect(screen.queryByRole('columnheader', diff)).toBeNull();
     unmount();

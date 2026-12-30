@@ -48,12 +48,15 @@ export function CustomiseDrawer({
   const { t } = usePayrollTranslation();
   const [draft, setDraft] = useState(() => draftOf(view));
   const change = (next: Partial<Draft>) => setDraft((prev) => ({ ...prev, ...next }));
-  const facts = extraOffered.filter((id) => isFactColumn(id) && id !== 'payment');
+  /** In the new look the days paid stand in the salary group, and the employer's share in the one of the insurance. */
+  const inBandOf = (band: Band) => extraOffered.filter((id) => (band === 'salary' && id === 'workDays') || (band === 'insurance' && id === 'employer'));
+  const amongItems = itemBands.flatMap(({ band }) => inBandOf(band));
+  const facts = extraOffered.filter((id) => isFactColumn(id) && id !== 'payment' && !amongItems.includes(id));
   const payInfo = extraOffered.filter((id) => id === 'payment');
   const others: readonly ExtraColumn[] = extraOffered.filter((id) => id === 'diff' || id === 'payslip');
-  const beside = extraOffered.filter((id) => !isFactColumn(id) && !others.includes(id));
+  const beside = extraOffered.filter((id) => !isFactColumn(id) && !others.includes(id) && !amongItems.includes(id));
   const items = itemBands.flatMap((band) => band.items);
-  const counted = (fixed: number, ids: readonly ExtraColumn[]) => `${fixed + ids.filter((id) => draft.extra.includes(id)).length}/${fixed + ids.length}`;
+  const counted = (on: number, ids: readonly ExtraColumn[], of = on) => `${on + ids.filter((id) => draft.extra.includes(id)).length}/${of + ids.length}`;
   const save = (next: Draft) => {
     const { extra, ...rest } = next;
     onView(withoutLostSort({ ...view, ...rest, ...(view.design === 'old' ? { extraOld: extra } : { extra }) }));
@@ -92,15 +95,17 @@ export function CustomiseDrawer({
             <CheckRow name="column-employee" label={t('runPage.table.name')} checked fixed />
             {facts.map(extraRow)}
           </DrawerSection>
-          <DrawerSection title={t('tools.customise.pay')} hint={t('tools.customise.payHint')} count={`${items.filter((id) => !draft.hidden.includes(id)).length}/${items.length}`}>
+          <DrawerSection title={t('tools.customise.pay')} hint={t('tools.customise.payHint')} count={counted(items.filter((id) => !draft.hidden.includes(id)).length, amongItems, items.length)}>
             <CheckRow name="hide-empty" label={t('tools.customise.hideEmpty')} hint={t('tools.customise.hideEmptyHint')} checked={draft.hideEmpty} onChange={(hideEmpty) => change({ hideEmpty })} />
             {itemBands.map(({ band, items: inBand }) =>
               inBand.length > 0 ? (
                 <fieldset key={band} className="mt-3">
                   <legend className="font-semibold">{t(`runPage.band.${band satisfies Band}`)}</legend>
+                  {band === 'salary' ? inBandOf(band).map(extraRow) : null}
                   {inBand.map((id) => (
                     <CheckRow key={id} name={`column-${id}`} label={labelOf(id)} checked={!draft.hidden.includes(id)} onChange={(on) => change({ hidden: toggled(draft.hidden, id, !on) })} />
                   ))}
+                  {band === 'insurance' ? inBandOf(band).map(extraRow) : null}
                 </fieldset>
               ) : null,
             )}

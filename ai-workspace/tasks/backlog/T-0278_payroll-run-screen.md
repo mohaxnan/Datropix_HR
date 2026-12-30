@@ -327,9 +327,10 @@ the raise counts from the first day employed. Both change a net, so both need th
 ## S8 as built: every column of the run table (claude-web, 2026-12-30)
 Branch `task/T-0278-s8-all-columns`, PR #983. Web only.
 
-**New look**, in this order: employee | more details (job title, joining date, nationality, location, employment type) | salary (days paid, basic, the joiner's
-difference of it) | allowances with their total | additions with their total | deductions with their total | loans | social insurance (employee, employer) |
-payment details (method) | other (payslips; last month on request) | pinned summary: gross, net, cost to the company. **Old look**: salary and allowances, additions
+**New look**, in this order: employee (the name with code and department) | salary (days paid, basic, the joiner's difference of it) | allowances with their
+total | additions with their total | deductions with their total | loans | social insurance (employee, employer) | payment details (method) | other (payslips) |
+pinned: the net. On request in the drawer: job title, joining date, nationality, location, employment type, department and code (they go on under the head of the
+employee group), last month, gross and cost to the company (pinned beside the net). Defaults changed by claude-orch on 2026-12-30. **Old look**: salary and allowances, additions
 (green), deductions with loans and insurance (red), each ending with its total, then the net.
 - Every usual item, listed type and name of the company in use is a column, 0.00 where nobody has it. A stopped name only when the run has an amount. Two codes
   with one name stay two columns, the second as "name (2)". Items of special cases (joiner's difference, corrections, suspension) only when the run has them.
@@ -337,7 +338,7 @@ payment details (method) | other (payslips; last month on request) | pinned summ
 - Total allowances = the server's fixed pay without its basic lines; cost = the server's net and employer share. Nothing else is added up on the page.
 - "+" stands in every item column, also an empty one; the mark of what is not calculated yet stands in the cell of its item, no longer in the total as well.
 - Customise: "hide empty columns" (off), counters over all items, a note when the reader may not see all names. A view kept before S8 gets the new standard
-  columns, keeps its own and its hidden items; the old look keeps exactly what was added there.
+  columns (never the ones that are off), keeps its own and its hidden items; the old look keeps exactly what was added there.
 - More than 60 rows: only the rows near the ones in view are made (`WindowedRows.tsx`). The browser's own "find" sees only those; the search field finds all.
 - Words: the noun is «خصم» in payroll; «بدل هاتف», «بدل مواصلات». «حسم» stays as the type in the Excel template, which the server reads.
 

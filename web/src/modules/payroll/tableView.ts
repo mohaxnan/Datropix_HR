@@ -54,8 +54,8 @@ export interface TableView {
 export const EXTRA_COLUMNS = ['jobTitle', 'department', 'location', 'nationality', 'hireDate', 'payment', 'code', 'employmentKind', 'workDays', 'gross', 'cost', 'employer', 'diff', 'payslip'] as const;
 export type ExtraColumn = (typeof EXTRA_COLUMNS)[number];
 export const isExtraColumn = (id: unknown): id is ExtraColumn => (EXTRA_COLUMNS as readonly unknown[]).includes(id);
-/** On from the start in the new view: what is not under the name already, how he is paid, his payslip, and the pinned summary. */
-const DEFAULT_EXTRA: readonly ExtraColumn[] = ['jobTitle', 'hireDate', 'nationality', 'location', 'employmentKind', 'workDays', 'employer', 'payment', 'payslip', 'gross', 'cost'];
+/** On from the start in the new view, beside every pay item: the salary stands next to the name, and only the net is pinned. */
+const DEFAULT_EXTRA: readonly ExtraColumn[] = ['workDays', 'employer', 'payment', 'payslip'];
 
 export const DEFAULT_VIEW: TableView = { design: 'new', layout: 'grouped', columns: AMOUNT_COLUMNS, extra: DEFAULT_EXTRA, extraOld: [], hidden: [], hideEmpty: false, dense: false, sort: null };
 

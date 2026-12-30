@@ -77,8 +77,9 @@ describe('customise the view', () => {
     await user.click(screen.getByRole('button', { name: 'تخصيص العرض' }));
     const closed = within(await screen.findByRole('dialog', { name: 'تخصيص جدول الرواتب' }));
     expect(closed.queryByRole('checkbox')).toBeNull();
-    // The name is one of the facts, and all but what the name cell says already are there at first.
-    expect(closed.getByRole('button', { name: /^بيانات الموظف 7\/9$/ })).toBeInTheDocument();
+    // Of the facts only the name, of the summary only the net.
+    expect(closed.getByRole('button', { name: /^بيانات الموظف 1\/8$/ })).toBeInTheDocument();
+    expect(closed.getByRole('button', { name: /^ملخص.* 1\/3$/ })).toBeInTheDocument();
     expect(closed.getByRole('button', { name: 'حفظ التغييرات' })).toBeDisabled();
     await user.keyboard('{Escape}');
 
@@ -101,7 +102,7 @@ describe('customise the view', () => {
     expect(loadView('member-1')).toEqual(DEFAULT_VIEW);
   });
 
-  it('cancel changes nothing; facts, the location and the employer share are columns from the start, and the file says it has none of them', async () => {
+  it('cancel changes nothing; facts and the location are columns on request, and the file says that it has none of them', async () => {
     const api = setup();
     const { user } = api.show();
     await table();
@@ -111,7 +112,7 @@ describe('customise the view', () => {
     await user.click(drawer.getByRole('button', { name: 'إلغاء' }));
     expect(heads()).toEqual(standard);
 
-    await toggleColumns(user, 'الرقم الوظيفي');
+    await toggleColumns(user, 'الموقع أو الفرع', 'تاريخ الانضمام', 'نوع الوظيفة', 'الرقم الوظيفي');
     expect(heads()).toEqual(expect.arrayContaining(['الموقع أو الفرع', 'تاريخ الانضمام', 'نوع الوظيفة', 'الرقم الوظيفي', 'حصة المنشأة في التأمينات']));
     expect(screen.getAllByRole('cell', { name: 'المكتب الرئيسي' }).length).toBeGreaterThan(0);
     // The last row is the server's own sum of the share.

@@ -15,7 +15,7 @@ import { formatSar } from '../payrollModel';
 import type { RunColumn } from '../payrollTypes';
 import { DEFAULT_VIEW, loadView, viewKey } from '../tableView';
 import { type CompanyItem, allItems } from './allItems';
-import { customise, exportTable, saveView } from './runPageTestKit';
+import { customise, exportTable, saveView, toggleColumns } from './runPageTestKit';
 import { WindowedRows } from './WindowedRows';
 
 // Every pay item of the company is a column of the run, 0.00 where nobody has it (T-0278 S8).
@@ -80,13 +80,14 @@ describe('every item is a column', () => {
     await table();
     await ready();
     const all = groups();
-    expect(Object.keys(all)).toEqual(['بيانات الموظف', 'معلومات إضافية', 'الراتب', 'البدلات', 'الإضافات', 'الخصومات', 'السلف', 'التأمينات', 'معلومات الدفع', 'أخرى', 'ملخص الرواتب']);
+    expect(Object.keys(all)).toEqual(['بيانات الموظف', 'الراتب', 'البدلات', 'الإضافات', 'الخصومات', 'السلف', 'التأمينات', 'معلومات الدفع', 'أخرى', 'ملخص الرواتب']);
     expect(all['الإضافات']).toEqual(expect.arrayContaining(['عمولة', 'مكافأة', 'حافز المبيعات', 'العمل الإضافي', 'إجمالي الإضافات']));
     expect(all['الخصومات']).toEqual(expect.arrayContaining(['خصم الغياب', 'خصم التأخير', 'خصم الخروج المبكر', 'خصم نقص الساعات', 'خصم الإجازة المرضية', 'حافز المبيعات (2)', 'مخالفة مرورية', 'فاتورة هاتف']));
     expect(all['السلف']!.length).toBeGreaterThan(0);
     // The words of the screen: no «حسم» among our own.
     expect(Object.values(all).flat().filter((head) => /حسم/.test(head))).toEqual([]);
-    expect(all['ملخص الرواتب']).toEqual(['الراتب الإجمالي', 'الراتب الصافي', 'التكلفة على المنشأة']);
+    expect(all['بيانات الموظف']).toEqual(['اسم الموظف']);
+    expect(all['ملخص الرواتب']).toEqual(['الراتب الصافي']);
     // A stopped name that nobody has in this run is not a column.
     expect(Object.values(all).flat()).not.toContain('اسم موقوف');
   });
@@ -112,9 +113,11 @@ describe('every item is a column', () => {
 
   it('an item nobody has is 0.00 in every row and in the last one; the totals stay the server\'s', async () => {
     const api = setup();
-    api.show();
+    const { user } = api.show();
     await table();
     await ready();
+    await toggleColumns(user, 'الراتب الإجمالي', 'التكلفة على المنشأة');
+    expect(groups()['ملخص الرواتب']).toEqual(['الراتب الإجمالي', 'الراتب الصافي', 'التكلفة على المنشأة']);
     const at = columnOf('عمولة');
     const rows = within(screen.getByRole('table', TABLE)).getAllByRole('row').slice(2);
     expect(rows).toHaveLength(api.slips().length + 1);
@@ -263,8 +266,9 @@ describe('working in the columns', () => {
     await table();
     await ready();
     const all = Object.values(groups()).flat();
-    expect(all).toEqual(expect.arrayContaining(['القسم', 'الجنسية', 'عمولة', 'التكلفة على المنشأة']));
-    expect(all).not.toContain('بدل السكن');
+    expect(all).toEqual(expect.arrayContaining(['القسم', 'عمولة', 'طريقة الدفع', 'قسائم الراتب']));
+    // What he hid stays hidden, and what is off by default is not given to him.
+    for (const name of ['بدل السكن', 'الجنسية', 'المسمى الوظيفي', 'الراتب الإجمالي', 'التكلفة على المنشأة']) expect(all).not.toContain(name);
   });
 
   it('the Excel file is asked for the items of the run only, and the page says it', async () => {
@@ -296,8 +300,8 @@ describe('working in the columns', () => {
     await table();
     await waitFor(() => expect(groups()['Additions']).toEqual(expect.arrayContaining(['Commission', 'Total additions'])));
     const all = groups();
-    expect(Object.keys(all)).toEqual(['Employee details', 'More details', 'Salary', 'Allowances', 'Additions', 'Deductions', 'Loans', 'Social insurance', 'Payment details', 'Other', 'Pay summary']);
-    expect(all['Pay summary']).toEqual(['Gross pay', 'Net pay', 'Company cost']);
+    expect(Object.keys(all)).toEqual(['Employee details', 'Salary', 'Allowances', 'Additions', 'Deductions', 'Loans', 'Social insurance', 'Payment details', 'Other', 'Pay summary']);
+    expect(all['Pay summary']).toEqual(['Net pay']);
   });
 });
 

@@ -741,10 +741,10 @@ export function EmployeesTable({
                         key={band}
                         scope="colgroup"
                         colSpan={columns.length}
-                        className={cn(gridHead, headSize, 'border-s border-b', band === 'payment' && (columns.length === 1 ? pinnedEnd : cn('lg:sticky lg:end-0 lg:z-10', summaryEdge)), headTint(band))}
+                        className={cn(gridHead, headSize, 'border-b', !(band === 'facts' && !old) && 'border-s', band === 'payment' && (columns.length === 1 ? pinnedEnd : cn('lg:sticky lg:end-0 lg:z-10', summaryEdge)), headTint(band))}
                       >
-                        {/* The name of a wide band stays in view while its columns pass. */}
-                        <span className={cn(band !== 'payment' && 'sticky inline-block', picking.onEnd ? 'start-76 lg:start-88' : 'start-64 lg:start-76', summary.length > 1 ? 'end-32 lg:end-100' : 'end-36')}>{t(`runPage.band.${band}`)}</span>
+                        {/* The name of a wide band stays in view while its columns pass. In the new look the facts go on under the head of the pinned name. */}
+                        <span className={band === 'facts' && !old ? 'sr-only' : cn(band !== 'payment' && 'sticky inline-block', picking.onEnd ? 'start-76 lg:start-88' : 'start-64 lg:start-76', summary.length > 1 ? 'end-32 lg:end-100' : 'end-36')}>{t(`runPage.band.${band === 'facts' && !old ? 'employee' : band}`)}</span>
                       </th>
                     ))}
                   </tr>
