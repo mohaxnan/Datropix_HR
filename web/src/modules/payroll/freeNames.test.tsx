@@ -346,17 +346,22 @@ describe('the run page', () => {
 
   it('without the names the amounts stay, and the page says so', async () => {
     setWidth(true);
-    // Broken until the person asks again (the totals at the top read the same names).
+    // Broken until the person asks again (the totals at the top read the same names). The list of the company's own names is another answer.
     let broken = true;
-    const api = setup(() => [http.get('*/v1/payroll/runs/:runId/columns', () => (broken ? HttpResponse.error() : undefined))]);
+    const api = setup(() => [...['runs/:runId/columns', 'company-entry-names'].map((path) => http.get(`*/v1/payroll/${path}`, () => (broken ? HttpResponse.error() : undefined)))]);
+    await api.add({ name_ar: TILL });
     await api.calculate();
     const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: ALL, locale: 'en' });
     const table = await screen.findByRole('table', { name: 'Employee pay in this run (SAR)' });
-    // The grouped table (T-0235) shows every item at once: by its code while the names are missing.
-    expect(await within(table).findByRole('columnheader', { name: /PHONE$/ })).toBeInTheDocument();
+    // The items of the run are there by the names the page has; without the server's groups nothing else is claimed.
+    expect(await within(table).findByRole('columnheader', { name: /Phone allowance$/ })).toBeInTheDocument();
+    expect(within(table).getByRole('columnheader', { name: new RegExp(TILL) })).toBeInTheDocument();
+    expect(within(table).queryByRole('columnheader', { name: 'Allowances' })).toBeNull();
+    expect(within(table).queryByRole('columnheader', { name: /Commission$/ })).toBeNull();
     broken = false;
     await user.click(await screen.findByRole('button', { name: 'Load the names again' }));
-    expect(await within(table).findByRole('columnheader', { name: /Phone allowance$/ })).toBeInTheDocument();
+    expect(await within(table).findByRole('columnheader', { name: 'Allowances' })).toBeInTheDocument();
+    expect(within(table).getByRole('columnheader', { name: /Commission$/ })).toBeInTheDocument();
     // The compact table says the same when its items are opened.
     await customise(user);
     await user.click(screen.getByRole('radio', { name: 'Totals only' }));

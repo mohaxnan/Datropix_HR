@@ -4,6 +4,7 @@ import { type LoadState, useApiLoad } from '@/lib/apiResult';
 import { useRunExclusions } from '../holds/RunExclusions';
 import { payrollApi } from '../payrollApi';
 import type { PayrollRun, RunColumns } from '../payrollTypes';
+import { useCompanyItems } from './allItems';
 import { useAllPayslips } from './payslips';
 import { inPayOrder } from './runPageModel';
 
@@ -33,12 +34,14 @@ export function useRunData(run: PayrollRun) {
     [read.state],
   );
   const exclusions = useRunExclusions(run);
+  const company = useCompanyItems(calculatedAt);
 
   const settled =
     (payslips.state.status === 'failed' || (payslips.state.status === 'ready' && payslips.state.data.calculatedAt === calculatedAt)) &&
     (read.state.status === 'failed' || (read.state.status === 'ready' && read.state.data.at === calculatedAt)) &&
-    exclusions.state.status !== 'loading';
-  const now = { payslips: payslips.state, columns, leftOut: exclusions.ids, leftOutTotal: exclusions.total };
+    exclusions.state.status !== 'loading' &&
+    company.state.status !== 'loading';
+  const now = { payslips: payslips.state, columns, leftOut: exclusions.ids, leftOutTotal: exclusions.total, company: company.state };
   const [kept, setKept] = useState<typeof now | null>(null);
   const isKept = kept && (Object.keys(now) as Array<keyof typeof now>).every((key) => kept[key] === now[key]);
   if (settled && !isKept) setKept(now);
@@ -50,12 +53,13 @@ export function useRunData(run: PayrollRun) {
   return {
     ...shown,
     payslipsNow,
-    /** The table waits for all three: its bands and tabs stand from the start. The figures need only the columns. */
+    /** The table waits for all of them: its bands and tabs stand from the start. The figures need only the columns. */
     complete: settled || refreshing,
     refreshing,
     exclusions,
     reloadPayslips: payslips.reload,
     reloadColumns: read.reload,
+    reloadCompany: company.reload,
   };
 }
 

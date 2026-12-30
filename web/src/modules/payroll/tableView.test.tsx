@@ -178,7 +178,7 @@ describe('columns', () => {
     await customise(second.user);
     await second.user.click(screen.getByRole('button', { name: 'العودة للجدول الافتراضي' }));
     // The standard table is the full one: the short one was a choice too.
-    expect(loadView(ME)).toMatchObject({ layout: 'grouped', columns: DEFAULT_VIEW.columns, extra: [], hidden: [] });
+    expect(loadView(ME)).toMatchObject({ layout: 'grouped', columns: DEFAULT_VIEW.columns, extra: DEFAULT_VIEW.extra, hidden: [] });
     await customise(second.user);
     await second.user.click(screen.getByRole('radio', { name: 'المجاميع فقط' }));
     await saveColumns(second.user);
@@ -196,11 +196,11 @@ describe('columns', () => {
   });
 
   it('each person has his own view; only column ids are stored, and broken storage gives the standard table', () => {
-    saveView('a', { design: 'old', layout: 'compact', columns: ['net', 'EARNING:HOUSING'], extra: ['jobTitle', 'diff'], hidden: ['EARNING:HOUSING'], dense: true, sort: { by: 'net', down: true } });
+    saveView('a', { design: 'old', layout: 'compact', columns: ['net', 'EARNING:HOUSING'], extra: ['gross'], extraOld: ['jobTitle', 'diff'], hidden: ['EARNING:HOUSING'], hideEmpty: true, dense: true, sort: { by: 'net', down: true } });
     expect(window.localStorage.getItem(viewKey('a'))).toBe(
-      '{"design":"old","layout":"compact","columns":["net","EARNING:HOUSING"],"extra":["jobTitle","diff"],"hidden":["EARNING:HOUSING"],"dense":true,"sort":{"by":"net","down":true}}',
+      '{"design":"old","layout":"compact","columns":["net","EARNING:HOUSING"],"extra":["gross"],"extraOld":["jobTitle","diff"],"hidden":["EARNING:HOUSING"],"hideEmpty":true,"dense":true,"sort":{"by":"net","down":true}}',
     );
-    expect(loadView('a')).toEqual({ design: 'old', layout: 'compact', columns: ['net', 'EARNING:HOUSING'], extra: ['jobTitle', 'diff'], hidden: ['EARNING:HOUSING'], dense: true, sort: { by: 'net', down: true } });
+    expect(loadView('a')).toEqual({ design: 'old', layout: 'compact', columns: ['net', 'EARNING:HOUSING'], extra: ['gross'], extraOld: ['jobTitle', 'diff'], hidden: ['EARNING:HOUSING'], hideEmpty: true, dense: true, sort: { by: 'net', down: true } });
     expect(loadView('b')).toEqual(DEFAULT_VIEW);
     expect(DEFAULT_VIEW.layout).toBe('grouped');
     // Nobody signed in: nothing is written, so nothing is shared (q493-2).
@@ -210,11 +210,14 @@ describe('columns', () => {
     expect(loadView(undefined)).toEqual(DEFAULT_VIEW);
     // A view kept before T-0235 has no layout: it opens grouped, with the columns kept for the compact table.
     window.localStorage.setItem(viewKey('a'), '{"columns":["net","net","x y",5],"sort":{"by":"nothing"}}');
-    // ... and, kept before slice 2, without additions: the table shows the items of the run alone (T-0278 S2).
-    expect(loadView('a')).toEqual({ design: 'new', layout: 'grouped', columns: ['net'], extra: [], hidden: [], dense: false, sort: null });
+    // ... and, kept before slice 2, without additions: the table has its standard columns.
+    expect(loadView('a')).toEqual({ design: 'new', layout: 'grouped', columns: ['net'], extra: DEFAULT_VIEW.extra, extraOld: [], hidden: [], hideEmpty: false, dense: false, sort: null });
     // Only known additions are kept, each once.
-    window.localStorage.setItem(viewKey('a'), '{"columns":[],"extra":["department","department","payment","net",7],"design":"other"}');
-    expect(loadView('a')).toMatchObject({ design: 'new', extra: ['department', 'payment'] });
+    window.localStorage.setItem(viewKey('a'), '{"columns":[],"extra":["department","department","payment","net",7],"extraOld":["diff","diff","net"],"design":"other"}');
+    expect(loadView('a')).toMatchObject({ design: 'new', extra: ['department', 'payment'], extraOld: ['diff'] });
+    // A view of before T-0278 S8 has no `extraOld`: the new standard columns come to what was added, and hidden items stay hidden.
+    window.localStorage.setItem(viewKey('a'), '{"design":"old","layout":"grouped","columns":[],"extra":["department","payment"],"hidden":["EARNING:HOUSING"],"dense":true}');
+    expect(loadView('a')).toMatchObject({ design: 'old', extra: [...DEFAULT_VIEW.extra, 'department'], extraOld: ['department', 'payment'], hidden: ['EARNING:HOUSING'], hideEmpty: false, dense: true });
     window.localStorage.setItem(viewKey('a'), '{');
     expect(loadView('a')).toEqual(DEFAULT_VIEW);
   });

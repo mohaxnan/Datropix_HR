@@ -106,11 +106,11 @@ describe('adding from the row of an employee', () => {
     await api.calculate();
     const { user } = api.show(HR, 'en');
     const person = api.person.full_name_en;
-    await user.click(await screen.findByRole('button', { name: `Add: Hours (${person})` }));
-    let dialog = await screen.findByRole('dialog', { name: `Overtime hours: ${person}` });
+    await user.click(await screen.findByRole('button', { name: `Add: Overtime (${person})` }));
+    let dialog = await screen.findByRole('dialog', { name: 'Add: Overtime' });
     expect(within(dialog).queryByRole('combobox')).toBeNull();
     await user.type(within(dialog).getByLabelText(/Overtime hours/), '2:30');
-    await confirmWith(user, within(dialog), 'Save hours');
+    await confirmWith(user, within(dialog), 'Add to the run');
     expect(await screen.findByText('+2:30')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: `Add: Addition (${person})` }));
     dialog = await screen.findByRole('dialog', { name: `Add to the pay of ${person}` });
@@ -132,10 +132,10 @@ describe('adding from the row of an employee', () => {
     ]);
     await api.calculate();
     const { user } = api.show();
-    await user.click(within(await rowOf(api)).getByRole('button', { name: /^أضف: ساعات/ }));
+    await user.click(within(await rowOf(api)).getByRole('button', { name: /^أضف: العمل الإضافي/ }));
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText(/ساعات العمل الإضافي/), '2');
-    await confirmWith(user, within(dialog), 'احفظ الساعات');
+    await confirmWith(user, within(dialog), 'إضافة إلى المسير');
     expect(await within(dialog).findByText(/هذا الموظف ليس ضمن رواتب/)).toBeInTheDocument();
   });
 

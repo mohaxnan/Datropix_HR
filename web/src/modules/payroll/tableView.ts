@@ -8,13 +8,17 @@ const AMOUNT_COLUMNS = ['basic', 'allowances', 'overtime', 'deductions', 'gosi',
 export type AmountColumn = (typeof AMOUNT_COLUMNS)[number];
 /**
  * The totals of the grouped table (T-0235): the salary and the additions (the server's groups), every earning, every
- * deduction (GOSI too), and the employer's share. Each cell is an amount the server sent, never a sum made here.
+ * deduction (GOSI too), and the employer's share: each an amount the server sent. Two follow from amounts of the server,
+ * because it does not send them itself (T-0278 S8): the allowances = the salary without the basic pay; the cost = the net
+ * and the employer's share.
  */
-export const TOTAL_COLUMNS = ['fixedPay', 'additionTotal', 'gross', 'deductionTotal', 'employer'] as const;
+export const TOTAL_COLUMNS = ['fixedPay', 'additionTotal', 'gross', 'deductionTotal', 'employer', 'allowanceTotal', 'cost'] as const;
 export type TotalColumn = (typeof TOTAL_COLUMNS)[number];
 /** One item of the run as a column of its own: `itemKey` of its lines. */
 export type ItemColumn = `${'EARNING' | 'DEDUCTION'}:${string}`;
-export type ColumnId = RowFact | AmountColumn | TotalColumn | ItemColumn;
+/** The way to somebody's payslip, as a column: nothing to sort by, and no amount. */
+export type LinkColumn = 'payslip';
+export type ColumnId = RowFact | AmountColumn | TotalColumn | ItemColumn | LinkColumn;
 export type SortBy = 'employee' | ColumnId;
 export interface Sort {
   by: SortBy;
@@ -32,10 +36,14 @@ export interface TableView {
   layout: TableLayout;
   /** Shown columns of the compact table in their order; the employee always comes first and is not in the list. */
   columns: readonly ColumnId[];
-  /** What the reader added to the grouped table, in his order. The totals and the net are always there. */
+  /** What stands beside the pay items in the new view, in its order. The totals and the net are always there. */
   extra: readonly ExtraColumn[];
+  /** The same for the old view, which starts with the pay items alone. */
+  extraOld: readonly ExtraColumn[];
   /** Items the reader took out of the grouped table (T-0278 S4). Their amounts stay in the totals. */
   hidden: readonly ItemColumn[];
+  /** Items without an amount in the run have no column (T-0278 S8). */
+  hideEmpty: boolean;
   /** Lower rows in the grouped table, for more people on one screen. */
   dense: boolean;
   /** Null = by employee number, as the server sends them. */
@@ -43,12 +51,16 @@ export interface TableView {
 }
 
 /** The columns the reader may add to the grouped table. */
-export const EXTRA_COLUMNS = ['jobTitle', 'department', 'location', 'nationality', 'hireDate', 'payment', 'code', 'employmentKind', 'workDays', 'gross', 'employer', 'diff'] as const;
+export const EXTRA_COLUMNS = ['jobTitle', 'department', 'location', 'nationality', 'hireDate', 'payment', 'code', 'employmentKind', 'workDays', 'gross', 'cost', 'employer', 'diff', 'payslip'] as const;
 export type ExtraColumn = (typeof EXTRA_COLUMNS)[number];
 export const isExtraColumn = (id: unknown): id is ExtraColumn => (EXTRA_COLUMNS as readonly unknown[]).includes(id);
-const DEFAULT_EXTRA: readonly ExtraColumn[] = [];
+/** On from the start in the new view: what is not under the name already, how he is paid, his payslip, and the pinned summary. */
+const DEFAULT_EXTRA: readonly ExtraColumn[] = ['jobTitle', 'hireDate', 'nationality', 'location', 'employmentKind', 'workDays', 'employer', 'payment', 'payslip', 'gross', 'cost'];
 
-export const DEFAULT_VIEW: TableView = { design: 'new', layout: 'grouped', columns: AMOUNT_COLUMNS, extra: DEFAULT_EXTRA, hidden: [], dense: false, sort: null };
+export const DEFAULT_VIEW: TableView = { design: 'new', layout: 'grouped', columns: AMOUNT_COLUMNS, extra: DEFAULT_EXTRA, extraOld: [], hidden: [], hideEmpty: false, dense: false, sort: null };
+
+/** What is added to the table in the look it has now. */
+export const extraOf = (view: Pick<TableView, 'design' | 'extra' | 'extraOld'>): readonly ExtraColumn[] => (view.design === 'old' ? view.extraOld : view.extra);
 
 export const isItemColumn = (id: string): id is ItemColumn => /^(EARNING|DEDUCTION):\w{1,64}$/.test(id);
 export const isFactColumn = (id: string): id is RowFact => (ROW_FACTS as readonly string[]).includes(id);
@@ -81,7 +93,7 @@ export function nextSort(sort: Sort | null, by: SortBy): Sort | null {
 export function withoutLostSort(view: TableView): TableView {
   const by = view.sort?.by;
   if (!by || by === 'employee') return view;
-  const lost = view.layout === 'compact' ? !view.columns.includes(by) : isItemColumn(by) ? view.hidden.includes(by) : isExtraColumn(by) && !view.extra.includes(by);
+  const lost = view.layout === 'compact' ? !view.columns.includes(by) : isItemColumn(by) ? view.hidden.includes(by) : isExtraColumn(by) && !extraOf(view).includes(by);
   return lost ? { ...view, sort: null } : view;
 }
 
@@ -184,24 +196,33 @@ export function loadView(who: string | undefined): TableView {
       layout?: unknown;
       columns?: unknown;
       extra?: unknown;
+      extraOld?: unknown;
       hidden?: unknown;
+      hideEmpty?: unknown;
       dense?: unknown;
       sort?: Partial<Sort> | null;
     } | null;
     const design: TableDesign = stored?.design === 'old' ? 'old' : 'new';
     // Chosen before T-0235 there was no layout: everybody starts with the grouped table once.
     const layout: TableLayout = stored?.layout === 'compact' ? 'compact' : 'grouped';
-    // Stored before slice 2 there was no choice for the grouped table: it starts with the standard one.
-    const extra = Array.isArray(stored?.extra) ? [...new Set(stored.extra.filter(isExtraColumn))] : DEFAULT_EXTRA;
+    const extrasOf = (list: unknown) => (Array.isArray(list) ? [...new Set(list.filter(isExtraColumn))] : null);
+    const chosen = extrasOf(stored?.extra);
+    // Stored before T-0278 S8 (no `extraOld`) nobody had turned the new standard columns off: they are added to his own.
+    const before = !Array.isArray(stored?.extraOld);
+    const extra = chosen ? (before ? [...DEFAULT_EXTRA, ...chosen.filter((id) => !DEFAULT_EXTRA.includes(id))] : chosen) : DEFAULT_EXTRA;
+    const extraOld = extrasOf(before ? stored?.extra : stored?.extraOld) ?? [];
+    const hideEmpty = stored?.hideEmpty === true;
     const hidden = Array.isArray(stored?.hidden) ? [...new Set(stored.hidden.filter((id): id is ItemColumn => typeof id === 'string' && isItemColumn(id)))] : [];
     const dense = stored?.dense === true;
-    if (!Array.isArray(stored?.columns)) return { ...DEFAULT_VIEW, design, layout, extra, hidden, dense };
+    if (!Array.isArray(stored?.columns)) return { ...DEFAULT_VIEW, design, layout, extra, extraOld, hidden, hideEmpty, dense };
     const by = stored.sort?.by;
     return {
       design,
       layout,
       extra,
+      extraOld,
       hidden,
+      hideEmpty,
       dense,
       columns: [...new Set(stored.columns.filter(isColumn))],
       sort: by === 'employee' || isColumn(by) ? { by, down: stored.sort?.down === true } : null,
@@ -214,7 +235,7 @@ export function loadView(who: string | undefined): TableView {
 export function saveView(who: string | undefined, view: TableView): void {
   if (!who) return;
   try {
-    window.localStorage.setItem(viewKey(who), JSON.stringify({ design: view.design, layout: view.layout, columns: view.columns.filter(isColumn), extra: view.extra.filter(isExtraColumn), hidden: view.hidden.filter(isItemColumn), dense: view.dense, sort: view.sort }));
+    window.localStorage.setItem(viewKey(who), JSON.stringify({ design: view.design, layout: view.layout, columns: view.columns.filter(isColumn), extra: view.extra.filter(isExtraColumn), extraOld: view.extraOld.filter(isExtraColumn), hidden: view.hidden.filter(isItemColumn), hideEmpty: view.hideEmpty, dense: view.dense, sort: view.sort }));
   } catch {
     // Without storage the choice lasts as long as the page.
   }

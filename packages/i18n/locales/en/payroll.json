@@ -3153,15 +3153,29 @@
       "employee": "Employee details",
       "facts": "More details",
       "fixedPay": "Salary and allowances",
+      "salary": "Salary",
+      "allowances": "Allowances",
       "earnings": "Salary and allowances",
       "additions": "Additions",
       "deductions": "Deductions",
-      "extra": "Other details",
+      "loans": "Loans",
+      "insurance": "Social insurance",
+      "payInfo": "Payment details",
+      "extra": "Other",
       "payment": "Pay summary"
     },
     "col": {
-      "deductionTotal": "Total deductions"
+      "deductionTotal": "Total deductions",
+      "deductionHolds": "with loans and insurance",
+      "allowanceTotal": "Total allowances",
+      "gross": "Gross pay",
+      "net": "Net pay",
+      "netOld": "Net pay",
+      "cost": "Company cost",
+      "payslip": "Payslips",
+      "phone": "Phone allowance"
     },
+    "payslipOpen": "View",
     "foot": {
       "people_one": "1 employee",
       "people_other": "{{count}} employees",
@@ -3640,6 +3654,7 @@
     }
   },
   "tools": {
+    "columnsFailed": "The names of the company's own items couldn't be loaded, so columns of items without an amount in this run may be missing. The amounts shown are correct.",
     "cancel": "Cancel",
     "more": "More table options",
     "moreColumns": "More details",
@@ -3653,6 +3668,9 @@
       "pay": "Pay details",
       "payHint": "Choose the pay items shown in the table",
       "payTotals": "The amount of a hidden item stays in the totals and the net.",
+      "hideEmpty": "Hide empty columns",
+      "hideEmptyHint": "An item nobody has an amount of in this run gets no column.",
+      "incomplete": "The company may have more items without an amount in this run. Your access does not show them.",
       "summary": "Salary summary",
       "reset": "Reset the table",
       "save": "Save changes"
@@ -3683,6 +3701,7 @@
       "excelAll": "Excel file of the whole run ({{n}})",
       "excelShown": "Excel file of those shown only ({{n}})",
       "contents": "The file has the columns the table shows now.",
+      "noEmpty": "Items without an amount in this run are not in the file.",
       "lacks": "The file cannot hold these columns: {{names}}.",
       "report": "Report for print or PDF",
       "doneWhole": "The file is of the whole run, not only of those shown.",

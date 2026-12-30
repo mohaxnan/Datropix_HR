@@ -76,30 +76,34 @@ describe('the grouped table (wide screen, the default)', () => {
     page.show();
     const grid = await table();
     const [bandRow, columnRow] = grid.getAllByRole('row');
-    // The salary and the additions are the server's groups (slice 3): a band and a total each.
-    await waitFor(() => expect(within(bandRow!).getAllByRole('columnheader').slice(1).map((cell) => cell.textContent)).toEqual(['الراتب والبدلات', 'الإضافات', 'الخصومات', 'ملخص الراتب']));
+    await waitFor(() =>
+      expect(within(bandRow!).getAllByRole('columnheader').slice(1).map((cell) => cell.textContent)).toEqual([
+        'معلومات إضافية', 'الراتب', 'البدلات', 'الإضافات', 'الخصومات', 'السلف', 'التأمينات', 'معلومات الدفع', 'أخرى', 'ملخص الرواتب',
+      ]),
+    );
     const bands = within(bandRow!).getAllByRole('columnheader').slice(1);
     bands.forEach((cell) => expect(cell).toHaveAttribute('scope', 'colgroup'));
     // The employee has a band and a head of his own; every other head is under exactly one band.
     expect(within(bandRow!).getAllByRole('columnheader')[0]).toHaveTextContent('بيانات الموظف');
     const [employee, ...heads] = within(columnRow!).getAllByRole('columnheader').map((cell) => cell.textContent);
     expect(employee).toBe('اسم الموظف');
-    expect(bands.reduce((sum, cell) => sum + Number(cell.getAttribute('colspan')), 0)).toBe(heads.length);
     const spans = bands.map((cell) => Number(cell.getAttribute('colspan')));
-    const under = (band: number) => {
+    expect(spans.reduce((sum, span) => sum + span, 0)).toBe(heads.length);
+    const under = (title: string) => {
+      const band = bands.findIndex((cell) => cell.textContent === title);
       const start = spans.slice(0, band).reduce((sum, span) => sum + span, 0);
       return heads.slice(start, start + spans[band]!);
     };
-    const [fixed, additions, deductions] = [under(0), under(1), under(2)];
-    expect(fixed[0]).toBe('الراتب الأساسي');
-    expect(fixed).toContain('بدل النقل');
-    expect(fixed.at(-1)).toBe('إجمالي الراتب');
-    expect(additions).toContain('مكافأة');
-    expect(additions.at(-1)).toBe('إجمالي الإضافات');
-    expect(deductions.some((head) => /التأمينات/.test(head ?? ''))).toBe(true);
-    expect(deductions.at(-1)).toBe('إجمالي الخصومات');
-    // The net stands last, alone (T-0278 S2).
-    expect(under(3)).toEqual(['الصافي']);
+    expect(under('الراتب')).toContain('الراتب الأساسي');
+    expect(under('البدلات')).toEqual(expect.arrayContaining(['بدل السكن', 'بدل الاتصال']));
+    expect(under('البدلات').at(-1)).toBe('إجمالي البدلات');
+    expect(under('الإضافات')).toEqual(expect.arrayContaining(['مكافأة', 'العمل الإضافي']));
+    expect(under('الإضافات').at(-1)).toBe('إجمالي الإضافات');
+    // What the total of the deductions holds besides its own band is said under its name.
+    expect(under('الخصومات').at(-1)).toMatch(/^إجمالي الخصومات/);
+    expect(under('التأمينات')).toHaveLength(2);
+    // The summary stands last: gross, net and what it costs the company.
+    expect(under('ملخص الرواتب')).toEqual(['الراتب الإجمالي', 'الراتب الصافي', 'التكلفة على المنشأة']);
     // Every row of the body and the total has one cell per head, plus the employee.
     const widths = grid.getAllByRole('row').slice(2).map((row) => row.children.length);
     expect(new Set(widths)).toEqual(new Set([heads.length + 1]));
@@ -115,11 +119,14 @@ describe('the grouped table (wide screen, the default)', () => {
     const amount = (halalas: number, column: string) => new RegExp(`^${formatSar(halalas).replace(/[.]/g, '\\.')}.*${column}`);
     expect(row.getByRole('button', { name: amount(slip.deduction_amount, 'إجمالي الخصومات') })).toBeInTheDocument();
     expect(row.getByRole('button', { name: amount(25_000, 'إجمالي الإضافات') })).toBeInTheDocument();
-    expect(row.getByRole('button', { name: amount(slip.gross_amount - 25_000, 'إجمالي الراتب') })).toBeInTheDocument();
-    // An item without a column yet is added in the total; the bonus has its own "+" in its column.
+    const basic = slip.lines.find((line) => line.code === 'BASIC')!.amount;
+    expect(row.getByRole('button', { name: amount(slip.gross_amount - 25_000 - basic, 'إجمالي البدلات') })).toBeInTheDocument();
+    expect(row.getByRole('button', { name: amount(slip.gross_amount, 'الراتب الإجمالي') })).toBeInTheDocument();
+    // Every item has its own "+" in its column; an item of another kind is added in the total. Hours have their column.
     const additionsCell = row.getByRole('button', { name: amount(25_000, 'إجمالي الإضافات') }).closest('td')!;
-    expect(additionsCell.querySelectorAll('[data-add="ADDITION"], [data-add="OVERTIME"]')).toHaveLength(2);
-    expect(row.getAllByRole('cell').flatMap((cell) => [...cell.querySelectorAll('[data-add="ADDITION"]')])).toHaveLength(2);
+    expect(additionsCell.querySelectorAll('[data-add="ADDITION"]')).toHaveLength(1);
+    expect(additionsCell.querySelector('[data-add="OVERTIME"]')).toBeNull();
+    expect(row.getAllByRole('cell').flatMap((cell) => [...cell.querySelectorAll('[data-add="OVERTIME"]')])).toHaveLength(1);
 
     const region = screen.getByRole('region', { name: 'إجماليات المسير' });
     const tile = (key: string) => region.querySelector(`[data-tile="${key}"]`)?.textContent;
@@ -147,8 +154,6 @@ describe('the grouped table (wide screen, the default)', () => {
     who = page.person.id;
     const { user } = page.show();
     const grid = await table();
-    // The gross is a column on request.
-    await toggleColumns(user, 'إجمالي الاستحقاقات');
     const region = screen.getByRole('region', { name: 'إجماليات المسير' });
     const tile = (key: string) => region.querySelector(`[data-tile="${key}"]`)?.textContent;
     await showNet(user);
@@ -159,32 +164,38 @@ describe('the grouped table (wide screen, the default)', () => {
 
     await waitFor(() => expect(grid.getByRole('columnheader', { name: 'إجمالي الإضافات' })).toBeInTheDocument());
     const cellOf = (row: HTMLElement, column: string) => {
-      const index = within(grid.getAllByRole('row')[1]!).getAllByRole('columnheader').findIndex((head) => head.textContent === column);
+      const index = within(grid.getAllByRole('row')[1]!).getAllByRole('columnheader').findIndex((head) => head.textContent!.startsWith(column));
       return row.children[index]!.textContent;
     };
     const mine = grid.getByRole('row', { name: new RegExp(page.person.full_name_ar) });
-    expect(cellOf(mine, 'إجمالي الراتب')).toContain(formatSar(ROW.fixed_pay));
+    const basicOf = (lines: readonly PayLine[]) => lines.filter(({ code }) => code === 'BASIC').reduce((sum, { amount }) => sum + amount, 0);
+    const own = page.slips.find((one) => one.employee_id === page.person.id)!;
+    // The allowances are the server's fixed pay without the basic salary; the cost its net and the employer's share.
+    expect(cellOf(mine, 'إجمالي البدلات')).toContain(formatSar(ROW.fixed_pay - basicOf(own.lines)));
+    expect(cellOf(mine, 'التكلفة على المنشأة')).toContain(formatSar(ROW.net + ROW.employer));
     expect(cellOf(mine, 'إجمالي الإضافات')).toContain(formatSar(ROW.additions));
-    expect(cellOf(mine, 'إجمالي الاستحقاقات')).toContain(formatSar(ROW.gross));
+    expect(cellOf(mine, 'الراتب الإجمالي')).toContain(formatSar(ROW.gross));
     expect(cellOf(mine, 'إجمالي الخصومات')).toContain(formatSar(ROW.deductions));
     // The whole run: the total row is the server's own sum.
     const last = grid.getAllByRole('row').at(-1)!;
-    expect(cellOf(last, 'إجمالي الراتب')).toContain(formatSar(RUN.fixed_pay));
+    expect(cellOf(last, 'التكلفة على المنشأة')).toContain(formatSar(RUN.net + RUN.employer));
     expect(cellOf(last, 'إجمالي الإضافات')).toContain(formatSar(RUN.additions));
-    expect(cellOf(last, 'إجمالي الاستحقاقات')).toContain(formatSar(RUN.gross));
+    expect(cellOf(last, 'الراتب الإجمالي')).toContain(formatSar(RUN.gross));
     expect(cellOf(last, 'إجمالي الخصومات')).toContain(formatSar(RUN.deductions));
   });
 
-  it('a reader with the payroll right only adds the employee\'s department and job title from the payslip list', async () => {
+  it('a reader with the payroll right only sees the employee\'s facts from the payslip list', async () => {
     const page = await setup();
     const { user } = page.show(READER);
     await table();
-    await toggleColumns(user, 'القسم', 'المسمى الوظيفي', 'الجنسية');
+    expect((await table()).getByRole('columnheader', { name: 'الجنسية' })).toBeInTheDocument();
+    const before = Number((await table()).getByRole('columnheader', { name: 'معلومات إضافية' }).getAttribute('colspan'));
+    await toggleColumns(user, 'القسم');
     const grid = await table();
-    expect(grid.getByRole('columnheader', { name: 'معلومات إضافية' })).toHaveAttribute('colspan', '3');
+    expect(grid.getByRole('columnheader', { name: 'معلومات إضافية' })).toHaveAttribute('colspan', String(before + 1));
     const row = within(grid.getByRole('row', { name: new RegExp(page.person.employee_code) }));
     const unit = page.db.people.orgUnits.find((one) => one.id === page.person.org_unit_id)?.name_ar;
-    expect(row.getAllByRole('cell')[0]).toHaveTextContent(unit!);
+    expect(row.getAllByRole('cell')[before]).toHaveTextContent(unit!);
   });
 
   it('the compact table is one press away, and each person keeps his choice', async () => {
@@ -222,10 +233,12 @@ describe('the grouped table (wide screen, the default)', () => {
     const { user, unmount } = page.show();
     await table();
     await customise(user);
-    // Nothing is added at first: the table is the items of the run (T-0278 S2).
-    expect(screen.getByRole('checkbox', { name: 'طريقة الدفع' })).not.toBeChecked();
+    // What the rows carry is a column at first, except what the name cell says already and last month.
+    expect(screen.getByRole('checkbox', { name: 'طريقة الدفع' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'القسم' })).not.toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'الفرق عن الشهر السابق' })).not.toBeChecked();
     // They stand in the order they were ticked.
+    for (const name of ['الجنسية', 'المسمى الوظيفي', 'تاريخ الانضمام', 'الموقع أو الفرع', 'نوع الوظيفة']) await user.click(screen.getByRole('checkbox', { name }));
     await user.click(screen.getByRole('checkbox', { name: 'القسم' }));
     await user.click(screen.getByRole('checkbox', { name: 'المسمى الوظيفي' }));
     // Nothing moves before it is saved.
@@ -243,7 +256,7 @@ describe('the grouped table (wide screen, the default)', () => {
     // Every row still has one cell per head.
     const heads = within(columnRow!).getAllByRole('columnheader').length;
     expect(new Set(grid.getAllByRole('row').slice(2).map((one) => one.children.length))).toEqual(new Set([heads]));
-    expect(JSON.parse(window.localStorage.getItem(viewKey('member-1'))!).extra).toEqual(['department', 'jobTitle']);
+    expect(JSON.parse(window.localStorage.getItem(viewKey('member-1'))!).extra.slice(-2)).toEqual(['department', 'jobTitle']);
     unmount();
 
     page.show();
@@ -257,9 +270,10 @@ describe('the grouped table (wide screen, the default)', () => {
     const diff = { name: 'الفرق عن الشهر السابق' };
     expect(screen.queryByRole('columnheader', diff)).toBeNull();
     await toggleColumns(user, diff.name);
-    // Before the net it belongs to, which stays last.
+    // Before the summary, which stays last.
     const heads = within((await table()).getAllByRole('row')[1]!).getAllByRole('columnheader').map((cell) => cell.textContent);
-    expect(heads.slice(-2)).toEqual([diff.name, 'الصافي']);
+    expect(heads.indexOf(diff.name)).toBeGreaterThan(-1);
+    expect(heads.indexOf(diff.name)).toBeLessThan(heads.length - 3);
     await toggleColumns(user, diff.name);
     expect(screen.queryByRole('columnheader', diff)).toBeNull();
     unmount();
@@ -456,21 +470,22 @@ describe('the model', () => {
     ]);
     // What the reader adds: facts first, amounts before the net; the gross is not said twice.
     expect(groupedColumns(items, ['department', 'gross', 'diff', 'payment']).map(({ band, columns }) => [band, columns.length])).toEqual([
-      ['facts', 2],
+      ['facts', 1],
       ['earnings', 3],
       ['deductions', 3],
+      ['payInfo', 1],
       ['extra', 1],
       ['payment', 1],
     ]);
   });
 
   it('what can be added: the facts the rows carry, the gross unless it is a column, and last month unless there is none', () => {
-    expect(extraOffered(['department', 'jobTitle', 'nationality', 'payment', 'workDays'], true)).toEqual(['jobTitle', 'department', 'nationality', 'payment', 'workDays', 'gross', 'employer', 'diff']);
-    // A server that sends no facts and no groups: only last month.
-    expect(extraOffered([], true, false)).toEqual(['diff']);
+    expect(extraOffered(['department', 'jobTitle', 'nationality', 'payment', 'workDays'], true)).toEqual(['jobTitle', 'department', 'nationality', 'payment', 'workDays', 'gross', 'cost', 'employer', 'diff', 'payslip']);
+    // A server that sends no facts and no groups: only last month and the way to the payslip.
+    expect(extraOffered([], true, false)).toEqual(['diff', 'payslip']);
     // Not known yet: the place stays; known to have no month before: gone.
-    expect(extraOffered(['workDays'], null, false)).toEqual(['workDays', 'diff']);
-    expect(extraOffered(['workDays'], false, false)).toEqual(['workDays']);
+    expect(extraOffered(['workDays'], null, false)).toEqual(['workDays', 'diff', 'payslip']);
+    expect(extraOffered(['workDays'], false, false)).toEqual(['workDays', 'payslip']);
   });
 
   it('the approval request is read while the run waits, after it is decided, or when it came back; never for a draft or a run never sent', () => {
@@ -485,8 +500,7 @@ describe('the model', () => {
       ['fixedPay', ['EARNING:BASIC', 'fixedPay']],
       ['additions', ['EARNING:OVERTIME', 'additionTotal']],
       ['deductions', ['DEDUCTION:LOAN_INSTALLMENT', 'DEDUCTION:GOSI_EMPLOYEE', 'deductionTotal']],
-      ['extra', ['gross']],
-      ['payment', ['net']],
+      ['payment', ['gross', 'net']],
     ]);
   });
 
@@ -504,13 +518,41 @@ describe('the model', () => {
     expect(groupedItems(slips, order.map(({ group, ...rest }) => (rest.code === 'BONUS' ? rest : { ...rest, group }))).split).toBeNull();
   });
 
-  it('a total cell is always an amount the server sent', () => {
+  it('the new look: every group of its own, in the approved order; the old look keeps its three', () => {
+    const items2 = {
+      earnings: [],
+      deductions: ['ABSENCE', 'GOSI_EMPLOYEE', 'LOAN_INSTALLMENT', 'NAME_ab'].map((code) => ({ code, kind: 'DEDUCTION' as const })),
+      split: {
+        fixedPay: ['BASIC', 'HOUSING', 'TRANSPORT', 'JOINER_DIFFERENCE_BASIC'].map((code) => ({ code, kind: 'EARNING' as const })),
+        additions: ['OVERTIME', 'BONUS'].map((code) => ({ code, kind: 'EARNING' as const })),
+      },
+    };
+    const added = ['jobTitle', 'workDays', 'employer', 'payment', 'payslip', 'gross', 'cost'] as const;
+    expect(groupedColumns(items2, added, [], 'new').map(({ band, columns }) => [band, columns])).toEqual([
+      ['facts', ['jobTitle']],
+      ['salary', ['workDays', 'EARNING:BASIC', 'EARNING:JOINER_DIFFERENCE_BASIC']],
+      ['allowances', ['EARNING:HOUSING', 'EARNING:TRANSPORT', 'allowanceTotal']],
+      ['additions', ['EARNING:OVERTIME', 'EARNING:BONUS', 'additionTotal']],
+      ['deductions', ['DEDUCTION:ABSENCE', 'DEDUCTION:NAME_ab', 'deductionTotal']],
+      ['loans', ['DEDUCTION:LOAN_INSTALLMENT']],
+      ['insurance', ['DEDUCTION:GOSI_EMPLOYEE', 'employer']],
+      ['payInfo', ['payment']],
+      ['extra', ['payslip']],
+      ['payment', ['gross', 'net', 'cost']],
+    ]);
+    expect(groupedColumns(items2, []).map(({ band }) => band)).toEqual(['fixedPay', 'additions', 'deductions', 'payment']);
+  });
+
+  it('a total cell is an amount the server sent, or two of its sums together', () => {
     const sums = { fixed_pay: 7, additions: 3, gross: 10, deductions: 4, net: 6, employer: 1 };
-    const slip = { gross_amount: 99, deduction_amount: 98 };
-    expect(TOTAL_COLUMNS.map((id) => totalAmount(id, slip, sums))).toEqual([7, 3, 10, 4, 1]);
+    const slip = { gross_amount: 99, deduction_amount: 98, lines: [{ code: 'BASIC', kind: 'EARNING', amount: 5 }, { code: 'HOUSING', kind: 'EARNING', amount: 2 }] as PayLine[] };
+    expect(TOTAL_COLUMNS.map((id) => totalAmount(id, slip, sums))).toEqual([7, 3, 10, 4, 1, 2, 7]);
     // Without the groups only the payslip's own figures are known.
-    expect(TOTAL_COLUMNS.map((id) => totalAmount(id, slip, undefined))).toEqual([undefined, undefined, 99, 98, undefined]);
-    expect(TOTAL_COLUMNS.map((id) => groupTotal(id, sums))).toEqual([7, 3, 10, 4, 1]);
+    expect(TOTAL_COLUMNS.map((id) => totalAmount(id, slip, undefined))).toEqual([undefined, undefined, 99, 98, undefined, undefined, undefined]);
+    expect(TOTAL_COLUMNS.map((id) => groupTotal(id, sums))).toEqual([7, 3, 10, 4, 1, undefined, 7]);
+    // The lines were not sent: the allowances are not known, and never shown as nothing.
+    expect(groupTotal('allowanceTotal', sums, [])).toBeUndefined();
+    expect(groupTotal('allowanceTotal', { ...sums, fixed_pay: 0 }, [])).toBe(0);
     // Another run's columns give no sums for this one.
     expect(runGroupTotals({ run_id: 'a', totals: sums }, 'b')).toBeNull();
     expect(runGroupTotals({ run_id: 'a', totals: sums }, 'a')).toBe(sums);

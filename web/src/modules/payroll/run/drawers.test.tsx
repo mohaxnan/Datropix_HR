@@ -652,7 +652,7 @@ describe('adding in the column of an item', () => {
     const { user } = api.show();
     const row = await api.row(1);
     const pluses = row.getAllByRole('button', { name: /^أضف:/ }).map((one) => one.textContent!);
-    expect(pluses.some((text) => /مخالف|جزاء|التأمينات/.test(text))).toBe(false);
+    expect(pluses.some((text) => /جزاء|التأمينات|قسط|الغياب|المرضية/.test(text))).toBe(false);
     await user.click(row.getByRole('button', { name: /^أضف: إضافة أخرى/ }));
     const form = await drawer(/^إضافة: إضافة أخرى/);
     await user.type(form.getByLabelText(/^المبلغ/), '10');
@@ -663,7 +663,7 @@ describe('adding in the column of an item', () => {
     await user.click(form.getByRole('button', { name: 'إضافة إلى المسير' }));
     await waitFor(() => expect(api.db.entries.at(-1)).toMatchObject({ code: 'OTHER_ADDITION', note: 'ندوة الرياض' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await user.click(row.getByRole('button', { name: /^أضف: حسم أيام عمل/ }));
+    await user.click(row.getByRole('button', { name: /^أضف: خصم أيام عمل/ }));
     const days = within(await screen.findByRole('dialog'));
     await user.type(days.getByLabelText(/^عدد أيام العمل/), '2');
     await user.type(days.getByLabelText(/^السبب/), 'غياب بلا عذر');
