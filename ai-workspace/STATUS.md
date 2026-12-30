@@ -3,7 +3,7 @@
 > Only claude-orch edits this file (after every phase change, assignment change, or Owner decision).
 > Every other file links here instead of repeating the current phase.
 
-**Last updated:** 2026-12-30 by claude-orch (merged since 12-29: people and amounts, entry history #966, loans in the run #971, #972, #975, #979, landing page #973, run tools #974, salary from a date #970, payroll settings menu and groups #976, #977, edit salary from the run #978, joiner difference #980, side menu #981, payroll settings and pay groups #983 to #990)
+**Last updated:** 2026-12-30 by claude-orch (merged since 12-29: people and amounts, entry history #966, loans in the run #971, #972, #975, #979, landing page #973, run tools #974, salary from a date #970, payroll settings menu and groups #976, #977, edit salary from the run #978, joiner difference #980, side menu #981, payroll settings and pay groups #983 to #993)
 **Project location:** `~/dev/Datropix_HR` on the Owner's Mac since 2026-12-27 (before: `C:\dev\Datropix_HR`) (outside any cloud-synced folder). Private companion repo: see PRIVATE-REPO.md.
 
 ---
@@ -92,18 +92,20 @@ First of all, check item 1 (CI on main).
    one part that changed everywhere. His standing order of 2026-12-30: whatever exists in the live reference is approved; we find the gaps ourselves, page by page.
    Weekly limit this week 85 %, orderly stop from 83 %. Merged on 2026-12-30: all columns of the run (#983), approvers and managers of a pay group (#984), payroll settings
    home and pay components (#985), roles in a pay group (#988, with #986), data, people and sharing of a pay group (#987 server, #989 web), pay items as data (#990, server).
-   In this order after the reset:
-   - Web of the pay items (add, edit, on / off, delete) on the contract of #990; then the old PATCH of the names goes.
-   - Run table: info sign on the headers, chip and dashes for a person whose service ended, and the server parts of `reports/issues/2026-12-30_run-table-columns-server-parts.md`.
-   - Server parts of `reports/issues/2026-12-30_payroll-settings-element-list.md` in its order: attendance rules per group, loan types and payout, formulas; cut-off day (T-0250 S2)
-     as its own slice with money tests.
-   - What a group role still cannot read (`reports/issues/2026-12-30_group-roles-server-parts.md`): names of the legal entities, people before the first calculation, own guard on a saved move.
-   - q979-7, then q980-2 and q980-3. Nobody sets OWN_LINES before both are merged.
-   - T-0279 S3: loans in the employee file with guarantors, new loan, settlement (private cheat sheet of 2026-12-30).
-   - The approved words on the server (q979-9, q983-3), upload month and last upload (q974-10, -11), landing search by employee, several loan changes in one call.
-   - T-0280 S3 to S5, the phone table (rr30-2), joiner back pay and the raise inside a month (q970-10, -15), q953-2 with its corrections.
-   Demo: main at 1816651b2 (with #989, without #990), migration 0128. Tested there with real saves on 2026-12-30 and set back: pay day, approvers in order with a refusal,
-   an accountant who sees only his group, moving people with a saved move, the loan cap. Not saved there: deduction switches, a new insurance rate.
+   Also merged that day: screen of the pay items (#992), details of the run table (#993). Closed on the Owner's word on 2026-12-30 in the evening.
+   **Way of working from 2027-01-02:** one page of the reference at a time, copied whole (screen and server together, every form, menu and rule), then a side-by-side table and a
+   real-server save; only then the next page, and only then "ready". First read everything claude-jisr has delivered (private repo) and account for each point as built or not.
+   - **Page 1, pay components, all five tabs:** formulas (amend ADR-0018 first: the reference uses a condition and day variables), editing the housing allowance, loan types with the
+     way of paying out, attendance rules per group, other expenses. Build sheet: private, named in orch's notes.
+   - **Page 2, run table:** server part T-0278 S10 is draft PR #994 (no migration, next free is 0130). Before merge: its CI in full (most payroll
+     database tests were not run on the Mac), an independent review, and claude-security on the masked account and ID. Then its web part.
+   - **Page 3, pay group settings:** cut-off day (T-0250 S2) with money tests, pictures, filter; `reports/issues/2026-12-30_group-roles-server-parts.md`.
+   - **Page 4, settlements and end of service.**
+   - Beside them, small and first when they touch the page in work: q979-7; q980-2 and q980-3 (nobody sets OWN_LINES before both are merged); T-0279 S3 loans in the employee file;
+     q974-10, -11; the phone table (rr30-2); joiner back pay and the raise inside a month (q970-10, -15); q953-2 with its corrections.
+   Demo: main at 2ae2263f7, migration 0129. Tested there with real saves on 2026-12-30 and set back: pay day, approvers in order with a refusal, an accountant who sees only his
+   group, moving people with a saved move, the loan cap, a pay item added, edited, stopped and deleted. Not tested there: deduction switches, a new insurance rate, the chip of an
+   ended person. The December run of Jeddah shows a refusal by an approver: that is from the test.
    Scope = the acceptance list named in the cards. A slice gets a run against the real server before the Owner sees it in the demo. Items 1–8 follow, or run beside it only where
    they do not touch the payroll or loan files.
 1. Check that CI on main passed in full on its last commit.

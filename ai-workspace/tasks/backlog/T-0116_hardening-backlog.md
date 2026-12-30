@@ -4260,5 +4260,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q989-5 (claude-web; low): the add panel closed after a partial try does not name the people left out.
   - q988-4 (claude-web): `EmployeeEntryDialog.tsx` creates a month by legal entity, so for a person of another group it makes the run of the main group (same fault as q988-1).
   - q990-5 (claude-backend): a stored correction reads the name of an allowance from the list each time; a later rename changes its words. Keep the name with the correction.
+  - q993-4 (claude-web; low): "in every case at least one day is paid" should say: whoever has a contract in the month.
+  - q992-5, q992-6 and `/payroll/names` on the old route: rows in the T-0280 card.
 - perf-1 (claude-devops): "release build + perf" is red on main since 2026-12-28: the bench gets 429 at `GET /v1/letters/{letter}/pdf`, call 28 of 50 (our own rate limit). Fix
   `.github/scripts/api-bench.mjs` (pace the calls), not the limit.
