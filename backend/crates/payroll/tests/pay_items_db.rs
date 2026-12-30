@@ -554,6 +554,19 @@ async fn only_an_unused_item_of_the_company_is_deleted() {
         .await
         .unwrap();
     delete(&w, &free).await.unwrap();
+    // The database says the same without the service.
+    let outdoor = give(&w, w.people[1], "بدل طبيعة عمل", 5_000).await.unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let error = sqlx::query("DELETE FROM payroll_allowances WHERE code = $1")
+        .bind(&outdoor.code)
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("23503")
+    );
+    drop(tx);
     // Used: also when the employee's row is gone and only a payslip still has it.
     let phone = give(&w, w.people[0], "بدل الهاتف", 5_000).await.unwrap();
     let item = read(&w, Allowance, &phone.code).await;

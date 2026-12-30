@@ -173,6 +173,24 @@ version of the insurance rates.
    0129 does not change for that: names and codes stay the company's, so the same item is one column and one line in every group. When the
    difference between groups is known, a later migration adds a table of (pay group, kind, code) that holds only what differs. The lines that
    the calculation makes from attendance (overtime, lateness, absence ...) are not items: their switches stay in the attendance rules.
+16. One code is one item with one name. Until now two employees could have two names for one code; the run and the salary page now show the
+   name of the list (for TRANSPORT the printed one), payslips calculated before keep their words. No foreign key from the employees' rows: two
+   triggers under the lock that already gives out the codes make the item and keep it (the way of `payroll_entry_names`).
+
+| Element list | Now on the server |
+|---|---|
+| D4, D5 | TRANSPORT and COMMISSION_ALLOWANCE are ready allowances in section FIXED, with a switch. Both start switched on |
+| D6 | Names and description editable; way of working out is shown (`calculation`: FIXED_AMOUNT). BASIC, HOUSING and OTHER are read only, without a description |
+| D7, D8 | The list exists, `createPayItem` adds to it: Arabic name, English name, description |
+| D9 | Not built (T-0251 S5); the item's `id` is there for it |
+| F4, F8 | Description for every addition and deduction, ready or own |
+| F5 | `createPayItem`, before the first entry; a deduction states its legal basis |
+| F9 | `deletePayItem`, only while unused |
+| F11 | Ready types switched off and on |
+
+Checked with every row of the live page (scratch test, not in the repo): all allowances, additions and variable deductions are storable with both
+names, description and state, except two variable deductions called like lines the calculation writes itself (absence, social insurance):
+RESERVED_NAME, the rule of T-0180. A company that brings such a row gives it another name. The formula of basic salary and housing is not storable.
 
 **Rows left by the review of #985**
 

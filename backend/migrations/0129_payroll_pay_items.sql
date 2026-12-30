@@ -3,12 +3,14 @@
 --
 -- (1) payroll_allowances (new): one row per allowance code of a company, its two names, a description, whether it is still
 --     offered. Until now the "list" was whatever codes the employees' rows (payroll_pay_components, 0020) carried. Those rows
---     keep their amounts, dates and own names; each now points to its item by (tenant_id, code). How an item is worked out is
+--     keep their amounts, dates and own names; each belongs to its item by (tenant_id, code). How an item is worked out is
 --     a fixed amount per employee; a formula (T-0251 S5, ADR-0018) refers to the item by its id.
 --     Backfill: every code in use becomes an item with the name the run table shows for it today, the newest one. TRANSPORT is
 --     printed with the name of the system, so its item gets that name.
 --     payroll_pay_components_item (trigger): a row written with a code that has no item makes the item. This is how the
---     release before this one, which does not know the list, keeps working beside it.
+--     release before this one, which does not know the list, keeps working beside it. payroll_allowances_keep_used (trigger)
+--     refuses to delete an item while a row has its code. Both take the lock under which both releases give out codes, so
+--     every row always has its item. Not a foreign key: a row can never miss its parent, it makes it.
 -- (2) payroll_ready_entry_types (new): what a company changed about a type every company has (BONUS, TRAFFIC_FINE, …): no
 --     longer offered, its own description. No row = as delivered. The types and their names stay in the code.
 -- (3) payroll_entry_names (0041) + description, version. A name that nothing uses can be deleted: DELETE for the api, and a
@@ -17,7 +19,7 @@
 --
 -- No payslip, run, entry or employee's allowance is read by the backfill to be changed, and none is written: amounts stay as
 -- they are. Expand only: the release before reads none of this. While both run, it still offers an item that was switched off.
--- payroll_pay_components is locked for the backfill and the foreign key (one row per allowance of an employee: short).
+-- payroll_pay_components is locked against writes for the backfill and the index (one row per allowance of an employee: short).
 --
 -- Written by claude-backend (card T-0280 S2; 0129 given by claude-orch), claude-db sign-off pending.
 
@@ -79,6 +81,8 @@ LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp
 AS $fn$
 BEGIN
+    -- The lock of `components::hold_allowance_codes`: no item is deleted meanwhile.
+    PERFORM pg_advisory_xact_lock(hashtextextended('pay_components:' || NEW.tenant_id::text, 0));
     INSERT INTO payroll_allowances (tenant_id, code, name_ar, name_en)
     VALUES (NEW.tenant_id, NEW.code,
             CASE NEW.code WHEN 'TRANSPORT' THEN 'بدل النقل' ELSE NEW.name_ar END,
@@ -91,10 +95,24 @@ REVOKE ALL ON FUNCTION payroll_pay_components_item() FROM PUBLIC;
 CREATE TRIGGER payroll_pay_components_item BEFORE INSERT ON payroll_pay_components
     FOR EACH ROW EXECUTE FUNCTION payroll_pay_components_item();
 
-ALTER TABLE payroll_pay_components
-    ADD CONSTRAINT payroll_pay_components_item_fk FOREIGN KEY (tenant_id, code)
-        REFERENCES payroll_allowances (tenant_id, code);
--- For the check of that key when an item is deleted, and for the use of an item.
+CREATE FUNCTION payroll_allowances_keep_used() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $fn$
+BEGIN
+    PERFORM pg_advisory_xact_lock(hashtextextended('pay_components:' || OLD.tenant_id::text, 0));
+    IF EXISTS (SELECT 1 FROM payroll_pay_components AS c
+               WHERE c.tenant_id = OLD.tenant_id AND c.code = OLD.code) THEN
+        RAISE EXCEPTION 'an allowance that was used is stopped, not deleted' USING ERRCODE = '23503';
+    END IF;
+    RETURN OLD;
+END
+$fn$;
+REVOKE ALL ON FUNCTION payroll_allowances_keep_used() FROM PUBLIC;
+CREATE TRIGGER payroll_allowances_keep_used BEFORE DELETE ON payroll_allowances
+    FOR EACH ROW EXECUTE FUNCTION payroll_allowances_keep_used();
+
+-- For that check, and for the use of an item.
 CREATE INDEX payroll_pay_components_code ON payroll_pay_components (tenant_id, code);
 ALTER TABLE payroll_pay_components FORCE ROW LEVEL SECURITY;
 
