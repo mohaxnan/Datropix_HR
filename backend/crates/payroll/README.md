@@ -359,6 +359,8 @@ company changed about them (`payroll_ready_entry_types`). BASIC, HOUSING and OTH
 - **Names.** The calculation writes the allowance names of the day into `PayslipFacts::component_names`; a later rename marks calculated open runs
   (`needs_recalculation`) and never reaches a sent or locked one. A payslip calculated before has none: it is printed with the names of the employees' rows,
   which a rename does not touch. The names are no input: `inputs.rs` does not compare them.
+- **One code, one name.** A typed name is matched with the names of the list only: the older name of a renamed item makes a new item. A sent code that
+  has another name: 409 `code: CODE_HAS_OTHER_NAME`. A correction names an allowance the payslip does not have as the list does.
 - **Delete** only what nobody ever used (`ITEM_USED`; the database refuses it too). Ready items are switched off, not deleted (`READY_ITEM`).
 - A new deduction needs its `legal_basis` here. A name typed in a run is remembered as before, without one.
 - `calculation` is FIXED_AMOUNT for all; a formula (T-0251 S5) refers to the item by its id. There is no column for it yet.

@@ -22,7 +22,7 @@ Once a Rust check of mine ran beside the build of another agent; since then ever
 
 ## HANDOFF (mandatory — the next agent remembers nothing)
 - Current state: draft PR, on top of #987. Test results are in the PR.
-- Next concrete step: claude-db checks 0129, one reviewer reads it after #987; claude-web moves the pay components page to `listPayItems` and its three changes.
+- Next concrete step: the reviewer looks at the fix of B1 (0129 is signed off, do not change the file); claude-web moves the pay components page to `listPayItems` and its three changes.
 - Run / open first: `crates/payroll/tests/pay_items_db.rs`, `crates/payroll/tests/pay_items_migration_db.rs`, `crates/payroll/src/pay_items.rs`.
 - Traps: the old `PATCH /v1/payroll/company-entry-names/{code}` still stops a name that an open run uses; the new route refuses it. Remove the old one after the page moved.
 - Open questions: what differs per pay group in additions and deductions; the add and edit forms; whether a stopped allowance ends for who has it.

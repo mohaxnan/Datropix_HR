@@ -2138,8 +2138,8 @@ async fn an_allowance_needs_no_code_and_no_english_name() {
 }
 
 /// One payslip carries the company's names of its component codes; the list does not. A report
-/// gets one name per code. A code is one item of the company's list (T-0280 S2): the name it has there, not a second one
-/// typed for somebody else.
+/// gets one name per code: the one of the company's list (T-0280 S2), also when it was typed in another spelling for
+/// somebody else.
 #[tokio::test]
 async fn component_names_come_with_one_payslip_and_for_a_report() {
     let w = world().await;
@@ -2147,7 +2147,7 @@ async fn component_names_come_with_one_payslip_and_for_a_report() {
     let hr = caller(&w.hr);
     for (employee, code, name_ar, name_en, from) in [
         (w.saudi, "PHONE", "بدل الجوال", "Mobile allowance", 2025),
-        (w.expat, "PHONE", "بدل الهاتف", "Phone allowance", 2026),
+        (w.expat, "PHONE", "بدل جوال", "Phone allowance", 2026),
         (w.saudi, "FOOD", "بدل طعام", "Food allowance", 2030),
     ] {
         payroll::components::create(

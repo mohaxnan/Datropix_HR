@@ -442,6 +442,48 @@ async fn a_repaired_wage_is_paid_by_the_next_run_as_a_line_that_names_its_month(
     w.db.drop_database().await;
 }
 
+/// q990-3: an allowance that the payslip does not have is named as the company's list names it today.
+#[tokio::test]
+async fn an_allowance_added_by_a_correction_has_the_name_of_the_list() {
+    let w = world().await;
+    let by = caller(&w.hr);
+    let give = async |name_ar: &str, from: i32, to: Option<CivilDate>| {
+        let input = payroll::components::PayComponentInput {
+            code: None,
+            name_ar: name_ar.into(),
+            name_en: None,
+            amount: Money::from_halalas(20_000),
+            effective_from: CivilDate::from_ymd(from, 1, 1).unwrap(),
+            effective_to: to,
+        };
+        payroll::components::create(&w.module, &by, &meta(), w.person, &input)
+            .await
+            .unwrap()
+    };
+    let old = give("بدل الهاتف", 2019, CivilDate::from_ymd(2019, 12, 31)).await;
+    let october = locked(&w, "2026-10").await;
+    let kind = payroll::pay_items::PayItemKind::Allowance;
+    let patch = payroll::pay_items::PayItemPatch {
+        expected_version: 1,
+        name_ar: Some("بدل اتصالات".into()),
+        ..Default::default()
+    };
+    payroll::pay_items::update(&w.module, &by, &meta(), kind, &old.code, &patch)
+        .await
+        .unwrap();
+    assert_eq!(give("بدل اتصالات", 2020, None).await.code, old.code);
+
+    let made = correct(&w, october, PayslipCorrectionDraft::default(), None)
+        .await
+        .unwrap();
+    let stored = now(&w, october, made.id).await;
+    for shown in [&made, &stored] {
+        let line = shown.figures.lines.iter().find(|l| l.code == old.code);
+        assert_eq!(line.unwrap().name_ar, "بدل اتصالات");
+    }
+    w.db.drop_database().await;
+}
+
 #[tokio::test]
 async fn what_he_owes_needs_his_consent_and_is_taken_within_half_the_wage() {
     let w = world().await;

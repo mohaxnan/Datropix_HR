@@ -513,6 +513,82 @@ async fn a_rename_reaches_open_runs_and_never_a_locked_one() {
     w.db.drop_database().await;
 }
 
+/// B1 of the review of #990, with a code: an allowance is never paid under the name of another one.
+#[tokio::test]
+async fn a_sent_code_with_the_name_of_another_allowance_is_refused() {
+    let w = world().await;
+    let send = async |code: &str, name_ar: &str| {
+        let input = PayComponentInput {
+            code: Some(code.into()),
+            name_ar: name_ar.into(),
+            name_en: None,
+            amount: Money::from_halalas(5_000),
+            effective_from: CivilDate::from_ymd(2027, 1, 1).unwrap(),
+            effective_to: None,
+        };
+        let by = caller(&w.hr);
+        payroll::components::create(&w.module, &by, &meta(), w.people[1], &input).await
+    };
+    let mobile = give(&w, w.people[0], "بدل الجوال", 5_000).await.unwrap();
+    let other = |answer| refused(answer, ErrorCode::Conflict, "code", "CODE_HAS_OTHER_NAME");
+    other(send(&mobile.code, "بدل طعام").await);
+    // Also a ready allowance that nobody has yet.
+    other(send("COMMISSION_ALLOWANCE", "بدل طعام").await);
+    assert_eq!(read(&w, Allowance, &mobile.code).await.use_count, 1);
+    // Its own name, in any spelling, is fine; so is a new code.
+    let made = send(&mobile.code, "بدل جوال").await.unwrap();
+    assert_eq!(
+        (made.code, made.name_ar),
+        (mobile.code, "بدل الجوال".into())
+    );
+    assert_eq!(send("FOOD", "بدل طعام").await.unwrap().name_ar, "بدل طعام");
+    w.db.drop_database().await;
+}
+
+/// B1 of the review of #990, without a code: the older name of a renamed item, still on the first employee's row, is a new
+/// allowance for the next one, on the page of allowances and in a salary change.
+#[tokio::test]
+async fn the_older_name_of_a_renamed_allowance_makes_a_new_one() {
+    let w = world().await;
+    let phone = give(&w, w.people[0], "بدل الهاتف", 5_000).await.unwrap();
+    let item = read(&w, Allowance, &phone.code).await;
+    change(&w, &item, rename("بدل السيارة")).await.unwrap();
+
+    let on = CivilDate::from_ymd(2027, 1, 1).unwrap();
+    let by = caller(&w.hr);
+    let read_pay = async || {
+        payroll::salary::salary_on(&w.module, &by, w.people[1], Some(on))
+            .await
+            .unwrap()
+    };
+    let pay = read_pay().await;
+    let raise = EmployeeSalaryChangeInput {
+        effective_from: on,
+        basic_salary: pay.basic_salary,
+        housing_allowance: pay.housing_allowance,
+        other_allowances: pay.other_allowances,
+        allowances: vec![SalaryAllowanceInput {
+            name_ar: Some("بدل الهاتف".into()),
+            amount: Money::from_halalas(7_000),
+            ..Default::default()
+        }],
+        reason: "synthetic".into(),
+        expected_version: pay.version,
+        keep_later_changes: false,
+    };
+    payroll::salary::change(&w.module, &by, &meta(), w.people[1], &raise)
+        .await
+        .unwrap();
+    let made = read_pay().await.allowances.remove(0);
+    assert_eq!(made.name_ar, "بدل الهاتف");
+    assert_ne!(made.code, phone.code);
+    let again = give(&w, w.people[0], "بدل الهاتف", 1_000).await.unwrap();
+    assert_eq!((again.code, again.name_ar), (made.code, made.name_ar));
+    let car = read(&w, Allowance, &phone.code).await;
+    assert_eq!((car.name_ar.as_str(), car.use_count), ("بدل السيارة", 1));
+    w.db.drop_database().await;
+}
+
 #[tokio::test]
 async fn only_an_unused_item_of_the_company_is_deleted() {
     let w = world().await;

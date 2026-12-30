@@ -19,7 +19,9 @@ use uuid::Uuid;
 
 use crate::entry_names::{is_remembered, is_reserved_code, is_reserved_name, match_key};
 use crate::payslips::PayComponentName;
-use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, field_error, invalid, is_code, query_failed};
+use crate::{
+    COMPONENT_MANAGE, Payroll, RUN_READ, conflict, field_error, invalid, is_code, query_failed,
+};
 
 pub const COMPONENT_CREATED: Action = Action::new("payroll.component.create");
 pub const COMPONENT_DELETED: Action = Action::new("payroll.component.delete");
@@ -32,6 +34,8 @@ pub(crate) const READY_ALLOWANCES: [(&str, &str, &str); 2] = [
     // Not COMMISSION: that is the ready addition of one month.
     ("COMMISSION_ALLOWANCE", "عمولة", "Commission"),
 ];
+/// 409 detail code (field `code`): the sent code is an allowance with another name than the sent one.
+pub(crate) const CODE_HAS_OTHER_NAME: &str = "CODE_HAS_OTHER_NAME";
 /// The code or the name belongs to an allowance the company switched off (T-0280 S2).
 pub(crate) const NAME_STOPPED: &str = "NAME_STOPPED";
 
@@ -95,7 +99,8 @@ pub struct PayComponentInput {
     /// Leave it out: the server gives the code the company already uses for this `name_ar` (also in
     /// another spelling), else a new one that no other name has. Sent: `^[A-Z][A-Z0-9_]{0,30}$`, not a
     /// code that the contract or the calculation writes itself (BASIC, ABSENCE, LATE,
-    /// LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code` RESERVED_CODE.
+    /// LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code` RESERVED_CODE. The code of an allowance with
+    /// another name than `name_ar`: 409 `code` CODE_HAS_OTHER_NAME.
     #[cfg_attr(feature = "openapi", schema(pattern = r"^[A-Z][A-Z0-9_]{0,30}$"))]
     pub code: Option<String>,
     /// 1–100 characters; not the name of a line that the calculation writes (RESERVED_NAME), nor of an allowance the
@@ -223,6 +228,15 @@ pub async fn create(
     let mut named = named(name_ar, name_en, &known);
     let field = if code.is_some() { "code" } else { "name_ar" };
     if let Some(code) = code {
+        if name_of_code(&code, &known)
+            .is_some_and(|own| allowance_key(own) != allowance_key(&named.name_ar))
+        {
+            return Err(conflict(
+                "This code belongs to an allowance with another name. Leave the code out, or send its name.",
+                "code",
+                CODE_HAS_OTHER_NAME,
+            ));
+        }
         named.stopped = is_stopped(&code, &known);
         named.code = code;
     }
@@ -291,6 +305,15 @@ pub(crate) struct Named {
     pub name_en: String,
     /// The company gives it to nobody new (T-0280 S2).
     pub stopped: bool,
+}
+
+/// The name a code has already, in the company's list or as a ready allowance.
+fn name_of_code<'a>(code: &str, known: &'a [Known]) -> Option<&'a str> {
+    let own = known.iter().find(|k| k.code == code);
+    own.map(|k| k.name_ar.as_str()).or_else(|| {
+        let ready = READY_ALLOWANCES.iter().find(|(ready, _, _)| *ready == code);
+        ready.map(|(_, name_ar, _)| *name_ar)
+    })
 }
 
 fn is_stopped(code: &str, known: &[Known]) -> bool {
@@ -444,21 +467,13 @@ pub(crate) async fn hold_allowance_codes(tx: &mut TenantTx) -> Result<(), AppErr
     Ok(())
 }
 
-/// The allowances of the company's list, oldest first, then the other names the employees' rows of these codes have
-/// ([`hold_allowance_codes`] first).
+/// The allowances of the company's list, oldest first ([`hold_allowance_codes`] first). Only the names of today: the older
+/// name of a renamed item, still on employees' rows, belongs to nobody and makes a new item.
 pub(crate) async fn known_allowances(tx: &mut TenantTx) -> Result<Vec<Known>, AppError> {
     hold_allowance_codes(tx).await?;
     sqlx::query_as(
-        "SELECT code, name_ar, name_en, stopped FROM ( \
-             SELECT a.code, a.name_ar, COALESCE(a.name_en, a.name_ar) AS name_en, a.stopped_at IS NOT NULL AS stopped, \
-                    0 AS place, a.created_at \
-             FROM payroll_allowances a WHERE a.tenant_id = $1 \
-             UNION ALL \
-             SELECT c.code, c.name_ar, c.name_en, a.stopped_at IS NOT NULL, 1, min(c.created_at) \
-             FROM payroll_pay_components c \
-             JOIN payroll_allowances a ON a.tenant_id = c.tenant_id AND a.code = c.code \
-             WHERE c.tenant_id = $1 GROUP BY c.code, c.name_ar, c.name_en, a.stopped_at) k \
-         ORDER BY place, created_at, code, name_ar, name_en",
+        "SELECT code, name_ar, COALESCE(name_en, name_ar) AS name_en, stopped_at IS NOT NULL AS stopped \
+         FROM payroll_allowances WHERE tenant_id = $1 ORDER BY created_at, code",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .fetch_all(&mut **tx)

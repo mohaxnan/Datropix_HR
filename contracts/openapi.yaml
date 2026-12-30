@@ -41102,7 +41102,8 @@ components:
             Leave it out: the server gives the code the company already uses for this `name_ar` (also in
             another spelling), else a new one that no other name has. Sent: `^[A-Z][A-Z0-9_]{0,30}$`, not a
             code that the contract or the calculation writes itself (BASIC, ABSENCE, LATE,
-            LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code` RESERVED_CODE.
+            LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code` RESERVED_CODE. The code of an allowance with
+            another name than `name_ar`: 409 `code` CODE_HAS_OTHER_NAME (nothing is saved).
           pattern: ^[A-Z][A-Z0-9_]{0,30}$
         effective_from:
           $ref: "#/components/schemas/CivilDate"
