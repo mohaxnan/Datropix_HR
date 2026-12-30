@@ -1108,6 +1108,7 @@ async fn a_carried_salary_goes_with_the_run_of_the_employees_own_pay_group() {
     let moved = PayGroupMemberInput {
         employee_id: w.people[E2],
         from_month: "2027-01".into(),
+        expected_pay_group_id: None,
     };
     pay_groups::place(&w.module, &hr, &meta(), branch, &moved)
         .await

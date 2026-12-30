@@ -24,7 +24,7 @@ use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{Datelike, Months, NaiveDate};
 use db::TenantTx;
-use kernel::{AppError, Timestamp};
+use kernel::{AppError, CivilDate, Timestamp};
 use people::payroll::PayrollEmployee;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -32,6 +32,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::group_rights::{self, GroupRight};
+use crate::pay_group_settings::pay_date;
 use crate::runs::{PayrollRun, RunStatus};
 use crate::{Payroll, RUN_MANAGE, conflict, field_error, invalid, query_failed};
 
@@ -48,6 +49,8 @@ pub const GROUP_HAS_UNRUN_MONTHS: &str = "GROUP_HAS_UNRUN_MONTHS";
 /// 409 detail code (field `month`, u866-14): somebody is placed in the group from a month before the new run's month
 /// and the group has no live run of it. Detail `unrun_month:<YYYY-MM>` = the oldest such month.
 pub const MEMBER_MONTH_UNRUN: &str = "MEMBER_MONTH_UNRUN";
+/// 409 detail code (field `expected_pay_group_id`, q976-1): somebody moved the employee since the reader saw his group.
+pub const MOVED_MEANWHILE: &str = "MOVED_MEANWHILE";
 /// 409 detail code (field `pay_group_id`): the group is turned off.
 pub const GROUP_OFF: &str = "GROUP_OFF";
 
@@ -71,6 +74,12 @@ pub struct PayGroup {
     /// Off: no new run, nobody placed in it.
     pub active: bool,
     pub created_at: Timestamp,
+    /// 1-31: the day of the month its salaries are paid; null = not stated (T-0280). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub pay_day: Option<i32>,
+    /// What it chose for the runs it opens; None = the company's setting. Sent by the settings of the group.
+    #[serde(skip)]
+    pub(crate) attendance_source: Option<tenancy::settings::SheetAttendanceSource>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -115,6 +124,9 @@ pub struct PayGroupMemberInput {
     /// before the latest live run of the new group.
     #[cfg_attr(feature = "openapi", schema(pattern = r"^\d{4}-\d{2}$"))]
     pub from_month: String,
+    /// The group that pays him in that month as the reader saw it (`pay_group_id` of the people of a group). Another one
+    /// pays him by now: 409 `expected_pay_group_id` MOVED_MEANWHILE and nothing changes. Left out = not checked.
+    pub expected_pay_group_id: Option<Uuid>,
 }
 
 /// The placement as stored.
@@ -197,7 +209,7 @@ macro_rules! run_pays {
 
 pub(crate) use run_pays;
 
-fn month_of(start: NaiveDate) -> String {
+pub(crate) fn month_of(start: NaiveDate) -> String {
     format!("{:04}-{:02}", start.year(), start.month())
 }
 
@@ -211,6 +223,7 @@ fn name(field: &str, value: &str) -> Result<String, AppError> {
 
 fn to_group(row: &sqlx::postgres::PgRow) -> Result<PayGroup, sqlx::Error> {
     let created: chrono::DateTime<chrono::Utc> = row.try_get("created_at")?;
+    let source: Option<String> = row.try_get("attendance_source")?;
     Ok(PayGroup {
         id: row.try_get("id")?,
         legal_entity_id: row.try_get("legal_entity_id")?,
@@ -219,12 +232,14 @@ fn to_group(row: &sqlx::postgres::PgRow) -> Result<PayGroup, sqlx::Error> {
         is_default: row.try_get("is_default")?,
         active: row.try_get("active")?,
         created_at: Timestamp::from_datetime(created),
+        pay_day: row.try_get::<Option<i16>, _>("pay_day")?.map(i32::from),
+        attendance_source: crate::pay_group_settings::source_from(source.as_deref())?,
     })
 }
 
 macro_rules! group_columns {
     () => {
-        "id, legal_entity_id, name_ar, name_en, is_default, active, created_at"
+        "id, legal_entity_id, name_ar, name_en, is_default, active, created_at, pay_day, attendance_source"
     };
 }
 
@@ -271,7 +286,7 @@ async fn ensure_defaults(tx: &mut TenantTx) -> Result<(), AppError> {
     Ok(())
 }
 
-async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayGroup>, AppError> {
+pub(crate) async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayGroup>, AppError> {
     let row = sqlx::query(concat!(
         "SELECT ",
         group_columns!(),
@@ -655,7 +670,8 @@ pub(crate) async fn unrun_months(
 
 /// Places an employee in the group from a month on. Needs `payroll.run.manage`. 404 unknown group; 400 `from_month`
 /// INVALID_FORMAT, `employee_id` NOT_IN_LEGAL_ENTITY (not an employee of the group's legal entity employed in that
-/// month or later); 409 `pay_group_id` [`GROUP_OFF`], ALREADY_IN_GROUP; 409 `from_month` [`MONTH_OPENED`] when a run
+/// month or later); 409 `pay_group_id` [`GROUP_OFF`], ALREADY_IN_GROUP; 409 `expected_pay_group_id`
+/// [`MOVED_MEANWHILE`]; 409 `from_month` [`MONTH_OPENED`] when a run
 /// of his old or new group covers that month, or a later one before his next move, and when the new group has a live
 /// run of a later month whatever his next move is ([`refuse_before_latest_run`]); detail `opened_month:<YYYY-MM>`.
 /// A row of the same month is replaced. Audited.
@@ -700,6 +716,16 @@ pub async fn place(
         default,
     )
     .await?;
+    if input
+        .expected_pay_group_id
+        .is_some_and(|expected| expected != old)
+    {
+        return Err(conflict(
+            "The employee was moved to another pay group since you read his. Read it again.",
+            "expected_pay_group_id",
+            MOVED_MEANWHILE,
+        ));
+    }
     if old == group_id {
         return Err(conflict(
             "The employee is already paid by this pay group from that month.",
@@ -1025,7 +1051,7 @@ pub async fn create_run(
     }
 }
 
-/// Fills [`PayrollRun::pay_group`] and [`PayrollRun::nobody_to_pay`].
+/// Fills [`PayrollRun::pay_group`], [`PayrollRun::nobody_to_pay`] and the pay date of a run that is not locked.
 pub(crate) async fn fill(tx: &mut TenantTx, runs: &mut [PayrollRun]) -> Result<(), AppError> {
     if runs.is_empty() {
         return Ok(());
@@ -1036,17 +1062,22 @@ pub(crate) async fn fill(tx: &mut TenantTx, runs: &mut [PayrollRun]) -> Result<(
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
-    let named: Vec<(Uuid, String, Option<String>, bool)> = sqlx::query_as(
-        "SELECT id, name_ar, name_en, is_default FROM payroll_pay_groups WHERE tenant_id = $1 AND id = ANY($2)",
+    type Named = (Uuid, String, Option<String>, bool, Option<i16>);
+    let named: Vec<Named> = sqlx::query_as(
+        "SELECT id, name_ar, name_en, is_default, pay_day FROM payroll_pay_groups WHERE tenant_id = $1 AND id = ANY($2)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(&groups)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("name the pay groups of runs"))?;
+    let pay_days: HashMap<Uuid, i32> = named
+        .iter()
+        .filter_map(|(id, .., pay_day)| Some((*id, i32::from((*pay_day)?))))
+        .collect();
     let named: HashMap<Uuid, RunPayGroup> = named
         .into_iter()
-        .map(|(id, name_ar, name_en, is_default)| {
+        .map(|(id, name_ar, name_en, is_default, _)| {
             (
                 id,
                 RunPayGroup {
@@ -1090,6 +1121,14 @@ pub(crate) async fn fill(tx: &mut TenantTx, runs: &mut [PayrollRun]) -> Result<(
     for run in runs {
         run.pay_group = named.get(&run.pay_group_id).cloned();
         run.nobody_to_pay = nobody.contains(&run.id);
+        if run.status != RunStatus::Locked {
+            // What an earlier lock wrote ended with the reopening.
+            run.payslips_shared_from = None;
+            run.pay_date = pay_days
+                .get(&run.pay_group_id)
+                .and_then(|day| pay_date(run.period_start.as_naive(), *day))
+                .map(CivilDate::from_naive);
+        }
     }
     Ok(())
 }

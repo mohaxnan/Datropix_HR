@@ -2624,6 +2624,7 @@ async fn a_difference_waits_for_the_month_of_the_group_that_held_the_employee() 
     let moved = PayGroupMemberInput {
         employee_id: w.absent,
         from_month: JANUARY.into(),
+        expected_pay_group_id: None,
     };
     pay_groups::place(&w.module, &hr, &meta(), branch, &moved)
         .await
@@ -2697,6 +2698,7 @@ async fn a_difference_of_a_passed_month_is_taken_by_his_new_group() {
     let moved = PayGroupMemberInput {
         employee_id: w.absent,
         from_month: JANUARY.into(),
+        expected_pay_group_id: None,
     };
     pay_groups::place(&w.module, &hr, &meta(), branch, &moved)
         .await

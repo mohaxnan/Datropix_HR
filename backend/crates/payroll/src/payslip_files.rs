@@ -16,7 +16,7 @@
 //! - [`PayslipFiles`] (the `files` owner of type [`OWNER_TYPE`], registered in the api): who opens one file, asked
 //!   again at the link and at the download. A payroll reader (`payroll.run.read` company-wide, as for one payslip):
 //!   a current file. The employee himself (`payroll.payslip.read_own`): his own current file of a LOCKED run, made
-//!   while it was locked, as his own payslip. Nobody else: 404. Nobody attaches, removes or checks these files again
+//!   while it was locked, as his own payslip and as long as his pay group shows it (T-0280). Nobody else: 404. Nobody attaches, removes or checks these files again
 //!   (403): the worker makes them and the expiry job removes them.
 //! - [`ExpireHandler`] (worker): removes the files of an operation [`KEPT_DAYS`] after it was asked for.
 
@@ -25,7 +25,7 @@ use std::sync::Arc;
 
 use access::{AccessControl, AccessDenied, Caller};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
-use chrono::{DateTime, TimeDelta, Utc};
+use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use db::TenantTx;
 use files::{FileAction, FileOwner, GeneratedFile, OwnerFuture};
 use jobs::operations::{self, Operation};
@@ -36,10 +36,11 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::group_rights::{GroupRight, may_on_run, on_run};
+use crate::pay_group_settings::shown_to_employees;
 use crate::payslip_pdf::{self, PayslipLanguage};
 use crate::payslips::{PayslipsPdfInput, payslips_of};
 use crate::run_operations::{self, requester, worth_another_attempt};
-use crate::runs::{self, PayrollRun, RunStatus};
+use crate::runs::{self, RunStatus};
 use crate::{PAYSLIP_READ_OWN, Payroll, conflict, invalid, query_failed};
 
 /// Makes the payslip files of a run.
@@ -235,12 +236,6 @@ fn hidden_when_forbidden(error: AppError) -> AppError {
     }
 }
 
-/// An employee's file is shown to him only from a run that is his payslip's: LOCKED and never a trial run (T-0244 S9:
-/// 0104 keeps a trial run from being locked; this is the second check).
-fn shown_to_the_employee(run: &PayrollRun) -> bool {
-    run.status == RunStatus::Locked && !run.is_trial
-}
-
 /// Registered in `api::file_owners()`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PayslipFiles;
@@ -259,6 +254,14 @@ impl FileOwner for PayslipFiles {
     ) -> OwnerFuture<'a> {
         Box::pin(authorize(tx, caller, owner_id, action))
     }
+}
+
+/// Today in Saudi Arabia. The files module asks its owners without a clock.
+async fn today(tx: &mut TenantTx) -> Result<NaiveDate, AppError> {
+    sqlx::query_scalar("SELECT (now() AT TIME ZONE 'Asia/Riyadh')::date")
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(query_failed("read today"))
 }
 
 /// See the module docs: 404 for anyone who may not open the file (and an unknown one), 403 for any change, 409
@@ -286,11 +289,17 @@ async fn authorize(
         run.calculated_at
             .is_some_and(|at| at.as_datetime() == made_from)
     });
+    let today = today(tx).await?;
     let allowed = if reader {
         true
     } else {
         let own = own_employee(tx, caller).await? == Some(employee_id);
-        own && made_while_locked && current && run.as_ref().is_some_and(shown_to_the_employee)
+        match run.as_ref() {
+            Some(run) if own && made_while_locked && current => {
+                shown_to_employees(tx, run, today).await?
+            }
+            _ => false,
+        }
     };
     if !allowed {
         return Err(AppError::not_found());

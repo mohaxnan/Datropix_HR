@@ -7,6 +7,7 @@ use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::{AppError, CivilDate};
 use leave::cancel::{LeaveDays, LeavePayRun, LeavePayRunStatus, PayRuns, PayRunsFuture};
+use tenancy::settings::SheetAttendanceSource;
 use uuid::Uuid;
 
 use crate::{conflict, query_failed};
@@ -80,6 +81,23 @@ impl PayrollLocks for LockedMonths {
                 .map(|status| sheet_state(status))
                 .max()
                 .unwrap_or_default())
+        })
+    }
+
+    /// T-0280 S1: what the pay group of `employee` chose for that month, else the company.
+    fn attendance_source<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        legal_entity: Uuid,
+        month: NaiveDate,
+        employee: Uuid,
+    ) -> CalendarFuture<'a, Option<SheetAttendanceSource>> {
+        Box::pin(async move {
+            let group =
+                crate::pay_groups::employee_group_at(tx, employee, legal_entity, month).await?;
+            Ok(Some(
+                crate::attendance_month::source_of_month(tx, group, month).await?,
+            ))
         })
     }
 

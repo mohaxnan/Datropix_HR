@@ -160,6 +160,7 @@ async fn place(w: &World, group: Uuid, employee: Uuid, from: &str) {
         &PayGroupMemberInput {
             employee_id: employee,
             from_month: from.into(),
+            expected_pay_group_id: None,
         },
     )
     .await

@@ -18,7 +18,7 @@ use tenancy::settings::SheetAttendanceSource;
 use uuid::Uuid;
 
 use crate::attendance_month::{
-    PayslipAttendance, SheetKey, Used, chosen, repeats_check, used_by_run,
+    PayslipAttendance, SheetKey, Used, repeats_check, source_of_run, used_by_run,
 };
 use crate::group_rights::{GroupRight, on_run};
 use crate::one_calculation::{Attempts, stands};
@@ -113,7 +113,7 @@ pub struct RunWaitingDifference {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct RunAttendance {
-    /// What the company chose; for a run that was sent, approved or locked: what it was calculated from.
+    /// What its pay group chose when the run was opened (T-0280), else what the company chooses; for a run that was sent, approved or locked: what it was calculated from.
     pub source: SheetAttendanceSource,
     pub state: RunAttendanceState,
     /// The sheet of the run's legal entity, and those of people who moved to it in the month. Empty unless the
@@ -185,7 +185,7 @@ pub async fn of_run(
     let open = run.status.is_open();
     let source = match used.sources.first() {
         Some(source) if !open => *source,
-        _ => chosen(&mut tx).await?,
+        _ => source_of_run(&mut tx, &run).await?,
     };
     let mut wanted: BTreeSet<SheetKey> = used.sheets.keys().copied().collect();
     wanted.insert((run.legal_entity_id, run.period_start.as_naive()));
@@ -328,9 +328,9 @@ pub async fn remind(
     if !run.status.is_open() {
         return Err(not_open());
     }
-    if chosen(&mut tx).await? != SheetAttendanceSource::ConfirmedSheet {
+    if source_of_run(&mut tx, &run).await? != SheetAttendanceSource::ConfirmedSheet {
         return Err(conflict(
-            "This company does not pay from the confirmed attendance sheet, so there is nothing to confirm.",
+            "This run is not paid from the confirmed attendance sheet, so there is nothing to confirm.",
             "sheet",
             "SHEET_NOT_USED",
         ));

@@ -134,7 +134,7 @@ pub async fn collect_once(tx: &mut TenantTx, since: DateTime<Utc>) -> Result<Col
         "SELECT n.id, n.recipient_membership_id, n.kind FROM notifications AS n \
          LEFT JOIN email_preferences AS p \
            ON p.tenant_id = n.tenant_id AND p.membership_id = n.recipient_membership_id \
-         WHERE n.tenant_id = $1 AND n.kind = ANY($2) AND n.created_at >= $3 \
+         WHERE n.tenant_id = $1 AND n.kind = ANY($2) AND NOT n.in_app_only AND n.created_at >= $3 \
            AND n.created_at > now() - make_interval(hours => $4) \
            AND (n.kind = ANY($6) OR (COALESCE(p.mode, 'INSTANT') = 'INSTANT' \
                 AND NOT (n.kind = ANY(COALESCE(p.muted_kinds, '{}'::text[]))))) \

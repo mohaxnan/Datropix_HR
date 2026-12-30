@@ -266,6 +266,9 @@ mod tests {
             pay_group: None,
             nobody_to_pay: false,
             day_rules: Default::default(),
+            pay_date: None,
+            payslips_shared_from: None,
+            attendance_source: None,
         }
     }
 

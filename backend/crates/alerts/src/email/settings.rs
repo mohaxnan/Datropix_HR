@@ -319,6 +319,19 @@ pub(crate) async fn transport(tx: &mut TenantTx) -> Result<Option<TransportRow>,
         .map_err(query_failed("read email transport"))
 }
 
+/// The company sends notices of `kind` by e-mail today: it is on, for this kind, with a server that accepts the sign-in.
+/// No permission check: it tells no address and no server.
+pub async fn sends(tx: &mut TenantTx, kind: NotificationKind) -> Result<bool, AppError> {
+    let keys = company_keys(tx).await?;
+    if !keys.enabled || keys.transport != EmailTransportKind::Company || !keys.kinds.contains(&kind)
+    {
+        return Ok(false);
+    }
+    Ok(transport(tx)
+        .await?
+        .is_some_and(|server| server.transport_state != TransportState::AuthFailed.db_value()))
+}
+
 /// The company keys, read in the transaction (for jobs too).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompanyEmailKeys {

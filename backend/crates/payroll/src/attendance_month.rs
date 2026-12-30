@@ -368,7 +368,7 @@ pub(crate) async fn read(
     attendance::ensure_setup(tx).await?;
     let reading = match basis.reading {
         Some(reading) => reading,
-        None => Reading::From(chosen(tx).await?),
+        None => Reading::From(source_of_run(tx, run).await?),
     };
     let today = module.today();
     let yesterday = today.pred_opt().unwrap_or(today);
@@ -431,8 +431,47 @@ pub(crate) async fn read(
     Ok(month)
 }
 
+/// Where `run` takes attendance from: what its pay group had chosen when the run was opened, else what the company
+/// chooses now (T-0280 S1).
+pub(crate) async fn source_of_run(
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+) -> Result<SheetAttendanceSource, AppError> {
+    match run.attendance_source {
+        Some(source) => Ok(source),
+        None => company_source(tx).await,
+    }
+}
+
+/// Where the pay group `group` takes attendance from in the month starting `month`: as its run of that month was opened,
+/// before there is one what the group chooses now; else the company's setting.
+pub(crate) async fn source_of_month(
+    tx: &mut TenantTx,
+    group: Uuid,
+    month: NaiveDate,
+) -> Result<SheetAttendanceSource, AppError> {
+    let chosen: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT CASE WHEN r.id IS NULL THEN g.attendance_source ELSE r.attendance_source END \
+         FROM payroll_pay_groups g LEFT JOIN payroll_runs r \
+           ON r.tenant_id = g.tenant_id AND r.pay_group_id = g.id AND r.period_start = $3 \
+         WHERE g.tenant_id = $1 AND g.id = $2 LIMIT 1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(group)
+    .bind(month)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read the attendance source of a pay group"))?;
+    let chosen = crate::pay_group_settings::source_from(chosen.flatten().as_deref())
+        .map_err(query_failed("decode the attendance source of a pay group"))?;
+    match chosen {
+        Some(source) => Ok(source),
+        None => company_source(tx).await,
+    }
+}
+
 /// What the company chose.
-pub(crate) async fn chosen(tx: &mut TenantTx) -> Result<SheetAttendanceSource, AppError> {
+pub(crate) async fn company_source(tx: &mut TenantTx) -> Result<SheetAttendanceSource, AppError> {
     Ok(tenancy::settings::sheet_policy(tx).await?.attendance_source)
 }
 
@@ -527,7 +566,7 @@ fn from_sheets(month: &PayMonth, silent: bool) -> HashMap<Uuid, Attended> {
         .collect()
 }
 
-/// Where the last locked run of the legal entity before `run` took attendance from; None = there is none.
+/// Where the last locked run of the pay group before `run` took attendance from; None = there is none.
 async fn source_before(
     tx: &mut TenantTx,
     run: &PayrollRun,
@@ -535,11 +574,11 @@ async fn source_before(
     let source: Option<Option<String>> = sqlx::query_scalar(
         "SELECT p.facts->'attendance'->>'source' FROM payroll_runs r \
          JOIN payroll_payslips p ON p.tenant_id = r.tenant_id AND p.run_id = r.id \
-         WHERE r.tenant_id = $1 AND r.legal_entity_id = $2 AND r.status = 'LOCKED' AND r.period_start < $3 \
+         WHERE r.tenant_id = $1 AND r.pay_group_id = $2 AND r.status = 'LOCKED' AND r.period_start < $3 \
          ORDER BY r.period_start DESC, p.employee_code LIMIT 1",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(run.legal_entity_id)
+    .bind(run.pay_group_id)
     .bind(run.period_start.as_naive())
     .fetch_optional(&mut **tx)
     .await
@@ -921,7 +960,7 @@ pub(crate) async fn used_by_run(tx: &mut TenantTx, run: Uuid) -> Result<Used, Ap
 }
 
 /// The runs among `calculated` (open ones) whose attendance is out of date: the company chose another
-/// source, or a sheet was confirmed or opened since.
+/// source (for a run that follows it), or a sheet was confirmed or opened since.
 pub(crate) async fn outdated(
     tx: &mut TenantTx,
     calculated: &[Uuid],
@@ -930,7 +969,23 @@ pub(crate) async fn outdated(
     if used.is_empty() {
         return Ok(HashSet::new());
     }
-    let source = chosen(tx).await?;
+    let company = company_source(tx).await?;
+    let runs: Vec<Uuid> = used.keys().copied().collect();
+    let chosen: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, attendance_source FROM payroll_runs \
+         WHERE tenant_id = $1 AND id = ANY($2) AND attendance_source IS NOT NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&runs)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the attendance source of runs"))?;
+    let mut sources: HashMap<Uuid, SheetAttendanceSource> = HashMap::new();
+    for (run, source) in chosen {
+        let source = crate::pay_group_settings::source_from(Some(&source))
+            .map_err(query_failed("decode the attendance source of a run"))?;
+        sources.insert(run, source.unwrap_or(company));
+    }
     let sheets: BTreeSet<SheetKey> = used
         .values()
         .flat_map(|used| used.sheets.keys().copied())
@@ -938,7 +993,10 @@ pub(crate) async fn outdated(
     let in_force = attendance::sheet::versions_in_force(tx, &sheets).await?;
     Ok(used
         .into_iter()
-        .filter(|(_, used)| !used.only(source) || used.moved(&in_force))
+        .filter(|(run, used)| {
+            let source = sources.get(run).copied().unwrap_or(company);
+            !used.only(source) || used.moved(&in_force)
+        })
         .map(|(run, _)| run)
         .collect())
 }
@@ -955,7 +1013,7 @@ fn changed() -> AppError {
 /// ATTENDANCE_NOT_CONFIRMED), and it was calculated with exactly these numbers (409 `run`
 /// ATTENDANCE_CHANGED). Under the run's row lock, which a reopening meets too.
 pub(crate) async fn gate(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppError> {
-    let source = chosen(tx).await?;
+    let source = source_of_run(tx, run).await?;
     let used = used_by_run(tx, run.id).await?;
     if source == SheetAttendanceSource::ConfirmedSheet {
         let mut sheets: BTreeSet<SheetKey> = used.sheets.keys().copied().collect();

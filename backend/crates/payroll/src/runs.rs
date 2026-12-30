@@ -102,7 +102,7 @@ macro_rules! run_columns {
          gross_total, deduction_total, net_total, employer_contribution_total, warning_count, \
          needs_recalculation, calculated_at, \
          reviewed_at, approved_at, locked_at, created_at, reopen_count, reopened_at, wps_exported_at, is_trial, pay_group_id, \
-         day_basis, proration, joiner_difference"
+         day_basis, proration, joiner_difference, attendance_source, pay_date, payslips_shared_from"
     };
 }
 
@@ -236,6 +236,19 @@ pub struct PayrollRun {
     /// a later change of the settings reaches the runs opened after it. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub day_rules: crate::calc::DayRules,
+    /// The pay day of the run's group in this month (T-0280, `/v1/payroll/pay-groups/{id}/settings`): shown, and proposed
+    /// as the date of the bank file while it is not over. An open run follows the group, a locked one keeps its date. Null
+    /// when the group states no pay day. It changes no amount. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub pay_date: Option<CivilDate>,
+    /// The first day the employees see the payslips of this locked run; null = since it was locked, or it is not locked
+    /// yet. A group that does not share payslips shows none (T-0280). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false, value_type = Option<CivilDate>))]
+    pub payslips_shared_from: Option<NaiveDate>,
+    /// What the group chose when the run was opened; None = the company's setting
+    /// ([`crate::attendance_month::source_of_run`]). The answer is `source` of the run's attendance.
+    #[serde(skip)]
+    pub attendance_source: Option<tenancy::settings::SheetAttendanceSource>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -785,6 +798,8 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
     let day_basis: String = row.try_get("day_basis")?;
     let proration: String = row.try_get("proration")?;
     let joiner_difference: String = row.try_get("joiner_difference")?;
+    let attendance_source: Option<String> = row.try_get("attendance_source")?;
+    let pay_date: Option<NaiveDate> = row.try_get("pay_date")?;
     let start: NaiveDate = row.try_get("period_start")?;
     let end: NaiveDate = row.try_get("period_end")?;
     let at = |column: &str| -> Result<Option<Timestamp>, sqlx::Error> {
@@ -835,6 +850,9 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
             joiner_difference: crate::calc::JoinerDifference::from_db(&joiner_difference)
                 .ok_or_else(|| sqlx::Error::Decode("unknown joiner difference".into()))?,
         },
+        pay_date: pay_date.map(CivilDate::from_naive),
+        payslips_shared_from: row.try_get("payslips_shared_from")?,
+        attendance_source: crate::pay_group_settings::source_from(attendance_source.as_deref())?,
     })
 }
 
@@ -2830,13 +2848,16 @@ async fn lock_once(
         tx.commit().await?;
         return Err(refused);
     }
+    let settings = crate::pay_group_settings::at_lock(&mut tx, &run, module.today()).await?;
     sqlx::query(
-        "UPDATE payroll_runs SET status = 'LOCKED', locked_at = now(), locked_by_membership_id = $3 \
-         WHERE tenant_id = $1 AND id = $2",
+        "UPDATE payroll_runs SET status = 'LOCKED', locked_at = now(), locked_by_membership_id = $3, pay_date = $4, \
+           payslips_shared_from = $5 WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
     .bind(caller.principal.membership_id)
+    .bind(settings.pay_date)
+    .bind(settings.shared_from)
     .execute(&mut *tx)
     .await
     .map_err(query_failed("lock run"))?;
@@ -2864,7 +2885,7 @@ async fn lock_once(
         },
     )
     .await?;
-    notify_payslips(&mut tx, &run).await?;
+    crate::pay_group_settings::tell_employees(&mut tx, &run, &settings).await?;
     crate::attendance_difference::notify(&mut tx, run_id).await?;
     let updated = load(&mut tx, run_id)
         .await?
@@ -2880,8 +2901,12 @@ async fn lock_once(
 }
 
 /// PAYSLIP_AVAILABLE to the own user of every employee with a payslip in the locked run (T-0130).
-/// No amount is part of the notification.
-async fn notify_payslips(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppError> {
+/// No amount is part of the notification. `by_email` false: in the app only (T-0280).
+pub(crate) async fn notify_payslips(
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+    by_email: bool,
+) -> Result<(), AppError> {
     let payslips: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT id, employee_id FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2",
     )
@@ -2906,7 +2931,8 @@ async fn notify_payslips(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppE
             period: Some(run.month.clone()),
             run_id: Some(run.id),
             ..alerts::NotificationParams::default()
-        });
+        })
+        .by_email(by_email);
         alerts::notify(tx, &notice, &[*membership]).await?;
     }
     Ok(())

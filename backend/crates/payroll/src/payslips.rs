@@ -21,9 +21,10 @@ use crate::deduction_limit::PayslipDeductionLimit;
 use crate::gosi::GosiRegime;
 use crate::group_rights::{GroupRight, on_run};
 use crate::one_calculation::{Attempts, stands};
+use crate::pay_group_settings::shown_to_employees;
 use crate::payments::{self, PayslipPayment};
 use crate::payslip_pdf::{self, PayslipLanguage, PayslipPdf};
-use crate::runs::{PayrollRun, RunStatus, load};
+use crate::runs::{PayrollRun, load};
 use crate::work_days::{Employment, WorkDays, work_days};
 use crate::{PAYSLIP_READ_OWN, Payroll, invalid, query_failed};
 
@@ -687,8 +688,8 @@ async fn own_employee(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<Option<U
     people::directory::employee_of_membership(tx, caller.principal.membership_id).await
 }
 
-/// Needs `payroll.payslip.read_own`. The caller's payslips of LOCKED runs (never of a trial run, T-0244 S9),
-/// newest month first; an empty page when the caller is not linked to an employee. Never another employee's.
+/// Needs `payroll.payslip.read_own`. The caller's payslips of LOCKED runs (never of a trial run, T-0244 S9) whose pay
+/// group shares them, from the day it shares them on (T-0280, the rule of [`shown_to_employees`]), newest month first; an empty page when the caller is not linked to an employee. Never another employee's.
 pub async fn list_own(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -712,8 +713,9 @@ pub async fn list_own(
                 p.deduction_amount, p.net_amount, r.locked_at \
          FROM payroll_payslips p \
          JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+         JOIN payroll_pay_groups g ON g.tenant_id = r.tenant_id AND g.id = r.pay_group_id AND g.payslip_sharing \
          WHERE p.tenant_id = $1 AND p.employee_id = $2 AND r.status = 'LOCKED' AND NOT r.is_trial \
-           AND r.locked_at IS NOT NULL \
+           AND r.locked_at IS NOT NULL AND (r.payslips_shared_from IS NULL OR r.payslips_shared_from <= $6) \
            AND ($3::date IS NULL OR (r.period_start, p.id) < ($3, $4)) \
          ORDER BY r.period_start DESC, p.id DESC LIMIT $5",
     )
@@ -722,6 +724,7 @@ pub async fn list_own(
     .bind(after_start)
     .bind(after_id)
     .bind(i64::from(page.limit) + 1)
+    .bind(module.today())
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list own payslips"))?;
@@ -781,20 +784,21 @@ fn to_my_item(row: &sqlx::postgres::PgRow) -> Result<MyPayslipItem, sqlx::Error>
     })
 }
 
-/// The caller's own payslip of a LOCKED run with its run, or 404 (unknown run, not locked, or no
+/// The caller's own payslip of a LOCKED run with its run, or 404 (unknown run, not locked, not shared (yet), or no
 /// payslip of the caller in it — the same answer, so nothing leaks about other runs).
 pub(crate) async fn own_payslip(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     run_id: Uuid,
+    today: NaiveDate,
 ) -> Result<(Payslip, PayrollRun), AppError> {
     let employee = own_employee(tx, caller)
         .await?
         .ok_or_else(AppError::not_found)?;
-    let run = load(tx, run_id)
-        .await?
-        .filter(|run| run.status == RunStatus::Locked && !run.is_trial)
-        .ok_or_else(AppError::not_found)?;
+    let run = load(tx, run_id).await?.ok_or_else(AppError::not_found)?;
+    if !shown_to_employees(tx, &run, today).await? {
+        return Err(AppError::not_found());
+    }
     let payslip = payslips_of(tx, run_id, Some(employee))
         .await?
         .into_iter()
@@ -813,7 +817,7 @@ pub async fn get_own(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let (mut payslip, _) = own_payslip(&mut tx, caller, run_id).await?;
+    let (mut payslip, _) = own_payslip(&mut tx, caller, run_id, module.today()).await?;
     name_components(&mut tx, &mut payslip).await?;
     payslip.payment = payments::of_employee(&mut tx, payslip.employee_id, &[run_id])
         .await?
@@ -835,7 +839,7 @@ pub async fn pdf_own(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let (payslip, run) = own_payslip(&mut tx, caller, run_id).await?;
+    let (payslip, run) = own_payslip(&mut tx, caller, run_id, module.today()).await?;
     finish_pdf(module, tx, caller, meta, &payslip, &run, language).await
 }
 
@@ -1306,6 +1310,9 @@ mod tests {
             pay_group: None,
             nobody_to_pay: false,
             day_rules: Default::default(),
+            pay_date: None,
+            payslips_shared_from: None,
+            attendance_source: None,
         }
     }
 
