@@ -3,8 +3,13 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
+use kernel::PageRequest;
+use payroll::pay_group_members::{
+    self, PayGroupMemberFilter, PayGroupPeopleFilter, PayGroupPersonPage,
+};
 use payroll::pay_group_people::{
-    self, MyPayGroupList, PayGroupApprovalInput, PayGroupManagersInput, PayGroupPeople,
+    self, MyPayGroupList, PayGroupApprovalInput, PayGroupCandidatePage, PayGroupManagersInput,
+    PayGroupPeople,
 };
 use payroll::pay_groups::{
     self, PayGroup, PayGroupInput, PayGroupList, PayGroupMember, PayGroupMemberInput,
@@ -119,7 +124,7 @@ pub async fn update_pay_group(
     params(PayGroupPath),
     request_body = PayGroupMemberInput,
     responses(
-        (status = 200, description = "The employee is paid by this group from `from_month` on, until his next move. Only for a month that no run of his old or new group covers yet: 409 `from_month` MONTH_OPENED (detail `opened_month:<YYYY-MM>` = that run's status), so a month never changes its group once a run of it exists. Also 409 MONTH_OPENED for a month before the latest live run of this group, whatever his next move is (the detail names that latest run): a group never adds a run before its latest one. 404 unknown group; 400 `from_month` INVALID_FORMAT, `employee_id` NOT_IN_LEGAL_ENTITY; 409 `pay_group_id` GROUP_OFF or ALREADY_IN_GROUP. Needs payroll.run.manage. Audited.", body = PayGroupMember),
+        (status = 200, description = "The employee is paid by this group from `from_month` on, until his next move. Only for a month that no run of his old or new group covers yet: 409 `from_month` MONTH_OPENED (detail `opened_month:<YYYY-MM>` = that run's status), so a month never changes its group once a run of it exists. Also 409 MONTH_OPENED for a month before the latest live run of this group, whatever his next move is (the detail names that latest run): a group never adds a run before its latest one. 404 unknown group; 400 `from_month` INVALID_FORMAT, `employee_id` NOT_IN_LEGAL_ENTITY; 409 `pay_group_id` GROUP_OFF or ALREADY_IN_GROUP; 409 `expected_pay_group_id` MOVED_MEANWHILE when it was sent and another group pays him in that month by now. Needs payroll.run.manage. Audited.", body = PayGroupMember),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -133,6 +138,93 @@ pub async fn place_pay_group_member(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         pay_groups::place(&module(&state), &caller, &meta, path.pay_group_id, &input).await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct PayGroupMembersQuery {
+    /// `YYYY-MM`: whom the group pays in this month. Omit for the month the group runs next.
+    #[param(pattern = r"^\d{4}-\d{2}$")]
+    pub month: Option<String>,
+    /// MEMBERS (default): whom the group pays; OTHERS: the other employees of its legal entity.
+    #[param(inline)]
+    pub who: Option<PayGroupPeopleFilter>,
+    /// Part of the name or the employee number, at most 100 characters.
+    pub q: Option<String>,
+    /// Items per page (1-200, default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/pay-groups/{pay_group_id}/members",
+    tag = "payroll",
+    operation_id = "listPayGroupMembers",
+    params(PayGroupPath, PayGroupMembersQuery),
+    responses(
+        (status = 200, description = "Whom the group pays in a month, by the rule of the runs, with the department, the group that pays him, his next move and from when he can be moved; or with `who=OTHERS` the other employees of its legal entity, who can be added. Without `month` it is the month the group runs next: that of its open run, else the one after its latest run, else this month. 404 unknown group; 400 `month` INVALID_FORMAT, `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). MEMBERS needs payroll.run.read or a role in this group; OTHERS needs payroll.run.manage.", body = PayGroupPersonPage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_pay_group_members(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayGroupPath>,
+    ApiQuery(query): ApiQuery<PayGroupMembersQuery>,
+) -> Result<ApiJson<PayGroupPersonPage>, ApiError> {
+    let caller = caller(&state, principal);
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let filter = PayGroupMemberFilter {
+        month: query.month,
+        who: query.who.unwrap_or_default(),
+        q: query.q,
+    };
+    let id = path.pay_group_id;
+    Ok(ApiJson(
+        pay_group_members::list(&module(&state), &caller, id, &filter, &page).await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct PayGroupCandidatesQuery {
+    /// Part of the name or the employee number, at most 100 characters.
+    pub q: Option<String>,
+    /// Items per page (1-200, default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/pay-groups/{pay_group_id}/candidates",
+    tag = "payroll",
+    operation_id = "listPayGroupCandidates",
+    params(PayGroupPath, PayGroupCandidatesQuery),
+    responses(
+        (status = 200, description = "Who can be chosen as an approver or a payroll manager of this group: the active users of the company, by name and employee number, nothing else about them. 404 unknown group; 400 `q` TOO_LONG, `cursor` INVALID_VALUE. Needs approvals.type.manage or platform.role.assign, and to see the group; not platform.user.read.", body = PayGroupCandidatePage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_pay_group_candidates(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayGroupPath>,
+    ApiQuery(query): ApiQuery<PayGroupCandidatesQuery>,
+) -> Result<ApiJson<PayGroupCandidatePage>, ApiError> {
+    let caller = caller(&state, principal);
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let (id, q) = (path.pay_group_id, query.q.as_deref());
+    Ok(ApiJson(
+        pay_group_people::candidates(&module(&state), &caller, id, q, &page).await?,
     ))
 }
 

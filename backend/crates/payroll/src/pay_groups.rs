@@ -48,6 +48,8 @@ pub const GROUP_HAS_UNRUN_MONTHS: &str = "GROUP_HAS_UNRUN_MONTHS";
 /// 409 detail code (field `month`, u866-14): somebody is placed in the group from a month before the new run's month
 /// and the group has no live run of it. Detail `unrun_month:<YYYY-MM>` = the oldest such month.
 pub const MEMBER_MONTH_UNRUN: &str = "MEMBER_MONTH_UNRUN";
+/// 409 detail code (field `expected_pay_group_id`, q976-1): somebody moved the employee since the reader saw his group.
+pub const MOVED_MEANWHILE: &str = "MOVED_MEANWHILE";
 /// 409 detail code (field `pay_group_id`): the group is turned off.
 pub const GROUP_OFF: &str = "GROUP_OFF";
 
@@ -115,6 +117,9 @@ pub struct PayGroupMemberInput {
     /// before the latest live run of the new group.
     #[cfg_attr(feature = "openapi", schema(pattern = r"^\d{4}-\d{2}$"))]
     pub from_month: String,
+    /// The group that pays him in that month as the reader saw it (`pay_group_id` of the people of a group). Another one
+    /// pays him by now: 409 `expected_pay_group_id` MOVED_MEANWHILE and nothing changes. Left out = not checked.
+    pub expected_pay_group_id: Option<Uuid>,
 }
 
 /// The placement as stored.
@@ -197,7 +202,7 @@ macro_rules! run_pays {
 
 pub(crate) use run_pays;
 
-fn month_of(start: NaiveDate) -> String {
+pub(crate) fn month_of(start: NaiveDate) -> String {
     format!("{:04}-{:02}", start.year(), start.month())
 }
 
@@ -271,7 +276,7 @@ async fn ensure_defaults(tx: &mut TenantTx) -> Result<(), AppError> {
     Ok(())
 }
 
-async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayGroup>, AppError> {
+pub(crate) async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayGroup>, AppError> {
     let row = sqlx::query(concat!(
         "SELECT ",
         group_columns!(),
@@ -655,7 +660,8 @@ pub(crate) async fn unrun_months(
 
 /// Places an employee in the group from a month on. Needs `payroll.run.manage`. 404 unknown group; 400 `from_month`
 /// INVALID_FORMAT, `employee_id` NOT_IN_LEGAL_ENTITY (not an employee of the group's legal entity employed in that
-/// month or later); 409 `pay_group_id` [`GROUP_OFF`], ALREADY_IN_GROUP; 409 `from_month` [`MONTH_OPENED`] when a run
+/// month or later); 409 `pay_group_id` [`GROUP_OFF`], ALREADY_IN_GROUP; 409 `expected_pay_group_id`
+/// [`MOVED_MEANWHILE`]; 409 `from_month` [`MONTH_OPENED`] when a run
 /// of his old or new group covers that month, or a later one before his next move, and when the new group has a live
 /// run of a later month whatever his next move is ([`refuse_before_latest_run`]); detail `opened_month:<YYYY-MM>`.
 /// A row of the same month is replaced. Audited.
@@ -700,6 +706,16 @@ pub async fn place(
         default,
     )
     .await?;
+    if input
+        .expected_pay_group_id
+        .is_some_and(|expected| expected != old)
+    {
+        return Err(conflict(
+            "The employee was moved to another pay group since you read his. Read it again.",
+            "expected_pay_group_id",
+            MOVED_MEANWHILE,
+        ));
+    }
     if old == group_id {
         return Err(conflict(
             "The employee is already paid by this pay group from that month.",

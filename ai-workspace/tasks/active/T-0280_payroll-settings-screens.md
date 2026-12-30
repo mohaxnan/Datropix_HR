@@ -101,6 +101,14 @@ target is **B**. An ADR comes before the build. It fixes:
 
 Missing server parts, field by field: `reports/issues/2026-12-30_pay-group-settings-server-parts.md`.
 
+**S1, server part for the group page (claude-backend, 2026-12-30, branch `task/T-0280-s1-group-data-server`, stacked on #984, migration 0128).** Done / next:
+- [x] 1. Two reads: `GET /v1/payroll/pay-groups/{id}/members` (whom the next run pays; `who=OTHERS` = who can be added; `movable_from`) and
+  `GET …/candidates` (who can be chosen as approver or manager). `expected_pay_group_id` when somebody is moved (q976-1).
+- [ ] 2. Payslip sharing: on / off, days after the pay day, e-mail
+- [ ] 3. Attendance source per group
+- [ ] 4. Pay day
+- [ ] 5. The two day bases, if the calculation already keeps ADR-0018 with both
+
 ## Log
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
 - 2026-12-29 claude-research + claude-orch: S0 done. The law check found a missing legal floor in our end-of-service rules (S4, T-0116 law-280-1).

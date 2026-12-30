@@ -1183,6 +1183,68 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/pay-groups/{pay_group_id}/members:
+    get:
+      tags:
+        - payroll
+      operationId: listPayGroupMembers
+      parameters:
+        - name: pay_group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: month
+          in: query
+          description: "`YYYY-MM`: whom the group pays in this month. Omit for the month the group runs next."
+          required: false
+          schema:
+            type: string
+            pattern: ^\d{4}-\d{2}$
+        - name: who
+          in: query
+          description: "MEMBERS (default): whom the group pays; OTHERS: the other employees of its legal entity."
+          required: false
+          schema:
+            type: string
+            description: Whom to list.
+            enum:
+              - MEMBERS
+              - OTHERS
+        - name: q
+          in: query
+          description: Part of the name or the employee number, at most 100 characters.
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Items per page (1-200, default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "Whom the group pays in a month, by the rule of the runs, with the department, the group that pays him, his next move and from when he can be moved; or with `who=OTHERS` the other employees of its legal entity, who can be added. Without `month` it is the month the group runs next: that of its open run, else the one after its latest run, else this month. 404 unknown group; 400 `month` INVALID_FORMAT, `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). MEMBERS needs payroll.run.read or a role in this group; OTHERS needs payroll.run.manage."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayGroupPersonPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     post:
       tags:
         - payroll
@@ -1202,7 +1264,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The employee is paid by this group from `from_month` on. 409 `from_month` MONTH_OPENED (detail `opened_month:<YYYY-MM>`): a run of his old or new group covers that month, or this group has a live run of a later month (a skipped month counts, a trial run does not); 409 `pay_group_id` GROUP_OFF, ALREADY_IN_GROUP; 400 `employee_id` NOT_IN_LEGAL_ENTITY. Needs payroll.run.manage. Audited."
+          description: "The employee is paid by this group from `from_month` on, until his next move. Only for a month that no run of his old or new group covers yet: 409 `from_month` MONTH_OPENED (detail `opened_month:<YYYY-MM>` = that run's status), so a month never changes its group once a run of it exists. Also 409 MONTH_OPENED for a month before the latest live run of this group, whatever his next move is (the detail names that latest run): a group never adds a run before its latest one. 404 unknown group; 400 `from_month` INVALID_FORMAT, `employee_id` NOT_IN_LEGAL_ENTITY; 409 `pay_group_id` GROUP_OFF or ALREADY_IN_GROUP; 409 `expected_pay_group_id` MOVED_MEANWHILE when it was sent and another group pays him in that month by now. Needs payroll.run.manage. Audited."
           content:
             application/json:
               schema:
@@ -1439,6 +1501,52 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CalculationSettings"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/pay-groups/{pay_group_id}/candidates:
+    get:
+      tags:
+        - payroll
+      operationId: listPayGroupCandidates
+      parameters:
+        - name: pay_group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: q
+          in: query
+          description: Part of the name or the employee number, at most 100 characters.
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Items per page (1-200, default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "Who can be chosen as an approver or a payroll manager of this group: the active users of the company, by name and employee number, nothing else about them. 404 unknown group; 400 `q` TOO_LONG, `cursor` INVALID_VALUE. Needs approvals.type.manage or platform.role.assign, and to see the group; not platform.user.read."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayGroupCandidatePage"
         default:
           description: Any error, in the standard error format.
           content:
@@ -23208,6 +23316,38 @@ components:
           type: integer
           format: int32
           description: "1, 2, 3 …: the order in which they decide."
+    PayGroupCandidate:
+      type: object
+      description: Somebody who can be chosen as an approver or a payroll manager.
+      required:
+        - membership_id
+        - employee
+        - active
+      properties:
+        active:
+          type: boolean
+          description: He has access to the company now. Only these can be chosen, so it is always true today.
+        employee:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+              description: "Null when the user is not linked to an employee: no name is known of him here."
+            - type: "null"
+        membership_id:
+          type: string
+          format: uuid
+    PayGroupCandidatePage:
+      type: object
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayGroupCandidate"
+          description: By employee number; users without an employee last.
+        page:
+          $ref: "#/components/schemas/PageInfo"
     PayGroupManager:
       type: object
       description: One payroll manager of the group.
@@ -23300,6 +23440,73 @@ components:
           type: integer
           format: int32
           description: One more with every change of the approvers or the managers; sent back as `expected_version`.
+    PayGroupPerson:
+      type: object
+      description: An employee and the group that pays him.
+      required:
+        - employee
+        - org_unit_name_ar
+        - org_unit_name_en
+        - pay_group_id
+        - since_month
+        - next_move
+        - movable_from
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        movable_from:
+          type:
+            - string
+            - "null"
+          description: |-
+            `YYYY-MM`: the first month, `month` or later, from which he can be moved: OTHERS into this group, MEMBERS back to the
+            default group of the legal entity. Null = not possible (a later move is stored, he leaves before, the group is
+            turned off) or, for the members of the default group, nothing to go back to: ask the other group with OTHERS.
+        next_move:
+          oneOf:
+            - $ref: "#/components/schemas/PayGroupNextMove"
+              description: His next move; null = none is stored.
+            - type: "null"
+        org_unit_name_ar:
+          type:
+            - string
+            - "null"
+          description: The department (org unit); null when none is set.
+        org_unit_name_en:
+          type:
+            - string
+            - "null"
+        pay_group_id:
+          type: string
+          format: uuid
+          description: The group that pays him in `month`. Send it as `expected_pay_group_id` when he is moved.
+        since_month:
+          type:
+            - string
+            - "null"
+          description: "`YYYY-MM`: placed in that group from this month on; null = he was never placed, the default group pays him."
+    PayGroupPersonPage:
+      type: object
+      required:
+        - month
+        - total
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayGroupPerson"
+          description: By employee number.
+        month:
+          type: string
+          description: "`YYYY-MM`: the month the list is about."
+        page:
+          $ref: "#/components/schemas/PageInfo"
+        total:
+          type: integer
+          format: int64
+          description: How many match, on all pages.
     PayGroupRole:
       type: object
       description: A role and everything it gives, on the runs of the group only.
@@ -23350,11 +23557,34 @@ components:
           type: string
           format: uuid
           description: An employee of the group's legal entity employed in that month or later.
+        expected_pay_group_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: |-
+            The group that pays him in that month as the reader saw it (`pay_group_id` of the people of a group). Another one
+            pays him by now: 409 `expected_pay_group_id` MOVED_MEANWHILE and nothing changes. Left out = not checked.
         from_month:
           type: string
-          description: "`YYYY-MM`: the first month the group pays him. No run of his old or new group may cover it yet, and it is never before the latest live run of the new group."
+          description: |-
+            `YYYY-MM`: the first month the group pays him. No run of his old or new group may cover it yet, and it is never
+            before the latest live run of the new group.
           pattern: ^\d{4}-\d{2}$
       additionalProperties: false
+    PayGroupNextMove:
+      type: object
+      description: A move that is stored already and has not begun in that month.
+      required:
+        - pay_group_id
+        - from_month
+      properties:
+        from_month:
+          type: string
+          description: "`YYYY-MM`."
+        pay_group_id:
+          type: string
+          format: uuid
     PayGroupPatch:
       type: object
       description: A change of a pay group; a field left out stays.

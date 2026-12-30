@@ -2151,6 +2151,21 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"managers": [], "expected_version": 1})),
             OWNER,
         ),
+        // T-0280 S1: the people of a group, who could join it, and who can be chosen as approver or manager.
+        case(
+            "GET",
+            "/v1/payroll/pay-groups/{pay_group_id}/members",
+            format!("/v1/payroll/pay-groups/{pay_group}/members"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/pay-groups/{pay_group_id}/candidates",
+            format!("/v1/payroll/pay-groups/{pay_group}/candidates"),
+            None,
+            ADMINS,
+        ),
         case(
             "GET",
             "/v1/payroll/my-pay-groups",

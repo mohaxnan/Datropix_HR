@@ -171,6 +171,7 @@ async fn two_groups(w: &World) -> (Uuid, Uuid) {
         let input = PayGroupMemberInput {
             employee_id: employee,
             from_month: "2027-01".into(),
+            expected_pay_group_id: None,
         };
         payroll::pay_groups::place(&w.module, &caller(&w.hr), &meta(), group, &input)
             .await
@@ -801,6 +802,7 @@ async fn a_run_executor_works_on_his_group_and_on_no_other() {
     let place = PayGroupMemberInput {
         employee_id: w.people[2],
         from_month: "2027-06".into(),
+        expected_pay_group_id: None,
     };
     forbidden(
         payroll::pay_groups::place(m, &me, &meta(), a, &place).await,

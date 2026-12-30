@@ -92,6 +92,7 @@ mod one_calculation;
 pub mod open_differences;
 pub mod open_payments;
 mod overtime;
+pub mod pay_group_members;
 pub mod pay_group_people;
 pub mod pay_groups;
 pub mod payments;

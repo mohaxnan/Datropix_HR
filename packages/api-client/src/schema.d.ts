@@ -4287,6 +4287,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/pay-groups/{pay_group_id}/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPayGroupCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/pay-groups/{pay_group_id}/managers": {
         parameters: {
             query?: never;
@@ -4310,7 +4326,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["listPayGroupMembers"];
         put?: never;
         post: operations["placePayGroupMember"];
         delete?: never;
@@ -18652,6 +18668,19 @@ export interface components {
              */
             position: number;
         };
+        /** @description Somebody who can be chosen as an approver or a payroll manager. */
+        PayGroupCandidate: {
+            /** @description He has access to the company now. Only these can be chosen, so it is always true today. */
+            active: boolean;
+            employee: components["schemas"]["EmployeeRef"] | null;
+            /** Format: uuid */
+            membership_id: string;
+        };
+        PayGroupCandidatePage: {
+            /** @description By employee number; users without an employee last. */
+            items: components["schemas"]["PayGroupCandidate"][];
+            page: components["schemas"]["PageInfo"];
+        };
         /** @description A new pay group. */
         PayGroupInput: {
             /** Format: uuid */
@@ -18712,8 +18741,24 @@ export interface components {
              * @description An employee of the group's legal entity employed in that month or later.
              */
             employee_id: string;
-            /** @description `YYYY-MM`: the first month the group pays him. No run of his old or new group may cover it yet, and it is never before the latest live run of the new group. */
+            /**
+             * Format: uuid
+             * @description The group that pays him in that month as the reader saw it (`pay_group_id` of the people of a group). Another one
+             *     pays him by now: 409 `expected_pay_group_id` MOVED_MEANWHILE and nothing changes. Left out = not checked.
+             */
+            expected_pay_group_id?: string | null;
+            /**
+             * @description `YYYY-MM`: the first month the group pays him. No run of his old or new group may cover it yet, and it is never
+             *     before the latest live run of the new group.
+             */
             from_month: string;
+        };
+        /** @description A move that is stored already and has not begun in that month. */
+        PayGroupNextMove: {
+            /** @description `YYYY-MM`. */
+            from_month: string;
+            /** Format: uuid */
+            pay_group_id: string;
         };
         /** @description A change of a pay group; a field left out stays. */
         PayGroupPatch: {
@@ -18741,6 +18786,39 @@ export interface components {
              * @description One more with every change of the approvers or the managers; sent back as `expected_version`.
              */
             version: number;
+        };
+        /** @description An employee and the group that pays him. */
+        PayGroupPerson: {
+            employee: components["schemas"]["EmployeeRef"];
+            /**
+             * @description `YYYY-MM`: the first month, `month` or later, from which he can be moved: OTHERS into this group, MEMBERS back to the
+             *     default group of the legal entity. Null = not possible (a later move is stored, he leaves before, the group is
+             *     turned off) or, for the members of the default group, nothing to go back to: ask the other group with OTHERS.
+             */
+            movable_from: string | null;
+            next_move: components["schemas"]["PayGroupNextMove"] | null;
+            /** @description The department (org unit); null when none is set. */
+            org_unit_name_ar: string | null;
+            org_unit_name_en: string | null;
+            /**
+             * Format: uuid
+             * @description The group that pays him in `month`. Send it as `expected_pay_group_id` when he is moved.
+             */
+            pay_group_id: string;
+            /** @description `YYYY-MM`: placed in that group from this month on; null = he was never placed, the default group pays him. */
+            since_month: string | null;
+        };
+        PayGroupPersonPage: {
+            /** @description By employee number. */
+            items: components["schemas"]["PayGroupPerson"][];
+            /** @description `YYYY-MM`: the month the list is about. */
+            month: string;
+            page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description How many match, on all pages.
+             */
+            total: number;
         };
         /** @description A role and everything it gives, on the runs of the group only. */
         PayGroupRole: {
@@ -36883,6 +36961,44 @@ export interface operations {
             };
         };
     };
+    listPayGroupCandidates: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Items per page (1-200, default 50). */
+                limit?: number;
+                /** @description Part of the name or the employee number, at most 100 characters. */
+                q?: string;
+            };
+            header?: never;
+            path: {
+                pay_group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Who can be chosen as an approver or a payroll manager of this group: the active users of the company, by name and employee number, nothing else about them. 404 unknown group; 400 `q` TOO_LONG, `cursor` INVALID_VALUE. Needs approvals.type.manage or platform.role.assign, and to see the group; not platform.user.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayGroupCandidatePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     setPayGroupManagers: {
         parameters: {
             query?: never;
@@ -36918,6 +37034,48 @@ export interface operations {
             };
         };
     };
+    listPayGroupMembers: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Items per page (1-200, default 50). */
+                limit?: number;
+                /** @description `YYYY-MM`: whom the group pays in this month. Omit for the month the group runs next. */
+                month?: string;
+                /** @description Part of the name or the employee number, at most 100 characters. */
+                q?: string;
+                /** @description MEMBERS (default): whom the group pays; OTHERS: the other employees of its legal entity. */
+                who?: "MEMBERS" | "OTHERS";
+            };
+            header?: never;
+            path: {
+                pay_group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whom the group pays in a month, by the rule of the runs, with the department, the group that pays him, his next move and from when he can be moved; or with `who=OTHERS` the other employees of its legal entity, who can be added. Without `month` it is the month the group runs next: that of its open run, else the one after its latest run, else this month. 404 unknown group; 400 `month` INVALID_FORMAT, `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). MEMBERS needs payroll.run.read or a role in this group; OTHERS needs payroll.run.manage. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayGroupPersonPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     placePayGroupMember: {
         parameters: {
             query?: never;
@@ -36933,7 +37091,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The employee is paid by this group from `from_month` on. 409 `from_month` MONTH_OPENED (detail `opened_month:<YYYY-MM>`): a run of his old or new group covers that month, or this group has a live run of a later month (a skipped month counts, a trial run does not); 409 `pay_group_id` GROUP_OFF, ALREADY_IN_GROUP; 400 `employee_id` NOT_IN_LEGAL_ENTITY. Needs payroll.run.manage. Audited. */
+            /** @description The employee is paid by this group from `from_month` on, until his next move. Only for a month that no run of his old or new group covers yet: 409 `from_month` MONTH_OPENED (detail `opened_month:<YYYY-MM>` = that run's status), so a month never changes its group once a run of it exists. Also 409 MONTH_OPENED for a month before the latest live run of this group, whatever his next move is (the detail names that latest run): a group never adds a run before its latest one. 404 unknown group; 400 `from_month` INVALID_FORMAT, `employee_id` NOT_IN_LEGAL_ENTITY; 409 `pay_group_id` GROUP_OFF or ALREADY_IN_GROUP; 409 `expected_pay_group_id` MOVED_MEANWHILE when it was sent and another group pays him in that month by now. Needs payroll.run.manage. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;

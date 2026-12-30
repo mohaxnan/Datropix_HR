@@ -17,13 +17,15 @@ use access::Caller;
 use approvals::chain::{OnTimeout, StepActor, StepSpec};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use db::TenantTx;
-use kernel::{AppError, EmployeeRef};
+use kernel::{AppError, EmployeeRef, PageInfo, PageRequest};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
 use crate::group_rights::{self, GroupRight, GroupRole};
+use crate::open_payments::{matches, needle};
+use crate::pay_group_members::page_of;
 use crate::{APPROVAL_TYPE_CODE, Payroll, conflict, field_error, invalid, query_failed};
 
 pub const APPROVAL_UPDATED: Action = Action::new("payroll.pay_group.update_approval");
@@ -122,6 +124,26 @@ pub struct PayGroupManagersInput {
     pub managers: Vec<PayGroupManagerInput>,
     /// The `version` that was read.
     pub expected_version: i32,
+}
+
+/// Somebody who can be chosen as an approver or a payroll manager.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayGroupCandidate {
+    pub membership_id: Uuid,
+    /// Null when the user is not linked to an employee: no name is known of him here.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub employee: Option<EmployeeRef>,
+    /// He has access to the company now. Only these can be chosen, so it is always true today.
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayGroupCandidatePage {
+    /// By employee number; users without an employee last.
+    pub items: Vec<PayGroupCandidate>,
+    pub page: PageInfo,
 }
 
 /// A pay group in which the caller is a payroll manager.
@@ -338,6 +360,67 @@ pub async fn get(
     let people = read(module, &mut tx, caller, pay_group_id).await?;
     tx.commit().await?;
     Ok(people)
+}
+
+/// Who can be chosen on the page of this group: the active members of the company, by name and employee number and nothing
+/// else. For whoever may change the approvers (`approvals.type.manage`) or give roles (`platform.role.assign`) and sees the
+/// group; he needs no right to read users. 404 unknown group; 400 `q` TOO_LONG.
+pub async fn candidates(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    pay_group_id: Uuid,
+    q: Option<&str>,
+    page: &PageRequest,
+) -> Result<PayGroupCandidatePage, AppError> {
+    let wanted = needle(q)?;
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    if !group_rights::holds(&mut tx, caller, approvals::TYPE_MANAGE).await? {
+        caller.require(&mut tx, access::ROLE_ASSIGN).await?;
+    }
+    group_rights::on_group(&mut tx, caller, GroupRight::View, pay_group_id).await?;
+    stored(&mut tx, pay_group_id, false).await?;
+    let members: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM user_memberships WHERE tenant_id = $1 AND status = 'active' ORDER BY id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("list who can be chosen"))?;
+    let mut names = module
+        .attendance
+        .approvals
+        .org
+        .names(&mut tx, &members)
+        .await?;
+    tx.commit().await?;
+    let mut found: Vec<PayGroupCandidate> = members
+        .into_iter()
+        .map(|membership_id| PayGroupCandidate {
+            membership_id,
+            employee: names.remove(&membership_id),
+            active: true,
+        })
+        .filter(|one| match &one.employee {
+            Some(name) => matches(
+                wanted.as_deref(),
+                [&name.employee_code, &name.full_name_ar, &name.full_name_en],
+            ),
+            None => wanted.is_none(),
+        })
+        .collect();
+    // Stable, so users without an employee stay in the order of their ids.
+    found.sort_by(|a, b| {
+        let key = |one: &PayGroupCandidate| {
+            let code = one.employee.as_ref().map(|name| name.employee_code.clone());
+            (code.is_none(), code)
+        };
+        key(a).cmp(&key(b))
+    });
+    let (items, page) = page_of(found, page, |one| one.membership_id)?;
+    Ok(PayGroupCandidatePage { items, page })
 }
 
 /// 409 `expected_version` [`STALE_VERSION`] when somebody changed the page since it was read.
