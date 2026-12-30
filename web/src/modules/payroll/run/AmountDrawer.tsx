@@ -18,6 +18,7 @@ import { EntryTrail } from './EntryTrail';
 import type { RunMonth } from './runMonth';
 import { type Fact, FactRows, PersonHead, SideDrawer, Steps } from './SideDrawer';
 import { SourceButtons } from './SourceDrawer';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 
 /** Somebody of the run as the drawers name him. */
 export interface DrawerPerson {
@@ -92,6 +93,7 @@ export function AmountDrawer({
   const byHand = source === 'entered' || source === 'sheetAndEntered';
   // What stands here is the last calculation; what was changed since is not in it.
   const gone = entriesOfLine(line, changes.gone.filter((entry) => entry.employee_id === person.id)).length > 0;
+  const mayTrail = usePermissions().can(PERMISSION.payrollRunRead);
   const outdated = byHand && (entries.some(isNew) || gone || (entries.length === 0 && !unread && run.needs_recalculation));
   const quantity = lines.length === 1 ? lines[0]! : null;
   const facts: Fact[] = [
@@ -175,17 +177,20 @@ export function AmountDrawer({
         </InlineMessage>
       ) : null}
       <SourceButtons run={run} payslip={payslip} code={line.code} source={source} whose={whose} onLoans={onLoans} />
-      <EntryTrail
-        // The history of one person is never shown under the name of the next.
-        key={`${person.id} ${item}`}
-        runId={run.id}
-        employeeId={person.id}
-        line={line}
-        entryIds={entries.map(({ id }) => id)}
-        version={mine.map(({ id, version }) => `${id}:${version}`).join()}
-        calculated={!byHand && amount > 0 && !SALARY_SOURCES.includes(source) && run.calculated_at ? { at: run.calculated_at, amount } : null}
-        lineLabel={lineLabel}
-      />
+      {/* Who changed what is a record of the whole company: a role in the group does not open it. */}
+      {mayTrail ? (
+        <EntryTrail
+          // The history of one person is never shown under the name of the next.
+          key={`${person.id} ${item}`}
+          runId={run.id}
+          employeeId={person.id}
+          line={line}
+          entryIds={entries.map(({ id }) => id)}
+          version={mine.map(({ id, version }) => `${id}:${version}`).join()}
+          calculated={!byHand && amount > 0 && !SALARY_SOURCES.includes(source) && run.calculated_at ? { at: run.calculated_at, amount } : null}
+          lineLabel={lineLabel}
+        />
+      ) : null}
       {editing ? (
         <EntryDialog
           drawer

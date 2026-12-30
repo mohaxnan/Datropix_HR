@@ -7,7 +7,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
-import { usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { saveBlob } from '@/modules/letters/lettersModel';
 import { usePdfLanguage } from '@/modules/me/meUi';
@@ -15,7 +14,7 @@ import { fileColumns, notInFile } from './amountParts';
 import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
 import type { PayrollRun } from './payrollTypes';
-import { runFilesOf } from './run/runFiles';
+import { useRunFiles } from './run/runFiles';
 import { type PayslipPrint, PrintResult } from './RunSelection';
 import type { ColumnId } from './tableView';
 import { useEntryFile } from './useEntryFile';
@@ -82,7 +81,6 @@ export function RunTableActions({
 }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
-  const permissions = usePermissions();
   const language = usePdfLanguage();
   const template = useEntryFile(run);
   const [busy, setBusy] = useState(false);
@@ -90,7 +88,7 @@ export function RunTableActions({
   const [open, setOpen] = useState<Part | null>(null);
   const contents = useId();
   const partial = shown.length < all.length;
-  const files = runFilesOf(run, permissions);
+  const files = useRunFiles(run);
 
   // Other people or columns on screen: what was said here was about another table.
   const table = [calculatedAt, ...shown, ...columns].join(' ');

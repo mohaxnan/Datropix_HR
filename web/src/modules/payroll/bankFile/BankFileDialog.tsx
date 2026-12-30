@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useTodayCivilDate } from '@/lib/date';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
-import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
+import { useMonthLabel } from '@/modules/time/timeUi';
 import { BankFileResult, useBankFile } from '../payments/paymentsUi';
 import type { PayrollRun } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { FILE_LANGUAGES, type FileLanguage, WAGE_TYPES, type WageType, bankFileServerErrors, valueDateProblem } from './bankFileModel';
+import { useRunDirectory } from '../run/runDirectory';
 
 /**
  * The bank file (WPS) of a locked run, with its choices (T-0244 S9a, knowledge §8.1 and §12.2): the day the bank pays,
@@ -17,7 +18,7 @@ import { FILE_LANGUAGES, type FileLanguage, WAGE_TYPES, type WageType, bankFileS
 export function BankFileDialog({ run, onClose }: { run: PayrollRun; onClose: () => void }) {
   const { t } = usePayrollTranslation();
   // People left out are named when the reader may see the list of employees, else shown by their number.
-  const directory = useEmployeeDirectory();
+  const directory = useRunDirectory();
   const monthLabel = useMonthLabel();
   const today = useTodayCivilDate();
   const bank = useBankFile(run);

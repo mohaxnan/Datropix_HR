@@ -146,8 +146,8 @@ export function MonthAlert({ id, alert, group, name, month, tasks, ownPage = fal
             {t('landing.retry')}
             {whose}
           </Button>
-        ) : !tasks.mayRun(group) ? null : alert.kind === 'unfinished' ? (
-          maySkip(alert.run) ? (
+        ) : alert.kind === 'unfinished' ? (
+          tasks.mayManage(group) && maySkip(alert.run) ? (
             <Button type="button" variant="ghost" className="max-md:h-11" aria-haspopup="dialog" onClick={() => tasks.open({ what: 'skip', run: alert.run })}>
               {t('landing.alert.skip')}
               {' '}
@@ -155,7 +155,7 @@ export function MonthAlert({ id, alert, group, name, month, tasks, ownPage = fal
               {whose}
             </Button>
           ) : null
-        ) : alert.closed ? null : (
+        ) : alert.closed || !tasks.mayRun(group) ? null : (
           <Button type="button" variant="ghost" className="max-md:h-11" aria-haspopup="dialog" onClick={() => tasks.open({ what: 'start', group, month: alert.month })}>
             {t('groups.unrun.create', { month: monthLabel(alert.month) })}
             {whose}

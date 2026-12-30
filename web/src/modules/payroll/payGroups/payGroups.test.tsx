@@ -287,9 +287,11 @@ describe('the pay groups screen (T-0250 S1)', () => {
   it('the calculation part leads to the pages that exist, and only to those this reader opens', async () => {
     const api = setup();
     const factory = factoryOf(api);
-    await openGroup(api, factory.id, 'calc', grantedPermissions([...MANAGE, 'eos.settlement.read']));
+    await openGroup(api, factory.id, 'calc', grantedPermissions([...MANAGE, 'eos.settlement.read', PERMISSION.loansManage]));
     const links = await screen.findAllByRole('link', { name: /^الذهاب إلى الإعدادات/ });
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['الذهاب إلى الإعدادات البدلات', '/admin/settings/pay-components?tab=allowances'],
+      ['الذهاب إلى الإعدادات السلف', '/admin/settings/pay-components?tab=loans'],
       ['الذهاب إلى الإعدادات الأجور المتغيرة', '/admin/settings/pay-components?tab=additions'],
       ['الذهاب إلى الإعدادات الخصومات', '/admin/settings/pay-components?tab=deductions'],
       ['الذهاب إلى الإعدادات مخالصة الإجازة', '/admin/settings/eos?tab=leave'],

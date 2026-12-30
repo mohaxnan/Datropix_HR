@@ -1,0 +1,366 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { Schemas } from '@datropix/api-client';
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { App } from '@/app/App';
+import { createI18n } from '@/app/i18n';
+import { AppProviders } from '@/app/providers';
+import { navigate } from '@/app/router';
+import { PERMISSION } from '@/lib/permissions';
+import { type GroupManagerMock, asGroupManager } from '@/mocks/groupRoleMock';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { GROUP_ROLES, addPayGroup, defaultGroupOf, placeInGroup, runGroupFields } from '@/mocks/payGroupsMock';
+import { trackRun } from '@/mocks/paymentsMock';
+import { approveRun, calculate, createPayrollDb, createPayrollHandlers, sendRun } from '@/mocks/payrollHandlers';
+import { MOCK_LEGAL_ENTITIES, createPeopleDb } from '@/mocks/peopleData';
+import { monthOf } from '@/modules/leave/leaveModel';
+import { testSession } from '@/test/apiStub';
+import { PAYROLL_PATHS } from './paths';
+import type { PayrollRun } from './payrollTypes';
+import { exportChoices, runAction, runActions } from './run/runPageTestKit';
+
+// What a payroll manager of a pay group finds in the app (T-0280 S1c), over a server that allows what `group_rights.rs`
+// allows and refuses everything else.
+vi.setConfig({ testTimeout: 60_000 });
+
+type Role = Schemas['GroupRole'];
+
+/** The codes of the default role of an employee that these pages ask about: they are about himself. */
+const EMPLOYEE = ['payroll.payslip.read_own', PERMISSION.leaveRead, PERMISSION.timeAttendanceRead, PERMISSION.loansRead];
+const DENIED = 'لا تملك صلاحية لعرض هذه الصفحة';
+const MENU = { name: 'القائمة الرئيسية' };
+const ENTRY = { name: 'مسير الرواتب' };
+const FACTORY = 'عمال المصنع';
+const SECRET = 'رواتب الإدارة العليا';
+
+const can = (role: Role) => ({
+  prepare: role === 'PAYROLL_ADMIN' || role === 'RUN_EXECUTOR',
+  exports: role !== 'PAYMENT_OFFICER',
+  pays: role === 'PAYROLL_ADMIN' || role === 'PAYMENT_OFFICER',
+  settings: role === 'PAYROLL_ADMIN',
+});
+
+function setup({ codes = EMPLOYEE, roleCodes = ['employee'], first = [] as RequestHandler[] } = {}) {
+  const people = createPeopleDb({ count: 9 });
+  const db = createPayrollDb({ people });
+  const entity = MOCK_LEGAL_ENTITIES[0]!;
+  const main = defaultGroupOf(db, entity.id);
+  const month = monthOf(db.today);
+  const run = db.runs.find((one) => one.month === month && one.legal_entity_id === entity.id)!;
+  const factory = addPayGroup(db, { legal_entity_id: entity.id, name_ar: FACTORY, name_en: 'Factory workers' });
+  const secret = addPayGroup(db, { legal_entity_id: entity.id, name_ar: SECRET, name_en: 'Top management' });
+  const mine = people.employees.filter((one) => one.legal_entity_id === entity.id);
+  placeInGroup(db, mine.at(-1)!.id, factory, month);
+  placeInGroup(db, mine.at(-2)!.id, factory, month);
+  const factoryRun: PayrollRun = { ...run, id: '5f000000-0000-4000-8000-000000000001', ...runGroupFields(db, entity.id, factory) };
+  const secretRun: PayrollRun = { ...run, id: '5f000000-0000-4000-8000-000000000002', ...runGroupFields(db, entity.id, secret) };
+  db.runs.push(factoryRun, secretRun);
+  calculate(db, run);
+  calculate(db, factoryRun);
+  const manager: GroupManagerMock = { roles: new Map(), refused: [], asked: 0, answer: null };
+  /** What the pages asked and the server refused, without what every page of the app asks. */
+  const refused = () => [...new Set(manager.refused)];
+  const client = createMockApiClient([
+    ...first,
+    http.get('*/v1/auth/session', () =>
+      HttpResponse.json(testSession({ permissions: codes, memberships: [{ ...testSession().memberships[0]!, role_codes: roleCodes }] })),
+    ),
+    ...asGroupManager(db, manager, () => createPayrollHandlers(db)),
+    ...createPayrollHandlers(db),
+  ]);
+  function open(path: string) {
+    window.history.replaceState(null, '', path);
+    const user = userEvent.setup();
+    render(
+      <AppProviders i18n={createI18n()} apiClient={client}>
+        <App />
+      </AppProviders>,
+    );
+    return { user };
+  }
+  const lock = (one: PayrollRun) => {
+    Object.assign(one, { status: 'LOCKED', locked_at: '2026-12-29T08:00:00Z', approved_at: '2026-12-29T08:00:00Z' });
+    trackRun(db, one);
+  };
+  return { db, people, manager, refused, open, lock, main, factory, secret, run, factoryRun, secretRun, month };
+}
+
+const menu = () => screen.findByRole('navigation', MENU);
+const table = () => screen.findByRole('table', { name: /رواتب الموظفين/ });
+const button = (name: string | RegExp) => screen.queryByRole('button', { name });
+/** The window comes back into sight. */
+const comeBack = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+
+beforeAll(async () => {
+  await Promise.all([import('./PayrollRunsPage'), import('./PayrollRoutePage'), import('./landing/GroupRunsPage'), import('./payGroups/GroupSettingsPage')]);
+}, 90_000);
+
+afterEach(() => {
+  window.history.replaceState(null, '', '/');
+  window.localStorage.clear();
+  vi.restoreAllMocks();
+});
+
+describe.each(GROUP_ROLES)('the role %s in one group', (role) => {
+  const rights = can(role);
+
+  it('has the menu entry and sees his group alone, with nothing of the whole company', async () => {
+    const api = setup();
+    api.manager.roles.set(api.factory.id, role);
+    const { user } = api.open(PAYROLL_PATHS.runs);
+    expect(await screen.findByRole('button', { name: `إجراءات مجموعة ${FACTORY}` })).toBeInTheDocument();
+    const nav = within(await menu());
+    expect(nav.getByRole('link', ENTRY)).toHaveAttribute('href', '/payroll/runs');
+    expect(nav.queryByRole('link', { name: /تصحيح|أسماء|إدارة السلف/ })).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(SECRET);
+    expect(document.body).not.toHaveTextContent('المجموعة الأساسية');
+    expect(screen.queryByRole('link', { name: 'إنشاء مجموعة مسير رواتب' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: `إجراءات مجموعة ${FACTORY}` }));
+    const items = (await screen.findAllByRole('menuitem')).map((item) => item.textContent);
+    expect(items).toEqual(['عرض جميع المسيرات', 'الإعدادات']);
+    expect(api.refused()).toEqual([]);
+  });
+
+  it('starts a run of a month without one only where he prepares runs, by its group', async () => {
+    const api = setup();
+    api.manager.roles.set(api.factory.id, role);
+    api.db.runs.splice(api.db.runs.indexOf(api.factoryRun), 1);
+    const { user } = api.open(PAYROLL_PATHS.runs);
+    await screen.findByRole('button', { name: `إجراءات مجموعة ${FACTORY}` });
+    const start = button(new RegExp('^بدء إعداد كشف الرواتب'));
+    expect(!!start).toBe(rights.prepare);
+    if (!start) return;
+    await user.click(start);
+    const dialog = within(await screen.findByRole('dialog'));
+    const choice = dialog.getByRole('combobox', { name: /مجموعة الرواتب/ });
+    expect(within(choice).getAllByRole('option').map((one) => one.textContent)).toEqual([FACTORY]);
+    await user.click(dialog.getByRole('button', { name: 'إنشاء المسير' }));
+    await waitFor(() => expect(api.db.runs.some((one) => one.pay_group_id === api.factory.id && one.month === api.month)).toBe(true));
+    expect(api.refused()).toEqual([]);
+  });
+
+  it('on the page of a calculated run he has the buttons of his role, and everybody has a name', async () => {
+    const api = setup();
+    api.manager.roles.set(api.factory.id, role);
+    const { user } = api.open(PAYROLL_PATHS.run(api.factoryRun.id));
+    const rows = await table();
+    const person = api.people.employees.find(({ id }) => id === api.db.payslips.get(api.factoryRun.id)![0]!.employee_id)!;
+    expect(within(rows).getAllByText(person.full_name_ar, { exact: false }).length).toBeGreaterThan(0);
+    expect(rows).not.toHaveTextContent('موظف غير معروف');
+    expect(!!button(/^إرسال المسير للموافقة/)).toBe(rights.prepare);
+    const actions = await runActions(user);
+    expect(actions.includes('أعد الحساب')).toBe(rights.prepare);
+    for (const closed of ['تخطّي هذا الشهر', 'حذف المسير', 'إعادة فتح المسير']) expect(actions.join()).not.toContain(closed);
+    expect((await exportChoices(user)).join().includes('تنزيل قالب الإدخال')).toBe(rights.prepare);
+    await user.click(within(rows).getAllByRole('button', { name: 'إجراءات أخرى' })[0]!);
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['تفاصيل']);
+    await user.keyboard('{Escape}');
+    expect(api.refused()).toEqual([]);
+  });
+
+  it('enters amounts only where his role lets him', async () => {
+    const api = setup();
+    api.manager.roles.set(api.factory.id, role);
+    const { user } = api.open(PAYROLL_PATHS.run(api.factoryRun.id));
+    await table();
+    await runAction(user, 'الإضافات والخصومات والعمل الإضافي');
+    await screen.findByRole('region', { name: 'الإضافات والخصومات والعمل الإضافي' });
+    expect(!!button('إضافة بند')).toBe(rights.prepare);
+    expect(!!button(/رفع/)).toBe(rights.prepare);
+    if (rights.prepare) {
+      await user.click(button('إضافة بند')!);
+      const dialog = within(await screen.findByRole('dialog'));
+      const names = within(dialog.getAllByRole('combobox')[0]!).getAllByRole('option').slice(1);
+      expect(names).toHaveLength(api.db.payslips.get(api.factoryRun.id)!.length);
+    }
+    expect(api.refused()).toEqual([]);
+  });
+
+  it('locks an approved run only with a role that locks', async () => {
+    const api = setup();
+    api.manager.roles.set(api.factory.id, role);
+    sendRun(api.db, api.factoryRun);
+    approveRun(api.db, api.factoryRun.id);
+    api.open(PAYROLL_PATHS.run(api.factoryRun.id));
+    await table();
+    expect(!!button(/^أقفل المسير/)).toBe(rights.prepare);
+    expect(api.refused()).toEqual([]);
+  });
+
+  it('on a locked run: payments for all to read, recorded by who pays, files for who exports', async () => {
+    const api = setup();
+    api.manager.roles.set(api.factory.id, role);
+    api.lock(api.factoryRun);
+    const { user } = api.open(PAYROLL_PATHS.run(api.factoryRun.id));
+    await table();
+    const actions = (await runActions(user)).join();
+    expect(actions.includes('ملف البنك')).toBe(rights.exports);
+    expect(actions).not.toContain('تقرير');
+    await user.click(screen.getByRole('link', { name: /^صرف الرواتب/ }));
+    await screen.findByText('سجّل هنا من دفعت لهم. النظام لا يحوّل أي مبلغ.');
+    expect(screen.queryAllByRole('button', { name: /^سجّل الصرف/ }).length > 0).toBe(rights.pays);
+    expect(screen.queryByRole('button', { name: /^اجعله مع الراتب القادم/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/لا تظهر لك هنا تصحيحات القسائم/)).toBeInTheDocument();
+    expect(api.refused()).toEqual([]);
+  });
+
+  it('opens the settings of his group, and changes them only with that right', async () => {
+    const api = setup();
+    api.manager.roles.set(api.factory.id, role);
+    api.open(PAYROLL_PATHS.payGroup(api.factory.id));
+    expect(await screen.findByRole('heading', { level: 1, name: new RegExp(FACTORY) })).toBeInTheDocument();
+    await screen.findByText('عمال المصنع', { selector: 'bdi' });
+    await screen.findByText('متى يسري التغيير؟');
+    expect(screen.queryByText(/^للعرض فقط/) === null).toBe(rights.settings);
+    expect(button(/تعديل الاسم|إيقاف/)).not.toBeInTheDocument();
+    expect(api.refused().filter((one) => !one.includes('/settings/hub'))).toEqual([]);
+  });
+});
+
+describe('what a role does not open', () => {
+  it.each([
+    ['another group', (api: ReturnType<typeof setup>) => PAYROLL_PATHS.groupRuns(api.secret.id)],
+    ['a group that is not there', () => PAYROLL_PATHS.groupRuns('9d100000-0000-4000-8000-00000000ffff')],
+    ['the settings of another group', (api: ReturnType<typeof setup>) => PAYROLL_PATHS.payGroup(api.secret.id)],
+    ['a run of another group', (api: ReturnType<typeof setup>) => PAYROLL_PATHS.run(api.secretRun.id)],
+    ['its payments', (api: ReturnType<typeof setup>) => PAYROLL_PATHS.payments(api.secretRun.id)],
+    ['a run that is not there', () => PAYROLL_PATHS.run('5f000000-0000-4000-8000-00000000ffff')],
+    ['a new group', () => PAYROLL_PATHS.newGroup],
+    ['its calculation settings', () => PAYROLL_PATHS.calculationSettings],
+    ['its names', () => PAYROLL_PATHS.names],
+    ['its corrections', () => PAYROLL_PATHS.corrections],
+  ])('%s: the same answer as for a page he may not open, and no name', async (_, path) => {
+    const api = setup();
+    api.manager.roles.set(api.factory.id, 'PAYROLL_ADMIN');
+    api.open(path(api));
+    expect(await screen.findByText(DENIED)).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(SECRET);
+  });
+
+  it('the list of groups holds his groups alone, with no way to a new one or to the settings of the company', async () => {
+    const api = setup();
+    api.manager.roles.set(api.factory.id, 'PAYROLL_ADMIN').set(api.main.id, 'RUN_VIEWER');
+    api.open(PAYROLL_PATHS.payGroups);
+    expect(await screen.findByRole('heading', { level: 3, name: FACTORY })).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(2);
+    expect(document.body).not.toHaveTextContent(SECRET);
+    expect(document.body).not.toHaveTextContent('—');
+    for (const href of [PAYROLL_PATHS.newGroup, PAYROLL_PATHS.calculationSettings]) expect(document.querySelector(`main a[href="${href}"]`)).toBeNull();
+    expect(api.refused().filter((one) => !one.includes('/settings/hub'))).toEqual([]);
+  });
+
+  it('without a role the menu has no entry and the page is closed; a refusal of his roles means none', async () => {
+    const api = setup();
+    api.manager.answer = () => HttpResponse.json({ error: { code: 'FORBIDDEN', message: '', request_id: null, details: [] } }, { status: 403 });
+    api.open(PAYROLL_PATHS.runs);
+    expect(await screen.findByText(DENIED)).toBeInTheDocument();
+    expect(within(await menu()).queryByRole('link', ENTRY)).not.toBeInTheDocument();
+  });
+
+  it('with every payroll right of the company nobody asks for a role', async () => {
+    const all = [PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts, PERMISSION.payrollRunLock, PERMISSION.payrollRunExport, PERMISSION.payrollComponentManage];
+    const api = setup({ codes: all, roleCodes: ['payroll_manager'] });
+    api.manager.company = true;
+    api.open(PAYROLL_PATHS.runs);
+    expect(within(await menu()).getAllByRole('link', ENTRY).length).toBeGreaterThan(0);
+    await screen.findByRole('button', { name: `إجراءات مجموعة ${SECRET}` });
+    expect(api.manager.asked).toBe(0);
+  });
+});
+
+describe('two groups, two roles', () => {
+  it('each run has the buttons of its own group', async () => {
+    const api = setup();
+    api.manager.roles.set(api.factory.id, 'RUN_VIEWER').set(api.main.id, 'RUN_EXECUTOR');
+    const { user } = api.open(PAYROLL_PATHS.run(api.factoryRun.id));
+    await table();
+    expect(button(/^إرسال المسير للموافقة/)).not.toBeInTheDocument();
+    act(() => navigate(PAYROLL_PATHS.run(api.run.id)));
+    expect(await screen.findByRole('button', { name: /^إرسال المسير للموافقة/ })).toBeInTheDocument();
+    expect(await runActions(user)).toContain('أعد الحساب');
+    expect(api.refused()).toEqual([]);
+  });
+
+  it('a run is started only for the group where he prepares it', async () => {
+    const api = setup();
+    api.manager.roles.set(api.factory.id, 'RUN_VIEWER').set(api.main.id, 'RUN_EXECUTOR');
+    api.db.runs.splice(0, api.db.runs.length);
+    api.open(PAYROLL_PATHS.runs);
+    await screen.findByRole('button', { name: `إجراءات مجموعة ${FACTORY}` });
+    expect(screen.getAllByRole('button', { name: /^بدء إعداد كشف الرواتب/ })).toHaveLength(1);
+    expect(button(`بدء إعداد كشف الرواتب (${FACTORY})`)).not.toBeInTheDocument();
+  });
+
+  it('a role adds to the right of the company to read', async () => {
+    const api = setup({ codes: [...EMPLOYEE, PERMISSION.payrollRunRead], roleCodes: ['hr'] });
+    api.manager.company = true;
+    api.manager.roles.set(api.factory.id, 'RUN_EXECUTOR');
+    api.open(PAYROLL_PATHS.run(api.factoryRun.id));
+    expect(await screen.findByRole('button', { name: /^إرسال المسير للموافقة/ })).toBeInTheDocument();
+  });
+});
+
+describe('a role taken while the page is open', () => {
+  it('closes the page of the run and the menu entry when the window comes back', async () => {
+    const api = setup();
+    api.manager.roles.set(api.factory.id, 'RUN_EXECUTOR');
+    api.open(PAYROLL_PATHS.run(api.factoryRun.id));
+    await table();
+    api.manager.roles.clear();
+    await comeBack();
+    expect(await screen.findByText(DENIED)).toBeInTheDocument();
+    expect(within(await menu()).queryByRole('link', ENTRY)).not.toBeInTheDocument();
+  });
+
+  it('a refused button asks again: with a smaller role the page stays and the button goes', async () => {
+    const api = setup();
+    api.manager.roles.set(api.factory.id, 'RUN_EXECUTOR');
+    const { user } = api.open(PAYROLL_PATHS.run(api.factoryRun.id));
+    await table();
+    api.manager.roles.set(api.factory.id, 'RUN_VIEWER');
+    await runAction(user, 'أعد الحساب');
+    await waitFor(() => expect(button(/^إرسال المسير للموافقة/)).not.toBeInTheDocument());
+    expect(await table()).toBeInTheDocument();
+  });
+
+  it('takes the group from the landing page', async () => {
+    const api = setup();
+    api.manager.roles.set(api.factory.id, 'RUN_VIEWER').set(api.main.id, 'RUN_VIEWER');
+    api.open(PAYROLL_PATHS.runs);
+    await screen.findByRole('button', { name: `إجراءات مجموعة ${FACTORY}` });
+    api.manager.roles.delete(api.factory.id);
+    await comeBack();
+    await waitFor(() => expect(button(`إجراءات مجموعة ${FACTORY}`)).not.toBeInTheDocument());
+    expect(button('إجراءات مجموعة المجموعة الأساسية')).toBeInTheDocument();
+  });
+});
+
+describe('the roles are late or cannot be read', () => {
+  it.each([PAYROLL_PATHS.runs, 'run'])('waits, says it, and tries again: %s', async (where) => {
+    const api = setup();
+    api.manager.roles.set(api.factory.id, 'RUN_EXECUTOR');
+    let answer: (response: Response) => void = () => {};
+    api.manager.answer = () => new Promise<Response>((resolve) => (answer = resolve));
+    const { user } = api.open(where === 'run' ? PAYROLL_PATHS.run(api.factoryRun.id) : where);
+    await waitFor(() => expect(api.manager.asked).toBe(1));
+    expect(await screen.findByRole('main')).not.toHaveTextContent(DENIED);
+    expect(button(/^إرسال المسير للموافقة|^إجراءات مجموعة/)).not.toBeInTheDocument();
+    answer(HttpResponse.json({ error: { code: 'INTERNAL', message: '', request_id: null, details: [] } }, { status: 500 }));
+    const retry = await screen.findByRole('button', { name: /حاول مرة أخرى|أعد المحاولة|إعادة المحاولة/ });
+    expect(document.body).not.toHaveTextContent(DENIED);
+    api.manager.answer = null;
+    await user.click(retry);
+    expect(await screen.findByRole('button', { name: where === 'run' ? /^إرسال المسير للموافقة/ : /^إجراءات مجموعة/ })).toBeInTheDocument();
+  });
+
+  it('a reader of the company keeps his page, and is told that a button may be missing', async () => {
+    const api = setup({ codes: [...EMPLOYEE, PERMISSION.payrollRunRead], roleCodes: ['hr'] });
+    api.manager.company = true;
+    api.manager.answer = () => HttpResponse.json({ error: { code: 'INTERNAL', message: '', request_id: null, details: [] } }, { status: 500 });
+    api.open(PAYROLL_PATHS.runs);
+    expect(await screen.findByText(/تعذّرت معرفة دورك في مجموعات الرواتب/)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: `إجراءات مجموعة ${SECRET}` })).toBeInTheDocument();
+    expect(screen.queryByText(DENIED)).not.toBeInTheDocument();
+  });
+});

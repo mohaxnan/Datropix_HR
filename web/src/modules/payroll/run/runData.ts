@@ -34,7 +34,7 @@ export function useRunData(run: PayrollRun) {
     [read.state],
   );
   const exclusions = useRunExclusions(run);
-  const company = useCompanyItems(calculatedAt);
+  const company = useCompanyItems(run);
   const companyItems = useKept(company.state);
 
   const settled =

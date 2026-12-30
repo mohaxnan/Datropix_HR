@@ -3,10 +3,9 @@ import { useRef } from 'react';
 import { navigate } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { usePermissions } from '@/lib/permissions';
 import { PAYROLL_PATHS } from '../paths';
 import type { PayrollRun } from '../payrollTypes';
-import { runFilesOf } from '../run/runFiles';
+import { useRunFiles } from '../run/runFiles';
 import { SummaryPdfFailure, useSummaryPdf } from '../trial/SummaryPdfButton';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { IconHint } from './parts';
@@ -14,10 +13,9 @@ import { IconHint } from './parts';
 /** The files of one run, each under the rule of the run page; nothing at all where the run has none for this reader. */
 export function ExportMenu({ run, monthId, onBankFile }: { run: PayrollRun; /** The id of the month beside it, which tells the buttons of two rows apart. */ monthId: string; onBankFile: () => void }) {
   const { t } = usePayrollTranslation();
-  const permissions = usePermissions();
   const { busy, failure, languages, download } = useSummaryPdf(run);
   const next = useRef<(() => void) | null>(null);
-  const { summary, handover, bankFile } = runFilesOf(run, permissions);
+  const { summary, handover, bankFile } = useRunFiles(run);
   if (!summary && !handover && !bankFile) return null;
   return (
     <>

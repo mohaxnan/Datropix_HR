@@ -17,6 +17,7 @@ import { Sar, useLegalEntities } from './payrollUi';
 import { CarriedSalaries } from './payments/CarriedSalaries';
 import { AllowedByCourt } from './sending/AllowedByCourt';
 import { usePayrollTranslation } from './usePayrollTranslation';
+import { useGroupRights } from './groupRights';
 
 /** True for an approvals request that a payroll run created ("send for approval"). */
 export function isPayrollApproval(request: { request_type_code: string }): boolean {
@@ -81,6 +82,8 @@ export function PayrollApprovalDetails({ request }: { request: ApprovalRequest }
   const { t } = usePayrollTranslation();
   const headingId = useId();
   const permissions = usePermissions();
+  // Which group the run is of is not in the request: the server opens it to a role in that group, and else there is no link.
+  const { byRole } = useGroupRights();
   const facts = submittedFacts(request);
   const complete = facts.entity !== null && facts.gross !== null && facts.deductions !== null;
   return (
@@ -93,7 +96,7 @@ export function PayrollApprovalDetails({ request }: { request: ApprovalRequest }
           {t('approval.returned')}
         </InlineMessage>
       ) : null}
-      {request.entity_ref && permissions.can(PERMISSION.payrollRunRead) ? (
+      {request.entity_ref && (permissions.can(PERMISSION.payrollRunRead) || byRole) ? (
         <WithRun runId={request.entity_ref} request={request} facts={facts} complete={complete} />
       ) : (
         <>
@@ -114,6 +117,7 @@ function WithRun({ runId, request, facts, complete }: { runId: string; request: 
   const client = useApiClient();
   const entities = useLegalEntities();
   const { state, reload } = useApiLoad(() => payrollApi.getRun(client, runId), [client, runId]);
+  const entity = state.status === 'ready' && entities.list.some(({ id }) => id === state.data.legal_entity_id) ? entities.name(state.data.legal_entity_id) : null;
   if (state.status === 'loading') return <LoadingState lines={3} />;
   if (state.status === 'failed') {
     const hidden = state.failure.kind === 'denied' || state.failure.code === 'NOT_FOUND';
@@ -139,7 +143,7 @@ function WithRun({ runId, request, facts, complete }: { runId: string; request: 
   const asSent = same && isAsSent(request, run);
   return (
     <>
-      <Figures facts={facts} run={asSent ? run : { month: run.month }} entity={entities.name(run.legal_entity_id)} />
+      <Figures facts={facts} run={asSent ? run : { month: run.month }} entity={entity} />
       {same ? null : (
         <InlineMessage tone="warning" className="mt-4">
           {t('approval.changed')}

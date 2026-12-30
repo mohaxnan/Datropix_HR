@@ -3,12 +3,12 @@ import { type ReactNode, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { usePick } from '@/modules/approvals/approvalsUi';
-import { useEmployeeDirectory } from '@/modules/time/timeUi';
 import type { LateChanges, LateDifference, LatePerson } from './lateChanges';
 import type { PayrollRun } from './payrollTypes';
 import { Sar } from './payrollUi';
 import { LineButton, RunLine } from './run/RunLine';
 import { usePayrollTranslation } from './usePayrollTranslation';
+import { useRunDirectory } from './run/runDirectory';
 
 const FIRST = 10;
 
@@ -102,7 +102,7 @@ export function RunBusy({ at }: { at: 'send' | 'lock' }) {
 function People({ people }: { people: readonly (LatePerson | LateDifference)[] }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
-  const directory = useEmployeeDirectory();
+  const directory = useRunDirectory();
   const [all, setAll] = useState(false);
   const names = new Map(directory.list.map((employee) => [employee.employee_code, pick(employee.full_name_ar, employee.full_name_en)]));
   return (

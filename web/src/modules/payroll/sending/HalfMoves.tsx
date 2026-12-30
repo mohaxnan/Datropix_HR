@@ -4,7 +4,7 @@ import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { FormDialog, usePick } from '@/modules/approvals/approvalsUi';
-import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
+import { useMonthLabel } from '@/modules/time/timeUi';
 import { isOpenRun } from '../entryMonth';
 import { PAYROLL_MAX_PAGE, callDelete, payrollApi } from '../payrollApi';
 import { formatSar } from '../payrollModel';
@@ -14,6 +14,7 @@ import { LineButton, RunLine } from '../run/RunLine';
 import { RiyalText, typed } from '../RiyalText';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type HalfMove, finishPlan, halfMoves, loweredNote, pointsTo, wholeOf } from './sendingModel';
+import { useRunDirectory } from '../run/runDirectory';
 
 // A split or move whose rest is in a later month while the entry here was not lowered (q546-1), and finishing it only
 // with the numbers as they are now (q546-2). Found from the notes the server returns; nothing new is asked of it.
@@ -341,7 +342,7 @@ function Found({ halves, onOpen }: { halves: LoadedHalves; onOpen: (laterId: str
   const monthLabel = useMonthLabel();
   const lineLabel = useLineLabel();
   const pick = usePick();
-  const directory = useEmployeeDirectory();
+  const directory = useRunDirectory();
   const nameOf = (id: string) => {
     const found = directory.byId.get(id);
     return found ? pick(found.full_name_ar, found.full_name_en) : t('common.unknownEmployee');

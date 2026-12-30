@@ -20,11 +20,17 @@ import { GroupData } from './GroupData';
 import { GroupPeople } from './GroupPeople';
 import { GroupTeam } from './GroupTeam';
 import type { PayGroup } from './payGroupsModel';
+import { RolesGate } from '../groupRights';
 
 /** `/payroll/pay-groups/<id>` — the settings of one pay group in parts (`?part=`), as the approved design has them (T-0280 S1). */
 export function GroupSettingsPage() {
   const id = readPayGroupPath(usePathname());
-  return id ? <Group key={id} id={id} /> : <NotFoundPage />;
+  if (!id) return <NotFoundPage />;
+  return (
+    <RolesGate key={id} group={id}>
+      <Group id={id} />
+    </RolesGate>
+  );
 }
 
 interface Said {

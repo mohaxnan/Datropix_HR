@@ -45,7 +45,7 @@ export interface TeamMock {
 }
 
 /** As the server's `GroupRole::rights`. */
-const ROLE_RIGHTS: Record<GroupRole, Array<Schemas['GroupRight']>> = {
+export const ROLE_RIGHTS: Record<GroupRole, Array<Schemas['GroupRight']>> = {
   PAYROLL_ADMIN: ['VIEW', 'PREPARE', 'EDIT_AMOUNTS', 'LOCK', 'EXPORT', 'RECORD_PAYMENTS', 'CHANGE_SETTINGS'],
   RUN_EXECUTOR: ['VIEW', 'PREPARE', 'EDIT_AMOUNTS', 'LOCK', 'EXPORT'],
   RUN_VIEWER: ['VIEW', 'EXPORT'],

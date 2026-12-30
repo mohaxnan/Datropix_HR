@@ -51,7 +51,8 @@ export function GroupData({ group, runs, entity, onOpen, onChanged }: { group: P
           facts={[
             { label: t('paySettings.data.name'), value: <bdi>{group.name_ar}</bdi> },
             { label: t('groups.form.nameEn'), value: group.name_en ? <bdi lang="en">{group.name_en}</bdi> : <span className="font-normal text-muted-foreground">{t('groups.noEnglish')}</span> },
-            { label: t('groups.form.entity'), value: <bdi>{entity}</bdi> },
+            // Not named to who may not read the legal entities.
+            ...(entity === '—' ? [] : [{ label: t('groups.form.entity'), value: <bdi>{entity}</bdi> }]),
           ]}
         />
         <p className="text-sm text-muted-foreground">{t('paySettings.data.nameEffect')}</p>

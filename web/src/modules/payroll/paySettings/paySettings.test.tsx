@@ -1,13 +1,12 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { lastPlace, rememberPlace } from '@/app/layout/cameFrom';
-import { grantedPermissions, PERMISSION } from '@/lib/permissions';
+import { grantedPermissions } from '@/lib/permissions';
 import { createSettingsHandlers } from '@/mocks/settingsHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { SettingsRoutePage } from '@/modules/settings/SettingsRoutePage';
 import { allSettings, setting } from '@/test/adminFixtures';
 import { errorResponse, fakeApi, jsonResponse, renderScreen } from '@/test/fakeApi';
-import { GroupRoles } from '../payGroups/GroupRoles';
 import { matches, partOf, payItems } from './menuModel';
 import { SettingsMenu, SettingsMenuBar } from './SettingsMenu';
 
@@ -210,44 +209,5 @@ describe('the pages in the menu', () => {
   it('the end-of-service rules are under their new name', async () => {
     openSection('/admin/settings/eos', ['eos.settlement.read']);
     expect(await screen.findByRole('heading', { level: 1, name: 'تسوية الإجازات ومكافأة نهاية الخدمة' })).toBeInTheDocument();
-  });
-});
-
-describe('who approves the run', () => {
-  const TYPES = '/v1/approvals/request-types';
-  const types = (...codes: string[]) => ({ [`GET ${TYPES}`]: () => jsonResponse(200, { items: codes.map((code) => ({ id: 't1', code, active: true })) }) });
-  const step = (role_code: string) => ({ actor: 'ROLE', role_code });
-  const chain = (id: string, steps: unknown[], active = true) => ({ id, name: 'مسار', active, priority: 1, is_default: true, conditions: null, steps });
-  const open = (handlers: Parameters<typeof fakeApi>[0]) =>
-    renderScreen(<GroupRoles />, { client: fakeApi(handlers).client, permissions: grantedPermissions([PERMISSION.approvalsUse]) });
-
-  it('shows the steps of the path in use, in order, and leads to the page that changes it', async () => {
-    open({ ...types('leave', 'payroll_run'), [`GET ${TYPES}/t1/chains`]: () => jsonResponse(200, { items: [chain('c1', [step('hr_admin'), step('owner')]), chain('c2', [step('hr_admin')], false)] }) });
-    const steps = within(await screen.findByRole('list')).getAllByRole('listitem');
-    expect(steps).toHaveLength(2);
-    expect(steps[0]).toHaveTextContent(/^1/);
-    expect(steps[1]).toHaveTextContent(/^2/);
-    expect(screen.getByRole('link', { name: 'عرض مسار الموافقة وتعديله' })).toHaveAttribute('href', expect.stringContaining('t1'));
-  });
-
-  it('several paths in use are not said to be one', async () => {
-    open({ ...types('payroll_run'), [`GET ${TYPES}/t1/chains`]: () => jsonResponse(200, { items: [chain('c1', [step('owner')]), chain('c2', [step('hr_admin')])] }) });
-    expect(await screen.findByText(/أكثر من مسار، وتحدد شروط كل مسار/)).toBeInTheDocument();
-    expect(screen.queryByText(/^مسار واحد/)).toBeNull();
-    expect(screen.getAllByRole('list')).toHaveLength(2);
-  });
-
-  it('says when no path is in use, and when the type is not among those of this reader', async () => {
-    const none = open({ ...types('payroll_run'), [`GET ${TYPES}/t1/chains`]: () => jsonResponse(200, { items: [chain('c2', [step('owner')], false)] }) });
-    expect(await screen.findByText('لا يوجد مسار مفعّل لاعتماد المسير.')).toBeInTheDocument();
-    none.unmount();
-    open(types('leave'));
-    expect(await screen.findByText('لا يظهر لك طلب اعتماد المسير بين أنواع الطلبات.')).toBeInTheDocument();
-  });
-
-  it('a path that cannot be read is not said to be missing, and can be asked for again', async () => {
-    open({ ...types('payroll_run'), [`GET ${TYPES}/t1/chains`]: () => errorResponse(500, 'INTERNAL') });
-    expect(await screen.findByRole('button', { name: /إعادة المحاولة|حاول/ })).toBeInTheDocument();
-    expect(screen.queryByText('لا يوجد مسار مفعّل لاعتماد المسير.')).toBeNull();
   });
 });

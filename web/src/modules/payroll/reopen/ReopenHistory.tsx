@@ -13,6 +13,7 @@ import type { PayrollRun } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { LockedVersionDialog } from './LockedVersionDialog';
 import { type Reopening, reopeningRows, reopeningsOf } from './reopenModel';
+import { useRunRights } from '../groupRights';
 
 type AuditEvent = Schemas['AuditEventView'];
 
@@ -42,7 +43,7 @@ export function ReopenHistory({ run }: { run: PayrollRun }) {
   const dates = useDateFormatters();
   const permissions = usePermissions();
   const mayReadAudit = permissions.can(PERMISSION.auditRead);
-  const mayReadRun = permissions.can(PERMISSION.payrollRunRead);
+  const mayReadRun = useRunRights(run)('VIEW');
   const [shown, setShown] = useState<number | null>(null);
   const reopenCount = run.reopen_count ?? 0;
   const events = useApiLoad(

@@ -28,6 +28,9 @@ import { usePayrollTranslation } from './usePayrollTranslation';
 import { CorrectionPaperButton, PayslipCorrectionsSection } from './PayslipCorrections';
 import { useLeftPayslip } from './returnToRow';
 import { WorkDaysSection } from './WorkDays';
+import { WhileInView, useRecordRights } from './groupRights';
+import { PERMISSION } from '@/lib/permissions';
+import { useAllPayslips } from './run/payslips';
 
 /**
  * `/payroll/runs/<run>/payslips/<employee>` — one employee's payslip, laid out to print on one A4
@@ -40,9 +43,12 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
   const dates = useDateFormatters();
   const monthLabel = useMonthLabel();
   const entities = useLegalEntities();
+  const mayFile = useRecordRights().can(PERMISSION.employeeRead);
   const directory = useEmployeeDirectory();
   useLeftPayslip(runId, employeeId);
   const run = useApiLoad(() => payrollApi.getRun(client, runId), [client, runId]);
+  // Without the employee list his name is with the payslips of the run (T-0280 S1c).
+  const named = useAllPayslips(runId, !mayFile && run.state.status === 'ready' ? run.state.data.calculated_at : null);
   const payslip = useApiLoad(() => payrollApi.getPayslip(client, runId, employeeId), [client, runId, employeeId]);
   const lineLabel = useLineLabel(payslip.state.status === 'ready' ? payslip.state.data.component_names : []);
   const language = usePdfLanguage();
@@ -70,8 +76,8 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
   if (payslip.state.status === 'failed') return <ApiFailureState failure={payslip.state.failure} onRetry={payslip.reload} />;
   const current = run.state.data;
   const slip = payslip.state.data;
-  const employee = directory.byId.get(employeeId);
-  const name = employee ? pick(employee.full_name_ar, employee.full_name_en) : t('common.unknownEmployee');
+  const person = named.state.status === 'ready' ? named.state.data.people.get(employeeId) : undefined;
+  const name = directory.name(employeeId) || (person?.full_name_ar ? pick(person.full_name_ar, person.full_name_en ?? '') : '') || t('common.unknownEmployee');
   const earnings = linesOfKind(slip.lines, 'EARNING');
   const deductions = linesOfKind(slip.lines, 'DEDUCTION');
   const employer = linesOfKind(slip.lines, 'EMPLOYER');
@@ -147,15 +153,17 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
   );
 
   return (
-    <>
+    <WhileInView payGroupId={current.pay_group_id}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2 print:hidden">
         <p className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
           <Link href={PAYROLL_PATHS.run(runId)} className="text-primary underline-offset-4 hover:underline">
             {t('payslip.back')}
           </Link>
-          <Link href={PEOPLE_PATHS.employeePay(employeeId)} className="text-primary underline-offset-4 hover:underline">
-            {t('payslip.employeeFile')}
-          </Link>
+          {mayFile ? (
+            <Link href={PEOPLE_PATHS.employeePay(employeeId)} className="text-primary underline-offset-4 hover:underline">
+              {t('payslip.employeeFile')}
+            </Link>
+          ) : null}
         </p>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" disabled={busy} aria-busy={busy || undefined} onClick={() => void downloadPdf(current.month)}>
@@ -297,6 +305,6 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
 
         <footer className="border-t border-border pt-3 text-xs text-muted-foreground">{t('payslip.footer')}</footer>
       </article>
-    </>
+    </WhileInView>
   );
 }

@@ -1,4 +1,4 @@
-import { type ApiClient, createApiClient } from '@datropix/api-client';
+import { type ApiClient, type Schemas, createApiClient } from '@datropix/api-client';
 import { getResponse, http, HttpResponse, type RequestHandler } from 'msw';
 import {
   cancelByModuleMock,
@@ -34,6 +34,7 @@ import { createMeDb, createMeHandlers } from './meHandlers';
 import { createMePunchDb, createMePunchHandlers } from './mePunchHandlers';
 import { consentNotifications, createNotificationsDb, createNotificationsHandlers, sampleNotifications } from './notificationsHandlers';
 import { MOCK_LEGAL_ENTITIES, createPeopleDb } from './peopleData';
+import { type GroupManagerMock, asGroupManager } from './groupRoleMock';
 import { defaultGroupOf, payGroupsOf, teamOf } from './payGroupsMock';
 import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals } from './payrollHandlers';
 import { linkRunLoans } from './runLoans';
@@ -223,7 +224,24 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ],
     cancelApproval: (id) => cancelByModuleMock(approvals, id),
   };
+  // `localStorage['mock.groupRoles'] = '{"1": "RUN_EXECUTOR"}'` before the page opens: signed in as an employee who is a
+  // payroll manager of the pay group of that legal entity, by its number in the list (T-0280 S1c).
+  const groupRoles = (() => {
+    try {
+      const wanted = window.localStorage.getItem('mock.groupRoles');
+      return wanted ? (JSON.parse(wanted) as Record<string, Schemas['GroupRole']>) : null;
+    } catch {
+      return null;
+    }
+  })();
+  const manager: GroupManagerMock | null = groupRoles && {
+    roles: new Map(Object.entries(groupRoles).map(([index, role]) => [defaultGroupOf(payroll, MOCK_LEGAL_ENTITIES[Number(index)]!.id).id, role])),
+    refused: [],
+    asked: 0,
+    answer: null,
+  };
   const handlers: RequestHandler[] = [
+    ...(manager ? asGroupManager(payroll, manager, () => createPayrollHandlers(payroll)) : []),
     http.get('*/health', () => HttpResponse.json({ status: 'OK', version: 'mock' })),
     http.get('*/v1/auth/session', () =>
       HttpResponse.json({
@@ -234,12 +252,13 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
         expires_at: '2030-01-01T00:00:00Z',
         idle_expires_at: '2030-01-01T00:00:00Z',
         csrf_token: 'mock-csrf',
+        ...(manager ? { permissions: ['payroll.payslip.read_own', 'leave.request.read', 'time.attendance.read', 'loans.loan.read'] } : {}),
         memberships: [
           {
             tenant_id: '11111111-1111-4111-8111-111111111111',
             tenant_name_ar: 'شركة تجريبية',
             tenant_name_en: 'Demo Co.',
-            role_codes: asNewHire ? [] : ['owner'],
+            role_codes: asNewHire ? [] : manager ? ['employee'] : ['owner'],
             mfa_required: false,
           },
         ],

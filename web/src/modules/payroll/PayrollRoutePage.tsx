@@ -8,6 +8,7 @@ import { PAYROLL_PATHS, readCorrectPath, readGroupRunsPath, readHandoverPath, re
 import { PaymentsPage } from './payments/PaymentsPage';
 import { PayrollRunPage } from './PayrollRunPage';
 import { PayslipPage } from './PayslipPage';
+import { RolesGate } from './groupRights';
 
 const GroupRunsPage = lazy(() => import('./landing/GroupRunsPage').then((module) => ({ default: module.GroupRunsPage })));
 const CreateGroupPage = lazy(() => import('./landing/CreateGroupPage').then((module) => ({ default: module.CreateGroupPage })));
@@ -24,12 +25,9 @@ export function PayrollRoutePage() {
   const correct = readCorrectPath(pathname);
   if (correct) return <CorrectPayslipPage key={pathname} {...correct} />;
   const paymentsRun = readPaymentsPath(pathname);
-  if (paymentsRun) return <PaymentsPage runId={paymentsRun} />;
+  if (paymentsRun) return <RolesGate key={pathname}><PaymentsPage runId={paymentsRun} /></RolesGate>;
   const ids = readPayrollPath(pathname);
   if (!ids) return <NotFoundPage />;
-  return ids.employeeId ? (
-    <PayslipPage runId={ids.runId} employeeId={ids.employeeId} />
-  ) : (
-    <PayrollRunPage runId={ids.runId} />
-  );
+  // The page of a group asks for the role itself; a run is opened or refused by the server.
+  return <RolesGate key={pathname}>{ids.employeeId ? <PayslipPage runId={ids.runId} employeeId={ids.employeeId} /> : <PayrollRunPage runId={ids.runId} />}</RolesGate>;
 }

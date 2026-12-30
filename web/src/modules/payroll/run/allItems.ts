@@ -5,7 +5,8 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import type { GroupedItems } from '../groupedTable';
 import { payrollApi } from '../payrollApi';
 import { ENTRY_TYPES, type RunItem, itemKey } from '../payrollModel';
-import type { EntryKind, RunColumn } from '../payrollTypes';
+import { useRunRights } from '../groupRights';
+import type { EntryKind, PayrollRun, RunColumn } from '../payrollTypes';
 import type { TableDesign } from '../tableView';
 import { type PayPlace, payPlaceOf } from './runPageModel';
 
@@ -31,11 +32,11 @@ async function readOffered(client: ApiClient) {
 }
 
 /** The names in use, by what the reader may ask for: all of them, those offered for an entry, or none. Read again with every calculation. */
-export function useCompanyItems(calculatedAt: string | null) {
+export function useCompanyItems({ calculated_at: calculatedAt, pay_group_id }: Pick<PayrollRun, 'calculated_at' | 'pay_group_id'>) {
   const client = useApiClient();
   const permissions = usePermissions();
   const all = permissions.can(PERMISSION.payrollRunManage);
-  const offered = permissions.can(PERMISSION.payrollRunEditAmounts);
+  const offered = useRunRights({ pay_group_id })('EDIT_AMOUNTS');
   return useApiLoad<CompanyItems>(async () => {
     if (!calculatedAt || (!all && !offered)) return { data: { items: [], complete: false }, response: new Response() };
     if (!all) return readOffered(client);

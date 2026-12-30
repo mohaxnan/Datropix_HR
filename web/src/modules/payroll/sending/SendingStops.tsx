@@ -158,8 +158,9 @@ function List({ run, entries, editable, onEdited, onDeleted, onStale, halves, it
   const pick = usePick();
   const lineLabel = useLineLabel();
   // A court decision moves money as well: it needs the managing right on top of the amounts one (s775-1).
-  const mayManage = usePermissions().can(PERMISSION.payrollRunManage);
-  const mayCourt = editable && mayManage;
+  // Both for the whole company: a role in the pay group records none.
+  const { can } = usePermissions();
+  const mayCourt = editable && can(PERMISSION.payrollRunManage) && can(PERMISSION.payrollRunEditAmounts);
   const [open, setOpen] = useState<Open | null>(null);
   const nameOf = ({ employee }: SendingStop) => pick(employee.full_name_ar, employee.full_name_en);
   const labelOf = (entry: StopEntry) => lineLabel(entry);

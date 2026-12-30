@@ -30,6 +30,7 @@ import { DIALOGS, type PaymentStep } from './paymentSteps';
 import {
   BANK_ONLY, PAY_TABS, type PayTab, type RunPaymentItem, type RunPaymentSummary, type RunPayments, inTab, may, owedBack, readTab, sumOf, withChanged } from './paymentsModel';
 import { BankFileResult, PaymentBadge, PaymentFact, ReceiptFact, useBankFile, usePaidName } from './paymentsUi';
+import { WhileInView, useRunRights } from '../groupRights';
 
 const linkClasses = 'text-primary underline-offset-4 hover:underline';
 
@@ -47,7 +48,7 @@ export function PaymentsPage({ runId }: { runId: string }) {
   if (run.state.status === 'failed') return <ApiFailureState failure={run.state.failure} onRetry={run.reload} />;
   const current = run.state.data;
   return (
-    <>
+    <WhileInView payGroupId={current.pay_group_id}>
       <PageHeader title={t('payments.title', { month: monthLabel(current.month) })} subtitle={entities.name(current.legal_entity_id)} />
       <p className="mb-4 text-sm">
         <Link href={PAYROLL_PATHS.run(runId)} className={linkClasses}>
@@ -61,7 +62,7 @@ export function PaymentsPage({ runId }: { runId: string }) {
           {t('payments.refused.RUN_NOT_LOCKED')}
         </InlineMessage>
       )}
-    </>
+    </WhileInView>
   );
 }
 
@@ -99,8 +100,10 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
   const pick = usePick();
   const wide = useIsWide();
   const permissions = usePermissions();
-  const mayExport = permissions.can(PERMISSION.payrollRunExport);
-  const maySheet = permissions.can(PERMISSION.payrollReportRead);
+  const mayExport = useRunRights(run)('EXPORT');
+  // What the whole company reads: the corrections it has open, and the handover sheet.
+  const company = permissions.can(PERMISSION.payrollRunRead);
+  const maySheet = company && permissions.can(PERMISSION.payrollReportRead);
   const tab = readTab(useLocationSearch());
   const [query, setQuery] = useState('');
   const [wanted, setWanted] = useState<Filters>({});
@@ -110,7 +113,7 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
   const [done, setDone] = useState<string | null>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   const bank = useBankFile(run);
-  const corrections = useApiLoad(() => payrollApi.openCorrections(client), [client]);
+  const corrections = useApiLoad(async () => (company ? await payrollApi.openCorrections(client) : { data: { items: [] }, response: new Response() }), [client, company]);
   const against = owedBack(run.id, corrections.state.status === 'ready' ? corrections.state.data.items : []);
 
   const { items, summary } = list;
@@ -245,6 +248,11 @@ function PaymentList({ run, list, onList, onReread }: { run: PayrollRun; list: R
           </Button>
         </InlineMessage>
       ) : null}
+      {company ? null : (
+        <InlineMessage tone="info" className="mb-4">
+          {t('roles.corrections')}
+        </InlineMessage>
+      )}
       {earlier.length > 0 ? (
         <EarlierBlock run={run} items={earlier} summary={summary} nameOf={nameOf} action={action} />
       ) : null}

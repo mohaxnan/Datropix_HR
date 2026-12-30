@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, type CallOutcome, callApi } from '@/lib/apiResult';
-import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { PERMISSION } from '@/lib/permissions';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { sheetApi } from '@/modules/time/sheet/sheetApi';
 import type { SheetDifference } from '@/modules/time/sheet/sheetTypes';
@@ -10,6 +10,7 @@ import { useSheetText } from '@/modules/time/sheet/sheetUi';
 import { useSheetTranslation } from '@/modules/time/sheet/useSheetTranslation';
 import type { PayslipAttendance } from './payrollTypes';
 import { usePayrollTranslation } from './usePayrollTranslation';
+import { useRecordRights } from './groupRights';
 
 type Paid = PayslipAttendance['differences'][number];
 
@@ -18,7 +19,7 @@ type Paid = PayslipAttendance['differences'][number];
  * not only the month. Read when opened, and only for whoever may read the attendance sheet (the server decides again).
  */
 export function PaidDifferenceDays({ differences }: { differences: readonly Paid[] }) {
-  const { can } = usePermissions();
+  const { can } = useRecordRights();
   const shown = differences.filter(({ amount, difference_ids }) => amount !== 0 && difference_ids.length > 0);
   if (shown.length === 0 || !(can(PERMISSION.timeSheetReview) || can(PERMISSION.timeSheetManage))) return null;
   return (

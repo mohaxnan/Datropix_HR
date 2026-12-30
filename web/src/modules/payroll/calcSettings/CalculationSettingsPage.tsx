@@ -10,6 +10,7 @@ import type { PayrollRun } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { calcSettingsApi } from './calcSettingsApi';
 import { CalcSettingsForm } from './CalcSettingsForm';
+import { useGroupRights } from '../groupRights';
 
 /**
  * `/payroll/calculation-settings` — how the wage of a day and a month worked in part are calculated (T-0251 S1), for
@@ -49,10 +50,11 @@ function CompanySettings() {
 /** Those of one pay group, on its page; `latest` = its latest run, undefined while that is not known. */
 export function GroupCalcSettings({ groupId, latest }: { groupId: string; latest: PayrollRun | null | undefined }) {
   const client = useApiClient();
-  const mayChange = usePermissions().can(PERMISSION.payrollComponentManage);
+  const mayChange = useGroupRights().may('CHANGE_SETTINGS', groupId);
+  const mayCompany = usePermissions().can(PERMISSION.payrollRunRead);
   const own = useApiLoad(() => calcSettingsApi.read(client, groupId), [client, groupId]);
   // A group that follows the company shows the company's value; the choice "as the company" names it.
-  const company = useApiLoad(() => calcSettingsApi.read(client, null), [client]);
+  const company = useApiLoad(async () => (mayCompany ? await calcSettingsApi.read(client, null) : { data: null, response: new Response() }), [client, mayCompany]);
   if (own.state.status === 'loading') return <LoadingState lines={6} />;
   if (own.state.status === 'failed') return <ApiFailureState failure={own.state.failure} onRetry={own.reload} />;
   return (

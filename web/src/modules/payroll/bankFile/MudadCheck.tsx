@@ -6,7 +6,6 @@ import { Field, InlineMessage, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
-import { useEmployeeDirectory } from '@/modules/time/timeUi';
 import { payrollApi } from '../payrollApi';
 import type { PayrollRun } from '../payrollTypes';
 import { Sar } from '../payrollUi';
@@ -21,6 +20,8 @@ import {
   findingsByLevel,
   peopleAt,
 } from './bankFileModel';
+import { useRunDirectory } from '../run/runDirectory';
+import { useMayOpen } from '../groupRights';
 
 const LEVEL_TONE: Record<MudadLevel, 'danger' | 'warning' | 'info'> = {
   ERROR: 'danger',
@@ -87,7 +88,7 @@ function MudadCheckBody({ runId, wageType }: { runId: string; wageType: WageType
 
 function MudadFindings({ check, runId }: { check: MudadCheckData; runId: string }) {
   const { t } = usePayrollTranslation();
-  const directory = useEmployeeDirectory();
+  const directory = useRunDirectory();
   const groups = findingsByLevel(check.findings);
   return (
     <div className="flex flex-col gap-4">
@@ -121,7 +122,9 @@ function MudadFindings({ check, runId }: { check: MudadCheckData; runId: string 
 
 function FindingRow({ finding, runId, name }: { finding: MudadFinding; runId: string; name: string }) {
   const { t } = usePayrollTranslation();
-  const fix = findingFix(finding, runId);
+  const mayOpen = useMayOpen();
+  const wanted = findingFix(finding, runId);
+  const fix = wanted && mayOpen(wanted.href) ? wanted : null;
   const reason = finding.skip_reason ? t(`wps.reason.${finding.skip_reason}`, { defaultValue: t('wps.reasonUnknown') }) : '';
   return (
     <li data-mudad-code={finding.code} className="flex flex-col gap-1 p-3 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-4">
@@ -155,7 +158,7 @@ function FindingRow({ finding, runId, name }: { finding: MudadFinding; runId: st
           </Link>
         ) : null}
         {/* Paid in cash: the company records its exemption, or the person is paid through a bank instead. */}
-        {finding.code === 'CASH_NOT_EXEMPT' ? (
+        {finding.code === 'CASH_NOT_EXEMPT' && mayOpen(PEOPLE_PATHS.employeePay(finding.employee_id)) ? (
           <Link href={PEOPLE_PATHS.employeePay(finding.employee_id)} className="font-medium text-primary underline underline-offset-4">
             {t('mudad.fix.salaryDestination')}
           </Link>

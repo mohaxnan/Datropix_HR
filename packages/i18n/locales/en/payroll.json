@@ -4047,12 +4047,7 @@
       "cameFromLost": "The first answer about these was lost, so it is not known whether they left a group other than \"{{group}}\": {{names}}."
     },
     "roles": {
-      "title": "Approval of the run",
-      "about": "One path serves the runs of every group, and a run is not locked before it is complete.",
-      "missing": "The approval request of the run is not among the request types you can see.",
-      "none": "There is no active approval path for the run.",
-      "link": "See and change the approval path",
-      "aboutSeveral": "The run has more than one approval path, and the conditions of each decide which runs it takes. The conditions are on the page of the paths. A run is not locked before its path is complete."
+      "link": "See and change the approval path"
     },
     "team": {
       "approval": "Approval chain of the run",
@@ -4141,6 +4136,8 @@
     },
     "calc": {
       "open": "Go to the settings",
+      "allowances": "Allowances",
+      "loans": "Loans",
       "additions": "Variable pay",
       "deductions": "Deductions",
       "leave": "Leave settlement",
@@ -4190,5 +4187,10 @@
       "failed": "The change couldn't be saved.",
       "next": "Check the items of the run as they are now, then repeat what was not saved if it is still needed."
     }
+  },
+  "roles": {
+    "failed": "Your role in the pay groups could not be read, so something your role allows may be missing here.",
+    "retry": "Try again",
+    "corrections": "Payslip corrections that are not settled yet are not shown to you here. Before you pay, ask whoever manages the company's payroll if anyone has one."
   }
 }

@@ -2,11 +2,10 @@ import { CalendarDaysIcon, ChevronLeftIcon, ChevronRightIcon, EyeIcon, FilterIco
 import { useId, useState } from 'react';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
-import { ApiFailureState, DeniedState, LoadingState } from '@/components/states';
+import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useTodayCivilDate } from '@/lib/date';
-import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { TableRegion } from '@/modules/approvals/approvalsUi';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
 import { useMonthLabel } from '@/modules/time/timeUi';
@@ -24,13 +23,18 @@ import { type GroupRow, RUNS_FILTERS, RUNS_PER_PAGE, type RunsFilter, alertOf, c
 import { EntitiesFailure, IconHint, MonthAlert, RunFacts, StatusChips, TextPopover, usePeriod, useRowName } from './parts';
 import { RunLinks } from './Timeline';
 import { type GroupTasks, useGroupTasks } from './useGroupTasks';
+import { RolesGate } from '../groupRights';
 
 const NO_GROUPS: PayGroup[] = [];
 const NO_RUNS: PayrollRun[] = [];
 
 /** `/payroll/runs/groups/<group>`: the run to work on now, and every run the group has had. */
 export function GroupRunsPage({ groupId }: { groupId: string }) {
-  return usePermissions().can(PERMISSION.payrollRunRead) ? <GroupRuns groupId={groupId} /> : <DeniedState />;
+  return (
+    <RolesGate group={groupId}>
+      <GroupRuns groupId={groupId} />
+    </RolesGate>
+  );
 }
 
 function GroupRuns({ groupId }: { groupId: string }) {

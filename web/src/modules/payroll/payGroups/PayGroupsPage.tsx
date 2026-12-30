@@ -7,6 +7,7 @@ import { useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { useGroupPeople } from '../landing/landingData';
+import { RolesGate, useGroupRights } from '../groupRights';
 import { EntitiesFailure, useRowName } from '../landing/parts';
 import { SettingsHead } from '../paySettings/SettingsHead';
 import { PAYROLL_PATHS } from '../paths';
@@ -17,9 +18,17 @@ import { usePayGroups } from './PayGroupUi';
 
 /**
  * `/payroll/pay-groups` — the first page of the payroll settings (T-0280 S1): a card for each pay group (T-0250 S1) with
- * how many people it pays this month and the way to its settings. Under them the settings that hold for all groups.
+ * how many people it pays this month and the way to its settings; a payroll manager of a group finds his groups. Under them the settings that hold for all groups.
  */
 export function PayGroupsPage() {
+  return (
+    <RolesGate needsRole>
+      <Groups />
+    </RolesGate>
+  );
+}
+
+function Groups() {
   const { t } = usePayrollTranslation();
   const mayManage = usePermissions().can(PERMISSION.payrollRunManage);
   const entities = useLegalEntities();
@@ -32,6 +41,10 @@ export function PayGroupsPage() {
   const entityIds = [...new Set([...entities.list.map(({ id }) => id), ...groups.map((group) => group.legal_entity_id)])];
   const waiting = load.state.status === 'loading' || entities.load.state.status === 'loading';
   const several = entityIds.length > 1;
+  // Whoever may not read the legal entities finds his groups in one list: there is no name to part them by.
+  const { byRole } = useGroupRights();
+  const unnamed = byRole && entities.load.state.status === 'ready' && entities.list.length === 0;
+  const sections = unnamed ? [{ id: 'mine', name: t('paySettings.menu.groups'), own: groups }] : entityIds.map((id) => ({ id, name: entities.name(id), own: groupsOf(groups, id) }));
 
   return (
     <>
@@ -59,12 +72,9 @@ export function PayGroupsPage() {
         <>
           <EntitiesFailure entities={entities} />
           <div className="flex flex-col gap-8">
-            {entityIds.map((id) => {
-              const own = groupsOf(groups, id);
-              const name = entities.name(id);
-              return (
+            {sections.map(({ id, name, own }) => (
                 <section key={id} aria-labelledby={`pay-groups-${id}`}>
-                  <h2 id={`pay-groups-${id}`} className={several ? 'mb-3 text-lg font-semibold wrap-anywhere' : 'sr-only'}>
+                  <h2 id={`pay-groups-${id}`} className={several && !unnamed ? 'mb-3 text-lg font-semibold wrap-anywhere' : 'sr-only'}>
                     {name}
                   </h2>
                   {own.length === 0 ? (
@@ -77,17 +87,18 @@ export function PayGroupsPage() {
                     </ul>
                   )}
                 </section>
-              );
-            })}
-            <section aria-labelledby="pay-groups-all" className="max-w-160 rounded-card border border-border bg-card px-5 py-4">
-              <h2 id="pay-groups-all" className="font-semibold">
-                {t('paySettings.cards.company')}
-              </h2>
-              <p className="mt-1 text-sm text-muted-foreground">{t('paySettings.cards.companyAbout')}</p>
-              <Link href={PAYROLL_PATHS.calculationSettings} className="mt-1 inline-flex items-center text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
-                {t('calc.companyLink')}
-              </Link>
-            </section>
+            ))}
+            {byRole ? null : (
+              <section aria-labelledby="pay-groups-all" className="max-w-160 rounded-card border border-border bg-card px-5 py-4">
+                <h2 id="pay-groups-all" className="font-semibold">
+                  {t('paySettings.cards.company')}
+                </h2>
+                <p className="mt-1 text-sm text-muted-foreground">{t('paySettings.cards.companyAbout')}</p>
+                <Link href={PAYROLL_PATHS.calculationSettings} className="mt-1 inline-flex items-center text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
+                  {t('calc.companyLink')}
+                </Link>
+              </section>
+            )}
           </div>
         </>
       )}
