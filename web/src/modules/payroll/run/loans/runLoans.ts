@@ -2,7 +2,7 @@ import type { ApiClient } from '@datropix/api-client';
 import type { ClientResult } from '@/lib/apiResult';
 import type { Loan, LoanInstallment } from '@/modules/loans/loanTypes';
 import { loansApi } from '@/modules/loans/loansApi';
-import { carriedOf } from '../../payrollModel';
+import { carriedOf, itemKey } from '../../payrollModel';
 import type { PayrollRun, Payslip } from '../../payrollTypes';
 import { isLoanItem } from './loanItems';
 
@@ -45,18 +45,23 @@ export function loanInRun(loan: Loan, run: Pick<PayrollRun, 'id' | 'month'>) {
 /**
  * What the half-wage limit moved from this run to a later one: nothing of the loan was taken (`all`), or not everything due
  * (`part`). The payslip says that the limit moved loan money, the loan which installments the run did not take. A trial holds
- * no installment: there the sources of the payslip say what it took (q979-1). Null also while the run is behind the loans, or
- * a trial finds the installments with another run: then nobody knows.
+ * no installment: there the sources of the payslip say what it took (q979-1), oldest installment first and each one whole.
+ * Null also when nobody knows: the run is behind the loans, or a trial finds the installments with another run, has a loan
+ * deduction without its sources, or took an amount that the first installments due do not add up to (they changed since, q979-7).
  */
-export function putOff(loan: Pick<Loan, 'id' | 'installments'>, run: Pick<PayrollRun, 'id' | 'month' | 'needs_recalculation' | 'is_trial'>, payslip: Pick<Payslip, 'facts'>): 'all' | 'part' | null {
+export function putOff(loan: Pick<Loan, 'id' | 'installments'>, run: Pick<PayrollRun, 'id' | 'month' | 'needs_recalculation' | 'is_trial'>, payslip: Pick<Payslip, 'facts' | 'lines'>): 'all' | 'part' | null {
   if (run.needs_recalculation) return null;
   if (!carriedOf(payslip).some(({ code, reason }) => reason === 'ART_93_HALF_WAGE_CAP' && isLoanItem(`DEDUCTION:${code}`))) return null;
   if (run.is_trial) {
-    const due = loan.installments.filter((item) => item.due_month <= run.month && item.status === 'SCHEDULED');
-    const mine = (payslip.facts.sources ?? []).filter(({ record_kind, record_id }) => record_kind === 'LOAN' && record_id === loan.id);
+    const due = loan.installments.filter((item) => item.due_month <= run.month && item.status === 'SCHEDULED' && item.amount > 0).sort((a, b) => a.due_month.localeCompare(b.due_month) || a.seq - b.seq);
+    const sources = (payslip.facts.sources ?? []).filter(({ record_kind }) => record_kind === 'LOAN');
+    if (sources.length === 0 && payslip.lines.some((line) => line.amount > 0 && isLoanItem(itemKey(line)))) return null;
+    const mine = sources.filter(({ record_id }) => record_id === loan.id);
     if (due.some((item) => item.payroll_run_id !== null) || mine.some(({ amount }) => amount === null)) return null;
-    const taken = mine.reduce((sum, { amount }) => sum + (amount ?? 0), 0);
-    return due.reduce((sum, { amount }) => sum + amount, 0) > taken ? (taken > 0 ? 'part' : 'all') : null;
+    let rest = mine.reduce((sum, { amount }) => sum + (amount ?? 0), 0);
+    let whole = 0;
+    while (rest > 0 && whole < due.length) rest -= due[whole++]!.amount;
+    return rest !== 0 || whole === due.length ? null : whole > 0 ? 'part' : 'all';
   }
   const left = loan.installments.some(
     ({ due_month, status, payroll_run_id }) =>

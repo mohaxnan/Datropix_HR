@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
 import { toLatinDigits } from '@/lib/digits';
+import { formatSar } from '@/modules/payroll/payrollModel';
 import { OvertimeDayHelp } from './OvertimeDayHelp';
 import { RamadanRanges, ramadanHijriYear } from './RamadanRanges';
 import {
@@ -14,6 +15,7 @@ import {
   ATTENDANCE_SOURCE_KEY,
   MONTH_DAY_KEYS,
   NO_LIMIT,
+  MONEY_KEYS,
   OVERTIME_DAY_KEY,
   PUNCH_REMINDER_KEYS,
   RAMADAN_KEY,
@@ -60,6 +62,10 @@ export function formatSettingValue(t: Translate, key: string, value: unknown): s
   if (PUNCH_REMINDER_KEYS.has(key) && typeof value === 'number') {
     if (value === 0) return t('settings.value.punch_reminder.off');
     return t(`settings.value.punch_reminder.${key.includes('.after_') ? 'after' : 'before'}`, { count: value });
+  }
+  if (MONEY_KEYS.has(key) && typeof value === 'number') return t('settings.value.sar', { amount: formatSar(value) });
+  if (key === 'loans.max_wage_multiple' && typeof value === 'number') {
+    return value === 0 ? t('settings.value.wage_multiple.none') : t('settings.value.wage_multiple.salaries', { count: value });
   }
   if (key === 'work.week_start' && typeof value === 'number') return t(`settings.weekday.${value}`);
   if (MONTH_DAY_KEYS.has(key) && typeof value === 'string') {

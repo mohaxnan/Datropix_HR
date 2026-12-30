@@ -76,6 +76,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
     'time.shift.manage',
     'leave.type.manage',
     'payroll.component.manage',
+    'loans.loan.manage',
     'eos.rule.manage',
     'approvals.type.manage',
     'discipline.rule.manage',

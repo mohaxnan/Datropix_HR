@@ -12,6 +12,7 @@ export const GROUP_ORDER: readonly SettingGroup[] = [
   'ATTENDANCE',
   'LEAVE',
   'PAYROLL',
+  'LOANS',
   'DISCIPLINE',
   'SECURITY',
   'ALERTS',
@@ -248,6 +249,9 @@ export const REQUEST_WINDOW_KEYS: ReadonlySet<string> = new Set(['leave.request_
 export const NO_LIMIT = -1;
 /** The right that passes the window, with a reason; the screen says nobody passes it without (d700-3). */
 export const OUTSIDE_WINDOW_PERMISSION = 'leave.request.outside_window';
+
+/** Amounts of money, kept in halalas. */
+export const MONEY_KEYS: ReadonlySet<string> = new Set(['loans.min_amount', 'loans.max_amount']);
 
 /** A day as `YYYY-MM-DD`, or empty (T-0229): shown with a date field. */
 export const DATE_KEYS: ReadonlySet<string> = new Set(['payroll.cash_exemption_date']);

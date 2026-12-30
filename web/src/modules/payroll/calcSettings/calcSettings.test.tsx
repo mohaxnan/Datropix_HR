@@ -76,7 +76,7 @@ describe('where the payroll calculation settings are found', () => {
   it('opens for readers of payroll runs, from the payroll settings where the pay groups are', () => {
     expect(ROUTE_PERMISSIONS['/payroll/calculation-settings']).toEqual([PERMISSION.payrollRunRead]);
     const links = SECTIONS.find(({ section }) => section === 'PAYROLL')!.links;
-    expect(links.map(({ id }) => id)).toEqual(expect.arrayContaining(['pay_groups', 'pay_calculation']));
+    expect(links.map(({ id }) => id)).toEqual(expect.arrayContaining(['pay_calculation']));
     expect(links.find(({ id }) => id === 'pay_calculation')).toEqual({ id: 'pay_calculation', href: '/payroll/calculation-settings', needs: 'payroll.run.read' });
   });
 

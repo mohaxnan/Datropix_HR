@@ -611,7 +611,7 @@ describe('found on the real server (T-0279 S2d)', () => {
     const loan = (id: string, ...amounts: number[]) => ({ id, installments: amounts.map((amount, at) => ({ seq: at + 1, due_month: NOW, amount, status: 'SCHEDULED', payroll_run_id: null })) as unknown as Loan['installments'] });
     const run = { id: 'r-1', month: NOW, needs_recalculation: false, is_trial: true };
     const source = (record_id: string, amount: number | null, record_kind = 'LOAN') => ({ code: 'LOAN_INSTALLMENT', record_kind, record_id, amount }) as PayslipSource;
-    const slip = (...sources: PayslipSource[]) => ({ facts: { carried_forward: [{ code: 'LOAN_INSTALLMENT', amount: 1, reason: 'ART_93_HALF_WAGE_CAP' }], sources } }) as unknown as Payslip;
+    const slip = (...sources: PayslipSource[]) => ({ facts: { carried_forward: [{ code: 'LOAN_INSTALLMENT', amount: 1, reason: 'ART_93_HALF_WAGE_CAP' }], sources }, lines: [] }) as unknown as Payslip;
     const taken = slip(source('a', 50_000), source('b', 9, 'VIOLATION'));
     expect(putOff(loan('a', 50_000), run, taken)).toBeNull();
     expect(putOff(loan('b', 20_000), run, taken)).toBe('all');
@@ -621,6 +621,20 @@ describe('found on the real server (T-0279 S2d)', () => {
     const held = loan('b', 20_000);
     held.installments[0]!.payroll_run_id = 'r-2';
     expect(putOff(held, run, taken)).toBeNull();
+    // A loan was deducted and the payslip does not say which one (q979-7); without a deduction nothing was taken.
+    const unnamed = (amount: number, code = 'LOAN_INSTALLMENT') => ({ ...slip(), lines: [{ kind: 'DEDUCTION', code, amount }] }) as unknown as Payslip;
+    expect(putOff(loan('b', 20_000), run, unnamed(20_000))).toBeNull();
+    expect(putOff(loan('b', 20_000), run, unnamed(0))).toBe('all');
+    expect(putOff(loan('b', 20_000), run, unnamed(20_000, 'ABSENCE'))).toBe('all');
+    // The installments changed after the trial: what it took is not the sum of the first ones any more.
+    expect(putOff(loan('a', 70_000), run, taken)).toBeNull();
+    expect(putOff(loan('a', 30_000, 50_000), run, taken)).toBeNull();
+    expect(putOff(loan('a', 20_000), run, taken)).toBeNull();
+    expect(putOff(loan('a', 20_000, 30_000, 10_000), run, taken)).toBe('part');
+    // The first ones by month, however the list is ordered.
+    const late = loan('a', 30_000, 50_000);
+    late.installments[1]!.due_month = '2020-01';
+    expect(putOff(late, run, taken)).toBe('part');
   });
 
   it('the sentence of a loan that waits is true of a small one behind a large one too (q979-3)', () => {
