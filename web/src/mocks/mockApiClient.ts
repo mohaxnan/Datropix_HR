@@ -3,6 +3,8 @@ import { getResponse, http, HttpResponse, type RequestHandler } from 'msw';
 import {
   cancelByModuleMock,
   MOCK_COLLEAGUE,
+  MOCK_HR,
+  MOCK_MANAGER,
   MOCK_ME,
   createApprovalsDb,
   createApprovalsHandlers,
@@ -31,7 +33,8 @@ import { createLoansDb, createLoansHandlers, linkLoanPapers, loanGuard, seedCons
 import { createMeDb, createMeHandlers } from './meHandlers';
 import { createMePunchDb, createMePunchHandlers } from './mePunchHandlers';
 import { consentNotifications, createNotificationsDb, createNotificationsHandlers, sampleNotifications } from './notificationsHandlers';
-import { createPeopleDb } from './peopleData';
+import { MOCK_LEGAL_ENTITIES, createPeopleDb } from './peopleData';
+import { defaultGroupOf, payGroupsOf, teamOf } from './payGroupsMock';
 import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals } from './payrollHandlers';
 import { linkRunLoans } from './runLoans';
 import { createPrehireDb, joinSpace, openSpace, submitSpace } from './prehireHandlers';
@@ -92,6 +95,17 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const payroll = createPayrollDb({ people, files });
   linkPayrollApprovals(payroll, approvals);
   seedCompanyNames(payroll);
+  // Who approves and who works on the runs of the first group (T-0250 S3).
+  payGroupsOf(payroll).directory = () => approvals.members;
+  Object.assign(teamOf(payroll, defaultGroupOf(payroll, MOCK_LEGAL_ENTITIES[0]!.id).id), {
+    approvers: [MOCK_ME, MOCK_COLLEAGUE, MOCK_MANAGER],
+    managers: [
+      { membership_id: MOCK_ME, role: 'RUN_EXECUTOR' },
+      { membership_id: MOCK_COLLEAGUE, role: 'PAYROLL_ACCOUNTANT' },
+      { membership_id: MOCK_MANAGER, role: 'PAYROLL_ACCOUNTANT' },
+      { membership_id: MOCK_HR, role: 'PAYMENT_OFFICER' },
+    ],
+  });
   // Last month is locked: four people are paid, the others are still due.
   for (const run of payroll.runs.filter((one) => one.status === 'LOCKED')) {
     trackRun(payroll, run);

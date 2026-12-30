@@ -26,7 +26,33 @@ export interface PayGroupsMock {
   /** false = the caller does not hold `payroll.run.read` (403 on the list). */
   readAllowed: boolean;
   seq: number;
+  /** Who approves and who works on the runs, by group (T-0250 S3); none = nobody was ever named. */
+  teams: Map<string, TeamMock>;
+  /** The users of the company, for the names and for who has access. */
+  directory: () => readonly Schemas['Member'][];
+  /** The caller holds `approvals.type.manage`. */
+  mayApproval: boolean;
+  /** The roles the caller may give and take. */
+  assigns: readonly GroupRole[];
 }
+
+type GroupRole = Schemas['GroupRole'];
+export interface TeamMock {
+  version: number;
+  on: boolean;
+  approvers: string[];
+  managers: Array<Schemas['PayGroupManagerInput']>;
+}
+
+/** As the server's `GroupRole::rights`. */
+const ROLE_RIGHTS: Record<GroupRole, Array<Schemas['GroupRight']>> = {
+  PAYROLL_ADMIN: ['VIEW', 'PREPARE', 'EDIT_AMOUNTS', 'LOCK', 'EXPORT', 'RECORD_PAYMENTS', 'CHANGE_SETTINGS'],
+  RUN_EXECUTOR: ['VIEW', 'PREPARE', 'EDIT_AMOUNTS', 'LOCK', 'EXPORT'],
+  RUN_VIEWER: ['VIEW', 'EXPORT'],
+  PAYROLL_ACCOUNTANT: ['VIEW', 'EXPORT'],
+  PAYMENT_OFFICER: ['VIEW', 'RECORD_PAYMENTS'],
+};
+export const GROUP_ROLES = Object.keys(ROLE_RIGHTS) as GroupRole[];
 
 const CREATED = '2026-01-01T08:00:00Z';
 const stores = new WeakMap<PayrollDb, PayGroupsMock>();
@@ -34,7 +60,7 @@ const stores = new WeakMap<PayrollDb, PayGroupsMock>();
 export function payGroupsOf(db: PayrollDb): PayGroupsMock {
   let store = stores.get(db);
   if (!store) {
-    store = { groups: [], members: [], manageAllowed: true, readAllowed: true, seq: 0 };
+    store = { groups: [], members: [], manageAllowed: true, readAllowed: true, seq: 0, teams: new Map(), directory: () => [], mayApproval: true, assigns: GROUP_ROLES };
     stores.set(db, store);
   }
   return store;
@@ -189,6 +215,87 @@ function refuseOff(db: PayrollDb, group: PayGroup) {
   return open ? conflict('active', 'OPEN_RUN') : null;
 }
 
+export function teamOf(db: PayrollDb, groupId: string): TeamMock {
+  const { teams } = payGroupsOf(db);
+  const team = teams.get(groupId) ?? { version: 1, on: false, approvers: [], managers: [] };
+  teams.set(groupId, team);
+  return team;
+}
+
+/** The answer of `GET .../people`. */
+function teamView(db: PayrollDb, groupId: string): Schemas['PayGroupPeople'] {
+  const store = payGroupsOf(db);
+  const team = teamOf(db, groupId);
+  const person = (id: string) => {
+    const member = store.directory().find(({ membership_id: own }) => own === id);
+    return { membership_id: id, employee: member?.employee ?? null, active: member?.status === 'ACTIVE' };
+  };
+  return {
+    pay_group_id: groupId,
+    version: team.version,
+    approval_required: team.on,
+    approvers: team.approvers.map((id, index) => ({ position: index + 1, ...person(id) })),
+    managers: [...team.managers]
+      .sort((a, b) => GROUP_ROLES.indexOf(a.role) - GROUP_ROLES.indexOf(b.role))
+      .map(({ membership_id: id, role }) => ({ ...person(id), role })),
+    roles: GROUP_ROLES.map((role) => ({ role, rights: [...ROLE_RIGHTS[role]], may_assign: store.assigns.includes(role) })),
+    may_change_approval: store.mayApproval,
+  };
+}
+
+/** The refusals of `set_approval` and `set_managers` (`pay_group_people.rs`), in the server's order. */
+function createTeamHandlers(db: PayrollDb): RequestHandler[] {
+  const store = payGroupsOf(db);
+  const known = (id: unknown) => store.groups.some((group) => group.id === String(id));
+  const twice = (field: string, ids: readonly string[]) => ids.flatMap((id, index) => (ids.indexOf(id) < index ? [{ field: `${field}[${index}]`, code: 'DUPLICATE' }] : []));
+  const isActive = (id: string) => store.directory().some((one) => one.membership_id === id && one.status === 'ACTIVE');
+  const refuse = (details: Array<{ field: string; code: string }>) => (details.length > 0 ? error(400, 'VALIDATION_FAILED', details) : null);
+  return [
+    http.get('*/v1/payroll/pay-groups/:groupId/people', ({ params }) => {
+      if (!store.readAllowed) return error(403, 'FORBIDDEN');
+      return known(params.groupId) ? HttpResponse.json(teamView(db, String(params.groupId))) : error(404, 'NOT_FOUND');
+    }),
+    http.put('*/v1/payroll/pay-groups/:groupId/approval', async ({ params, request }) => {
+      const { approval_required: on, approver_membership_ids: ids, expected_version: version } = (await request.json()) as Schemas['PayGroupApprovalInput'];
+      if (!store.mayApproval) return error(403, 'FORBIDDEN');
+      if (ids.length > 20) return invalid('approver_membership_ids', 'TOO_MANY');
+      const doubled = refuse(twice('approver_membership_ids', ids));
+      if (doubled) return doubled;
+      if (on && ids.length === 0) return invalid('approver_membership_ids', 'REQUIRED');
+      if (!known(params.groupId)) return error(404, 'NOT_FOUND');
+      const groupId = String(params.groupId);
+      const team = teamOf(db, groupId);
+      if (version !== team.version) return conflict('expected_version', 'STALE_VERSION');
+      const sameList = ids.join() === team.approvers.join();
+      if (sameList && on === team.on) return HttpResponse.json(teamView(db, groupId));
+      const gone = on || !sameList ? refuse(ids.flatMap((id, index) => (isActive(id) ? [] : [{ field: `approver_membership_ids[${index}]`, code: 'NOT_FOUND' }]))) : null;
+      if (gone) return gone;
+      Object.assign(team, { on, approvers: [...ids], version: team.version + 1 });
+      return HttpResponse.json(teamView(db, groupId));
+    }),
+    http.put('*/v1/payroll/pay-groups/:groupId/managers', async ({ params, request }) => {
+      const { managers, expected_version: version } = (await request.json()) as Schemas['PayGroupManagersInput'];
+      if (store.assigns.length === 0) return error(403, 'FORBIDDEN');
+      if (managers.length > 100) return invalid('managers', 'TOO_MANY');
+      const doubled = refuse(twice('managers', managers.map(({ membership_id: id }) => id)));
+      if (doubled) return doubled;
+      if (!known(params.groupId)) return error(404, 'NOT_FOUND');
+      const groupId = String(params.groupId);
+      const team = teamOf(db, groupId);
+      if (version !== team.version) return conflict('expected_version', 'STALE_VERSION');
+      const holds = (list: TeamMock['managers'], one: TeamMock['managers'][number]) => list.some(({ membership_id: id, role }) => id === one.membership_id && role === one.role);
+      const out = team.managers.filter((one) => !holds(managers, one));
+      const added = managers.filter((one) => !holds(team.managers, one));
+      if (out.length + added.length === 0) return HttpResponse.json(teamView(db, groupId));
+      if ([...out, ...added].some(({ role }) => !store.assigns.includes(role))) return error(403, 'FORBIDDEN');
+      const gone = refuse(managers.flatMap((one, index) => (added.includes(one) && !isActive(one.membership_id) ? [{ field: `managers[${index}]`, code: 'NOT_FOUND' }] : [])));
+      if (gone) return gone;
+      Object.assign(team, { managers: [...team.managers.filter((one) => holds(managers, one)), ...added], version: team.version + 1 });
+      return HttpResponse.json(teamView(db, groupId));
+    }),
+  ];
+}
+
 export function createPayGroupHandlers(db: PayrollDb, newRun: (legalEntityId: string, month: string) => PayrollRun): RequestHandler[] {
   const store = payGroupsOf(db);
   const find = (id: unknown) => store.groups.find((group) => group.id === String(id));
@@ -197,6 +304,7 @@ export function createPayGroupHandlers(db: PayrollDb, newRun: (legalEntityId: st
   const denied = () => (store.manageAllowed ? null : error(403, 'FORBIDDEN'));
 
   return [
+    ...createTeamHandlers(db),
     http.get('*/v1/payroll/pay-groups', ({ request }) => {
       if (!store.readAllowed) return error(403, 'FORBIDDEN');
       // Every legal entity of the company gets its default group (`ensure_defaults`).
