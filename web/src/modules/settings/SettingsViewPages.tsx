@@ -91,6 +91,7 @@ export function GosiRatesPage({ def, framed = false }: ViewProps) {
           rates={state.data.items}
           today={today}
           onClose={() => setAdding(false)}
+          onFresh={(items) => setData({ items })}
           onSaved={(items, saved) => {
             setAdding(false);
             setAdded(t('hub.gosi.add.saved', { regime: t(`hub.gosi.regime.${saved.regime}`), date: dates.civil(saved.effective_from) }));

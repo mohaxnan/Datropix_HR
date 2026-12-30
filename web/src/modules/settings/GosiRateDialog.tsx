@@ -41,6 +41,9 @@ export function lockedMonth(runs: readonly LockedRun[], rates: readonly GosiRate
   return reached.sort().at(-1) ?? null;
 }
 
+/** The figures of the version: the note may differ. */
+const FIGURES = ['regime', 'effective_from', 'employee_rate_bp', 'employer_rate_bp', 'min_wage', 'max_wage'] as const;
+
 /** The typed version, or what is wrong with it (keys under `hub.gosi.add.error`). The limits are those of the server. */
 export function readGosiRate(values: Values): { input: GosiRateInput | null; errors: Errors } {
   const errors: Errors = {};
@@ -78,11 +81,14 @@ export function GosiRateDialog({
   rates,
   today,
   onClose,
+  onFresh,
   onSaved,
 }: {
   rates: readonly GosiRate[];
   today: string;
   onClose: () => void;
+  /** The list of now, when nothing was saved. */
+  onFresh: (rates: GosiRate[]) => void;
   onSaved: (rates: GosiRate[] | null, saved: GosiRateInput) => void;
 }) {
   const { t } = useAdminTranslation();
@@ -135,15 +141,21 @@ export function GosiRateDialog({
       onSaved(list.ok ? list.data.items : null, input);
       return false;
     }
-    if (['NETWORK', 'INTERNAL', 'SERVICE_UNAVAILABLE'].includes(sent.failure.code)) {
-      const there = list.ok && list.data.items.some((rate) => (Object.keys(input) as Array<keyof GosiRateInput>).every((key) => rate[key] === input[key]));
-      if (list.ok && there) onSaved(list.data.items, input);
-      else setNotice(list.ok ? 'notSaved' : 'unknown');
+    const lost = ['NETWORK', 'INTERNAL', 'SERVICE_UNAVAILABLE'].includes(sent.failure.code);
+    const duplicate = sent.failure.details.some(({ code }) => code === 'DUPLICATE');
+    // "There is one from that date" can be the reader's own, which arrived after an answer that was lost.
+    if ((lost || duplicate) && list.ok && list.data.items.some((rate) => FIGURES.every((key) => rate[key] === input[key]))) {
+      onSaved(list.data.items, input);
+      return false;
+    }
+    if (list.ok) onFresh(list.data.items);
+    if (lost) {
+      setNotice(list.ok ? 'notSaved' : 'unknown');
       return false;
     }
     const refused: Errors = {};
     for (const { field, code } of sent.failure.details) {
-      if (field in EMPTY) refused[field as keyof Values] = code === 'DUPLICATE' ? 'duplicate' : 'refused';
+      if (field in EMPTY) refused[field as keyof Values] = code === 'DUPLICATE' ? (list.ok ? 'duplicate' : 'duplicateUnread') : 'refused';
     }
     setErrors(refused);
     setFailure(sent.failure);

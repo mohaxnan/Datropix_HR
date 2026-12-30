@@ -24,22 +24,29 @@ const rate = (more: Partial<Schemas['GosiRate']> = {}): Schemas['GosiRate'] => (
 });
 const MAY = ['payroll.run.read', 'payroll.component.manage'];
 
-function open(answer: 'ok' | 'lost' | 'lostSaved' | 'duplicate' = 'ok', codes = MAY, locked: string[] = []) {
+function open(answer: 'ok' | 'lost' | 'lostSaved' | 'duplicate' | 'arrivedLate' = 'ok', codes = MAY, locked: string[] = []) {
   let items = [rate({ id: 'later', effective_from: '2099-01-01', employee_rate_bp: 1100 }), rate()];
   const sent: unknown[] = [];
+  /** The list cannot be read while this is set. */
+  const list = { down: false };
   const { client, requests } = fakeApi({
-    'GET /v1/payroll/gosi-rates': () => jsonResponse(200, { items }),
+    'GET /v1/payroll/gosi-rates': () => (list.down ? errorResponse(503, 'SERVICE_UNAVAILABLE') : jsonResponse(200, { items })),
     'GET /v1/payroll/runs': () => jsonResponse(200, { items: locked.map((month) => ({ month, period_end: `${month}-28` })), page: { has_more: false, next_cursor: null } }),
     'POST /v1/payroll/gosi-rates': ({ body }) => {
       sent.push(body);
       if (answer === 'duplicate') return errorResponse(409, 'CONFLICT', [{ field: 'effective_from', code: 'DUPLICATE' }]);
-      if (answer === 'lost') return errorResponse(503, 'SERVICE_UNAVAILABLE');
+      if (answer === 'arrivedLate' && sent.length > 1) {
+        // The first one was saved after the reader had looked for it.
+        items = [rate({ ...(sent[0] as Schemas['GosiRateInput']), id: 'late' }), ...items];
+        return errorResponse(409, 'CONFLICT', [{ field: 'effective_from', code: 'DUPLICATE' }]);
+      }
+      if (answer === 'lost' || answer === 'arrivedLate') return errorResponse(503, 'SERVICE_UNAVAILABLE');
       const created = rate({ ...(body as Schemas['GosiRateInput']), id: 'new', needs_verification: false });
       items = [created, ...items];
       return answer === 'ok' ? jsonResponse(201, created) : errorResponse(503, 'SERVICE_UNAVAILABLE');
     },
   });
-  return { sent, requests, ...renderScreen(<GosiRatesPage def={sectionDef('PAY_COMPONENTS')!} framed />, { client, permissions: grantedPermissions(codes) }) };
+  return { sent, list, requests, ...renderScreen(<GosiRatesPage def={sectionDef('PAY_COMPONENTS')!} framed />, { client, permissions: grantedPermissions(codes) }) };
 }
 
 async function fill(user: ReturnType<typeof open>['user']) {
@@ -85,6 +92,38 @@ describe('a new version of the insurance rates', () => {
     await user.click(save(dialog));
     expect(await dialog.findByText(/لهذا النظام إصدار يبدأ في هذا التاريخ/)).toBeInTheDocument();
     await waitFor(() => expect(dialog.getByLabelText(/يسري من/)).toHaveFocus());
+  });
+
+  it('a version of the reader that arrived late is said to be saved, not refused (q985-8)', async () => {
+    const { user } = open('arrivedLate');
+    const dialog = await fill(user);
+    await user.click(save(dialog));
+    await dialog.findByText(/والإصدار غير موجود في القائمة/);
+    await user.click(save(dialog));
+    expect(await screen.findByText(/^حُفظ إصدار/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText('10.25 %')).toBeInTheDocument();
+  });
+
+  it('one that arrived late with other figures than typed now is shown in the list and not said to be saved', async () => {
+    const { user } = open('arrivedLate');
+    const dialog = await fill(user);
+    await user.click(save(dialog));
+    await dialog.findByText(/والإصدار غير موجود في القائمة/);
+    const share = dialog.getByRole('textbox', { name: /حصة الموظف/ });
+    await user.clear(share);
+    await user.type(share, '11.5');
+    await user.click(save(dialog));
+    expect(await dialog.findByText(/وأرقامه غير ما كتبته/)).toBeInTheDocument();
+    expect(screen.getByText('10.25 %')).toBeInTheDocument();
+  });
+
+  it('does not say "another date" while it cannot read whose version it is', async () => {
+    const { user, list } = open('duplicate');
+    const dialog = await fill(user);
+    list.down = true;
+    await user.click(save(dialog));
+    expect(await dialog.findByText(/قد يكون إصدارك وصل متأخرًا\. احفظ مرة أخرى قبل أن تختار تاريخًا آخر/)).toBeInTheDocument();
   });
 
   // Server: any date is taken, a locked run is never calculated again, and the lock sends a run whose pay changed back (B4).

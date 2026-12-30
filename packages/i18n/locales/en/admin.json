@@ -1173,8 +1173,9 @@
           "amount": "Write an amount in riyals, such as 1500 or 1,500.00.",
           "order": "The lowest wage cannot be more than the highest.",
           "note": "Write 500 characters at most.",
-          "duplicate": "This scheme has a version from that date. Choose another date.",
-          "refused": "The server did not accept this value."
+          "duplicate": "This scheme has a version from that date with other figures than yours. Choose another date.",
+          "refused": "The server did not accept this value.",
+          "duplicateUnread": "This scheme has a version from that date, and we could not read the list to see its figures. It may be yours, arrived late. Save again before you choose another date."
         },
         "locked": "This date reaches runs that are locked, the latest that of {{month}}. They stay as they are; this version will not correct them."
       }
