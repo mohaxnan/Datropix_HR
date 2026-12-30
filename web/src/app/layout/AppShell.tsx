@@ -1,7 +1,9 @@
 import { type ReactNode, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ThemeScopeProvider, isSettingsPath, themeScopeOf } from '@/lib/themeScope';
+import { usePermissions } from '@/lib/permissions';
+import { ThemeScopeProvider, isPaySettingsPath, isSettingsPath, themeScopeOf } from '@/lib/themeScope';
 import { cn } from '@/lib/utils';
+import { mayListRoute } from '../routePermissions';
 import { useLocationSearch } from '../router';
 import { rememberPlace } from './cameFrom';
 import { PayrollTabs } from './PayrollTabs';
@@ -25,7 +27,9 @@ export function AppShell({ children, currentPath = window.location.pathname }: A
   const { t } = useTranslation();
   const scope = themeScopeOf(currentPath);
   // The settings have a menu of their own in the place of the side nav, with the way back (T-0280).
-  const settings = isSettingsPath(currentPath);
+  // A reader who has no "Settings" in the side nav and came to one of the lists by its address keeps the side nav (q985-9).
+  const { can } = usePermissions();
+  const settings = isPaySettingsPath(currentPath) || (isSettingsPath(currentPath) && mayListRoute('/admin/settings', can));
   const search = useLocationSearch();
   useEffect(() => {
     if (!settings) rememberPlace(`${currentPath}${search}`);
