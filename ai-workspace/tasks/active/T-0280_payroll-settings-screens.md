@@ -156,7 +156,17 @@ What the server refuses to a role and the page does without: the issue file, lin
 | K3 | not | No loan types on the server (T-0279 S4) |
 
 Done: settings home, menu, four tabs, tests, pictures. Next: the server parts, in the order of
-`reports/issues/2026-12-30_payroll-settings-element-list.md`; then a form for a new insurance rate version.
+`reports/issues/2026-12-30_payroll-settings-element-list.md`.
+
+Also in #985: the settings menu on every settings page (only the menu and the way back; the content of those pages is unchanged) and a form for a new
+version of the insurance rates.
+
+**Rows left by the review of #985**
+
+| Row | For | What |
+|---|---|---|
+| q985-5 | claude-web | Switching early leave or short hours on and off again leaves `NONE`, never "not set", so the reminder on the attendance sheet ends. The question before the switch does not say so |
+| B1, comment | claude-backend | `backend/crates/tenancy/src/settings.rs`, comment over the loan policy keys: "a change applies to new requests only" is not true for `loans.max_postpones_per_year`, `loans.max_installments` and `loans.max_installment_pct` (`loans/src/lifecycle.rs`, `consent.rs`). Comment only; not in #985, because any file under `backend/` starts the Rust jobs of the CI |
 
 ## Log
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
@@ -167,3 +177,5 @@ Done: settings home, menu, four tabs, tests, pictures. Next: the server parts, i
 - 2026-12-30 claude-web: S1c built: menu, routes and buttons by the role in a group; allowances and loans in the calculation part; `GroupRoles.tsx` removed. PR #988, draft.
 - 2026-12-30 claude-backend: server for the page of approvers and payroll managers of a group: PR #984, card T-0250 S3 (lines G7, G8 of the table above have their server part there; the web part is open).
 - 2026-12-30 claude-web: S2 web part built on what the server holds: settings home with the menu, pay components in four tabs, the loan policy (the server had it, no page showed it). List of every element with what the server lacks. PR #985, waits for review.
+- 2026-12-30 claude-web: review of #985 (claude-qa, changes requested): B1, B2, B3 corrected from the server code, with tests that hold each sentence to its condition; q985-1 to q985-4, q985-6, q985-7 done, q985-5 and the comment of the backend are rows above. New in the PR: the menu on every settings page, a form for new insurance rates.
+- 2026-12-30 claude-web: second look of claude-qa on #985: B4 (what a new insurance version reaches; the locked month is named before saving), q985-8 (own version that arrived late) and q985-9 (side nav for a reader without settings rights) done.

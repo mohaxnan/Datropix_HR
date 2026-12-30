@@ -2,7 +2,7 @@ import { readUnits } from '@/lib/numbers';
 import { type SettingChange, type SettingView, sameValue } from '@/modules/settings/settingsModel';
 import { sarInputValue } from '../../payrollModel';
 
-/** The company's rules for new loan requests (contract group `LOANS`), in the order of the form. The limits are those of the server. */
+/** The company's rules for loans (contract group `LOANS`), in the order of the form. The limits are those of the server. */
 export const LOAN_FIELDS = [
   { key: 'loans.max_wage_multiple', kind: 'select', min: 0, max: 24 },
   { key: 'loans.one_active', kind: 'flag' },
@@ -16,6 +16,9 @@ export const LOAN_FIELDS = [
 ] as const satisfies ReadonlyArray<{ key: string; kind: 'select' | 'money' | 'count'; min: number; max: number } | { key: string; kind: 'flag' }>;
 export type LoanField = (typeof LOAN_FIELDS)[number];
 export type LoanKey = LoanField['key'];
+/** Read by the server for loans that exist already too (`loans::lifecycle`, `loans::consent`): the texts say when. */
+export const REACHES_RUNNING: readonly LoanKey[] = ['loans.max_installments', 'loans.max_installment_pct', 'loans.max_postpones_per_year'];
+
 /** The salary advance is turned on and off in the table of the kinds. */
 export const ADVANCE_KEY = 'loans.advance_enabled';
 

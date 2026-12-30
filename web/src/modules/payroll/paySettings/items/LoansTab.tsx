@@ -1,14 +1,16 @@
 import { HistoryIcon } from 'lucide-react';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useLocationSearch } from '@/app/router';
 import { ApiFailureState, DeniedState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import type { ApiFailure } from '@/lib/apiResult';
 import { useAdminTranslation } from '@/lib/useAdminTranslation';
 import { cn } from '@/lib/utils';
 import { CheckboxField } from '@/modules/approvals/approvalsUi';
+import { useLeaveGuard } from '@/modules/people/drafts/useLeaveGuard';
 import { formatSettingValue } from '@/modules/settings/SettingControl';
 import { SettingsHistory } from '@/modules/settings/SettingsHistory';
 import { errorsByKey, i18nKeyOf, type SettingView } from '@/modules/settings/settingsModel';
@@ -17,7 +19,7 @@ import { FactStrips, SettingsCard } from '../SettingsHead';
 import { saveSettings, useCompanySettings } from './companySettings';
 import { ItemsTable, RowSwitch } from './itemsUi';
 import { loanNames } from './lineNames';
-import { ADVANCE_KEY, checkPolicy, LOAN_FIELDS, type LoanDrafts, type LoanField, type LoanKey, savedText } from './loanPolicy';
+import { ADVANCE_KEY, checkPolicy, LOAN_FIELDS, REACHES_RUNNING, type LoanDrafts, type LoanField, type LoanKey, savedText } from './loanPolicy';
 import { SettingSwitchDialog } from './SettingSwitchDialog';
 
 /** The two rules that stand over the table; the others have a card of their own. */
@@ -33,13 +35,47 @@ export function LoansTab() {
   const { settings } = state.data;
   // The server lists only what this reader may read.
   if (!settings.some(({ group }) => group === 'LOANS')) return <DeniedState description={t('paySettings.loans.denied')} />;
-  const setSettings = (fresh: SettingView[]) => setData({ ...state.data, settings: fresh });
+  return <Rules settings={settings} onSettings={(fresh) => setData({ ...state.data, settings: fresh })} />;
+}
+
+/** Both forms; what is typed and not saved is not lost without a question (another tab, a link, Back, a reload). */
+function Rules({ settings, onSettings }: PartProps) {
+  const { t } = usePayrollTranslation();
+  const [typed, setTyped] = useState({ policy: false, limits: false });
+  // Leaving may end on this tab again (a result of the search): the forms start anew.
+  const [round, setRound] = useState(0);
+  const guard = useLeaveGuard(typed.policy || typed.limits, '/admin/settings');
+  const setPolicyTyped = useCallback((policy: boolean) => setTyped((now) => ({ ...now, policy })), []);
+  const setLimitsTyped = useCallback((limits: boolean) => setTyped((now) => ({ ...now, limits })), []);
   return (
-    <div className="flex flex-col gap-6">
-      <LoansCard settings={settings} onSettings={setSettings} />
+    <div key={round} className="flex flex-col gap-6">
+      <LoansCard settings={settings} onSettings={onSettings} onTyped={setPolicyTyped} />
       <SettingsCard id="pay-loan-limits" title={t('paySettings.loans.limits')} about={t('paySettings.loans.policyAbout')}>
-        <PolicyForm fields={LOAN_FIELDS.filter((field) => !MAIN.includes(field.key))} settings={settings} onSettings={setSettings} />
+        <PolicyForm fields={LOAN_FIELDS.filter((field) => !MAIN.includes(field.key))} settings={settings} onSettings={onSettings} onTyped={setLimitsTyped} />
       </SettingsCard>
+      {guard.asking ? (
+        <Dialog open onOpenChange={(open) => (open ? undefined : guard.stay())}>
+          <DialogContent closeLabel={t('paySettings.loans.leave.stay')}>
+            <DialogTitle>{t('paySettings.loans.leave.title')}</DialogTitle>
+            <DialogDescription>{t('paySettings.loans.leave.text')}</DialogDescription>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  guard.leave();
+                  setRound((now) => now + 1);
+                }}
+              >
+                {t('paySettings.loans.leave.go')}
+              </Button>
+              <Button type="button" onClick={guard.stay}>
+                {t('paySettings.loans.leave.stay')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
     </div>
   );
 }
@@ -49,8 +85,13 @@ interface PartProps {
   onSettings: (settings: SettingView[]) => void;
 }
 
+interface Typed {
+  /** Something is typed here that is not saved. */
+  onTyped: (typed: boolean) => void;
+}
+
 /** Some of the rules, with a save of their own. */
-function PolicyForm({ fields: asked, settings, onSettings }: PartProps & { fields: readonly LoanField[] }) {
+function PolicyForm({ fields: asked, settings, onSettings, onTyped }: PartProps & Typed & { fields: readonly LoanField[] }) {
   const { t } = usePayrollTranslation();
   const { t: ta } = useAdminTranslation();
   const client = useApiClient();
@@ -69,6 +110,11 @@ function PolicyForm({ fields: asked, settings, onSettings }: PartProps & { field
   const refused = failure ? errorsByKey(failure.details, changes) : {};
   const dirty = changes.length > 0 || Object.keys(errors).length > 0;
   const label = (key: string) => ta(`settings.key.${i18nKeyOf(key)}.label`);
+
+  useEffect(() => {
+    onTyped(dirty);
+    return () => onTyped(false);
+  }, [dirty, onTyped]);
 
   // From the search of the settings: to the field that was looked for.
   useEffect(() => {
@@ -105,7 +151,7 @@ function PolicyForm({ fields: asked, settings, onSettings }: PartProps & { field
     if (outcome.kind === 'saved') {
       setDrafts({});
       setChecked(false);
-      setNotice({ tone: 'success', text: t('paySettings.loans.saved') });
+      setNotice({ tone: 'success', text: savedNotice() });
     } else if (outcome.kind === 'stale') {
       const theirs = new Set(outcome.changed.map(({ key }) => key));
       setDrafts((now) => Object.fromEntries(Object.entries(now).filter(([key]) => !theirs.has(key))));
@@ -113,6 +159,17 @@ function PolicyForm({ fields: asked, settings, onSettings }: PartProps & { field
     } else {
       setNotice({ tone: 'warning', text: t(outcome.settings ? 'paySettings.items.save.notSaved' : 'paySettings.items.save.unknown') });
     }
+  }
+
+  /** What was saved, and whom each of it reaches. */
+  function savedNotice(): string {
+    const reaching = changes.filter(({ key }) => REACHES_RUNNING.includes(key as LoanKey));
+    if (reaching.length === 0) return t('paySettings.loans.saved');
+    return [
+      t('paySettings.loans.savedPolicy'),
+      ...reaching.map(({ key }) => t(`paySettings.loans.savedReach.${i18nKeyOf(key)}`)),
+      ...(reaching.length < changes.length ? [t('paySettings.loans.savedRest')] : []),
+    ].join(' ');
   }
 
   function control(field: LoanField) {
@@ -207,7 +264,7 @@ function PolicyForm({ fields: asked, settings, onSettings }: PartProps & { field
 }
 
 /** The general policy over the two kinds there are. The salary advance can be turned off; a loan cannot. */
-function LoansCard({ settings, onSettings }: PartProps) {
+function LoansCard({ settings, onSettings, onTyped }: PartProps & Typed) {
   const { t } = usePayrollTranslation();
   const { t: ta } = useAdminTranslation();
   const focusKey = new URLSearchParams(useLocationSearch()).get('focus');
@@ -239,7 +296,7 @@ function LoansCard({ settings, onSettings }: PartProps) {
         <h3 id="pay-loan-policy" className="text-sm font-semibold">
           {t('paySettings.loans.policy')}
         </h3>
-        <PolicyForm fields={LOAN_FIELDS.filter(({ key }) => MAIN.includes(key))} settings={settings} onSettings={onSettings} />
+        <PolicyForm fields={LOAN_FIELDS.filter(({ key }) => MAIN.includes(key))} settings={settings} onSettings={onSettings} onTyped={onTyped} />
       </section>
       <div role="status" aria-live="polite" className="empty:hidden">
         {done ? <InlineMessage tone="success">{done}</InlineMessage> : null}

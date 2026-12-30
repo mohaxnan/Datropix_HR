@@ -1,9 +1,9 @@
 import { PERMISSION } from '@/lib/permissions';
-import { type HubCard, sectionDef } from '@/modules/settings/settingsSections';
+import { type HubCard, type SectionDef, sectionDef } from '@/modules/settings/settingsSections';
 import { normalize } from '@/modules/settings/settingsSearch';
 import { PAYROLL_PATHS } from '../paths';
 
-// The menu of the payroll settings (T-0280 S1). Pure: no React, no client.
+// The menu of the settings (T-0280). Pure: no React, no client.
 
 export type PayPart = 'groups' | 'components' | 'eos' | 'attendance';
 
@@ -29,33 +29,64 @@ export function payItems(can: (code: string) => boolean): MenuItem[] {
   const any = (card: HubCard) => sectionDef(card)?.readCodes.some(can) ?? false;
   return [
     ...(can(PERMISSION.payrollRunRead) ? [{ key: 'groups', href: PAYROLL_PATHS.payGroups, part: 'groups' as const }] : []),
-    // Who manages loans and nothing else of payroll has the loan policy there.
-    ...(any('PAY_COMPONENTS') || any('LOAN_POLICY') ? [{ key: 'components', href: `${S}/pay-components`, part: 'components' as const }] : []),
+    // Who may read the loan policy and nothing else of payroll has it there.
+    ...(any('PAY_COMPONENTS') || any('LOANS') ? [{ key: 'components', href: `${S}/pay-components`, part: 'components' as const }] : []),
     ...(any('EOS') ? [{ key: 'eos', href: `${S}/eos`, part: 'eos' as const }] : []),
     ...(any('PAYROLL') ? [{ key: 'attendancePolicies', href: `${S}/payroll`, part: 'attendance' as const }] : []),
   ];
 }
 
-const BASICS: ReadonlyArray<[string, readonly HubCard[]]> = [
-  ['company', ['COMPANY']],
-  ['people', ['ORG', 'POSITIONS']],
-  ['requests', ['REQUEST_TYPES']],
-  ['access', ['ROLES', 'USERS', 'SECURITY']],
+/** A page of the settings under one of the other entries; `label`: a key of the admin texts. */
+export interface MenuPage {
+  label: string;
+  href: string;
+}
+export interface MenuEntry extends MenuItem {
+  pages: readonly MenuPage[];
+}
+
+/** A card of the settings home, or one of its lists. */
+type Ref = HubCard | readonly [HubCard, string];
+const BASICS: ReadonlyArray<[string, readonly Ref[]]> = [
+  [
+    'company',
+    ['COMPANY', 'GENERAL', 'CALENDAR', 'ORG', 'POSITIONS', ['ORG', 'work_locations'], ['ORG', 'areas'], ['ORG', 'business_units'], ['ORG', 'grades'], 'DISCIPLINE', ['DISCIPLINE', 'violation_types']],
+  ],
+  ['people', [['ORG', 'employee_fields'], ['ORG', 'employee_groups'], ['ORG', 'prehire_form'], ['CUSTODY', 'custody_types']]],
+  ['requests', ['REQUEST_TYPES', 'TASK_RULES', ['TASK_RULES', 'exit_plans'], 'LETTERS', 'ALERTS', ['ALERTS', 'alert_schedule'], ['ALERTS', 'email'], ['ALERTS', 'email_log']]],
+  ['access', ['ROLES', ['ROLES', 'role_lookup'], ['ROLES', 'role_compare'], 'USERS', 'SECURITY', 'AUDIT']],
 ];
-const HR: ReadonlyArray<[string, readonly HubCard[]]> = [
-  ['attendance', ['ATTENDANCE']],
-  ['leave', ['LEAVE']],
+const HR: ReadonlyArray<[string, readonly Ref[]]> = [
+  ['attendance', ['ATTENDANCE', 'PATTERNS', ['ATTENDANCE', 'time_policies'], ['ATTENDANCE', 'punch_places'], ['ATTENDANCE', 'special_cases']]],
+  ['leave', ['LEAVE', ['LEAVE', 'leave_types'], ['LEAVE', 'leave_entitlements'], ['LEAVE', 'holidays']]],
 ];
 
-/** The other settings, each to its page of today: only those the server lists for this reader (`GET /v1/settings/hub`). */
-export function otherItems(sections: ReadonlySet<string>): { basics: MenuItem[]; hr: MenuItem[] } {
+/** The other settings with their pages: only those the server lists for this reader (`GET /v1/settings/hub`). */
+export function otherItems(sections: ReadonlySet<string>, can: (code: string) => boolean): { basics: MenuEntry[]; hr: MenuEntry[] } {
+  function pageOf(ref: Ref): MenuPage[] {
+    const [card, id] = typeof ref === 'string' ? [ref] : ref;
+    const def: SectionDef | undefined = sections.has(card) ? sectionDef(card) : undefined;
+    if (!def) return [];
+    if (!id) return [{ label: `hub.section.${card}`, href: def.href }];
+    return def.links.filter((link) => link.id === id && (!link.needs || can(link.needs))).map(({ href }) => ({ label: `hub.link.${id}`, href }));
+  }
   const items = (list: typeof BASICS) =>
-    list.flatMap(([key, cards]) => {
-      const card = cards.find((one) => sections.has(one));
-      const href = card ? sectionDef(card)?.href : undefined;
-      return href ? [{ key, href }] : [];
+    list.flatMap(([key, refs]): MenuEntry[] => {
+      const pages = refs.flatMap(pageOf);
+      return pages[0] ? [{ key, href: pages[0].href, pages }] : [];
     });
   return { basics: items(BASICS), hr: items(HR) };
+}
+
+/** The page of the menu that is open: the longest address that covers it; a tab in the address counts too. */
+export function openPage(entries: readonly MenuEntry[], path: string, search: string): string | null {
+  const shown = path.replace(/\/+$/, '');
+  const asked = new URLSearchParams(search);
+  const covering = entries.flatMap(({ pages }) => pages).filter(({ href }) => {
+    const [at = '', query = ''] = href.split('?');
+    return (shown === at || shown.startsWith(`${at}/`)) && [...new URLSearchParams(query)].every(([name, value]) => asked.get(name) === value);
+  });
+  return covering.reduce<string | null>((best, { href }) => (best === null || href.length > best.length ? href : best), null);
 }
 
 /** The word without the article and the ending of one or several, so that `إجازة` finds `الإجازات`. Too short a rest finds too much. */

@@ -1,7 +1,8 @@
 // The new look belongs to payroll only; the menu has its own (navigation.test.tsx), and every other page stays as it was before T-0278.
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { grantedPermissions, PermissionsProvider } from '@/lib/permissions';
 import { Badge } from '@/modules/approvals/approvalsUi';
 import { Sar } from '@/modules/payroll/payrollUi';
 import { createStubApiClient, jsonResponse, testSession } from '@/test/apiStub';
@@ -19,9 +20,8 @@ const client = () =>
     return jsonResponse(200, { status: 'OK', version: '0.1.0-test' });
   });
 
-function open(path: string, dialog = false) {
-  render(
-    <AppProviders i18n={createI18n()} apiClient={client()}>
+function open(path: string, dialog = false, codes?: readonly string[]) {
+  const shell = (
       <AppShell currentPath={path}>
         <Badge tone="success" icon={CheckIcon}>حالة</Badge>
         <Sar halalas={125000} unit />
@@ -33,6 +33,10 @@ function open(path: string, dialog = false) {
           </Dialog>
         ) : null}
       </AppShell>
+  );
+  render(
+    <AppProviders i18n={createI18n()} apiClient={client()}>
+      {codes ? <PermissionsProvider value={grantedPermissions(codes)}>{shell}</PermissionsProvider> : shell}
     </AppProviders>,
   );
 }
@@ -56,15 +60,34 @@ describe('the payroll look', () => {
     expect(await screen.findByTestId('pay-settings-menu')).toBeInTheDocument();
   });
 
-  it.each(['/admin/settings/general', '/admin/settings/attendance', '/admin/settings/leave', '/admin/request-types'])('%s keeps the side menu and the look of before', (path) => {
-    open(path);
+  it.each(['/admin/settings/general', '/admin/settings/attendance', '/admin/request-types', '/admin/roles/lookup', '/admin/time/patterns/p1', '/people/fields', '/discipline/table', '/tasks/rules', '/custody/types'])(
+    '%s has the settings menu, and the page keeps its look of before',
+    async (path) => {
+      open(path, true);
+      expect(await screen.findByTestId('pay-settings-menu')).toBeInTheDocument();
+      expect(screen.queryByTestId('side-nav')).toBeNull();
+      expect(document.querySelector('main')).not.toHaveAttribute('data-theme-scope');
+      expect(screen.getByRole('dialog')).not.toHaveAttribute('data-theme-scope');
+      expect(screen.getByText('حالة')).toHaveClass('bg-success-bg');
+    },
+  );
+
+  it('a reader without a right on any setting keeps the side menu on a list he opens by its address (q985-9)', async () => {
+    open('/people/work-locations', false, ['people.employee.read']);
     expect(screen.getByTestId('side-nav')).toBeInTheDocument();
     expect(screen.queryByTestId('pay-settings-menu')).toBeNull();
-    expect(document.querySelector('[data-theme-scope]')).toBeNull();
+    cleanup();
+    open('/people/work-locations', false, ['people.employee.write']);
+    expect(await screen.findByTestId('pay-settings-menu')).toBeInTheDocument();
+    cleanup();
+    // The payroll settings keep their menu for who may read them.
+    open('/payroll/pay-groups', false, ['payroll.run.read']);
+    expect(await screen.findByTestId('pay-settings-menu')).toBeInTheDocument();
   });
 
-  it.each(['/', '/people/employees', '/loans/manage', '/eos/settlements', '/payrolls'])('is not on %s', (path) => {
+  it.each(['/', '/people/employees', '/people/org', '/people/fieldsx', '/custody/assets', '/tasks', '/loans/manage', '/eos/settlements', '/payrolls'])('is not on %s', (path) => {
     open(path, true);
+    expect(screen.getByTestId('side-nav')).toBeInTheDocument();
     expect(document.querySelector('[data-theme-scope]')).toBeNull();
     expect(screen.getByText('حالة')).toHaveClass('bg-success-bg');
     expect(document.querySelector('main [data-slot="riyal"]')).toBeNull();

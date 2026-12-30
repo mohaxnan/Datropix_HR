@@ -1444,7 +1444,7 @@
     "hours": "h",
     "open": "view",
     "openToChange": "edit or delete",
-    "overtimeRate": "An overtime hour is worth the full hourly wage plus half the hourly basic salary.",
+    "overtimeRate": "An overtime hour is worth the full hourly wage plus a share of the hourly basic salary. The share comes from the employee's overtime policy and is never below 50%.",
     "days_one": "day",
     "days_other": "days",
     "close": "Close"
@@ -3934,15 +3934,15 @@
       "attendancePolicies": "Attendance-linked pay policies",
       "words": {
         "quick": "all settings, hub",
-        "company": "legal entities, logo, records, entity, establishment",
-        "people": "organisation, departments, job titles, employee, department, position",
-        "requests": "approvals, request types, request, approval, path",
-        "access": "roles, permissions, users, password, role, permission, user, login",
+        "company": "legal entities, logo, records, entity, establishment, org structure, departments, positions, work locations, grades, violations, time zone, work week",
+        "people": "employee fields, employee groups, new employee form, custody types, employee",
+        "requests": "approvals, request types, request, approval, path, tasks, letters, alerts, email",
+        "access": "roles, permissions, users, password, role, permission, user, login, audit log",
         "attendance": "late, early leave, absence, attendance sheet, punch, lateness, time",
         "leave": "balance, holidays, carry over, leaves, vacation, holiday, annual, sick",
         "payroll": "salary, wage, payroll, pay",
         "groups": "group members, day wage, 30 days, part month, calculation, rename, groups, salary",
-        "components": "additions, deductions, insurance, GOSI, variable pay, component, addition, deduction, allowance, bonus",
+        "components": "additions, deductions, insurance, GOSI, variable pay, component, addition, deduction, allowance, bonus, pay components and GOSI",
         "eos": "settlement, article 84, article 85, final pay, EOS, gratuity, leave pay, vacation",
         "attendancePolicies": "overtime, day hours, hour rate, cash payment, receipt, over time, hour, policy"
       },
@@ -4188,7 +4188,7 @@
       "missingPunch": "Missing punch",
       "basis": {
         "CONTRACT": "Fixed amount of the contract",
-        "OVERTIME": "Hourly wage plus half the basic hourly wage",
+        "OVERTIME": "Hourly wage plus a share of the basic hourly wage: from the employee's overtime policy, 50% at least",
         "UNPAID_LEAVE": "Day wage × days",
         "SICK_LEAVE_REDUCED": "The unpaid share of the day wage",
         "LATE": "Minute wage × minutes over the allowance",
@@ -4201,7 +4201,7 @@
         "BASIC": "The base of the wage; every contract has it.",
         "HOUSING": "The housing allowance of the contract. With the basic salary it makes the insurance wage.",
         "OTHER": "The other allowances of the contract, together.",
-        "OVERTIME": "Overtime hours that were approved, or written in the run.",
+        "OVERTIME": "Approved hours come in by themselves only when the run takes attendance from the confirmed sheet. Otherwise the hours are written in the run by hand.",
         "UNPAID_LEAVE": "Days of leave without pay.",
         "SICK_LEAVE_REDUCED": "Days of sick leave that are not paid in full.",
         "MISSING_PUNCH": "The day counts as attended and nothing is deducted for it.",
@@ -4226,9 +4226,22 @@
         "LATE": "Late minutes over the allowance of the month are deducted.",
         "EARLY_LEAVE": "Minutes of early leave on the confirmed attendance sheet are deducted.",
         "SHORT_HOURS": "Minutes of short hours on the confirmed attendance sheet are deducted.",
-        "offEffect": "Nothing is deducted for it from now on.",
         "everyone": "It holds for all employees and every pay group.",
-        "runs": "A calculated run that was not sent has to be calculated again. A run that was sent, approved or locked does not change."
+        "offEffect": {
+          "sheet": "The deduction stops for every month whose sheet is not confirmed yet.",
+          "live": "The deduction stops in every run that is not locked.",
+          "nothing": "It is not deducted now, so nobody's pay changes.",
+          "depends": "The deduction stops. From when depends on where the run takes attendance from, and that setting is not shown to you:"
+        },
+        "reach": {
+          "sheet": "A month whose sheet is confirmed keeps the rule it was confirmed with, and calculating the run again changes nothing. To change it, open the sheet again and confirm it anew, as long as the run was not sent.",
+          "live": "A calculated run that was not sent has to be calculated again. A run that was sent or approved is not locked when an employee's pay in it changes: it goes back to calculated, to be calculated and sent again. Only a locked run never changes.",
+          "depends": "From when it holds depends on where the run takes attendance from, and that setting is not shown to you:",
+          "ifSheet": "From the confirmed sheet:",
+          "ifLive": "From attendance at the time of calculation:",
+          "ifNone": "Attendance does not affect the wage: nothing is deducted.",
+          "ifOther": "In any other case: nothing is deducted for it."
+        }
       },
       "save": {
         "stale": "Nothing was saved. Someone else changed these before you: {{names}}. Their new values are shown now, and what you typed in the others is kept. Check them, then save.",
@@ -4239,10 +4252,10 @@
     },
     "loans": {
       "policy": "General loan policy",
-      "policyAbout": "Limits for every new loan request. Loans that are running do not change.",
+      "policyAbout": "They hold for new requests. Three of them also reach loans that are running; it says so under each of the three.",
       "several": "Allow more than one open loan at the same time",
       "save": "Save changes",
-      "saved": "The loan policy is saved. It holds for new requests.",
+      "saved": "The loan policy is saved. It holds for new requests only.",
       "range": "Write a number from {{min}} to {{max}}.",
       "order": "The smallest amount cannot be more than the largest.",
       "readOnly": "These limits are changed by those who may manage loans or the company settings.",
@@ -4260,7 +4273,20 @@
       "turnOn": "New requests of this kind are accepted.",
       "keeps": "Loans that are running and their installments stay as they are.",
       "limits": "Other limits",
-      "basis": "Worked out from the full monthly wage in the employee's contract."
+      "basis": "Worked out from the full monthly wage in the employee's contract.",
+      "savedPolicy": "The loan policy is saved.",
+      "savedRest": "The rest of what you changed holds for new requests only.",
+      "savedReach": {
+        "loans_max_installments": "The number of months also holds for every new schedule of a loan that is running.",
+        "loans_max_installment_pct": "The share also holds for loans asked for earlier: at the last approval, at the payout, for a new schedule, and for a postponement that makes a month heavier.",
+        "loans_max_postpones_per_year": "The number of postponements holds from now on for every loan, those that are running too."
+      },
+      "leave": {
+        "title": "You have changes that are not saved",
+        "text": "If you leave now, what you typed in the loan policy is lost.",
+        "stay": "Stay on the page",
+        "go": "Leave without saving"
+      }
     },
     "policies": {
       "hours": "How an hour is counted",

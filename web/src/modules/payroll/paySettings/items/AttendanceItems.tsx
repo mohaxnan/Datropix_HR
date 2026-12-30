@@ -24,6 +24,26 @@ const DEDUCTS = 'MINUTE_RATE';
 const SWITCHED = { LATE, EARLY_LEAVE: EARLY, SHORT_HOURS: SHORT } as const;
 type Switched = keyof typeof SWITCHED;
 
+/**
+ * What the switch does, by where a run takes attendance from (server: `attendance::sheet::scope_of`, `payroll::attendance_month`,
+ * the lock in `payroll::runs`). A confirmed sheet keeps the rule it was confirmed with, for all three kinds. Taken live, only
+ * lateness is deducted, by the rule of now in every run that is not locked. Not readable for this reader: both cases are said.
+ */
+function effectsOf(t: ReturnType<typeof usePayrollTranslation>['t'], kind: Switched, on: boolean, source: unknown): string[] {
+  const turn = (key: string) => t(`paySettings.items.turn.${key}`);
+  const everyone = turn('everyone');
+  if (source === 'CONFIRMED_SHEET') return [turn(on ? kind : 'offEffect.sheet'), everyone, turn('reach.sheet')];
+  if (source === 'LIVE' && kind === 'LATE') return [turn(on ? kind : 'offEffect.live'), everyone, turn('reach.live')];
+  if (source !== undefined) return [...(on ? [] : [turn('offEffect.nothing')]), t(kind === 'LATE' ? 'paySettings.items.waits.source' : 'paySettings.items.waits.sheet'), everyone];
+  return [
+    ...(on ? [turn(kind)] : []),
+    everyone,
+    turn(on ? 'reach.depends' : 'offEffect.depends'),
+    `${turn('reach.ifSheet')} ${turn('reach.sheet')}`,
+    ...(kind === 'LATE' ? [`${turn('reach.ifLive')} ${turn('reach.live')}`, turn('reach.ifNone')] : [turn('reach.ifOther')]),
+  ];
+}
+
 /** The pencil of a row that is changed on another page: it leads to that setting. */
 function EditLink({ href, name }: { href: string; name: string }) {
   const { t } = usePayrollTranslation();
@@ -75,11 +95,6 @@ function WithSettings() {
   }
   const { settings } = state.data;
   const source = settings.find(({ key }) => key === ATTENDANCE_SOURCE_KEY)?.value;
-  const about = (kind: Switched, on: boolean) => {
-    if (!on) return t('paySettings.items.turn.offEffect');
-    if (kind === 'LATE') return t(source === 'NONE' ? 'paySettings.items.waits.source' : 'paySettings.items.turn.LATE');
-    return t(source === 'CONFIRMED_SHEET' ? `paySettings.items.turn.${kind}` : 'paySettings.items.waits.sheet');
-  };
   return (
     <>
       <Frame
@@ -97,7 +112,7 @@ function WithSettings() {
         <SettingSwitchDialog
           title={t(asked.on ? 'paySettings.items.turn.on' : 'paySettings.items.turn.off', { name: t(`line.${asked.kind}`) })}
           warning={asked.on ? t('paySettings.items.turn.check') : undefined}
-          effects={[about(asked.kind, asked.on), t('paySettings.items.turn.everyone'), t('paySettings.items.turn.runs')]}
+          effects={effectsOf(t, asked.kind, asked.on, source)}
           submitLabel={t(asked.on ? 'paySettings.items.turn.onAction' : 'paySettings.items.turn.offAction')}
           change={{ key: SWITCHED[asked.kind], value: asked.on ? DEDUCTS : 'NONE' }}
           seen={settings}

@@ -2,7 +2,7 @@ import { SUPPORTED_LOCALES } from '@datropix/i18n';
 import { ArrowRightIcon, LayoutGridIcon, MenuIcon, SearchIcon } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from '@/app/router';
+import { Link, useLocationSearch } from '@/app/router';
 import { lastPlace } from '@/app/layout/cameFrom';
 import { Button } from '@/components/ui/button';
 import { Input, focusRingClasses } from '@/components/ui/field';
@@ -10,19 +10,21 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/s
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { isPaySettingsPath } from '@/lib/themeScope';
+import { useAdminTranslation } from '@/lib/useAdminTranslation';
 import { cn } from '@/lib/utils';
 import { useSettingKeys, useSettingsIndex, useVisibleSections } from '@/modules/settings/settingsIndex';
 import { search } from '@/modules/settings/settingsSearch';
 import { PAYROLL_PATHS } from '../paths';
 import { usePayrollTranslation } from '../usePayrollTranslation';
-import { type MenuItem, matches, otherItems, partOf, payItems } from './menuModel';
+import { type MenuEntry, type MenuItem, matches, openPage, otherItems, partOf, payItems } from './menuModel';
 
 const HUB = '/admin/settings';
 const isHub = (path: string) => path.replace(/\/$/, '') === HUB;
 /** The most results beside the entries of the menu. */
 const MOST_RESULTS = 12;
 
-/** From `md` up, in the place of the side nav on the settings home and in the payroll settings (T-0280). */
+/** From `md` up, in the place of the side nav on every page of the settings (T-0280). */
 export function SettingsMenu({ currentPath }: { currentPath: string }) {
   const { t } = useTranslation();
   return (
@@ -62,11 +64,11 @@ export function SettingsMenuBar({ currentPath }: { currentPath: string }) {
   );
 }
 
-/** To the page the reader came from; after a reload that is not known: from the home to the first page, else to the runs. */
+/** To the page the reader came from; after a reload that is not known: from the home to the first page, from the payroll settings to the runs, else to the home. */
 function Back({ currentPath, className }: { currentPath: string; className?: string }) {
   const { t } = usePayrollTranslation();
   const { can } = usePermissions();
-  const fallback = isHub(currentPath) ? '/' : can(PERMISSION.payrollRunRead) ? PAYROLL_PATHS.runs : HUB;
+  const fallback = isHub(currentPath) ? '/' : isPaySettingsPath(currentPath) && can(PERMISSION.payrollRunRead) ? PAYROLL_PATHS.runs : HUB;
   return (
     <Button asChild variant="outline" className={className}>
       <Link href={lastPlace() ?? fallback}>
@@ -77,17 +79,20 @@ function Back({ currentPath, className }: { currentPath: string; className?: str
   );
 }
 
+const subsClasses = 'ms-5 mt-1 flex flex-col border-s border-border ps-3';
 const itemClasses = 'flex min-h-9 items-center gap-2.5 rounded-input px-3 py-1.5 text-sm max-md:min-h-11';
 
 function Entries({ currentPath, heading, onNavigate }: { currentPath: string; heading: (text: string) => ReactNode; onNavigate?: () => void }) {
   const { t, i18n } = usePayrollTranslation();
+  const { t: ta } = useAdminTranslation();
+  const address = useLocationSearch();
   const client = useApiClient();
   const { can } = usePermissions();
   const [query, setQuery] = useState('');
   // Until it is read, or when it cannot be, the menu has the payroll entries and the way to all settings.
   const { state } = useApiLoad(() => client.GET('/v1/settings/hub'), [client]);
   const visible = useVisibleSections(state);
-  const others = otherItems(new Set(visible.map(({ def }) => def.section)));
+  const others = otherItems(new Set(visible.map(({ def }) => def.section)), can);
 
   const label = (key: string) => t(`paySettings.menu.${key}`);
   const searching = query.trim() !== '';
@@ -98,6 +103,9 @@ function Entries({ currentPath, heading, onNavigate }: { currentPath: string; he
   const inBoth = SUPPORTED_LOCALES.map((locale) => i18n.getFixedT(locale, 'payroll'));
   const found = (item: MenuItem) => !searching || matches(query, ...inBoth.flatMap((tt) => [tt(`paySettings.menu.${item.key}`), tt(`paySettings.menu.words.${item.key}`)]));
   const current = partOf(currentPath);
+  const page = current ? null : openPage([...others.basics, ...others.hr], currentPath, address);
+  // One entry is open at a time; on the home and in a search it is payroll.
+  const payOpen = searching || page === null;
   const quick = found({ key: 'quick', href: HUB });
   const basics = others.basics.filter(found);
   const hr = others.hr.filter(found);
@@ -122,13 +130,34 @@ function Entries({ currentPath, heading, onNavigate }: { currentPath: string; he
     return () => document.removeEventListener('keydown', onKey);
   }, []);
 
-  const link = (item: MenuItem) => (
-    <li key={item.key}>
-      <Link href={item.href} onClick={onNavigate} className={cn(itemClasses, 'hover:bg-accent', focusRingClasses)}>
-        {label(item.key)}
+  /** A page under the entry that is open. */
+  const sub = (key: string, name: string, href: string, shown: boolean) => (
+    <li key={key}>
+      <Link
+        href={href}
+        onClick={onNavigate}
+        aria-current={shown ? 'page' : undefined}
+        className={cn(
+          'flex min-h-8.5 items-center rounded-input px-2 py-1 text-control max-md:min-h-11',
+          shown ? 'bg-primary font-medium text-primary-foreground' : 'hover:bg-accent',
+          focusRingClasses,
+        )}
+      >
+        {name}
       </Link>
     </li>
   );
+  const link = ({ key, href, pages }: MenuEntry) => {
+    const open = !searching && pages.some((one) => one.href === page);
+    return (
+      <li key={key}>
+        <Link href={href} onClick={onNavigate} className={cn(itemClasses, open ? 'border border-foreground' : 'hover:bg-accent', focusRingClasses)}>
+          {label(key)}
+        </Link>
+        {open ? <ul className={subsClasses}>{pages.map((one) => sub(one.href, ta(one.label), one.href, one.href === page))}</ul> : null}
+      </li>
+    );
+  };
 
   return (
     <nav aria-label={t('paySettings.menu.title')}>
@@ -168,27 +197,10 @@ function Entries({ currentPath, heading, onNavigate }: { currentPath: string; he
           {hr.map(link)}
           {subs.length > 0 ? (
             <li>
-              <Link href={allPay[0]!.href} onClick={onNavigate} className={cn(itemClasses, 'border border-foreground', focusRingClasses)}>
+              <Link href={allPay[0]!.href} onClick={onNavigate} className={cn(itemClasses, payOpen ? 'border border-foreground' : 'hover:bg-accent', focusRingClasses)}>
                 {label('payroll')}
               </Link>
-              <ul className="ms-5 mt-1 flex flex-col border-s border-border ps-3">
-                {subs.map((item) => (
-                  <li key={item.key}>
-                    <Link
-                      href={item.href}
-                      onClick={onNavigate}
-                      aria-current={item.part === current ? 'page' : undefined}
-                      className={cn(
-                        'flex min-h-8.5 items-center rounded-input px-2 py-1 text-control max-md:min-h-11',
-                        item.part === current ? 'bg-primary font-medium text-primary-foreground' : 'hover:bg-accent',
-                        focusRingClasses,
-                      )}
-                    >
-                      {label(item.key)}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+              {payOpen ? <ul className={subsClasses}>{subs.map((item) => sub(item.key, label(item.key), item.href, item.part === current))}</ul> : null}
             </li>
           ) : null}
         </Group>

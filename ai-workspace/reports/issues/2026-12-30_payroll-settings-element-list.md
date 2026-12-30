@@ -29,12 +29,13 @@ Every page, tab, card, column, field, option and button of the approved payroll 
 | A11 | Entry 4 leave settlement and end of service | HAVE |
 | A12 | Entry 5 pay rules that depend on attendance | HAVE |
 | A13 | Groups for recruitment, performance, expenses, travel, subscriptions, programming access | no such module of ours: not shown |
-| A14 | The same menu beside the other settings pages (general, attendance, leave, security, alerts) | WEB; not in this slice, those pages were not agreed |
+| A14 | The same menu beside the other settings pages (general, attendance, leave, security, alerts) | HAVE since #985: menu and way back only, the content of those pages is unchanged |
 
 ## B. Pay groups
 | # | Element | State |
 |---|---|---|
 | B1 | Card per group: name, number of people, settings button | HAVE |
+| B1a | Look of the card of a group that is switched off | UNSEEN. Ours: the same card with the label "off" |
 | B2 | Card: currency | SERVER |
 | B3 | Group page with four parts | HAVE |
 | B4 | Name of the group, change it | HAVE |
@@ -43,11 +44,20 @@ Every page, tab, card, column, field, option and button of the approved payroll 
 | B7 | Attendance sheet switch per group | SERVER (one setting for the company, shown and linked) |
 | B8 | Payslip sharing: switch, days after the pay day, by e-mail | SERVER |
 | B9 | Salary days: calendar days, or always 30 | SERVER (page is there, the server offers 30 only) |
+| B9a | Inside "always 30": a choice of the fixed number of days | SERVER, no field for it. The design source shows one value, 30 |
 | B10 | People: search, filter, add several, remove, who cannot be added | HAVE; the list is that of the latest calculated run: SERVER for a members list |
-| B11 | Approval chain of a group: switch, ordered people, add, remove, order | SERVER in work (#984), then WEB |
-| B12 | People responsible with a role each, add, remove, explanation of the roles | SERVER in work (#984), then WEB |
+| B11 | Approval chain of a group: switch, ordered people, add, remove, order | WEB: the server part came with #984 |
+| B12 | People responsible with a role each, add, remove, explanation of the roles | WEB: the server part came with #984 |
 | B13 | Six links to the kinds of amounts | four HAVE; allowances and loans are WEB now that both tabs exist (`GroupCalc.tsx`) |
-| B14 | Creating a group in three steps | T-0278 S5; third step SERVER in work (#984) and UNSEEN |
+| B14 | Creating a group in three steps | T-0278 S5; third step WEB (server part with #984) and UNSEEN |
+| B14a | Step 1: name | WEB in the steps; the server has it |
+| B14b | Step 1: currency (required) | SERVER (as B6) |
+| B14c | Step 1: current pay period, read only | WEB |
+| B14d | Step 1: cut-off day (required); pay day (required, only after the cut-off day) | SERVER (as B5) |
+| B14e | Step 1: is attendance needed for this group, switch | SERVER (as B7) |
+| B14f | Step 2: choose employees, at least one; number and first ones shown | WEB in the steps; placing works on the group page (B10) |
+| B14g | Step 3: people responsible, each with a role, add and remove | WEB (server part with #984); UNSEEN |
+| B14h | Line of the three steps, back, next, a message at each empty required field | WEB |
 
 ## C. Pay components: what all tabs share
 | # | Element | State |
@@ -87,7 +97,7 @@ Every page, tab, card, column, field, option and button of the approved payroll 
 ## F. Variable pay and deductions
 | # | Element | State |
 |---|---|---|
-| F1 | Card "from attendance", variable pay: overtime, worked out from, description | HAVE |
+| F1 | Card "from attendance", variable pay: overtime, worked out from, description | HAVE. The share over the hourly wage is that of the employee's overtime policy, 50% at least; hours come in by themselves from the confirmed sheet only |
 | F2 | Overtime: edit | HAVE as a link to the hours of the overtime rate; its own formula SERVER |
 | F3 | Overtime: switch | SERVER (overtime is paid when it is approved) |
 | F4 | Card "variable additions": name, state, description | HAVE for the names of the company and the ready ones; own text per item SERVER |
@@ -104,7 +114,7 @@ Every page, tab, card, column, field, option and button of the approved payroll 
 | F15 | Absence, unpaid leave, sick leave, violations: switch | SERVER; shown as they are. Absence and lateness follow the source of attendance |
 | F16 | Edit a deduction from attendance: description, formula | SERVER (T-0251 S2, S5). The pencil opens today's setting where there is one |
 | F17 | Formula editor: variables with search, operators, remove, final sentence, error text | SERVER (T-0251 S5, T-0280 S3) |
-| F18 | Social insurance among the deductions | HAVE: a card with the rates of each scheme. A new rate version: WEB (`POST /v1/payroll/gosi-rates`) |
+| F18 | Social insurance among the deductions | HAVE: a card with the rates of each scheme. A new rate version: HAVE since #985, for `payroll.component.manage` |
 | F19 | Extra duty and other company additions as columns of the run | HAVE since T-0278 S8 |
 
 ## G. Other expenses
@@ -131,7 +141,8 @@ The tab is left out until one of the two exists.
 ## I. Pay rules that depend on attendance
 | # | Element | State |
 |---|---|---|
-| I1 | Tab "hour rate": explanation and example | explanation HAVE |
+| I1 | Tab "hour rate": explanation | HAVE |
+| I1a | Example of the hour rate | HAVE, ours: one employee, two overtime hours, the amount for each choice of the hours of a day |
 | I2 | Table of hour policies: name, hours, people, default label, edit, delete | SERVER (T-0280 S5). Today one rule for the company: HAVE |
 | I3 | Button and drawer "add hour rate": name, hours a day, default | SERVER; the adding form is UNSEEN |
 | I4 | Tab "exempt from deductions" | UNSEEN; SERVER for a list (T-0251 S4) |

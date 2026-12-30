@@ -1,8 +1,10 @@
 import { type ReactNode, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { usePermissions } from '@/lib/permissions';
 import { useSelfServiceOnly } from '@/lib/selfService';
-import { ThemeScopeProvider, isPaySettingsPath, themeScopeOf } from '@/lib/themeScope';
+import { ThemeScopeProvider, isPaySettingsPath, isSettingsPath, themeScopeOf } from '@/lib/themeScope';
 import { cn } from '@/lib/utils';
+import { mayListRoute } from '../routePermissions';
 import { useLocationSearch } from '../router';
 import { rememberPlace } from './cameFrom';
 import { PayrollTabs } from './PayrollTabs';
@@ -25,13 +27,16 @@ type AppShellProps = {
 export function AppShell({ children, currentPath = window.location.pathname }: AppShellProps) {
   const { t } = useTranslation();
   const scope = themeScopeOf(currentPath);
-  // The payroll settings have a menu of their own in the place of the side nav, with the way back (T-0280 S1). An employee
-  // who is a payroll manager of a group opens the page of that group and none of the others: he keeps his menu.
-  const paySettings = !useSelfServiceOnly() && isPaySettingsPath(currentPath);
+  // The settings have a menu of their own in the place of the side nav, with the way back (T-0280).
+  // A reader who has no "Settings" in the side nav and came to one of the lists by its address keeps the side nav (q985-9).
+  // So does an employee who is a payroll manager of a group: he opens the page of that group and none of the others.
+  const { can } = usePermissions();
+  const ownPagesOnly = useSelfServiceOnly();
+  const settings = !ownPagesOnly && (isPaySettingsPath(currentPath) || (isSettingsPath(currentPath) && mayListRoute('/admin/settings', can)));
   const search = useLocationSearch();
   useEffect(() => {
-    if (!paySettings) rememberPlace(`${currentPath}${search}`);
-  }, [paySettings, currentPath, search]);
+    if (!settings) rememberPlace(`${currentPath}${search}`);
+  }, [settings, currentPath, search]);
   return (
     <div className="group/shell flex min-h-dvh bg-background text-foreground">
       <a
@@ -42,7 +47,7 @@ export function AppShell({ children, currentPath = window.location.pathname }: A
       </a>
       {/* Not printed: a printed page (payslip) is the content only. */}
       <div className="contents print:hidden">
-        {paySettings ? <PaySettingsMenu currentPath={currentPath} /> : <SideNav currentPath={currentPath} />}
+        {settings ? <PaySettingsMenu currentPath={currentPath} /> : <SideNav currentPath={currentPath} />}
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="contents print:hidden">
@@ -56,8 +61,9 @@ export function AppShell({ children, currentPath = window.location.pathname }: A
             className={cn('flex-1 p-4 outline-none', scope ? 'md:px-8 md:pt-5 md:pb-12' : 'md:p-6', scope && (TINTED.test(currentPath) ? 'bg-backdrop' : 'bg-background'))}
           >
             <div className="mx-auto w-full max-w-(--content-max-width)">
-              {paySettings ? (
-                <div className="contents print:hidden">
+              {settings ? (
+                // The bar has the look of the menu, also over a page that has not.
+                <div data-theme-scope="payroll" className="contents print:hidden">
                   <PaySettingsBar currentPath={currentPath} />
                 </div>
               ) : null}

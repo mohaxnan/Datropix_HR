@@ -139,7 +139,7 @@ describe('the side menu (T-0281)', () => {
     expect(icon).toHaveAttribute('aria-current', 'true');
     expect(icon).toHaveClass('bg-nav-active');
     time.view.unmount();
-    expect(within(open('/admin/roles').rail).getByRole('link', { name: 'الإعدادات' })).toHaveAttribute('aria-current', 'page');
+    expect(within(open('/reports').rail).getByRole('link', { name: 'مركز التحليلات' })).toHaveAttribute('aria-current', 'page');
   });
 
   it("marks the reader's own loan under his requests, and the management of loans under payroll (q981-2)", () => {

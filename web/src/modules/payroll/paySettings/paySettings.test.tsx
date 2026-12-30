@@ -4,10 +4,12 @@ import { lastPlace, rememberPlace } from '@/app/layout/cameFrom';
 import { grantedPermissions } from '@/lib/permissions';
 import { createSettingsHandlers } from '@/mocks/settingsHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
+import { isSettingsPath } from '@/lib/themeScope';
 import { SettingsRoutePage } from '@/modules/settings/SettingsRoutePage';
+import { SECTIONS } from '@/modules/settings/settingsSections';
 import { allSettings, setting } from '@/test/adminFixtures';
 import { errorResponse, fakeApi, jsonResponse, renderScreen } from '@/test/fakeApi';
-import { matches, partOf, payItems } from './menuModel';
+import { matches, otherItems, partOf, payItems } from './menuModel';
 import { SettingsMenu, SettingsMenuBar } from './SettingsMenu';
 
 // The menu of the payroll settings and its pages (T-0280 S1): entries by right, search, the way back, every state.
@@ -63,10 +65,54 @@ describe('the menu', () => {
       ['components', '/admin/settings/pay-components'],
       ['attendancePolicies', '/admin/settings/payroll'],
     ]);
+    // The loan policy is read with the settings, and by who manages loans.
+    expect(only('loans.loan.manage')).toEqual([['components', '/admin/settings/pay-components']]);
+    expect(only('platform.settings.read').map(([key]) => key)).toEqual(['components', 'attendancePolicies']);
     expect(only('eos.rule.manage')).toEqual([['eos', '/admin/settings/eos']]);
     expect(only('payroll.run.read').map(([key]) => key)).toEqual(['groups', 'components', 'attendancePolicies']);
-    expect(only('platform.settings.read')).toEqual([['attendancePolicies', '/admin/settings/payroll']]);
     expect(only()).toEqual([]);
+  });
+
+  it.each([
+    ['/admin/settings/general', '', 'عام والتاريخ'],
+    ['/admin/settings/attendance', '', 'قواعد الحضور'],
+    ['/admin/leave', '', 'أنواع الإجازات'],
+    ['/admin/leave', '?tab=holidays', 'العطل الرسمية'],
+    ['/admin/settings/security', '', 'الدخول والأمان'],
+    ['/admin/settings/alerts', '', 'التنبيهات'],
+    ['/admin/request-types/t1', '', 'أنواع الطلبات والموافقات'],
+    ['/admin/roles/lookup', '', 'من يستطيع ماذا؟'],
+    ['/people/fields', '', 'حقول الموظف الإضافية'],
+    ['/discipline/table', '', 'جدول المخالفات'],
+  ])('opens the entry of %s%s with its pages, marks the page and closes payroll', async (path, search, name) => {
+    window.history.replaceState(null, '', `${path}${search}`);
+    openMenu(path, PAY, hub('COMPANY', 'ORG', 'GENERAL', 'ATTENDANCE', 'LEAVE', 'SECURITY', 'ALERTS', 'REQUEST_TYPES', 'ROLES', 'DISCIPLINE'));
+    await screen.findByRole('link', { name });
+    expect(screen.getAllByRole('link').filter((link) => link.getAttribute('aria-current') === 'page').map((link) => link.textContent)).toEqual([name]);
+    expect(screen.getByRole('link', { name: 'مسير الرواتب والتعويضات' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'مكونات الراتب' })).toBeNull();
+  });
+
+  it('reaches every page of the settings from the menu, and each has the menu itself', () => {
+    const all = SECTIONS.map(({ section: card }) => card as string);
+    const { basics, hr } = otherItems(new Set(all), () => true);
+    const inMenu = [...basics, ...hr].flatMap(({ pages }) => pages.map(({ href }) => href));
+    expect(new Set(inMenu).size).toBe(inMenu.length);
+    const daily = ['/people/org', '/people/positions'];
+    expect(inMenu.filter((href) => !isSettingsPath(href.split('?')[0]!))).toEqual(daily);
+    // What the settings home leads to and the menu does not: the payroll pages, the names and the custody items of the daily work.
+    const home = SECTIONS.flatMap((def) => [def.href, ...def.links.map(({ href }) => href)]);
+    const pay = payItems(() => true).map(({ href }) => href);
+    expect([...new Set(home)].filter((href) => !inMenu.includes(href) && !pay.includes(href.split('?')[0]!))).toEqual(['/payroll/names', '/payroll/calculation-settings', '/custody/assets']);
+  });
+
+  it('shows no page whose right the reader lacks', () => {
+    const { basics } = otherItems(new Set(['ORG', 'ALERTS']), () => false);
+    expect(basics.map(({ key, pages }) => [key, pages.map(({ href }) => href)])).toEqual([
+      ['company', ['/people/org', '/people/work-locations']],
+      ['people', ['/people/fields', '/people/groups']],
+      ['requests', ['/admin/settings/alerts', '/admin/alerts']],
+    ]);
   });
 
   it('works without the list of the other settings', async () => {
@@ -102,6 +148,12 @@ describe('the menu', () => {
     await screen.findByRole('link', { name: 'الإجازات' });
     await user.type(screen.getByRole('searchbox'), word);
     expect(screen.getByRole('link', { name })).toBeInTheDocument();
+  });
+
+  it('finds the pay components by the name they had before (q985-4)', async () => {
+    const { user } = openMenu();
+    await user.type(screen.getByRole('searchbox'), 'مكوّنات الأجر والتأمينات');
+    expect(await screen.findByRole('link', { name: 'مكونات الراتب' })).toHaveAttribute('href', '/admin/settings/pay-components');
   });
 
   it('finds every list and single setting too, by the words of the settings home', async () => {

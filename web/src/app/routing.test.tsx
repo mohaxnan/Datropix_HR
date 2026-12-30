@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { testSession } from '@/test/apiStub';
@@ -51,11 +51,13 @@ describe('routing', () => {
     expect(root.scrollTop).toBe(0);
   });
 
-  it('opens the company page at /admin/company and marks «الإعدادات» current (T-0146: admin pages sit under it)', async () => {
+  it('opens the company page at /admin/company with the settings menu and the way back (T-0280)', async () => {
     renderAt('/admin/company');
     expect(await screen.findByRole('heading', { level: 1, name: 'بيانات الشركة' })).toBeInTheDocument();
-    const nav = screen.getByRole('navigation', { name: 'القائمة الرئيسية' });
-    expect(nav.querySelector('[aria-current="page"]')).toHaveTextContent('الإعدادات');
+    const menu = await screen.findByTestId('pay-settings-menu');
+    expect(await within(menu).findByRole('link', { name: 'الوصول السريع' })).toHaveAttribute('href', '/admin/settings');
+    expect(within(menu).getByRole('link', { name: 'عودة' })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'القائمة الرئيسية' })).not.toBeInTheDocument();
   });
 
   it('nav links navigate without a page load', async () => {

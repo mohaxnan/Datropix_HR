@@ -5,7 +5,7 @@ import type { SettingGroup } from './settingsModel';
 /** A hub card (contract `SettingsSection`, spec 08 §2.1). */
 export type SettingsSection = Schemas['SettingsSection'];
 /** A card of the hub: a server section, or one the server's list does not know yet (`needs`). */
-export type HubCard = SettingsSection | 'TASK_RULES' | 'PAY_GROUPS' | 'LOAN_POLICY';
+export type HubCard = SettingsSection | 'TASK_RULES' | 'PAY_GROUPS';
 export type HubSection = Schemas['HubSection'];
 export type SetupStepStatus = Schemas['SetupStepStatus'];
 
@@ -177,15 +177,14 @@ export const SECTIONS: readonly SectionDef[] = [
   },
   {
     // The company's rules for loans (T-0154), in the loans tab of the pay components (T-0280 S2).
-    section: 'LOAN_POLICY',
+    section: 'LOANS',
     slug: 'loan-policy',
     cluster: 'pay',
     href: `${S}/pay-components?tab=loans`,
     groups: ['LOANS'],
-    changeCode: null,
-    readCodes: ['loans.loan.manage'],
+    changeCode: 'loans.loan.manage',
+    readCodes: ['platform.settings.read', 'platform.settings.update', 'loans.loan.manage'],
     links: [],
-    needs: 'loans.loan.manage',
   },
   {
     section: 'EOS',
