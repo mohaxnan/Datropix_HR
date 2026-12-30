@@ -1135,7 +1135,7 @@
     },
     "gosi": {
       "title": "GOSI rates",
-      "intro": "Contribution rates per regime. A new rate is a new version from a date; old payslips keep theirs.",
+      "intro": "Contribution rates per regime. A new rate is a new version from a date; locked months keep theirs.",
       "regime": {
         "SAUDI_LEGACY": "Saudi (before July 2024)",
         "SAUDI_NEW": "Saudi (new system)",
@@ -1155,7 +1155,7 @@
       "add": {
         "open": "Add a version",
         "title": "New version of the insurance rates",
-        "about": "The rate is used in every run whose month ends on its start date or later, until a newer version of the same scheme starts.",
+        "about": "The rate is used in every run that is not locked whose month ends on its start date or later, until a newer version of the same scheme starts. Locked months stay as they are, even when the version starts before them.",
         "final": "A version is not changed or deleted once it is saved. Check the figures with GOSI first.",
         "choose": "Choose the scheme",
         "employee": "Employee share (%)",
@@ -1164,7 +1164,7 @@
         "max": "Highest contribution wage",
         "note": "Source (optional)",
         "save": "Save the version",
-        "saved": "The version of “{{regime}}” from {{date}} is saved. A calculated run that was not sent has to be calculated again if this changes it.",
+        "saved": "The version of “{{regime}}” from {{date}} is saved. A calculated run that was not sent has to be calculated again if the version reaches it. A run that was sent or approved is not locked when an employee's pay in it changes: it goes back to calculated, to be calculated and sent again. A locked run does not change.",
         "notSaved": "No answer came from the server, and the version is not in the list so far. Try again.",
         "unknown": "No answer came from the server, so we do not know whether the version was saved. Try again: a version is never saved twice.",
         "error": {
@@ -1175,7 +1175,8 @@
           "note": "Write 500 characters at most.",
           "duplicate": "This scheme has a version from that date. Choose another date.",
           "refused": "The server did not accept this value."
-        }
+        },
+        "locked": "This date reaches runs that are locked, the latest that of {{month}}. They stay as they are; this version will not correct them."
       }
     },
     "eos": {

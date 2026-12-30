@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Schemas } from '@datropix/api-client';
 import { grantedPermissions } from '@/lib/permissions';
 import { errorResponse, fakeApi, jsonResponse, renderScreen } from '@/test/fakeApi';
-import { readGosiRate } from './GosiRateDialog';
+import { lockedMonth, readGosiRate } from './GosiRateDialog';
 import { sectionDef } from './settingsSections';
 import { GosiRatesPage } from './SettingsViewPages';
 
@@ -24,11 +24,12 @@ const rate = (more: Partial<Schemas['GosiRate']> = {}): Schemas['GosiRate'] => (
 });
 const MAY = ['payroll.run.read', 'payroll.component.manage'];
 
-function open(answer: 'ok' | 'lost' | 'lostSaved' | 'duplicate' = 'ok', codes = MAY) {
+function open(answer: 'ok' | 'lost' | 'lostSaved' | 'duplicate' = 'ok', codes = MAY, locked: string[] = []) {
   let items = [rate({ id: 'later', effective_from: '2099-01-01', employee_rate_bp: 1100 }), rate()];
   const sent: unknown[] = [];
-  const { client } = fakeApi({
+  const { client, requests } = fakeApi({
     'GET /v1/payroll/gosi-rates': () => jsonResponse(200, { items }),
+    'GET /v1/payroll/runs': () => jsonResponse(200, { items: locked.map((month) => ({ month, period_end: `${month}-28` })), page: { has_more: false, next_cursor: null } }),
     'POST /v1/payroll/gosi-rates': ({ body }) => {
       sent.push(body);
       if (answer === 'duplicate') return errorResponse(409, 'CONFLICT', [{ field: 'effective_from', code: 'DUPLICATE' }]);
@@ -38,7 +39,7 @@ function open(answer: 'ok' | 'lost' | 'lostSaved' | 'duplicate' = 'ok', codes = 
       return answer === 'ok' ? jsonResponse(201, created) : errorResponse(503, 'SERVICE_UNAVAILABLE');
     },
   });
-  return { sent, ...renderScreen(<GosiRatesPage def={sectionDef('PAY_COMPONENTS')!} framed />, { client, permissions: grantedPermissions(codes) }) };
+  return { sent, requests, ...renderScreen(<GosiRatesPage def={sectionDef('PAY_COMPONENTS')!} framed />, { client, permissions: grantedPermissions(codes) }) };
 }
 
 async function fill(user: ReturnType<typeof open>['user']) {
@@ -84,6 +85,36 @@ describe('a new version of the insurance rates', () => {
     await user.click(save(dialog));
     expect(await dialog.findByText(/لهذا النظام إصدار يبدأ في هذا التاريخ/)).toBeInTheDocument();
     await waitFor(() => expect(dialog.getByLabelText(/يسري من/)).toHaveFocus());
+  });
+
+  // Server: any date is taken, a locked run is never calculated again, and the lock sends a run whose pay changed back (B4).
+  it('says that locked months stay as they are, before and after saving, as the page does', async () => {
+    const { user } = open();
+    expect(await screen.findByText(/وتبقى الشهور المقفلة على نسبها/)).toBeInTheDocument();
+    const dialog = await fill(user);
+    expect(dialog.getByText(/في كل مسير غير مقفل ينتهي شهره.*الشهور المقفلة تبقى كما هي، حتى لو بدأ الإصدار قبلها/)).toBeInTheDocument();
+    await user.click(save(dialog));
+    expect(await screen.findByText(/والمرسل أو المعتمد إذا تغيّر فيه راتب موظف لا يُقفل، بل يعود محسوبًا.*المقفل لا يتغيّر/)).toBeInTheDocument();
+  });
+
+  it('names the locked month that the chosen date reaches', async () => {
+    const { user, requests } = open('ok', MAY, ['2027-08', '2027-07', '2027-05']);
+    const dialog = await fill(user);
+    expect(await dialog.findByText(/هذا التاريخ يشمل مسيرات مقفلة، آخرها مسير .*2027/)).toBeInTheDocument();
+    const date = dialog.getByLabelText(/يسري من/);
+    await user.clear(date);
+    await user.type(date, '2027-09-01');
+    expect(dialog.queryByText(/يشمل مسيرات مقفلة/)).toBeNull();
+    expect(requests.some(({ path, query }) => path === '/v1/payroll/runs' && query.get('status') === 'LOCKED')).toBe(true);
+  });
+
+  it('counts the locked months from the date to the next version of the same scheme', () => {
+    const runs = ['2027-01', '2027-02', '2027-03'].map((month) => ({ month, period_end: `${month}-28` }));
+    const at = (effective_from: string, next?: string) => lockedMonth(runs, next ? [rate({ effective_from: next })] : [], { regime: 'SAUDI_NEW', effective_from });
+    expect(at('2027-01-15')).toBe('2027-03');
+    expect(at('2027-01-15', '2027-02-01')).toBe('2027-01');
+    expect(at('2027-03-29')).toBeNull();
+    expect(at('')).toBeNull();
   });
 
   it('is offered only to who may change the pay components', async () => {

@@ -2,11 +2,13 @@ import type { Schemas } from '@datropix/api-client';
 import { useState } from 'react';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { type ApiFailure, callApi, type ClientResult, useApiLoad } from '@/lib/apiResult';
 import { readUnits } from '@/lib/numbers';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useAdminTranslation } from '@/lib/useAdminTranslation';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { sarInputValue } from '@/modules/payroll/payrollModel';
+import { useMonthLabel } from '@/modules/time/timeUi';
 
 type GosiRate = Schemas['GosiRate'];
 type GosiRateInput = Schemas['GosiRateInput'];
@@ -28,6 +30,16 @@ interface Values {
 type Errors = Partial<Record<keyof Values, string>>;
 
 const EMPTY: Values = { regime: '', effective_from: '', employee_rate_bp: '', employer_rate_bp: '', min_wage: '', max_wage: '', note: '' };
+
+type LockedRun = Pick<Schemas['PayrollRun'], 'month' | 'period_end'>;
+
+/** The latest month whose locked run the version would reach, were it not locked: from its date until the next version of the scheme. */
+export function lockedMonth(runs: readonly LockedRun[], rates: readonly GosiRate[], { regime, effective_from: from }: Pick<Values, 'regime' | 'effective_from'>): string | null {
+  if (!regime || !from) return null;
+  const next = rates.filter((rate) => rate.regime === regime && rate.effective_from > from).map((rate) => rate.effective_from).sort()[0];
+  const reached = runs.filter(({ period_end: end }) => end >= from && (!next || end < next)).map(({ month }) => month);
+  return reached.sort().at(-1) ?? null;
+}
 
 /** The typed version, or what is wrong with it (keys under `hub.gosi.add.error`). The limits are those of the server. */
 export function readGosiRate(values: Values): { input: GosiRateInput | null; errors: Errors } {
@@ -75,6 +87,15 @@ export function GosiRateDialog({
 }) {
   const { t } = useAdminTranslation();
   const client = useApiClient();
+  const { can } = usePermissions();
+  const monthLabel = useMonthLabel();
+  // Who may read the runs is told of the locked months; for the others, and when they cannot be read, the text above says the rule.
+  const mayReadRuns = can(PERMISSION.payrollRunRead);
+  const { state: runs } = useApiLoad(
+    async (): Promise<ClientResult<{ items: LockedRun[] }>> =>
+      mayReadRuns ? client.GET('/v1/payroll/runs', { params: { query: { status: 'LOCKED', limit: 200 } } }) : { data: { items: [] }, response: new Response() },
+    [client, mayReadRuns],
+  );
   const [values, setValues] = useState<Values>(EMPTY);
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
@@ -129,6 +150,7 @@ export function GosiRateDialog({
     return Object.keys(refused).length > 0;
   }
 
+  const locked = runs.status === 'ready' ? lockedMonth(runs.data.items, rates, values) : null;
   const error = (key: keyof Values) => (errors[key] ? t(`hub.gosi.add.error.${errors[key]}`) : undefined);
   const text = (key: Exclude<keyof Values, 'regime'>, label: string, more: { type?: string; inputMode?: 'decimal'; required?: boolean } = {}) => (
     <Field label={label} error={error(key)} required={more.required ?? true}>
@@ -157,6 +179,9 @@ export function GosiRateDialog({
         )}
       </Field>
       {text('effective_from', t('hub.gosi.col.from'), { type: 'date' })}
+      <div role="status" aria-live="polite" className="empty:hidden">
+        {locked ? <InlineMessage tone="warning">{t('hub.gosi.add.locked', { month: monthLabel(locked) })}</InlineMessage> : null}
+      </div>
       <div className="grid gap-4 sm:grid-cols-2">
         {text('employee_rate_bp', t('hub.gosi.add.employee'), { inputMode: 'decimal' })}
         {text('employer_rate_bp', t('hub.gosi.add.employer'), { inputMode: 'decimal' })}
