@@ -28,7 +28,7 @@ use uuid::Uuid;
 
 use crate::attendance_difference;
 use crate::attendance_month::{
-    ATTENDANCE_LEFT_OUT, ATTENDANCE_NOT_CONFIRMED, ATTENDANCE_SOURCE_CHANGED, chosen,
+    ATTENDANCE_LEFT_OUT, ATTENDANCE_NOT_CONFIRMED, ATTENDANCE_SOURCE_CHANGED, source_of_month,
 };
 use crate::deduction_limit::NEEDS_CONSENT;
 use crate::open_differences::{self, OpenAttendanceDifference, OpenDifferenceSum};
@@ -616,7 +616,9 @@ pub async fn state(
             .map(|person| person.id)
             .collect();
     let requests = waiting_requests(module, &mut tx, &employees, from, to).await?;
-    let sheet_required = chosen(&mut tx).await? == SheetAttendanceSource::ConfirmedSheet;
+    let group = crate::pay_groups::default_group(&mut tx, legal_entity_id).await?;
+    let sheet_required =
+        source_of_month(&mut tx, group, from).await? == SheetAttendanceSource::ConfirmedSheet;
     let mut steps = steps_of(
         run.as_ref(),
         sheet_required,
@@ -819,6 +821,9 @@ mod tests {
             pay_group: None,
             nobody_to_pay: false,
             day_rules: Default::default(),
+            pay_date: None,
+            payslips_shared_from: None,
+            attendance_source: None,
         }
     }
 

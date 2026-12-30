@@ -238,6 +238,12 @@ fn registry(
         payroll::payslip_files::ExpireHandler,
         JobOptions::default(),
     )?;
+    // The notice of a payslip on the day its pay group shares it (T-0280 S1).
+    registry.register_job(
+        payroll::pay_group_settings::SHARE_JOB,
+        payroll::pay_group_settings::ShareHandler,
+        JobOptions::default(),
+    )?;
     // Loans (T-0122): approved → ACTIVE, rejected / cancelled → closed with the schedule cancelled.
     // An approved loan change (T-0154) is applied with payroll's locked months (T-0163).
     registry.register_job(
@@ -471,6 +477,7 @@ mod tests {
         let files = [
             payroll::payslip_files::PAYSLIP_FILES_JOB,
             payroll::payslip_files::EXPIRE_JOB,
+            payroll::pay_group_settings::SHARE_JOB,
         ];
         for kind in payroll::run_operations::RunAction::ALL
             .map(payroll::run_operations::RunAction::kind)

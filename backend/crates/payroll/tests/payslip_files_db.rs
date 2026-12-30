@@ -514,6 +514,26 @@ async fn an_employee_opens_only_his_own_locked_file_and_expired_files_are_remove
         ErrorCode::NotFound
     );
 
+    // T-0280 S1: when his pay group stops sharing, the file is closed to him like the payslip; HR still opens it.
+    for (shared, version) in [(false, 1), (true, 2)] {
+        let group = payroll::runs::get(&w.module, &caller(&w.hr), run)
+            .await
+            .unwrap()
+            .pay_group_id;
+        let input = serde_json::from_value(serde_json::json!({
+            "pay_day": null,
+            "attendance_source": null,
+            "payslip_sharing": {"enabled": shared, "share_after_days": null, "email": true},
+            "expected_version": version,
+        }))
+        .unwrap();
+        payroll::pay_group_settings::set(&w.module, &caller(&w.owner), &meta(), group, &input)
+            .await
+            .unwrap();
+        assert_eq!(open(&w, &w.employee, own.file_id).await.is_ok(), shared);
+        assert!(open(&w, &w.hr, own.file_id).await.is_ok());
+    }
+
     // The week is over.
     sqlx::query(
         "UPDATE job_claims SET run_at = now() - interval '1 second' \

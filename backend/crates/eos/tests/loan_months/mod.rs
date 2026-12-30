@@ -673,6 +673,7 @@ async fn busy_trial_and_other_group_runs() {
     let placed = PayGroupMemberInput {
         employee_id: w.junior,
         from_month: "2027-04".to_owned(),
+        expected_pay_group_id: None,
     };
     payroll::pay_groups::place(&w.payroll, &hr, &meta(), group, &placed)
         .await

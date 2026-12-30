@@ -37,6 +37,9 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-30 T-0280 S1 settings of a pay group (PR #987, migration 0128, stacked on #984). Traps: every employee door to a payslip asks
+  `pay_group_settings::shown_to_employees`; the attendance source is asked with `source_of_run` / `source_of_month`, never the company's
+  alone; a full local test build is 20 GB (it took the disk under 10 GB): run the crates one after the other and let CI run the rest.
 - 2026-12-29 T-0278 S0 salary from a date (branch `task/T-0278-s0-salary-change`, migration 0125). Trap: the amounts on `contracts` are only those of
   its first day; every reader goes through the macros of `people::pay_changes` with a day. Audit columns are `before_data` / `after_data`.
   Lesson (b970-2): "unchanged" guessed from equal amounts lost a raise; read what was entered, and test a rule over time with generated

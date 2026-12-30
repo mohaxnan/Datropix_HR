@@ -3,9 +3,15 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use payroll::pay_group_people::{
-    self, MyPayGroupList, PayGroupApprovalInput, PayGroupManagersInput, PayGroupPeople,
+use kernel::PageRequest;
+use payroll::pay_group_members::{
+    self, PayGroupMemberFilter, PayGroupPeopleFilter, PayGroupPersonPage,
 };
+use payroll::pay_group_people::{
+    self, MyPayGroupList, PayGroupApprovalInput, PayGroupCandidatePage, PayGroupManagersInput,
+    PayGroupPeople,
+};
+use payroll::pay_group_settings::{self, PayGroupSettings, PayGroupSettingsInput};
 use payroll::pay_groups::{
     self, PayGroup, PayGroupInput, PayGroupList, PayGroupMember, PayGroupMemberInput,
     PayGroupPatch, PayGroupRunInput,
@@ -119,7 +125,7 @@ pub async fn update_pay_group(
     params(PayGroupPath),
     request_body = PayGroupMemberInput,
     responses(
-        (status = 200, description = "The employee is paid by this group from `from_month` on, until his next move. Only for a month that no run of his old or new group covers yet: 409 `from_month` MONTH_OPENED (detail `opened_month:<YYYY-MM>` = that run's status), so a month never changes its group once a run of it exists. Also 409 MONTH_OPENED for a month before the latest live run of this group, whatever his next move is (the detail names that latest run): a group never adds a run before its latest one. 404 unknown group; 400 `from_month` INVALID_FORMAT, `employee_id` NOT_IN_LEGAL_ENTITY; 409 `pay_group_id` GROUP_OFF or ALREADY_IN_GROUP. Needs payroll.run.manage. Audited.", body = PayGroupMember),
+        (status = 200, description = "The employee is paid by this group from `from_month` on, until his next move. Only for a month that no run of his old or new group covers yet: 409 `from_month` MONTH_OPENED (detail `opened_month:<YYYY-MM>` = that run's status), so a month never changes its group once a run of it exists. Also 409 MONTH_OPENED for a month before the latest live run of this group, whatever his next move is (the detail names that latest run): a group never adds a run before its latest one. 404 unknown group; 400 `from_month` INVALID_FORMAT, `employee_id` NOT_IN_LEGAL_ENTITY; 409 `pay_group_id` GROUP_OFF or ALREADY_IN_GROUP; 409 `expected_pay_group_id` MOVED_MEANWHILE when it was sent and another group pays him in that month by now. Needs payroll.run.manage. Audited.", body = PayGroupMember),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -133,6 +139,141 @@ pub async fn place_pay_group_member(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         pay_groups::place(&module(&state), &caller, &meta, path.pay_group_id, &input).await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct PayGroupMembersQuery {
+    /// `YYYY-MM`: whom the group pays in this month. Omit for the month the group runs next.
+    #[param(pattern = r"^\d{4}-\d{2}$")]
+    pub month: Option<String>,
+    /// MEMBERS (default): whom the group pays; OTHERS: the other employees of its legal entity.
+    #[param(inline)]
+    pub who: Option<PayGroupPeopleFilter>,
+    /// Part of the name or the employee number, at most 100 characters.
+    pub q: Option<String>,
+    /// Items per page (1-200, default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/pay-groups/{pay_group_id}/members",
+    tag = "payroll",
+    operation_id = "listPayGroupMembers",
+    params(PayGroupPath, PayGroupMembersQuery),
+    responses(
+        (status = 200, description = "Whom the group pays in a month, by the rule of the runs, with the department, the group that pays him, his next move and from when he can be moved; or with `who=OTHERS` the other employees of its legal entity, who can be added. Without `month` it is the month the group runs next: that of its open run, else the one after its latest run, else this month. 404 unknown group; 400 `month` INVALID_FORMAT, `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). MEMBERS needs payroll.run.read or a role in this group; OTHERS needs payroll.run.manage.", body = PayGroupPersonPage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_pay_group_members(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayGroupPath>,
+    ApiQuery(query): ApiQuery<PayGroupMembersQuery>,
+) -> Result<ApiJson<PayGroupPersonPage>, ApiError> {
+    let caller = caller(&state, principal);
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let filter = PayGroupMemberFilter {
+        month: query.month,
+        who: query.who.unwrap_or_default(),
+        q: query.q,
+    };
+    let id = path.pay_group_id;
+    Ok(ApiJson(
+        pay_group_members::list(&module(&state), &caller, id, &filter, &page).await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct PayGroupCandidatesQuery {
+    /// Part of the name or the employee number, at most 100 characters.
+    pub q: Option<String>,
+    /// Items per page (1-200, default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/pay-groups/{pay_group_id}/candidates",
+    tag = "payroll",
+    operation_id = "listPayGroupCandidates",
+    params(PayGroupPath, PayGroupCandidatesQuery),
+    responses(
+        (status = 200, description = "Who can be chosen as an approver or a payroll manager of this group: the active users of the company, by name and employee number, nothing else about them. 404 unknown group; 400 `q` TOO_LONG, `cursor` INVALID_VALUE. Needs approvals.type.manage or platform.role.assign, and to see the group; not platform.user.read.", body = PayGroupCandidatePage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_pay_group_candidates(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayGroupPath>,
+    ApiQuery(query): ApiQuery<PayGroupCandidatesQuery>,
+) -> Result<ApiJson<PayGroupCandidatePage>, ApiError> {
+    let caller = caller(&state, principal);
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let (id, q) = (path.pay_group_id, query.q.as_deref());
+    Ok(ApiJson(
+        pay_group_people::candidates(&module(&state), &caller, id, q, &page).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/pay-groups/{pay_group_id}/settings",
+    tag = "payroll",
+    operation_id = "getPayGroupSettings",
+    params(PayGroupPath),
+    responses(
+        (status = 200, description = "What the group chose: pay day, where its runs take attendance from, and how its people get their payslips; with the company's attendance source, whether the company's e-mail sends this notice, and whether the caller may change them. The day rules are in `/v1/payroll/calculation-settings`. 404 unknown group. Needs payroll.run.read or a role in this group.", body = PayGroupSettings),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_pay_group_settings(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayGroupPath>,
+) -> Result<ApiJson<PayGroupSettings>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        pay_group_settings::get(&module(&state), &caller, path.pay_group_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/payroll/pay-groups/{pay_group_id}/settings",
+    tag = "payroll",
+    operation_id = "setPayGroupSettings",
+    params(PayGroupPath),
+    request_body = PayGroupSettingsInput,
+    responses(
+        (status = 200, description = "The settings after the change; it replaces all of them. The pay day shows on the open runs at once and changes no amount. The attendance source reaches the runs opened from now on: an open run keeps what it was opened with. Sharing off hides every payslip of the group from its employees, old ones too; the days count for the runs locked from now on. 404 unknown group; 400 `pay_day` (1-31), `payslip_sharing.share_after_days` (0-31) OUT_OF_RANGE; 409 `expected_version` STALE_VERSION. Needs payroll.component.manage, or the role PAYROLL_ADMIN in this group. Audited with the old and the new values.", body = PayGroupSettings),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn set_pay_group_settings(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayGroupPath>,
+    ApiJson(input): ApiJson<PayGroupSettingsInput>,
+) -> Result<ApiJson<PayGroupSettings>, ApiError> {
+    let caller = caller(&state, principal);
+    let id = path.pay_group_id;
+    Ok(ApiJson(
+        pay_group_settings::set(&module(&state), &caller, &meta, id, &input).await?,
     ))
 }
 
@@ -191,7 +332,7 @@ pub async fn get_pay_group_people(
     params(PayGroupPath),
     request_body = PayGroupApprovalInput,
     responses(
-        (status = 200, description = "The group after the change. On: every run of the group sent from now on is decided by these people one after the other; each step waits for its person (no time limit), the sender never decides, and the step of whoever left, lost his access or sent the run goes to HR admin, else the owner, with a line in the history. Off: the company's payroll approval path applies (never no approval); the list is kept. A run already sent keeps the approvers it was sent with; a returned one takes the present ones when it is sent again. 409 `expected_version` STALE_VERSION; 400 `approver_membership_ids` REQUIRED (on with nobody) or TOO_MANY (20), `approver_membership_ids[n]` DUPLICATE or NOT_FOUND (not an active member; whoever left must be taken out before the switch is turned on or the list changes). 404 unknown group. Needs approvals.type.manage and to see the group. Audited.", body = PayGroupPeople),
+        (status = 200, description = "The group after the change. On: every run of the group sent from now on is decided by these people one after the other; each step waits for its person (no time limit), the sender never decides, and the step of whoever left, lost his access or sent the run goes to HR admin, else the owner, with a line in the history. Off: the company's payroll approval path applies (never no approval); the list is kept. A run already sent keeps the approvers it was sent with; a returned one takes the present ones when it is sent again. 409 `expected_version` STALE_VERSION; 400 `approver_membership_ids` REQUIRED (on with nobody) or TOO_MANY (20), `approver_membership_ids[n]` DUPLICATE or NOT_FOUND (not an active member; whoever left must be taken out before the switch is turned on or the list changes) or CANNOT_DECIDE (he may not open approval requests: approvals.type.read). 404 unknown group. Needs approvals.type.manage and to see the group. Audited.", body = PayGroupPeople),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

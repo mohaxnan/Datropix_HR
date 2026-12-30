@@ -275,6 +275,20 @@ describe('/notifications', () => {
     expect(await screen.findByText(words)).toBeInTheDocument();
   });
 
+  it.each([
+    ['en', 'SALARY_SHEET_RECORDED', 'PAYSLIP', /did not arrive, contact HR\./],
+    ['ar', 'SALARY_SHEET_RECORDED', 'PAYSLIP', /فتواصل مع الموارد البشرية\./],
+    ['en', 'ATTENDANCE_DIFFERENCE_ADDED', 'ATTENDANCE_SHEET', /is in your salary\. Ask HR/],
+    ['ar', 'ATTENDANCE_DIFFERENCE_ADDED', 'ATTENDANCE_SHEET', /في راتبك\. للاستفسار راجع الموارد البشرية\./],
+  ] as const)('a notice without a payslip to open sends to HR (%s, %s)', async (locale, kind, entity_type, words) => {
+    const row = notification({ kind, entity_type, params: { period: '2026-11', run_id: 'run1', state: 'ASK_HR' } });
+    const { client } = mockApi(createNotificationsDb([row]));
+    renderScreen(<NotificationsPage />, { client, locale });
+    expect(await screen.findByText(words)).toBeInTheDocument();
+    expect(screen.queryByText(/payslip|قسيمة/)).toBeNull();
+    if (entity_type === 'PAYSLIP') expect(notificationHref(row)).toBeNull();
+  });
+
   it('shows a generic sentence for an unknown kind and a missing employee, never a crash', async () => {
     const db = createNotificationsDb([
       notification({ kind: 'SOMETHING_NEW' as Notification['kind'], entity_type: 'SOMETHING' as Notification['entity_type'] }),

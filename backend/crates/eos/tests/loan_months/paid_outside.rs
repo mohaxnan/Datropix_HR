@@ -804,6 +804,7 @@ async fn an_opened_month_still_keeps_its_people_in_their_pay_group() {
     let member = PayGroupMemberInput {
         employee_id: w.senior,
         from_month: "2027-01".to_owned(),
+        expected_pay_group_id: None,
     };
     let placed =
         payroll::pay_groups::place(&w.payroll, &caller(&w.hr), &meta(), group, &member).await;

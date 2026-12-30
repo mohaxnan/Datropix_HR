@@ -496,7 +496,7 @@ async fn a_request_approved_after_the_salary_is_paid_once_in_the_next_one() {
         assert_eq!(paid(&w, december, w.first, DIFFERENCE).await, 0);
     }
     // HR types the same hours in December: it is noticed.
-    typed(&w, december, w.second, 120).await;
+    let (entry, version) = typed(&w, december, w.second, 120).await;
     calculate(&w, december).await;
     let twice = payslip(&w, december, w.second).await;
     assert!(twice.warnings.iter().any(|code| code == "OVERTIME_TWICE"));
@@ -508,6 +508,50 @@ async fn a_request_approved_after_the_salary_is_paid_once_in_the_next_one() {
     assert!(waiting(&w).await.is_empty());
     calculate(&w, december).await;
     assert_eq!(paid(&w, december, w.second, DIFFERENCE).await, TWO_HOURS);
+
+    // q987-1: his pay group does not show him the payslip, so the notice of the difference sends him to HR.
+    let who = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        DefaultRole::Employee,
+    )
+    .await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    people::directory::seed_user_link(&mut tx, w.second, who.membership_id)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE payroll_pay_groups SET payslip_sharing = false WHERE tenant_id = $1")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    // December has no confirmed sheet: it is paid from live attendance here.
+    sqlx::query(
+        "INSERT INTO tenant_settings (tenant_id, key, value_type, value) \
+         VALUES ($1, 'payroll.attendance_source', 'string', '\"LIVE\"')",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), december, entry, version)
+        .await
+        .unwrap();
+    calculate(&w, december).await;
+    pay(&w, december).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let told: Vec<Option<String>> = sqlx::query_scalar(
+        "SELECT params->>'state' FROM notifications \
+         WHERE recipient_membership_id = $1 AND kind = 'ATTENDANCE_DIFFERENCE_ADDED'",
+    )
+    .bind(who.membership_id)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(told, [Some("ASK_HR".to_owned())]);
     w.db.drop_database().await;
 }
 
@@ -652,5 +696,46 @@ async fn a_rest_day_and_a_holiday_go_from_the_request_to_the_salary() {
     );
     pay(&w, run).await;
     assert_eq!(paid(&w, run, w.first, "OVERTIME").await, 46_042);
+    w.db.drop_database().await;
+}
+
+/// T-0280 S1: what a request will do follows the attendance source of the employee's pay group, not only the company's.
+#[tokio::test]
+async fn the_preview_of_a_request_follows_the_source_of_his_pay_group() {
+    use attendance::overtime_request::{OvertimePreviewQuery, OvertimeRequestEffect, preview};
+    use tenancy::settings::SheetAttendanceSource as Source;
+    let w = world().await;
+    let owner = caller(&w.owner);
+    let query = OvertimePreviewQuery {
+        employee_id: Some(w.first),
+        work_date: CivilDate::from_naive(nov(12)),
+        minutes: Some(60),
+    };
+    let sheet = preview(&w.time, &owner, &query).await.unwrap().effect;
+    assert_eq!(sheet, OvertimeRequestEffect::Sheet);
+    let groups = payroll::pay_groups::list(&w.module, &owner, None)
+        .await
+        .unwrap();
+    for (version, source, effect) in [
+        (1, Some(Source::Live), OvertimeRequestEffect::EnteredByHand),
+        (2, None, OvertimeRequestEffect::Sheet),
+    ] {
+        let input = payroll::pay_group_settings::PayGroupSettingsInput {
+            pay_day: None,
+            attendance_source: source,
+            payslip_sharing: payroll::pay_group_settings::PayslipSharing {
+                enabled: true,
+                share_after_days: None,
+                email: true,
+            },
+            expected_version: version,
+        };
+        let group = groups.items[0].id;
+        payroll::pay_group_settings::set(&w.module, &owner, &meta(), group, &input)
+            .await
+            .unwrap();
+        let found = preview(&w.time, &owner, &query).await.unwrap().effect;
+        assert_eq!(found, effect);
+    }
     w.db.drop_database().await;
 }

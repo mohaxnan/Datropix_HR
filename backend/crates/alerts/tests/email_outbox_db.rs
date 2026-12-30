@@ -1385,6 +1385,47 @@ fn digest_rows_of(rows: &[Row], who: &Principal) -> Vec<Row> {
         .collect()
 }
 
+/// T-0280 S1: a notice written for the app only is in no instant mail and in no digest; the others still are.
+#[tokio::test]
+async fn a_notice_for_the_app_only_never_goes_by_mail() {
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for (kind, sent) in [
+        (NotificationKind::LetterReady, true),
+        (NotificationKind::TaskOverdue, false),
+    ] {
+        assert_eq!(settings::sends(&mut tx, kind).await.unwrap(), sent);
+    }
+    tx.commit().await.unwrap();
+    let daily = staff(&w.db, w.tenant).await;
+    choose(&w, &daily, EmailMode::Daily, &[], "EN").await;
+    let to = [w.staff.membership_id, daily.membership_id];
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    for by_email in [false, true] {
+        let notice = Notice::new(
+            NotificationKind::LetterReady,
+            EntityType::ApprovalRequest,
+            Uuid::now_v7(),
+        )
+        .by_email(by_email);
+        assert_eq!(alerts::notify(&mut tx, &notice, &to).await.unwrap(), 2);
+    }
+    tx.commit().await.unwrap();
+
+    let collected = collect(&w).await;
+    assert_eq!((collected.mails, collected.notices), (1, 1));
+    let now = Utc::now();
+    backdate(&w, &daily, windows_at(now).daily.end - Duration::hours(1)).await;
+    assert_eq!(
+        digest(&w, now).await,
+        Digested {
+            mails: 1,
+            notices: 1
+        }
+    );
+    w.db.drop_database().await;
+}
+
 /// E5 (S3): a DAILY and a WEEKLY member each get ONE digest per period with the counts of what they did
 /// not get by mail yet; the approval went at once (mandatory); a second run, or a notice that arrives
 /// late in the same period, adds no second digest; the next period mails the straggler; the mails say

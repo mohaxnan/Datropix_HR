@@ -100,6 +100,9 @@ Releases without a migration change need no Terraform step.
 - **0127, approvers and managers of a pay group (T-0250 S3).** Migrate, roll **api and worker, both**, then the web bundle. A service of
   the release before sends every run on the company's path and knows no manager of a group: no approval is lost, but the group's own
   approvers are not asked.
+- **0128, settings of a pay group (T-0280 S1).** Migrate, roll **api and worker, both**, then the web bundle. A service of the release
+  before shows a payslip as soon as its run is locked, calculates from the company's attendance source and locks without the pay date: no
+  group may choose a setting before both are rolled. Untouched groups are the same in both releases.
 
 Deploy-role grants this adds (read-only, `deploy_role.tf`): `states:DescribeStateMachine` on the one bootstrap
 state machine; `ecr:GetDownloadUrlForLayer` on the environment's own repositories. Still no `ecs:RunTask`, no

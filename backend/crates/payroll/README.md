@@ -563,6 +563,23 @@ numbers and is never logged (the audit row holds counts only).
 - **Who gives a role:** `platform.role.assign`, and holding for the whole company each right of the role given or taken.
 - Both cards share `people_version`: a stale `expected_version` is 409 STALE_VERSION.
 
+## Settings of a pay group (src/pay_group_settings.rs, T-0280 S1, migration 0128)
+- `GET / PUT /v1/payroll/pay-groups/{id}/settings`: pay day, attendance source, sharing of the payslips. A PUT replaces all of them at
+  the `version` read. Untouched = the behaviour before. Right to change: as the calculation settings, or PAYROLL_ADMIN of the group.
+- **Sharing.** One rule for every door of the employee: `shown_to_employees` (one payslip, its PDF, receipt, file) and the same words in the
+  query of `payslips::list_own`. A new door for employees asks it too. On / off is read live; the first day is written on the run in the
+  lock statement (`payslips_shared_from`, NULL = from the lock on), so a later choice hides nothing that was shown.
+- **The notice** comes at the lock, or by the job `payroll.run.share_payslips` at 09:00 Saudi time of the day. The job sends nothing when
+  the run was reopened, locked for another day, or is no longer shared. E-mail off = `Notice::by_email(false)`: neither the collector
+  nor the digest takes it. The mail holds a count, fixed words and a link, never an amount or the payslip (alerts E1).
+- Whether his salary arrived is asked and reminded only for a payslip he can open, and asked when it opens (`receipts::tell_paid`,
+  `ask_when_shown`, `unanswered`). A notice that would point to a payslip he cannot open carries `state` ASK_HR and sends him to HR.
+- **Attendance source.** Ask `attendance_month::source_of_run` where a run is known, `source_of_month` where only a group and a month are;
+  never `company_source` alone. A run opened while its group states nothing follows the company's setting live, as before 0128.
+- **Pay day** (`pay_date` of a run): the group's day in the run's own month, the last day in a shorter month. Display, and what the web
+  proposes as the date of the bank file; `wps` still takes today when no date is sent. No amount reads it.
+- **Day bases: only DAYS_30 is offered** (`OFFERED_DAY_BASES`). What CALENDAR_DAYS lacks: card T-0280, S1.
+
 ## Calculation settings per pay group (src/calculation_settings.rs, T-0251 S1, migration 0114)
 - Two settings, the day rules of a run (`calc::DayRules`): `day_basis` (DAYS_30 built in / CALENDAR_DAYS: what the
   monthly wage is divided by for the wage of a day) and `proration` (CALENDAR_DAYS built in / DAY_BASIS: how a month

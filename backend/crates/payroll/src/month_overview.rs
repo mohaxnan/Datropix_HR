@@ -11,15 +11,16 @@ use std::collections::{BTreeSet, HashMap};
 
 use access::Caller;
 use chrono::{DateTime, NaiveDate, Utc};
-use kernel::AppError;
+use kernel::{AppError, CivilDate};
 use serde::Serialize;
 use tenancy::settings::SheetAttendanceSource;
 use uuid::Uuid;
 
-use crate::attendance_month::chosen;
+use crate::attendance_month::company_source;
 use crate::group_rights::{GroupRight, groups_with};
 use crate::month::{PayrollMonthStepCode, PayrollMonthStepState, steps_of, waiting_requests};
 use crate::month_order::{PayrollUnclosedMonth, oldest_unclosed};
+use crate::pay_group_settings::pay_date;
 use crate::runs::{PayrollRun, RunStatus, runs_in_month};
 use crate::{Payroll, invalid};
 
@@ -56,6 +57,10 @@ pub struct PayrollMonthGroup {
     /// another reason too (EARLIER_THAN_LATEST, MEMBER_MONTH_UNRUN).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub blocked_by: Option<PayrollUnclosedMonth>,
+    /// The pay day of the group in this month, that of the run when there is one (T-0280); null = not stated. Always
+    /// sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub pay_date: Option<CivilDate>,
 }
 
 /// Every active pay group in one month.
@@ -109,7 +114,7 @@ pub async fn overview(
     let versions = attendance::sheet::versions_in_force(&mut tx, &sheets).await?;
     let in_force: Vec<Uuid> = versions.values().copied().collect();
     let confirmations = attendance::sheet::confirmations(&mut tx, &in_force).await?;
-    let sheet_required = chosen(&mut tx).await? == SheetAttendanceSource::ConfirmedSheet;
+    let company = company_source(&mut tx).await?;
 
     let mut runs: HashMap<Uuid, (PayrollRun, i64)> = runs_in_month(&mut tx, legal_entity_id, from)
         .await?
@@ -131,6 +136,12 @@ pub async fn overview(
                 .get(&(group.legal_entity_id, from))
                 .and_then(|version| confirmations.get(version))
                 .map(|version| version.confirmed_at);
+            // The run keeps the source it was opened with; the next one takes that of the group.
+            let chosen = match &run {
+                Some(run) => run.attendance_source,
+                None => group.attendance_source,
+            };
+            let sheet_required = chosen.unwrap_or(company) == SheetAttendanceSource::ConfirmedSheet;
             let requests_waiting = waiting.get(&group.id).copied().unwrap_or(0);
             PayrollMonthGroup {
                 pay_group_id: group.id,
@@ -145,6 +156,13 @@ pub async fn overview(
                     .and(left_out),
                 next_step: next_step(run.as_ref(), sheet_required, confirmed, requests_waiting),
                 blocked_by: blocked.remove(&group.id),
+                pay_date: match &run {
+                    Some(run) => run.pay_date,
+                    None => group
+                        .pay_day
+                        .and_then(|day| pay_date(from, day))
+                        .map(CivilDate::from_naive),
+                },
                 run,
             }
         })

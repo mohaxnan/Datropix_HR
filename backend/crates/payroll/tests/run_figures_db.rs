@@ -417,6 +417,7 @@ async fn the_cost_before_is_that_of_the_latest_locked_run_of_the_same_pay_group(
         &PayGroupMemberInput {
             employee_id: w.people[ZERO],
             from_month: "2027-01".into(),
+            expected_pay_group_id: None,
         },
     )
     .await

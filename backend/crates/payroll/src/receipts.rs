@@ -6,6 +6,9 @@
 //! - A sheet never silences him: he is told that HR recorded one, and may still say "not received". The sheet stays
 //!   in the history and the salary counts as not received until HR settles it with him.
 //! - He is asked once when the payment is recorded and reminded once ([`unanswered`], daily scan of `today`).
+//! - He answers on his payslip, so he is asked and reminded only while his pay group shows it to him (T-0280), and asked
+//!   when it is shown later ([`ask_when_shown`]). He is told of a sheet all the same: while he cannot open the payslip the
+//!   notice ([`ASK_HR`]) sends him to HR.
 //! - Notices carry the month, never an amount, a reference, a reason or a note.
 
 use std::collections::BTreeSet;
@@ -21,6 +24,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::group_rights::{GroupRight, on_run};
+use crate::pay_group_settings::shown_runs;
 use crate::payments::{
     Amount, MAX_NOTE, PAYMENT_RECORD, PayslipPayment, REASON, RunPayments, SalaryPaymentAction,
     SalaryPaymentEventKind, SalaryPaymentStatus, SalaryPaymentTarget, SalaryPaymentUndoInput, Save,
@@ -70,7 +74,7 @@ pub async fn answer_own(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let (payslip, _) = own_payslip(&mut tx, caller, run_id).await?;
+    let (payslip, _) = own_payslip(&mut tx, caller, run_id, module.today()).await?;
     let note = trimmed(input.note.as_deref());
     if note.is_some() && input.answer == SalaryAnswer::Received {
         return Err(invalid("note", "NOT_ALLOWED"));
@@ -225,7 +229,7 @@ pub async fn record_sheet(
         .await
         .map_err(query_failed("record signed sheets"))?;
         log_save(&mut tx, caller, meta, &save, Some(key), &places, &amounts).await?;
-        tell_sheet(&mut tx, &amounts).await?;
+        tell_sheet(&mut tx, &amounts, module.today()).await?;
     }
     finish(tx, caller, &run, &save.payslips).await
 }
@@ -337,9 +341,50 @@ pub(crate) fn notice(
         })
 }
 
-/// SALARY_PAID to the own user of everybody in `places`: the month of his payslip was recorded as paid, did it arrive?
-pub(crate) async fn tell_paid(tx: &mut TenantTx, places: &[Uuid]) -> Result<(), AppError> {
-    let paid: Vec<(Uuid, Uuid, Uuid, Uuid, NaiveDate)> = sqlx::query_as(
+/// `state` of a notice about a payslip that its employee cannot open now: it sends him to HR, not to the payslip.
+pub(crate) const ASK_HR: &str = "ASK_HR";
+
+/// Whose payments [`ask_when_shown`] looks at.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum PaidIn {
+    Run(Uuid),
+    /// Every run of the pay group.
+    Group(Uuid),
+}
+
+/// Payslips opened to their employees: asks about every payment nobody answered. Who was asked already is not asked again.
+pub(crate) async fn ask_when_shown(
+    tx: &mut TenantTx,
+    paid_in: PaidIn,
+    today: NaiveDate,
+) -> Result<(), AppError> {
+    let (run, group) = match paid_in {
+        PaidIn::Run(id) => (Some(id), None),
+        PaidIn::Group(id) => (None, Some(id)),
+    };
+    let places: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT s.id FROM payroll_salary_places s \
+         JOIN payroll_runs r ON r.tenant_id = s.tenant_id AND r.id = s.run_id \
+         WHERE s.tenant_id = $1 AND s.closed_at IS NULL AND s.state = 'HANDED_OVER' \
+           AND (r.id = $2 OR r.pay_group_id = $3) ORDER BY r.period_start, s.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run)
+    .bind(group)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read payments to ask about"))?;
+    tell_paid(tx, &places, today).await
+}
+
+/// SALARY_PAID to the own user of everybody in `places` who sees his payslip on `today`: the month of it was recorded as
+/// paid, did it arrive?
+pub(crate) async fn tell_paid(
+    tx: &mut TenantTx,
+    places: &[Uuid],
+    today: NaiveDate,
+) -> Result<(), AppError> {
+    let mut paid: Vec<(Uuid, Uuid, Uuid, Uuid, NaiveDate)> = sqlx::query_as(
         "SELECT s.id, p.id, s.employee_id, r.id, r.period_start FROM payroll_salary_places s \
          JOIN payroll_payslips p ON p.tenant_id = s.tenant_id AND p.run_id = s.run_id AND p.employee_id = s.employee_id \
          JOIN payroll_runs r ON r.tenant_id = s.tenant_id AND r.id = s.run_id \
@@ -350,6 +395,9 @@ pub(crate) async fn tell_paid(tx: &mut TenantTx, places: &[Uuid]) -> Result<(), 
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read who was paid"))?;
+    let runs: Vec<Uuid> = paid.iter().map(|row| row.3).collect();
+    let shown = shown_runs(tx, &runs, today).await?;
+    paid.retain(|row| shown.contains(&row.3));
     let employees: Vec<Uuid> = paid.iter().map(|row| row.2).collect();
     let users = people::directory::memberships_of(tx, &employees).await?;
     for (place, payslip, employee, run_id, start) in paid {
@@ -367,21 +415,31 @@ pub(crate) async fn tell_paid(tx: &mut TenantTx, places: &[Uuid]) -> Result<(), 
     Ok(())
 }
 
-/// SALARY_SHEET_RECORDED to the own user of everybody in `amounts`: HR says that he signed. If he did not, he says so.
-async fn tell_sheet(tx: &mut TenantTx, amounts: &[Amount]) -> Result<(), AppError> {
+/// SALARY_SHEET_RECORDED to the own user of everybody in `amounts`: HR says that he signed. If he did not, he says so: on his
+/// payslip, or to HR while he cannot open it ([`ASK_HR`]).
+async fn tell_sheet(
+    tx: &mut TenantTx,
+    amounts: &[Amount],
+    today: NaiveDate,
+) -> Result<(), AppError> {
+    let runs: Vec<Uuid> = amounts.iter().map(|a| a.run_id).collect();
+    let shown = shown_runs(tx, &runs, today).await?;
     let employees: Vec<Uuid> = amounts.iter().map(|a| a.employee_id).collect();
     let users = people::directory::memberships_of(tx, &employees).await?;
     for amount in amounts {
         let (Some(user), Some(place)) = (users.get(&amount.employee_id), amount.place_id) else {
             continue;
         };
-        let notice = notice(
+        let mut notice = notice(
             NotificationKind::SalarySheetRecorded,
             (amount.run_id, &amount.month),
             (amount.payslip_id, amount.employee_id),
         )
         // A second sheet for the same payment is told again.
         .once_per(format!("{}-{}", place.simple(), amount.version + 1));
+        if !shown.contains(&amount.run_id) {
+            notice.params.state = Some(ASK_HR.to_owned());
+        }
         alerts::notify(tx, &notice, &[*user]).await?;
     }
     Ok(())
@@ -433,8 +491,8 @@ impl Unanswered {
     }
 }
 
-/// The payments recorded from `from` to `to` (Saudi days, inclusive) that nobody answered. For the daily scan; no
-/// permission check.
+/// The payments recorded from `from` to `to` (Saudi days, inclusive) that nobody answered, of payslips shown to the
+/// employees; a payslip shown later counts from that day. For the daily scan; no permission check.
 pub async fn unanswered(
     tx: &mut TenantTx,
     from: NaiveDate,
@@ -445,8 +503,10 @@ pub async fn unanswered(
          JOIN payroll_payment_events e ON e.tenant_id = s.tenant_id AND e.place_id = s.id AND e.kind = 'RECORDED' \
          JOIN payroll_payslips p ON p.tenant_id = s.tenant_id AND p.run_id = s.run_id AND p.employee_id = s.employee_id \
          JOIN payroll_runs r ON r.tenant_id = s.tenant_id AND r.id = s.run_id \
-         WHERE s.tenant_id = $1 AND s.closed_at IS NULL AND s.state = 'HANDED_OVER' \
-           AND (e.at AT TIME ZONE 'Asia/Riyadh')::date BETWEEN $2 AND $3 \
+         JOIN payroll_pay_groups g ON g.tenant_id = r.tenant_id AND g.id = r.pay_group_id AND g.payslip_sharing \
+         WHERE s.tenant_id = $1 AND s.closed_at IS NULL AND s.state = 'HANDED_OVER' AND (r.payslips_shared_from IS NULL \
+             OR r.payslips_shared_from <= (now() AT TIME ZONE 'Asia/Riyadh')::date) \
+           AND GREATEST((e.at AT TIME ZONE 'Asia/Riyadh')::date, r.payslips_shared_from) BETWEEN $2 AND $3 \
          ORDER BY e.at, s.id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())

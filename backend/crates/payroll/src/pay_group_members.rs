@@ -1,0 +1,380 @@
+//! Who a pay group pays, and who could join it (T-0280 S1, T-0250 S4, q976-1): the list behind the page "people of the
+//! group". It only reads; the move itself is [`crate::pay_groups::place`].
+//!
+//! - The people are judged for ONE month, by the rule of the runs ([`crate::pay_groups::employee_groups_at`]): the month
+//!   the group runs next when none is asked for. A list for today's date would name people the next run does not pay.
+//! - `movable_from` says beside each person what `place` would answer, so nobody learns of a refusal from the try.
+
+use std::collections::HashMap;
+
+use access::Caller;
+use chrono::{Months, NaiveDate};
+use db::TenantTx;
+use kernel::{AppError, EmployeeRef, PageInfo, PageRequest};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::group_rights::{GroupRight, on_group};
+use crate::open_payments::{matches, needle};
+use crate::pay_groups::{default_group, employee_groups_at, find, month_of};
+use crate::runs::RunStatus;
+use crate::{Payroll, RUN_MANAGE, invalid, query_failed};
+
+/// Whom to list.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PayGroupPeopleFilter {
+    /// Whom the group pays in that month.
+    #[default]
+    Members,
+    /// The other employees of its legal entity, employed in that month or later: who can be added.
+    Others,
+}
+
+/// What to list.
+#[derive(Debug, Clone, Default)]
+pub struct PayGroupMemberFilter {
+    /// `YYYY-MM`; None = the month the group runs next.
+    pub month: Option<String>,
+    pub who: PayGroupPeopleFilter,
+    /// Part of the name or the employee number.
+    pub q: Option<String>,
+}
+
+/// A move that is stored already and has not begun in that month.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayGroupNextMove {
+    pub pay_group_id: Uuid,
+    /// `YYYY-MM`.
+    pub from_month: String,
+}
+
+/// An employee and the group that pays him.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayGroupPerson {
+    pub employee: EmployeeRef,
+    /// The department (org unit); null when none is set.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub org_unit_name_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub org_unit_name_en: Option<String>,
+    /// The group that pays him in `month`. Send it as `expected_pay_group_id` when he is moved.
+    pub pay_group_id: Uuid,
+    /// `YYYY-MM`: placed in that group from this month on; null = he was never placed, the default group pays him.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub since_month: Option<String>,
+    /// His next move; null = none is stored.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub next_move: Option<PayGroupNextMove>,
+    /// `YYYY-MM`: the first month, `month` or later, from which he can be moved: OTHERS into this group, MEMBERS back to the
+    /// default group of the legal entity. Null = not possible (a later move is stored, he leaves before, the group is
+    /// turned off) or, for the members of the default group, nothing to go back to: ask the other group with OTHERS.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub movable_from: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayGroupPersonPage {
+    /// `YYYY-MM`: the month the list is about.
+    pub month: String,
+    /// How many match, on all pages.
+    pub total: i64,
+    /// By employee number.
+    pub items: Vec<PayGroupPerson>,
+    pub page: PageInfo,
+}
+
+/// The month the group runs next: that of its latest live run while it is open, the one after it once it is locked or
+/// skipped, and this month for a group that never ran.
+async fn next_month(
+    tx: &mut TenantTx,
+    group: Uuid,
+    today: NaiveDate,
+) -> Result<NaiveDate, AppError> {
+    use chrono::Datelike;
+    let latest: Option<(NaiveDate, String)> = sqlx::query_as(
+        "SELECT period_start, status FROM payroll_runs WHERE tenant_id = $1 AND pay_group_id = $2 AND NOT is_trial \
+         ORDER BY period_start DESC LIMIT 1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(group)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find the latest run of a pay group"))?;
+    Ok(match latest {
+        None => today.with_day(1).unwrap_or(today),
+        Some((start, status)) => match RunStatus::from_db(&status) {
+            Some(RunStatus::Locked | RunStatus::Skipped) => after(start),
+            _ => start,
+        },
+    })
+}
+
+fn after(month: NaiveDate) -> NaiveDate {
+    month.checked_add_months(Months::new(1)).unwrap_or(month)
+}
+
+/// A run of the legal entity from the month of the list on.
+struct OpenedMonth {
+    group: Uuid,
+    start: NaiveDate,
+    trial: bool,
+}
+
+/// The first month from `month` on that [`crate::pay_groups::place`] accepts for a move from `old` to `target`, by the
+/// same three rules: no run of either group from then up to his next move, no live run of the new group later on, and
+/// still employed (`last_day`).
+fn movable_from(
+    month: NaiveDate,
+    (old, target): (Uuid, Uuid),
+    next: Option<NaiveDate>,
+    last_day: Option<NaiveDate>,
+    runs: &[OpenedMonth],
+) -> Option<NaiveDate> {
+    let first = runs
+        .iter()
+        .filter(|run| {
+            let before_his_next_move = next.is_none_or(|next| run.start < next);
+            ((run.group == old || run.group == target) && before_his_next_move)
+                || (run.group == target && !run.trial)
+        })
+        .map(|run| after(run.start))
+        .max()
+        .unwrap_or(month);
+    let possible = next.is_none_or(|next| first < next) && last_day.is_none_or(|day| day >= first);
+    possible.then_some(first)
+}
+
+/// The people of the group in a month, or the others of its legal entity. MEMBERS needs `payroll.run.read` or a role in
+/// this group; OTHERS needs `payroll.run.manage`, the right to move them. 404 unknown group; 400 `month` INVALID_FORMAT,
+/// `q` TOO_LONG.
+pub async fn list(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    pay_group_id: Uuid,
+    filter: &PayGroupMemberFilter,
+    page: &PageRequest,
+) -> Result<PayGroupPersonPage, AppError> {
+    let wanted = needle(filter.q.as_deref())?;
+    let month = filter
+        .month
+        .as_deref()
+        .map(|month| {
+            attendance::report::parse_month(month)
+                .map(|(from, _)| from)
+                .ok_or_else(|| invalid("month", "INVALID_FORMAT"))
+        })
+        .transpose()?;
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    match filter.who {
+        PayGroupPeopleFilter::Members => {
+            on_group(&mut tx, caller, GroupRight::View, pay_group_id).await?;
+        }
+        PayGroupPeopleFilter::Others => caller.require(&mut tx, RUN_MANAGE).await?,
+    }
+    let group = find(&mut tx, pay_group_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    let entity = group.legal_entity_id;
+    let month = match month {
+        Some(month) => month,
+        None => next_month(&mut tx, pay_group_id, module.today()).await?,
+    };
+    let last = after(month).pred_opt().ok_or_else(AppError::internal)?;
+    let members = filter.who == PayGroupPeopleFilter::Members;
+    let to = if members {
+        last
+    } else {
+        NaiveDate::from_ymd_opt(9999, 12, 31).ok_or_else(AppError::internal)?
+    };
+    let default = default_group(&mut tx, entity).await?;
+    let mut people =
+        people::payroll::employees_for_period(&mut tx, entity, month, to, None).await?;
+    let ids: Vec<Uuid> = people.iter().map(|person| person.id).collect();
+    let groups = employee_groups_at(&mut tx, entity, month, &ids).await?;
+    people.retain(|person| (groups.get(&person.id) == Some(&pay_group_id)) == members);
+
+    // Every person of the list is named, because the search and the count need it; the rest is read for the page.
+    let ids: Vec<Uuid> = people.iter().map(|person| person.id).collect();
+    let mut names: HashMap<Uuid, EmployeeRef> = people::insights::employee_refs(&mut tx, &ids)
+        .await?
+        .into_iter()
+        .map(|name| (name.id, name))
+        .filter(|(_, name)| {
+            let texts = [
+                name.employee_code.as_str(),
+                &name.full_name_ar,
+                &name.full_name_en,
+            ];
+            matches(wanted.as_deref(), texts)
+        })
+        .collect();
+    people.retain(|person| names.contains_key(&person.id));
+    let total = i64::try_from(people.len()).unwrap_or(i64::MAX);
+    let (people, page) = page_of(people, page, |person| person.id)?;
+
+    let ids: Vec<Uuid> = people.iter().map(|person| person.id).collect();
+    let mut units: HashMap<Uuid, (String, String)> = people::payroll::row_facts(&mut tx, &ids)
+        .await?
+        .into_iter()
+        .filter_map(|facts| Some((facts.employee_id, facts.org_unit?)))
+        .collect();
+    let moves: Vec<(Uuid, NaiveDate, Uuid, Uuid)> = sqlx::query_as(
+        "SELECT employee_id, from_month, legal_entity_id, pay_group_id FROM payroll_pay_group_members \
+         WHERE tenant_id = $1 AND employee_id = ANY($2) ORDER BY employee_id, from_month",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&ids)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("read the pay group moves of employees"))?;
+    let runs: Vec<OpenedMonth> = sqlx::query_as::<_, (Uuid, NaiveDate, bool)>(
+        "SELECT pay_group_id, period_start, is_trial FROM payroll_runs \
+         WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start >= $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(entity)
+    .bind(month)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("read the opened months of a legal entity"))?
+    .into_iter()
+    .map(|(group, start, trial)| OpenedMonth {
+        group,
+        start,
+        trial,
+    })
+    .collect();
+    // A default group may have been made just now.
+    tx.commit().await?;
+
+    let target = if members { default } else { pay_group_id };
+    let items = people
+        .into_iter()
+        .map(|person| {
+            let current = groups.get(&person.id).copied().unwrap_or(default);
+            let his = || moves.iter().filter(|(employee, ..)| *employee == person.id);
+            let since = his()
+                .rfind(|(_, from, ..)| *from <= month)
+                .filter(|(_, _, of, _)| *of == entity)
+                .map(|(_, from, ..)| month_of(*from));
+            let next = his().find(|(_, from, ..)| *from > month);
+            let movable = (current != target && (members || group.active))
+                .then(|| {
+                    let from = next.map(|(_, from, ..)| *from);
+                    movable_from(month, (current, target), from, person.end_date, &runs)
+                })
+                .flatten();
+            let (org_unit_name_ar, org_unit_name_en) = units.remove(&person.id).unzip();
+            Ok(PayGroupPerson {
+                employee: names.remove(&person.id).ok_or_else(AppError::internal)?,
+                org_unit_name_ar,
+                org_unit_name_en,
+                pay_group_id: current,
+                since_month: since,
+                next_move: next.map(|(_, from, _, group)| PayGroupNextMove {
+                    pay_group_id: *group,
+                    from_month: month_of(*from),
+                }),
+                movable_from: movable.map(month_of),
+            })
+        })
+        .collect::<Result<Vec<_>, AppError>>()?;
+    Ok(PayGroupPersonPage {
+        month: month_of(month),
+        total,
+        items,
+        page,
+    })
+}
+
+/// The page of `items` after the one the cursor names. 400 `cursor` INVALID_VALUE when that one is no longer in the list:
+/// the reader begins again, instead of missing somebody.
+pub(crate) fn page_of<T>(
+    mut items: Vec<T>,
+    page: &PageRequest,
+    id: impl Fn(&T) -> Uuid,
+) -> Result<(Vec<T>, PageInfo), AppError> {
+    if let Some(cursor) = page.cursor.as_deref() {
+        let bad = || invalid("cursor", "INVALID_VALUE");
+        let last = Uuid::try_parse(cursor).map_err(|_| bad())?;
+        let at = items
+            .iter()
+            .position(|item| id(item) == last)
+            .ok_or_else(bad)?;
+        items.drain(..=at);
+    }
+    let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
+    let more = items.len() > limit;
+    items.truncate(limit);
+    let page = match items.last() {
+        Some(last) if more => {
+            PageInfo::more(id(last).simple().to_string()).map_err(|_| AppError::internal())?
+        }
+        _ => PageInfo::last(),
+    };
+    Ok((items, page))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn month(m: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2027, m, 1).unwrap()
+    }
+
+    #[test]
+    fn the_first_month_of_a_move_follows_the_rules_of_placing() {
+        let (old, new, other) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        let run = |group, m, trial| OpenedMonth {
+            group,
+            start: month(m),
+            trial,
+        };
+        let first = |next: Option<u32>, last_day: Option<NaiveDate>, runs: &[OpenedMonth]| {
+            movable_from(month(1), (old, new), next.map(month), last_day, runs)
+        };
+        assert_eq!(first(None, None, &[]), Some(month(1)));
+        assert_eq!(first(None, None, &[run(other, 5, false)]), Some(month(1)));
+        // A run of either group is over before the move begins.
+        assert_eq!(first(None, None, &[run(old, 1, false)]), Some(month(2)));
+        assert_eq!(first(None, None, &[run(new, 2, true)]), Some(month(3)));
+        // Up to his next move only, unless it is a live run of the new group.
+        assert_eq!(first(Some(3), None, &[run(old, 4, false)]), Some(month(1)));
+        assert_eq!(first(Some(3), None, &[run(new, 4, true)]), Some(month(1)));
+        assert_eq!(first(Some(3), None, &[run(new, 4, false)]), None);
+        assert_eq!(first(Some(2), None, &[run(old, 1, false)]), None);
+        // Nobody is moved into a month after his last day.
+        let last = NaiveDate::from_ymd_opt(2027, 1, 20);
+        assert_eq!(first(None, last, &[]), Some(month(1)));
+        assert_eq!(first(None, last, &[run(old, 1, false)]), None);
+    }
+
+    #[test]
+    fn a_page_goes_on_after_the_last_one_shown() {
+        let ids: Vec<Uuid> = (1..=5).map(Uuid::from_u128).collect();
+        let page = |cursor: Option<&str>| {
+            let request = PageRequest {
+                limit: 2,
+                cursor: cursor.map(str::to_owned),
+            };
+            page_of(ids.clone(), &request, |id| *id)
+        };
+        let (first, info) = page(None).unwrap();
+        assert_eq!(first, ids[..2]);
+        let (second, info) = page(info.next_cursor()).unwrap();
+        assert_eq!(second, ids[2..4]);
+        let (third, info) = page(info.next_cursor()).unwrap();
+        assert_eq!((third.as_slice(), info.has_more()), (&ids[4..], false));
+        assert!(page(Some("nonsense")).is_err());
+        assert!(page(Some("00000000000000000000000000000009")).is_err());
+    }
+}

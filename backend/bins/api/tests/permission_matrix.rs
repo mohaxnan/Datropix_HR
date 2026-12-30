@@ -2151,6 +2151,21 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"managers": [], "expected_version": 1})),
             OWNER,
         ),
+        // T-0280 S1: the people of a group, who could join it, and who can be chosen as approver or manager.
+        case(
+            "GET",
+            "/v1/payroll/pay-groups/{pay_group_id}/members",
+            format!("/v1/payroll/pay-groups/{pay_group}/members"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/pay-groups/{pay_group_id}/candidates",
+            format!("/v1/payroll/pay-groups/{pay_group}/candidates"),
+            None,
+            ADMINS,
+        ),
         case(
             "GET",
             "/v1/payroll/my-pay-groups",
@@ -2186,6 +2201,26 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/payroll/pay-groups/{pay_group_id}/calculation-settings",
             format!("/v1/payroll/pay-groups/{pay_group}/calculation-settings"),
             Some(json!({"proration": "CALENDAR_DAYS"})),
+            ADMINS,
+        ),
+        // T-0280 S1: what the group chooses for itself. The same as untouched, so nothing changes for the other rows.
+        case(
+            "GET",
+            "/v1/payroll/pay-groups/{pay_group_id}/settings",
+            format!("/v1/payroll/pay-groups/{pay_group}/settings"),
+            None,
+            HR,
+        ),
+        case(
+            "PUT",
+            "/v1/payroll/pay-groups/{pay_group_id}/settings",
+            format!("/v1/payroll/pay-groups/{pay_group}/settings"),
+            Some(json!({
+                "pay_day": null,
+                "attendance_source": null,
+                "payslip_sharing": {"enabled": true, "share_after_days": null, "email": true},
+                "expected_version": 1,
+            })),
             ADMINS,
         ),
         // T-0229: what stops the sending, the consent (null = none, so nothing changes), court decisions.

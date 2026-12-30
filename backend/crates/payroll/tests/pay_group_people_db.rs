@@ -171,6 +171,7 @@ async fn two_groups(w: &World) -> (Uuid, Uuid) {
         let input = PayGroupMemberInput {
             employee_id: employee,
             from_month: "2027-01".into(),
+            expected_pay_group_id: None,
         };
         payroll::pay_groups::place(&w.module, &caller(&w.hr), &meta(), group, &input)
             .await
@@ -569,6 +570,93 @@ async fn an_approver_who_left_or_who_sent_the_run_hands_his_step_on() {
     w.db.drop_database().await;
 }
 
+/// q984-1, -2, -6: a new hire who only fills his file is neither manager nor approver and is not offered; who may not open
+/// requests is no approver; the managers stay in the order they were saved in.
+#[tokio::test]
+async fn who_can_be_chosen_and_in_which_order_the_managers_stand() {
+    let w = world().await;
+    let (a, _) = two_groups(&w).await;
+    let no_role = access::testing::member(w.db.migrator(), w.db.app_user(), w.tenant, &[]).await;
+    // A person of another company who was invited here to fill his file, as the accept door writes him.
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let mut hire = access::testing::member(w.db.migrator(), w.db.app_user(), other, &[]).await;
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    hire.membership_id = sqlx::query_scalar(
+        "INSERT INTO user_memberships (tenant_id, user_id, status, kind) VALUES ($1, $2, 'active', 'prehire') \
+         RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(hire.user_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let bad = ErrorCode::ValidationFailed;
+    let (first, second) = (staff(&w).await, staff(&w).await);
+    let field = "approver_membership_ids[1]";
+    let answer = approval_by(&w, &w.hr, a, true, &[&first, &hire], 1).await;
+    refused(answer, bad, field, "NOT_FOUND");
+    let answer = approval_by(&w, &w.hr, a, true, &[&first, &no_role], 1).await;
+    refused(answer, bad, field, "CANNOT_DECIDE");
+    let viewer = GroupRole::RunViewer;
+    let answer = managers_by(&w, &w.owner, a, &[(&hire, viewer)], 1).await;
+    refused(answer, bad, "managers[0]", "NOT_FOUND");
+
+    // The database refuses the pre-hire row too.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let error = sqlx::query(
+        "INSERT INTO payroll_pay_group_managers (tenant_id, pay_group_id, membership_id, role, created_by_membership_id) \
+         VALUES ($1, $2, $3, 'RUN_VIEWER', $4)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(a)
+    .bind(hire.membership_id)
+    .bind(w.owner.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap_err();
+    assert!(error.to_string().contains("pre-hire"), "{error}");
+    drop(tx);
+
+    let page = kernel::PageRequest::new(None, None).unwrap();
+    let offered =
+        payroll::pay_group_people::candidates(&w.module, &caller(&w.owner), a, None, &page)
+            .await
+            .unwrap()
+            .items;
+    let able = |who: &Principal| {
+        offered
+            .iter()
+            .find(|one| one.membership_id == who.membership_id)
+            .map(|one| one.can_decide)
+    };
+    assert_eq!(
+        (able(&hire), able(&no_role), able(&first)),
+        (None, Some(false), Some(true))
+    );
+    let saved = approval_by(&w, &w.hr, a, true, &[&first], 1).await.unwrap();
+    assert!(saved.approvers[0].can_decide);
+
+    // The saved order, whatever the roles are; a new order alone is a change.
+    let admin = GroupRole::PayrollAdmin;
+    let lists = [
+        vec![(&second, viewer), (&first, admin)],
+        vec![(&first, admin), (&second, viewer)],
+        vec![(&no_role, viewer), (&first, admin), (&second, viewer)],
+    ];
+    let mut version = saved.version;
+    for list in lists {
+        let saved = managers_by(&w, &w.owner, a, &list, version).await.unwrap();
+        let order: Vec<Uuid> = saved.managers.iter().map(|m| m.membership_id).collect();
+        let wanted: Vec<Uuid> = list.iter().map(|(who, _)| who.membership_id).collect();
+        assert_eq!((order, saved.version), (wanted, version + 1));
+        version = saved.version;
+    }
+    w.db.drop_database().await;
+}
+
 #[tokio::test]
 async fn what_is_refused_when_the_approvers_are_saved() {
     let w = world().await;
@@ -801,6 +889,7 @@ async fn a_run_executor_works_on_his_group_and_on_no_other() {
     let place = PayGroupMemberInput {
         employee_id: w.people[2],
         from_month: "2027-06".into(),
+        expected_pay_group_id: None,
     };
     forbidden(
         payroll::pay_groups::place(m, &me, &meta(), a, &place).await,
@@ -1097,7 +1186,7 @@ async fn nobody_gives_a_right_he_does_not_have() {
     let roles: Vec<GroupRole> = page.managers.iter().map(|m| m.role).collect();
     assert_eq!(
         roles,
-        [GroupRole::RunExecutor, GroupRole::PayrollAccountant]
+        [GroupRole::PayrollAccountant, GroupRole::RunExecutor]
     );
 
     let twice = [(&one, GroupRole::RunViewer), (&one, GroupRole::RunExecutor)];
@@ -1113,7 +1202,7 @@ async fn nobody_gives_a_right_he_does_not_have() {
     let page = read(&w, &w.owner, a).await.unwrap();
     assert_eq!(
         page.managers.iter().map(|m| m.active).collect::<Vec<_>>(),
-        [false, true]
+        [true, false]
     );
     let b = group(&w, "د").await;
     let answer = managers_by(&w, &w.owner, b, &[(&two, GroupRole::RunViewer)], 1).await;
