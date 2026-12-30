@@ -2226,3 +2226,10 @@
 - `mocks/groupRoleMock.ts` refuses what the server refuses a role and lists it: a test ends with `expect(api.refused()).toEqual([])`, so a page that asks too much is found.
 - In the browser: `localStorage['mock.groupRoles'] = '{"0":"RUN_EXECUTOR"}'` before the page opens.
 - A page wrapped in `RolesGate` never shows a button before the roles are known.
+
+## 2026-12-30 — T-0280 S1d: people and data of a pay group (branch `task/T-0280-s1d-group-data-web`)
+- Several parts of one answer with one version: `useSavedPart(part, answer, onAnswer)` with `SaveLine`. PUT settings always sends every field.
+- A move sends the group the reader saw (`expected_pay_group_id`). After a lost answer first ask with the new group as the expected one: that moves nobody and tells whether he is there.
+- An item with `grow basis-*` inside a column grows in height: wrap it in a row. jsdom does not show it.
+- `vite --mode mock` is the app with mock data; `demo` or no mode asks the real server.
+- Creating a run for something on a run: by its `pay_group_id`, never by legal entity (that is the main group).
