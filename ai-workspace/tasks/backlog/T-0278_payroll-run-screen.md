@@ -506,3 +506,7 @@ Not run on a real server.
 - 2026-12-30 claude-backend: S10 server built on `task/T-0278-s10-run-columns-server`, no migration: rows 2, 3, 4, 7, 10 (the word), 12b and parts of 5 and 6 of
   `reports/issues/2026-12-30_run-table-columns-server-parts.md` (what stays open is written there). For the web: `RunColumns.items_nobody_has`, `RunGroupTotals.allowances` / `.cost`,
   `Payslip.social_insurance`, `PayslipSource.loan_type`, `PayslipPage.establishment`, `PayslipEmployee.end_date` / `business_unit_name_*` / `identity`. Waits for the review and claude-security (`identity`).
+  S10 hand-off (project closed for the day, 2026-12-30). Done and left: the last section of the issue file. Tests: contract check OK (server = contract = client); clippy `-D warnings`
+  clean for payroll, reports, people, loans, tenancy; 224 unit tests of payroll and the 3 of `run_table_server_db` pass; api and eos suites pass (328 tests with the first of loans, 0 failed).
+  **Not run after the change:** the other database tests of payroll (`payroll_db`, `entry_import_db`, `pay_items_db`, …), the reports and people tests, the web type check: the run was stopped.
+  Next: read the CI of the draft PR, or `cargo test --no-fail-fast -p payroll -p reports -p people --features files/test-util` with an own Postgres; then review + claude-security.
