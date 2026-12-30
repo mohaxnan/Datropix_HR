@@ -455,6 +455,8 @@ mod tests {
             deductions: halalas(deductions),
             net: halalas(gross - deductions),
             employer: halalas(120_000),
+            allowances: halalas(0),
+            cost: halalas(gross - deductions + 120_000),
         }
     }
 

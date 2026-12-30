@@ -20,7 +20,7 @@ use crate::calc::{
 };
 use crate::payments::PayslipEarlierSalary;
 use crate::payslips::{CarryReason, PayComponentName, Payslip};
-use crate::runs::{PayrollRun, RunStatus};
+use crate::runs::{OTHER_DEDUCTION, PayrollRun, RunStatus};
 use crate::work_days::WorkDays;
 
 /// The payslip layout (Typst source, part of the code).
@@ -51,6 +51,8 @@ pub struct PayslipHeader {
     pub component_names: Vec<(String, String, String)>,
     /// The names of the company's allowances frozen on the payslip (T-0280 S2): they win.
     pub frozen_names: Vec<PayComponentName>,
+    /// The payslip was calculated when our word for a deduction was «حسم»: it stays as it was printed (T-0278 S10).
+    pub old_words: bool,
 }
 
 /// The printed name of a line: a built-in label, else the employee's component name, else the code.
@@ -61,8 +63,28 @@ fn label_of(code: &str, header: &PayslipHeader, language: PayslipLanguage) -> St
             PayslipLanguage::En => name.name_en.clone(),
         };
     }
+    let own = |code: &str| header.component_names.iter().any(|(own, _, _)| own == code);
+    if header.old_words && language == PayslipLanguage::Ar {
+        let old = OLD_WORDS.iter().find(|(old, _)| *old == code);
+        // As ever, a component of the company keeps its own name before an entry type.
+        if let Some((_, name)) = old.filter(|_| code != OTHER_DEDUCTION || !own(code)) {
+            return (*name).to_owned();
+        }
+    }
     label_with(code, &header.component_names, language)
 }
+
+/// What payslips calculated before T-0278 S10 call the lines whose Arabic name changed. Never add to it.
+const OLD_WORDS: &[(&str, &str)] = &[
+    (OTHER_DEDUCTION, "حسم آخر"),
+    ("WORK_DAYS_DEDUCTED", "حسم أيام عمل"),
+    ("ABSENCE", "حسم الغياب"),
+    ("SICK_LEAVE_REDUCED", "حسم الإجازة المرضية"),
+    ("LATE", "حسم التأخير"),
+    ("EARLY_LEAVE", "حسم الخروج المبكر"),
+    ("SHORT_HOURS", "حسم نقص الساعات"),
+    ("CUSTODY_DAMAGE", "حسم تلف أو فقد عهدة"),
+];
 
 /// The printed name of a line: the free name frozen on it (T-0180), else [`label_of`] its code.
 fn line_name(line: &PayLine, header: &PayslipHeader, language: PayslipLanguage) -> String {
@@ -187,7 +209,7 @@ pub(crate) const ENTRY_LABELS: &[(&str, &str, &str)] = &[
         "استرداد مبلغ صُرف بالزيادة سابقًا",
         "Overpaid in an earlier month",
     ),
-    ("OTHER_DEDUCTION", "حسم آخر", "Other deduction"),
+    ("OTHER_DEDUCTION", "خصم آخر", "Other deduction"),
 ];
 
 /// Lines the system writes (calculation, loans, discipline); they win over a company's names.
@@ -209,7 +231,7 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
     ("OVERTIME", "العمل الإضافي", "Overtime"),
     // Days HR adds or takes off by hand (T-0198d).
     ("WORK_DAYS_ADDED", "إضافة أيام عمل", "Work days added"),
-    ("WORK_DAYS_DEDUCTED", "حسم أيام عمل", "Work days deducted"),
+    ("WORK_DAYS_DEDUCTED", "خصم أيام عمل", "Work days deducted"),
     // The difference of a corrected earlier payslip (T-0203); the line itself also names the month.
     (
         "CORRECTION_ADDED",
@@ -223,17 +245,17 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
     ),
     // What a court hold keeps back of the month (T-0244).
     ("SALARY_HELD", "حجز بأمر قضائي", "Held by court order"),
-    ("ABSENCE", "حسم الغياب", "Absence"),
+    ("ABSENCE", "خصم الغياب", "Absence"),
     ("UNPAID_LEAVE", "إجازة بدون راتب", "Unpaid leave"),
     (
         "SICK_LEAVE_REDUCED",
-        "حسم الإجازة المرضية",
+        "خصم الإجازة المرضية",
         "Sick leave deduction",
     ),
-    ("LATE", "حسم التأخير", "Late arrival"),
+    ("LATE", "خصم التأخير", "Late arrival"),
     // Minutes the attendance sheet deducts, when the company chose it (T-0149).
-    ("EARLY_LEAVE", "حسم الخروج المبكر", "Early leave"),
-    ("SHORT_HOURS", "حسم نقص الساعات", "Short hours"),
+    ("EARLY_LEAVE", "خصم الخروج المبكر", "Early leave"),
+    ("SHORT_HOURS", "خصم نقص الساعات", "Short hours"),
     (
         "GOSI_EMPLOYEE",
         "التأمينات الاجتماعية (حصة الموظف)",
@@ -269,7 +291,7 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
     ),
     (
         "CUSTODY_DAMAGE",
-        "حسم تلف أو فقد عهدة",
+        "خصم تلف أو فقد عهدة",
         "Charge for a damaged or lost custody item",
     ),
     ("TRANSPORT", "بدل النقل", "Transport allowance"),
@@ -457,6 +479,7 @@ pub fn layout_inputs(
 ) -> Value {
     let ar = language == PayslipLanguage::Ar;
     let pick = |a: &str, e: &str| if ar { a.to_owned() } else { e.to_owned() };
+    let word = |new: &'static str, old: &'static str| if header.old_words { old } else { new };
     let money = documents::format_money;
     let rows = |kind: LineKind| -> Vec<Value> {
         payslip
@@ -483,16 +506,19 @@ pub fn layout_inputs(
             "total": money(payslip.gross_amount.halalas()),
         }),
         json!({
-            "title": pick("الحسميات", "Deductions"),
+            "title": pick(word("الخصومات", "الحسميات"), "Deductions"),
             "rows": rows(LineKind::Deduction),
-            "total_label": pick("إجمالي الحسميات", "Total deductions"),
+            "total_label": pick(word("إجمالي الخصومات", "إجمالي الحسميات"), "Total deductions"),
             "total": money(payslip.deduction_amount.halalas()),
         }),
     ];
     let employer = rows(LineKind::Employer);
     if !employer.is_empty() {
         sections.push(json!({
-            "title": pick("مساهمات المنشأة (لا تُحسم من الراتب)", "Employer contributions (not deducted)"),
+            "title": pick(
+                word("مساهمات المنشأة (لا تُخصم من الراتب)", "مساهمات المنشأة (لا تُحسم من الراتب)"),
+                "Employer contributions (not deducted)",
+            ),
             "rows": employer,
             "total_label": pick("الإجمالي", "Total"),
             "total": money(payslip.employer_contribution.halalas()),
@@ -508,7 +534,10 @@ pub fn layout_inputs(
                 (CarryReason::Art70MonthlyPenaltyCap, false) => {
                     "monthly penalty cap (Labour Law Art. 70)"
                 }
-                (CarryReason::Art91MonthlyDamageCap, true) => "حد حسم التلفيات الشهري (المادة 91)",
+                (CarryReason::Art91MonthlyDamageCap, true) => word(
+                    "حد خصم التلفيات الشهري (المادة 91)",
+                    "حد حسم التلفيات الشهري (المادة 91)",
+                ),
                 (CarryReason::Art91MonthlyDamageCap, false) => {
                     "monthly damage cap (Labour Law Art. 91)"
                 }
@@ -910,6 +939,7 @@ async fn header_of(
         job_title_en: facts.job_title_en,
         component_names: component_names(tx, payslip.employee_id).await?,
         frozen_names: payslip.facts.component_names.clone(),
+        old_words: payslip.facts.words == 0,
     })
 }
 
@@ -1043,11 +1073,14 @@ mod tests {
                 }],
                 sources: Vec::new(),
                 component_names: Vec::new(),
+                insurable_wage: None,
+                words: 1,
             },
             warnings: vec![],
             component_names: vec![],
             payment: None,
             held_amount: None,
+            social_insurance: None,
         }
     }
 
@@ -1085,6 +1118,7 @@ mod tests {
                 "Phone allowance".to_owned(),
             )],
             frozen_names: vec![],
+            old_words: false,
         }
     }
 
@@ -1168,7 +1202,7 @@ mod tests {
         assert_eq!(detail(&sick, PayslipLanguage::En), "5 days × 25.00%");
         assert_eq!(
             line_label(&sick.code, PayslipLanguage::Ar),
-            "حسم الإجازة المرضية"
+            "خصم الإجازة المرضية"
         );
         assert_eq!(
             line_label(&sick.code, PayslipLanguage::En),
@@ -1203,9 +1237,38 @@ mod tests {
         );
         assert_ne!(draft["draft"], "");
         assert_eq!(draft["facts"][0][1], "سارة أحمد");
-        // T-0168: one word for deductions in Arabic, «حسم».
-        assert_eq!(draft["sections"][1]["title"], "الحسميات");
-        assert_eq!(draft["sections"][1]["total_label"], "إجمالي الحسميات");
+        // One word for deductions in Arabic, «خصم» (T-0278 S10).
+        assert_eq!(draft["sections"][1]["title"], "الخصومات");
+        assert_eq!(draft["sections"][1]["total_label"], "إجمالي الخصومات");
+    }
+
+    /// T-0278 S10: a payslip calculated before keeps every word it was printed with, and only new ones say «خصم».
+    #[test]
+    fn an_old_payslip_keeps_its_words() {
+        let mut slip = payslip();
+        slip.lines.push(line("ABSENCE", LineKind::Deduction, 100));
+        let day = NaiveDate::from_ymd_opt(2027, 1, 5).unwrap();
+        let text = |old_words| {
+            let header = PayslipHeader {
+                old_words,
+                ..header()
+            };
+            let run = run(RunStatus::Locked);
+            layout_inputs(&slip, &run, &header, PayslipLanguage::Ar, day).to_string()
+        };
+        let (old, new) = (text(true), text(false));
+        for (was, is) in [
+            ("إجمالي الحسميات", "إجمالي الخصومات"),
+            ("حسم الغياب", "خصم الغياب"),
+            ("لا تُحسم", "لا تُخصم"),
+        ] {
+            assert!(old.contains(was) && !old.contains(is), "{was}");
+            assert!(new.contains(is) && !new.contains(was), "{is}");
+        }
+        for (code, name) in OLD_WORDS {
+            let now = line_label(code, PayslipLanguage::Ar);
+            assert_eq!(now.replace("خصم", "حسم"), *name, "{code}");
+        }
     }
 
     /// T-0222: the words of the screen; a day added by hand stands apart, and no amount moves.

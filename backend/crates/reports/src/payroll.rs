@@ -425,7 +425,7 @@ fn sheets(report: &PayrollReport) -> Vec<Sheet> {
         vec![
             column("عدد الموظفين", 10.0),
             column("الإجمالي", 14.0),
-            column("الحسميات", 14.0),
+            column("الخصومات", 14.0),
             column("الصافي", 14.0),
             column("التأمينات (حصة الموظف)", 14.0),
             column("التأمينات (حصة الشركة)", 14.0),
@@ -446,7 +446,7 @@ fn sheets(report: &PayrollReport) -> Vec<Sheet> {
                 Cell::text(component_label(c, &report.by_component)),
                 Cell::text(match c.kind {
                     LineKind::Earning => "استحقاق",
-                    LineKind::Deduction => "حسم",
+                    LineKind::Deduction => "خصم",
                     LineKind::Employer => "على الشركة",
                 }),
                 Cell::Money(c.amount.halalas()),
@@ -508,7 +508,7 @@ fn sheets(report: &PayrollReport) -> Vec<Sheet> {
                 column("الاسم", 30.0),
                 column("الإدارة", 20.0),
                 column("الإجمالي", 14.0),
-                column("الحسميات", 14.0),
+                column("الخصومات", 14.0),
                 column("الصافي", 14.0),
                 column("التأمينات (حصة الموظف)", 14.0),
                 column("التأمينات (حصة الشركة)", 14.0),
@@ -577,11 +577,14 @@ mod tests {
                 carried_forward: vec![],
                 sources: Vec::new(),
                 component_names: Vec::new(),
+                insurable_wage: None,
+                words: 1,
             },
             warnings: vec![],
             component_names: vec![],
             payment: None,
             held_amount: None,
+            social_insurance: None,
         }
     }
 

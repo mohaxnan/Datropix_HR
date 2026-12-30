@@ -535,7 +535,7 @@ fn bands(columns: &[RunTableColumn], groups: &Groups, ar: bool) -> Vec<(String, 
         Band::Earnings => pick("الاستحقاقات", "Earnings"),
         Band::Group(RunColumnGroup::FixedPay) => pick("الراتب الثابت", "Fixed pay"),
         Band::Group(RunColumnGroup::Addition) => pick("الإضافات", "Additions"),
-        Band::Group(RunColumnGroup::Deduction) => pick("الحسميات", "Deductions"),
+        Band::Group(RunColumnGroup::Deduction) => pick("الخصومات", "Deductions"),
         Band::Group(RunColumnGroup::Employer) => pick("حصة المنشأة", "Employer's share"),
         Band::Group(RunColumnGroup::Payment) => pick("الصرف", "Payment"),
     };
@@ -579,7 +579,7 @@ fn headers(
                 (pick("البدلات والإضافات", "Allowances and additions"), 18.0)
             }
             RunTableColumnName::Overtime => (pick("العمل الإضافي", "Overtime"), 14.0),
-            RunTableColumnName::Deductions => (pick("الحسميات", "Deductions"), 14.0),
+            RunTableColumnName::Deductions => (pick("الخصومات", "Deductions"), 14.0),
             RunTableColumnName::Gosi => (
                 pick("التأمينات (حصة الموظف)", "GOSI (employee share)"),
                 18.0,
@@ -591,7 +591,7 @@ fn headers(
             RunTableColumnName::AdditionsTotal => (pick("مجموع الإضافات", "Total additions"), 16.0),
             RunTableColumnName::Gross => (pick("إجمالي الراتب", "Gross pay"), 16.0),
             RunTableColumnName::DeductionsTotal => {
-                (pick("مجموع الحسميات", "Total deductions"), 16.0)
+                (pick("مجموع الخصومات", "Total deductions"), 16.0)
             }
             RunTableColumnName::Difference => (
                 pick("الفرق عن الشهر السابق", "Change from last month"),
@@ -601,7 +601,7 @@ fn headers(
                 let code = column.code.as_deref().unwrap_or_default();
                 let name = items.get(code).map_or(code, String::as_str);
                 let of = match column.kind {
-                    Some(LineKind::Deduction) => pick("من الحسميات:", "Of deductions:"),
+                    Some(LineKind::Deduction) => pick("من الخصومات:", "Of deductions:"),
                     _ => pick("من البدلات والإضافات:", "Of allowances and additions:"),
                 };
                 if is_joiner_difference(code) {
@@ -854,11 +854,14 @@ mod tests {
                 carried_forward: Vec::new(),
                 sources: Vec::new(),
                 component_names: Vec::new(),
+                insurable_wage: None,
+                words: 1,
             },
             warnings: Vec::new(),
             component_names: Vec::new(),
             payment: None,
             held_amount: None,
+            social_insurance: None,
         }
     }
 
@@ -1073,7 +1076,7 @@ mod tests {
                 ("الراتب الثابت", 3),
                 ("الإضافات", 3),
                 ("الاستحقاقات", 1),
-                ("الحسميات", 3),
+                ("الخصومات", 3),
                 ("الصرف", 2),
             ]
         );
@@ -1153,7 +1156,7 @@ mod tests {
             [
                 "من البدلات والإضافات: بدل",
                 "من البدلات والإضافات: بدل (2)",
-                "من الحسميات: بدل",
+                "من الخصومات: بدل",
             ]
         );
     }

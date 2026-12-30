@@ -26,7 +26,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::entry_names::{EntryItem, item_of, match_key};
+use crate::entry_names::{EntryItem, item_of, match_key, spellings};
 use crate::name_join::is_joined;
 use crate::payslips::payslips_of;
 use crate::runs::{EntryKind, RunEntry};
@@ -286,6 +286,14 @@ pub(crate) struct NameChange {
     pub basis_note: Option<String>,
 }
 
+fn name_taken() -> AppError {
+    conflict(
+        "The company already has this name.",
+        "name_ar",
+        "NAME_TAKEN",
+    )
+}
+
 /// Checks and writes `patch` on a name that is not joined; `None` when it changes nothing. The caller holds the open runs and
 /// the name, and audits. A calculated run that uses a renamed name asks for a new calculation.
 pub(crate) async fn change_in(
@@ -301,6 +309,23 @@ pub(crate) async fn change_in(
     let same_basis = basis == before.legal_basis && basis_note == before.legal_basis_note;
     if !renamed && same_basis && stopped == before.stopped_at.is_some() {
         return Ok(None);
+    }
+    if name_ar != before.name_ar {
+        // The same name with the other word for a deduction (T-0278 S10); the unique key refuses the same word.
+        let taken: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM payroll_entry_names \
+             WHERE tenant_id = $1 AND kind = $2 AND code <> $3 AND match_key = ANY($4))",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(before.kind.db_value())
+        .bind(code)
+        .bind(spellings(&name_ar))
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(query_failed("look for a taken entry name"))?;
+        if taken {
+            return Err(name_taken());
+        }
     }
     sqlx::query(
         "UPDATE payroll_entry_names SET name_ar = $3, match_key = $4, name_en = $5, match_key_en = $6, \
@@ -323,11 +348,7 @@ pub(crate) async fn change_in(
         if error.as_database_error().and_then(|e| e.constraint())
             == Some("payroll_entry_names_match_key")
         {
-            conflict(
-                "The company already has this name.",
-                "name_ar",
-                "NAME_TAKEN",
-            )
+            name_taken()
         } else {
             query_failed("update entry name")(error)
         }

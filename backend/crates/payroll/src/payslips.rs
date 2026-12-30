@@ -9,6 +9,7 @@ use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{Datelike, Months, NaiveDate};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, Money, PageInfo, PageRequest, Timestamp};
+use loans::loans::LoanKind;
 use people::contracts::EmploymentKind;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -16,10 +17,10 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::attendance_month::PayslipAttendance;
-use crate::calc::{DaysX100, LineKind, PayLine};
+use crate::calc::{DaysX100, LineKind, PayLine, mul_div};
 use crate::deduction_limit::PayslipDeductionLimit;
 use crate::gosi::GosiRegime;
-use crate::group_rights::{GroupRight, on_run};
+use crate::group_rights::{GroupRight, holds, on_run};
 use crate::one_calculation::{Attempts, stands};
 use crate::pay_group_settings::shown_to_employees;
 use crate::payments::{self, PayslipPayment};
@@ -93,6 +94,21 @@ pub struct PayslipFacts {
     /// never changes them. Not sent when there are none, and for payslips calculated before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub component_names: Vec<PayComponentName>,
+    /// The wage the social insurance shares were counted on, in halalas (T-0278 S10). Read `social_insurance` of the payslip
+    /// instead. Not sent for payslips calculated before, and without GOSI terms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub insurable_wage: Option<i64>,
+    /// Which words of ours the payslip is printed with: 0 (not sent) = «حسم», as payslips calculated before T-0278 S10 were
+    /// printed and stay; 1 = «خصم».
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub words: u8,
+}
+
+/// [`PayslipFacts::words`] of a payslip calculated now.
+pub(crate) const PRINTED_WORDS: u8 = 1;
+
+const fn is_zero(value: &u8) -> bool {
+    *value == 0
 }
 
 /// What kind of record an amount came from.
@@ -121,6 +137,92 @@ pub struct PayslipSource {
     /// not request by request.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub amount: Option<i64>,
+    /// Only with LOAN: which type of loan (T-0278 S10). Read from the line code, so also for payslips calculated before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loan_type: Option<PayslipLoanType>,
+}
+
+/// The type of a loan and what it is called.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipLoanType {
+    pub kind: LoanKind,
+    pub name_ar: String,
+    pub name_en: String,
+}
+
+impl PayslipSource {
+    fn with_loan_type(mut self) -> Self {
+        if self.record_kind == PayslipSourceKind::Loan {
+            self.loan_type = LoanKind::of_line_code(&self.code).map(|kind| {
+                let (name_ar, name_en) = kind.names();
+                PayslipLoanType {
+                    kind,
+                    name_ar: name_ar.to_owned(),
+                    name_en: name_en.to_owned(),
+                }
+            });
+        }
+        self
+    }
+}
+
+/// The social insurance of one payslip (T-0278 S10), from what its calculation kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipSocialInsurance {
+    /// The wage both shares are counted on: basic + housing within the bounds, for the days employed. Null when a payslip
+    /// calculated before T-0278 S10 does not show it (a part month, or a wage outside the bounds).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub insurable_wage: Option<Money>,
+    /// The line GOSI_EMPLOYEE; 0 without one.
+    pub employee_share: Money,
+    /// The line GOSI_EMPLOYER; 0 without one.
+    pub employer_share: Money,
+    /// Both shares together.
+    pub total: Money,
+}
+
+impl PayslipSocialInsurance {
+    /// `full_month`: employed on every day of the month. `None` for a payslip without social insurance.
+    fn of(lines: &[PayLine], kept_wage: Option<i64>, full_month: bool) -> Option<Self> {
+        let is_share = |line: &&PayLine| {
+            matches!(
+                (line.kind, line.code.as_str()),
+                (LineKind::Deduction, "GOSI_EMPLOYEE") | (LineKind::Employer, "GOSI_EMPLOYER")
+            )
+        };
+        let shares: Vec<&PayLine> = lines.iter().filter(is_share).collect();
+        if shares.is_empty() && kept_wage.is_none() {
+            return None;
+        }
+        let of = |kind: LineKind| -> i64 {
+            let of_kind = shares.iter().filter(|line| line.kind == kind);
+            of_kind.map(|line| line.amount).sum()
+        };
+        let (employee, employer) = (of(LineKind::Deduction), of(LineKind::Employer));
+        // Before the wage was kept: basic + housing of a full month, only when every stored share follows from it.
+        let shown = || {
+            let wage: i64 = lines
+                .iter()
+                .filter(|line| line.kind == LineKind::Earning && line.correction.is_none())
+                .filter(|line| ["BASIC", "HOUSING"].contains(&line.code.as_str()))
+                .map(|line| line.amount)
+                .sum();
+            let follows = |line: &&PayLine| {
+                line.rate_bp.is_some_and(|rate| {
+                    mul_div(i128::from(wage), i128::from(rate), 10_000) == line.amount
+                })
+            };
+            (full_month && !shares.is_empty() && shares.iter().all(follows)).then_some(wage)
+        };
+        Some(PayslipSocialInsurance {
+            insurable_wage: kept_wage.or_else(shown).map(Money::from_halalas),
+            employee_share: Money::from_halalas(employee),
+            employer_share: Money::from_halalas(employer),
+            total: Money::from_halalas(employee + employer),
+        })
+    }
 }
 
 impl PayslipFacts {
@@ -250,6 +352,9 @@ pub struct Payslip {
     /// after the release of a cancelled order gave it back as a correction. Left out when no hold kept anything.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub held_amount: Option<Money>,
+    /// The insurable wage and both shares (T-0278 S10). Left out when the payslip has no social insurance.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub social_insurance: Option<PayslipSocialInsurance>,
 }
 
 /// The company's name of a pay component code.
@@ -327,6 +432,41 @@ pub struct PayslipPage {
     /// first page again. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub calculated_at: Option<Timestamp>,
+    /// The establishment the people of this run are registered under (T-0278 S10): the legal entity of the run. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub establishment: RunEstablishment,
+}
+
+/// The legal entity of a run, as recorded today.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RunEstablishment {
+    pub legal_entity_id: Uuid,
+    pub name_ar: String,
+    pub name_en: String,
+    /// Its registration number at GOSI. Left out when none is recorded, and for a reader without `platform.company.read`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gosi_registration_no: Option<String>,
+}
+
+impl RunEstablishment {
+    async fn read(
+        tx: &mut TenantTx,
+        caller: &Caller<'_>,
+        legal_entity_id: Uuid,
+    ) -> Result<Self, AppError> {
+        let (name_ar, name_en, number) =
+            tenancy::legal_entities::gosi_registration(tx, legal_entity_id)
+                .await?
+                .ok_or_else(AppError::internal)?;
+        let may_see = holds(tx, caller, tenancy::COMPANY_READ).await?;
+        Ok(RunEstablishment {
+            legal_entity_id,
+            name_ar,
+            name_en,
+            gosi_registration_no: number.filter(|_| may_see),
+        })
+    }
 }
 
 /// How a person can be paid, as far as the system knows it (T-0198).
@@ -431,6 +571,59 @@ pub struct PayslipEmployee {
     pub work_location_name_en: Option<String>,
     /// Full time or part time, by his latest contract that has started; null without one.
     pub employment_kind: Option<EmploymentKind>,
+    /// The last day of his employment, when it is recorded (T-0278 S10); null without one.
+    pub end_date: Option<CivilDate>,
+    /// His business unit (T-0278 S10); null when none is set.
+    pub business_unit_name_ar: Option<String>,
+    pub business_unit_name_en: Option<String>,
+    /// Only in the payslips of a run, and only for a reader with company-wide `people.employee.read`, who sees the same in
+    /// the employee file (T-0278 S10); left out for everybody else, managers of a pay group included.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<PayslipEmployeeIdentity>,
+}
+
+/// Where a salary goes and the identity number, masked: `*` for every character but the last 4. Never a whole number.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipEmployeeIdentity {
+    /// The IBAN, payroll card or foreign account of `salary_destination`; null for CASH or when it is missing.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub account_masked: Option<String>,
+    /// The name (else the BIC) of the bank of a foreign account; null for the others, whose bank is not recorded.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub bank_name: Option<String>,
+    /// The national ID, else the iqama number; null when none is recorded.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub id_number_masked: Option<String>,
+}
+
+/// Adds [`PayslipEmployee::identity`] for a reader who may see it.
+async fn add_identity(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    employees: &mut [PayslipEmployee],
+) -> Result<(), AppError> {
+    // Without a keyring (a worker) nothing can be opened.
+    let Some(keyring) = module.keyring.as_deref() else {
+        return Ok(());
+    };
+    if !holds(tx, caller, people::EMPLOYEE_READ).await? {
+        return Ok(());
+    }
+    let ids: Vec<Uuid> = employees.iter().map(|person| person.employee_id).collect();
+    let mut details = people::payroll::masked_details(tx, Some(keyring), &ids).await?;
+    for person in employees {
+        person.identity =
+            details
+                .remove(&person.employee_id)
+                .map(|details| PayslipEmployeeIdentity {
+                    account_masked: details.account,
+                    bank_name: details.bank_name,
+                    id_number_masked: details.id_number,
+                });
+    }
+    Ok(())
 }
 
 impl From<people::payroll::PayrollRowFacts> for PayslipEmployee {
@@ -439,6 +632,7 @@ impl From<people::payroll::PayrollRowFacts> for PayslipEmployee {
         let (org_unit_name_ar, org_unit_name_en) = facts.org_unit.unzip();
         let (job_title_ar, job_title_en) = facts.job_title.unzip();
         let (work_location_name_ar, work_location_name_en) = facts.work_location.unzip();
+        let (business_unit_name_ar, business_unit_name_en) = facts.business_unit.unzip();
         PayslipEmployee {
             employee_id: facts.employee_id,
             employee_code: facts.employee_code,
@@ -455,6 +649,10 @@ impl From<people::payroll::PayrollRowFacts> for PayslipEmployee {
             work_location_name_ar,
             work_location_name_en,
             employment_kind: facts.employment_kind,
+            end_date: facts.end_date.map(CivilDate::from_naive),
+            business_unit_name_ar,
+            business_unit_name_en,
+            identity: None,
         }
     }
 }
@@ -479,11 +677,11 @@ pub async fn list(
         .await?;
     on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     let mut attempts = Attempts::new();
-    let (calculated_at, rows) = loop {
+    let (run, rows) = loop {
         let run = attempts.run(&mut tx, run_id).await?;
         let rows = page_rows(&mut tx, run_id, after.as_deref(), page.limit).await?;
         if stands(&mut tx, &run).await? {
-            break (run.calculated_at, rows);
+            break (run, rows);
         }
     };
     let mut items = rows
@@ -504,17 +702,20 @@ pub async fn list(
         PageInfo::last()
     };
     let ids: Vec<Uuid> = items.iter().map(|payslip| payslip.employee_id).collect();
-    let employees = people::payroll::row_facts(&mut tx, &ids)
+    let mut employees: Vec<PayslipEmployee> = people::payroll::row_facts(&mut tx, &ids)
         .await?
         .into_iter()
         .map(PayslipEmployee::from)
         .collect();
+    add_identity(module, &mut tx, caller, &mut employees).await?;
+    let establishment = RunEstablishment::read(&mut tx, caller, run.legal_entity_id).await?;
     tx.commit().await?;
     Ok(PayslipPage {
         items,
         page,
         employees,
-        calculated_at,
+        calculated_at: run.calculated_at,
+        establishment,
     })
 }
 
@@ -621,7 +822,12 @@ fn to_payslip(row: &sqlx::postgres::PgRow) -> Result<Payslip, sqlx::Error> {
         Ok(Money::from_halalas(row.try_get(column)?))
     };
     let lines: Vec<PayLine> = serde_json::from_value(lines).map_err(|_| decode("lines"))?;
-    let facts: PayslipFacts = serde_json::from_value(facts).map_err(|_| decode("facts"))?;
+    let mut facts: PayslipFacts = serde_json::from_value(facts).map_err(|_| decode("facts"))?;
+    facts.sources = facts
+        .sources
+        .into_iter()
+        .map(PayslipSource::with_loan_type)
+        .collect();
     let warnings: Vec<String> = row.try_get("warnings")?;
     let days_in_period: i32 = row.try_get("days_in_period")?;
     let employed_days: i32 = row.try_get("employed_days")?;
@@ -637,6 +843,11 @@ fn to_payslip(row: &sqlx::postgres::PgRow) -> Result<Payslip, sqlx::Error> {
         .filter(|l| l.code == crate::holds::LINE_CODE && l.kind == LineKind::Deduction)
         .map(|l| l.amount)
         .sum();
+    let social_insurance = PayslipSocialInsurance::of(
+        &lines,
+        facts.insurable_wage,
+        employed_days >= days_in_period,
+    );
     let held_amount = (held > 0).then(|| Money::from_halalas(held));
     Ok(Payslip {
         id: row.try_get("id")?,
@@ -657,6 +868,7 @@ fn to_payslip(row: &sqlx::postgres::PgRow) -> Result<Payslip, sqlx::Error> {
         component_names: Vec::new(),
         payment: None,
         held_amount,
+        social_insurance,
     })
 }
 
@@ -1389,11 +1601,14 @@ mod tests {
                 carried_forward: vec![],
                 sources: Vec::new(),
                 component_names: Vec::new(),
+                insurable_wage: None,
+                words: 1,
             },
             warnings: vec![],
             component_names: vec![],
             payment: None,
             held_amount: None,
+            social_insurance: None,
         }
     }
 

@@ -1263,10 +1263,9 @@ async fn is_deleted_key(tx: &mut TenantTx, key: Uuid) -> Result<bool, AppError> 
 fn is_item(stored: &RunEntry, item: &EntryItem) -> bool {
     match item {
         EntryItem::Code(code) => stored.code == *code,
-        EntryItem::Name { name_ar, .. } => stored
-            .name_ar
-            .as_deref()
-            .is_some_and(|name| entry_names::match_key(name) == entry_names::match_key(name_ar)),
+        EntryItem::Name { name_ar, .. } => stored.name_ar.as_deref().is_some_and(|name| {
+            entry_names::same_item_key(name) == entry_names::same_item_key(name_ar)
+        }),
     }
 }
 
@@ -2086,6 +2085,8 @@ pub(crate) async fn months_of(
             deduction_limit: None,
             sources: Vec::new(),
             component_names: Vec::new(),
+            insurable_wage: None,
+            words: crate::payslips::PRINTED_WORDS,
         };
         let work_days_per_week = own_work_days
             .get(&employee.id)
@@ -2388,6 +2389,7 @@ pub(crate) async fn calculate_up_to(
                 // So does what a corrected earlier attendance month owes him (T-0149).
                 month.additions.extend(month_read.given(employee.id));
                 let mut result = calculate(&month);
+                facts.insurable_wage = result.insurable_wage;
                 name_lines(&mut result.lines, &free_names);
                 crate::attendance_difference::name_lines(&mut result.lines);
                 for line in corrected.lines {
@@ -2483,6 +2485,7 @@ fn held_sources(
         record_kind,
         record_id,
         amount: Some(amount),
+        loan_type: None,
     };
     let loans = loans.loans.iter();
     let violations = penalties.violations.iter();
@@ -2514,6 +2517,7 @@ fn leave_sources(leaves: &[(&'static str, Uuid)], lines: &[PayLine]) -> Vec<Pays
             code: code.to_owned(),
             record_kind: PayslipSourceKind::LeaveRequest,
             record_id: id,
+            loan_type: None,
             amount: (leaves.iter().filter(|(other, _)| *other == code).count() == 1)
                 .then(|| taken(code)),
         })

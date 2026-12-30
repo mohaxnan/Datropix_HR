@@ -1083,6 +1083,7 @@ mod tests {
             deductions: 0,
             net: gross,
             employer: 0,
+            insurable_wage: None,
             warnings: Vec::new(),
         };
         for (code, amount) in deductions {

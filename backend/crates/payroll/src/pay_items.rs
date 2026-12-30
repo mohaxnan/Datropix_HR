@@ -37,7 +37,7 @@ use crate::company_names::{
 use crate::components::{
     self, Known, READY_ALLOWANCES, allowance_key, fresh_code, hold_allowance_codes, name_problem,
 };
-use crate::entry_names::{self, EntryItem, clean, item_of, label, listed, match_key};
+use crate::entry_names::{self, EntryItem, clean, item_of, label, listed, match_key, spellings};
 use crate::name_join::is_joined;
 use crate::open_differences::month_text;
 use crate::runs::{EntryKind, RunStatus, load};
@@ -317,11 +317,11 @@ pub async fn create(
             };
             let taken: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM payroll_entry_names \
-                 WHERE tenant_id = $1 AND kind = $2 AND match_key = $3)",
+                 WHERE tenant_id = $1 AND kind = $2 AND match_key = ANY($3))",
             )
             .bind(tx.tenant().tenant_id.as_uuid())
             .bind(kind.db_value())
-            .bind(match_key(&name_ar))
+            .bind(spellings(&name_ar))
             .fetch_one(&mut *tx)
             .await
             .map_err(query_failed("look for the name of a pay item"))?;
@@ -826,6 +826,17 @@ async fn item(
         .into_iter()
         .find(|item| item.code == code)
         .ok_or_else(AppError::not_found)
+}
+
+/// The items a new entry or a new allowance can have today: neither switched off nor joined into another one. No permission
+/// check: the caller checks its own.
+pub(crate) async fn in_use(module: &Payroll, tx: &mut TenantTx) -> Result<Vec<PayItem>, AppError> {
+    let mut items = Vec::new();
+    for kind in PayItemKind::ALL {
+        items.extend(items_of(module, tx, kind).await?);
+    }
+    items.retain(|item| item.stopped_at.is_none() && item.joined_into.is_none());
+    Ok(items)
 }
 
 async fn items_of(
