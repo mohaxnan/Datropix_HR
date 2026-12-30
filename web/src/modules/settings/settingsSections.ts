@@ -5,7 +5,7 @@ import type { SettingGroup } from './settingsModel';
 /** A hub card (contract `SettingsSection`, spec 08 §2.1). */
 export type SettingsSection = Schemas['SettingsSection'];
 /** A card of the hub: a server section, or one the server's list does not know yet (`needs`). */
-export type HubCard = SettingsSection | 'TASK_RULES';
+export type HubCard = SettingsSection | 'TASK_RULES' | 'PAY_GROUPS' | 'LOAN_POLICY';
 export type HubSection = Schemas['HubSection'];
 export type SetupStepStatus = Schemas['SetupStepStatus'];
 
@@ -154,22 +154,16 @@ export const SECTIONS: readonly SectionDef[] = [
     ],
   },
   {
-    section: 'PAYROLL',
-    slug: 'payroll',
+    // Several pay schedules in one legal entity (T-0250 S1).
+    section: 'PAY_GROUPS',
+    slug: 'pay-groups',
     cluster: 'pay',
-    href: `${S}/payroll`,
-    groups: ['PAYROLL'],
-    changeCode: 'payroll.component.manage',
-    readCodes: ['platform.settings.read', 'payroll.component.manage', 'payroll.run.read'],
-    links: [
-      { id: 'gosi_rates', href: `${S}/pay-components` },
-      { id: 'eos_rules', href: `${S}/eos` },
-      { id: 'entry_names', href: '/payroll/names', needs: 'payroll.run.manage' },
-      // Several pay schedules in one legal entity (T-0250 S1).
-      { id: 'pay_groups', href: '/payroll/pay-groups', needs: 'payroll.run.read' },
-      // How the wage of a day and a part month are calculated, per company and per pay group (T-0251 S1).
-      { id: 'pay_calculation', href: '/payroll/calculation-settings', needs: 'payroll.run.read' },
-    ],
+    href: '/payroll/pay-groups',
+    groups: [],
+    changeCode: null,
+    readCodes: ['payroll.run.read'],
+    links: [],
+    needs: 'payroll.run.read',
   },
   {
     section: 'PAY_COMPONENTS',
@@ -179,7 +173,19 @@ export const SECTIONS: readonly SectionDef[] = [
     groups: [],
     changeCode: 'payroll.component.manage',
     readCodes: ['payroll.run.read', 'payroll.component.manage'],
-    links: [{ id: 'gosi_rates', href: `${S}/pay-components` }],
+    links: [{ id: 'gosi_rates', href: `${S}/pay-components?tab=insurance` }],
+  },
+  {
+    // The company's rules for loans (T-0154), in the loans tab of the pay components (T-0280 S2).
+    section: 'LOAN_POLICY',
+    slug: 'loan-policy',
+    cluster: 'pay',
+    href: `${S}/pay-components?tab=loans`,
+    groups: ['LOANS'],
+    changeCode: null,
+    readCodes: ['loans.loan.manage'],
+    links: [],
+    needs: 'loans.loan.manage',
   },
   {
     section: 'EOS',
@@ -190,6 +196,22 @@ export const SECTIONS: readonly SectionDef[] = [
     changeCode: 'eos.rule.manage',
     readCodes: ['eos.settlement.read', 'eos.rule.manage'],
     links: [{ id: 'eos_rules', href: `${S}/eos` }],
+  },
+  {
+    section: 'PAYROLL',
+    slug: 'payroll',
+    cluster: 'pay',
+    href: `${S}/payroll`,
+    groups: ['PAYROLL'],
+    changeCode: 'payroll.component.manage',
+    readCodes: ['platform.settings.read', 'payroll.component.manage', 'payroll.run.read'],
+    links: [
+      { id: 'gosi_rates', href: `${S}/pay-components?tab=insurance` },
+      { id: 'eos_rules', href: `${S}/eos` },
+      { id: 'entry_names', href: '/payroll/names', needs: 'payroll.run.manage' },
+      // How the wage of a day and a part month are calculated, per company and per pay group (T-0251 S1).
+      { id: 'pay_calculation', href: '/payroll/calculation-settings', needs: 'payroll.run.read' },
+    ],
   },
   {
     section: 'REQUEST_TYPES',
@@ -343,13 +365,15 @@ export function sectionOfGroup(group: SettingGroup): SectionDef | undefined {
   return SECTIONS.find((def) => def.groups.includes(group));
 }
 
+/** The page of one setting: it opens there and gets the focus. */
+export function hrefOfKey(def: SectionDef, key: string): string {
+  return `${def.href}${def.href.includes('?') ? '&' : '?'}focus=${encodeURIComponent(key)}`;
+}
+
 /** True when the card opens a key page of this module (not a list page elsewhere). */
 export function isKeySection(def: SectionDef): boolean {
   return def.groups.length > 0;
 }
-
-/** Pages of this module that are not key pages (read-only views of versioned rules). */
-export const VIEW_SLUGS = ['pay-components', 'eos'] as const;
 
 /**
  * The side-nav entry «الإعدادات» is listed for holders of an ADMIN code: a section's change code, or a

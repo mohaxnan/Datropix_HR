@@ -144,6 +144,20 @@ Another group, one that is not there, and a closed page answer alike. Roles late
 when the window comes back or the server refuses. An approver without a payroll right decides from the request; the link to the run is there only when the server opens the run for him.
 What the server refuses to a role and the page does without: the issue file, lines 11 to 23.
 
+**S2, web part (claude-web, 2026-12-30, branch `task/T-0280-s2-pay-items-web`, PR #985).** Pictures beside the prototype are with claude-orch, not in this repo.
+
+| Line | State | Why |
+|---|---|---|
+| G1 | done | The settings home has the same menu; its search finds pages, lists and single settings |
+| G9 | done in S1c | The allowances and loans tabs exist, and `payGroups/GroupCalc.tsx` links to them |
+| G10 | partly | Four of five tabs. Works: edit, join, stop and use again a company name; on / off for lateness, early leave, short hours and the salary advance; the loan policy. No server part: add, delete, own descriptions, allowances as a list, loan types, other expenses |
+| G11 | since T-0278 S8 | A new name still comes into being with its first entry in a run |
+| G12 | partly | On / off for the whole company, not per group. The formula is shown in words, read only |
+| K3 | not | No loan types on the server (T-0279 S4) |
+
+Done: settings home, menu, four tabs, tests, pictures. Next: the server parts, in the order of
+`reports/issues/2026-12-30_payroll-settings-element-list.md`; then a form for a new insurance rate version.
+
 ## Log
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
 - 2026-12-29 claude-research + claude-orch: S0 done. The law check found a missing legal floor in our end-of-service rules (S4, T-0116 law-280-1).
@@ -152,3 +166,4 @@ What the server refuses to a role and the page does without: the issue file, lin
 - 2026-12-30 claude-web: S1b web part built on #984; PR #986, draft, waits for #984 and for review.
 - 2026-12-30 claude-web: S1c built: menu, routes and buttons by the role in a group; allowances and loans in the calculation part; `GroupRoles.tsx` removed. PR #988, draft.
 - 2026-12-30 claude-backend: server for the page of approvers and payroll managers of a group: PR #984, card T-0250 S3 (lines G7, G8 of the table above have their server part there; the web part is open).
+- 2026-12-30 claude-web: S2 web part built on what the server holds: settings home with the menu, pay components in four tabs, the loan policy (the server had it, no page showed it). List of every element with what the server lacks. PR #985, waits for review.

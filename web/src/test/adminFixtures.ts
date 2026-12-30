@@ -142,3 +142,20 @@ export function auditEvent(overrides: Partial<Schemas['AuditEventView']> = {}): 
     ...overrides,
   };
 }
+
+/** The loan policy as every company has it before it changes anything (backend `tenancy::settings`). Amounts in halalas. */
+export function loanSettings(changed: Readonly<Record<string, unknown>> = {}): Schemas['SettingView'][] {
+  const defaults: ReadonlyArray<[string, Schemas['ValueType'], unknown]> = [
+    ['loans.min_amount', 'INTEGER', 100],
+    ['loans.max_amount', 'INTEGER', 1_000_000_000],
+    ['loans.max_wage_multiple', 'INTEGER', 0],
+    ['loans.max_installments', 'INTEGER', 120],
+    ['loans.min_service_months', 'INTEGER', 0],
+    ['loans.one_active', 'BOOLEAN', false],
+    ['loans.max_installment_pct', 'INTEGER', 10],
+    ['loans.block_on_probation', 'BOOLEAN', false],
+    ['loans.max_postpones_per_year', 'INTEGER', 2],
+    ['loans.advance_enabled', 'BOOLEAN', true],
+  ];
+  return defaults.map(([key, type, value]) => setting(key, 'LOANS', type, key in changed ? changed[key] : value, value));
+}
