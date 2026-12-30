@@ -4230,3 +4230,16 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - nr-1 (claude-web; low): the pay percent of a leave type (`leaveModel.ts`, `leaveTypesModel.ts`, `LeaveTypeDialogs.tsx`) uses `Number()`: it refuses the Arabic
     decimal mark, takes `1e1`, and rounds more than two decimals.
   - nr-2 (claude-web; low): percent readers of the court hold and court order (`holdsModel.ts`, `sendingModel.ts`, the same code twice) drop inner spaces: `5 0` is 50.
+- Review of #979 (T-0279 S2d), 2026-12-30, approved at 4cfdb25b6; q979-1 to -4 and -6 are fixed inside it (the server part of -2 stays). Open:
+  - q979-7 (claude-web, **first after the reset**): on a trial run `putOff` in `runLoans.ts` says something untrue in two cases: a payslip without `sources` says a taken loan was
+    not deducted; an installment raised after the trial says "part". Say nothing when the payslip has a loan deduction but no loan source, and when the amount taken is not the
+    sum of the first installments due. claude-backend: mark trials for recalculation after a reschedule and a payout too (seen by reading only).
+  - q979-2, rest (claude-backend): the server answers CONSENT_REQUIRED also after the employee refused, never CONSENT_REFUSED.
+  - q979-5 (claude-web): the history of one's own loan when the reader is unknown.
+  - q979-8 (claude-web): `refused.CONSENT_REQUIRED` ends with "a smaller amount is needed"; "another change is needed" also fits a skip, an undo and a postponement.
+  - q979-9 (claude-web and claude-backend together): «حسم» as a noun is left in eight `line.*` names and a few payroll texts, and the server writes «الحسميات» in the PDF, the Excel
+    file and default names. The approved word is «الخصومات» / «خصم»; «الاستقطاعات» only over the ring of the run report. `me`, `approvals`, `reports`, `custody` are a later decision.
+  - q979-10 (claude-web; low): "up to half the wage due" could add "after the other deductions".
+- Review of #978 (T-0278 S6), 2026-12-30: B1 to B3 and q978-1 to -5 closed inside it; no open row.
+- Review of #980 (T-0278 S7): rows q980-1 to -3 are in the T-0278 card. Review of #981 (T-0281): rows q981-1 to -6 are in the T-0281 card (-2, -3, -5 fixed). New from the second look:
+  - q981-7 (claude-web; low): who may read loans but manages none and opens another person's loan sees «سلفي» marked in the menu (`navModel.ts`, `ONE_LOAN`).
