@@ -241,7 +241,7 @@ pub async fn set_pay_group_managers(
     tag = "payroll",
     operation_id = "listMyPayGroups",
     responses(
-        (status = 200, description = "The pay groups in which the caller himself is a payroll manager, with his role and its rights; empty for everybody else, also for whoever holds the payroll rights of the company. With VIEW he reads the group's runs: listPayGroups, listPayrollRuns and getPayrollMonthOverview then show his groups only. Any member.", body = MyPayGroupList),
+        (status = 200, description = "The pay groups in which the caller himself is a payroll manager, with his role and its rights; empty for everybody else, also for whoever holds the payroll rights of the company. With VIEW he reads the group's runs: listPayGroups, listPayrollRuns and getPayrollMonthOverview then show his groups only. 403 for whoever is a manager of no group and may not read his own payslips either (payroll.payslip.read_own): read it as an empty list.", body = MyPayGroupList),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

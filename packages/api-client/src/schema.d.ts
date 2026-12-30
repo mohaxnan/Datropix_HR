@@ -36547,7 +36547,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The pay groups in which the caller himself is a payroll manager, with his role and its rights; empty for everybody else, also for whoever holds the payroll rights of the company. With VIEW he reads the group's runs: listPayGroups, listPayrollRuns and getPayrollMonthOverview then show his groups only. Any member. */
+            /** @description The pay groups in which the caller himself is a payroll manager, with his role and its rights; empty for everybody else, also for whoever holds the payroll rights of the company. With VIEW he reads the group's runs: listPayGroups, listPayrollRuns and getPayrollMonthOverview then show his groups only. 403 for whoever is a manager of no group and may not read his own payslips either (payroll.payslip.read_own): read it as an empty list. */
             200: {
                 headers: {
                     [name: string]: unknown;

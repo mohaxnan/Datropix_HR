@@ -2193,3 +2193,9 @@
   changes" is proven with the old formula written out in the test, against 20 000 generated months. (4) A money rule the ADR does not allow yet is
   calculated and explained (`proration_choices`) but not in the OFFERED list: one constant opens it. (5) The CI-like images are `postgres:17.6-alpine`;
   `postgres:17` is pulled anew. NEXT: evidence for months of 28 and 30 days changes `calc::days_of_thirty` and its test table only.
+- 2026-12-30 T-0250 S3 approvers and managers of a pay group (branch `task/T-0250-s3-group-approvals`, migration 0127, PR #984). Lessons: (1) a path for
+  one record = a chain with `bound_to`, never active, so no selection (also of the release before) can pick it; the module names it at the submit.
+  (2) A right for one group cannot live in the access crate (no such scope): `group_rights::on_run` / `on_group` ask the company-wide right first,
+  then the role. A new payroll service that knows its run uses them; plain `caller.require` stays closed to group managers. (3) The isolation FK probes
+  run as both runtime roles: a new tenant table needs the same INSERT columns for both. (4) `PAYMENT_RECORD` is `RUN_MANAGE`: to split them
+  for a role, ask for a `GroupRight`, not for a permission code. NEXT: the web page; group managers in the "who can" lists of access.

@@ -158,7 +158,12 @@ async fn stored(tx: &mut TenantTx, group: Uuid, lock: bool) -> Result<Stored, Ap
          FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2";
     const HOLD: &str = "SELECT own_approval, approval_chain_id IS NOT NULL AS has_chain, people_version \
          FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2 FOR UPDATE";
-    let row = sqlx::query(if lock { HOLD } else { READ })
+    let query = if lock {
+        sqlx::query(HOLD)
+    } else {
+        sqlx::query(READ)
+    };
+    let row = query
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(group)
         .fetch_optional(&mut **tx)
@@ -596,8 +601,8 @@ pub async fn set_managers(
     Ok(people)
 }
 
-/// The pay groups in which the caller himself is a payroll manager, with what his role gives. Needs no right: it tells
-/// him only his own roles. Empty for everybody else, also for whoever holds the payroll rights of the company.
+/// The pay groups in which the caller himself is a payroll manager, with what his role gives. Empty for whoever is none
+/// but may read his own payslips, also for whoever holds the payroll rights of the company; 403 for anybody else.
 pub async fn mine(module: &Payroll, caller: &Caller<'_>) -> Result<MyPayGroupList, AppError> {
     let mut tx = module
         .database()
@@ -608,6 +613,7 @@ pub async fn mine(module: &Payroll, caller: &Caller<'_>) -> Result<MyPayGroupLis
         .into_iter()
         .collect();
     let groups = if roles.is_empty() {
+        caller.grants(&mut tx, crate::PAYSLIP_READ_OWN).await?;
         Vec::new()
     } else {
         crate::pay_groups::all(&mut tx, None).await?
