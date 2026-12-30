@@ -1,3 +1,4 @@
+import type { Schemas } from '@datropix/api-client';
 import { CheckIcon, ChevronDownIcon, SearchIcon, UserIcon } from 'lucide-react';
 import { Popover } from 'radix-ui';
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
@@ -7,24 +8,23 @@ import { useApiClient } from '@/lib/api';
 import { readAllPages } from '@/lib/apiPages';
 import { useApiLoad } from '@/lib/apiResult';
 import { cn } from '@/lib/utils';
-import { approvalsApi } from '@/modules/approvals/approvalsApi';
 import { shortRef } from '@/modules/approvals/approvalsForms';
-import type { Member } from '@/modules/approvals/approvalsTypes';
 import { Ltr, usePick } from '@/modules/approvals/approvalsUi';
 import { normalize } from '@/modules/settings/settingsSearch';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { payGroupsApi } from './payGroupsApi';
 import type { Person } from './teamModel';
 
-/** Everybody with an account in the company who may sign in; read once for all rows of the page. */
-export function useMembers() {
+/** Who can be an approver or a manager of the group: everybody who may sign in; read once for all rows of the page. */
+export function useMembers(groupId: string) {
   const client = useApiClient();
   return useApiLoad(async () => {
-    const read = await readAllPages<Member & { id: string }>(async (cursor) => {
-      const { data, error, response } = await approvalsApi.listUsers(client, cursor);
+    const read = await readAllPages<Schemas['PayGroupCandidate'] & { id: string }>(async (cursor) => {
+      const { data, error, response } = await payGroupsApi.candidates(client, groupId, cursor);
       return { error, response, data: data ? { page: data.page, items: data.items.map((one) => ({ ...one, id: one.membership_id })) } : undefined };
     });
-    return { ...read, data: read.data?.filter(({ status }) => status === 'ACTIVE').map(({ id, employee }): Person => ({ id, employee, active: true })) };
-  }, [client]);
+    return { ...read, data: read.data?.map(({ id, employee, active, can_decide: decides }): Person => ({ id, employee, active, canDecide: decides !== false })) };
+  }, [client, groupId]);
 }
 export type Members = ReturnType<typeof useMembers>;
 
@@ -50,6 +50,7 @@ export function PersonSelect({
   label,
   members,
   taken,
+  decides = false,
   disabled = false,
   error,
   errorId,
@@ -61,6 +62,8 @@ export function PersonSelect({
   label: string;
   members: Members;
   taken: ReadonlySet<string>;
+  /** He is to decide on requests: who may not open them is shown with the reason, and cannot be chosen. */
+  decides?: boolean;
   disabled?: boolean;
   error: boolean;
   errorId: string;
@@ -100,6 +103,7 @@ export function PersonSelect({
             label={label}
             members={members}
             taken={taken}
+            decides={decides}
             onChoose={(person) => {
               setOpen(false);
               onChange(person);
@@ -111,7 +115,7 @@ export function PersonSelect({
   );
 }
 
-function PersonList({ value, label, members, taken, onChoose }: { value: string; label: string; members: Members; taken: ReadonlySet<string>; onChoose: (person: Person) => void }) {
+function PersonList({ value, label, members, taken, decides, onChoose }: { value: string; label: string; members: Members; taken: ReadonlySet<string>; decides: boolean; onChoose: (person: Person) => void }) {
   const { t } = usePayrollTranslation();
   const nameOf = usePersonName();
   const listId = useId();
@@ -149,6 +153,7 @@ function PersonList({ value, label, members, taken, onChoose }: { value: string;
     .filter(({ name, code, person }) => normalize(`${name} ${code} ${person.employee?.full_name_ar ?? ''} ${person.employee?.full_name_en ?? ''}`).includes(wanted))
     .sort((a, b) => a.name.localeCompare(b.name));
   const active = Math.min(at, found.length - 1);
+  const closed = (person: Person) => decides && !person.canDecide;
 
   function onKeyDown(event: KeyboardEvent) {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -156,7 +161,7 @@ function PersonList({ value, label, members, taken, onChoose }: { value: string;
       if (found.length > 0) setAt((active + (event.key === 'ArrowDown' ? 1 : -1) + found.length) % found.length);
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      if (found[active]) onChoose(found[active].person);
+      if (found[active] && !closed(found[active].person)) onChoose(found[active].person);
     }
   }
 
@@ -192,8 +197,9 @@ function PersonList({ value, label, members, taken, onChoose }: { value: string;
             id={`${listId}-${index}`}
             role="option"
             aria-selected={person.id === value}
-            className={cn('flex min-h-11 cursor-pointer items-center gap-2.5 rounded-input px-2 py-1.5 hover:bg-accent', index === active ? 'bg-accent ring-2 ring-ring ring-inset' : undefined)}
-            onClick={() => onChoose(person)}
+            aria-disabled={closed(person) || undefined}
+            className={cn('flex min-h-11 items-center gap-2.5 rounded-input px-2 py-1.5', closed(person) ? 'cursor-default' : 'cursor-pointer hover:bg-accent', index === active ? 'bg-accent ring-2 ring-ring ring-inset' : undefined)}
+            onClick={() => (closed(person) ? undefined : onChoose(person))}
           >
             <PersonAvatar name={person.employee ? name : null} />
             <span className="min-w-0 grow">
@@ -203,6 +209,7 @@ function PersonList({ value, label, members, taken, onChoose }: { value: string;
                   <Ltr>{code}</Ltr>
                 </span>
               ) : null}
+              {closed(person) ? <span className="block text-xs text-warning-fg">{t('paySettings.team.err.cannotDecide')}</span> : null}
             </span>
             {person.id === value ? <CheckIcon className="size-4 shrink-0" aria-hidden="true" /> : null}
           </li>

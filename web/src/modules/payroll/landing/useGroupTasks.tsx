@@ -132,6 +132,7 @@ export function useGroupTasks({ data, entities, first = null, onFirstDone, onCha
           {task?.what === 'place' ? (
             <PeoplePicker
               group={task.group}
+              groups={groups}
               entity={entities.name(task.group.legal_entity_id)}
               onClose={close}
               onPlaced={(message) => {

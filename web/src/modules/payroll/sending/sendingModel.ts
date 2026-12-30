@@ -154,12 +154,15 @@ export function finishPlan(entry: Pick<RunEntry, 'amount' | 'days'>, later: Pick
 }
 
 /** The open runs after this one, the nearest first, and the next month that has no run yet. */
-export function laterMonths(run: Pick<PayrollRun, 'legal_entity_id' | 'month'>, runs: readonly PayrollRun[]): { open: PayrollRun[]; next: string } {
-  const later = runs.filter((one) => one.legal_entity_id === run.legal_entity_id && one.month > run.month).sort((a, b) => a.month.localeCompare(b.month));
+export function laterMonths(run: Pick<PayrollRun, 'legal_entity_id' | 'month' | 'pay_group_id'>, runs: readonly PayrollRun[]): { /** Those of the group of this run first. */ open: PayrollRun[]; /** The group of this run has an open one. */ own: boolean; /** Its first month without a run. */ next: string } {
+  const ofGroup = (one: PayrollRun) => one.pay_group_id === run.pay_group_id;
+  const all = runs.filter((one) => one.legal_entity_id === run.legal_entity_id && one.month > run.month).sort((a, b) => Number(ofGroup(b)) - Number(ofGroup(a)) || a.month.localeCompare(b.month));
+  const later = all.filter(ofGroup);
   let next = shiftMonth(run.month, 1);
   while (later.some((one) => one.month === next)) next = shiftMonth(next, 1);
   // A trial run takes no entry (T-0244 S9): never a target, but it holds its month for `next`.
-  return { open: later.filter((one) => isOpenRun(one) && one.is_trial !== true), next };
+  const open = all.filter((one) => isOpenRun(one) && one.is_trial !== true);
+  return { open, own: open.some(ofGroup), next };
 }
 
 // --- a court decision -------------------------------------------------------------------------------

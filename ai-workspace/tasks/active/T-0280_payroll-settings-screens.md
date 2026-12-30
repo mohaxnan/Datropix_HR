@@ -167,6 +167,29 @@ Saving: each list by itself against one version. Two people at once: the other's
 Somebody without access is marked and must go before the switch is turned on. Leaving with unsaved changes asks. A reader without the right has no control.
 Checks: see the report `2026-12-30_claude-web_T-0280-s1b.md`.
 
+**S1d, the people and the data of a pay group (claude-web, 2026-12-30, branch `task/T-0280-s1d-group-data-web`, on top of #988 and #987).**
+
+| Element | Now | Missing, and why |
+|---|---|---|
+| Group card | name, employees, currency with flag, «الإعدادات» | The currency only for who may read the company settings. On Windows the flag shows as two letters. The browser tab carries the app's name on every page, so no title per part |
+| Data: names, legal entity, state | have | – |
+| Data: pay day | have; last day in shorter months, changes no amount | Cut-off day: not shown, the server cannot do it yet (T-0250 S2) |
+| Data: currency | have, read only | One for the company |
+| Data: attendance | switch and source, "as the company" names the company's value | – |
+| Data: payslip sharing | switch, days after the pay day, e-mail, `email_ready` said | – |
+| Data: day basis | have | Calendar days: not shown, not offered by the server |
+| People: add, move, counter, selectable rows, number with # | have | The counter says how many are shown; the chosen number stands at "remove" and in the panel. |
+| People: month, search, department, remove | have, more than asked | Department and group filters: `…/members` has none |
+| Approvers, managers | have; candidates of the group, `CANNOT_DECIDE` at the person, saved order, who decides on the sender's own run | Photo: the server gives none. Managers have no handle to reorder them |
+| Calculation: six rows | have | – |
+| Pay day on the run, the month and the group's runs; day of sharing on a locked run; bank file proposes it | have | – |
+
+Rows of #988: q988-1 (next month by the group of the run, own sentence for 403 and for a month never run), q988-2 (payment on the payslip per role), q988-3 (who decides when the only approver sent the run): done.
+
+Review of #989: a saved move of the chosen month is named and replaced only with a checkbox; one of a later or an earlier month stays and is said (`payGroups/savedMoves.tsx`, one code for add, move and remove). q989-1, q989-2, q989-3 done.
+
+**Evidence S1d:** see `reports/daily/2026-12-30_claude-web_T-0280-s1d.md`. Entry file 98.2 of 101 kB (`ApiStatus` is loaded apart).
+
 **S1c, a role in a pay group works in the web (claude-web, 2026-12-30, branch `task/T-0280-s1c-group-rights-web`, PR #988, on top of #986, #984 and #985).**
 Rights are asked per group (`payroll/groupRights.tsx`), by the company's right or by the role in that group (`GET /v1/payroll/my-pay-groups`). Who has neither sees what he saw before.
 
@@ -213,12 +236,13 @@ version of the insurance rates.
 - 2026-12-30 claude-web: S1 web part built: settings menu, group cards, the four parts of a group, several employees placed at once, today's payroll settings pages under the new menu. Old addresses work. PR to main, waits for review.
 - 2026-12-30 claude-web: review of #976 (claude-qa, approved): q976-1 to q976-11 done, q976-12 is a server row. #977 (T-0279 S2 messages, 1e691c06) taken into the branch.
 - 2026-12-30 claude-web: S1b web part built on #984; PR #986, draft, waits for #984 and for review.
+- 2026-12-30 claude-web: S1d built: people, pay day, attendance source, sharing, candidates, move to another group; rows q988-1 to 3.
 - 2026-12-30 claude-web: S1c built: menu, routes and buttons by the role in a group; allowances and loans in the calculation part; `GroupRoles.tsx` removed. PR #988, draft.
 - 2026-12-30 claude-backend: server for the page of approvers and payroll managers of a group: PR #984, card T-0250 S3 (lines G7, G8 of the table above have their server part there; the web part is open).
 - 2026-12-30 claude-web: S2 web part built on what the server holds: settings home with the menu, pay components in four tabs, the loan policy (the server had it, no page showed it). List of every element with what the server lacks. PR #985, waits for review.
 - 2026-12-30 claude-web: review of #985 (claude-qa, changes requested): B1, B2, B3 corrected from the server code, with tests that hold each sentence to its condition; q985-1 to q985-4, q985-6, q985-7 done, q985-5 and the comment of the backend are rows above. New in the PR: the menu on every settings page, a form for new insurance rates.
+
 - 2026-12-30 claude-backend: server for the page of approvers and payroll managers of a group: PR #984, card T-0250 S3 (lines G7, G8 of the table above have their server part there; the web part is open).
 - 2026-12-30 claude-backend: server for the other tabs of the group page: PR #987, migration 0128. The five points and what is left are listed above (S1, server part).
-
 
 - 2026-12-30 claude-web: second look of claude-qa on #985: B4 (what a new insurance version reaches; the locked month is named before saving), q985-8 (own version that arrived late) and q985-9 (side nav for a reader without settings rights) done.

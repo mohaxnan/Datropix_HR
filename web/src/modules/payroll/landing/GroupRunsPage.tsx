@@ -20,7 +20,7 @@ import { bodyCell, headCell } from './GroupList';
 import { GroupMenu } from './GroupMenu';
 import { useLandingData, useUnrunMonths } from './landingData';
 import { type GroupRow, RUNS_FILTERS, RUNS_PER_PAGE, type RunsFilter, alertOf, currentMonthOf, filterRuns, rowOf, startOf } from './landingModel';
-import { EntitiesFailure, IconHint, MonthAlert, RunFacts, StatusChips, TextPopover, usePeriod, useRowName } from './parts';
+import { EntitiesFailure, IconHint, MonthAlert, PayDate, RunFacts, StatusChips, TextPopover, usePeriod, useRowName } from './parts';
 import { RunLinks } from './Timeline';
 import { type GroupTasks, useGroupTasks } from './useGroupTasks';
 import { RolesGate } from '../groupRights';
@@ -120,6 +120,7 @@ function CurrentRun({ row, checking, month, name, tasks }: { row: GroupRow; /** 
                 <Sar halalas={run.net_total} unit />
               </span>
             ) : null}
+            <PayDate date={run.pay_date} />
             <RunFacts run={run} className="basis-full" />
           </div>
         ) : null}
@@ -209,6 +210,7 @@ function AllRuns({ runs, tasks }: { runs: readonly PayrollRun[]; tasks: GroupTas
                       >
                         <p className="mb-1 font-semibold">{t('landing.period')}</p>
                         <p>{period.full({ from: run.period_start, to: run.period_end })}</p>
+                        <PayDate date={run.pay_date} />
                       </TextPopover>
                       <ExportMenu run={run} monthId={`run-month-${run.id}`} onBankFile={() => tasks.open({ what: 'bankFile', run })} />
                     </span>

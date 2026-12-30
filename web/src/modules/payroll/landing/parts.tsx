@@ -12,7 +12,7 @@ import { usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import type { PayGroup } from '../payGroups/payGroupsModel';
 import { hasOwnGroups, isRenamedDefault } from '../payGroups/payGroupsModel';
-import { isNobodyToPay, useGroupName } from '../payGroups/PayGroupUi';
+import { isNobodyToPay, useGroupName, useDayLabel } from '../payGroups/PayGroupUi';
 import { PAYROLL_PATHS } from '../paths';
 import { RunPaymentState } from '../payments/paymentsUi';
 import type { PayrollRun } from '../payrollTypes';
@@ -75,6 +75,13 @@ export function StatusChips({ run, later = false }: { run: PayrollRun | null; la
       {run ? <TrialBadge run={run} /> : null}
     </span>
   );
+}
+
+/** The day the salaries of the month are transferred; nothing where the group has none. */
+export function PayDate({ date }: { date: string | null | undefined }) {
+  const { t } = usePayrollTranslation();
+  const day = useDayLabel();
+  return date ? <span className="block text-xs font-normal text-muted-foreground">{t('paySettings.payDay.on', { date: day(date) })}</span> : null;
 }
 
 /** What else is worth knowing of a run in a list: why its month was skipped, who is still due, whose pay needs a look. */

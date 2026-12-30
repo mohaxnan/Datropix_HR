@@ -8,7 +8,7 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { useGroupForm } from '../payGroups/groupForm';
 import type { PayGroup } from '../payGroups/payGroupsModel';
-import { useGroupName } from '../payGroups/PayGroupUi';
+import { useGroupName, usePayGroups } from '../payGroups/PayGroupUi';
 import { PeoplePicker } from '../payGroups/PeoplePicker';
 import { PAYROLL_PATHS } from '../paths';
 import { useLegalEntities } from '../payrollUi';
@@ -126,7 +126,8 @@ function StepHead({ title, text, headingRef }: { title: string; text: string; he
 function PeopleStep({ group, entity, headingRef }: { group: PayGroup; entity: string; headingRef: React.Ref<HTMLHeadingElement> }) {
   const { t } = usePayrollTranslation();
   const groupName = useGroupName();
-  const mayRead = usePermissions().can(PERMISSION.employeeRead);
+  // To say which group pays each of them now.
+  const { groups } = usePayGroups(group.legal_entity_id);
   const [placed, setPlaced] = useState<readonly string[]>([]);
   const [placing, setPlacing] = useState(false);
   return (
@@ -134,7 +135,7 @@ function PeopleStep({ group, entity, headingRef }: { group: PayGroup; entity: st
       <StepHead title={t('landing.create.peopleTitle', { group: groupName(group) })} text={t('landing.create.peopleText')} headingRef={headingRef} />
       <div role="status" className="text-sm">
         {placed.length === 0 ? (
-          <p className="rounded-card border border-border px-4 py-6 text-center text-muted-foreground">{mayRead ? t('landing.create.nobody') : t('landing.create.noPeople')}</p>
+          <p className="rounded-card border border-border px-4 py-6 text-center text-muted-foreground">{t('landing.create.nobody')}</p>
         ) : (
           <ul className="divide-y divide-border rounded-card border border-border">
             {placed.map((message, index) => (
@@ -143,15 +144,14 @@ function PeopleStep({ group, entity, headingRef }: { group: PayGroup; entity: st
           </ul>
         )}
       </div>
-      {mayRead ? (
-        <Button type="button" variant="outline" className="self-center max-md:h-11" aria-haspopup="dialog" onClick={() => setPlacing(true)}>
-          <UserPlusIcon aria-hidden="true" />
-          {t('landing.create.add')}
-        </Button>
-      ) : null}
+      <Button type="button" variant="outline" className="self-center max-md:h-11" aria-haspopup="dialog" onClick={() => setPlacing(true)}>
+        <UserPlusIcon aria-hidden="true" />
+        {t('landing.create.add')}
+      </Button>
       {placing ? (
         <PeoplePicker
           group={group}
+          groups={groups}
           entity={entity}
           onClose={() => setPlacing(false)}
           onPlaced={(message) => {

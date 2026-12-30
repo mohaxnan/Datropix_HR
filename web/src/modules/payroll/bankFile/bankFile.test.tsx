@@ -95,6 +95,18 @@ describe('the bank file (WPS) of a locked run (T-0244 S9a)', () => {
     expect(api.locked.wps_exported_at).not.toBeNull();
   });
 
+  it('proposes the pay day of the run while it is not past (T-0280 S1d)', async () => {
+    const api = setup();
+    const inThree = addDays(todayCivilDate(), 3);
+    Object.assign(api.locked, { pay_date: inThree });
+    const first = await openDialog(api);
+    expect(first.dialog.getByLabelText(/^تاريخ الصرف/)).toHaveValue(inThree);
+    first.unmount();
+    Object.assign(api.locked, { pay_date: addDays(todayCivilDate(), -1) });
+    const second = await openDialog(api);
+    expect(second.dialog.getByLabelText(/^تاريخ الصرف/)).toHaveValue(todayCivilDate());
+  });
+
   it('names who is left out and why: cash, a card without number, no IBAN — each with the place to fix it', async () => {
     const api = setup();
     const [cash, card, noIban] = api.slips;

@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { shiftMonth } from '@/modules/leave/leaveModel';
 import { useMonthLabel } from '@/modules/time/timeUi';
+import { PAYROLL_MAX_PAGE } from '../payrollApi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { payGroupsApi } from './payGroupsApi';
 import { type PayGroup, placeRefusal } from './payGroupsModel';
@@ -12,6 +14,12 @@ export interface Person {
   id: string;
   /** Name and employee number. */
   label: string;
+  /** The employee number, to find him again. */
+  code: string;
+  /** The group that pays him from the chosen month on, as the reader saw it; the server moves him from no other one. */
+  expected?: string;
+  /** A move that is saved already and stays: from that month on another group pays him. */
+  until?: { group: string; month: string };
 }
 
 /** What became of one person: placed, refused with the sentence why, no answer came so it is not known, or it stopped before him. */
@@ -20,16 +28,12 @@ export interface Placed {
   month: string;
   result: 'moved' | 'refused' | 'unknown' | 'untried';
   why?: string;
-  /** The group that paid him before the move, as the server says it. */
-  from?: string;
-  /** The answer that named that group was lost. */
-  fromLost?: boolean;
 }
 
 /** What the page says when the panel closes. */
 export interface PlacingSummary {
   message: string;
-  /** False: somebody was not moved, it is not known, or he came from a group nobody expected. */
+  /** False: somebody was not moved, or it is not known. */
   complete: boolean;
 }
 
@@ -39,9 +43,8 @@ const isLost = (failure: ApiFailure) => failure.kind === 'error' && (failure.cod
 /**
  * Several people into one group from one month on. The server takes one person at a time, so each has his own answer: a
  * refusal of one leaves the others in place. It stops where going on makes no sense (no right, the group is off, no answer).
- * `leaving`: the group they are taken out of, and all groups to name the one somebody really came from.
  */
-export function usePlacing(group: PayGroup, leaving?: { from: PayGroup; groups: readonly PayGroup[] }) {
+export function usePlacing(group: PayGroup) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const monthLabel = useMonthLabel();
@@ -58,20 +61,40 @@ export function usePlacing(group: PayGroup, leaving?: { from: PayGroup; groups: 
     setGroupOff(false);
     // Whose answer was lost stays not known until an answer comes, also when he is not tried again.
     const all = new Map(results.filter(({ result }) => result === 'moved' || result === 'unknown').map((one) => [one.person.id, one]));
+    const everLost = new Set(results.filter((one) => one.result === 'unknown').map(({ person }) => person.id));
     const wasLost = new Set(results.filter((one) => one.result === 'unknown' && one.month === month).map(({ person }) => person.id));
     const rest: Person[] = [];
     for (const [index, person] of people.entries()) {
       setProgress({ at: index + 1, of: people.length });
-      const outcome = await callApi(() => payGroupsApi.place(client, group.id, { employee_id: person.id, from_month: month }));
+      const move = (expected: string | undefined) => callApi(() => payGroupsApi.place(client, group.id, { employee_id: person.id, from_month: month, expected_pay_group_id: expected }));
+      // The answer of the try before was lost: first asked whether he is in the group already, which moves nobody.
+      let outcome = await move(wasLost.has(person.id) ? group.id : person.expected);
+      if (wasLost.has(person.id) && !outcome.ok) {
+        const found = placeRefusal(outcome.failure)?.code;
+        if (found === 'ALREADY_IN_GROUP') {
+          all.set(person.id, { person, month, result: 'moved' });
+          continue;
+        }
+        if (found === 'MOVED_MEANWHILE') outcome = await move(person.expected);
+      }
       if (outcome.ok) {
-        all.set(person.id, { person, month: outcome.data.from_month, result: 'moved', from: outcome.data.previous_pay_group_id });
+        all.set(person.id, { person, month: outcome.data.from_month, result: 'moved' });
         continue;
       }
-      const refusal = placeRefusal(outcome.failure);
-      // The answer of the try before was lost, and he is in the group: that try did it.
-      if (refusal?.code === 'ALREADY_IN_GROUP' && wasLost.has(person.id)) {
-        all.set(person.id, { person, month, result: 'moved', fromLost: true });
-        continue;
+      let refusal = placeRefusal(outcome.failure);
+      let unread = false;
+      // His first answer was lost and another month was chosen since: perhaps that try did move him (q989-1).
+      if (everLost.has(person.id) && (refusal?.code === 'MOVED_MEANWHILE' || refusal?.code === 'ALREADY_IN_GROUP')) {
+        const now = await callApi(() => payGroupsApi.members(client, group.id, { month, who: 'MEMBERS', q: person.code, limit: PAYROLL_MAX_PAGE }));
+        const member = now.ok ? now.data.items.find(({ employee }) => employee.id === person.id) : undefined;
+        if (member) {
+          all.set(person.id, { person, month: member.since_month ?? month, result: 'moved' });
+          continue;
+        }
+        if (!now.ok) {
+          unread = true;
+          refusal = null;
+        }
       }
       rest.push(person);
       if (refusal && refusal.code !== 'GROUP_OFF') {
@@ -82,7 +105,8 @@ export function usePlacing(group: PayGroup, leaving?: { from: PayGroup; groups: 
         all.set(person.id, { person, month, result: 'refused', why });
         continue;
       }
-      const lost = isLost(outcome.failure);
+      // Who could not be read again is as little known as before.
+      const lost = unread || isLost(outcome.failure);
       if (lost) all.set(person.id, { person, month, result: 'unknown' });
       else if (refusal) setGroupOff(true);
       else setFailure(outcome.failure);
@@ -105,22 +129,17 @@ export function usePlacing(group: PayGroup, leaving?: { from: PayGroup; groups: 
     const unknown = of('unknown');
     if (moved.length + unknown.length === 0) return null;
     // One panel can place people from different months: each month has its own line (q976-2).
-    const lines = [...new Set(moved.map(({ month }) => month))].sort().map((month) => {
-      const them = moved.filter((one) => one.month === month);
+    const forGood = moved.filter(({ person }) => !person.until);
+    const lines = [...new Set(forGood.map(({ month }) => month))].sort().map((month) => {
+      const them = forGood.filter((one) => one.month === month);
       return them.length === 1
         ? t('groups.done.placed', { group: groupName(group), employee: them[0]!.person.label, month: monthLabel(month) })
         : t('paySettings.people.placedMany', { group: groupName(group), n: them.length, month: monthLabel(month) });
     });
+    // A move that was saved before takes them on: each has his own line.
+    for (const { person, month } of moved)
+      if (person.until) lines.push(t('paySettings.people.saved.placedUntil', { group: groupName(group), employee: person.label, month: monthLabel(month), last: monthLabel(shiftMonth(person.until.month, -1)), next: person.until.group, from: monthLabel(person.until.month) }));
     const done = lines.length;
-    if (leaving) {
-      const others = moved.filter((one) => one.from && one.from !== leaving.from.id);
-      for (const id of new Set(others.map((one) => one.from))) {
-        const other = leaving.groups.find((one) => one.id === id);
-        lines.push(t('paySettings.people.cameFrom', { other: other ? groupName(other) : t('paySettings.people.unnamed'), group: groupName(leaving.from), names: names(others.filter((one) => one.from === id)) }));
-      }
-      const lost = moved.filter(({ fromLost }) => fromLost);
-      if (lost.length > 0) lines.push(t('paySettings.people.cameFromLost', { group: groupName(leaving.from), names: names(lost) }));
-    }
     if (unknown.length > 0) lines.push(t('paySettings.people.notKnown', { names: names(unknown) }));
     if (of('refused').length > 0) lines.push(t('paySettings.people.notMoved', { names: names(of('refused')) }));
     if (of('untried').length > 0) lines.push(t('paySettings.people.notTried', { names: names(of('untried')) }));

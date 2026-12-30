@@ -53,7 +53,8 @@ function setup(first: RequestHandler[] = []) {
     note('approval'),
     note('managers'),
     ...first,
-    http.get('*/v1/access/users', () => HttpResponse.json({ items: EVERYBODY, page: { has_more: false, next_cursor: null } })),
+    // The page asks the group who can be chosen, never for the users of the company.
+    http.get('*/v1/access/users', () => failed(403, 'FORBIDDEN')),
     http.get('*/v1/approvals/request-types', () => HttpResponse.json({ items: [{ id: 't1', code: 'payroll_run', active: true }] })),
     ...createPeopleHandlers(people),
     ...createPayrollHandlers(payroll),
@@ -245,7 +246,56 @@ describe('the approvers of a pay group (T-0250 S3, T-0280 S1b)', () => {
   });
 });
 
+describe('who may not open approval requests (q984-2)', () => {
+  it('is shown with the reason and cannot be chosen as approver, but as a manager', async () => {
+    const api = setup();
+    api.store.cannotDecide.add(b);
+    const { user } = await open(api);
+    await user.click(screen.getByRole('switch'));
+    await user.click(screen.getByRole('button', { name: 'إضافة معتمد' }));
+    const badr = within(await screen.findByRole('listbox')).getByRole('option', { name: /بدر المثالي/ });
+    expect(badr).toHaveAttribute('aria-disabled', 'true');
+    expect(badr).toHaveTextContent('لا يستطيع فتح طلبات الموافقة، فلا يكون معتمدًا.');
+    await choose(user, 'بدر');
+    await user.click(badr);
+    expect(names()).toEqual(['اختر الشخص']);
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'إضافة زميل عمل' }));
+    await choose(user, 'بدر');
+    expect(screen.getByRole('button', { name: 'زميل العمل 1: بدر المثالي' })).toBeInTheDocument();
+  });
+
+  it('who lost the right since is said so, and the refusal of the server stands at his row', async () => {
+    const api = setup();
+    Object.assign(api.team, { on: true, approvers: [a, b] });
+    const { user } = await open(api);
+    await user.click(screen.getByRole('button', { name: 'حذف علي المثالي' }));
+    // He loses it while the page is open.
+    api.store.cannotDecide.add(b);
+    await user.click(save());
+    expect(await screen.findByText('لا يستطيع فتح طلبات الموافقة، فلا يكون معتمدًا.')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('السبب مكتوب عند الصف');
+    expect(api.team.approvers).toEqual([a, b]);
+  });
+
+  it('says who decides on a run that the only approver sent himself (q988-3)', async () => {
+    const api = setup();
+    Object.assign(api.team, { on: true, approvers: [a] });
+    api.store.cannotDecide.add(a);
+    await open(api);
+    expect(screen.getByText(/وإن كان من أرسل المسير هو المعتمد الوحيد، قرّر فيه مسؤول الموارد البشرية/)).toBeInTheDocument();
+    expect(screen.getByText(/^لا يستطيع الآن فتح طلبات الموافقة\. خطوته/)).toBeInTheDocument();
+  });
+});
+
 describe('the payroll managers of a pay group', () => {
+  it('stand in the order that was saved', async () => {
+    const api = setup();
+    Object.assign(api.team, { managers: [{ membership_id: c, role: 'PAYMENT_OFFICER' }, { membership_id: a, role: 'PAYROLL_ADMIN' }] });
+    await open(api);
+    expect(screen.getAllByRole('button', { name: /^زميل العمل \d/ }).map((one) => one.getAttribute('aria-label'))).toEqual(['زميل العمل 1: هند المثالية', 'زميل العمل 2: علي المثالي']);
+  });
+
   it('a colleague needs a person and a role; saved, he is in the list', async () => {
     const api = setup();
     const { user } = await open(api);
@@ -296,11 +346,11 @@ describe('who may change them', () => {
     expect(screen.getAllByRole('button').map((one) => one.textContent)).toEqual(['عن الأدوار']);
   });
 
-  it('without the right to read users nobody new is chosen, but the order changes and rows go', async () => {
-    const api = setup([http.get('*/v1/access/users', () => failed(403, 'FORBIDDEN'))]);
+  it('when the server does not give the list, nobody new is chosen, but the order changes and rows go', async () => {
+    const api = setup([http.get('*/v1/payroll/pay-groups/:id/candidates', () => failed(403, 'FORBIDDEN'))]);
     Object.assign(api.team, { on: true, approvers: [a, b] });
     const { user } = await open(api);
-    expect(await screen.findByText(/^لا تملك صلاحية رؤية مستخدمي الشركة/)).toBeInTheDocument();
+    expect(await screen.findByText(/^لا تستطيع الآن اختيار شخص جديد هنا/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'إضافة معتمد' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'حذف علي المثالي' }));
     await user.click(save());
@@ -310,7 +360,7 @@ describe('who may change them', () => {
 });
 
 describe('the rules behind the page', () => {
-  const row = (id: string, active = true) => ({ key: id || 'new', id, employee: null, active });
+  const row = (id: string, active = true) => ({ key: id || 'new', id, employee: null, active, canDecide: true });
   it('moves a row and leaves the order of the others', () => {
     expect(moved(['a', 'b', 'c', 'd'], 0, 2)).toEqual(['b', 'c', 'a', 'd']);
     expect(moved(['a', 'b', 'c', 'd'], 3, 0)).toEqual(['d', 'a', 'b', 'c']);
@@ -326,10 +376,11 @@ describe('the rules behind the page', () => {
     expect(managerProblems(saved, saved).size).toBe(0);
     expect(managerProblems([{ ...saved[0]!, role: 'RUN_EXECUTOR' }], saved).get('x')).toBe('gone');
   });
-  it('the order of managers is no change', () => {
+  it('the order of managers is a change: the server keeps it (q984-6)', () => {
     const [one, two] = [{ ...row('x'), role: 'RUN_VIEWER' as const }, { ...row('y'), role: 'RUN_VIEWER' as const }];
-    expect(sameManagers([one, two], [two, one])).toBe(true);
-    expect(sameManagers([one, two], [two, { ...one, role: 'RUN_EXECUTOR' }])).toBe(false);
+    expect(sameManagers([one, two], [two, one])).toBe(false);
+    expect(sameManagers([one, two], [{ ...one }, { ...two }])).toBe(true);
+    expect(sameManagers([one, two], [one, { ...two, role: 'RUN_EXECUTOR' }])).toBe(false);
   });
   it('finds the row a refusal names, and knows an answer that does not tell', () => {
     const failure = { kind: 'error' as const, code: 'VALIDATION_FAILED', requestId: null, details: [{ field: 'managers[1]', code: 'NOT_FOUND' }] };

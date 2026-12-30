@@ -5,6 +5,7 @@ import type { UserEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
+import { addPayGroup, placeInGroup, runGroupFields } from '@/mocks/payGroupsMock';
 import { approveRun, createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
@@ -165,6 +166,48 @@ describe('more than half of the wage', () => {
     await user.click(await sendButton());
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Yes, send for approval' }));
     await waitFor(() => expect(api.run.status).toBe('REVIEWED'));
+  });
+
+  it('the next month is created for the group of this run, not for the main one (q988-1)', async () => {
+    const api = await setup();
+    await api.tooMuch(10_000);
+    const group = addPayGroup(api.db, { legal_entity_id: api.run.legal_entity_id, name_ar: 'عمال المصنع', name_en: 'Factory workers' });
+    // The run and everybody it pays belong to the other group.
+    Object.assign(api.run, runGroupFields(api.db, api.run.legal_entity_id, group));
+    for (const { employee_id: id } of api.db.payslips.get(api.run.id)!) placeInGroup(api.db, id, group, MONTH);
+    const { user } = api.show();
+    await user.click(within(await stops(user)).getByRole('button', { name: /^Split or move/ }));
+    const dialog = within(await screen.findByRole('dialog', { name: /^Split or move/ }));
+    await user.click(await dialog.findByRole('button', { name: /^Create/ }));
+    await user.click(await dialog.findByRole('button', { name: 'Split the entry' }));
+    expect(await screen.findByText(/was split, and the rest is in/)).toBeVisible();
+    const made = api.db.runs.filter((one) => one.month === shiftMonth(MONTH, 1) && one.legal_entity_id === api.run.legal_entity_id);
+    expect(made.map((one) => one.pay_group_id)).toEqual([group.id]);
+  });
+
+  it('a group with a month never run says which month comes first, and creates nothing', async () => {
+    const api = await setup();
+    await api.tooMuch(10_000);
+    const group = addPayGroup(api.db, { legal_entity_id: api.run.legal_entity_id, name_ar: 'عمال المصنع' });
+    Object.assign(api.run, runGroupFields(api.db, api.run.legal_entity_id, group));
+    placeInGroup(api.db, api.person.id, group, shiftMonth(MONTH, -2));
+    const { user } = api.show();
+    await user.click(within(await stops(user)).getByRole('button', { name: /^Split or move/ }));
+    const dialog = within(await screen.findByRole('dialog', { name: /^Split or move/ }));
+    const before = api.db.runs.length;
+    await user.click(await dialog.findByRole('button', { name: /^Create/ }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent(/^The run was not created: the group has employees in .+ without a run of that month\./);
+    expect(api.db.runs).toHaveLength(before);
+  });
+
+  it('a refused new run says that the run was not created, nothing about amounts', async () => {
+    const api = await setup({ extra: [http.post('*/v1/payroll/pay-groups/:id/runs', () => HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'x', request_id: 'r', details: [] } }, { status: 403 }))] });
+    await api.tooMuch(10_000);
+    const { user } = api.show();
+    await user.click(within(await stops(user)).getByRole('button', { name: /^Split or move/ }));
+    const dialog = within(await screen.findByRole('dialog', { name: /^Split or move/ }));
+    await user.click(await dialog.findByRole('button', { name: /^Create/ }));
+    expect(await dialog.findByText('The run was not created: you may not create a run for this group.')).toBeVisible();
   });
 
   it('the second step fails: it says so, and finishing does not enter the rest twice', async () => {
