@@ -1202,7 +1202,7 @@ async fn nobody_gives_a_right_he_does_not_have() {
     let page = read(&w, &w.owner, a).await.unwrap();
     assert_eq!(
         page.managers.iter().map(|m| m.active).collect::<Vec<_>>(),
-        [false, true]
+        [true, false]
     );
     let b = group(&w, "د").await;
     let answer = managers_by(&w, &w.owner, b, &[(&two, GroupRole::RunViewer)], 1).await;

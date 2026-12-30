@@ -114,6 +114,10 @@ Missing server parts, field by field: `reports/issues/2026-12-30_pay-group-setti
     day divisor printed on the payslip (`work_days.rs`). These must take the basis of the run they correct.
   - Then money tests for February, 30 and 31 days, and `OFFERED_DAY_BASES` gets the second value.
 
+- [x] 6. From the review of #984: q984-1 a new hire who only fills his file is no manager or approver (code, database trigger, candidates);
+  q984-2 who may not open approval requests is refused as approver (`CANNOT_DECIDE`, as when a step is handed over) and marked `can_decide: false`;
+  q984-6 managers stay in the order saved.
+
 **What the cut-off day (T-0250 S2) needs, not built here:**
 1. An attendance window per group: today a run and its confirmed sheet are one calendar month of a legal entity. The sheet must be
    confirmed and read by date range, also over two months, with two groups of one legal entity having different windows.
