@@ -1152,7 +1152,10 @@ pub(crate) async fn stored_item(
                 .ok_or_else(|| invalid("code", "NOT_FOUND"))?;
             (code, Some(name_ar), name_en)
         }
-        EntryItem::Code(code) => (code, None, None),
+        EntryItem::Code(code) => {
+            entry_names::refuse_stopped_type(tx, kind, &code).await?;
+            (code, None, None)
+        }
     })
 }
 
@@ -1542,6 +1545,8 @@ pub async fn update_entry_from(
                 .ok_or_else(|| invalid("code", "NOT_FOUND"))?;
             (code, Some(name_ar), name_en)
         }
+        // So does one of a ready type the company switched off (T-0280 S2).
+        EntryItem::Code(code) if code == stored.code => (code, None, None),
         item => stored_item(&mut tx, caller, stored.kind, item).await?,
     };
     let same_pay = stored.code == code
@@ -2013,14 +2018,7 @@ pub(crate) async fn months_of(
     month_read
         .leave_as_confirmed(module, tx, &mut unpaid, &mut sick)
         .await?;
-    let last_days: Vec<(Uuid, NaiveDate)> = employees
-        .iter()
-        // As the contract's own pay (`people::payroll::employees_for_period`): never one that starts after his contract (q970-10).
-        .map(|e| {
-            let ends = [e.end_date, e.contract_end].into_iter().flatten();
-            (e.id, ends.fold(to, NaiveDate::min))
-        })
-        .collect();
+    let last_days = crate::components::last_paid_days(&employees, to);
     let recurring = crate::components::recurring_on(tx, &last_days).await?;
     let mut people = Vec::with_capacity(employees.len());
     for employee in employees {
@@ -2087,6 +2085,7 @@ pub(crate) async fn months_of(
             attendance: None,
             deduction_limit: None,
             sources: Vec::new(),
+            component_names: Vec::new(),
         };
         let work_days_per_week = own_work_days
             .get(&employee.id)
@@ -2181,6 +2180,7 @@ pub(crate) async fn calculate_up_to(
     let mut entries = entries_of(tx, run_id).await?;
     use_current_names(tx, entries.iter_mut()).await?;
     let free_names = free_names_of(&entries);
+    let allowance_names = crate::components::current_names(tx).await?;
     let Months {
         people: mut prepared,
         attendance: month_read,
@@ -2371,6 +2371,12 @@ pub(crate) async fn calculate_up_to(
                 (Vec::new(), None)
             }
             Some(mut month) => {
+                let paid: BTreeSet<&String> =
+                    month.recurring.iter().map(|(code, _)| code).collect();
+                facts.component_names = paid
+                    .into_iter()
+                    .filter_map(|code| allowance_names.get(code).cloned())
+                    .collect();
                 facts.sources = held_sources(&loans, &penalties, &damage);
                 month.deductions.extend(loans.lines);
                 month.deductions.extend(penalties.lines);

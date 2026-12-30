@@ -1,0 +1,1092 @@
+//! The pay items of the company in one list (T-0280 S2, migration 0129): its allowances, additions and deductions with two
+//! names, a description, on or off and the way they are worked out; add, change, delete.
+//!
+//! One list, one store per kind:
+//! - ALLOWANCE: `payroll_allowances`. The amounts are on the employees' rows (`payroll_pay_components`, [`crate::components`]),
+//!   which point to their item. The contract's basic, housing and other allowances come first and are changed in the contract.
+//! - ADDITION / DEDUCTION: the company's names (`payroll_entry_names`, [`crate::company_names`]), and the ready types of
+//!   [`crate::entry_names`] with what the company changed about them (`payroll_ready_entry_types`).
+//!
+//! **Off.** An item that is off is offered nowhere and refused for a new entry, or for one more employee (`NAME_STOPPED`). It
+//! cannot be switched off while an open run has an amount of it (409 [`IN_OPEN_RUN`]), so this never changes an entry or an
+//! amount. A run that was sent or locked keeps its entries, also when it is returned. An employee who has the allowance keeps it,
+//! and is paid it, until it is ended in his salary.
+//!
+//! **Names.** A calculation writes the allowance names of the day on the payslip (`PayslipFacts::component_names`), as it does
+//! with typed names. A rename marks the calculated open runs that use the item; what was sent or locked never changes.
+//!
+//! Rights: read `payroll.run.read`, change `payroll.component.manage`. Changes are audited with the old and the new values; of
+//! HR's note on a legal basis only that it changed. Nothing of it is logged.
+//!
+//! Lock order: allowance codes, open runs, the item.
+
+use std::collections::BTreeMap;
+
+use access::Caller;
+use audit::{Action, Actor, AuditEvent, RequestMeta};
+use chrono::{DateTime, NaiveDate, Utc};
+use db::TenantTx;
+use kernel::{AppError, Timestamp};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::company_names::{
+    self, CompanyEntryNamePatch, DeductionBasis, MAX_BASIS_NOTE, lock_names, lock_open_runs,
+};
+use crate::components::{
+    self, Known, READY_ALLOWANCES, allowance_key, fresh_code, hold_allowance_codes, name_problem,
+};
+use crate::entry_names::{self, EntryItem, clean, item_of, label, listed, match_key};
+use crate::name_join::is_joined;
+use crate::open_differences::month_text;
+use crate::runs::{EntryKind, RunStatus, load};
+use crate::salary::may_change_allowances;
+use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, conflict, field_error, invalid, query_failed};
+
+pub const PAY_ITEM_CREATED: Action = Action::new("payroll.pay_item.create");
+pub const PAY_ITEM_UPDATED: Action = Action::new("payroll.pay_item.update");
+pub const PAY_ITEM_DELETED: Action = Action::new("payroll.pay_item.delete");
+
+/// 409 detail code (field `stopped`): an open run has an amount of the item. One more detail for each such run: field
+/// `open_run:<run id>`, code = its month (`YYYY-MM`).
+pub const IN_OPEN_RUN: &str = "IN_OPEN_RUN";
+
+/// Longest description, in characters (migration 0129 CHECK).
+const MAX_DESCRIPTION: usize = 500;
+/// The contract's own allowances, as the calculation codes them.
+const CONTRACT_ITEMS: [&str; 3] = ["BASIC", "HOUSING", "OTHER"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PayItemKind {
+    /// Paid every month, written in the employee's salary.
+    Allowance,
+    /// Of one month, entered in its run.
+    Addition,
+    /// As ADDITION.
+    Deduction,
+}
+
+impl PayItemKind {
+    const ALL: [PayItemKind; 3] = [
+        PayItemKind::Allowance,
+        PayItemKind::Addition,
+        PayItemKind::Deduction,
+    ];
+
+    const fn entry(self) -> Option<EntryKind> {
+        match self {
+            PayItemKind::Allowance => None,
+            PayItemKind::Addition => Some(EntryKind::Addition),
+            PayItemKind::Deduction => Some(EntryKind::Deduction),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PayItemSource {
+    /// Part of every contract: read only here.
+    Contract,
+    /// Every company has it: never deleted. An allowance can be renamed, a type of addition or deduction not.
+    Ready,
+    /// Added by the company.
+    Company,
+}
+
+/// How the amount comes about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PayItemCalculation {
+    /// An amount entered per employee.
+    FixedAmount,
+}
+
+/// An open run with an amount of the item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayItemOpenRun {
+    pub run_id: Uuid,
+    /// `YYYY-MM`.
+    #[cfg_attr(feature = "openapi", schema(pattern = r"^\d{4}-\d{2}$"))]
+    pub month: String,
+    pub status: RunStatus,
+    /// How many people have it there.
+    pub employee_count: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayItem {
+    pub kind: PayItemKind,
+    /// Its line code, unique within its kind; never changes, also when the name does.
+    pub code: String,
+    pub source: PayItemSource,
+    pub name_ar: String,
+    /// Null: no English name, the Arabic one is shown.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub name_en: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub description: Option<String>,
+    pub calculation: PayItemCalculation,
+    /// Since when it is off. Null: in use.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub stopped_at: Option<Timestamp>,
+    /// Sent back as `expected_version`. 0: nothing was changed about a ready item yet (and for CONTRACT, always).
+    pub version: i32,
+    /// ADDITION, DEDUCTION: the entries in all runs. ALLOWANCE: how often it was written for an employee, ended ones too.
+    /// CONTRACT: 0, not counted.
+    pub use_count: i64,
+    /// ALLOWANCE: the employees who have it today or from a later day on. Null for the other kinds and CONTRACT.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub employee_count: Option<i64>,
+    /// ADDITION, DEDUCTION: the newest payroll month with an entry (`YYYY-MM`). Null: none, or an ALLOWANCE.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub last_month: Option<String>,
+    /// The runs that are not sent yet and have an amount of it, by month: while there is one, it cannot be switched off.
+    pub open_runs: Vec<PayItemOpenRun>,
+    /// The code of the name that took this one over (`/v1/payroll/company-entry-names/{code}/join`): it is off for good.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub joined_into: Option<String>,
+    /// DEDUCTION of the company: what allows it, as HR recorded it. Null: not recorded, and for every other item.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub legal_basis: Option<DeductionBasis>,
+    /// HR's own words to it; null also for a caller who may not change items.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub legal_basis_note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayItemList {
+    /// Allowances, additions, deductions; in each those of the contract, the ready ones, then the company's by Arabic name.
+    pub items: Vec<PayItem>,
+    /// The caller may add, change and delete.
+    pub may_change: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PayItemInput {
+    pub kind: PayItemKind,
+    /// ALLOWANCE 1–100 characters, the others 1–60; not the name of a line the calculation writes (RESERVED_NAME).
+    pub name_ar: String,
+    /// Optional, same limits.
+    #[serde(default)]
+    pub name_en: Option<String>,
+    /// Up to 500 characters.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// What allows the deduction (Labor Law Art. 92): needed for a DEDUCTION (REQUIRED), NOT_ALLOWED for the others.
+    #[serde(default)]
+    pub legal_basis: Option<DeductionBasis>,
+    /// Up to 500 characters, only with a legal basis. For HR only.
+    #[serde(default)]
+    pub legal_basis_note: Option<String>,
+}
+
+/// What changes; a field that is not sent stays as it is.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PayItemPatch {
+    /// The `version` that was read.
+    pub expected_version: i32,
+    /// As for a new item. NOT_ALLOWED for a ready type of addition or deduction, as `name_en`.
+    #[serde(default)]
+    pub name_ar: Option<String>,
+    /// An empty text removes it.
+    #[serde(default)]
+    pub name_en: Option<String>,
+    /// An empty text removes it.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// true: switch it off; false: use it again.
+    #[serde(default)]
+    pub stopped: Option<bool>,
+    /// A deduction of the company only. It can be changed, not taken away.
+    #[serde(default)]
+    pub legal_basis: Option<DeductionBasis>,
+    /// Only with a legal basis; an empty text removes it.
+    #[serde(default)]
+    pub legal_basis_note: Option<String>,
+}
+
+type OpenUse = BTreeMap<(PayItemKind, String), Vec<PayItemOpenRun>>;
+
+/// Needs `payroll.run.read`. `kind`: only the items of this kind.
+pub async fn list(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    kind: Option<PayItemKind>,
+) -> Result<PayItemList, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_READ).await?;
+    let may_change = may_change_allowances(&mut tx, caller).await?;
+    let mut items = Vec::new();
+    for one in PayItemKind::ALL {
+        if kind.is_none_or(|kind| kind == one) {
+            items.extend(items_of(module, &mut tx, one).await?);
+        }
+    }
+    tx.commit().await?;
+    if !may_change {
+        for item in &mut items {
+            item.legal_basis_note = None;
+        }
+    }
+    Ok(PayItemList { items, may_change })
+}
+
+/// Needs `payroll.component.manage`. Refusals: 400 `name_ar` / `name_en` REQUIRED, INVALID_VALUE, TOO_LONG, RESERVED_NAME;
+/// `description`, `legal_basis_note` TOO_LONG; `legal_basis` REQUIRED or NOT_ALLOWED. 409 `name_ar` NAME_TAKEN (the company has
+/// the name in this kind, in any spelling, maybe switched off) or LISTED_NAME (a ready type has it). Audited.
+pub async fn create(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    input: &PayItemInput,
+) -> Result<PayItem, AppError> {
+    let mut tx = begin_change(module, caller).await?;
+    let description = text_of(input.description.as_deref(), "description", MAX_DESCRIPTION)?;
+    let note = text_of(
+        input.legal_basis_note.as_deref(),
+        "legal_basis_note",
+        MAX_BASIS_NOTE,
+    )?;
+    match (input.kind, input.legal_basis) {
+        (PayItemKind::Deduction, None) => return Err(invalid("legal_basis", "REQUIRED")),
+        (PayItemKind::Deduction, Some(_)) => {}
+        (_, None) if note.is_none() => {}
+        _ => return Err(invalid("legal_basis", "NOT_ALLOWED")),
+    }
+    hold_allowance_codes(&mut tx).await?;
+    let code = match input.kind.entry() {
+        None => {
+            let (name_ar, name_en) = allowance_names(&input.name_ar, input.name_en.as_deref())?;
+            let items = items_of(module, &mut tx, PayItemKind::Allowance).await?;
+            refuse_taken(&items, None, &name_ar)?;
+            let known: Vec<Known> = components::known_allowances(&mut tx).await?;
+            let code = fresh_code(&name_ar, &known);
+            sqlx::query(
+                "INSERT INTO payroll_allowances (tenant_id, code, name_ar, name_en, description, \
+                 created_by_membership_id) VALUES ($1, $2, $3, $4, $5, $6)",
+            )
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(&code)
+            .bind(&name_ar)
+            .bind(&name_en)
+            .bind(&description)
+            .bind(caller.principal.membership_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(query_failed("insert allowance"))?;
+            code
+        }
+        Some(kind) => {
+            let name = item_of(kind, None, Some(&input.name_ar), input.name_en.as_deref())
+                .map_err(AppError::validation)?;
+            let EntryItem::Name { name_ar, name_en } = name else {
+                return Err(conflict(
+                    "This is the name of a type every company has.",
+                    "name_ar",
+                    "LISTED_NAME",
+                ));
+            };
+            let taken: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM payroll_entry_names \
+                 WHERE tenant_id = $1 AND kind = $2 AND match_key = $3)",
+            )
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(kind.db_value())
+            .bind(match_key(&name_ar))
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(query_failed("look for the name of a pay item"))?;
+            if taken {
+                return Err(name_taken());
+            }
+            let by = caller.principal.membership_id;
+            let (code, _, _) =
+                entry_names::remember(&mut tx, kind, &name_ar, name_en.as_deref(), by).await?;
+            sqlx::query(
+                "UPDATE payroll_entry_names SET description = $3, legal_basis = $4, legal_basis_note = $5 \
+                 WHERE tenant_id = $1 AND code = $2",
+            )
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(&code)
+            .bind(&description)
+            .bind(input.legal_basis.map(DeductionBasis::db_value))
+            .bind(&note)
+            .execute(&mut *tx)
+            .await
+            .map_err(query_failed("complete a new pay item"))?;
+            code
+        }
+    };
+    let created = item(module, &mut tx, input.kind, &code).await?;
+    let event = (PAY_ITEM_CREATED, None, Some(shown(&created)));
+    record(&mut tx, caller, meta, &created, event).await?;
+    tx.commit().await?;
+    Ok(created)
+}
+
+/// Needs `payroll.component.manage`. 404 unknown item; 400 as [`create`]; 409 `code` CONTRACT_ITEM or NAME_JOINED,
+/// `expected_version` STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME, `stopped` [`IN_OPEN_RUN`]. Audited.
+pub async fn update(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    kind: PayItemKind,
+    code: &str,
+    patch: &PayItemPatch,
+) -> Result<PayItem, AppError> {
+    let mut tx = begin_change(module, caller).await?;
+    let before = hold(module, &mut tx, kind, code, patch.expected_version).await?;
+    let wanted = Wanted::of(&before, patch)?;
+    if wanted.stopped && before.stopped_at.is_none() {
+        refuse_in_open_run(&before)?;
+    }
+    let ready_type = before.source == PayItemSource::Ready && kind != PayItemKind::Allowance;
+    let changed = match kind.entry() {
+        None => change_allowance(module, &mut tx, caller, &before, &wanted, patch).await?,
+        Some(_) if ready_type => {
+            if patch.name_ar.is_some() || patch.name_en.is_some() {
+                return Err(invalid("name_ar", "NOT_ALLOWED"));
+            }
+            if patch.legal_basis.is_some() || patch.legal_basis_note.is_some() {
+                return Err(invalid("legal_basis", "NOT_ALLOWED"));
+            }
+            change_ready_type(&mut tx, caller, &before, &wanted).await?
+        }
+        Some(_) => change_name(&mut tx, &before, &wanted, patch).await?,
+    };
+    if !changed {
+        return Ok(before);
+    }
+    let after = item(module, &mut tx, kind, code).await?;
+    let (old, mut new) = (shown(&before), shown(&after));
+    if before.legal_basis_note != after.legal_basis_note {
+        new["legal_basis_note_changed"] = json!(true);
+    }
+    let event = (PAY_ITEM_UPDATED, Some(old), Some(new));
+    record(&mut tx, caller, meta, &after, event).await?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+/// Needs `payroll.component.manage`. Deletes an item nobody ever used. 404 unknown item; 409 `code` CONTRACT_ITEM,
+/// READY_ITEM, NAME_JOINED or ITEM_USED (switch it off instead), `expected_version` STALE_VERSION. Audited.
+pub async fn delete(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    kind: PayItemKind,
+    code: &str,
+    expected_version: i32,
+) -> Result<(), AppError> {
+    let mut tx = begin_change(module, caller).await?;
+    let before = hold(module, &mut tx, kind, code, expected_version).await?;
+    if before.source == PayItemSource::Ready {
+        return Err(conflict(
+            "Every company has this item. Switch it off instead.",
+            "code",
+            "READY_ITEM",
+        ));
+    }
+    // An allowance whose employee row was deleted can still stand on payslips.
+    let on_payslips = kind == PayItemKind::Allowance && on_a_payslip(&mut tx, code).await?;
+    if before.use_count > 0 || on_payslips {
+        return Err(used());
+    }
+    let id = id_of(&mut tx, &before).await?;
+    let query = match kind {
+        PayItemKind::Allowance => {
+            sqlx::query("DELETE FROM payroll_allowances WHERE tenant_id = $1 AND code = $2")
+        }
+        _ => sqlx::query("DELETE FROM payroll_entry_names WHERE tenant_id = $1 AND code = $2"),
+    };
+    query
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(code)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| {
+            // The database's own word on it: used meanwhile, or another name was joined into this one.
+            let held = error
+                .as_database_error()
+                .is_some_and(|e| e.code().as_deref() == Some("23503"));
+            if held {
+                used()
+            } else {
+                query_failed("delete pay item")(error)
+            }
+        })?;
+    write_audit(
+        &mut tx,
+        caller,
+        meta,
+        id,
+        (PAY_ITEM_DELETED, Some(shown(&before)), None),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+// --- changes -------------------------------------------------------------------------------------
+
+async fn begin_change(module: &Payroll, caller: &Caller<'_>) -> Result<TenantTx, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, COMPONENT_MANAGE).await?;
+    Ok(tx)
+}
+
+/// The item as it stands, held with every open run until this transaction ends: no entry is added and nothing is
+/// calculated or written into a salary meanwhile.
+async fn hold(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    kind: PayItemKind,
+    code: &str,
+    expected_version: i32,
+) -> Result<PayItem, AppError> {
+    hold_allowance_codes(tx).await?;
+    lock_open_runs(tx).await?;
+    if kind != PayItemKind::Allowance {
+        lock_names(tx, &[code]).await?;
+    }
+    let item = item(module, tx, kind, code).await?;
+    if item.source == PayItemSource::Contract {
+        return Err(conflict(
+            "This allowance belongs to the contract and is changed there.",
+            "code",
+            "CONTRACT_ITEM",
+        ));
+    }
+    if item.joined_into.is_some() {
+        return Err(is_joined("code"));
+    }
+    if item.version != expected_version {
+        return Err(conflict(
+            "Somebody else changed this item. Read it again.",
+            "expected_version",
+            "STALE_VERSION",
+        ));
+    }
+    Ok(item)
+}
+
+/// The state and the description after a change.
+struct Wanted {
+    description: Option<String>,
+    stopped: bool,
+    /// One of the two differs.
+    differs: bool,
+}
+
+impl Wanted {
+    fn of(before: &PayItem, patch: &PayItemPatch) -> Result<Self, AppError> {
+        let description = match patch.description.as_deref() {
+            Some(text) => text_of(Some(text), "description", MAX_DESCRIPTION)?,
+            None => before.description.clone(),
+        };
+        let was = before.stopped_at.is_some();
+        let stopped = patch.stopped.unwrap_or(was);
+        Ok(Wanted {
+            differs: description != before.description || stopped != was,
+            description,
+            stopped,
+        })
+    }
+}
+
+fn refuse_in_open_run(item: &PayItem) -> Result<(), AppError> {
+    if item.open_runs.is_empty() {
+        return Ok(());
+    }
+    let mut error = conflict(
+        "A run that was not sent yet has an amount of this item. Take it out there, or wait until the run is sent.",
+        "stopped",
+        IN_OPEN_RUN,
+    );
+    error.details.extend(
+        item.open_runs
+            .iter()
+            .map(|run| field_error(format!("open_run:{}", run.run_id), &run.month)),
+    );
+    Err(error)
+}
+
+/// Writes an allowance; false when nothing differs.
+async fn change_allowance(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    before: &PayItem,
+    wanted: &Wanted,
+    patch: &PayItemPatch,
+) -> Result<bool, AppError> {
+    if patch.legal_basis.is_some() || patch.legal_basis_note.is_some() {
+        return Err(invalid("legal_basis", "NOT_ALLOWED"));
+    }
+    let (mut name_ar, mut name_en) = (before.name_ar.clone(), before.name_en.clone());
+    if patch.name_ar.is_some() || patch.name_en.is_some() {
+        let ar = patch.name_ar.as_deref().unwrap_or(&before.name_ar);
+        let en = patch.name_en.as_deref().or(before.name_en.as_deref());
+        (name_ar, name_en) = allowance_names(ar, en)?;
+    }
+    let renamed = name_ar != before.name_ar || name_en != before.name_en;
+    if !renamed && !wanted.differs {
+        return Ok(false);
+    }
+    if name_ar != before.name_ar {
+        let items = items_of(module, tx, PayItemKind::Allowance).await?;
+        refuse_taken(&items, Some(&before.code), &name_ar)?;
+    }
+    sqlx::query(
+        "INSERT INTO payroll_allowances AS a (tenant_id, code, name_ar, name_en, description, stopped_at, \
+         created_by_membership_id) VALUES ($1, $2, $3, $4, $5, CASE WHEN $6 THEN now() END, $7) \
+         ON CONFLICT (tenant_id, code) DO UPDATE SET \
+             name_ar = EXCLUDED.name_ar, name_en = EXCLUDED.name_en, description = EXCLUDED.description, \
+             stopped_at = CASE WHEN $6 THEN COALESCE(a.stopped_at, now()) END",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&before.code)
+    .bind(&name_ar)
+    .bind(&name_en)
+    .bind(&wanted.description)
+    .bind(wanted.stopped)
+    .bind(caller.principal.membership_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("write allowance"))?;
+    if renamed {
+        let runs: Vec<Uuid> = before.open_runs.iter().map(|run| run.run_id).collect();
+        sqlx::query(
+            "UPDATE payroll_runs SET needs_recalculation = true \
+             WHERE tenant_id = $1 AND id = ANY($2) AND status = 'CALCULATED' AND NOT needs_recalculation",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(&runs)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("mark runs for recalculation"))?;
+    }
+    Ok(true)
+}
+
+/// Writes the state and the description of a ready type; false when neither differs.
+async fn change_ready_type(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    before: &PayItem,
+    wanted: &Wanted,
+) -> Result<bool, AppError> {
+    if !wanted.differs {
+        return Ok(false);
+    }
+    sqlx::query(
+        "INSERT INTO payroll_ready_entry_types AS t (tenant_id, kind, code, description, stopped_at, \
+         created_by_membership_id) VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN now() END, $6) \
+         ON CONFLICT (tenant_id, kind, code) DO UPDATE SET description = EXCLUDED.description, \
+             stopped_at = CASE WHEN $5 THEN COALESCE(t.stopped_at, now()) END",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(before.kind.entry().map(EntryKind::db_value))
+    .bind(&before.code)
+    .bind(&wanted.description)
+    .bind(wanted.stopped)
+    .bind(caller.principal.membership_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("write ready type"))?;
+    Ok(true)
+}
+
+/// Writes a name of the company by the rules of [`crate::company_names`]; false when nothing differs.
+async fn change_name(
+    tx: &mut TenantTx,
+    before: &PayItem,
+    wanted: &Wanted,
+    patch: &PayItemPatch,
+) -> Result<bool, AppError> {
+    let name = company_names::one(tx, &before.code)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    let of_name = CompanyEntryNamePatch {
+        name_ar: patch.name_ar.clone(),
+        name_en: patch.name_en.clone(),
+        stopped: patch.stopped,
+        legal_basis: patch.legal_basis.map(Some),
+        legal_basis_note: patch.legal_basis_note.clone(),
+    };
+    let written = company_names::change_in(tx, &name, &of_name).await?;
+    if wanted.description != before.description {
+        sqlx::query(
+            "UPDATE payroll_entry_names SET description = $3 WHERE tenant_id = $1 AND code = $2",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(&before.code)
+        .bind(&wanted.description)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("describe a pay item"))?;
+        return Ok(true);
+    }
+    Ok(written.is_some())
+}
+
+// --- checks --------------------------------------------------------------------------------------
+
+/// Trimmed, `None` when nothing is left.
+fn text_of(text: Option<&str>, field: &str, most: usize) -> Result<Option<String>, AppError> {
+    let text = text.map(str::trim).unwrap_or_default();
+    if text.chars().count() > most {
+        return Err(invalid(field, "TOO_LONG"));
+    }
+    // PostgreSQL stores no NUL character.
+    if text.contains('\0') {
+        return Err(invalid(field, "INVALID_VALUE"));
+    }
+    Ok((!text.is_empty()).then(|| text.to_owned()))
+}
+
+/// The names of an allowance as they are stored.
+fn allowance_names(
+    name_ar: &str,
+    name_en: Option<&str>,
+) -> Result<(String, Option<String>), AppError> {
+    let name_ar = clean(name_ar);
+    let name_en = name_en.map(clean).filter(|name| !name.is_empty());
+    let mut problems = Vec::new();
+    if name_ar.is_empty() {
+        problems.push(field_error("name_ar", "REQUIRED"));
+    }
+    for (field, name) in [("name_ar", Some(&name_ar)), ("name_en", name_en.as_ref())] {
+        let Some(name) = name.filter(|name| !name.is_empty()) else {
+            continue;
+        };
+        let problem = if name.chars().count() > 100 {
+            Some("TOO_LONG")
+        } else if !match_key(name).chars().any(char::is_alphanumeric) {
+            Some("INVALID_VALUE")
+        } else {
+            name_problem(name)
+        };
+        problems.extend(problem.map(|code| field_error(field, code)));
+    }
+    if problems.is_empty() {
+        Ok((name_ar, name_en))
+    } else {
+        Err(AppError::validation(problems))
+    }
+}
+
+fn name_taken() -> AppError {
+    conflict(
+        "The company already has this name; it may be switched off.",
+        "name_ar",
+        "NAME_TAKEN",
+    )
+}
+
+fn used() -> AppError {
+    conflict(
+        "This item was used. Switch it off instead of deleting it.",
+        "code",
+        "ITEM_USED",
+    )
+}
+
+/// 409 when another allowance than `own` has this name, with or without the Arabic article.
+fn refuse_taken(items: &[PayItem], own: Option<&str>, name_ar: &str) -> Result<(), AppError> {
+    let key = allowance_key(name_ar);
+    let taken = items
+        .iter()
+        .any(|item| Some(item.code.as_str()) != own && allowance_key(&item.name_ar) == key);
+    if taken { Err(name_taken()) } else { Ok(()) }
+}
+
+async fn on_a_payslip(tx: &mut TenantTx, code: &str) -> Result<bool, AppError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM payroll_payslips \
+         WHERE tenant_id = $1 AND lines @> jsonb_build_array(jsonb_build_object('code', $2::text)))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(code)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("look for an allowance on payslips"))
+}
+
+// --- audit ---------------------------------------------------------------------------------------
+
+/// What the audit keeps of an item. HR's note is left out: free text about what allows a deduction.
+fn shown(item: &PayItem) -> Value {
+    json!({
+        "kind": item.kind, "code": item.code, "name_ar": item.name_ar, "name_en": item.name_en,
+        "description": item.description, "stopped": item.stopped_at.is_some(), "legal_basis": item.legal_basis,
+    })
+}
+
+type Event = (Action, Option<Value>, Option<Value>);
+
+async fn record(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    item: &PayItem,
+    event: Event,
+) -> Result<(), AppError> {
+    let id = id_of(tx, item).await?;
+    write_audit(tx, caller, meta, id, event).await
+}
+
+async fn write_audit(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    (action, before, after): Event,
+) -> Result<(), AppError> {
+    audit::record(
+        tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action,
+            entity_type: "payroll_pay_item",
+            entity_id: Some(id),
+            before,
+            after,
+        },
+    )
+    .await
+}
+
+/// The id of the item's row.
+async fn id_of(tx: &mut TenantTx, item: &PayItem) -> Result<Uuid, AppError> {
+    let query = match (item.kind, item.source) {
+        (PayItemKind::Allowance, _) => sqlx::query_scalar(
+            "SELECT id FROM payroll_allowances WHERE tenant_id = $1 AND code = $2 AND $3::text IS NULL",
+        ),
+        (_, PayItemSource::Ready) => sqlx::query_scalar(
+            "SELECT id FROM payroll_ready_entry_types WHERE tenant_id = $1 AND code = $2 AND kind = $3",
+        ),
+        _ => sqlx::query_scalar(
+            "SELECT id FROM payroll_entry_names WHERE tenant_id = $1 AND code = $2 AND kind = $3",
+        ),
+    };
+    query
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(&item.code)
+        .bind(item.kind.entry().map(EntryKind::db_value))
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(query_failed("find the id of a pay item"))
+}
+
+// --- reading -------------------------------------------------------------------------------------
+
+async fn item(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    kind: PayItemKind,
+    code: &str,
+) -> Result<PayItem, AppError> {
+    items_of(module, tx, kind)
+        .await?
+        .into_iter()
+        .find(|item| item.code == code)
+        .ok_or_else(AppError::not_found)
+}
+
+async fn items_of(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    kind: PayItemKind,
+) -> Result<Vec<PayItem>, AppError> {
+    let mut open = open_use(tx, kind).await?;
+    let mut items = match kind.entry() {
+        None => allowances(tx, module.today()).await?,
+        Some(entry) => {
+            let mut items = ready_types(tx, kind, entry).await?;
+            items.extend(company_items(tx, kind, entry).await?);
+            items
+        }
+    };
+    for item in &mut items {
+        if let Some(runs) = open.remove(&(kind, item.code.clone())) {
+            item.open_runs = runs;
+        }
+    }
+    Ok(items)
+}
+
+fn blank(kind: PayItemKind, source: PayItemSource, code: &str, name_ar: &str) -> PayItem {
+    PayItem {
+        kind,
+        code: code.to_owned(),
+        source,
+        name_ar: name_ar.to_owned(),
+        name_en: None,
+        description: None,
+        calculation: PayItemCalculation::FixedAmount,
+        stopped_at: None,
+        version: 0,
+        use_count: 0,
+        employee_count: None,
+        last_month: None,
+        open_runs: Vec::new(),
+        joined_into: None,
+        legal_basis: None,
+        legal_basis_note: None,
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct AllowanceRow {
+    code: String,
+    name_ar: String,
+    name_en: Option<String>,
+    description: Option<String>,
+    stopped_at: Option<DateTime<Utc>>,
+    version: i32,
+    use_count: i64,
+    employee_count: i64,
+}
+
+async fn allowances(tx: &mut TenantTx, today: NaiveDate) -> Result<Vec<PayItem>, AppError> {
+    let rows: Vec<AllowanceRow> = sqlx::query_as(
+        "SELECT a.code, a.name_ar, a.name_en, a.description, a.stopped_at, a.version, count(c.id) AS use_count, \
+                count(DISTINCT c.employee_id) FILTER (WHERE c.effective_to IS NULL OR c.effective_to >= $2) \
+                    AS employee_count \
+         FROM payroll_allowances a \
+         LEFT JOIN payroll_pay_components c ON c.tenant_id = a.tenant_id AND c.code = a.code \
+         WHERE a.tenant_id = $1 GROUP BY a.id ORDER BY a.name_ar, a.code",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(today)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list allowances"))?;
+    let kind = PayItemKind::Allowance;
+    let mut items: Vec<PayItem> = CONTRACT_ITEMS
+        .iter()
+        .filter_map(|code| label(code).map(|names| (code, names)))
+        .map(|(code, (ar, en))| PayItem {
+            name_en: Some(en.to_owned()),
+            ..blank(kind, PayItemSource::Contract, code, ar)
+        })
+        .collect();
+    let is_ready = |code: &str| READY_ALLOWANCES.iter().any(|(ready, _, _)| *ready == code);
+    let (stored_ready, own): (Vec<_>, Vec<_>) =
+        rows.into_iter().partition(|row| is_ready(&row.code));
+    let to_item = |row: AllowanceRow, source| PayItem {
+        name_en: row.name_en,
+        description: row.description,
+        stopped_at: row.stopped_at.map(Timestamp::from_datetime),
+        version: row.version,
+        use_count: row.use_count,
+        employee_count: Some(row.employee_count),
+        ..blank(kind, source, &row.code, &row.name_ar)
+    };
+    let mut stored: BTreeMap<String, AllowanceRow> = stored_ready
+        .into_iter()
+        .map(|row| (row.code.clone(), row))
+        .collect();
+    for (code, ar, en) in READY_ALLOWANCES {
+        if let Some(row) = stored.remove(code) {
+            items.push(to_item(row, PayItemSource::Ready));
+        } else if own
+            .iter()
+            .all(|row| allowance_key(&row.name_ar) != allowance_key(ar))
+        {
+            // Not touched yet. A company that has the name under a code of its own has that one instead.
+            items.push(PayItem {
+                name_en: Some(en.to_owned()),
+                employee_count: Some(0),
+                ..blank(kind, PayItemSource::Ready, code, ar)
+            });
+        }
+    }
+    items.extend(
+        own.into_iter()
+            .map(|row| to_item(row, PayItemSource::Company)),
+    );
+    Ok(items)
+}
+
+type ReadyRow = (
+    String,
+    Option<String>,
+    Option<DateTime<Utc>>,
+    Option<i32>,
+    i64,
+    Option<NaiveDate>,
+);
+
+async fn ready_types(
+    tx: &mut TenantTx,
+    kind: PayItemKind,
+    entry: EntryKind,
+) -> Result<Vec<PayItem>, AppError> {
+    let codes: Vec<&str> = listed(entry).to_vec();
+    let rows: Vec<ReadyRow> = sqlx::query_as(
+        "SELECT l.code, t.description, t.stopped_at, t.version, count(e.id), max(r.period_start) \
+         FROM UNNEST($3::text[]) AS l (code) \
+         LEFT JOIN payroll_ready_entry_types t ON t.tenant_id = $1 AND t.kind = $2 AND t.code = l.code \
+         LEFT JOIN payroll_run_entries e ON e.tenant_id = $1 AND e.kind = $2 AND e.code = l.code \
+         LEFT JOIN payroll_runs r ON r.tenant_id = e.tenant_id AND r.id = e.run_id \
+         GROUP BY l.code, t.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(entry.db_value())
+    .bind(&codes)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list ready types"))?;
+    let mut rows: BTreeMap<String, ReadyRow> =
+        rows.into_iter().map(|row| (row.0.clone(), row)).collect();
+    Ok(codes
+        .into_iter()
+        .filter_map(|code| {
+            let (ar, en) = label(code)?;
+            let (_, description, stopped_at, version, use_count, last) = rows.remove(code)?;
+            Some(PayItem {
+                name_en: Some(en.to_owned()),
+                description,
+                stopped_at: stopped_at.map(Timestamp::from_datetime),
+                version: version.unwrap_or(0),
+                use_count,
+                last_month: last.map(month_text),
+                ..blank(kind, PayItemSource::Ready, code, ar)
+            })
+        })
+        .collect())
+}
+
+#[derive(sqlx::FromRow)]
+struct NameRow {
+    code: String,
+    name_ar: String,
+    name_en: Option<String>,
+    description: Option<String>,
+    stopped_at: Option<DateTime<Utc>>,
+    version: i32,
+    joined_into: Option<String>,
+    legal_basis: Option<String>,
+    legal_basis_note: Option<String>,
+    use_count: i64,
+    last_month: Option<NaiveDate>,
+}
+
+async fn company_items(
+    tx: &mut TenantTx,
+    kind: PayItemKind,
+    entry: EntryKind,
+) -> Result<Vec<PayItem>, AppError> {
+    let rows: Vec<NameRow> = sqlx::query_as(
+        "SELECT n.code, n.name_ar, n.name_en, n.description, n.stopped_at, n.version, n.joined_into, n.legal_basis, \
+                n.legal_basis_note, count(e.id) AS use_count, max(r.period_start) AS last_month \
+         FROM payroll_entry_names n \
+         LEFT JOIN payroll_run_entries e ON e.tenant_id = n.tenant_id AND e.code = n.code \
+         LEFT JOIN payroll_runs r ON r.tenant_id = e.tenant_id AND r.id = e.run_id \
+         WHERE n.tenant_id = $1 AND n.kind = $2 GROUP BY n.id ORDER BY n.name_ar, n.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(entry.db_value())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list the company's additions and deductions"))?;
+    rows.into_iter()
+        .map(|row| {
+            let legal_basis = row
+                .legal_basis
+                .map(|basis| DeductionBasis::from_db(&basis).ok_or_else(AppError::internal))
+                .transpose()?;
+            Ok(PayItem {
+                name_en: row.name_en,
+                description: row.description,
+                stopped_at: row.stopped_at.map(Timestamp::from_datetime),
+                version: row.version,
+                use_count: row.use_count,
+                last_month: row.last_month.map(month_text),
+                joined_into: row.joined_into,
+                legal_basis,
+                legal_basis_note: row.legal_basis_note,
+                ..blank(kind, PayItemSource::Company, &row.code, &row.name_ar)
+            })
+        })
+        .collect()
+}
+
+/// The runs that are not sent yet and have an amount of an item of this kind, by month: an entry in them, or an allowance
+/// the run pays when it is calculated now. Trial runs pay nobody and are left out.
+async fn open_use(tx: &mut TenantTx, kind: PayItemKind) -> Result<OpenUse, AppError> {
+    let mut found = OpenUse::new();
+    if let Some(entry) = kind.entry() {
+        let rows: Vec<(String, Uuid, NaiveDate, String, i64)> = sqlx::query_as(
+            "SELECT e.code, r.id, r.period_start, r.status, count(DISTINCT e.employee_id) \
+             FROM payroll_runs r JOIN payroll_run_entries e ON e.tenant_id = r.tenant_id AND e.run_id = r.id \
+             WHERE r.tenant_id = $1 AND r.status IN ('DRAFT', 'CALCULATED') AND e.kind = $2 \
+             GROUP BY e.code, r.id ORDER BY r.period_start, r.id",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(entry.db_value())
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(query_failed("read pay items of open runs"))?;
+        for (code, run_id, start, status, employee_count) in rows {
+            found.entry((kind, code)).or_default().push(PayItemOpenRun {
+                run_id,
+                month: month_text(start),
+                status: RunStatus::from_db(&status).ok_or_else(AppError::internal)?,
+                employee_count,
+            });
+        }
+        return Ok(found);
+    }
+    let runs: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND status IN ('DRAFT', 'CALCULATED') AND NOT is_trial \
+         ORDER BY period_start, id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list open runs"))?;
+    for id in runs {
+        let run = load(tx, id).await?.ok_or_else(AppError::internal)?;
+        let crew = crate::pay_groups::crew(tx, &run, None).await?;
+        let days = components::last_paid_days(&crew, run.period_end.as_naive());
+        let mut people: BTreeMap<String, i64> = BTreeMap::new();
+        for paid in components::recurring_on(tx, &days).await?.into_values() {
+            let codes: std::collections::BTreeSet<String> =
+                paid.into_iter().map(|(code, _)| code).collect();
+            for code in codes {
+                *people.entry(code).or_default() += 1;
+            }
+        }
+        for (code, employee_count) in people {
+            found.entry((kind, code)).or_default().push(PayItemOpenRun {
+                run_id: run.id,
+                month: run.month.clone(),
+                status: run.status,
+                employee_count,
+            });
+        }
+    }
+    Ok(found)
+}

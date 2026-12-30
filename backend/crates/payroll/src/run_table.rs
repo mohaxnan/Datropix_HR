@@ -853,6 +853,7 @@ mod tests {
                 attendance_computed_to: None,
                 carried_forward: Vec::new(),
                 sources: Vec::new(),
+                component_names: Vec::new(),
             },
             warnings: Vec::new(),
             component_names: Vec::new(),

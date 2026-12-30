@@ -37,6 +37,7 @@ pub mod payroll_month;
 pub mod payroll_month_order;
 pub mod payroll_open;
 pub mod payroll_pay_groups;
+pub mod payroll_pay_items;
 pub mod payroll_payments;
 pub mod payroll_salary;
 pub mod people;
@@ -623,6 +624,14 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::suggest_payroll_entry_names))
         .routes(routes!(payroll::list_company_entry_names))
         .routes(routes!(payroll::update_company_entry_name))
+        .routes(routes!(
+            payroll_pay_items::list_pay_items,
+            payroll_pay_items::create_pay_item
+        ))
+        .routes(routes!(
+            payroll_pay_items::update_pay_item,
+            payroll_pay_items::delete_pay_item
+        ))
         .routes(routes!(
             payroll::preview_company_entry_name_join,
             payroll::join_company_entry_names

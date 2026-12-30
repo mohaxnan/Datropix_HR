@@ -17,15 +17,33 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::entry_names::{is_remembered, is_reserved_code, is_reserved_name, label, match_key};
-use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, field_error, is_code, query_failed};
+use crate::entry_names::{is_remembered, is_reserved_code, is_reserved_name, match_key};
+use crate::payslips::PayComponentName;
+use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, field_error, invalid, is_code, query_failed};
 
 pub const COMPONENT_CREATED: Action = Action::new("payroll.component.create");
 pub const COMPONENT_DELETED: Action = Action::new("payroll.component.delete");
 /// Highest monthly amount of one component: 1 000 000 000 SAR.
 pub(crate) const MAX_AMOUNT: i64 = 100_000_000_000;
-/// The code of the transport allowance: it has a printed name of ours ([`label`]).
-const TRANSPORT: &str = "TRANSPORT";
+/// The allowances every company finds ready in its list (T-0280 S2): (code, Arabic name, English name). A row is written
+/// when somebody has one, or when the company changes something about it.
+pub(crate) const READY_ALLOWANCES: [(&str, &str, &str); 2] = [
+    ("TRANSPORT", "بدل النقل", "Transport allowance"),
+    // Not COMMISSION: that is the ready addition of one month.
+    ("COMMISSION_ALLOWANCE", "عمولة", "Commission"),
+];
+/// The code or the name belongs to an allowance the company switched off (T-0280 S2).
+pub(crate) const NAME_STOPPED: &str = "NAME_STOPPED";
+
+/// The employees' allowances with the names of the company's list.
+macro_rules! components_from {
+    () => {
+        "SELECT c.id, c.employee_id, c.code, a.name_ar, COALESCE(a.name_en, a.name_ar) AS name_en, c.amount, \
+                c.effective_from, c.effective_to, c.created_at \
+         FROM payroll_pay_components c \
+         JOIN payroll_allowances a ON a.tenant_id = c.tenant_id AND a.code = c.code WHERE c.tenant_id = $1"
+    };
+}
 
 /// The contract components in force today.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -80,7 +98,8 @@ pub struct PayComponentInput {
     /// LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code` RESERVED_CODE.
     #[cfg_attr(feature = "openapi", schema(pattern = r"^[A-Z][A-Z0-9_]{0,30}$"))]
     pub code: Option<String>,
-    /// 1–100 characters; not the name of a line that the calculation writes (RESERVED_NAME).
+    /// 1–100 characters; not the name of a line that the calculation writes (RESERVED_NAME), nor of an allowance the
+    /// company switched off (NAME_STOPPED; `code` when that was sent).
     pub name_ar: String,
     /// As `name_ar`. Optional: without it the allowance gets the English name the company already gave
     /// it, else the Arabic name is shown in English too.
@@ -202,8 +221,13 @@ pub async fn create(
     }
     let known = known_allowances(&mut tx).await?;
     let mut named = named(name_ar, name_en, &known);
+    let field = if code.is_some() { "code" } else { "name_ar" };
     if let Some(code) = code {
+        named.stopped = is_stopped(&code, &known);
         named.code = code;
+    }
+    if named.stopped {
+        return Err(invalid(field, NAME_STOPPED));
     }
     let created = insert(
         &mut tx,
@@ -248,8 +272,10 @@ pub(crate) fn name_problem(value: &str) -> Option<&'static str> {
 /// The code and the names of an allowance called `name_ar`: the code the company already uses for it, else a new one;
 /// the English name as given, else the one the company gave it, else the Arabic name.
 pub(crate) fn named(name_ar: &str, name_en: Option<String>, known: &[Known]) -> Named {
+    let code = code_for(name_ar, known);
     Named {
-        code: code_for(name_ar, known),
+        stopped: is_stopped(&code, known),
+        code,
         name_ar: name_ar.to_owned(),
         name_en: name_en
             .or_else(|| same_name(name_ar, known).map(|known| known.name_en.clone()))
@@ -263,9 +289,17 @@ pub(crate) struct Named {
     pub code: String,
     pub name_ar: String,
     pub name_en: String,
+    /// The company gives it to nobody new (T-0280 S2).
+    pub stopped: bool,
 }
 
-/// Writes one component (the caller checked it and audits).
+fn is_stopped(code: &str, known: &[Known]) -> bool {
+    known.iter().any(|k| k.code == code && k.stopped)
+}
+
+/// Writes one component (the caller checked it and audits). The company's list shows its name (T-0280 S2); the row keeps
+/// the name the employee's, else the company's, earlier rows of the code have: payslips calculated before the list are
+/// printed with it.
 pub(crate) async fn insert(
     tx: &mut TenantTx,
     employee_id: Uuid,
@@ -274,10 +308,14 @@ pub(crate) async fn insert(
     from: NaiveDate,
     to: Option<NaiveDate>,
 ) -> Result<PayComponent, AppError> {
-    let row = sqlx::query(
+    let id: Uuid = sqlx::query_scalar(
         "INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, \
-         effective_from, effective_to) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
-         RETURNING id, employee_id, code, name_ar, name_en, amount, effective_from, effective_to, created_at",
+         effective_from, effective_to) \
+         SELECT $1, $2, $3, COALESCE(o.name_ar, $4), COALESCE(o.name_en, $5), $6, $7, $8 \
+         FROM (SELECT 1) one LEFT JOIN LATERAL ( \
+             SELECT c.name_ar, c.name_en FROM payroll_pay_components c WHERE c.tenant_id = $1 AND c.code = $3 \
+             ORDER BY (c.employee_id = $2) DESC, c.effective_from DESC, c.created_at DESC, c.id DESC LIMIT 1) o ON true \
+         RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
@@ -290,6 +328,24 @@ pub(crate) async fn insert(
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("insert pay component"))?;
+    if named.name_en != named.name_ar {
+        // As for the name of an entry: only a missing English name is filled in.
+        sqlx::query(
+            "UPDATE payroll_allowances SET name_en = $3 WHERE tenant_id = $1 AND code = $2 AND name_en IS NULL",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(&named.code)
+        .bind(&named.name_en)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("fill in the English name of an allowance"))?;
+    }
+    let row = sqlx::query(concat!(components_from!(), " AND c.id = $2"))
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(query_failed("read pay component"))?;
     to_component(&row).map_err(query_failed("decode pay component"))
 }
 
@@ -370,25 +426,41 @@ pub async fn delete(
 /// A code and the names it has in the company.
 #[derive(sqlx::FromRow)]
 pub(crate) struct Known {
-    code: String,
-    name_ar: String,
-    name_en: String,
+    pub code: String,
+    pub name_ar: String,
+    pub name_en: String,
+    pub stopped: bool,
 }
 
-/// The allowances of the whole company, oldest first. Held until the transaction ends: two people who
-/// add allowances at the same moment do it one after the other, so each sees the other's code.
-pub(crate) async fn known_allowances(tx: &mut TenantTx) -> Result<Vec<Known>, AppError> {
+/// Held until the transaction ends: two people who add or change allowances at the same moment do it one after the other,
+/// so each sees the other's code. Taken before the lock of any run.
+pub(crate) async fn hold_allowance_codes(tx: &mut TenantTx) -> Result<(), AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('pay_components:' || $1::text, 0))")
         .bind(tenant)
         .execute(&mut **tx)
         .await
         .map_err(query_failed("lock pay component codes"))?;
+    Ok(())
+}
+
+/// The allowances of the company's list, oldest first, then the other names the employees' rows of these codes have
+/// ([`hold_allowance_codes`] first).
+pub(crate) async fn known_allowances(tx: &mut TenantTx) -> Result<Vec<Known>, AppError> {
+    hold_allowance_codes(tx).await?;
     sqlx::query_as(
-        "SELECT code, name_ar, name_en FROM payroll_pay_components WHERE tenant_id = $1 \
-         GROUP BY code, name_ar, name_en ORDER BY min(created_at), code, name_ar, name_en",
+        "SELECT code, name_ar, name_en, stopped FROM ( \
+             SELECT a.code, a.name_ar, COALESCE(a.name_en, a.name_ar) AS name_en, a.stopped_at IS NOT NULL AS stopped, \
+                    0 AS place, a.created_at \
+             FROM payroll_allowances a WHERE a.tenant_id = $1 \
+             UNION ALL \
+             SELECT c.code, c.name_ar, c.name_en, a.stopped_at IS NOT NULL, 1, min(c.created_at) \
+             FROM payroll_pay_components c \
+             JOIN payroll_allowances a ON a.tenant_id = c.tenant_id AND a.code = c.code \
+             WHERE c.tenant_id = $1 GROUP BY c.code, c.name_ar, c.name_en, a.stopped_at) k \
+         ORDER BY place, created_at, code, name_ar, name_en",
     )
-    .bind(tenant)
+    .bind(tx.tenant().tenant_id.as_uuid())
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read pay component codes"))
@@ -396,7 +468,7 @@ pub(crate) async fn known_allowances(tx: &mut TenantTx) -> Result<Vec<Known>, Ap
 
 /// [`match_key`] without the Arabic article: «بدل سكن» and «بدل السكن» are one allowance (T-0230). Only
 /// for allowances; the names of entries keep their own key, which the database holds.
-fn allowance_key(name: &str) -> String {
+pub(crate) fn allowance_key(name: &str) -> String {
     let words: Vec<String> = match_key(name)
         .split(' ')
         .map(|word| match word.strip_prefix("ال") {
@@ -417,18 +489,25 @@ fn same_name<'a>(name_ar: &str, known: &'a [Known]) -> Option<&'a Known> {
         .or_else(|| known.iter().find(|k| allowance_key(&k.name_ar) == key))
 }
 
-/// The code of an allowance that came without one. Columns, payslips and reports join allowances by
+/// The code of an allowance that came without one ([`fresh_code`] for a new name). Columns, payslips and reports join allowances by
 /// code, so the same name gets the code it has; a new name gets one made from the name (the same again
 /// after the allowance was deleted) that no other name of the company uses.
 fn code_for(name_ar: &str, known: &[Known]) -> String {
     if let Some(same) = same_name(name_ar, known) {
         return same.code.clone();
     }
+    fresh_code(name_ar, known)
+}
+
+/// The code of a name the company does not have.
+pub(crate) fn fresh_code(name_ar: &str, known: &[Known]) -> String {
     let key = allowance_key(name_ar);
     let is_free = |code: &str| known.iter().all(|k| k.code != code);
-    let is_transport = label(TRANSPORT).is_some_and(|(ar, _)| allowance_key(ar) == key);
-    if is_transport && is_free(TRANSPORT) {
-        return TRANSPORT.to_owned();
+    let ready = READY_ALLOWANCES
+        .iter()
+        .find(|(code, ar, _)| allowance_key(ar) == key && is_free(code));
+    if let Some((code, _, _)) = ready {
+        return (*code).to_owned();
     }
     let hash = digest::digest(&digest::SHA256, key.as_bytes());
     let hex: String = hash.as_ref().iter().map(|b| format!("{b:02X}")).collect();
@@ -444,11 +523,10 @@ pub(crate) async fn list_of(
     tx: &mut TenantTx,
     employee_id: Uuid,
 ) -> Result<Vec<PayComponent>, AppError> {
-    let rows = sqlx::query(
-        "SELECT id, employee_id, code, name_ar, name_en, amount, effective_from, effective_to, created_at \
-         FROM payroll_pay_components WHERE tenant_id = $1 AND employee_id = $2 \
-         ORDER BY effective_from DESC, code",
-    )
+    let rows = sqlx::query(concat!(
+        components_from!(),
+        " AND c.employee_id = $2 ORDER BY c.effective_from DESC, c.code"
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
     .fetch_all(&mut **tx)
@@ -487,6 +565,45 @@ pub(crate) async fn recurring_on(
     Ok(out)
 }
 
+/// The names the company gives its allowances now: what the calculation writes on the payslips it makes (T-0280 S2).
+pub(crate) async fn current_names(
+    tx: &mut TenantTx,
+) -> Result<HashMap<String, PayComponentName>, AppError> {
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT code, name_ar, COALESCE(name_en, name_ar) FROM payroll_allowances WHERE tenant_id = $1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the names of the allowances"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(code, name_ar, name_en)| {
+            let name = PayComponentName {
+                code: code.clone(),
+                name_ar,
+                name_en,
+            };
+            (code, name)
+        })
+        .collect())
+}
+
+/// (person, last paid day) of a month that ends on `to`: the day whose recurring allowances count. As the contract's own pay
+/// (`people::payroll::employees_for_period`): never one that starts after his contract (q970-10).
+pub(crate) fn last_paid_days(
+    employees: &[people::payroll::PayrollEmployee],
+    to: NaiveDate,
+) -> Vec<(Uuid, NaiveDate)> {
+    employees
+        .iter()
+        .map(|e| {
+            let ends = [e.end_date, e.contract_end].into_iter().flatten();
+            (e.id, ends.fold(to, NaiveDate::min))
+        })
+        .collect()
+}
+
 fn to_component(row: &sqlx::postgres::PgRow) -> Result<PayComponent, sqlx::Error> {
     let from: NaiveDate = row.try_get("effective_from")?;
     let to: Option<NaiveDate> = row.try_get("effective_to")?;
@@ -513,6 +630,7 @@ mod tests {
             code: code.to_owned(),
             name_ar: name_ar.to_owned(),
             name_en: "Synthetic".to_owned(),
+            stopped: false,
         }
     }
 

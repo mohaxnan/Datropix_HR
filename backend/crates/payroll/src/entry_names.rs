@@ -7,6 +7,8 @@
 //!   Art. 93 limit (`calc::wage_due`);
 //! - names are never logged: the audit row of an entry carries the code only.
 
+use std::collections::HashSet;
+
 use access::Caller;
 use db::TenantTx;
 use kernel::{AppError, FieldError};
@@ -176,7 +178,7 @@ fn one_space(text: &str) -> String {
 }
 
 /// The name as it is saved and printed: one space between words, no control characters.
-fn clean(name: &str) -> String {
+pub(crate) fn clean(name: &str) -> String {
     let visible: String = name
         .nfc()
         .filter(|c| c.is_whitespace() || !(c.is_control() || is_invisible(*c)))
@@ -329,7 +331,7 @@ pub struct EntryName {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct EntryNameList {
-    /// Of the asked kind: the listed types, then at most 50 remembered names (the same name first, then
+    /// Of the asked kind: the listed types the company did not switch off, then at most 50 remembered names (the same name first, then
     /// names that start with the letters, then the newest).
     pub items: Vec<EntryName>,
     /// The typed name is a name of the OTHER kind (a deduction while an addition is entered, or the
@@ -385,8 +387,12 @@ pub async fn suggest(
         .await?;
     // The names are those of the company, without a person: enough to write entries in one pay group.
     groups_with(&mut tx, caller, GroupRight::EditAmounts).await?;
+    let off = stopped_types(&mut tx).await?;
+    let is_off =
+        |kind: EntryKind, code: &str| off.contains(&(kind.db_value().to_owned(), code.to_owned()));
     let mut items: Vec<EntryName> = listed(kind)
         .iter()
+        .filter(|code| !is_off(kind, code))
         .filter_map(|code| listed_entry(kind, code))
         .filter(|name| {
             match_key(&name.name_ar).contains(&key)
@@ -419,7 +425,7 @@ pub async fn suggest(
     let other = if key.is_empty() {
         None
     } else if let Some(code) = listed_named(other_kind, &key) {
-        listed_entry(other_kind, code)
+        listed_entry(other_kind, code).filter(|_| !is_off(other_kind, code))
     } else {
         sqlx::query_as(
             "SELECT t.code, t.name_ar, t.name_en FROM payroll_entry_names n \
@@ -450,6 +456,33 @@ pub(crate) struct KnownName {
     pub joined_into: Option<String>,
 }
 
+/// The ready types of additions and deductions the company switched off (T-0280 S2, migration 0129): (kind, code).
+pub(crate) async fn stopped_types(
+    tx: &mut TenantTx,
+) -> Result<HashSet<(String, String)>, AppError> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT kind, code FROM payroll_ready_entry_types WHERE tenant_id = $1 AND stopped_at IS NOT NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list ready types that are off"))?;
+    Ok(rows.into_iter().collect())
+}
+
+/// 400 `code` NAME_STOPPED when `code` is a ready type the company switched off. The caller holds the lock of the run.
+pub(crate) async fn refuse_stopped_type(
+    tx: &mut TenantTx,
+    kind: EntryKind,
+    code: &str,
+) -> Result<(), AppError> {
+    let off = listed(kind).contains(&code)
+        && stopped_types(tx)
+            .await?
+            .contains(&(kind.db_value().to_owned(), code.to_owned()));
+    if off { Err(stopped("code")) } else { Ok(()) }
+}
+
 fn stopped(field: &str) -> AppError {
     invalid(field, "NAME_STOPPED")
 }
@@ -461,6 +494,15 @@ pub(crate) async fn find(
     kind: EntryKind,
     code: &str,
 ) -> Result<Option<Remembered>, AppError> {
+    // Until this transaction ends nobody deletes the name (T-0280 S2).
+    sqlx::query(
+        "SELECT 1 FROM payroll_entry_names WHERE tenant_id = $1 AND code = $2 FOR KEY SHARE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(code)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("hold entry name"))?;
     match find_kept(tx, kind, code).await? {
         Some((_, true)) => Err(stopped("code")),
         found => Ok(found.map(|(name, _)| name)),

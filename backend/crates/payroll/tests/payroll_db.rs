@@ -4355,7 +4355,8 @@ async fn the_names_belong_to_one_company_and_to_those_who_run_payroll() {
     assert_eq!(changed.code, ErrorCode::NotFound);
     assert_eq!(company_names(&w).await, before);
 
-    // 0044: the api may rename and stop, never change the code or the kind or delete; the worker nothing.
+    // 0044: the api may rename and stop, never change the code or the kind; the worker nothing. 0129: the api may delete
+    // (a trigger refuses it for a name that was used, pay_items_db.rs).
     for (role, writes) in [("app_user", true), ("app_worker", false)] {
         let found: (bool, bool, bool, bool) = sqlx::query_as(
             "SELECT has_column_privilege($1, 'payroll_entry_names', 'name_ar', 'UPDATE'), \
@@ -4368,7 +4369,7 @@ async fn the_names_belong_to_one_company_and_to_those_who_run_payroll() {
         .fetch_one(w.db.migrator())
         .await
         .unwrap();
-        assert_eq!(found, (writes, writes, false, false), "{role}");
+        assert_eq!(found, (writes, writes, false, writes), "{role}");
         // 0054: so are the link of a joined name and the legal basis; none of them is inserted.
         for column in ["joined_into", "legal_basis", "legal_basis_note"] {
             let found: (bool, bool) = sqlx::query_as(

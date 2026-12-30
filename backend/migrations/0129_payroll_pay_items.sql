@@ -21,8 +21,6 @@
 --
 -- Written by claude-backend (card T-0280 S2; 0129 given by claude-orch), claude-db sign-off pending.
 
-SET LOCAL lock_timeout = '10s';
-
 -- (4) first: the function the tables below use ------------------------------------------------------------------------
 
 CREATE FUNCTION payroll_pay_items_raise_version() RETURNS trigger

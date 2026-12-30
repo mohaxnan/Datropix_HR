@@ -40,7 +40,9 @@ use crate::calc::{
 use crate::correction_pdf;
 use crate::entry_names::{is_remembered, is_reserved_code, listed};
 use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, month_name};
-use crate::payslips::{CarriedLine, CarryReason, Payslip, free_names_of_lines, payslips_of};
+use crate::payslips::{
+    CarriedLine, CarryReason, PayComponentName, Payslip, free_names_of_lines, payslips_of,
+};
 use crate::runs::{
     self, EntryKind, PayrollRun, RunStatus, entries_of, free_names_of, lock_later_open,
     lock_status, mark_stale, months_of, name_lines,
@@ -981,6 +983,43 @@ async fn names_of(
         .collect())
 }
 
+/// The names of allowances frozen on a payslip, for `names_of` its lines (T-0280 S2): they win.
+fn with_frozen(
+    names: &HashMap<String, (String, String)>,
+    frozen: &[PayComponentName],
+) -> HashMap<String, (String, String)> {
+    let mut names = names.clone();
+    names.extend(frozen.iter().map(|name| {
+        let both = (name.name_ar.clone(), name.name_en.clone());
+        (name.code.clone(), both)
+    }));
+    names
+}
+
+/// The allowance names frozen on the corrected payslips, by run and employee.
+async fn frozen_names(
+    tx: &mut TenantTx,
+    stored: &[Stored],
+) -> Result<HashMap<(Uuid, Uuid), Vec<PayComponentName>>, AppError> {
+    let runs: Vec<Uuid> = stored.iter().map(|c| c.run_id).collect();
+    let employees: Vec<Uuid> = stored.iter().map(|c| c.employee_id).collect();
+    let rows: Vec<(Uuid, Uuid, sqlx::types::Json<Vec<PayComponentName>>)> = sqlx::query_as(
+        "SELECT p.run_id, p.employee_id, p.facts -> 'component_names' FROM payroll_payslips p \
+         WHERE p.tenant_id = $1 AND p.facts ? 'component_names' \
+           AND (p.run_id, p.employee_id) IN (SELECT * FROM UNNEST($2::uuid[], $3::uuid[]))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&runs)
+    .bind(&employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the names on corrected payslips"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(run, employee, names)| ((run, employee), names.0))
+        .collect())
+}
+
 /// A correction before it is stored.
 struct Built {
     seq: i32,
@@ -1081,6 +1120,7 @@ async fn build(
     by_hand.extend(typed.into_keys());
     let all: Vec<PayLine> = base.iter().chain(&right).cloned().collect();
     let names = names_of(tx, &all).await?;
+    let names = with_frozen(&names, &payslip.facts.component_names);
     Ok(Built {
         seq,
         figures: figures(base, &right, &names),
@@ -1667,12 +1707,15 @@ async fn views(
         .cloned()
         .collect();
     let names = names_of(tx, &all).await?;
+    let frozen = frozen_names(tx, &stored).await?;
     stored
         .into_iter()
         .map(|c| {
             let settlements = settlements.remove(&c.id).unwrap_or_default();
             let (status, owed) = status_of(c.net_difference, c.cancel_reason, &settlements);
             let employee = people.get(&c.employee_id).cloned();
+            let frozen = frozen.get(&(c.run_id, c.employee_id));
+            let names = with_frozen(&names, frozen.map_or(&[], Vec::as_slice));
             Ok(PayslipCorrection {
                 id: c.id,
                 run_id: c.run_id,
