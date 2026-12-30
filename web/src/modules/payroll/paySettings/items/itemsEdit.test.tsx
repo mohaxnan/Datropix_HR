@@ -1,0 +1,415 @@
+import { todayCivilDate } from '@datropix/date-utils';
+import { screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { grantedPermissions } from '@/lib/permissions';
+import { seedCompanyNames } from '@/mocks/companyNameHandlers';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
+import { createPeopleDb } from '@/mocks/peopleData';
+import { monthOf } from '@/modules/leave/leaveModel';
+import { SettingsRoutePage } from '@/modules/settings/SettingsRoutePage';
+import { renderScreen } from '@/test/fakeApi';
+
+// Add, edit, on / off and delete of the pay items (T-0280 S2), against the mock of `pay_items.rs`.
+vi.setConfig({ testTimeout: 30_000 });
+
+type Tab = 'allowances' | 'additions' | 'deductions';
+const ITEMS = '*/v1/payroll/pay-items';
+const ITEM = `${ITEMS}/:kind/:code`;
+
+function setup(extra: RequestHandler[] = []) {
+  const people = createPeopleDb({ count: 8 });
+  const db = createPayrollDb({ people });
+  seedCompanyNames(db);
+  const calls: Array<{ method: string; path: string; body: unknown }> = [];
+  const spy = http.all('*', async ({ request }) => {
+    const text = await request.clone().text();
+    calls.push({ method: request.method, path: new URL(request.url).pathname, body: text ? JSON.parse(text) : undefined });
+    return undefined;
+  });
+  const client = createMockApiClient([spy, ...extra, ...createPayrollHandlers(db)]);
+  const run = db.runs.find(({ month }) => month === monthOf(todayCivilDate()))!;
+  return {
+    db,
+    run,
+    client,
+    writes: () => calls.filter(({ method }) => method !== 'GET'),
+    use: (code: string) =>
+      client.POST('/v1/payroll/runs/{run_id}/entries', { params: { path: { run_id: run.id } }, body: { employee_id: people.employees[0]!.id, kind: 'DEDUCTION', amount: 5_000, code } }),
+  };
+}
+type Api = ReturnType<typeof setup>;
+
+const ALL = ['payroll.run.read', 'payroll.run.manage', 'payroll.component.manage'];
+async function open(tab: Tab, api: Api, { codes = ALL, locale }: { codes?: string[]; locale?: 'en' } = {}) {
+  window.history.replaceState(null, '', `/admin/settings/pay-components?tab=${tab}`);
+  const view = renderScreen(<SettingsRoutePage />, { client: api.client, permissions: grantedPermissions(codes), ...(locale ? { locale } : {}) });
+  await waitFor(() => expect(document.querySelector(`[data-item="${{ allowances: 'BASIC', additions: 'BONUS', deductions: 'TRAFFIC_FINE' }[tab]}"]`)).not.toBeNull());
+  return view;
+}
+const row = (code: string) => within(document.querySelector<HTMLElement>(`[data-item="${code}"]`)!);
+const dialog = async () => within(await screen.findByRole('dialog'));
+const lost = () => HttpResponse.json({ error: { code: 'SERVICE_UNAVAILABLE', message: 'x', request_id: 'r', details: [] } }, { status: 503 });
+const refuse = (status: number, field: string, code: string) => () =>
+  HttpResponse.json({ error: { code: status === 409 ? 'CONFLICT' : 'VALIDATION_FAILED', message: 'x', request_id: 'r', details: [{ field, code }] } }, { status });
+
+afterEach(() => window.history.replaceState(null, '', '/'));
+
+describe('the cards', () => {
+  it('stand by section, and each row has only what the server allows', async () => {
+    const api = setup();
+    await api.use('NAME_DEMO1');
+    const view = await open('allowances', api);
+    const inCard = (title: string) => [...screen.getAllByRole('region', { name: title })[0]!.querySelectorAll('[data-item]')].map((one) => one.getAttribute('data-item'));
+    expect(inCard('الراتب والبدلات الثابتة')).toEqual(['BASIC', 'HOUSING', 'TRANSPORT', 'COMMISSION_ALLOWANCE']);
+    expect(inCard('باقي البدلات')).toEqual(['OTHER', 'PHONE']);
+    expect(row('BASIC').queryByRole('button')).toBeNull();
+    expect(row('TRANSPORT').getByRole('switch')).toBeChecked();
+    expect(row('TRANSPORT').queryByRole('button', { name: /^حذف/ })).toBeNull();
+    expect(row('TRANSPORT').getAllByText(/عدد الموظفين: \d/).length).toBeGreaterThan(0);
+    // Of the two allowance cards only the second one adds.
+    expect(screen.getAllByRole('button', { name: 'إضافة بدلات' })).toHaveLength(1);
+    view.unmount();
+    await open('deductions', api);
+    expect(screen.getByRole('button', { name: 'إضافة: الخصومات' })).toBeInTheDocument();
+    expect(row('NAME_DEMO1').queryByRole('button', { name: /^حذف/ })).toBeNull();
+    expect(row('NAME_DEMO2').getByRole('button', { name: 'حذف: نقص الكاشير' })).toBeInTheDocument();
+    expect(row('TRAFFIC_FINE').queryByRole('button', { name: /^(حذف|دمج)/ })).toBeNull();
+    expect(row('TRAFFIC_FINE').getByRole('switch')).toBeChecked();
+  });
+
+  it('are read only when the server says so; joining stays with who prepares the run', async () => {
+    const api = setup([
+      http.get(ITEMS, async ({ request }) => {
+        const answer = await other.client.GET('/v1/payroll/pay-items', { params: { query: { kind: new URL(request.url).searchParams.get('kind') as 'DEDUCTION' } } });
+        return HttpResponse.json({ ...answer.data, may_change: false });
+      }),
+    ]);
+    const other = setup();
+    const reader = await open('deductions', api, { codes: ['payroll.run.read'] });
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.queryByRole('button', { name: /إضافة|تعديل|حذف|دمج/ })).toBeNull();
+    reader.unmount();
+    await open('deductions', api, { codes: ['payroll.run.read', 'payroll.run.manage'] });
+    expect(row('NAME_DEMO1').getByRole('button', { name: /^دمج/ })).toBeInTheDocument();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.getByRole('link', { name: /عدّل أسماء شركتك/ })).toHaveAttribute('href', '/payroll/names');
+  });
+});
+
+describe('adding', () => {
+  it('an allowance: both names and a description, then it stands in the remaining allowances', async () => {
+    const api = setup();
+    const { user } = await open('allowances', api);
+    await user.click(screen.getByRole('button', { name: 'إضافة بدلات' }));
+    const form = await dialog();
+    expect(form.queryByRole('combobox')).toBeNull();
+    await user.type(form.getByLabelText(/^الاسم بالعربية/), 'بدل  طعام');
+    await user.type(form.getByLabelText(/^الاسم بالإنجليزية/), 'Food allowance');
+    await user.type(form.getByLabelText(/^الوصف/), 'وجبات العمل');
+    await user.dblClick(form.getByRole('button', { name: 'إضافة' }));
+    const said = await screen.findByText('أُضيف «بدل طعام».');
+    await waitFor(() => expect(said.closest('[role="status"]')).toHaveFocus());
+    expect(screen.getByText('Food allowance')).toBeInTheDocument();
+    expect(screen.getAllByText('وجبات العمل').length).toBeGreaterThan(0);
+    expect(api.writes()).toEqual([{ method: 'POST', path: '/v1/payroll/pay-items', body: { kind: 'ALLOWANCE', name_ar: 'بدل طعام', name_en: 'Food allowance', description: 'وجبات العمل' } }]);
+  });
+
+  it('a deduction asks what allows it before anything is sent', async () => {
+    const api = setup();
+    const { user } = await open('deductions', api);
+    await user.click(screen.getByRole('button', { name: 'إضافة: الخصومات' }));
+    const form = await dialog();
+    await user.type(form.getByLabelText(/^الاسم بالعربية/), 'عجز مخزون');
+    await user.click(form.getByRole('button', { name: 'إضافة' }));
+    const basis = form.getByRole('combobox', { name: /^السند النظامي/ });
+    expect(await form.findByText(/اختر ما الذي يجيز هذا الخصم/)).toBeInTheDocument();
+    await waitFor(() => expect(basis).toHaveFocus());
+    expect(api.writes()).toEqual([]);
+    await user.selectOptions(basis, 'VIOLATION_OR_DAMAGE');
+    await user.click(form.getByRole('button', { name: 'إضافة' }));
+    await screen.findByText('أُضيف «عجز مخزون».');
+    expect(api.db.entryNames.at(-1)).toMatchObject({ name_ar: 'عجز مخزون', legal_basis: 'VIOLATION_OR_DAMAGE' });
+  });
+
+  it.each([
+    ['زي العمل', /لدى شركتك هذا الاسم من قبل/],
+    ['مخالفة مرورية', /من الأسماء الجاهزة لكل الشركات/],
+    ['غياب', /هذا اسم بند يحسبه النظام بنفسه/],
+    ['***', /اكتب اسمًا فيه حرف أو رقم/],
+  ])('refuses the name «%s» under its field', async (name, text) => {
+    const { user } = await open('deductions', setup());
+    await user.click(screen.getByRole('button', { name: 'إضافة: الخصومات' }));
+    const form = await dialog();
+    await user.type(form.getByLabelText(/^الاسم بالعربية/), name);
+    await user.selectOptions(form.getByRole('combobox'), 'COURT_ORDER');
+    await user.click(form.getByRole('button', { name: 'إضافة' }));
+    expect(await form.findByText(text)).toBeInTheDocument();
+    expect(form.getByLabelText(/^الاسم بالعربية/)).toBeInvalid();
+  });
+
+  it('an answer that was lost after the save is found in the list, and nothing is added twice', async () => {
+    let tries = 0;
+    const api: Api = setup([
+      http.post(ITEMS, async ({ request }) => {
+        tries += 1;
+        if (tries > 1) return undefined;
+        api.db.entryNames.push({ code: 'NAME_LOST', kind: 'ADDITION', name_ar: ((await request.clone().json()) as { name_ar: string }).name_ar, name_en: null, listed: false });
+        return lost();
+      }),
+    ]);
+    const { user } = await open('additions', api);
+    await user.click(screen.getByRole('button', { name: 'إضافة: إضافات متغيرة' }));
+    await user.type((await dialog()).getByLabelText(/^الاسم بالعربية/), 'بدل رمضان');
+    await user.click((await dialog()).getByRole('button', { name: 'إضافة' }));
+    expect(await screen.findByText('أُضيف «بدل رمضان».')).toBeInTheDocument();
+    expect(tries).toBe(1);
+  });
+
+  it('an earlier try that was saved otherwise is never called added: the difference is named, then saved (q992-1)', async () => {
+    let tries = 0;
+    let blind = false;
+    const api: Api = setup([
+      http.get(ITEMS, () => (blind ? lost() : undefined)),
+      http.post(ITEMS, async ({ request }) => {
+        tries += 1;
+        if (tries > 1) return undefined;
+        const { name_ar } = (await request.clone().json()) as { name_ar: string };
+        api.db.entryNames.push({ code: 'NAME_LOST', kind: 'DEDUCTION', name_ar, name_en: null, listed: false, legal_basis: 'COURT_ORDER' });
+        blind = true;
+        return lost();
+      }),
+    ]);
+    const { user } = await open('deductions', api);
+    await user.click(screen.getByRole('button', { name: 'إضافة: الخصومات' }));
+    const form = await dialog();
+    await user.type(form.getByLabelText(/^الاسم بالعربية/), 'عجز مخزون');
+    await user.selectOptions(form.getByRole('combobox'), 'COURT_ORDER');
+    await user.click(form.getByRole('button', { name: 'إضافة' }));
+    expect(await form.findByRole('alert')).toHaveTextContent('فلا نعرف هل حُفظ التغيير');
+    blind = false;
+    await user.type(form.getByLabelText(/^الاسم بالإنجليزية/), 'Stock shortage');
+    await user.type(form.getByLabelText(/^ملاحظة على السند/), 'حكم 12');
+    await user.click(form.getByRole('button', { name: 'إضافة' }));
+    await waitFor(() => expect(form.getByRole('alert')).toHaveTextContent('يختلف عمّا كتبته هنا في: الاسم بالإنجليزية، ملاحظة السند'));
+    expect(screen.queryByText(/^أُضيف/)).toBeNull();
+    await user.click(form.getByRole('button', { name: 'حفظ' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.writes().at(-1)).toMatchObject({ method: 'PATCH', body: { name_en: 'Stock shortage', legal_basis_note: 'حكم 12', expected_version: 1 } });
+    expect(api.db.entryNames.filter(({ name_ar }) => name_ar === 'عجز مخزون')).toEqual([expect.objectContaining({ name_en: 'Stock shortage', legal_basis_note: 'حكم 12' })]);
+  });
+
+  it('says that nothing was saved when the list does not have it, and keeps the form', async () => {
+    const { user } = await open('additions', setup([http.post(ITEMS, lost)]));
+    await user.click(screen.getByRole('button', { name: 'إضافة: إضافات متغيرة' }));
+    const form = await dialog();
+    await user.type(form.getByLabelText(/^الاسم بالعربية/), 'بدل رمضان');
+    await user.click(form.getByRole('button', { name: 'إضافة' }));
+    expect(await form.findByRole('alert')).toHaveTextContent('لم يُحفظ التغيير حتى الآن');
+    expect(form.getByLabelText(/^الاسم بالعربية/)).toHaveValue('بدل رمضان');
+  });
+});
+
+describe('editing', () => {
+  it('sends only what changed; a ready name has its description only', async () => {
+    const api = setup();
+    const { user } = await open('deductions', api);
+    await user.click(row('TRAFFIC_FINE').getByRole('button', { name: /^تعديل/ }));
+    const form = await dialog();
+    expect(form.queryByLabelText(/^الاسم/)).toBeNull();
+    expect(form.queryByRole('combobox')).toBeNull();
+    await user.type(form.getByLabelText(/^الوصف/), 'مخالفات سيارات الشركة');
+    await user.click(form.getByRole('button', { name: 'حفظ' }));
+    await screen.findByText('حُفظ «مخالفة مرورية».');
+    expect(api.writes().map(({ body }) => body)).toEqual([{ description: 'مخالفات سيارات الشركة', expected_version: 0 }]);
+  });
+
+  it('a rename of a used name says which run to calculate again', async () => {
+    const api = setup();
+    await api.use('NAME_DEMO1');
+    api.run.status = 'CALCULATED';
+    const { user } = await open('deductions', api);
+    await user.click(row('NAME_DEMO1').getByRole('button', { name: /^تعديل/ }));
+    const form = await dialog();
+    await user.clear(form.getByLabelText(/^الاسم بالعربية/));
+    await user.type(form.getByLabelText(/^الاسم بالعربية/), 'فرق الصندوق');
+    await user.click(form.getByRole('button', { name: 'حفظ' }));
+    expect(await screen.findByText(/حُفظ «فرق الصندوق»\. أعد حساب المسير قبل إرساله/)).toBeInTheDocument();
+    expect(api.run.needs_recalculation).toBe(true);
+  });
+
+  it('a basis that is there can be changed and not taken away', async () => {
+    const api = setup();
+    api.db.entryNames[0]!.legal_basis = 'COURT_ORDER';
+    const { user } = await open('deductions', api);
+    await user.click(row('NAME_DEMO1').getByRole('button', { name: /^تعديل/ }));
+    const form = await dialog();
+    await user.selectOptions(form.getByRole('combobox'), '');
+    await user.click(form.getByRole('button', { name: 'حفظ' }));
+    expect(await form.findByText(/اختر ما الذي يجيز هذا الخصم/)).toBeInTheDocument();
+    expect(api.writes()).toEqual([]);
+  });
+
+  it('of somebody faster: his value is shown, what was typed elsewhere stays, and the second save goes through', async () => {
+    const api = setup();
+    const { user } = await open('deductions', api);
+    await user.click(row('NAME_DEMO1').getByRole('button', { name: /^تعديل/ }));
+    const form = await dialog();
+    await user.type(form.getByLabelText(/^الوصف/), 'وصفي');
+    Object.assign(api.db.entryNames[0]!, { name_ar: 'عجز الدرج', version: 2 });
+    await user.click(form.getByRole('button', { name: 'حفظ' }));
+    expect(await form.findByRole('alert')).toHaveTextContent('غيّر شخص آخر هذه القيم قبلك: الاسم بالعربية');
+    expect(form.getByLabelText(/^الاسم بالعربية/)).toHaveValue('عجز الدرج');
+    expect(form.getByLabelText(/^الوصف/)).toHaveValue('وصفي');
+    await user.click(form.getByRole('button', { name: 'حفظ' }));
+    await screen.findByText('حُفظ «عجز الدرج».');
+    expect(api.writes().at(-1)?.body).toEqual({ description: 'وصفي', expected_version: 2 });
+    expect(api.db.entryNames[0]).toMatchObject({ name_ar: 'عجز الدرج', description: 'وصفي' });
+  });
+
+  it('a name of another item leads to joining the two', async () => {
+    const api = setup();
+    const { user } = await open('deductions', api);
+    await user.click(row('NAME_DEMO2').getByRole('button', { name: /^تعديل/ }));
+    const form = await dialog();
+    await user.clear(form.getByLabelText(/^الاسم بالعربية/));
+    await user.type(form.getByLabelText(/^الاسم بالعربية/), 'عجز الصندوق');
+    await user.click(form.getByRole('button', { name: 'حفظ' }));
+    await user.click(await form.findByRole('button', { name: 'ادمجه في «عجز الصندوق»' }));
+    await user.click(await (await dialog()).findByRole('button', { name: /ادمج/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(row('NAME_DEMO2').getByText('مدموج')).toBeInTheDocument();
+    expect(row('NAME_DEMO2').queryByRole('button')).toBeNull();
+  });
+
+  it('a name that was joined meanwhile is closed and said', async () => {
+    const api = setup();
+    const { user } = await open('deductions', api);
+    await user.click(row('NAME_DEMO2').getByRole('button', { name: /^تعديل/ }));
+    const form = await dialog();
+    await user.type(form.getByLabelText(/^الوصف/), 'x');
+    Object.assign(api.db.entryNames[1]!, { joined_into: 'NAME_DEMO1', stopped_at: '2026-12-01T00:00:00Z', version: 2 });
+    await user.click(form.getByRole('button', { name: 'حفظ' }));
+    expect(await screen.findByText('لم يُحفظ شيء: دُمج «نقص الكاشير» في اسم آخر.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('off and on', () => {
+  it('an entry in a trial run stands in the way too, as on the server (q992-7)', async () => {
+    const api = setup();
+    await api.use('NAME_DEMO1');
+    api.run.is_trial = true;
+    const { user } = await open('deductions', api);
+    await user.click(row('NAME_DEMO1').getByRole('switch'));
+    expect((await dialog()).getByRole('alert')).toHaveTextContent('له مبالغ في مسيرات لم تُرسل بعد');
+  });
+
+  it('says before that whoever has the allowance keeps it, then turns it off and on', async () => {
+    const api = setup();
+    api.run.status = 'REVIEWED';
+    const { user } = await open('allowances', api);
+    row('TRANSPORT').getByRole('switch').focus();
+    await user.keyboard(' ');
+    const question = await dialog();
+    expect(question.getByText('لن يُعرض هذا البدل، ولن يُقبل لموظف جديد.')).toBeInTheDocument();
+    expect(question.getByText(/يبقى له ويُصرف له، حتى تنهيه في بيانات راتبه/)).toBeInTheDocument();
+    expect(api.writes()).toEqual([]);
+    await user.click(question.getByRole('button', { name: 'إيقاف' }));
+    await screen.findByText('أُوقف «بدل النقل».');
+    expect(row('TRANSPORT').getByText('غير نشطة')).toBeInTheDocument();
+    await user.click(row('TRANSPORT').getByRole('switch'));
+    await user.click((await dialog()).getByRole('button', { name: 'تفعيل' }));
+    await screen.findByText('فُعّل «بدل النقل».');
+    expect(row('TRANSPORT').getByRole('switch')).toBeChecked();
+  });
+
+  it('names the months of the open runs, looks again, and goes on when they were sent', async () => {
+    const api = setup();
+    await api.use('NAME_DEMO1');
+    const { user } = await open('deductions', api);
+    await user.click(row('NAME_DEMO1').getByRole('switch'));
+    const question = await dialog();
+    expect(question.getByRole('alert')).toHaveTextContent('له مبالغ في مسيرات لم تُرسل بعد');
+    expect(question.getByRole('link')).toHaveAttribute('href', `/payroll/runs/${api.run.id}`);
+    expect(question.queryByRole('button', { name: 'إيقاف' })).toBeNull();
+    await user.click(question.getByRole('button', { name: 'تحقق مرة أخرى' }));
+    await waitFor(() => expect(question.getByRole('button', { name: 'تحقق مرة أخرى' })).toBeEnabled());
+    api.run.status = 'REVIEWED';
+    await user.click(question.getByRole('button', { name: 'تحقق مرة أخرى' }));
+    await user.click(await question.findByRole('button', { name: 'إيقاف' }));
+    await screen.findByText('أُوقف «عجز الصندوق».');
+  });
+
+  it('an amount written meanwhile: the refusal names the month', async () => {
+    const api = setup();
+    const { user } = await open('deductions', api);
+    await user.click(row('NAME_DEMO1').getByRole('switch'));
+    await api.use('NAME_DEMO1');
+    await user.click((await dialog()).getByRole('button', { name: 'إيقاف' }));
+    const month = new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${api.run.month}-01T00:00:00Z`));
+    expect(await (await dialog()).findByRole('link', { name: month })).toBeInTheDocument();
+    expect(api.db.entryNames[0]!.stopped_at ?? null).toBeNull();
+  });
+
+  it('a lost answer is looked up: saved, or not', async () => {
+    let save = false;
+    const api: Api = setup([
+      http.patch(ITEM, () => {
+        if (save) Object.assign(api.db.entryNames[0]!, { stopped_at: '2026-12-30T00:00:00Z', version: 2 });
+        return HttpResponse.error();
+      }),
+    ]);
+    const { user } = await open('deductions', api);
+    await user.click(row('NAME_DEMO1').getByRole('switch'));
+    const question = await dialog();
+    await user.click(question.getByRole('button', { name: 'إيقاف' }));
+    expect(await question.findByRole('alert')).toHaveTextContent('لم يُحفظ التغيير حتى الآن');
+    save = true;
+    await user.click(question.getByRole('button', { name: 'إيقاف' }));
+    expect(await screen.findByText('أُوقف «عجز الصندوق».')).toBeInTheDocument();
+  });
+});
+
+describe('deleting', () => {
+  it('a name another one was joined into: the question and the refusal are true (q992-4)', async () => {
+    const api = setup();
+    Object.assign(api.db.entryNames[0]!, { joined_into: 'NAME_DEMO2', stopped_at: '2026-12-01T00:00:00Z' });
+    const { user } = await open('deductions', api);
+    await user.click(row('NAME_DEMO2').getByRole('button', { name: /^حذف/ }));
+    const question = await dialog();
+    expect(question.getByText(/وإن دُمج فيه اسم آخر فلن يُحذف/)).toBeInTheDocument();
+    await user.click(question.getByRole('button', { name: 'حذف' }));
+    expect(await question.findByRole('alert')).toHaveTextContent('أو دُمج فيه اسم آخر');
+  });
+
+  it('asks, then takes the unused item away', async () => {
+    const api = setup();
+    const { user } = await open('deductions', api);
+    await user.click(row('NAME_DEMO2').getByRole('button', { name: /^حذف/ }));
+    await user.click((await dialog()).getByRole('button', { name: 'حذف' }));
+    await screen.findByText('حُذف «نقص الكاشير».');
+    expect(document.querySelector('[data-item="NAME_DEMO2"]')).toBeNull();
+    expect(api.db.entryNames.some(({ code }) => code === 'NAME_DEMO2')).toBe(false);
+  });
+
+  it.each([
+    ['code', 'ITEM_USED', /استُخدم من قبل في مسير أو راتب أو قسيمة، أو دُمج فيه اسم آخر/],
+    ['code', 'READY_ITEM', /بند جاهز لكل الشركات، فلا يُحذف/],
+    ['code', 'CONTRACT_ITEM', /جزء من عقد الموظف/],
+  ])('the refusal %s %s has its own sentence', async (field, code, text) => {
+    const { user } = await open('deductions', setup([http.delete(ITEM, refuse(409, field, code))]));
+    await user.click(row('NAME_DEMO2').getByRole('button', { name: /^حذف/ }));
+    const question = await dialog();
+    await user.click(question.getByRole('button', { name: 'حذف' }));
+    expect(await question.findByText(text)).toBeInTheDocument();
+    expect(question.getAllByRole('alert')).toHaveLength(1);
+  });
+});
+
+it('reads in English', async () => {
+  const { user } = await open('allowances', setup(), { locale: 'en' });
+  await user.click(row('TRANSPORT').getByRole('switch', { name: 'Use “Transport allowance”' }));
+  expect(await (await dialog()).findByText(/amounts in runs that were not sent yet/)).toBeInTheDocument();
+});

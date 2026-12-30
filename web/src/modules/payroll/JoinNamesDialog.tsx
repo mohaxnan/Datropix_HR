@@ -10,6 +10,9 @@ import type { CompanyEntryName, EntryNameJoinPreview, EntryNamesJoined } from '.
 import { RunStatusBadge, useLegalEntities } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
+/** What the dialog shows of a name, wherever the list came from. */
+type JoinName = Pick<CompanyEntryName, 'code' | 'name_ar' | 'name_en'>;
+
 /** No answer, or one that does not say whether the names were joined. */
 const isUnsure = (failure: ApiFailure) => ['NETWORK', 'INTERNAL', 'SERVICE_UNAVAILABLE'].includes(failure.code);
 /** One of the two names is another one by now: joined, stopped or gone. */
@@ -29,9 +32,9 @@ export function JoinNamesDialog({
   onOutdated,
 }: {
   /** The name that goes. */
-  name: CompanyEntryName;
+  name: JoinName;
   /** The names it can go into: of the same kind and in use. */
-  others: readonly CompanyEntryName[];
+  others: readonly JoinName[];
   /** `code` of the one that is already meant. */
   chosen?: string;
   onClose: () => void;

@@ -21,6 +21,9 @@ export type MockEntryName = EntryName & {
   joined_into?: string | null;
   legal_basis?: DeductionBasis | null;
   legal_basis_note?: string | null;
+  description?: string | null;
+  /** Goes up with every change (T-0280 S2). */
+  version?: number;
 };
 
 const isOpen = (run: PayrollRun) => run.status === 'DRAFT' || run.status === 'CALCULATED';
@@ -142,7 +145,7 @@ export function companyNameHandlers(db: PayrollDb) {
       const again = moving.filter((run) => run.status === 'CALCULATED');
       for (const run of again) run.needs_recalculation = true;
       for (const name of db.entryNames.filter((item) => item.joined_into === code)) name.joined_into = into.code;
-      Object.assign(from, { joined_into: into.code, stopped_at: from.stopped_at ?? new Date().toISOString() });
+      Object.assign(from, { version: (from.version ?? 1) + 1, joined_into: into.code, stopped_at: from.stopped_at ?? new Date().toISOString() });
       return HttpResponse.json({ from: viewOf(db, from), into: viewOf(db, into), moved_entries: effect.moving_entries, runs_to_calculate: again.length });
     }),
     http.patch('*/v1/payroll/company-entry-names/:code', async ({ params, request }) => {
@@ -168,7 +171,7 @@ export function companyNameHandlers(db: PayrollDb) {
         Object.assign(name, { name_ar, name_en });
         if (changed) renameInOpenRuns(db, name);
       }
-      Object.assign(name, { legal_basis: basis, legal_basis_note: basis ? note : null });
+      Object.assign(name, { version: (name.version ?? 1) + 1, legal_basis: basis, legal_basis_note: basis ? note : null });
       if (patch.stopped != null) name.stopped_at = patch.stopped ? (name.stopped_at ?? new Date().toISOString()) : null;
       return HttpResponse.json(viewOf(db, name));
     }),

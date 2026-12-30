@@ -1,0 +1,264 @@
+import { MergeIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { ApiFailureState, LoadingState } from '@/components/states';
+import { Button } from '@/components/ui/button';
+import { InlineMessage, Input } from '@/components/ui/field';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { useMonthLabel } from '@/modules/time/timeUi';
+import { EntryNamesLink } from '../../EntryNamesLink';
+import { JoinNamesDialog } from '../../JoinNamesDialog';
+import { allowanceKey, nameContains, nameKey } from '../../entryName';
+import type { PayItem, PayItemKind } from '../../payrollTypes';
+import { usePayrollTranslation } from '../../usePayrollTranslation';
+import { SettingsCard } from '../SettingsHead';
+import { ItemDeleteDialog, ItemFormDialog, ItemSwitchDialog } from './ItemDialogs';
+import { type ItemRow, ItemsTable, RowSwitch } from './itemsUi';
+import { usePayItems } from './itemChanges';
+import { useItemName } from './itemName';
+
+/** With more items of the company than this the card has a search. */
+const FEW_ITEMS = 8;
+
+type Section = PayItem['section'];
+type Task = { what: 'add' } | { what: 'edit' | 'off' | 'on' | 'delete'; item: PayItem } | { what: 'join'; item: PayItem; /** The one that is meant already. */ into?: string };
+type Said = { tone: 'success' | 'warning'; text: string };
+
+/** What can be done to the items of one kind, and the dialogs for it. */
+export function usePayItemTasks(kind: PayItemKind) {
+  const { t } = usePayrollTranslation();
+  const monthLabel = useMonthLabel();
+  const mayJoinNames = usePermissions().can(PERMISSION.payrollRunManage) && kind !== 'ALLOWANCE';
+  const nameOf = useItemName();
+  const { state, reload, setData, read } = usePayItems(kind);
+  const [task, setTask] = useState<Task | null>(null);
+  const [said, setSaid] = useState<Said | null>(null);
+  const saidRef = useRef<HTMLDivElement>(null);
+  // The row may be gone, and the button that had the focus with it.
+  useEffect(() => {
+    if (said) saidRef.current?.focus();
+  }, [said]);
+
+  const items = state.status === 'ready' ? state.data.items : [];
+  const mayChange = state.status === 'ready' && state.data.may_change;
+  /** What an item can be joined into: another one of the company that is in use. */
+  const othersOf = (item: PayItem) => items.filter((other) => other.code !== item.code && other.source === 'COMPANY' && !other.stopped_at);
+  const mayJoin = (item: PayItem) => mayJoinNames && item.source === 'COMPANY' && !item.joined_into && othersOf(item).length > 0;
+
+  function open(next: Task) {
+    setSaid(null);
+    setTask(next);
+  }
+
+  /** The change shows at once; the list is then read again, for its order and the counts. */
+  function finish(text: string, change?: (before: PayItem[]) => PayItem[], tone: Said['tone'] = 'success') {
+    if (change && state.status === 'ready') setData({ ...state.data, items: change(state.data.items) });
+    setTask(null);
+    setSaid({ tone, text });
+    void read();
+  }
+  const put = (item: PayItem) => (before: PayItem[]) => (before.some(({ code }) => code === item.code) ? before.map((one) => (one.code === item.code ? item : one)) : [...before, item]);
+
+  const message = (
+    <div ref={saidRef} role="status" aria-live="polite" tabIndex={-1} className="outline-none">
+      {said ? <InlineMessage tone={said.tone}>{said.text}</InlineMessage> : null}
+    </div>
+  );
+
+  const close = () => setTask(null);
+  const onGone = (item: PayItem) => (joined: boolean) => finish(t(joined ? 'paySettings.items.done.joined' : 'paySettings.items.done.gone', { name: nameOf(item) }), undefined, 'warning');
+  let dialog: ReactNode = null;
+  if (task?.what === 'add' || task?.what === 'edit') {
+    const item = task.what === 'edit' ? task.item : null;
+    const keyOf = kind === 'ALLOWANCE' ? allowanceKey : nameKey;
+    dialog = (
+      <ItemFormDialog
+        kind={kind}
+        item={item}
+        codes={items.map(({ code }) => code)}
+        read={read}
+        sameNamed={(typed) => items.find((other) => other.code !== item?.code && keyOf(other.name_ar) === keyOf(typed))}
+        onJoin={mayJoinNames ? (from, into) => setTask({ what: 'join', item: from, into }) : undefined}
+        onClose={close}
+        onGone={item ? onGone(item) : close}
+        onSaved={(after, renamed) => {
+          const months = renamed ? [...new Set(after.open_runs.filter(({ status }) => status === 'CALCULATED').map(({ month }) => monthLabel(month)))] : [];
+          finish(
+            months.length > 0
+              ? t('paySettings.items.done.recalculate', { name: nameOf(after), months: months.join(t('paySettings.items.form.and')) })
+              : t(item ? 'paySettings.items.done.saved' : 'paySettings.items.done.added', { name: nameOf(after) }),
+            put(after),
+          );
+        }}
+      />
+    );
+  } else if (task?.what === 'off' || task?.what === 'on') {
+    const stop = task.what === 'off';
+    dialog = (
+      <ItemSwitchDialog
+        item={task.item}
+        stop={stop}
+        read={read}
+        onClose={close}
+        onGone={onGone(task.item)}
+        onSaved={(after) => finish(t(stop ? 'paySettings.items.turn.offDone' : 'paySettings.items.turn.onDone', { name: nameOf(after) }), put(after))}
+      />
+    );
+  } else if (task?.what === 'delete') {
+    dialog = (
+      <ItemDeleteDialog
+        item={task.item}
+        read={read}
+        onClose={close}
+        onGone={onGone(task.item)}
+        onSaved={({ code }) => finish(t('paySettings.items.done.deleted', { name: nameOf(task.item) }), (before) => before.filter((one) => one.code !== code))}
+      />
+    );
+  } else if (task?.what === 'join') {
+    dialog = (
+      <JoinNamesDialog
+        name={task.item}
+        others={othersOf(task.item)}
+        chosen={task.into}
+        onClose={close}
+        onOutdated={() => {
+          close();
+          void read();
+        }}
+        onJoined={({ from, into, runs_to_calculate }) =>
+          finish(
+            [t('join.done', { from: from.name_ar, into: into.name_ar }), runs_to_calculate > 0 ? t('join.doneAgain', { n: runs_to_calculate }) : null].filter(Boolean).join(' '),
+            (before) =>
+              before.map((one) =>
+                one.code === from.code || one.joined_into === from.code ? { ...one, joined_into: into.code, stopped_at: one.stopped_at ?? from.stopped_at ?? null } : one,
+              ),
+          )
+        }
+      />
+    );
+  }
+
+  return { state, reload, items, mayChange, mayJoin, open, message, dialog };
+}
+
+type Tasks = ReturnType<typeof usePayItemTasks>;
+
+/** One card of the page: the items of a section, with what this reader may do to each. */
+export function ItemsCard({ tasks, kind, section, add = false, children }: { tasks: Tasks; kind: PayItemKind; section: Section; /** With the button that adds one. */ add?: boolean; children?: ReactNode }) {
+  const { t } = usePayrollTranslation();
+  const monthLabel = useMonthLabel();
+  const nameOf = useItemName();
+  const { can } = usePermissions();
+  const { state, reload, items, mayChange, mayJoin, open } = tasks;
+  const [search, setSearch] = useState('');
+  const mine = items.filter((item) => item.section === section);
+  const searched = mine.filter(({ source }) => source === 'COMPANY').length > FEW_ITEMS;
+  // Joined for good stands last; the others in the order of the server.
+  const found = (searched ? mine.filter((item) => nameContains(item, nameKey(search))) : mine).toSorted((a, b) => Number(a.joined_into !== null) - Number(b.joined_into !== null));
+  const card = kind === 'ALLOWANCE' ? section : kind;
+  const title = t(`paySettings.items.card.${card}`);
+
+  const addLabel = t(`paySettings.items.add.${kind}`);
+
+  function use(item: PayItem): string | null {
+    if (item.source === 'CONTRACT') return null;
+    if (item.joined_into) return t('join.wentInto', { name: items.find(({ code }) => code === item.joined_into)?.name_ar ?? t('join.another') });
+    if (item.kind === 'ALLOWANCE') return item.employee_count ? t('paySettings.items.employees', { n: item.employee_count }) : t('paySettings.items.noEmployees');
+    return item.last_month ? t('names.usedPhone', { n: item.use_count, month: monthLabel(item.last_month) }) : t('names.notUsed');
+  }
+
+  const rows = found.map((item): ItemRow => {
+    const { code, source, kind: itemKind } = item;
+    const contract = source === 'CONTRACT';
+    const name = nameOf(item);
+    const button = (what: 'edit' | 'join' | 'delete', icon: ReactNode) => (
+      <Button type="button" variant="ghost" size="icon" className="max-md:size-11" title={t(`paySettings.items.act.${what}`)} onClick={() => open({ what, item })}>
+        {icon}
+        <span className="sr-only">
+          {t(`paySettings.items.act.${what}`)}: {name}
+        </span>
+      </Button>
+    );
+    const about = contract ? t(`paySettings.items.what.${code as 'BASIC' | 'HOUSING' | 'OTHER'}`) : item.description;
+    const line = use(item);
+    const basis = itemKind === 'DEDUCTION' && source === 'COMPANY' && !item.joined_into ? (item.legal_basis ? t('basis.is', { basis: t(`basis.name.${item.legal_basis}`) }) : t('basis.missing')) : null;
+    return {
+      key: code,
+      name_ar: item.name_ar,
+      name_en: item.name_en,
+      state: item.stopped_at ? 'off' : 'on',
+      stateText: item.joined_into ? t('paySettings.items.state.joined') : undefined,
+      basis: itemKind !== 'ALLOWANCE' ? undefined : t(contract ? 'paySettings.items.basis.CONTRACT' : 'paySettings.items.basis.FIXED_AMOUNT'),
+      about: (
+        <>
+          {about ? <bdi className="block wrap-anywhere whitespace-pre-line">{about}</bdi> : <span className="block max-lg:hidden">-</span>}
+          {[line, basis].map((text) => (text ? <span key={text} className="block text-muted-foreground">{text}</span> : null))}
+        </>
+      ),
+      // Of the contract it is changed there; joined for good, there is nothing left to do with it.
+      actions:
+        contract || item.joined_into || !(mayChange || mayJoin(item)) ? undefined : (
+          <>
+            {mayJoin(item) ? button('join', <MergeIcon aria-hidden="true" />) : null}
+            {mayChange ? (
+              <>
+                {source === 'COMPANY' && item.use_count === 0 ? button('delete', <Trash2Icon aria-hidden="true" />) : null}
+                {button('edit', <PencilIcon aria-hidden="true" />)}
+                <RowSwitch on={!item.stopped_at} label={t('paySettings.items.use', { name })} onPress={() => open({ what: item.stopped_at ? 'on' : 'off', item })} />
+              </>
+            ) : null}
+          </>
+        ),
+    };
+  });
+
+  return (
+    <SettingsCard
+      id={`pay-items-${card}`}
+      title={title}
+      about={t(`paySettings.items.about.${card}`)}
+      action={
+        add && mayChange ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="max-md:h-11"
+            // Two of the labels name what is added and not that something is.
+            aria-label={kind === 'ALLOWANCE' ? undefined : t('paySettings.items.add.label', { what: addLabel })}
+            onClick={() => open({ what: 'add' })}
+          >
+            <PlusIcon aria-hidden="true" />
+            {addLabel}
+          </Button>
+        ) : undefined
+      }
+    >
+      {children}
+      {kind !== 'ALLOWANCE' && state.status === 'ready' && !mayChange && can(PERMISSION.payrollRunManage) ? <EntryNamesLink /> : null}
+      {state.status === 'loading' ? (
+        <LoadingState lines={4} />
+      ) : state.status === 'failed' ? (
+        <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={3} />
+      ) : (
+        <>
+          {searched ? (
+            <Input type="search" className="max-w-sm max-md:h-11" aria-label={t('names.search')} placeholder={t('names.search')} value={search} onChange={(event) => setSearch(event.target.value)} />
+          ) : null}
+          {rows.length > 0 ? <ItemsTable label={title} rows={rows} basis={kind === 'ALLOWANCE'} /> : <p role="status" className="text-sm text-muted-foreground">{t('paySettings.items.noneFound')}</p>}
+          {kind === 'DEDUCTION' ? <p className="max-w-prose text-sm text-muted-foreground">{t('names.basis')}</p> : null}
+        </>
+      )}
+    </SettingsCard>
+  );
+}
+
+/** The additions or the deductions somebody enters by hand in a run: the ready ones, then those of the company. */
+export function VariableItems({ kind }: { kind: 'ADDITION' | 'DEDUCTION' }) {
+  const tasks = usePayItemTasks(kind);
+  return (
+    <div className="flex flex-col gap-3">
+      {tasks.message}
+      <ItemsCard tasks={tasks} kind={kind} section="VARIABLE" add />
+      {tasks.dialog}
+    </div>
+  );
+}

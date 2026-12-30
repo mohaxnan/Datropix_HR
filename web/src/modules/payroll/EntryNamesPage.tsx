@@ -21,7 +21,7 @@ import { usePayrollTranslation } from './usePayrollTranslation';
 
 type Shown = 'current' | 'stopped';
 /** One thing to do to a name. */
-export type NameTask = { what: 'edit' | 'stop' | 'resume' | 'join'; name: CompanyEntryName; /** Joining: the name that is meant already. */ into?: string };
+type NameTask = { what: 'edit' | 'stop' | 'resume' | 'join'; name: CompanyEntryName; /** Joining: the name that is meant already. */ into?: string };
 
 /**
  * `/payroll/names` — the names this company wrote for additions and deductions (T-0170): change one, stop
@@ -38,8 +38,8 @@ export function EntryNamesPage() {
   );
 }
 
-/** The names with everything that can be done to them: this page and the pay components of the settings (T-0280 S2) share it. */
-export function useCompanyNames() {
+/** The names with everything that can be done to them. */
+function useCompanyNames() {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const { state, reload, setData } = useApiLoad(() => payrollApi.companyNames(client), [client]);

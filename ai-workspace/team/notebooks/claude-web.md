@@ -2234,3 +2234,8 @@
 - `vite --mode mock` is the app with mock data; `demo` or no mode asks the real server.
 - Creating a run for something on a run: by its `pay_group_id`, never by legal entity (that is the main group).
 - `place` keeps one move for each month and overwrites the one of the same month. Before a move, read the people FOR that month: `since_month` equal to it means a saved move would be replaced (`savedMoves.tsx`); `next_move` of another month's list names the first one only.
+
+## 2026-12-30 — T-0280 S2: pay items on the new routes (branch `task/T-0280-s2-pay-items-edit-web`)
+- The page is in `payroll/paySettings/items`, not in `settings`. `itemChanges.ts` decides what became of a save; the dialogs only say it. The mock is `mocks/payItemHandlers.ts`.
+- An allowance somebody has is in nearly every open run, so switching it off is mostly refused: the question shows the months and "check again" in place of "turn off".
+- Text for screen readers beside a label inside one button loses its space in the name: use `aria-label`.

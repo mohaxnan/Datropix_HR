@@ -26,11 +26,14 @@ export function nameKey(name: string): string {
     .trim();
 }
 
+/** As {@link nameKey}, and with or without the Arabic article: so the server compares allowances (`components.rs` `allowance_key`). */
+export const allowanceKey = (name: string) => nameKey(name).split(' ').map((word) => (word.startsWith('ال') && word.length >= 5 ? word.slice(2) : word)).join(' ');
+
 /** The i18n key of what is wrong with a typed name, or null. Reserved names are the server's to refuse. */
-export function nameProblem(name: string): string | null {
+export function nameProblem(name: string, most = MAX_ENTRY_NAME): string | null {
   const text = name.trim().replace(/\s+/g, ' ');
   if (!text) return 'form.required';
-  if ([...text].length > MAX_ENTRY_NAME) return 'entries.error.nameLong';
+  if ([...text].length > most) return most === MAX_ENTRY_NAME ? 'entries.error.nameLong' : 'form.tooLong';
   return /[\p{L}\p{N}]/u.test(text) ? null : 'entries.error.nameSymbols';
 }
 

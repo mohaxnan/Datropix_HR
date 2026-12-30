@@ -9,7 +9,7 @@ import { usePayrollTranslation } from '../../usePayrollTranslation';
 export type ItemState = 'on' | 'off' | 'unknown';
 
 /** One row of the pay components: what it is called, whether it counts, how it is worked out and what can be done to it. */
-export interface PayItem {
+export interface ItemRow {
   key: string;
   name_ar: string;
   name_en: string | null;
@@ -25,7 +25,7 @@ const cell = cn(tdClasses, 'align-middle max-sm:px-2');
 const head = cn(thClasses, 'max-sm:px-2');
 
 /** The rows of one card. On a narrow screen what stands in the hidden columns stands under the name. */
-export function ItemsTable({ label, rows, basis = false }: { label: string; rows: readonly PayItem[]; /** With the column "worked out from". */ basis?: boolean }) {
+export function ItemsTable({ label, rows, basis = false }: { label: string; rows: readonly ItemRow[]; /** With the column "worked out from". */ basis?: boolean }) {
   const { t } = usePayrollTranslation();
   return (
     <TableRegion label={label}>
