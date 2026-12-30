@@ -3,9 +3,10 @@ import { useRef } from 'react';
 import { navigate } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { PERMISSION } from '@/lib/permissions';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { usePayrollTranslation } from './usePayrollTranslation';
+import { useRecordRights } from './groupRights';
 
 /**
  * The ⋮ of a row (T-0235, T-0278 S3): his details and his file, each only when the reader may. Amounts are added in the
@@ -28,7 +29,7 @@ export function RunRowMenu({
   salary?: { held: boolean; onChoose: () => void } | null;
 }) {
   const { t } = usePayrollTranslation();
-  const permissions = usePermissions();
+  const permissions = useRecordRights();
   const trigger = useRef<HTMLButtonElement>(null);
   const chosen = useRef<(() => void) | null>(null);
   return (

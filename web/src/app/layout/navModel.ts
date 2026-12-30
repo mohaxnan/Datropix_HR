@@ -167,7 +167,7 @@ export const COMPANY_NAV: NavMenu = {
  * The menu of a user whose roles all are self-service (`employee`): his home at `/` and his own screens only,
  * no company lists or admin pages he could only open to a "denied" state.
  */
-const selfServiceNav = (approves: boolean): NavMenu => ({
+const selfServiceNav = (approves: boolean, managesGroup: boolean): NavMenu => ({
   entries: [
     { labelKey: 'nav.me.home', icon: HomeIcon, href: '/', pages: MY_ACCOUNT },
     {
@@ -178,6 +178,7 @@ const selfServiceNav = (approves: boolean): NavMenu => ({
     },
     ...(approves ? [{ labelKey: 'nav.approvals.inbox', icon: UserRoundCheckIcon, href: '/approvals' }] : []),
     { labelKey: 'nav.time.group', icon: CalendarDaysIcon, pages: MY_TIME, also: ['/time', '/leave'] },
+    ...(managesGroup ? [{ labelKey: 'nav.payroll.run', icon: BanknoteIcon, href: '/payroll/runs', also: ['/payroll'] }] : []),
     { labelKey: 'nav.me.payslips', icon: ReceiptTextIcon, href: '/me/payslips' },
     { labelKey: 'nav.me.violations', icon: GavelIcon, href: '/me/violations' },
     { labelKey: 'nav.tasks', icon: ListTodoIcon, href: '/tasks', badge: 'tasks' },
@@ -185,13 +186,17 @@ const selfServiceNav = (approves: boolean): NavMenu => ({
   foot: [],
 });
 
-/** What the reader sees. `approves`: a self-service user has a request to decide (T-0184). */
-export function menuFor(who: { selfService: boolean; approves: boolean; may: (href: string) => boolean }): NavMenu {
-  const { entries, foot } = who.selfService ? selfServiceNav(who.approves) : COMPANY_NAV;
+/**
+ * What the reader sees. `approves`: a self-service user has a request to decide (T-0184). `managesGroup`: he is a payroll
+ * manager of a pay group, which opens its runs and no other page of payroll (T-0280 S1c).
+ */
+export function menuFor(who: { selfService: boolean; approves: boolean; managesGroup?: boolean; may: (href: string) => boolean }): NavMenu {
+  const { entries, foot } = who.selfService ? selfServiceNav(who.approves, !!who.managesGroup) : COMPANY_NAV;
+  const may = (href: string) => who.may(href) || (!!who.managesGroup && href === '/payroll/runs');
   const visible = (list: readonly NavEntry[]) =>
     list
-      .map((entry) => ({ ...entry, pages: entry.pages?.filter(({ href }) => who.may(href)) }))
-      .filter(({ href, pages }) => (href ? who.may(href) : pages && pages.length > 0));
+      .map((entry) => ({ ...entry, pages: entry.pages?.filter(({ href }) => may(href)) }))
+      .filter(({ href, pages }) => (href ? may(href) : pages && pages.length > 0));
   return { entries: visible(entries), foot: visible(foot) };
 }
 

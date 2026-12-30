@@ -5,6 +5,7 @@ import { RequireSession } from '@/modules/auth/RequireSession';
 import { AUTH_PATHS, isAuthPath, isInvitePath } from '@/modules/auth/returnTo';
 import { SessionProvider, useSession } from '@/modules/auth/session';
 import { MyPermissionsProvider } from '@/lib/myPermissions';
+import { PayGroupRolesProvider } from '@/lib/payGroupRoles';
 import { isPublicPath } from '@/modules/letters/paths';
 import { PREHIRE_PATHS, isSpacePath } from '@/modules/prehire/paths';
 import { AppShell } from './layout/AppShell';
@@ -462,12 +463,14 @@ function SignedInRoutes({ pathname }: { pathname: string }) {
   const Page = routeFor(pathname);
   return (
     <MyPermissionsProvider>
-      <AppShell currentPath={pathname}>
-        <Suspense fallback={<LoadingState />}>
-          {/* key: a new page starts with fresh state */}
-          <Page key={pathname.startsWith(DRAFTS_PREFIX) ? DRAFTS_PREFIX : pathname} />
-        </Suspense>
-      </AppShell>
+      <PayGroupRolesProvider>
+        <AppShell currentPath={pathname}>
+          <Suspense fallback={<LoadingState />}>
+            {/* key: a new page starts with fresh state */}
+            <Page key={pathname.startsWith(DRAFTS_PREFIX) ? DRAFTS_PREFIX : pathname} />
+          </Suspense>
+        </AppShell>
+      </PayGroupRolesProvider>
     </MyPermissionsProvider>
   );
 }

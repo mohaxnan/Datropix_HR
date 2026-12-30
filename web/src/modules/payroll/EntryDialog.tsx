@@ -51,6 +51,7 @@ import { useClearedErrors } from './useClearedErrors';
 import { RiyalText, typed as asTyped } from './RiyalText';
 import { type Unread, useUnread } from './unread';
 import { usePayrollTranslation } from './usePayrollTranslation';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 
 /** A save whose answer never came: the item may be stored although the form says it failed. */
 interface LostSave {
@@ -184,6 +185,8 @@ export function EntryDialog({
   const monthLabel = useMonthLabel();
   const lineLabel = useLineLabel();
   const today = useTodayCivilDate();
+  /** His pay of other months is read by the right in the whole company only. */
+  const mayHistory = usePermissions().can(PERMISSION.payrollRunRead);
   const [values, setValues] = useState<EntryValues>(() => editing ? valuesOf(editing, lineLabel(editing)) : {
     ...EMPTY_ENTRY,
     // The form checks one employee; `submitMany` sends the whole group.
@@ -667,7 +670,7 @@ export function EntryDialog({
               </div>
             </>
           ) : null}
-          {code === 'PRIOR_UNDERPAYMENT' && !people && values.employee_id ? <UnpaidSalaryHint employeeId={values.employee_id} /> : null}
+          {code === 'PRIOR_UNDERPAYMENT' && !people && values.employee_id && mayHistory ? <UnpaidSalaryHint employeeId={values.employee_id} /> : null}
           {overtime ? (
             <Field label={t('entries.hoursLabel')} hint={t('entries.hoursHint')} required error={errors.hours ? t(errors.hours) : undefined}>
               {(control) => <Input {...control} inputMode="numeric" dir="ltr" value={values.hours} onChange={(event) => set('hours', event.target.value)} />}

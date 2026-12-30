@@ -2892,7 +2892,7 @@ async fn lock_once(
     )
     .await?;
     crate::pay_group_settings::tell_employees(&mut tx, &run, &settings).await?;
-    crate::attendance_difference::notify(&mut tx, run_id).await?;
+    crate::attendance_difference::notify(&mut tx, run_id, module.today()).await?;
     let updated = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::internal)?;

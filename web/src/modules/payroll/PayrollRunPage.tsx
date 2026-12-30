@@ -7,7 +7,7 @@ import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { TableRegion, usePick } from '@/modules/approvals/approvalsUi';
-import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
+import { useMonthLabel } from '@/modules/time/timeUi';
 import { CellEntriesDialog } from './CellEntriesDialog';
 import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
 import { EntryFileDialog, type EntryFileEnd } from './EntryFileDialog';
@@ -18,7 +18,7 @@ import { RunExclusions } from './holds/RunExclusions';
 import { type LateChanges, lateDifferences, lateNow } from './lateChanges';
 import { LateChangesPanel } from './LateChangesPanel';
 import { LegalHint, LegalHintsProvider } from './LegalHints';
-import { usePayGroups } from './payGroups/PayGroupUi';
+import { usePayGroups, useRunOwner } from './payGroups/PayGroupUi';
 import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
 import type { EntryKind, PayrollRun, RunEntry } from './payrollTypes';
@@ -37,7 +37,7 @@ import { RunFigures } from './run/RunFigures';
 import { DesignSwitch, LeftOutButton, RunHeader } from './run/RunHeader';
 import { LineButton, RunLine } from './run/RunLine';
 import type { AddEntry, AddFor, RunMonth, ShowFor } from './run/runMonth';
-import { runFilesOf } from './run/runFiles';
+import { useRunFiles } from './run/runFiles';
 import { RunNotes, SendNotes } from './run/RunNotes';
 import { RunStages, SkippedStages } from './run/RunStages';
 import { RunToast, type Said } from './run/RunToast';
@@ -54,6 +54,8 @@ import { SendingStops, SendingStopsLine, useSendingStops } from './sending/Sendi
 import { isTrial } from './trial/trialModel';
 import { UnreadMessages } from './unread';
 import { usePayrollTranslation } from './usePayrollTranslation';
+import { useRunRights, WhileInView } from './groupRights';
+import { RunPeopleContext, useRunDirectory } from './run/runDirectory';
 
 /** Only for a reopened run, and only with its right (T-0244 S2): its own chunk. */
 const ReopenHistory = lazy(() => import('./reopen/ReopenHistory').then((module) => ({ default: module.ReopenHistory })));
@@ -92,13 +94,17 @@ function RunLoader({ runId }: { runId: string }) {
   const run = useApiLoad(() => payrollApi.getRun(client, runId), [client, runId]);
   if (run.state.status === 'loading') return <LoadingState lines={8} />;
   if (run.state.status === 'failed') return <ApiFailureState failure={run.state.failure} onRetry={run.reload} />;
-  return <RunView run={run.state.data} onRun={run.setData} onReload={run.reload} />;
+  return (
+    <WhileInView payGroupId={run.state.data.pay_group_id}>
+      <RunView run={run.state.data} onRun={run.setData} onReload={run.reload} />
+    </WhileInView>
+  );
 }
 
 function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: PayrollRun) => void; onReload: () => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
-  const entities = useLegalEntities();
+  const ownerOf = useRunOwner(useLegalEntities());
   // T-0250 S1: the run names its pay group once its legal entity has one besides the default group.
   const payGroups = usePayGroups(run.legal_entity_id);
   const permissions = usePermissions();
@@ -132,6 +138,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   // One answer for the figures and the table (T-0278 S2): they always belong to the same calculation.
   const data = useRunData(run);
   const { exclusions } = data;
+  const people = data.payslips.status === 'ready' ? data.payslips.data.people : undefined;
   const notes = payNotesOf(data.payslips);
   const summary = useRunSummary(run);
   const summaryState = useKept(summary.state);
@@ -143,9 +150,13 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const say = (text: string) => (panel ? undefined : saidNow(text));
   const sectionsRef = useRef<HTMLDivElement>(null);
 
+  const may = useRunRights(run);
+  /** Calculates and sends the run. */
+  const mayPrepare = may('PREPARE');
+  /** Holds a salary and records a consent: for the whole company only. */
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
-  // The entries are money: their own right (T-0244 S3); calculating and sending stay with mayManage.
-  const holdsAmountsRight = permissions.can(PERMISSION.payrollRunEditAmounts);
+  // The entries are money: their own right (T-0244 S3); calculating and sending stay with mayPrepare.
+  const holdsAmountsRight = may('EDIT_AMOUNTS');
   // A trial run takes no entry at all (T-0244 S9, server 409 TRIAL_RUN): they would be deleted with it.
   const mayEditAmounts = holdsAmountsRight && !isTrial(run);
   const open = isOpenRun(run);
@@ -154,7 +165,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const changes = uncalculatedChanges(items, changedEntries, run.calculated_at);
   const changed = run.needs_recalculation || changes.added + changes.edited + changes.removed > 0;
   // A run that was never calculated has its own button above until something is entered.
-  const bar = open && !refused && (run.status === 'DRAFT' ? mayManage && changes.added > 0 : changed);
+  const bar = open && !refused && (run.status === 'DRAFT' ? mayPrepare && changes.added > 0 : changed);
 
   /** Read again without clearing the screen: someone else may have added items. */
   async function refreshEntries() {
@@ -286,10 +297,10 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     onLoanChanged: (message) => void reread(message),
   };
 
-  const entityName = entities.name(run.legal_entity_id);
+  const entityName = ownerOf(run);
   const outdated = open && changed;
-  const files = runFilesOf(run, permissions);
-  const mayRead = permissions.can(PERMISSION.payrollRunRead);
+  const files = useRunFiles(run);
+  const mayRead = may('VIEW');
   // Its reader has the right to the run, or is asked to approve it, which only the answer tells (q955-5).
   const hasSummary = !!run.calculated_at && summary.problem !== 'hidden' && (mayRead || (summaryState.status === 'ready' && summaryState.data !== null));
   // The link of a report that is not there: said once, and the address no longer asks for it (q974-9).
@@ -362,6 +373,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   }
 
   return (
+    <RunPeopleContext value={people}>
     <LegalHintsProvider warnings={entries.state.status === 'ready' ? entries.state.data.legal_warnings : undefined}>
       <RunActions
         header={({ main, menu }) => (
@@ -470,7 +482,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         <UncalculatedBar
           run={run}
           changes={changes}
-          mayManage={mayManage}
+          mayManage={mayPrepare}
           calculating={calculating}
           failure={calculateFailure}
           // One bar at a time at the bottom of the window.
@@ -490,12 +502,12 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       ) : null}
       {panel?.kind === 'attendance' ? (
         <RunDrawer title={t('runAttendance.title')} returnTo={panel.returnTo} onClose={() => setPanel(null)}>
-          <RunAttendanceDetails run={run} attendance={attendance} editable={open && mayManage && holdsAmountsRight} onRun={onRun} />
+          <RunAttendanceDetails run={run} attendance={attendance} editable={open && mayManage && permissions.can(PERMISSION.payrollRunEditAmounts)} onRun={onRun} />
         </RunDrawer>
       ) : null}
       {panel?.kind === 'notes' ? (
         <RunDrawer title={t('runPage.notes.title')} onClose={() => setPanel(null)}>
-          <RunNotes run={run} request={request} returned={returned} notes={notes} stops={stops} entries={items} mayManage={mayManage} mayEdit={mayEditAmounts} onEntries={() => showTab('entries')} onWarned={showWarned}>
+          <RunNotes run={run} request={request} returned={returned} notes={notes} stops={stops} entries={items} mayManage={mayPrepare} mayEdit={mayEditAmounts} onEntries={() => showTab('entries')} onWarned={showWarned}>
             {/* The summary has the same button; somebody who may only export has no summary. */}
             {hasSummary || !summaryPdf ? null : <div className="flex flex-wrap gap-2">{summaryPdf}</div>}
           </RunNotes>
@@ -513,12 +525,12 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       ) : null}
       {panel?.kind === 'late' && late ? (
         <RunDrawer title={t(late.step === 'compared' ? 'late.comparedTitle' : late.at === 'lock' ? 'lock.refusedTitle' : 'send.refusedTitle')} onClose={() => setPanel(null)}>
-          <LateChangesPanel late={late} run={run} mayManage={mayManage} />
+          <LateChangesPanel late={late} run={run} mayManage={mayPrepare} />
         </RunDrawer>
       ) : null}
       {panel?.kind === 'returned' ? (
         <RunDrawer title={t('runPage.line.returned')} onClose={() => setPanel(null)}>
-          <ReturnNotice run={run} returned={returned} mayManage={mayManage} />
+          <ReturnNotice run={run} returned={returned} mayManage={mayPrepare} />
         </RunDrawer>
       ) : null}
       {panel?.kind === 'mudad' ? (
@@ -583,6 +595,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       ) : null}
       {toast}
     </LegalHintsProvider>
+    </RunPeopleContext>
   );
 }
 
@@ -752,13 +765,14 @@ function EntriesPanel({ month, onUpload }: { month: RunMonth; onUpload: () => vo
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const { run, entries, items, editable, isNew } = month;
-  const directory = useEmployeeDirectory({ activeOnly: true });
+  const directory = useRunDirectory({ activeOnly: true });
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<RunEntry | null>(null);
   const [editing, setEditing] = useState<RunEntry | null>(null);
   const [filesOf, setFilesOf] = useState<RunEntry | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const lineLabel = useLineLabel();
+  const mayPick = usePermissions().can(PERMISSION.employeeRead) || directory.pickable.length > 0;
 
   if (entries.state.status === 'loading') return <LoadingState lines={4} />;
   if (entries.state.status === 'failed') return <ApiFailureState failure={entries.state.failure} onRetry={entries.reload} />;
@@ -778,10 +792,13 @@ function EntriesPanel({ month, onUpload }: { month: RunMonth; onUpload: () => vo
               <UploadIcon aria-hidden="true" />
               {t('runPage.table.upload')}
             </Button>
-            <Button type="button" className="max-md:h-11" onClick={() => setAdding(true)}>
-              <PlusIcon aria-hidden="true" />
-              {t('entries.add')}
-            </Button>
+            {/* Somebody is chosen from the employee list, or else from the people of the calculated run. */}
+            {mayPick ? (
+              <Button type="button" className="max-md:h-11" onClick={() => setAdding(true)}>
+                <PlusIcon aria-hidden="true" />
+                {t('entries.add')}
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -857,7 +874,7 @@ function EntriesPanel({ month, onUpload }: { month: RunMonth; onUpload: () => vo
       {adding ? (
         <EntryDialog
           run={run}
-          employees={directory.list}
+          employees={directory.pickable}
           existing={items}
           title={() => t('entries.addTitle')}
           description={t('entries.addHint')}

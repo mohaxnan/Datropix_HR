@@ -17,7 +17,7 @@ export function GroupMenu({ group, name, month, tasks, trial, ownPage = false, c
   const { can } = usePermissions();
   // A dialog opens once the menu has given the focus back to its button: that is where the focus returns to later.
   const next = useRef<(() => void) | null>(null);
-  const mayPlace = tasks.mayRun(group) && can(PERMISSION.employeeRead) && group.active;
+  const mayPlace = tasks.mayManage(group) && can(PERMISSION.employeeRead) && group.active;
   const mayTry = trial && tasks.mayTry(group);
   if (ownPage && !mayPlace && !mayTry && !tasks.maySettings) return null;
   return (

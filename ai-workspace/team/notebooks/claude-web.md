@@ -2212,3 +2212,17 @@
 - About 50 columns times 500 rows: measure sorting and scrolling before and after a change of a cell.
 - `useKept` answers "ready" while it reads again: ask the raw state when "more is coming" matters.
 - A test that seems to take ten minutes: the machine slept. Run it again before looking for a cause.
+
+## 2026-12-30 — T-0280 S1b: approvers and managers of a pay group (branch `task/T-0280-s1b-group-roles-web`)
+- An effect never returns the answer of a DOM call: `scrollIntoView` gives a promise in new Chrome, and React then crashes ("destroy is not a function"). jsdom does not show it; a run in the browser does.
+- Two lists with one version: `useTeamPart` keeps what was saved when the change began. Another list there now = conflict; the same = only the other list changed, send again with the new version.
+- Reordering for mouse and finger: `useRowOrder` (pointer events, list changes only when let go). Native drag and drop does nothing on a phone. The arrow keys and a menu do the same.
+- `npm run tokens` once in a new worktree, or vite answers 500 for the CSS.
+- `components/ui/switch.tsx` is the one on / off switch; no `translate`, so it follows the direction.
+
+## 2026-12-30 — T-0280 S1c: a role in a pay group (branch `task/T-0280-s1c-group-rights-web`)
+- A payroll button asks `useRunRights(run)` / `useGroupRights().may(right, groupId)` when `group_rights.rs` takes a role for it, else `usePermissions().can`. Look it up there first; "has some payroll right" is no question.
+- The codes of an employee (leave, loans, attendance) are about himself. A link to somebody else's record asks `useRecordRights`.
+- `mocks/groupRoleMock.ts` refuses what the server refuses a role and lists it: a test ends with `expect(api.refused()).toEqual([])`, so a page that asks too much is found.
+- In the browser: `localStorage['mock.groupRoles'] = '{"0":"RUN_EXECUTOR"}'` before the page opens.
+- A page wrapped in `RolesGate` never shows a button before the roles are known.

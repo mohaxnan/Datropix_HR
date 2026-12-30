@@ -5,6 +5,7 @@ import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import type { PayrollRun } from '../payrollTypes';
+import type { useLegalEntities } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { payGroupsApi } from './payGroupsApi';
 import { type PayGroup, showsRunGroup } from './payGroupsModel';
@@ -25,6 +26,13 @@ export function usePayGroups(legalEntityId?: string | null) {
 export function useGroupName() {
   const pick = usePick();
   return (group: { name_ar: string; name_en?: string | null }): string => pick(group.name_ar, group.name_en ?? '');
+}
+
+/** Whose run it is: its legal entity, or its pay group for who may not read the legal entities. */
+export function useRunOwner(entities: ReturnType<typeof useLegalEntities>) {
+  const groupName = useGroupName();
+  return (run: Pick<PayrollRun, 'legal_entity_id' | 'pay_group'>): string =>
+    run.pay_group && !entities.list.some(({ id }) => id === run.legal_entity_id) ? groupName(run.pay_group) : entities.name(run.legal_entity_id);
 }
 
 /**

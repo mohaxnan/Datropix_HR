@@ -22,7 +22,7 @@ import { FormDialog, usePick } from '@/modules/approvals/approvalsUi';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { REPORT_PATHS } from '@/modules/reports/paths';
 import { filtersQuery } from '@/modules/reports/reportsModel';
-import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
+import { useMonthLabel } from '@/modules/time/timeUi';
 import { DeleteRunDialog, isDeletable, rememberDeleted, wasSent } from '../DeleteRun';
 import { isOpenRun } from '../entryMonth';
 import { type LateChanges, type LatePerson, calculatedSince, isRunBusy, latePeopleOf, lockRefusalOf } from '../lateChanges';
@@ -48,8 +48,10 @@ import { TrialRefusalMessage } from '../trial/TrialUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { readPayslips } from './payslips';
 import type { RunData } from './runData';
-import { runFilesOf } from './runFiles';
+import { useRunFiles } from './runFiles';
 import { LineButton, RunLine } from './RunLine';
+import { useRunDirectory } from './runDirectory';
+import { useGroupRights, useRunRights } from '../groupRights';
 
 /** Only for a locked run and its right (T-0244 S2): its own chunk. */
 const ReopenRunDialog = lazy(() => import('../reopen/ReopenRunDialog').then((module) => ({ default: module.ReopenRunDialog })));
@@ -288,14 +290,19 @@ export function RunActions({
     if (fresh.ok) onChanged(fresh.data, null);
   }
 
-  const files = runFilesOf(run, permissions);
+  const files = useRunFiles(run);
+  const may = useRunRights(run);
+  const mayPrepare = may('PREPARE');
+  /** Skipping and deleting a run: for the whole company only. */
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
   /** Never sent, skipped or locked (T-0244 S9): those buttons are not offered. */
   const trial = isTrial(run);
   const arrow = <ArrowLeftIcon className="ltr:rotate-180" aria-hidden="true" />;
-  const mayCalculate = actions.includes('calculate') && mayManage && calculateHere;
-  const maySend = actions.includes('review') && mayManage && !outdated && !trial;
-  const waitsForApproval = run.status === 'REVIEWED' && !stuck && returned.kind !== 'rejected' && returned.kind !== 'loading';
+  const mayCalculate = actions.includes('calculate') && mayPrepare && calculateHere;
+  const maySend = actions.includes('review') && mayPrepare && !outdated && !trial;
+  /** The server does not open the request to him: a role in a pay group is offered no link that ends in "no access". */
+  const closedRequest = useGroupRights().byRole && returned.kind === 'unreadable';
+  const waitsForApproval = run.status === 'REVIEWED' && !stuck && returned.kind !== 'rejected' && returned.kind !== 'loading' && !closedRequest;
   const calculateWords = busy === 'calculate' ? t('run.calculating') : run.status === 'DRAFT' ? t('run.calculate') : t('run.recalculate');
   // The one next step of the run: calculate it, send it, open its approval, lock it, pay it.
   let main: ReactNode = null;
@@ -322,7 +329,7 @@ export function RunActions({
         </Link>
       </Button>
     );
-  } else if (actions.includes('lock') && permissions.can(PERMISSION.payrollRunLock) && !trial) {
+  } else if (actions.includes('lock') && may('LOCK') && !trial) {
     main = (
       <Button type="button" className="max-md:h-11" disabled={!!busy} onClick={() => setConfirmLock(true)}>
         {t('run.lock')}
@@ -331,7 +338,7 @@ export function RunActions({
     );
   } else if (
     // A run that pays nobody has no payment step (T-0250 S1).
-    actions.includes('payments') && !isNobodyToPay(run) && run.payment && run.payment.state !== 'NOT_TRACKED' && permissions.can(PERMISSION.payrollRunRead)
+    actions.includes('payments') && !isNobodyToPay(run) && run.payment && run.payment.state !== 'NOT_TRACKED' && may('VIEW')
   ) {
     main = (
       <Button asChild className="max-md:h-11">
@@ -368,7 +375,7 @@ export function RunActions({
         {t('run.wps')}
       </DropdownMenuItem>
     ) : null,
-    run.calculated_at && permissions.can(PERMISSION.payrollReportRead) ? (
+    files.report ? (
       <DropdownMenuItem key="report" asChild>
         <Link href={`${REPORT_PATHS.report('PAYROLL')}${filtersQuery({ legal_entity_id: run.legal_entity_id, run_id: run.id })}`}>
           <FileSpreadsheetIcon aria-hidden="true" />
@@ -453,7 +460,7 @@ export function RunActions({
             {t('runPage.line.sheetOpen', { month: monthLabel(run.month) })}
           </RunLine>
         ) : null}
-        {late && !waitsForSheet ? <LateChangesLine late={late} mayManage={mayManage} calculating={calculating} onCalculate={onCalculate} onDetails={onLateDetails} /> : null}
+        {late && !waitsForSheet ? <LateChangesLine late={late} mayManage={mayPrepare} calculating={calculating} onCalculate={onCalculate} onDetails={onLateDetails} /> : null}
         {run.needs_recalculation && sendRefused > 0 && !late ? (
           <RunLine key="entries" tone="danger" turn={sendRefused}>
             <span className="font-semibold">{t('send.refusedTitle')}</span> {t('send.refused')}
@@ -594,7 +601,7 @@ export function RunActions({
 function InDoubt({ state, onRetry }: { state: RunData['payslipsNow']; onRetry: () => void }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
-  const directory = useEmployeeDirectory();
+  const directory = useRunDirectory();
   if (state.status === 'loading') return <p role="status" className="text-sm text-muted-foreground">{t('money.checking')}</p>;
   if (state.status === 'failed') {
     return (

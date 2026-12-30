@@ -347,6 +347,131 @@ async fn an_employee_is_asked_about_his_salary_only_when_he_sees_the_payslip() {
     }
 }
 
+/// Every notice of `kind` for `who`, by its `state`.
+async fn states(w: &World, who: &Principal, kind: &str) -> Vec<Option<String>> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let found = sqlx::query_scalar(
+        "SELECT params->>'state' FROM notifications \
+         WHERE tenant_id = $1 AND recipient_membership_id = $2 AND kind = $3 ORDER BY created_at",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(who.membership_id)
+    .bind(kind)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    found
+}
+
+/// HR records that E1 signed for his salary; twice, so the second notice shows what is true then.
+async fn sign(w: &World, run: Uuid) {
+    use payroll::payments::{SalaryPaymentUndoInput, list};
+    use payroll::receipts::{SalaryReceiptInput, record_sheet, undo_sheet};
+    let hr = caller(&w.hr);
+    for undo in [true, false] {
+        let rows = list(&w.module, &hr, run).await.unwrap().items;
+        let row = rows
+            .iter()
+            .find(|row| row.employee.employee_id == w.people[0])
+            .unwrap();
+        let payslips = json!([{"payslip_id": row.payslip_id, "expected_version": row.version}]);
+        let received = row.status == payroll::payments::SalaryPaymentStatus::Received;
+        if undo && received {
+            let input: SalaryPaymentUndoInput = serde_json::from_value(json!({
+                "payslips": payslips,
+                "reason": "a synthetic mistake",
+                "idempotency_key": Uuid::now_v7(),
+            }))
+            .unwrap();
+            undo_sheet(&w.module, &hr, &meta(), run, &input)
+                .await
+                .unwrap();
+        } else if !undo {
+            let input: SalaryReceiptInput = serde_json::from_value(json!({
+                "payslips": payslips,
+                "received_on": "2027-04-11",
+                "idempotency_key": Uuid::now_v7(),
+            }))
+            .unwrap();
+            record_sheet(&w.module, &hr, &meta(), run, &input)
+                .await
+                .unwrap();
+        }
+    }
+}
+
+/// B1 of the review: he is always told of a recorded sheet. While he cannot open the payslip the notice sends him to HR; once
+/// he can, a new one points to the payslip again and he can say there that nothing arrived.
+#[tokio::test]
+async fn a_recorded_sheet_is_told_also_while_the_payslip_is_not_shown() {
+    use payroll::receipts::{SalaryAnswer, SalaryAnswerInput, answer_own};
+    let ask_hr = Some("ASK_HR".to_owned());
+    for choice in [sharing(false, None, true), sharing(true, Some(31), true)] {
+        let w = world().await;
+        let who = employee(&w).await;
+        let main = w.default_group().await;
+        let mut input = untouched();
+        input.payslip_sharing = choice;
+        save(&w, &w.owner, main, input).await.unwrap();
+        let run = locked(&w, w.open(main, "2027-03").await).await;
+        pay_and_ask(&w, &who, run.id).await;
+        sign(&w, run.id).await;
+        let kind = "SALARY_SHEET_RECORDED";
+        assert_eq!(states(&w, &who, kind).await, std::slice::from_ref(&ask_hr));
+        if choice.enabled {
+            w.db.drop_database().await;
+            continue;
+        }
+        // Sharing is turned on.
+        input.payslip_sharing = sharing(true, None, true);
+        input.expected_version = 2;
+        save(&w, &w.owner, main, input).await.unwrap();
+        // The sheet stands, so he is not asked whether the salary arrived.
+        assert!(states(&w, &who, "SALARY_PAID").await.is_empty());
+        sign(&w, run.id).await;
+        assert_eq!(states(&w, &who, kind).await, [ask_hr.clone(), None]);
+        let shown = payroll::payslips::get_own(&w.module, &caller(&who), run.id)
+            .await
+            .unwrap();
+        let answer = SalaryAnswerInput {
+            answer: SalaryAnswer::NotReceived,
+            note: None,
+            expected_version: shown.payment.unwrap().version,
+        };
+        answer_own(&w.module, &caller(&who), &meta(), run.id, &answer)
+            .await
+            .unwrap();
+        w.db.drop_database().await;
+    }
+}
+
+/// q987-2: a salary paid before the payslip opens is asked about when it does, once.
+#[tokio::test]
+async fn a_salary_paid_before_the_payslip_is_shown_is_asked_about_when_it_is() {
+    for choice in [sharing(false, None, true), sharing(true, Some(31), true)] {
+        let w = world().await;
+        let who = employee(&w).await;
+        let main = w.default_group().await;
+        let mut input = untouched();
+        input.payslip_sharing = choice;
+        save(&w, &w.owner, main, input).await.unwrap();
+        let run = locked(&w, w.open(main, "2027-03").await).await;
+        assert_eq!(pay_and_ask(&w, &who, run.id).await.0, 0);
+        if choice.enabled {
+            the_day_comes(&w).await;
+        } else {
+            for (version, on) in [(2, true), (3, false), (4, true)] {
+                input.payslip_sharing = sharing(on, None, true);
+                input.expected_version = version;
+                save(&w, &w.owner, main, input).await.unwrap();
+            }
+        }
+        assert_eq!(states(&w, &who, "SALARY_PAID").await, [None], "{choice:?}");
+        w.db.drop_database().await;
+    }
+}
+
 /// What the first payslip of the run says it was calculated from.
 async fn used(w: &World, run: Uuid) -> String {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();

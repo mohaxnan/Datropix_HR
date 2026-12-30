@@ -15,6 +15,7 @@ import type { PayrollRun, Payslip, WpsFile, WpsFileInput } from '../payrollTypes
 import { Sar } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type RunPaymentItem, type RunPaymentSummary, type SalaryCarry, type SalaryPayment, paidOut } from './paymentsModel';
+import { useMayOpen } from '../groupRights';
 
 const LOOK: Record<RunPaymentItem['status'], { tone: 'success' | 'warning' | 'danger' | 'muted'; icon: LucideIcon }> = {
   DUE: { tone: 'warning', icon: ClockIcon },
@@ -272,6 +273,7 @@ export function BankFileResult({
   runId?: string | null;
 }) {
   const { t } = usePayrollTranslation();
+  const mayOpen = useMayOpen();
   const reasons = [...new Set(file.skipped.map((item) => item.reason))];
   const gaps = orderedGaps(file.header_gaps);
   return (
@@ -298,7 +300,7 @@ export function BankFileResult({
                 return (
                   <li key={gap} data-header-gap={gap}>
                     {t(`wps.gap.${gap}`, { defaultValue: gap })}
-                    {fix ? (
+                    {fix && mayOpen(fix) ? (
                       <>
                         {' '}
                         <Link href={fix} className="font-medium underline underline-offset-4">
@@ -332,7 +334,7 @@ export function BankFileResult({
                       return (
                         <span key={item.employee_id}>
                           {index > 0 ? t('common.comma') : null}
-                          {fix && runId ? (
+                          {fix && runId && mayOpen(fix) ? (
                             <Link href={fix} className="underline underline-offset-4">
                               {who}
                             </Link>

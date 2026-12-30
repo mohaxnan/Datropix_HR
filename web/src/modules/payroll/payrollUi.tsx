@@ -16,11 +16,13 @@ import { InlineMessage, focusRingClasses } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { readAllPages } from '@/lib/apiPages';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useThemeScope } from '@/lib/themeScope';
 import { cn } from '@/lib/utils';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { entryRefusalOf } from './entryMonth';
+import { useGroupRights } from './groupRights';
 import { payrollApi } from './payrollApi';
 import { formatHours, formatSar, isKnownLineCode, readableCode } from './payrollModel';
 import type { PayrollRun, Payslip, RunEntry, RunStatus } from './payrollTypes';
@@ -182,14 +184,20 @@ export function RecalculateNotice({
   );
 }
 
-/** All legal entities of the company (a run is per entity). Failure leaves the list empty. */
+/**
+ * All legal entities of the company (a run is per entity). Failure leaves the list empty, and so does a role in a pay
+ * group alone: it does not open them, so they are not asked for.
+ */
 export function useLegalEntities() {
   const client = useApiClient();
   const pick = usePick();
+  const mayRead = usePermissions().can(PERMISSION.companyRead);
+  const closed = useGroupRights().byRole && !mayRead;
   const load = useApiLoad(async () => {
+    if (closed) return { data: { items: [] }, response: Response.json({}) };
     const all = await readAllPages((cursor) => client.GET('/v1/tenancy/legal-entities', { params: { query: { limit: 200, cursor } } }));
     return all.data ? { data: { items: all.data }, response: all.response } : { error: all.error, response: all.response };
-  }, [client]);
+  }, [client, closed]);
   const list = load.state.status === 'ready' ? load.state.data.items : [];
   const name = (id: string | null | undefined) => {
     const entity = list.find((candidate) => candidate.id === id);

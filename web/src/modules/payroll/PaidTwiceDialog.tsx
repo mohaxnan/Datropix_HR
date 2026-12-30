@@ -5,13 +5,14 @@ import { Dialog, DialogContent, DialogFooter, DialogTitle } from '@/components/u
 import { InlineMessage } from '@/components/ui/field';
 import type { ApiFailure } from '@/lib/apiResult';
 import { usePick } from '@/modules/approvals/approvalsUi';
-import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
+import { useMonthLabel } from '@/modules/time/timeUi';
 import { isRunBusy } from './lateChanges';
 import { RunBusy } from './LateChangesPanel';
 import { formatHours } from './payrollModel';
 import { Sar } from './payrollUi';
 import type { PaidBeside, Repeats } from './runAttendance';
 import { usePayrollTranslation } from './usePayrollTranslation';
+import { useRunDirectory } from './run/runDirectory';
 
 /**
  * Sending was refused because an entry by hand may pay what the attendance sheet pays too (409 MAY_PAY_TWICE):
@@ -137,7 +138,7 @@ function Beside({ person: { code, employeeId, overtime, days, differences } }: {
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const monthLabel = useMonthLabel();
-  const found = useEmployeeDirectory().byId.get(employeeId);
+  const found = useRunDirectory().byId.get(employeeId);
   const hours = (minutes: number) => t('payslip.hours', { h: formatHours(minutes) });
   return (
     <li className="flex flex-col gap-0.5 px-4 py-2">

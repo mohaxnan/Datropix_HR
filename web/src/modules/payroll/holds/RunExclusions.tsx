@@ -6,13 +6,13 @@ import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
-import { usePermissions } from '@/lib/permissions';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import type { PayrollRun } from '../payrollTypes';
 import { Sar } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { holdsApi } from './holdsApi';
 import { type ExcludedPerson, type ExclusionReason, type RunExclusions as RunExclusionList, exclusionFixOf, exclusionsProblemOf } from './holdsModel';
+import { useRecordRights } from '../groupRights';
 
 /** The people the calculated run does not pay, read again with every calculation; the table's tabs know them from here too. */
 export function useRunExclusions({ id, calculated_at: calculatedAt }: Pick<PayrollRun, 'id' | 'calculated_at'>) {
@@ -102,7 +102,7 @@ export function RunExclusions({
 function PersonRow({ reason, person, runId, onPayAgain }: { reason: ExclusionReason; person: ExcludedPerson; runId: string; onPayAgain: ((person: { id: string; name: string }) => void) | null }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
-  const permissions = usePermissions();
+  const permissions = useRecordRights();
   const { employee_id: id, employee_code: code } = person.employee;
   const name = pick(person.employee.full_name_ar ?? '', person.employee.full_name_en ?? '') || code;
   const fix = exclusionFixOf(reason, id, runId, permissions);

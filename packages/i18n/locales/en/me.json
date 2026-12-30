@@ -50,7 +50,7 @@
     "title": "Payslips",
     "latest": "Latest payslip: {{month}}",
     "net": "Net pay",
-    "empty": "No locked payslips yet.",
+    "empty": "There is no payslip to open at the moment.",
     "download": "Download PDF",
     "downloading": "Downloading…",
     "downloadLabel": "Download the {{month}} payslip",

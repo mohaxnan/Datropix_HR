@@ -588,7 +588,8 @@ numbers and is never logged (the audit row holds counts only).
 - **The notice** comes at the lock, or by the job `payroll.run.share_payslips` at 09:00 Saudi time of the day. The job sends nothing when
   the run was reopened, locked for another day, or is no longer shared. E-mail off = `Notice::by_email(false)`: neither the collector
   nor the digest takes it. The mail holds a count, fixed words and a link, never an amount or the payslip (alerts E1).
-- Whether his salary arrived is asked and reminded only for a payslip he can open (`receipts::tell_paid`, `unanswered`).
+- Whether his salary arrived is asked and reminded only for a payslip he can open, and asked when it opens (`receipts::tell_paid`,
+  `ask_when_shown`, `unanswered`). A notice that would point to a payslip he cannot open carries `state` ASK_HR and sends him to HR.
 - **Attendance source.** Ask `attendance_month::source_of_run` where a run is known, `source_of_month` where only a group and a month are;
   never `company_source` alone. A run opened while its group states nothing follows the company's setting live, as before 0128.
 - **Pay day** (`pay_date` of a run): the group's day in the run's own month, the last day in a shorter month. Display, and what the web

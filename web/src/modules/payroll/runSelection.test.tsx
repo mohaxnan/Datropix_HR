@@ -22,7 +22,7 @@ vi.setConfig({ testTimeout: 30_000 });
 /** The table is remembered per membership: somebody is signed in. */
 vi.mock('@/modules/auth/session', async (original) => ({
   ...(await original<typeof import('@/modules/auth/session')>()),
-  useOptionalSession: () => ({ state: { status: 'signed-in', session: { membership_id: 'member-1' } } }),
+  useOptionalSession: () => ({ state: { status: 'signed-in', session: { membership_id: 'member-1', memberships: [] } } }),
 }));
 
 const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);

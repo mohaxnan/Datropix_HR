@@ -39528,9 +39528,7 @@ components:
         - EMAIL_SENDING
     NotificationParams:
       type: object
-      description: >-
-        The few values the UI needs to write the sentence. Each one is null when it does not apply to the kind.
-        Never a name, an amount, an IBAN or a document number.
+      description: The few values the UI needs to write the sentence; null when they do not apply to the kind.
       required:
         - request_type_code
         - decision
@@ -39542,62 +39540,101 @@ components:
         - run_id
         - pending_days
       properties:
-        request_type_code:
-          type: [ string, "null" ]
-          description: "APPROVAL_WAITING / REQUEST_* / APPROVAL_PENDING_LONG: the request type code."
+        actor_employee_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: |-
+            APPROVAL_STEP_TAKEN: the employee who gave your step away or decided it; his name is the
+            notification's `actor`, read live (T-0206).
         decision:
-          type: [ string, "null" ]
-          description: "VIOLATION_DECIDED: APPROVED (the penalty stands) or REJECTED."
+          type:
+            - string
+            - "null"
+          description: |-
+            VIOLATION_DECIDED: APPROVED (the penalty stands) or REJECTED; OBJECTION_DECIDED: ACCEPTED /
+            AMENDED / REJECTED.
         document_type:
-          type: [ string, "null" ]
+          type:
+            - string
+            - "null"
           description: "DOCUMENT_EXPIRING: the document type code (`IQAMA`, `PASSPORT`, …)."
-        letter_type:
-          type: [ string, "null" ]
-          description: "LETTER_READY: the letter type code."
         due_date:
           oneOf:
-            - type: "null"
             - $ref: "#/components/schemas/CivilDate"
-          description: "Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over, CUSTODY_REQUEST_WAITING / _CLOSED: the day wanted, CUSTODY_RETURN_*: the expected return."
-        threshold_days:
-          type: [ integer, "null" ]
-          format: int32
-          description: "Scan alerts: the lead-days threshold reached (0 = the date has come)."
-        period:
-          type: [ string, "null" ]
-          description: |-
-            PAYSLIP_AVAILABLE, SALARY_*, and the approval kinds of a `payroll_run`: the payroll month `YYYY-MM`;
-            ATTENDANCE_*: the attendance month.
-        run_id:
-          type: [ string, "null" ]
+              description: |-
+                Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over,
+                CUSTODY_REQUEST_WAITING / _CLOSED: the day wanted, CUSTODY_RETURN_*: the expected return;
+                VIOLATION_RECORDED: the last day of the statement window; OBJECTION_*: the answer deadline;
+                LEAVE_CANCELLED: the first day of the leave; APPROVAL_REMINDER: the time limit of the step;
+                SHORT_ABSENCE_WITHDRAWN: the day of the absence; OVERTIME_REQUEST_WITHDRAWN: the day of the overtime.
+            - type: "null"
+        given_to_employee_id:
+          type:
+            - string
+            - "null"
           format: uuid
-          description: "PAYSLIP_AVAILABLE, SALARY_*: the payroll run of the payslip."
-        pending_days:
-          type: [ integer, "null" ]
-          format: int32
-          description: |-
-            APPROVAL_PENDING_LONG: the days-waiting threshold reached. CUSTODY_UNACKNOWLEDGED: the real days
-            since the handover when the notification was written (T-0140), 0–36600.
-        task_number:
-          type: [ string, "null" ]
-          description: "TASK_*: the task number `TSK-YYYY-NNNNNN` (the title is read live, never stored here)."
+          description: "APPROVAL_STEP_TAKEN: the employee who got the step; his name is the notification's `given_to`."
         legal_entity_id:
-          type: [ string, "null" ]
+          type:
+            - string
+            - "null"
           format: uuid
           description: |-
             The approval kinds of a `payroll_run` (T-0191): the legal entity of the run; ATTENDANCE_SHEET_REMINDER: of the sheet; its name is the
             notification's `legal_entity`, read live.
-        actor_employee_id:
-          type: [string, "null"]
+        letter_type:
+          type:
+            - string
+            - "null"
+          description: "LETTER_READY: the letter type code."
+        pending_days:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: |-
+            APPROVAL_PENDING_LONG: the days-waiting threshold reached. CUSTODY_UNACKNOWLEDGED: the real
+            days since the handover when the notification was written (T-0140). APPROVAL_REMINDER: the days
+            since the request was sent.
+        period:
+          type:
+            - string
+            - "null"
+          description: |-
+            PAYSLIP_AVAILABLE, SALARY_*, and the approval kinds of a `payroll_run`: the payroll month `YYYY-MM`;
+            ATTENDANCE_*: the attendance month.
+        request_type_code:
+          type:
+            - string
+            - "null"
+          description: "APPROVAL_* / REQUEST_*: the request type code."
+        run_id:
+          type:
+            - string
+            - "null"
           format: uuid
-          description: "APPROVAL_STEP_TAKEN: the employee who gave your step away or decided it; his name is the notification's `actor` (T-0206)."
-        given_to_employee_id:
-          type: [string, "null"]
-          format: uuid
-          description: "APPROVAL_STEP_TAKEN: the employee who got the step; his name is the notification's `given_to`."
+          description: "PAYSLIP_AVAILABLE, SALARY_*: the payroll run of the payslip."
         state:
-          type: [string, "null"]
-          description: "EMAIL_DELIVERY_FAILING: AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (recent mails failed). PUNCH_REMINDER: BEFORE_START, BEFORE_LATE, BEFORE_END or AFTER_END."
+          type:
+            - string
+            - "null"
+          description: |-
+            EMAIL_DELIVERY_FAILING: AUTH_FAILED (sending is paused: the server refused the sign-in) or
+            FAILING (recent mails failed; T-0173 E10). SALARY_SHEET_RECORDED, ATTENDANCE_DIFFERENCE_ADDED: ASK_HR = questions go
+            to HR, there is no payslip to open; left out = the payslip answers them.
+        task_number:
+          type:
+            - string
+            - "null"
+          description: "TASK_*: the task number `TSK-YYYY-NNNNNN` (the title is read live, never stored here)."
+        threshold_days:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "Scan alerts: the lead-days threshold reached (0 = the date has come)."
     NotificationLegalEntity:
       type: object
       description: The legal entity a notification is about, read live (T-0191).

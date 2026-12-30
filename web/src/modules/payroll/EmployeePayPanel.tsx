@@ -20,6 +20,8 @@ import type { UncalculatedChanges } from './runEntries';
 import { RiyalText } from './RiyalText';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { WorkDaysSection } from './WorkDays';
+import { PERMISSION } from '@/lib/permissions';
+import { useRecordRights } from './groupRights';
 
 /**
  * One employee of the run beside its table (T-0197): the net, every item with where it comes from, and
@@ -53,6 +55,7 @@ export function EmployeePayPanel({
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const [opener] = useState(() => document.activeElement);
+  const mayFile = useRecordRights().can(PERMISSION.employeeRead);
   const { run } = list;
   const pay = { ...list, items, employeeId, name, payslip, changes, onAdd };
   const link = 'text-sm text-primary underline-offset-4 hover:underline';
@@ -78,9 +81,11 @@ export function EmployeePayPanel({
                 {t('panel.payslip')}
               </Link>
             ) : null}
-            <Link href={PEOPLE_PATHS.employeePay(employeeId)} className={link}>
-              {t('payslip.employeeFile')}
-            </Link>
+            {mayFile ? (
+              <Link href={PEOPLE_PATHS.employeePay(employeeId)} className={link}>
+                {t('payslip.employeeFile')}
+              </Link>
+            ) : null}
           </p>
         </div>
         <div className="flex min-h-0 grow flex-col gap-6 overflow-y-auto px-4 py-4 outline-none sm:px-6">

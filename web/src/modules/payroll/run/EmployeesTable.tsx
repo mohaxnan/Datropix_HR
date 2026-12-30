@@ -7,11 +7,10 @@ import { InlineMessage, Input, focusRingClasses } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
-import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { PERMISSION } from '@/lib/permissions';
 import { useIsWide } from '@/lib/useIsWide';
 import { cn } from '@/lib/utils';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
-import { useEmployeeDirectory } from '@/modules/time/timeUi';
 import { AmountButton, AmountPanel, TotalPanel } from '../AmountPanel';
 import type { ItemGroups } from '../amountParts';
 import { useCarryReason } from '../CarriedForward';
@@ -86,6 +85,8 @@ import { LineButton, RunLine } from './RunLine';
 import type { AddFor, RunMonth, ShowFor } from './runMonth';
 import { ALL_ROWS, WindowedRows } from './WindowedRows';
 import { DEFAULT_PAGE_SIZE, type PageSize, type PeopleTab, inTab, pageCount, pageOfRow, pageRows } from './runPageModel';
+import { useRunDirectory } from './runDirectory';
+import { useRecordRights } from '../groupRights';
 
 /** Only once somebody opens the loans of a person (T-0279 S2): its own chunk. */
 const LoanDrawer = lazy(() => import('./loans/LoanDrawer').then((module) => ({ default: module.LoanDrawer })));
@@ -158,7 +159,7 @@ export function EmployeesTable({
   const { run, items: entered, changed } = month;
   const [panel, setPanel] = useState<Person | null>(null);
   const pick = usePick();
-  const directory = useEmployeeDirectory();
+  const directory = useRunDirectory();
   const dates = useDateFormatters();
   const comparison = useComparison(run);
   // The server's groups and sums (T-0235 slice 2 server); the columns of another run say nothing about this one.
@@ -193,7 +194,7 @@ export function EmployeesTable({
   const [amount, setAmount] = useState<{ id: string; item: string; label: string } | null>(null);
   /** Whose loans are open. */
   const [loans, setLoans] = useState<string | null>(null);
-  const readsLoans = usePermissions().can(PERMISSION.loansRead);
+  const readsLoans = useRecordRights().can(PERMISSION.loansRead);
   const print = usePayslipPrint(run);
   const tableRef = useReturnToRow(run.id, data.complete && payslips.status === 'ready');
 

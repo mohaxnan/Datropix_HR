@@ -128,8 +128,8 @@ describe('the pay groups screen (T-0250 S1)', () => {
     const page = await openGroup(api, factory.id, undefined, grantedPermissions(READ));
     await screen.findByRole('heading', { name: 'أساس أجر اليوم' });
     expect(within(document.querySelector('main') ?? document.body).queryByRole('button')).toBeNull();
-    // Approval paths, additions and end of service are not his to read: those parts have no entry.
-    expect(within(screen.getByRole('navigation', { name: 'أقسام إعدادات المجموعة' })).getAllByRole('link').map((link) => link.textContent)).toEqual(['البيانات', 'موظفي المسير']);
+    // The pay components are his to read since T-0280 S2, so the calculation part leads there.
+    expect(within(screen.getByRole('navigation', { name: 'أقسام إعدادات المجموعة' })).getAllByRole('link').map((link) => link.textContent)).toEqual(['البيانات', 'موظفي المسير', 'المتعاونون والأدوار', 'طريقة الإحتساب']);
     page.unmount();
 
     const manager = await openGroups(api, grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]));
@@ -287,9 +287,11 @@ describe('the pay groups screen (T-0250 S1)', () => {
   it('the calculation part leads to the pages that exist, and only to those this reader opens', async () => {
     const api = setup();
     const factory = factoryOf(api);
-    await openGroup(api, factory.id, 'calc', grantedPermissions([...MANAGE, 'eos.settlement.read']));
+    await openGroup(api, factory.id, 'calc', grantedPermissions([...MANAGE, 'eos.settlement.read', PERMISSION.loansManage]));
     const links = await screen.findAllByRole('link', { name: /^الذهاب إلى الإعدادات/ });
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['الذهاب إلى الإعدادات البدلات', '/admin/settings/pay-components?tab=allowances'],
+      ['الذهاب إلى الإعدادات السلف', '/admin/settings/pay-components?tab=loans'],
       ['الذهاب إلى الإعدادات الأجور المتغيرة', '/admin/settings/pay-components?tab=additions'],
       ['الذهاب إلى الإعدادات الخصومات', '/admin/settings/pay-components?tab=deductions'],
       ['الذهاب إلى الإعدادات مخالصة الإجازة', '/admin/settings/eos?tab=leave'],
