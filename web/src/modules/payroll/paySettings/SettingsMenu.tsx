@@ -1,6 +1,6 @@
 import { SUPPORTED_LOCALES } from '@datropix/i18n';
 import { ArrowRightIcon, LayoutGridIcon, MenuIcon, SearchIcon } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from '@/app/router';
 import { lastPlace } from '@/app/layout/cameFrom';
@@ -11,13 +11,18 @@ import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
+import { useSettingKeys, useSettingsIndex, useVisibleSections } from '@/modules/settings/settingsIndex';
+import { search } from '@/modules/settings/settingsSearch';
 import { PAYROLL_PATHS } from '../paths';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type MenuItem, matches, otherItems, partOf, payItems } from './menuModel';
 
 const HUB = '/admin/settings';
+const isHub = (path: string) => path.replace(/\/$/, '') === HUB;
+/** The most results beside the entries of the menu. */
+const MOST_RESULTS = 12;
 
-/** From `md` up, in the place of the side nav while the payroll settings are open (T-0280 S1). */
+/** From `md` up, in the place of the side nav on the settings home and in the payroll settings (T-0280). */
 export function SettingsMenu({ currentPath }: { currentPath: string }) {
   const { t } = useTranslation();
   return (
@@ -25,7 +30,7 @@ export function SettingsMenu({ currentPath }: { currentPath: string }) {
       <div className="sticky top-0 flex max-h-dvh flex-col">
         <div className="flex h-(--topbar-height) shrink-0 items-center border-b border-sidebar-border px-4 text-base font-semibold text-primary">{t('app.productName')}</div>
         <div data-theme-scope="payroll" className="min-h-0 overflow-y-auto px-3 pt-4.5 pb-8 text-foreground">
-          <Back className="mb-4" />
+          <Back currentPath={currentPath} className="mb-4" />
           <Entries currentPath={currentPath} heading={(text) => <p className="mb-2 text-base font-semibold">{text}</p>} />
         </div>
       </div>
@@ -39,7 +44,7 @@ export function SettingsMenuBar({ currentPath }: { currentPath: string }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="mb-4 flex items-center justify-between gap-2 md:hidden">
-      <Back className="h-11" />
+      <Back currentPath={currentPath} className="h-11" />
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetTrigger asChild>
           <Button variant="outline" className="h-11">
@@ -57,13 +62,14 @@ export function SettingsMenuBar({ currentPath }: { currentPath: string }) {
   );
 }
 
-/** To the page the reader came from; after a reload that is not known, and it leads to the runs. */
-function Back({ className }: { className?: string }) {
+/** To the page the reader came from; after a reload that is not known: from the home to the first page, else to the runs. */
+function Back({ currentPath, className }: { currentPath: string; className?: string }) {
   const { t } = usePayrollTranslation();
   const { can } = usePermissions();
+  const fallback = isHub(currentPath) ? '/' : can(PERMISSION.payrollRunRead) ? PAYROLL_PATHS.runs : HUB;
   return (
     <Button asChild variant="outline" className={className}>
-      <Link href={lastPlace() ?? (can(PERMISSION.payrollRunRead) ? PAYROLL_PATHS.runs : HUB)}>
+      <Link href={lastPlace() ?? fallback}>
         <ArrowRightIcon className="ltr:rotate-180" aria-hidden="true" />
         {t('paySettings.menu.back')}
       </Link>
@@ -80,10 +86,14 @@ function Entries({ currentPath, heading, onNavigate }: { currentPath: string; he
   const [query, setQuery] = useState('');
   // Until it is read, or when it cannot be, the menu has the payroll entries and the way to all settings.
   const { state } = useApiLoad(() => client.GET('/v1/settings/hub'), [client]);
-  const others = otherItems(new Set(state.status === 'ready' ? state.data.sections.map(({ section }) => section) : []));
+  const visible = useVisibleSections(state);
+  const others = otherItems(new Set(visible.map(({ def }) => def.section)));
 
   const label = (key: string) => t(`paySettings.menu.${key}`);
   const searching = query.trim() !== '';
+  // Every list and single setting too, by the words of the settings home; read when somebody searches.
+  const [asked, setAsked] = useState(false);
+  const index = useSettingsIndex(visible, useSettingKeys(client, asked));
   // The words of both languages, whichever the screen is in: many write "overtime" in an Arabic screen.
   const inBoth = SUPPORTED_LOCALES.map((locale) => i18n.getFixedT(locale, 'payroll'));
   const found = (item: MenuItem) => !searching || matches(query, ...inBoth.flatMap((tt) => [tt(`paySettings.menu.${item.key}`), tt(`paySettings.menu.words.${item.key}`)]));
@@ -95,6 +105,22 @@ function Entries({ currentPath, heading, onNavigate }: { currentPath: string; he
   const pay = allPay.filter(found);
   // The name of the section alone is searched for: all of it.
   const subs = pay.length === 0 && found({ key: 'payroll', href: '' }) ? allPay : pay;
+
+  const listed = new Set([...(quick ? [HUB] : []), ...[...basics, ...hr, ...subs].map(({ href }) => href)]);
+  const results = searching ? search(index, query).filter(({ href }) => !listed.has(href)).slice(0, MOST_RESULTS) : [];
+
+  // «/» goes to the search from anywhere on the page, but never steals typing.
+  const box = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const typing = event.target instanceof HTMLElement && (event.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName));
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || typing) return;
+      event.preventDefault();
+      box.current?.focus();
+    }
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
 
   const link = (item: MenuItem) => (
     <li key={item.key}>
@@ -109,10 +135,27 @@ function Entries({ currentPath, heading, onNavigate }: { currentPath: string; he
       {heading(t('paySettings.menu.title'))}
       <div className="relative mb-3">
         <SearchIcon className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4.5" aria-hidden="true" />
-        <Input type="search" className="ps-10 max-md:h-11" aria-label={t('paySettings.menu.search')} placeholder={t('paySettings.menu.search')} value={query} onChange={(event) => setQuery(event.target.value)} />
+        <Input
+          ref={box}
+          type="search"
+          className="ps-10 max-md:h-11"
+          aria-label={t('paySettings.menu.search')}
+          placeholder={t('paySettings.menu.search')}
+          value={query}
+          onFocus={() => setAsked(true)}
+          onChange={(event) => {
+            setAsked(true);
+            setQuery(event.target.value);
+          }}
+        />
       </div>
       {quick ? (
-        <Link href={HUB} onClick={onNavigate} className={cn(itemClasses, 'hover:bg-accent', focusRingClasses)}>
+        <Link
+          href={HUB}
+          onClick={onNavigate}
+          aria-current={isHub(currentPath) ? 'page' : undefined}
+          className={cn(itemClasses, isHub(currentPath) ? 'bg-primary font-medium text-primary-foreground' : 'hover:bg-accent', focusRingClasses)}
+        >
           <LayoutGridIcon className="size-4.5" aria-hidden="true" />
           {label('quick')}
         </Link>
@@ -150,8 +193,19 @@ function Entries({ currentPath, heading, onNavigate }: { currentPath: string; he
           ) : null}
         </Group>
       ) : null}
+      {results.length > 0 ? (
+        <Group title={t('paySettings.menu.more')}>
+          {results.map(({ id, href, label: name, breadcrumb }) => (
+            <li key={id}>
+              <Link href={href} onClick={onNavigate} className={cn('flex flex-col rounded-input px-3 py-1.5 hover:bg-accent max-md:min-h-11 max-md:justify-center', focusRingClasses)}>
+                <span className="text-sm">{name}</span> <span className="text-xs text-muted-foreground">{breadcrumb}</span>
+              </Link>
+            </li>
+          ))}
+        </Group>
+      ) : null}
       <p role="status" className="px-3 text-sm text-muted-foreground">
-        {searching && !quick && basics.length + hr.length + subs.length === 0 ? t('paySettings.menu.none') : null}
+        {searching && !quick && basics.length + hr.length + subs.length + results.length === 0 ? t('paySettings.menu.none') : null}
       </p>
     </nav>
   );

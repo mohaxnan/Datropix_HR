@@ -48,7 +48,7 @@ describe('the payroll look', () => {
     expect(document.querySelector('main [data-slot="riyal"]')).not.toBeNull();
   });
 
-  it.each(['/payroll/pay-groups', '/payroll/calculation-settings', '/admin/settings/payroll', '/admin/settings/pay-components', '/admin/settings/eos'])('is on %s, which has the settings menu in the place of the side menu', async (path) => {
+  it.each(['/admin/settings', '/payroll/pay-groups', '/payroll/calculation-settings', '/admin/settings/payroll', '/admin/settings/pay-components', '/admin/settings/eos'])('is on %s, which has the settings menu in the place of the side menu', async (path) => {
     open(path, true);
     expect(document.querySelector('main')).toHaveAttribute('data-theme-scope', 'payroll');
     expect(screen.getByRole('dialog')).toHaveAttribute('data-theme-scope', 'payroll');
@@ -56,7 +56,7 @@ describe('the payroll look', () => {
     expect(await screen.findByTestId('pay-settings-menu')).toBeInTheDocument();
   });
 
-  it.each(['/admin/settings', '/admin/settings/general', '/admin/settings/attendance', '/admin/settings/leave', '/admin/request-types'])('%s keeps the side menu and the look of before', (path) => {
+  it.each(['/admin/settings/general', '/admin/settings/attendance', '/admin/settings/leave', '/admin/request-types'])('%s keeps the side menu and the look of before', (path) => {
     open(path);
     expect(screen.getByTestId('side-nav')).toBeInTheDocument();
     expect(screen.queryByTestId('pay-settings-menu')).toBeNull();

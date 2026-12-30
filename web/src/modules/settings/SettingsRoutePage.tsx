@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect } from 'react';
 import { navigate, usePathname } from '@/app/router';
 import { LoadingState } from '@/components/states';
 import { SettingsSectionPage } from './SettingsSectionPage';
-import { VIEW_SLUGS, isKeySection, sectionBySlug } from './settingsSections';
+import { sectionBySlug } from './settingsSections';
 
 // The payroll sections are a part of the payroll settings, with their look and strings (T-0280 S1).
 const PayComponentsPage = lazy(() => import('@/modules/payroll/paySettings/PaySections').then((module) => ({ default: module.PayComponentsPage })));
@@ -22,7 +22,7 @@ export function SettingsRoutePage() {
   const inside = pathname.startsWith(PREFIX);
   const slug = inside ? pathname.replace(/\/+$/, '').slice(PREFIX.length) : '';
   const def = sectionBySlug(slug);
-  const ownPage = def && (isKeySection(def) || (VIEW_SLUGS as readonly string[]).includes(slug));
+  const ownPage = def?.href === `${PREFIX}${slug}`;
   // Outside the prefix: the redirect already happened, this page is on its way out.
   const target = !inside || ownPage ? null : (def?.href ?? '/admin/settings');
 

@@ -12,6 +12,7 @@ export const GROUP_ORDER: readonly SettingGroup[] = [
   'ATTENDANCE',
   'LEAVE',
   'PAYROLL',
+  'LOANS',
   'DISCIPLINE',
   'SECURITY',
   'ALERTS',

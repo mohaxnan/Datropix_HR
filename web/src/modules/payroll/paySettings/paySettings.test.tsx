@@ -81,7 +81,8 @@ describe('the menu', () => {
     const { user } = openMenu();
     const box = screen.getByRole('searchbox', { name: 'بحث في الإعدادات' });
     await user.type(box, 'اجر اليوم');
-    expect(links()).toEqual(['عودة', 'مسير الرواتب والتعويضات', 'إعدادات مجموعات الرواتب']);
+    expect(links().slice(0, 3)).toEqual(['عودة', 'مسير الرواتب والتعويضات', 'إعدادات مجموعات الرواتب']);
+    expect(screen.getByRole('link', { name: /^إعدادات حساب الرواتب/ })).toHaveAttribute('href', '/payroll/calculation-settings');
     await user.clear(box);
     await user.type(box, 'لا شيء هكذا');
     expect(screen.getByText('لا نتائج مطابقة.')).toBeInTheDocument();
@@ -104,6 +105,24 @@ describe('the menu', () => {
     expect(screen.getByRole('link', { name })).toBeInTheDocument();
   });
 
+  it('finds every list and single setting too, by the words of the settings home', async () => {
+    const { user } = openMenu('/admin/settings', PAY, { ...hub('ATTENDANCE', 'LEAVE'), 'GET /v1/tenancy/settings': () => jsonResponse(200, { settings: allSettings() }) });
+    expect(screen.getByRole('link', { name: 'الوصول السريع' })).toHaveAttribute('aria-current', 'page');
+    await screen.findByRole('link', { name: 'الإجازات' });
+    await user.keyboard('/');
+    const box = screen.getByRole('searchbox');
+    expect(box).toHaveFocus();
+    await user.type(box, 'العطل الرسمية');
+    expect(screen.getByRole('link', { name: /^العطل الرسمية/ })).toHaveAttribute('href', '/admin/leave?tab=holidays');
+    await user.clear(box);
+    await user.type(box, 'دقائق السماح');
+    expect(await screen.findByRole('link', { name: /^دقائق السماح الشهرية/ })).toHaveAttribute('href', '/admin/settings/attendance?focus=payroll.late_allowance_minutes');
+    // A setting of a section this reader may not open is not found.
+    await user.clear(box);
+    await user.type(box, 'مدة الجلسة');
+    expect(screen.getByText('لا نتائج مطابقة.')).toBeInTheDocument();
+  });
+
   it('goes back to the page the reader came from', () => {
     openMenu();
     expect(lastPlace()).toBe('/payroll/runs?month=2026-12');
@@ -116,11 +135,11 @@ describe('the menu', () => {
     const panel = within(await screen.findByRole('dialog', { name: 'الإعدادات' }));
     await user.click(panel.getByRole('link', { name: 'مكونات الراتب' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(window.location.pathname + window.location.search).toBe('/admin/settings/pay-components?tab=additions');
+    expect(window.location.pathname + window.location.search).toBe('/admin/settings/pay-components');
   });
 
   it('knows its own pages from all others', () => {
-    for (const path of ['/admin/settings', '/admin/settings/general', '/admin/settings/leave', '/payroll/runs', '/payroll/pay-groupsx']) expect(partOf(path)).toBeNull();
+    for (const path of ['/admin/settings/general', '/admin/settings/leave', '/payroll/runs', '/payroll/pay-groupsx']) expect(partOf(path)).toBeNull();
     expect(matches('الاجازات', 'الإجازات')).toBe(true);
     expect(matches('ساعه سعر', 'سعر الساعة')).toBe(true);
     expect(matches('ساعه دقيقه', 'سعر الساعة')).toBe(false);

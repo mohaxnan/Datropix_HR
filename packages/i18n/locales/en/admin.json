@@ -146,7 +146,8 @@
       "ALERTS": "Alerts",
       "DISCIPLINE": "Violations",
       "ATTENDANCE": "Attendance",
-      "SETUP": "Setup"
+      "SETUP": "Setup",
+      "LOANS": "Loans"
     },
     "default": "Default: {{value}}",
     "changed": "Changed",
@@ -433,6 +434,46 @@
         "error": {
           "HALF_DAY_NEEDS_S2": "Half-day leave cannot be switched on yet. Attendance and payroll do not read half days yet, so the other half of the day would count as leave too. It can be switched on after the attendance update."
         }
+      },
+      "loans_max_wage_multiple": {
+        "label": "Largest loan in monthly wages",
+        "desc": "A loan is no more than this many times the employee's monthly contract wage. 0 means no limit (0–24)."
+      },
+      "loans_one_active": {
+        "label": "No new loan while the employee has an open one",
+        "desc": "When on, an employee asks for another loan only after the present one is over."
+      },
+      "loans_min_amount": {
+        "label": "Smallest loan",
+        "desc": "A request for less is not accepted."
+      },
+      "loans_max_amount": {
+        "label": "Largest loan",
+        "desc": "A request for more is not accepted, whatever the wage."
+      },
+      "loans_max_installments": {
+        "label": "Most months of repayment",
+        "desc": "The most monthly installments of one loan (1–120)."
+      },
+      "loans_min_service_months": {
+        "label": "Months of service before the first loan",
+        "desc": "How many months an employee works before asking for a loan. 0 means from the first day (0–120)."
+      },
+      "loans_max_installment_pct": {
+        "label": "Taken from the wage for loans without the employee's consent (%)",
+        "desc": "The share of a month's wage that all loans of an employee take. Above it his written consent is needed. The law asks for the consent from 10% up, so a number above 10 changes nothing (1–100)."
+      },
+      "loans_block_on_probation": {
+        "label": "No loan during probation",
+        "desc": "When on, an employee asks for a loan only after his probation has ended."
+      },
+      "loans_max_postpones_per_year": {
+        "label": "Postponed installments a year",
+        "desc": "How many installments of a loan can be postponed in a calendar year. 0 means none (0–12)."
+      },
+      "loans_advance_enabled": {
+        "label": "Salary advance",
+        "desc": "Whether an employee may ask for an advance on his salary."
       }
     },
     "ramadan": {
@@ -808,9 +849,9 @@
       "PATTERNS": "Work patterns",
       "ATTENDANCE": "Attendance rules",
       "LEAVE": "Leave",
-      "PAYROLL": "Payroll rules",
-      "PAY_COMPONENTS": "Pay components and GOSI",
-      "EOS": "End of service",
+      "PAYROLL": "Attendance-linked pay policies",
+      "PAY_COMPONENTS": "Pay components",
+      "EOS": "Leave settlement and end of service",
       "REQUEST_TYPES": "Request types and approvals",
       "DISCIPLINE": "Violations and penalties",
       "LETTERS": "Letter templates",
@@ -820,7 +861,9 @@
       "SECURITY": "Sign-in and security",
       "ALERTS": "Alerts",
       "AUDIT": "Audit log",
-      "TASK_RULES": "Automatic tasks"
+      "TASK_RULES": "Automatic tasks",
+      "PAY_GROUPS": "Pay group settings",
+      "LOAN_POLICY": "Loan policy"
     },
     "desc": {
       "COMPANY": "Name, logo, registrations and the company's legal entities.",
@@ -831,8 +874,8 @@
       "PATTERNS": "Shifts, working hours and who works which shift.",
       "ATTENDANCE": "How lateness is treated, grace minutes, roster publish notices and special cases.",
       "LEAVE": "Leave types, annual carry-over and public holidays.",
-      "PAYROLL": "Payroll rules, with links to GOSI rates and end of service.",
-      "PAY_COMPONENTS": "GOSI contribution rates by regime and date.",
+      "PAYROLL": "The hour rate, the reminder to confirm a received wage, and the exemption for paying in cash.",
+      "PAY_COMPONENTS": "Allowances, loans, variable pay and deductions, and the social insurance rates.",
       "EOS": "End-of-service award rules (Art. 84, 85) by version.",
       "REQUEST_TYPES": "The requests available, who approves each one, and what opens after the approval.",
       "DISCIPLINE": "Statement windows and the violations table.",
@@ -843,7 +886,9 @@
       "SECURITY": "Session length, two-step verification and passwords.",
       "ALERTS": "When reminders go out and what the Today board shows.",
       "AUDIT": "Every important change: who, when and what.",
-      "TASK_RULES": "Which tasks open by themselves, when, and for whom."
+      "TASK_RULES": "Which tasks open by themselves, when, and for whom.",
+      "PAY_GROUPS": "Whom each group pays, its day wage basis, and who approves its run.",
+      "LOAN_POLICY": "The largest loan, the months of repayment, and who may ask for one."
     },
     "link": {
       "legal_entities": "Legal entities",
@@ -854,7 +899,6 @@
       "leave_entitlements": "Annual leave entitlements",
       "gosi_rates": "GOSI rates",
       "entry_names": "Addition and deduction names",
-      "pay_groups": "Pay groups",
       "pay_calculation": "Payroll calculation settings",
       "eos_rules": "End-of-service rules",
       "approval_chains": "Approval chains",
@@ -886,8 +930,8 @@
       "PATTERNS": "shifts, schedule, roster, working hours, الدوام، الشفت، الورديات، المناوبات، أوقات العمل",
       "ATTENDANCE": "late, grace, punch, fingerprint, التأخير، السماحية، البصمة، الخصم على التأخير، الحضور",
       "LEAVE": "annual leave, balance, carry over, الإجازات، الرصيد، الترحيل، الاجازة السنوية",
-      "PAYROLL": "payroll, salary, deductions, allowances, الرواتب، المسير، الخصومات، البدلات",
-      "PAY_COMPONENTS": "gosi, social insurance, contributions, التأمينات، التأمينات الاجتماعية، الاشتراكات، نسب التأمين",
+      "PAYROLL": "payroll, salary, deductions, allowances, الرواتب، المسير، الخصومات، البدلات, payroll rules, hour rate, overtime, قواعد الرواتب، سعر الساعة، العمل الإضافي",
+      "PAY_COMPONENTS": "gosi, social insurance, contributions, التأمينات، التأمينات الاجتماعية، الاشتراكات، نسب التأمين, allowances, variable pay, deductions, housing, basic salary, البدلات، الأجور المتغيرة، الخصومات، بدل السكن، الراتب الأساسي، إضافات",
       "EOS": "end of service, gratuity, resignation, award, نهاية الخدمة، المكافأة، الاستقالة، مكافأة نهاية الخدمة",
       "REQUEST_TYPES": "requests, forms, workflow, approvals, الطلبات، النماذج، مسار الموافقة، الاعتماد",
       "DISCIPLINE": "penalties, violations, warning, deduction, objection, المخالفات، الجزاءات، الإنذار، الخصم، الاعتراض",
@@ -905,7 +949,6 @@
       "leave_entitlements": "annual entitlement, 21 days, 30 days, recalculate, استحقاق الإجازة السنوية، إعادة احتساب",
       "gosi_rates": "gosi, social insurance, التأمينات الاجتماعية",
       "entry_names": "addition names, deduction names, payroll items, bonus, fine, أسماء الإضافات والخصومات، حسميات، خصم",
-      "pay_groups": "pay groups, pay schedule, several runs, separate run, مجموعات الرواتب، مجموعة رواتب",
       "pay_calculation": "payroll calculation settings, day basis, daily wage, 30 days, part month, proration, joiner, leaver, أساس أجر اليوم، راتب الشهر غير المكتمل",
       "eos_rules": "gratuity, article 84, article 85, مكافأة نهاية الخدمة، المادة 84",
       "approval_chains": "approvers, chain, workflow, مسار الموافقة، المعتمدون، سلسلة الموافقات",
@@ -928,7 +971,9 @@
       "time_policies": "attendance policies, overtime, excuse, punch correction, hour rate, سياسات الحضور، العمل الإضافي",
       "punch_places": "punch places, geofence, fence, location policy, location groups, self check-in, phone punch, أماكن تسجيل الحضور، نطاق",
       "USERS": "users, invite, invitation, deactivate, reactivate, المستخدمون، دعوة، إيقاف",
-      "exit_plans": "exit plans, offboarding, clearance tasks, leaver tasks, خطط إنهاء الخدمة، إخلاء الطرف"
+      "exit_plans": "exit plans, offboarding, clearance tasks, leaver tasks, خطط إنهاء الخدمة، إخلاء الطرف",
+      "PAY_GROUPS": "pay groups, pay schedule, several runs, separate run, مجموعات الرواتب، مجموعة رواتب",
+      "LOAN_POLICY": "loans, loan, salary advance, loan limit, installments, السلف، سلفة، القروض، قرض، حد السلفة، عدد الرواتب، سلفة على الراتب، تأجيل القسط"
     },
     "key_syn": {
       "work_weekend_days": "weekend, days off, rest days, الويكند، العطلة الأسبوعية، الإجازة الأسبوعية، أيام الراحة",
@@ -989,7 +1034,17 @@
       "time_punch_reminder_after_end_minutes": "punch reminder, check-in reminder, check-out reminder, forgot to punch",
       "time_device_binding_mode": "device binding, phone, link",
       "privacy_contact": "privacy, notice, contact",
-      "privacy_dpo_contact": "dpo, data protection officer, privacy"
+      "privacy_dpo_contact": "dpo, data protection officer, privacy",
+      "loans_max_wage_multiple": "loan limit, salaries, حد السلفة، عدد الرواتب",
+      "loans_one_active": "one loan, several loans, أكثر من سلفة، سلفة واحدة",
+      "loans_min_amount": "smallest loan, أقل سلفة",
+      "loans_max_amount": "largest loan, أكبر سلفة، حد السلفة",
+      "loans_max_installments": "months, installments, مدة السداد، الأقساط",
+      "loans_min_service_months": "months of service, مدة الخدمة",
+      "loans_max_installment_pct": "installment share, consent, نسبة القسط، موافقة الموظف",
+      "loans_block_on_probation": "probation, التجربة",
+      "loans_max_postpones_per_year": "postpone, تأجيل القسط",
+      "loans_advance_enabled": "salary advance, سلفة على الراتب"
     },
     "perm": {
       "platform_company_update": "Change company profile",

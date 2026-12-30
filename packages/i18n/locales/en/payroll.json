@@ -3945,7 +3945,8 @@
         "components": "additions, deductions, insurance, GOSI, variable pay, component, addition, deduction, allowance, bonus",
         "eos": "settlement, article 84, article 85, final pay, EOS, gratuity, leave pay, vacation",
         "attendancePolicies": "overtime, day hours, hour rate, cash payment, receipt, over time, hour, policy"
-      }
+      },
+      "more": "Other results"
     },
     "cards": {
       "people": "Employees",

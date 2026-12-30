@@ -11,9 +11,9 @@ export const ThemeScopeProvider = ScopeContext.Provider;
 /** The scope this part is shown in. Dialogs and menus open outside the page, so they ask here and carry it themselves. */
 export const useThemeScope = () => useContext(ScopeContext);
 
-/** The payroll settings (T-0280): the pay groups and the payroll sections of the settings. The other settings pages are not among them. */
+/** The settings home and the payroll settings (T-0280): the pay groups and the payroll sections. The other settings pages are not among them. */
 export const isPaySettingsPath = (path: string): boolean =>
-  /^\/(payroll\/(pay-groups|calculation-settings)|admin\/settings\/(payroll|pay-components|eos))(\/|$)/.test(path);
+  /^\/(payroll\/(pay-groups|calculation-settings)|admin\/settings\/(payroll|pay-components|eos))(\/|$)|^\/admin\/settings\/?$/.test(path);
 
-/** The new look was agreed for payroll only (Owner, 2026-12-29): every page under `/payroll` and the payroll settings, nothing else. */
+/** The new look was agreed for payroll only (Owner, 2026-12-29): every page under `/payroll`, the settings home and the payroll settings, nothing else. */
 export const themeScopeOf = (path: string): ThemeScope | undefined => (/^\/payroll(\/|$)/.test(path) || isPaySettingsPath(path) ? 'payroll' : undefined);
