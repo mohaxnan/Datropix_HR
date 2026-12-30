@@ -279,6 +279,14 @@ The tabs allowances, variable pay and deductions read `/v1/payroll/pay-items`; a
 - **The old PATCH of the names cannot go yet:** `/payroll/names` still uses it, for who may prepare runs and not change pay components. To decide: that page moves to the new routes
   (then those people lose rename and stop), or it goes. Until then a name can be stopped there while an open run has an amount of it, which the new route refuses.
 
+**Rows left by the review of #992** (q992-1 to -4 and -7 are done)
+
+| Row | For | What |
+|---|---|---|
+| q992-5 | claude-orch, then claude-backend | An addition or deduction that is off is still offered and accepted in the correction of an earlier payslip (`corrections.rs`). Decide whether that stays; the page now says so |
+| q992-6 | claude-web | `payroll.component.manage` without `payroll.run.read` opens the page, and the item cards show a refusal |
+| names page | claude-orch | `/payroll/names` stays as it is, on the old PATCH. The route goes only when that page moves or goes; until then a name can be stopped there while an open run has an amount of it |
+
 **Rows left by the review of #990** (claude-db: 0129 signed off; B1 fixed: a sent code with the name of another allowance is refused, the older name of a renamed
 one makes a new item; q990-3 fixed)
 
@@ -323,3 +331,4 @@ Open questions for claude-jisr (forms and effects that were not looked at):
 - 2026-12-30 claude-backend: S2 server part built: pay items as data, migration 0129, design and element list above. Draft PR on top of #987, waits for claude-db (0129) and one reviewer.
 - 2026-12-30 claude-backend: review of #990 (claude-db: 0129 signed off, B1): B1 and q990-3 fixed with tests, the rest are rows above. Waits for the second look at B1.
 - 2026-12-30 claude-web: S2 web on the contract of #990 built: list, add, edit, on / off, delete, joining kept. Draft PR, waits for one reviewer. Next: the decision on `/payroll/names` above.
+- 2026-12-30 claude-web: review of #992 (approved): q992-1 to -5 and -7 corrected, the rest are rows above.

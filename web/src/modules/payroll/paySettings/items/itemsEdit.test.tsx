@@ -167,6 +167,39 @@ describe('adding', () => {
     expect(tries).toBe(1);
   });
 
+  it('an earlier try that was saved otherwise is never called added: the difference is named, then saved (q992-1)', async () => {
+    let tries = 0;
+    let blind = false;
+    const api: Api = setup([
+      http.get(ITEMS, () => (blind ? lost() : undefined)),
+      http.post(ITEMS, async ({ request }) => {
+        tries += 1;
+        if (tries > 1) return undefined;
+        const { name_ar } = (await request.clone().json()) as { name_ar: string };
+        api.db.entryNames.push({ code: 'NAME_LOST', kind: 'DEDUCTION', name_ar, name_en: null, listed: false, legal_basis: 'COURT_ORDER' });
+        blind = true;
+        return lost();
+      }),
+    ]);
+    const { user } = await open('deductions', api);
+    await user.click(screen.getByRole('button', { name: 'إضافة: الخصومات' }));
+    const form = await dialog();
+    await user.type(form.getByLabelText(/^الاسم بالعربية/), 'عجز مخزون');
+    await user.selectOptions(form.getByRole('combobox'), 'COURT_ORDER');
+    await user.click(form.getByRole('button', { name: 'إضافة' }));
+    expect(await form.findByRole('alert')).toHaveTextContent('فلا نعرف هل حُفظ التغيير');
+    blind = false;
+    await user.type(form.getByLabelText(/^الاسم بالإنجليزية/), 'Stock shortage');
+    await user.type(form.getByLabelText(/^ملاحظة على السند/), 'حكم 12');
+    await user.click(form.getByRole('button', { name: 'إضافة' }));
+    await waitFor(() => expect(form.getByRole('alert')).toHaveTextContent('يختلف عمّا كتبته هنا في: الاسم بالإنجليزية، ملاحظة السند'));
+    expect(screen.queryByText(/^أُضيف/)).toBeNull();
+    await user.click(form.getByRole('button', { name: 'حفظ' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.writes().at(-1)).toMatchObject({ method: 'PATCH', body: { name_en: 'Stock shortage', legal_basis_note: 'حكم 12', expected_version: 1 } });
+    expect(api.db.entryNames.filter(({ name_ar }) => name_ar === 'عجز مخزون')).toEqual([expect.objectContaining({ name_en: 'Stock shortage', legal_basis_note: 'حكم 12' })]);
+  });
+
   it('says that nothing was saved when the list does not have it, and keeps the form', async () => {
     const { user } = await open('additions', setup([http.post(ITEMS, lost)]));
     await user.click(screen.getByRole('button', { name: 'إضافة: إضافات متغيرة' }));
@@ -264,6 +297,15 @@ describe('editing', () => {
 });
 
 describe('off and on', () => {
+  it('an entry in a trial run stands in the way too, as on the server (q992-7)', async () => {
+    const api = setup();
+    await api.use('NAME_DEMO1');
+    api.run.is_trial = true;
+    const { user } = await open('deductions', api);
+    await user.click(row('NAME_DEMO1').getByRole('switch'));
+    expect((await dialog()).getByRole('alert')).toHaveTextContent('له مبالغ في مسيرات لم تُرسل بعد');
+  });
+
   it('says before that whoever has the allowance keeps it, then turns it off and on', async () => {
     const api = setup();
     api.run.status = 'REVIEWED';
@@ -331,6 +373,17 @@ describe('off and on', () => {
 });
 
 describe('deleting', () => {
+  it('a name another one was joined into: the question and the refusal are true (q992-4)', async () => {
+    const api = setup();
+    Object.assign(api.db.entryNames[0]!, { joined_into: 'NAME_DEMO2', stopped_at: '2026-12-01T00:00:00Z' });
+    const { user } = await open('deductions', api);
+    await user.click(row('NAME_DEMO2').getByRole('button', { name: /^حذف/ }));
+    const question = await dialog();
+    expect(question.getByText(/وإن دُمج فيه اسم آخر فلن يُحذف/)).toBeInTheDocument();
+    await user.click(question.getByRole('button', { name: 'حذف' }));
+    expect(await question.findByRole('alert')).toHaveTextContent('أو دُمج فيه اسم آخر');
+  });
+
   it('asks, then takes the unused item away', async () => {
     const api = setup();
     const { user } = await open('deductions', api);
@@ -342,7 +395,7 @@ describe('deleting', () => {
   });
 
   it.each([
-    ['code', 'ITEM_USED', /استُخدم هذا البند من قبل/],
+    ['code', 'ITEM_USED', /استُخدم من قبل في مسير أو راتب أو قسيمة، أو دُمج فيه اسم آخر/],
     ['code', 'READY_ITEM', /بند جاهز لكل الشركات، فلا يُحذف/],
     ['code', 'CONTRACT_ITEM', /جزء من عقد الموظف/],
   ])('the refusal %s %s has its own sentence', async (field, code, text) => {

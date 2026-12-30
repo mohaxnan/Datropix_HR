@@ -4318,7 +4318,7 @@
         },
         "description": "Description (optional)",
         "descriptionLong": "The description is too long. Write 500 characters at most.",
-        "basisMissing": "Choose what allows this deduction. The law allows no deduction from a wage without a basis.",
+        "basisMissing": "Choose what allows this deduction. The Labor Law allows no deduction from a wage without a basis.",
         "readyName": "This is a ready name for every company, so it is not changed. You can change its description.",
         "takenOff": "The other item with this name is not active. If you mean that one, turn it on in the list.",
         "takenJoined": "This name was joined into another one before, so it is not used again.",
@@ -4327,13 +4327,14 @@
           "ALLOWANCE": "Adding it changes nobody's pay. Write it in the pay details of each employee who gets it.",
           "ADDITION": "Adding it changes nobody's pay. The name is offered when you add an entry in a run.",
           "DEDUCTION": "Adding it deducts from nobody. The name is offered when you add a deduction in a run."
-        }
+        },
+        "differs": "“{{name}}” is in the list now, but not as you wrote it here: {{fields}}. Press “Save” to save what you wrote."
       },
       "switch": {
         "offAllowance": "It is no longer offered, and not accepted for one more employee.",
         "keepsAllowance": "Whoever has it now or from a later date (employees: {{n}}) keeps it and is paid it, until you end it in the pay details.",
         "nobody": "No employee has it now.",
-        "offName": "It is no longer offered, and not accepted in a new entry or an Excel file.",
+        "offName": "It is no longer offered when you add an entry in a run, and not accepted there or in an Excel file. It stays available when you correct an earlier payslip.",
         "keepsName": "The entries recorded with it so far ({{n}}) keep their amounts.",
         "again": "You can turn it on again at any time.",
         "onAllowance": "It is offered again, and accepted for any employee.",
@@ -4348,7 +4349,7 @@
       },
       "refused": {
         "inOpenRun": "It cannot be turned off now, because it has amounts in runs that were not sent yet:",
-        "used": "This item was used in a run, a salary or a payslip, so it is not deleted. Turn it off instead.",
+        "used": "This item is not deleted, because it was used in a run, a salary or a payslip, or another name was joined into it. Turn it off instead.",
         "ready": "Every company has this item, so it is not deleted. Turn it off instead.",
         "contract": "This item is part of the employee's contract and is changed there, not here.",
         "stale": "Nothing was saved, because someone else changed this item before you. Check it, then try again if you still want the change."
@@ -4360,8 +4361,9 @@
       },
       "delete": {
         "title": "Delete “{{name}}”?",
-        "about": "This item was never used, so no salary and no run is affected. It leaves the list and cannot be brought back.",
-        "action": "Delete"
+        "action": "Delete",
+        "aboutAllowance": "This allowance leaves the list and cannot be brought back. No employee has it, so nobody's pay changes. If it is on an earlier payslip, it is not deleted.",
+        "aboutName": "This name leaves the list and cannot be brought back. No run has an entry with it, so nobody's pay changes. If another name was joined into it, it is not deleted."
       },
       "done": {
         "added": "“{{name}}” was added.",

@@ -175,6 +175,14 @@ export function ItemFormDialog({
     trouble.setNotice(names.length > 0 ? t('paySettings.items.save.stale', { names: names.join(t('paySettings.items.form.and')) }) : t('paySettings.items.refused.stale'));
   }
 
+  /** A try without an answer did add it: from here on the form changes that item, and what is typed stays. */
+  function goOnWith(added: PayItem) {
+    const now = valuesOf(added);
+    const other = (Object.keys(now) as Array<keyof Values>).filter((field) => now[field] !== (field === 'name_ar' || field === 'name_en' ? cleanName(values[field]) : values[field].trim()));
+    setItem(added);
+    trouble.setNotice(t('paySettings.items.form.differs', { name: nameOf(added), fields: other.map((field) => t(`paySettings.items.form.field.${field}`)).join(t('paySettings.items.form.and')) }));
+  }
+
   async function submit() {
     const found = check();
     setErrors(found);
@@ -219,6 +227,7 @@ export function ItemFormDialog({
     if (outcome.kind === 'saved') onSaved(outcome.item, renamed);
     else if (outcome.kind === 'gone') onGone(outcome.joined);
     else if (outcome.kind === 'stale') rebase(outcome.item);
+    else if (outcome.kind === 'differs') goOnWith(outcome.item);
     else if (outcome.kind !== 'refused') trouble.lost(outcome.kind);
     else if (atFields(outcome.failure)) return true;
     else trouble.setFailure(outcome.failure);
@@ -324,7 +333,7 @@ export function ItemSwitchDialog({ item: opened, stop, read, onClose, onSaved, o
       setItem(outcome.item);
       trouble.setNotice(t('paySettings.items.refused.stale'));
     } else if (outcome.kind === 'refused') trouble.setFailure(outcome.failure);
-    else trouble.lost(outcome.kind);
+    else if (outcome.kind !== 'differs') trouble.lost(outcome.kind);
     return false;
   }
 
@@ -400,7 +409,7 @@ export function ItemDeleteDialog({ item: opened, read, onClose, onSaved, onGone 
     } else if (outcome.kind === 'refused') {
       trouble.setFailure(outcome.failure);
       void read();
-    } else trouble.lost(outcome.kind);
+    } else if (outcome.kind !== 'differs') trouble.lost(outcome.kind);
     return false;
   }
 
@@ -416,7 +425,7 @@ export function ItemDeleteDialog({ item: opened, read, onClose, onSaved, onGone 
       submitVariant="destructive"
       hideSubmit={used}
     >
-      {used ? <Alert>{t('paySettings.items.refused.used')}</Alert> : <p className="text-sm">{t('paySettings.items.delete.about')}</p>}
+      {used ? <Alert>{t('paySettings.items.refused.used')}</Alert> : <p className="text-sm">{t(item.kind === 'ALLOWANCE' ? 'paySettings.items.delete.aboutAllowance' : 'paySettings.items.delete.aboutName')}</p>}
       {trouble.message}
     </FormDialog>
   );

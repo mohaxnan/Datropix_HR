@@ -31,7 +31,8 @@ function refused(status: 400 | 404 | 409, ...details: Detail[]) {
   return HttpResponse.json({ error: { code, message: 'mock', request_id: 'mock-request', details } }, { status });
 }
 const clean = (text: string | null | undefined) => (text ?? '').trim().replace(/\s+/g, ' ');
-const openRuns = (db: PayrollDb) => db.runs.filter((run) => (run.status === 'DRAFT' || run.status === 'CALCULATED') && !run.is_trial).sort((a, b) => a.month.localeCompare(b.month));
+/** As `open_use`: a trial run counts for the entries in it, not for the allowances it would pay. */
+const openRuns = (db: PayrollDb, trials: boolean) => db.runs.filter((run) => (run.status === 'DRAFT' || run.status === 'CALCULATED') && (trials || !run.is_trial)).sort((a, b) => a.month.localeCompare(b.month));
 
 /** Every allowance somebody has is in the list, as the database makes the item for it. */
 function storedAllowances(db: PayrollDb): Map<string, MockAllowance> {
@@ -60,7 +61,7 @@ function allowances(db: PayrollDb): PayItem[] {
       section: source === 'READY' ? 'FIXED' : 'REMAINING',
       use_count: rows.length,
       employee_count: new Set(rows.filter(({ effective_to }) => !effective_to || effective_to >= db.today).map(({ employee_id }) => employee_id)).size,
-      open_runs: openRuns(db).flatMap((run) => {
+      open_runs: openRuns(db, false).flatMap((run) => {
         const paid = new Set(paidIn(db, run).map(({ id }) => id));
         const people = new Set(rows.filter((row) => paid.has(row.employee_id) && row.effective_from <= run.period_end && (!row.effective_to || row.effective_to >= run.period_end)).map(({ employee_id }) => employee_id));
         return people.size > 0 ? [{ run_id: run.id, month: run.month, status: run.status, employee_count: people.size }] : [];
@@ -86,7 +87,7 @@ function variable(db: PayrollDb, kind: 'ADDITION' | 'DEDUCTION'): PayItem[] {
     return {
       use_count: entries.length,
       last_month: db.runs.filter((run) => inRun(run.id).length > 0).map(({ month }) => month).sort().at(-1) ?? null,
-      open_runs: openRuns(db).flatMap((run) => (inRun(run.id).length > 0 ? [{ run_id: run.id, month: run.month, status: run.status, employee_count: new Set(inRun(run.id).map(({ employee_id }) => employee_id)).size }] : [])),
+      open_runs: openRuns(db, true).flatMap((run) => (inRun(run.id).length > 0 ? [{ run_id: run.id, month: run.month, status: run.status, employee_count: new Set(inRun(run.id).map(({ employee_id }) => employee_id)).size }] : [])),
     };
   };
   return [

@@ -15,6 +15,8 @@ export type ItemOutcome =
   | { kind: 'gone'; joined: boolean }
   /** Somebody else changed it first; `item` is how it stands now. Nothing was saved. */
   | { kind: 'stale'; item: PayItem }
+  /** Adding: the item is in the list since a try without an answer, but not as it is typed now. */
+  | { kind: 'differs'; item: PayItem }
   /** No answer came: the old state is the saved one, or nobody knows. */
   | { kind: 'notSaved' }
   | { kind: 'unknown' }
@@ -71,8 +73,11 @@ export async function addItem(client: ApiClient, input: PayItemInput, known: Rea
   if (!unsure && !(doubt && says(failure, 'NAME_TAKEN'))) return { kind: 'refused', failure };
   const items = await read();
   if (!items) return unsure ? { kind: 'unknown' } : { kind: 'refused', failure };
-  const mine = items.find((item) => !known.has(item.code) && nameKey(item.name_ar) === nameKey(input.name_ar) && holds(item, { expected_version: 0, description: input.description ?? '', legal_basis: input.legal_basis }));
-  return mine ? { kind: 'saved', item: mine } : unsure ? { kind: 'notSaved' } : { kind: 'refused', failure };
+  const mine = items.find((item) => !known.has(item.code) && nameKey(item.name_ar) === nameKey(input.name_ar));
+  // What was left empty counts too: it may have been taken out between the tries.
+  const typed = { expected_version: 0, name_ar: input.name_ar, name_en: input.name_en ?? '', description: input.description ?? '', legal_basis: input.legal_basis, legal_basis_note: input.legal_basis_note ?? '' };
+  if (mine) return { kind: holds(mine, typed) ? 'saved' : 'differs', item: mine };
+  return unsure ? { kind: 'notSaved' } : { kind: 'refused', failure };
 }
 
 /** Deletes an item nobody used. */
