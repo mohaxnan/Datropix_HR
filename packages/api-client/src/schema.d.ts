@@ -18679,8 +18679,12 @@ export interface components {
         PayGroupApprover: {
             /** @description false: he left or lost his access. A run sent now hands his step to HR admin, else the owner. */
             active: boolean;
-            /** @description Null for a user without an employee record. */
-            employee: null | components["schemas"]["EmployeeRef"];
+            /**
+             * @description false: he may not open approval requests (`approvals.type.read`), so his step would wait for somebody else. Nobody
+             *     is saved like that; it shows whoever lost the right since. Always sent.
+             */
+            can_decide?: boolean;
+            employee: components["schemas"]["EmployeeRef"] | null;
             /** Format: uuid */
             membership_id: string;
             /**
@@ -18693,6 +18697,11 @@ export interface components {
         PayGroupCandidate: {
             /** @description He has access to the company now. Only these can be chosen, so it is always true today. */
             active: boolean;
+            /**
+             * @description false: he may not open approval requests (`approvals.type.read`), so he cannot be saved as an approver (400
+             *     CANNOT_DECIDE); as a manager he can. Always sent.
+             */
+            can_decide?: boolean;
             employee: components["schemas"]["EmployeeRef"] | null;
             /** Format: uuid */
             membership_id: string;

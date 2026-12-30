@@ -23365,11 +23365,16 @@ components:
         active:
           type: boolean
           description: "false: he left or lost his access. A run sent now hands his step to HR admin, else the owner."
+        can_decide:
+          type: boolean
+          description: |-
+            false: he may not open approval requests (`approvals.type.read`), so his step would wait for somebody else. Nobody
+            is saved like that; it shows whoever lost the right since. Always sent.
         employee:
           oneOf:
-            - type: "null"
             - $ref: "#/components/schemas/EmployeeRef"
-          description: Null for a user without an employee record.
+              description: Null for a user without an employee record.
+            - type: "null"
         membership_id:
           type: string
           format: uuid
@@ -23388,6 +23393,11 @@ components:
         active:
           type: boolean
           description: He has access to the company now. Only these can be chosen, so it is always true today.
+        can_decide:
+          type: boolean
+          description: |-
+            false: he may not open approval requests (`approvals.type.read`), so he cannot be saved as an approver (400
+            CANNOT_DECIDE); as a manager he can. Always sent.
         employee:
           oneOf:
             - $ref: "#/components/schemas/EmployeeRef"

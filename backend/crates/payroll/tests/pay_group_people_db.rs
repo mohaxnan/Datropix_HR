@@ -576,18 +576,22 @@ async fn an_approver_who_left_or_who_sent_the_run_hands_his_step_on() {
 async fn who_can_be_chosen_and_in_which_order_the_managers_stand() {
     let w = world().await;
     let (a, _) = two_groups(&w).await;
-    let (hire, no_role) = (
-        access::testing::member(w.db.migrator(), w.db.app_user(), w.tenant, &[]).await,
-        access::testing::member(w.db.migrator(), w.db.app_user(), w.tenant, &[]).await,
-    );
-    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    // Back to a pre-hire membership, as the accept door writes it.
-    sqlx::query("UPDATE user_memberships SET kind = 'prehire' WHERE tenant_id = $1 AND id = $2")
-        .bind(w.tenant.tenant_id.as_uuid())
-        .bind(hire.membership_id)
-        .execute(&mut *tx)
+    let no_role = access::testing::member(w.db.migrator(), w.db.app_user(), w.tenant, &[]).await;
+    // A person of another company who was invited here to fill his file, as the accept door writes him.
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let mut hire = access::testing::member(w.db.migrator(), w.db.app_user(), other, &[]).await;
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
         .await
         .unwrap();
+    hire.membership_id = sqlx::query_scalar(
+        "INSERT INTO user_memberships (tenant_id, user_id, status, kind) VALUES ($1, $2, 'active', 'prehire') \
+         RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(hire.user_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
     let bad = ErrorCode::ValidationFailed;
     let (first, second) = (staff(&w).await, staff(&w).await);
@@ -1182,7 +1186,7 @@ async fn nobody_gives_a_right_he_does_not_have() {
     let roles: Vec<GroupRole> = page.managers.iter().map(|m| m.role).collect();
     assert_eq!(
         roles,
-        [GroupRole::RunExecutor, GroupRole::PayrollAccountant]
+        [GroupRole::PayrollAccountant, GroupRole::RunExecutor]
     );
 
     let twice = [(&one, GroupRole::RunViewer), (&one, GroupRole::RunExecutor)];
