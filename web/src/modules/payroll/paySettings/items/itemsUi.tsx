@@ -21,9 +21,10 @@ export interface PayItem {
   actions?: ReactNode;
 }
 
-const cell = cn(tdClasses, 'align-middle');
+const cell = cn(tdClasses, 'align-middle max-sm:px-2');
+const head = cn(thClasses, 'max-sm:px-2');
 
-/** The rows of one card. On a phone what stands in the hidden columns stands under the name. */
+/** The rows of one card. On a narrow screen what stands in the hidden columns stands under the name. */
 export function ItemsTable({ label, rows, basis = false }: { label: string; rows: readonly PayItem[]; /** With the column "worked out from". */ basis?: boolean }) {
   const { t } = usePayrollTranslation();
   return (
@@ -32,11 +33,11 @@ export function ItemsTable({ label, rows, basis = false }: { label: string; rows
         <caption className="sr-only">{label}</caption>
         <thead className="bg-muted">
           <tr>
-            <th scope="col" className={thClasses}>{t('paySettings.items.col.name')}</th>
-            <th scope="col" className={thClasses}>{t('paySettings.items.col.state')}</th>
-            {basis ? <th scope="col" className={cn(thClasses, 'max-md:hidden')}>{t('paySettings.items.col.basis')}</th> : null}
-            <th scope="col" className={cn(thClasses, 'max-md:hidden')}>{t('paySettings.items.col.about')}</th>
-            <th scope="col" className={thClasses}>
+            <th scope="col" className={head}>{t('paySettings.items.col.name')}</th>
+            <th scope="col" className={head}>{t('paySettings.items.col.state')}</th>
+            {basis ? <th scope="col" className={cn(head, 'max-lg:hidden')}>{t('paySettings.items.col.basis')}</th> : null}
+            <th scope="col" className={cn(head, 'max-lg:hidden')}>{t('paySettings.items.col.about')}</th>
+            <th scope="col" className={head}>
               <span className="sr-only">{t('paySettings.items.col.actions')}</span>
             </th>
           </tr>
@@ -44,7 +45,7 @@ export function ItemsTable({ label, rows, basis = false }: { label: string; rows
         <tbody>
           {rows.map((row) => (
             <tr key={row.key} data-item={row.key} className="border-t border-border">
-              <th scope="row" className={cn(cell, 'min-w-36 font-normal wrap-anywhere')}>
+              <th scope="row" className={cn(cell, 'min-w-28 font-normal wrap-anywhere')}>
                 {row.name_en ? (
                   <span className="block font-medium">
                     <bdi lang="en">{row.name_en}</bdi>
@@ -53,7 +54,7 @@ export function ItemsTable({ label, rows, basis = false }: { label: string; rows
                 <span className={cn('block', row.name_en && 'text-muted-foreground')}>
                   <bdi lang="ar">{row.name_ar}</bdi>
                 </span>
-                <span className="mt-1 block text-control text-muted-foreground md:hidden">
+                <span className="mt-1 block text-control text-muted-foreground lg:hidden">
                   {row.basis ? <span className="block">{row.basis}</span> : null}
                   {row.about}
                 </span>
@@ -65,10 +66,10 @@ export function ItemsTable({ label, rows, basis = false }: { label: string; rows
                   <Badge tone={row.state === 'on' ? 'muted' : 'danger'}>{row.stateText ?? t(`paySettings.items.state.${row.state}`)}</Badge>
                 )}
               </td>
-              {basis ? <td className={cn(cell, 'max-md:hidden')}>{row.basis}</td> : null}
-              <td className={cn(cell, 'max-md:hidden')}>{row.about}</td>
+              {basis ? <td className={cn(cell, 'max-lg:hidden')}>{row.basis}</td> : null}
+              <td className={cn(cell, 'max-lg:hidden')}>{row.about}</td>
               <td className={cell}>
-                {row.actions ? <div className="flex items-center justify-end gap-1.5">{row.actions}</div> : null}
+                {row.actions ? <div className="flex items-center justify-end gap-1.5 max-sm:w-22 max-sm:flex-wrap max-sm:gap-0">{row.actions}</div> : null}
               </td>
             </tr>
           ))}

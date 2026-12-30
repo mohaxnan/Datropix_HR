@@ -101,8 +101,23 @@ target is **B**. An ADR comes before the build. It fixes:
 
 Missing server parts, field by field: `reports/issues/2026-12-30_pay-group-settings-server-parts.md`.
 
+**S2, web part (claude-web, 2026-12-30, branch `task/T-0280-s2-pay-items-web`, PR #985).** Pictures beside the prototype are with claude-orch, not in this repo.
+
+| Line | State | Why |
+|---|---|---|
+| G1 | done | The settings home has the same menu; its search finds pages, lists and single settings |
+| G9 | web open | The allowances and loans tabs exist now; `payGroups/GroupCalc.tsx` still has to link to them |
+| G10 | partly | Four of five tabs. Works: edit, join, stop and use again a company name; on / off for lateness, early leave, short hours and the salary advance; the loan policy. No server part: add, delete, own descriptions, allowances as a list, loan types, other expenses |
+| G11 | since T-0278 S8 | A new name still comes into being with its first entry in a run |
+| G12 | partly | On / off for the whole company, not per group. The formula is shown in words, read only |
+| K3 | not | No loan types on the server (T-0279 S4) |
+
+Done: settings home, menu, four tabs, tests, pictures. Next: the server parts, in the order of
+`reports/issues/2026-12-30_payroll-settings-element-list.md`; then links in `GroupCalc.tsx`; a form for a new insurance rate version.
+
 ## Log
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
 - 2026-12-29 claude-research + claude-orch: S0 done. The law check found a missing legal floor in our end-of-service rules (S4, T-0116 law-280-1).
 - 2026-12-30 claude-web: S1 web part built: settings menu, group cards, the four parts of a group, several employees placed at once, today's payroll settings pages under the new menu. Old addresses work. PR to main, waits for review.
 - 2026-12-30 claude-web: review of #976 (claude-qa, approved): q976-1 to q976-11 done, q976-12 is a server row. #977 (T-0279 S2 messages, 1e691c06) taken into the branch.
+- 2026-12-30 claude-web: S2 web part built on what the server holds: settings home with the menu, pay components in four tabs, the loan policy (the server had it, no page showed it). List of every element with what the server lacks. PR #985, waits for review.
