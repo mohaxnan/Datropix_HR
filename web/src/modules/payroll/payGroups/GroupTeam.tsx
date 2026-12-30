@@ -450,7 +450,7 @@ function AboutRoles({ team }: { team: Team }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button type="button" variant="outline" className="max-md:h-11" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      <Button type="button" variant="link" className="px-0 text-foreground underline max-md:h-11" aria-haspopup="dialog" onClick={() => setOpen(true)}>
         {t('paySettings.team.aboutRoles')}
         <InfoIcon aria-hidden="true" />
       </Button>

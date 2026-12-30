@@ -1,4 +1,4 @@
-import { CircleMinusIcon, PlusIcon, SettingsIcon, UsersIcon } from 'lucide-react';
+import { BanknoteIcon, CircleMinusIcon, PlusIcon, SettingsIcon, UsersIcon } from 'lucide-react';
 import { Link } from '@/app/router';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Badge } from '@/components/ui/badge';
@@ -15,6 +15,7 @@ import { useLegalEntities } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type PayGroup, groupsOf } from './payGroupsModel';
 import { usePayGroups } from './PayGroupUi';
+import { usePaidInSar } from './usePaidInSar';
 
 /**
  * `/payroll/pay-groups` — the first page of the payroll settings (T-0280 S1): a card for each pay group (T-0250 S1) with
@@ -36,6 +37,7 @@ function Groups() {
   const nameOf = useRowName(entities, groups);
   const month = monthOf(useTodayCivilDate());
   const { people, failed } = useGroupPeople(month);
+  const inSar = usePaidInSar();
 
   // Every legal entity has its section; a group of an entity the list above does not hold is still shown.
   const entityIds = [...new Set([...entities.list.map(({ id }) => id), ...groups.map((group) => group.legal_entity_id)])];
@@ -82,7 +84,7 @@ function Groups() {
                   ) : (
                     <ul className="grid max-w-242 gap-5 sm:grid-cols-2 xl:grid-cols-3">
                       {own.map((group) => (
-                        <GroupCard key={group.id} group={group} name={nameOf(group).name} people={people?.get(group.id) ?? null} asked={people !== null} failed={failed} />
+                        <GroupCard key={group.id} group={group} name={nameOf(group).name} people={people?.get(group.id) ?? null} asked={people !== null} failed={failed} inSar={inSar} />
                       ))}
                     </ul>
                   )}
@@ -112,6 +114,7 @@ function GroupCard({
   people,
   asked,
   failed,
+  inSar,
 }: {
   group: PayGroup;
   /** As the list of runs names it: a main group nobody renamed by its legal entity (q976-13). */
@@ -121,6 +124,8 @@ function GroupCard({
   /** The numbers are here. */
   asked: boolean;
   failed: boolean;
+  /** The currency is known. */
+  inSar: boolean;
 }) {
   const { t } = usePayrollTranslation();
   const main = t('paySettings.cards.main');
@@ -146,6 +151,18 @@ function GroupCard({
           </dt>
           <dd className="tabular-nums">{people !== null ? people : failed ? t('paySettings.cards.unread') : asked ? t('paySettings.cards.notCounted') : '…'}</dd>
         </div>
+        {inSar ? (
+          <div className="flex min-h-9 items-center justify-between gap-3">
+            <dt className="flex items-center gap-2.5 text-muted-foreground">
+              <BanknoteIcon className="size-4.5" aria-hidden="true" />
+              {t('paySettings.currency.name')}
+            </dt>
+            <dd className="flex items-center gap-1.5">
+              <span aria-hidden="true">{'\u{1F1F8}\u{1F1E6}'}</span>
+              {t('common.sar')}
+            </dd>
+          </div>
+        ) : null}
       </dl>
       <Button asChild variant="outline" className="mt-auto w-full max-md:h-11">
         <Link href={PAYROLL_PATHS.payGroup(group.id)}>

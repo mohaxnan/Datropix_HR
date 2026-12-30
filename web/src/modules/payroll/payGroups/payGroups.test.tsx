@@ -12,6 +12,7 @@ import { trackRun } from '@/mocks/paymentsMock';
 import { calculate, createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
 import { MOCK_LEGAL_ENTITIES, createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { createSettingsHandlers } from '@/mocks/settingsHandlers';
 import { renderScreen } from '@/test/fakeApi';
 import { PAYROLL_PATHS } from '../paths';
 import { PayrollRunPage } from '../PayrollRunPage';
@@ -109,6 +110,15 @@ describe('the pay groups screen (T-0250 S1)', () => {
     expect(cardOf('فرع قديم').getByText('موقوفة')).toBeInTheDocument();
     // The server counts groups that are on only: no number is made up for the other.
     expect(cardOf('فرع قديم').getByText('غير محسوب')).toBeInTheDocument();
+  });
+
+  it('the card names the currency the company pays in, to who may read its settings', async () => {
+    const api = setup(createSettingsHandlers());
+    const first = await openGroups(api, grantedPermissions([...MANAGE, PERMISSION.settingsRead]));
+    await waitFor(() => expect(cardOf(LIVE.name_ar).getByText('العملة').closest('div')).toHaveTextContent('ر.س'));
+    first.unmount();
+    await openGroups(api);
+    expect(screen.queryByText('العملة')).toBeNull();
   });
 
   it('a number that cannot be read is said so, and the cards still work', async () => {
@@ -239,8 +249,9 @@ describe('the pay groups screen (T-0250 S1)', () => {
     expect(screen.queryByRole('button', { name: 'إيقاف المجموعة' })).toBeNull();
     await user.click(screen.getByRole('link', { name: 'موظفي المسير' }));
     expect(await screen.findByRole('table', { name: 'موظفي المسير' })).toBeInTheDocument();
+    // There is no other group yet to move anybody to.
     expect(screen.queryByRole('checkbox')).toBeNull();
-    expect(screen.queryByRole('button', { name: /^إزالة/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^إزالة|^نقل/ })).toBeNull();
     expect(screen.getByText(/^هذه هي المجموعة الأساسية/)).toBeInTheDocument();
   });
 
@@ -464,7 +475,37 @@ describe('placing an employee in a pay group (T-0250 S1)', () => {
     await user.clear(screen.getByRole('searchbox', { name: 'ابحث عن الموظف' }));
     fireEvent.change(screen.getByLabelText('الشهر'), { target: { value: next } });
     expect(await screen.findByText(`عدد من تدفع لهم المجموعة في ${arMonth(next)}: 1`)).toBeInTheDocument();
-    expect(screen.queryByText(person.employee_code)).toBeNull();
+    expect(screen.queryByText(`#${person.employee_code}`)).toBeNull();
+    expect(screen.getByText(`#${second.employee_code}`)).toBeInTheDocument();
+    expect(screen.getByText('عرض 1 من 1')).toBeInTheDocument();
+  });
+
+  it('from the default group they are moved into the group that is chosen, from the first month without a run on', async () => {
+    const api = setup();
+    const factory = factoryOf(api);
+    addPayGroup(api.payroll, { legal_entity_id: LIVE.id, name_ar: 'فرع قديم', active: false });
+    addPayGroup(api.payroll, { legal_entity_id: FRESH.id, name_ar: 'كيان آخر' });
+    const person = api.people.employees.find((employee) => employee.legal_entity_id === LIVE.id)!;
+    const next = shiftMonth(api.thisMonth, 1);
+    const { user } = await openGroup(api, defaultGroupOf(api.payroll, LIVE.id).id, 'people');
+    const box = await screen.findByRole('checkbox', { name: new RegExp(person.employee_code) });
+    await user.click(screen.getByRole('button', { name: 'نقل الموظف لمسير أخر' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('اختر موظفًا واحدًا على الأقل.');
+    await user.click(box);
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'نقل الموظف لمسير أخر' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const target = dialog.getByRole('combobox', { name: /المجموعة التي ستدفع لهم/ });
+    // Neither a group that is off nor one of another legal entity.
+    expect(within(target).getAllByRole('option').map((one) => one.textContent)).toEqual(['اختر المجموعة', FACTORY]);
+    expect(dialog.getByLabelText(/ابتداءً من شهر/)).toHaveValue(next);
+    await user.click(dialog.getByRole('button', { name: 'نقل' }));
+    expect(dialog.getByText('اختر المجموعة.')).toBeInTheDocument();
+    expect(api.store.members).toHaveLength(0);
+    await user.selectOptions(target, factory.id);
+    await user.click(dialog.getByRole('button', { name: 'نقل' }));
+    expect(await screen.findByText(new RegExp(`^تدفع المجموعة «${FACTORY}» للموظف .*${person.employee_code}`))).toBeInTheDocument();
+    expect(api.store.members).toEqual([{ employee_id: person.id, pay_group_id: factory.id, from_month: next }]);
   });
 
   it('nobody in the month is said, and an unreadable list can be read again', async () => {
@@ -604,7 +645,7 @@ describe('placing an employee in a pay group (T-0250 S1)', () => {
     const { user, panel } = await openPicker(api, factory.id);
     const everybody = panel.getByRole('checkbox', { name: 'اختيار كل من في القائمة' });
     await waitFor(() => expect(everybody).toBeEnabled());
-    expect(panel.getByText(`يظهر ${PLACE_LIST_SIZE} من ${all}.`)).toBeInTheDocument();
+    expect(panel.getByText(`عرض ${PLACE_LIST_SIZE} من ${all}`)).toBeInTheDocument();
     await user.click(panel.getByRole('button', { name: 'عرض المزيد' }));
     await waitFor(() => expect(panel.queryByRole('button', { name: 'عرض المزيد' })).toBeNull());
     expect(panel.getAllByRole('checkbox')).toHaveLength(all + 1);

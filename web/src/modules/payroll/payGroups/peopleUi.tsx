@@ -22,7 +22,7 @@ export function PersonCell({ name, code, note, noteId }: { name: string; code: s
         <span className="min-w-0">
           <span className="block font-semibold wrap-anywhere">{name}</span>
           <span className="block text-control text-muted-foreground">
-            <Ltr>{code}</Ltr>
+            <Ltr>#{code}</Ltr>
           </span>
           {note ? (
             <span id={noteId} className="block text-xs text-warning-fg">
@@ -65,17 +65,28 @@ export function PeopleSearch({ value, onChange }: { value: string; onChange: (va
   );
 }
 
-/** Under a list that is read a page at a time: how much of it is shown, and the way to the rest. */
-export function MorePeople({ list: { more, people, total } }: { list: MemberPages }) {
+/** How much of a list that is read a page at a time is shown. */
+export function PeopleShown({ list: { people, total } }: { list: MemberPages }) {
   const { t } = usePayrollTranslation();
   return (
+    <p role="status" className="text-sm text-muted-foreground">
+      {t('paySettings.people.shownOf', { n: people.length, total })}
+    </p>
+  );
+}
+
+/** Under the list: the way to the rest. */
+export function MorePeople({ list: { more } }: { list: MemberPages }) {
+  const { t } = usePayrollTranslation();
+  if (!more) return null;
+  return (
     <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-      <p role="status">{more?.state === 'failed' ? t('paySettings.people.moreFailed') : t('paySettings.people.shownOf', { n: people.length, total })}</p>
-      {more ? (
-        <Button type="button" variant="outline" className="max-md:h-11" aria-disabled={more.state === 'loading' || undefined} onClick={more.show}>
-          {t(more.state === 'loading' ? 'paySettings.people.loadingMore' : 'paySettings.people.showMore')}
-        </Button>
-      ) : null}
+      <p role="status" className="empty:hidden">
+        {more.state === 'failed' ? t('paySettings.people.moreFailed') : null}
+      </p>
+      <Button type="button" variant="outline" className="max-md:h-11" aria-disabled={more.state === 'loading' || undefined} onClick={more.show}>
+        {t(more.state === 'loading' ? 'paySettings.people.loadingMore' : 'paySettings.people.showMore')}
+      </Button>
     </div>
   );
 }

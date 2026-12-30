@@ -3991,7 +3991,7 @@
       "include": "Include the attendance sheet in the payroll run",
       "includeHint": "Turn on to take all attendance into account automatically.",
       "company": "As in the company setting: {{value}}",
-      "followsAbout": "The group follows the company setting. When that changes, it changes for the group too, and for its open run.",
+      "followsAbout": "The group follows the company setting, now “{{value}}”. When that changes, it changes for the group too, and for its open run.",
       "ownAbout": "A choice for this group alone. It does not follow the company setting.",
       "from": "It counts for runs created after you save. A run that exists now keeps what it was created with."
     },
@@ -4007,7 +4007,7 @@
     },
     "people": {
       "count": "People the group pays in {{month}}: {{n}}",
-      "defaultHint": "This is the main group: it pays everybody who is in no other group. To take an employee out of it, add him to the group that will pay him.",
+      "defaultHint": "This is the main group: it pays everybody who is in no other group. An employee leaves it only by moving to another group.",
       "search": "Search by name or number",
       "unit": "Department",
       "name": "Employee",
@@ -4053,8 +4053,16 @@
       "fixed": "Cannot be moved now.",
       "freeFrom": "Can be moved from {{month}}.",
       "nextMove": "A move to “{{group}}” from {{month}} is saved.",
-      "shownOf": "Showing {{n}} of {{total}}.",
-      "removeFrom": "The first month all of them can be moved in is {{month}}."
+      "shownOf": "Showing {{n}} of {{total}}",
+      "removeFrom": "The first month all of them can be moved in is {{month}}.",
+      "move": "Move the employee to another payroll",
+      "moveTitle": "Move employees from “{{group}}” to another group",
+      "moveAbout": "The group you choose pays them from the month you choose on. Nothing changes in the months before it.",
+      "moveList": "Who is moved",
+      "moveSubmit": "Move",
+      "target": "The group that will pay them",
+      "targetChoose": "Choose the group",
+      "targetRequired": "Choose the group."
     },
     "roles": {
       "link": "See and change the approval path"

@@ -114,7 +114,7 @@ export function AttendanceCard({ settings, editing }: { settings: GroupSettings;
         ))}
       </ChoiceRow>
       <p className="text-sm text-muted-foreground">
-        {t(value === null ? 'paySettings.sheet.followsAbout' : 'paySettings.sheet.ownAbout')}{' '}
+        {value === null ? t('paySettings.sheet.followsAbout', { value: t(`paySettings.sheet.value.${company}`) }) : t('paySettings.sheet.ownAbout')}{' '}
         {value === null && (can(PERMISSION.settingsRead) || can(PERMISSION.timeShiftManage)) ? (
           <Link href={`/admin/settings/attendance?focus=${ATTENDANCE_SOURCE_KEY}`} className={linkClasses}>
             {t('paySettings.sheet.link')}

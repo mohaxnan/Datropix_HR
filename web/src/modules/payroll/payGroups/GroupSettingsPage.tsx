@@ -135,7 +135,7 @@ function Group({ id }: { id: string }) {
             {!data || !group ? (
               <LoadingState lines={8} />
             ) : part === 'people' ? (
-              <GroupPeople group={group} groups={data.groups} entity={entities.name(group.legal_entity_id)} onOpen={() => setDone(null)} onPlaced={(message, complete) => setDone({ message, complete })} />
+              <GroupPeople group={group} groups={data.groups} runs={data.runs} entity={entities.name(group.legal_entity_id)} onOpen={() => setDone(null)} onPlaced={(message, complete) => setDone({ message, complete })} />
             ) : part === 'roles' ? (
               <GroupTeam groupId={group.id} />
             ) : part === 'calc' ? (

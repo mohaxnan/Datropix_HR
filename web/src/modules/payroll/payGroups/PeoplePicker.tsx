@@ -11,7 +11,7 @@ import { isMonth } from '../paths';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import type { PayGroup } from './payGroupsModel';
 import { useGroupName } from './PayGroupUi';
-import { MorePeople, PeopleSearch, PersonCell, cellClasses, headClasses, usePersonWords } from './peopleUi';
+import { MorePeople, PeopleSearch, PeopleShown, PersonCell, cellClasses, headClasses, usePersonWords } from './peopleUi';
 import { PlacingResults, usePlacing } from './placing';
 import { type GroupPerson, groupIn, useMemberPages } from './useMemberPages';
 
@@ -153,7 +153,9 @@ export function PeoplePicker({
               />
             )}
           </Field>
-          <PeopleSearch value={list.typed} onChange={list.setTyped} />
+          <div className="flex">
+            <PeopleSearch value={list.typed} onChange={list.setTyped} />
+          </div>
           {errors.people ? (
             <InlineMessage tone="danger" role="alert">
               {t(errors.people)}
@@ -174,6 +176,7 @@ export function PeoplePicker({
             <p className="rounded-card border border-border px-4 py-6 text-center text-sm text-muted-foreground">{t(list.searched ? 'groups.place.none' : 'paySettings.people.nobodyElse')}</p>
           ) : (
             <>
+              <PeopleShown list={list} />
               <TableRegion label={t('paySettings.people.listLabel')}>
                 <table className="w-full text-sm">
                   <caption className="sr-only">{t('paySettings.people.listLabel')}</caption>

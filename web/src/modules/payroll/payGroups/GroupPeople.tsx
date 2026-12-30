@@ -1,36 +1,56 @@
-import { DeleteIcon, PlusIcon } from 'lucide-react';
+import { ArrowRightLeftIcon, DeleteIcon, PlusIcon } from 'lucide-react';
 import { useState } from 'react';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { Field, InlineMessage, Input } from '@/components/ui/field';
+import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FormDialog, TableRegion } from '@/modules/approvals/approvalsUi';
+import { shiftMonth } from '@/modules/leave/leaveModel';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { SettingsCard } from '../paySettings/SettingsHead';
 import { isMonth } from '../paths';
+import type { PayrollRun } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import type { PayGroup } from './payGroupsModel';
 import { useGroupName } from './PayGroupUi';
 import { PeoplePicker } from './PeoplePicker';
-import { MorePeople, PeopleSearch, PersonCell, cellClasses, headClasses, usePersonWords } from './peopleUi';
+import { MorePeople, PeopleSearch, PeopleShown, PersonCell, cellClasses, headClasses, usePersonWords } from './peopleUi';
 import { PlacingResults, usePlacing } from './placing';
 import { type GroupPerson, type MemberPages, groupIn, latestOf, useMemberPages } from './useMemberPages';
 
 /** The second part: whom the group pays in a month, the one it runs next to begin with. Adding and removing count from a month on. */
-export function GroupPeople({ group, groups, entity, onOpen, onPlaced }: { group: PayGroup; groups: readonly PayGroup[]; entity: string; /** A panel opens. */ onOpen: () => void; onPlaced: (message: string, complete: boolean) => void }) {
+export function GroupPeople({ group, groups, runs, entity, onOpen, onPlaced }: { group: PayGroup; groups: readonly PayGroup[]; /** Those of this group. */ runs: readonly PayrollRun[]; entity: string; /** A panel opens. */ onOpen: () => void; onPlaced: (message: string, complete: boolean) => void }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const [month, setMonth] = useState<string>();
   const list = useMemberPages(group.id, { month, who: 'MEMBERS' });
   const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<{ people: readonly GroupPerson[]; listed: string } | null>(null);
+  const [leaving, setLeaving] = useState<{ people: readonly GroupPerson[]; listed: string; targets: readonly PayGroup[] } | null>(null);
+  /** With the month they were seen in: another month is another list. */
+  const [chosen, setChosen] = useState<{ month: string | null; people: ReadonlyMap<string, GroupPerson> }>({ month: null, people: new Map() });
+  const picked: ReadonlyMap<string, GroupPerson> = chosen.month === list.month ? chosen.people : new Map();
+  const [none, setNone] = useState(false);
   // Moving somebody, and the list of who could be moved, need the right of the company: no role of a group gives it.
   const mayManage = usePermissions().can(PERMISSION.payrollRunManage);
-  const home = groups.find((one) => one.is_default && one.legal_entity_id === group.legal_entity_id) ?? null;
+  const others = groups.filter((one) => one.id !== group.id && one.legal_entity_id === group.legal_entity_id && one.active);
+  const home = others.find((one) => one.is_default) ?? null;
+  const mayMove = mayManage && others.length > 0;
+  const last = runs.reduce((latest, run) => (run.month > latest ? run.month : latest), '');
+
+  /** Whoever is chosen goes to one of these groups. */
+  function leave(targets: readonly PayGroup[]) {
+    if (picked.size === 0) {
+      setNone(true);
+      return;
+    }
+    onOpen();
+    setLeaving({ people: [...picked.values()], listed: list.month!, targets });
+    setChosen({ month: null, people: new Map() });
+  }
 
   function placed(message: string, complete: boolean) {
     setAdding(false);
-    setRemoving(null);
+    setLeaving(null);
     list.reload();
     onPlaced(message, complete);
   }
@@ -41,20 +61,30 @@ export function GroupPeople({ group, groups, entity, onOpen, onPlaced }: { group
       title={t('paySettings.part.people')}
       about={list.month ? t(list.searched ? 'paySettings.people.found' : 'paySettings.people.count', { n: list.total, month: monthLabel(list.month) }) : undefined}
       action={
-        mayManage && group.active ? (
-          <Button
-            type="button"
-            variant="outline"
-            className="max-md:h-11"
-            aria-haspopup="dialog"
-            onClick={() => {
-              onOpen();
-              setAdding(true);
-            }}
-          >
-            <PlusIcon aria-hidden="true" />
-            {t('landing.menu.place')}
-          </Button>
+        mayManage && (group.active || mayMove) ? (
+          <div className="flex flex-wrap gap-2.5">
+            {group.active ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="max-md:h-11"
+                aria-haspopup="dialog"
+                onClick={() => {
+                  onOpen();
+                  setAdding(true);
+                }}
+              >
+                <PlusIcon aria-hidden="true" />
+                {t('landing.menu.place')}
+              </Button>
+            ) : null}
+            {mayMove ? (
+              <Button type="button" variant="outline" className="max-md:h-11" aria-haspopup="dialog" onClick={() => leave(others)}>
+                <ArrowRightLeftIcon aria-hidden="true" />
+                {t('paySettings.people.move')}
+              </Button>
+            ) : null}
+          </div>
         ) : null
       }
     >
@@ -64,41 +94,66 @@ export function GroupPeople({ group, groups, entity, onOpen, onPlaced }: { group
         groups={groups}
         month={month ?? list.month ?? ''}
         onMonth={setMonth}
-        onRemove={
-          // Out of a group is into the default one of the legal entity; out of that one only into another group.
-          mayManage && home && !group.is_default
+        picked={picked}
+        onPick={
+          mayMove
             ? (people) => {
-                onOpen();
-                setRemoving({ people, listed: list.month! });
+                setNone(false);
+                setChosen({ month: list.month, people });
               }
             : null
         }
+        // For the members of the default group the server says no month: it depends on the group they go to.
+        anyone={group.is_default}
+        none={none}
+        // Out of a group is into the default one of the legal entity; out of that one only into another group.
+        onRemove={mayManage && home ? () => leave([home]) : null}
       />
       {group.is_default ? <p className="text-sm text-muted-foreground">{t('paySettings.people.defaultHint')}</p> : null}
       {adding ? <PeoplePicker group={group} groups={groups} entity={entity} onClose={() => setAdding(false)} onPlaced={placed} /> : null}
-      {removing && home ? <RemoveDialog {...removing} from={group} home={home} onClose={() => setRemoving(null)} onPlaced={placed} /> : null}
+      {leaving ? <LeaveDialog {...leaving} from={group} after={last ? shiftMonth(last, 1) : ''} onClose={() => setLeaving(null)} onPlaced={placed} /> : null}
     </SettingsCard>
   );
 }
 
-function MembersTable({ list, groups, month, onMonth, onRemove }: { list: MemberPages; groups: readonly PayGroup[]; /** '' until it is known. */ month: string; onMonth: (month: string) => void; onRemove: ((people: readonly GroupPerson[]) => void) | null }) {
+function MembersTable({
+  list,
+  groups,
+  month,
+  onMonth,
+  picked,
+  onPick,
+  anyone,
+  none,
+  onRemove,
+}: {
+  list: MemberPages;
+  groups: readonly PayGroup[];
+  /** '' until it is known. */
+  month: string;
+  onMonth: (month: string) => void;
+  picked: ReadonlyMap<string, GroupPerson>;
+  /** null = nobody is chosen here. */
+  onPick: ((people: ReadonlyMap<string, GroupPerson>) => void) | null;
+  /** Everybody can be chosen; else only whom the server names a month for. */
+  anyone: boolean;
+  /** Something was asked for with nobody chosen. */
+  none: boolean;
+  onRemove: (() => void) | null;
+}) {
   const { t } = usePayrollTranslation();
   const { nameOf, unitOf, labelOf, nextMoveOf } = usePersonWords(groups);
-  /** With the month they were seen in: another month is another list. */
-  const [chosen, setChosen] = useState<{ month: string | null; people: ReadonlyMap<string, GroupPerson> }>({ month: null, people: new Map() });
-  const [none, setNone] = useState(false);
   const { state, people } = list;
-  const picked: ReadonlyMap<string, GroupPerson> = chosen.month === list.month ? chosen.people : new Map();
-  const movable = people.filter(({ movable_from: from }) => from !== null);
+  const isFixed = (person: GroupPerson) => onPick !== null && !anyone && person.movable_from === null;
+  const movable = people.filter((person) => !isFixed(person));
 
   function choose(some: readonly GroupPerson[], on: boolean) {
-    setNone(false);
     const next = new Map(picked);
     for (const person of some) {
       if (on) next.set(person.employee.id, person);
       else next.delete(person.employee.id);
     }
-    setChosen({ month: list.month, people: next });
+    onPick?.(next);
   }
 
   return (
@@ -120,13 +175,8 @@ function MembersTable({ list, groups, month, onMonth, onRemove }: { list: Member
             type="button"
             variant="ghost"
             className="ms-auto max-md:h-11"
-            onClick={() => {
-              if (picked.size === 0) setNone(true);
-              else {
-                onRemove([...picked.values()]);
-                setChosen({ month: null, people: new Map() });
-              }
-            }}
+            aria-haspopup="dialog"
+            onClick={onRemove}
           >
             <DeleteIcon className="ltr:-scale-x-100" aria-hidden="true" />
             {t('paySettings.people.remove')}
@@ -149,12 +199,13 @@ function MembersTable({ list, groups, month, onMonth, onRemove }: { list: Member
         </p>
       ) : (
         <>
+          <PeopleShown list={list} />
           <TableRegion label={t('paySettings.part.people')}>
             <table className="w-full text-sm">
               <caption className="sr-only">{t('paySettings.part.people')}</caption>
               <thead className="bg-table-head">
                 <tr>
-                  {onRemove ? (
+                  {onPick ? (
                     <th scope="col" className="w-12 px-3.5 text-start">
                       <input
                         type="checkbox"
@@ -173,10 +224,10 @@ function MembersTable({ list, groups, month, onMonth, onRemove }: { list: Member
               <tbody>
                 {people.map((person) => {
                   const next = nextMoveOf(person);
-                  const fixed = onRemove !== null && person.movable_from === null;
+                  const fixed = isFixed(person);
                   return (
                     <tr key={person.employee.id} className="border-t border-border">
-                      {onRemove ? (
+                      {onPick ? (
                         <td className={cellClasses}>
                           <input
                             type="checkbox"
@@ -204,17 +255,22 @@ function MembersTable({ list, groups, month, onMonth, onRemove }: { list: Member
   );
 }
 
-/** Out of the group from a month on: the default group of the legal entity pays them then. */
-function RemoveDialog({ people, listed, from, home, onClose, onPlaced }: { people: readonly GroupPerson[]; /** The month they were seen in. */ listed: string; from: PayGroup; home: PayGroup; onClose: () => void; onPlaced: (message: string, complete: boolean) => void }) {
+/** Out of the group from a month on, into the one of `targets` that is chosen; the default group alone means they are removed from this one. */
+function LeaveDialog({ people, listed, targets, from, after, onClose, onPlaced }: { people: readonly GroupPerson[]; /** The month they were seen in. */ listed: string; targets: readonly PayGroup[]; from: PayGroup; /** The first month this group has no run of; '' = it has none. */ after: string; onClose: () => void; onPlaced: (message: string, complete: boolean) => void }) {
   const { t } = usePayrollTranslation();
   const groupName = useGroupName();
   const monthLabel = useMonthLabel();
   const { labelOf } = usePersonWords([]);
-  const placing = usePlacing(home);
+  const only = targets.length === 1 && targets[0]!.is_default ? targets[0]! : null;
+  const [wanted, setWanted] = useState(only?.id ?? '');
+  const target = targets.find(({ id }) => id === wanted) ?? null;
+  const placing = usePlacing(target ?? targets[0]!);
   const [left, setLeft] = useState(people);
-  const first = latestOf(people, listed);
+  // No run of this group covers it, and the default group takes them then; whether another one does, the server says.
+  const known = latestOf(people, listed);
+  const first = after > known ? after : known;
   const [month, setMonth] = useState(first);
-  const [wrong, setWrong] = useState(false);
+  const [errors, setErrors] = useState<{ month?: string; target?: string }>({});
 
   function close() {
     const done = placing.summary();
@@ -223,10 +279,9 @@ function RemoveDialog({ people, listed, from, home, onClose, onPlaced }: { peopl
   }
 
   async function submit() {
-    if (!isMonth(month)) {
-      setWrong(true);
-      return true;
-    }
+    const next = { month: isMonth(month) ? undefined : t('groups.place.err.monthRequired'), target: target ? undefined : t('paySettings.people.targetRequired') };
+    setErrors(next);
+    if (next.month || next.target) return true;
     const { rest, summary } = await placing.place(left.map((person) => ({ id: person.employee.id, label: labelOf(person), expected: groupIn(person, listed, month) })), month);
     if (rest.length === 0 && summary) onPlaced(summary.message, summary.complete);
     else setLeft(left.filter(({ employee }) => rest.some(({ id }) => id === employee.id)));
@@ -235,26 +290,49 @@ function RemoveDialog({ people, listed, from, home, onClose, onPlaced }: { peopl
 
   return (
     <FormDialog
-      title={t('paySettings.people.removeTitle', { group: groupName(from) })}
-      description={t('paySettings.people.removeAbout', { home: groupName(home) })}
+      title={t(only ? 'paySettings.people.removeTitle' : 'paySettings.people.moveTitle', { group: groupName(from) })}
+      description={only ? t('paySettings.people.removeAbout', { home: groupName(only) }) : t('paySettings.people.moveAbout')}
       saving={placing.progress !== null}
       savingLabel={placing.progress ? t('paySettings.people.placing', { at: placing.progress.at, of: placing.progress.of }) : undefined}
       failure={placing.failure}
-      hasErrors={wrong}
+      hasErrors={!!errors.month || !!errors.target}
       onClose={close}
       onSubmit={submit}
-      submitLabel={t('paySettings.people.remove')}
+      submitLabel={t(only ? 'paySettings.people.remove' : 'paySettings.people.moveSubmit')}
       dismissLabel={placing.results.length > 0 ? t('common.close') : undefined}
     >
       <PlacingResults results={placing.results} groupOff={placing.groupOff} />
-      <ul aria-label={t('paySettings.people.removeList')} className="max-h-48 list-disc overflow-y-auto rounded-input bg-muted py-3 ps-8 pe-3 text-sm">
+      <ul aria-label={t(only ? 'paySettings.people.removeList' : 'paySettings.people.moveList')} className="max-h-48 list-disc overflow-y-auto rounded-input bg-muted py-3 ps-8 pe-3 text-sm">
         {left.map((person) => (
           <li key={person.employee.id}>
             <bdi>{labelOf(person)}</bdi>
           </li>
         ))}
       </ul>
-      <Field label={t('groups.place.month')} required hint={t(first > listed ? 'paySettings.people.removeFrom' : 'paySettings.people.monthHint', { month: monthLabel(first) })} error={wrong ? t('groups.place.err.monthRequired') : undefined}>
+      {only ? null : (
+        <Field label={t('paySettings.people.target')} required error={errors.target}>
+          {(control) => (
+            <Select
+              {...control}
+              value={wanted}
+              // What became of each person is about one group.
+              disabled={placing.results.length > 0}
+              onChange={(event) => {
+                setWanted(event.target.value);
+                setErrors((before) => ({ ...before, target: undefined }));
+              }}
+            >
+              <option value="">{t('paySettings.people.targetChoose')}</option>
+              {targets.map((one) => (
+                <option key={one.id} value={one.id}>
+                  {groupName(one)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      )}
+      <Field label={t('groups.place.month')} required hint={t(only && first > listed ? 'paySettings.people.removeFrom' : 'paySettings.people.monthHint', { month: monthLabel(first) })} error={errors.month}>
         {(control) => (
           <Input
             {...control}
@@ -262,7 +340,7 @@ function RemoveDialog({ people, listed, from, home, onClose, onPlaced }: { peopl
             value={month}
             onChange={(event) => {
               setMonth(event.target.value);
-              setWrong(false);
+              setErrors((before) => ({ ...before, month: undefined }));
             }}
           />
         )}

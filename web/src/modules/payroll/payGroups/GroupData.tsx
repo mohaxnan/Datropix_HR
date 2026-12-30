@@ -16,6 +16,7 @@ import { RenameGroupDialog, SwitchGroupDialog } from './GroupDialogs';
 import { AttendanceCard, PayDayRow, SharingCard } from './GroupSettingsCards';
 import { type GroupSettings, PAY_DAY, SHARING, SOURCE } from './groupSettingsModel';
 import { payGroupsApi } from './payGroupsApi';
+import { usePaidInSar } from './usePaidInSar';
 import type { PayGroup } from './payGroupsModel';
 import { useGroupName } from './PayGroupUi';
 import { LeaveQuestion } from './SaveLine';
@@ -147,16 +148,8 @@ function Cards({ group, runs, entity, onOpen, onChanged, payDay, below }: DataPr
 
 /** The currency is one for the whole company, so it is read here and never chosen for a group. */
 function CurrencyCard() {
-  const { can } = usePermissions();
-  return can(PERMISSION.settingsRead) || can(PERMISSION.timeShiftManage) ? <Currency /> : null;
-}
-
-function Currency() {
   const { t } = usePayrollTranslation();
-  const client = useApiClient();
-  const { state } = useApiLoad(() => client.GET('/v1/tenancy/settings'), [client]);
-  // Not read, or a currency this page has no words for: the page of the setting tells it.
-  if (state.status !== 'ready' || state.data.settings.find(({ key }) => key === 'general.currency')?.value !== 'SAR') return null;
+  if (!usePaidInSar()) return null;
   return (
     <SettingsCard id="pay-group-currency" title={t('paySettings.currency.title')}>
       <FactStrips facts={[{ label: t('paySettings.currency.name'), value: t('paySettings.currency.SAR') }]} />
