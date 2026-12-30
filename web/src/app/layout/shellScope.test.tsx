@@ -56,15 +56,21 @@ describe('the payroll look', () => {
     expect(await screen.findByTestId('pay-settings-menu')).toBeInTheDocument();
   });
 
-  it.each(['/admin/settings/general', '/admin/settings/attendance', '/admin/settings/leave', '/admin/request-types'])('%s keeps the side menu and the look of before', (path) => {
-    open(path);
-    expect(screen.getByTestId('side-nav')).toBeInTheDocument();
-    expect(screen.queryByTestId('pay-settings-menu')).toBeNull();
-    expect(document.querySelector('[data-theme-scope]')).toBeNull();
-  });
+  it.each(['/admin/settings/general', '/admin/settings/attendance', '/admin/request-types', '/admin/roles/lookup', '/admin/time/patterns/p1', '/people/fields', '/discipline/table', '/tasks/rules', '/custody/types'])(
+    '%s has the settings menu, and the page keeps its look of before',
+    async (path) => {
+      open(path, true);
+      expect(await screen.findByTestId('pay-settings-menu')).toBeInTheDocument();
+      expect(screen.queryByTestId('side-nav')).toBeNull();
+      expect(document.querySelector('main')).not.toHaveAttribute('data-theme-scope');
+      expect(screen.getByRole('dialog')).not.toHaveAttribute('data-theme-scope');
+      expect(screen.getByText('حالة')).toHaveClass('bg-success-bg');
+    },
+  );
 
-  it.each(['/', '/people/employees', '/loans/manage', '/eos/settlements', '/payrolls'])('is not on %s', (path) => {
+  it.each(['/', '/people/employees', '/people/org', '/people/fieldsx', '/custody/assets', '/tasks', '/loans/manage', '/eos/settlements', '/payrolls'])('is not on %s', (path) => {
     open(path, true);
+    expect(screen.getByTestId('side-nav')).toBeInTheDocument();
     expect(document.querySelector('[data-theme-scope]')).toBeNull();
     expect(screen.getByText('حالة')).toHaveClass('bg-success-bg');
     expect(document.querySelector('main [data-slot="riyal"]')).toBeNull();

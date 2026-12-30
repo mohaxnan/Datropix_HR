@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ThemeScopeProvider, isPaySettingsPath, themeScopeOf } from '@/lib/themeScope';
+import { ThemeScopeProvider, isSettingsPath, themeScopeOf } from '@/lib/themeScope';
 import { cn } from '@/lib/utils';
 import { useLocationSearch } from '../router';
 import { rememberPlace } from './cameFrom';
@@ -24,12 +24,12 @@ type AppShellProps = {
 export function AppShell({ children, currentPath = window.location.pathname }: AppShellProps) {
   const { t } = useTranslation();
   const scope = themeScopeOf(currentPath);
-  // The payroll settings have a menu of their own in the place of the side nav, with the way back (T-0280 S1).
-  const paySettings = isPaySettingsPath(currentPath);
+  // The settings have a menu of their own in the place of the side nav, with the way back (T-0280).
+  const settings = isSettingsPath(currentPath);
   const search = useLocationSearch();
   useEffect(() => {
-    if (!paySettings) rememberPlace(`${currentPath}${search}`);
-  }, [paySettings, currentPath, search]);
+    if (!settings) rememberPlace(`${currentPath}${search}`);
+  }, [settings, currentPath, search]);
   return (
     <div className="group/shell flex min-h-dvh bg-background text-foreground">
       <a
@@ -40,7 +40,7 @@ export function AppShell({ children, currentPath = window.location.pathname }: A
       </a>
       {/* Not printed: a printed page (payslip) is the content only. */}
       <div className="contents print:hidden">
-        {paySettings ? <PaySettingsMenu currentPath={currentPath} /> : <SideNav currentPath={currentPath} />}
+        {settings ? <PaySettingsMenu currentPath={currentPath} /> : <SideNav currentPath={currentPath} />}
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="contents print:hidden">
@@ -54,8 +54,9 @@ export function AppShell({ children, currentPath = window.location.pathname }: A
             className={cn('flex-1 p-4 outline-none', scope ? 'md:px-8 md:pt-5 md:pb-12' : 'md:p-6', scope && (TINTED.test(currentPath) ? 'bg-backdrop' : 'bg-background'))}
           >
             <div className="mx-auto w-full max-w-(--content-max-width)">
-              {paySettings ? (
-                <div className="contents print:hidden">
+              {settings ? (
+                // The bar has the look of the menu, also over a page that has not.
+                <div data-theme-scope="payroll" className="contents print:hidden">
                   <PaySettingsBar currentPath={currentPath} />
                 </div>
               ) : null}

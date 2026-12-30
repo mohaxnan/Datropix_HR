@@ -11,9 +11,17 @@ export const ThemeScopeProvider = ScopeContext.Provider;
 /** The scope this part is shown in. Dialogs and menus open outside the page, so they ask here and carry it themselves. */
 export const useThemeScope = () => useContext(ScopeContext);
 
-/** The settings home and the payroll settings (T-0280): the pay groups and the payroll sections. The other settings pages are not among them. */
+/** The settings home and the payroll settings (T-0280): the pay groups and the payroll sections. They have the look of payroll. */
 export const isPaySettingsPath = (path: string): boolean =>
   /^\/(payroll\/(pay-groups|calculation-settings)|admin\/settings\/(payroll|pay-components|eos))(\/|$)|^\/admin\/settings\/?$/.test(path);
+
+/**
+ * Every page of the settings: it has the settings menu in the place of the side nav. Beside `/admin/…` these are the lists of
+ * the company that only the settings lead to; the org chart, the positions and the custody items belong to the daily work.
+ */
+export const isSettingsPath = (path: string): boolean =>
+  isPaySettingsPath(path) ||
+  /^\/(admin|people\/(work-locations|business-units|grades|areas|fields|prehire-form|groups)|discipline\/table|tasks\/(rules|exit-plans)|custody\/types)(\/|$)/.test(path);
 
 /** The new look was agreed for payroll only (Owner, 2026-12-29): every page under `/payroll`, the settings home and the payroll settings, nothing else. */
 export const themeScopeOf = (path: string): ThemeScope | undefined => (/^\/payroll(\/|$)/.test(path) || isPaySettingsPath(path) ? 'payroll' : undefined);

@@ -1,12 +1,16 @@
 import type { Schemas } from '@datropix/api-client';
-import { useEffect } from 'react';
+import { PlusIcon } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
+import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
-import { useDateFormatters } from '@/lib/date';
+import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useAdminTranslation } from '@/lib/useAdminTranslation';
 import { formatSar } from '@/modules/payroll/payrollModel';
+import { GosiRateDialog } from './GosiRateDialog';
 import { type SectionDef, rememberRecent } from './settingsSections';
 import { SectionHeader, SectionLinks } from './settingsUi';
 
@@ -39,20 +43,62 @@ function VerifyBadge({ label }: { label: string }) {
 
 /**
  * `/admin/settings/pay-components` — GOSI rates per regime (versioned data, `GET /v1/payroll/gosi-rates`).
- * View only in this card: the contract has `POST` but the add-version form is a follow-up (card T-0146w).
+ * A new version is added by who may change the pay components (T-0280 S2); versions are never changed.
  */
 export function GosiRatesPage({ def, framed = false }: ViewProps) {
   const { t } = useAdminTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
-  const { state, reload } = useApiLoad(() => client.GET('/v1/payroll/gosi-rates'), [client]);
+  const { can } = usePermissions();
+  const today = useTodayCivilDate();
+  const { state, reload, setData } = useApiLoad(() => client.GET('/v1/payroll/gosi-rates'), [client]);
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState<string | null>(null);
   useEffect(() => rememberRecent(def.section), [def.section]);
 
   return (
     <>
       {framed ? null : <SectionHeader def={def} />}
-      <h2 className="mb-2 text-lg font-semibold">{t('hub.gosi.title')}</h2>
-      <p className="mb-4 text-sm text-muted-foreground">{t('hub.gosi.intro')}</p>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="mb-2 text-lg font-semibold">{t('hub.gosi.title')}</h2>
+          <p className="text-sm text-muted-foreground">{t('hub.gosi.intro')}</p>
+        </div>
+        {state.status === 'ready' && can(PERMISSION.payrollComponentManage) ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="max-md:h-11"
+            onClick={() => {
+              setAdded(null);
+              setAdding(true);
+            }}
+          >
+            <PlusIcon aria-hidden="true" />
+            {t('hub.gosi.add.open')}
+          </Button>
+        ) : null}
+      </div>
+      <div role="status" aria-live="polite">
+        {added ? (
+          <InlineMessage tone="success" className="mb-4">
+            {added}
+          </InlineMessage>
+        ) : null}
+      </div>
+      {adding && state.status === 'ready' ? (
+        <GosiRateDialog
+          rates={state.data.items}
+          today={today}
+          onClose={() => setAdding(false)}
+          onSaved={(items, saved) => {
+            setAdding(false);
+            setAdded(t('hub.gosi.add.saved', { regime: t(`hub.gosi.regime.${saved.regime}`), date: dates.civil(saved.effective_from) }));
+            if (items) setData({ items });
+            else reload();
+          }}
+        />
+      ) : null}
       {state.status === 'loading' ? <LoadingState lines={4} /> : null}
       {state.status === 'failed' ? <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={3} /> : null}
       {state.status === 'ready' && state.data.items.length === 0 ? (
@@ -94,7 +140,6 @@ export function GosiRatesPage({ def, framed = false }: ViewProps) {
           ))}
         </ul>
       ) : null}
-      <InlineMessage className="mt-4">{t('hub.gosi.edit_later')}</InlineMessage>
       {framed ? null : <SectionLinks def={def} />}
     </>
   );

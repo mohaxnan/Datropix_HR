@@ -1152,7 +1152,31 @@
       "wage_range": "{{min}} – {{max}}",
       "verify": "Check with GOSI",
       "empty": "No GOSI rates yet. Payroll cannot be calculated until they are added.",
-      "edit_later": "Adding a new rate version from this screen comes in a later update. Ask your provider meanwhile."
+      "add": {
+        "open": "Add a version",
+        "title": "New version of the insurance rates",
+        "about": "The rate is used in every run whose month ends on its start date or later, until a newer version of the same scheme starts.",
+        "final": "A version is not changed or deleted once it is saved. Check the figures with GOSI first.",
+        "choose": "Choose the scheme",
+        "employee": "Employee share (%)",
+        "employer": "Employer share (%)",
+        "min": "Lowest contribution wage",
+        "max": "Highest contribution wage",
+        "note": "Source (optional)",
+        "save": "Save the version",
+        "saved": "The version of “{{regime}}” from {{date}} is saved. A calculated run that was not sent has to be calculated again if this changes it.",
+        "notSaved": "No answer came from the server, and the version is not in the list so far. Try again.",
+        "unknown": "No answer came from the server, so we do not know whether the version was saved. Try again: a version is never saved twice.",
+        "error": {
+          "required": "This field is required.",
+          "share": "Write a share from 0 to 100, with two decimals at most.",
+          "amount": "Write an amount in riyals, such as 1500 or 1,500.00.",
+          "order": "The lowest wage cannot be more than the highest.",
+          "note": "Write 500 characters at most.",
+          "duplicate": "This scheme has a version from that date. Choose another date.",
+          "refused": "The server did not accept this value."
+        }
+      }
     },
     "eos": {
       "title": "End-of-service rules",
