@@ -74,13 +74,13 @@ Every page, tab, card, column, field, option and button of the approved payroll 
 |---|---|---|
 | D1 | Card "salary and fixed allowances" with its columns | HAVE |
 | D2 | Basic salary, locked, no actions | HAVE |
-| D3 | Housing allowance, other allowances of the contract | HAVE, read only |
-| D4 | Transport and commission as fixed items of the company | SERVER: the contract has basic, housing and other; everything else is written per employee |
-| D5 | Switch per fixed allowance | SERVER |
-| D6 | Edit a fixed allowance: name, description, way of working out | SERVER |
-| D7 | Card "remaining allowances": list of the company's allowances | SERVER: no list of allowances exists, only those of one employee. The card says where they are written today |
-| D8 | Button "add allowance" and its form | SERVER; the form is UNSEEN |
-| D9 | Allowance worked out by a formula (a share of the basic salary) | SERVER (T-0251 S5) |
+| D3 | Housing allowance, other allowances of the contract | HAVE, read only: they are changed in the contract |
+| D4 | Transport and commission as fixed items of the company | HAVE since T-0280 S2 (web): transport and commission are ready allowances; the amount is written per employee |
+| D5 | Switch per fixed allowance | HAVE: asks first and says who keeps the allowance. Refused while a run that was not sent pays it; the months are named |
+| D6 | Edit a fixed allowance: name, description, way of working out | HAVE for the names and the description. The way of working out is shown, not changed (T-0251 S5) |
+| D7 | Card "remaining allowances": list of the company's allowances | HAVE: the company's list, with the number of employees |
+| D8 | Button "add allowance" and its form | HAVE: names in Arabic and English, description. The form of the reference is still UNSEEN; ours asks what the server keeps |
+| D9 | Allowance worked out by a formula (a share of the basic salary) | SERVER (T-0251 S5): formulas are not built, no control is shown |
 
 ## E. Loans
 | # | Element | State |
@@ -100,14 +100,14 @@ Every page, tab, card, column, field, option and button of the approved payroll 
 | F1 | Card "from attendance", variable pay: overtime, worked out from, description | HAVE. The share over the hourly wage is that of the employee's overtime policy, 50% at least; hours come in by themselves from the confirmed sheet only |
 | F2 | Overtime: edit | HAVE as a link to the hours of the overtime rate; its own formula SERVER |
 | F3 | Overtime: switch | SERVER (overtime is paid when it is approved) |
-| F4 | Card "variable additions": name, state, description | HAVE for the names of the company and the ready ones; own text per item SERVER |
-| F5 | Button "add" for an addition or a deduction | SERVER: a name comes into being only with its first entry in a run. The page says so |
-| F6 | Switch per name (stop, use again) | HAVE, with what it changes said first |
-| F7 | Edit a name in both languages | HAVE |
-| F8 | Description of a name | SERVER |
-| F9 | Delete a name | SERVER: names are never deleted, only stopped or joined |
+| F4 | Card "variable additions": name, state, description | HAVE, with a description per item, ready or own |
+| F5 | Button "add" for an addition or a deduction | HAVE: before the first entry; a new deduction states its legal basis. The form of the reference is UNSEEN |
+| F6 | Switch per name (stop, use again) | HAVE, for the ready names too; refused while a run that was not sent has an amount of it |
+| F7 | Edit a name in both languages | HAVE for the names of the company; the names of the ready ones are the same in every company |
+| F8 | Description of a name | HAVE |
+| F9 | Delete a name | HAVE while nothing ever used it; used, ready and joined names are switched off or stay |
 | F10 | Ours besides: join two names, number of entries, last month, what allows a deduction | HAVE |
-| F11 | Switch on the ready names | SERVER |
+| F11 | Switch on the ready names | HAVE |
 | F12 | Card "from attendance", deductions: seven kinds with state, worked out from, description | HAVE |
 | F13 | Lateness, early leave, short hours: switch | HAVE, for the whole company, with the check of the legal basis first |
 | F14 | Missing punch: switch | SERVER: it never takes money, whatever is chosen; shown as off |

@@ -10,6 +10,9 @@ import type {
   EntrySource,
   PayComponent,
   PayComponentInput,
+  PayItemInput,
+  PayItemKind,
+  PayItemPatch,
   PayrollRun,
   PayrollRunInput,
   PayrollRunPage,
@@ -20,8 +23,8 @@ import type {
   PayslipCorrectionInput,
   PayslipPage,
   RunComparison,
-  RunEntry,
   RunEntriesInput,
+  RunEntry,
   RunEntryInput,
   RunEntryList,
   RunEntryUpdate,
@@ -204,6 +207,14 @@ export const payrollApi = {
   companyNames: (client: ApiClient) => client.GET('/v1/payroll/company-entry-names'),
   updateCompanyName: (client: ApiClient, code: string, body: CompanyEntryNamePatch) =>
     client.PATCH('/v1/payroll/company-entry-names/{code}', { params: { path: { code } }, body }),
+  /** The pay items of one kind, those that are off too, and whether the caller may change them (T-0280 S2). */
+  payItems: (client: ApiClient, kind: PayItemKind) => client.GET('/v1/payroll/pay-items', { params: { query: { kind } } }),
+  createPayItem: (client: ApiClient, body: PayItemInput) => client.POST('/v1/payroll/pay-items', { body }),
+  updatePayItem: (client: ApiClient, kind: PayItemKind, code: string, body: PayItemPatch) =>
+    client.PATCH('/v1/payroll/pay-items/{kind}/{code}', { params: { path: { kind, code } }, body }),
+  /** Only an item of the company that nobody ever used. */
+  deletePayItem: (client: ApiClient, kind: PayItemKind, code: string, expectedVersion: number) =>
+    client.DELETE('/v1/payroll/pay-items/{kind}/{code}', { params: { path: { kind, code }, query: { expected_version: expectedVersion } } }),
   /** What joining `code` into `into` would do now; its `check` goes back with {@link joinNames}. */
   previewNameJoin: (client: ApiClient, code: string, into: string) =>
     client.GET('/v1/payroll/company-entry-names/{code}/join', { params: { path: { code }, query: { into } } }),

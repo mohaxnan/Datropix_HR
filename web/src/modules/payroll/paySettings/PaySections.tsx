@@ -9,8 +9,8 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 import { AllowancesTab } from './items/AllowancesTab';
 import { AttendanceAdditions, AttendanceDeductions } from './items/AttendanceItems';
 import { mayReadSettings } from './items/companySettings';
+import { VariableItems } from './items/ItemsCard';
 import { LoansTab } from './items/LoansTab';
-import { NamesCard } from './items/NamesCard';
 import { SettingsHead } from './SettingsHead';
 
 // The payroll sections of the settings (`/admin/settings/…`) as pages of the payroll settings (T-0280 S1): the pages of
@@ -47,13 +47,13 @@ export function PayComponentsPage({ def }: { def: SectionDef }) {
           {tab === 'additions' ? (
             <>
               <AttendanceAdditions />
-              <NamesCard kind="ADDITION" />
+              <VariableItems kind="ADDITION" />
             </>
           ) : (
             <>
               {insurance ? <Insurance def={def} asked /> : null}
               <AttendanceDeductions />
-              <NamesCard kind="DEDUCTION" />
+              <VariableItems kind="DEDUCTION" />
               {insurance ? null : <Insurance def={def} />}
             </>
           )}

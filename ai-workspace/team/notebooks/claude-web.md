@@ -2240,3 +2240,7 @@
 - A sign inside a `th` becomes part of the name read with every cell: give the `th` an `aria-label`. Tests compare the text of heads, so a sign has only an `aria-label`.
 - A small sign with a tooltip: `NoteSign` in `run/RowNote.tsx` (pointer, focus, tap).
 - "Left the company" is not `leftOut`: a leaver is usually paid for his days. Dashes only when he is left out and nothing was calculated.
+## 2026-12-30 — T-0280 S2: pay items on the new routes (branch `task/T-0280-s2-pay-items-edit-web`)
+- The page is in `payroll/paySettings/items`, not in `settings`. `itemChanges.ts` decides what became of a save; the dialogs only say it. The mock is `mocks/payItemHandlers.ts`.
+- An allowance somebody has is in nearly every open run, so switching it off is mostly refused: the question shows the months and "check again" in place of "turn off".
+- Text for screen readers beside a label inside one button loses its space in the name: use `aria-label`.

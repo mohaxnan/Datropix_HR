@@ -1,0 +1,223 @@
+import { http, HttpResponse } from 'msw';
+import { allowanceKey } from '@/modules/payroll/entryName';
+import { ENTRY_TYPES } from '@/modules/payroll/payrollModel';
+import type { PayItem, PayItemInput, PayItemKind, PayItemPatch } from '@/modules/payroll/payrollTypes';
+import type { MockEntryName } from './companyNameHandlers';
+import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
+import type { PayrollDb } from './payrollHandlers';
+import { paidIn } from './payrollHandlers';
+
+/** The pay items in the payroll mock, as backend `pay_items.rs` (T-0280 S2). */
+
+type Kept = { description: string | null; stopped_at: string | null; version: number };
+type MockAllowance = Kept & { code: string; name_ar: string; name_en: string | null };
+export interface PayItemsMock {
+  /** The company's allowances and the ready ones it changed, by code. */
+  allowances: Map<string, MockAllowance>;
+  /** What the company changed about a ready addition or deduction, by code. */
+  ready: Map<string, Kept>;
+}
+export const createPayItemsMock = (): PayItemsMock => ({ allowances: new Map(), ready: new Map() });
+
+const READY_ALLOWANCES: Record<string, { name_ar: string; name_en: string }> = {
+  TRANSPORT: { name_ar: 'بدل النقل', name_en: 'Transport allowance' },
+  COMMISSION_ALLOWANCE: { name_ar: 'عمولة', name_en: 'Commission' },
+};
+const NEW: Kept = { description: null, stopped_at: null, version: 0 };
+type Detail = { field: string; code: string };
+
+function refused(status: 400 | 404 | 409, ...details: Detail[]) {
+  const code = { 400: 'VALIDATION_FAILED', 404: 'NOT_FOUND', 409: 'CONFLICT' }[status];
+  return HttpResponse.json({ error: { code, message: 'mock', request_id: 'mock-request', details } }, { status });
+}
+const clean = (text: string | null | undefined) => (text ?? '').trim().replace(/\s+/g, ' ');
+/** As `open_use`: a trial run counts for the entries in it, not for the allowances it would pay. */
+const openRuns = (db: PayrollDb, trials: boolean) => db.runs.filter((run) => (run.status === 'DRAFT' || run.status === 'CALCULATED') && (trials || !run.is_trial)).sort((a, b) => a.month.localeCompare(b.month));
+
+/** Every allowance somebody has is in the list, as the database makes the item for it. */
+function storedAllowances(db: PayrollDb): Map<string, MockAllowance> {
+  for (const { code, name_ar, name_en } of db.components) {
+    if (!db.payItems.allowances.has(code)) db.payItems.allowances.set(code, { ...NEW, version: 1, code, name_ar, name_en: name_en === name_ar ? null : name_en });
+  }
+  return db.payItems.allowances;
+}
+
+export const allowanceStopped = (db: PayrollDb, code: string) => Boolean(db.payItems.allowances.get(code)?.stopped_at);
+export const readyStopped = (db: PayrollDb, code: string) => Boolean(db.payItems.ready.get(code)?.stopped_at);
+/** The allowance the company calls so, before or after somebody has it. */
+export const allowanceNamed = (db: PayrollDb, name: string) => [...storedAllowances(db).values()].find((one) => allowanceKey(one.name_ar) === allowanceKey(name));
+
+const blank = { calculation: 'FIXED_AMOUNT', use_count: 0, employee_count: null, last_month: null, open_runs: [], joined_into: null, legal_basis: null, legal_basis_note: null } as const;
+
+function allowances(db: PayrollDb): PayItem[] {
+  const stored = storedAllowances(db);
+  const view = (item: MockAllowance, source: 'READY' | 'COMPANY'): PayItem => {
+    const rows = db.components.filter(({ code }) => code === item.code);
+    return {
+      ...blank,
+      ...item,
+      kind: 'ALLOWANCE',
+      source,
+      section: source === 'READY' ? 'FIXED' : 'REMAINING',
+      use_count: rows.length,
+      employee_count: new Set(rows.filter(({ effective_to }) => !effective_to || effective_to >= db.today).map(({ employee_id }) => employee_id)).size,
+      open_runs: openRuns(db, false).flatMap((run) => {
+        const paid = new Set(paidIn(db, run).map(({ id }) => id));
+        const people = new Set(rows.filter((row) => paid.has(row.employee_id) && row.effective_from <= run.period_end && (!row.effective_to || row.effective_to >= run.period_end)).map(({ employee_id }) => employee_id));
+        return people.size > 0 ? [{ run_id: run.id, month: run.month, status: run.status, employee_count: people.size }] : [];
+      }),
+    };
+  };
+  const contract = (['BASIC', 'HOUSING', 'OTHER'] as const).map(
+    (code): PayItem => ({ ...blank, ...NEW, ...printedName(code), kind: 'ALLOWANCE', code, source: 'CONTRACT', section: code === 'OTHER' ? 'REMAINING' : 'FIXED', open_runs: [] }),
+  );
+  const own = [...stored.values()].filter(({ code }) => !(code in READY_ALLOWANCES)).sort((a, b) => a.name_ar.localeCompare(b.name_ar, 'ar'));
+  const ready = Object.entries(READY_ALLOWANCES).flatMap(([code, names]) => {
+    const kept = stored.get(code);
+    if (!kept && own.some((one) => allowanceKey(one.name_ar) === allowanceKey(names.name_ar))) return [];
+    return [view(kept ?? { ...NEW, ...names, code }, 'READY')];
+  });
+  return [...contract, ...ready, ...own.map((one) => view(one, 'COMPANY'))];
+}
+
+function variable(db: PayrollDb, kind: 'ADDITION' | 'DEDUCTION'): PayItem[] {
+  const use = (code: string) => {
+    const entries = db.entries.filter((entry) => entry.kind === kind && entry.code === code);
+    const inRun = (id: string) => entries.filter((entry) => entry.run_id === id);
+    return {
+      use_count: entries.length,
+      last_month: db.runs.filter((run) => inRun(run.id).length > 0).map(({ month }) => month).sort().at(-1) ?? null,
+      open_runs: openRuns(db, true).flatMap((run) => (inRun(run.id).length > 0 ? [{ run_id: run.id, month: run.month, status: run.status, employee_count: new Set(inRun(run.id).map(({ employee_id }) => employee_id)).size }] : [])),
+    };
+  };
+  return [
+    ...ENTRY_TYPES[kind].map((code): PayItem => ({ ...blank, ...NEW, ...db.payItems.ready.get(code), ...printedName(code), ...use(code), kind, code, source: 'READY', section: 'VARIABLE' })),
+    ...db.entryNames
+      .filter((name) => name.kind === kind)
+      .sort((a, b) => a.name_ar.localeCompare(b.name_ar, 'ar'))
+      .map(
+        (name): PayItem => ({
+          ...blank,
+          ...use(name.code),
+          kind,
+          code: name.code,
+          source: 'COMPANY',
+          section: 'VARIABLE',
+          name_ar: name.name_ar,
+          name_en: name.name_en ?? null,
+          description: name.description ?? null,
+          stopped_at: name.stopped_at ?? null,
+          version: name.version ?? 1,
+          joined_into: name.joined_into ?? null,
+          legal_basis: name.legal_basis ?? null,
+          legal_basis_note: name.legal_basis_note ?? null,
+        }),
+      ),
+  ];
+}
+
+const itemsOf = (db: PayrollDb, kind: PayItemKind) => (kind === 'ALLOWANCE' ? allowances(db) : variable(db, kind));
+
+/** What is wrong with the names, by the rules of the kind. `own` = the code of the item that is renamed. */
+function nameProblem(db: PayrollDb, kind: PayItemKind, name_ar: string, name_en: string, own: string | null) {
+  if (kind !== 'ALLOWANCE' && listedName(kind, name_ar)) return refused(409, { field: 'name_ar', code: 'LISTED_NAME' });
+  const most = kind === 'ALLOWANCE' ? 100 : 60;
+  const problems = (['name_ar', 'name_en'] as const).flatMap((field): Detail[] => {
+    const name = field === 'name_ar' ? name_ar : name_en;
+    if (!name) return field === 'name_ar' ? [{ field, code: 'REQUIRED' }] : [];
+    if ([...name].length > most) return [{ field, code: 'TOO_LONG' }];
+    return nameRefusal.name(field, name).filter(({ code }) => code !== 'TOO_LONG');
+  });
+  if (problems.length > 0) return refused(400, ...problems);
+  const key = kind === 'ALLOWANCE' ? allowanceKey : matchKey;
+  const others = itemsOf(db, kind).filter((item) => item.code !== own && (kind === 'ALLOWANCE' || item.source === 'COMPANY'));
+  return others.some((item) => key(item.name_ar) === key(name_ar)) ? refused(409, { field: 'name_ar', code: 'NAME_TAKEN' }) : null;
+}
+
+/** The item as it stands, or why it cannot be changed. */
+function held(db: PayrollDb, kind: PayItemKind, code: string, version: number): PayItem | Response {
+  const item = itemsOf(db, kind).find((one) => one.code === code);
+  if (!item) return refused(404);
+  if (item.source === 'CONTRACT') return refused(409, { field: 'code', code: 'CONTRACT_ITEM' });
+  if (item.joined_into) return refused(409, { field: 'code', code: 'NAME_JOINED' });
+  return item.version === version ? item : refused(409, { field: 'expected_version', code: 'STALE_VERSION' });
+}
+
+export function payItemHandlers(db: PayrollDb) {
+  const params = (raw: Record<string, unknown>) => ({ kind: String(raw.kind) as PayItemKind, code: String(raw.code) });
+  return [
+    http.get('*/v1/payroll/pay-items', ({ request }) => {
+      const kind = new URL(request.url).searchParams.get('kind') as PayItemKind | null;
+      return HttpResponse.json({ items: (['ALLOWANCE', 'ADDITION', 'DEDUCTION'] as const).filter((one) => !kind || one === kind).flatMap((one) => itemsOf(db, one)), may_change: true });
+    }),
+    http.post('*/v1/payroll/pay-items', async ({ request }) => {
+      const input = (await request.json()) as PayItemInput;
+      const { kind } = input;
+      const description = input.description?.trim() || null;
+      const note = input.legal_basis_note?.trim() || null;
+      if (description && [...description].length > 500) return refused(400, { field: 'description', code: 'TOO_LONG' });
+      if (note && [...note].length > 500) return refused(400, { field: 'legal_basis_note', code: 'TOO_LONG' });
+      if (kind === 'DEDUCTION' ? !input.legal_basis : input.legal_basis || note) return refused(400, { field: 'legal_basis', code: kind === 'DEDUCTION' ? 'REQUIRED' : 'NOT_ALLOWED' });
+      const [name_ar, name_en] = [clean(input.name_ar), clean(input.name_en)];
+      const problem = nameProblem(db, kind, name_ar, name_en, null);
+      if (problem) return problem;
+      const code = `${kind === 'ALLOWANCE' ? 'PAY' : 'NAME'}_MOCK${++db.seq}`;
+      const names = { code, name_ar, name_en: name_en || null, description, version: 1 };
+      if (kind === 'ALLOWANCE') db.payItems.allowances.set(code, { ...names, stopped_at: null });
+      else db.entryNames.push({ ...names, kind, listed: false, legal_basis: input.legal_basis ?? null, legal_basis_note: note });
+      return HttpResponse.json(itemsOf(db, kind).find((item) => item.code === code), { status: 201 });
+    }),
+    http.patch('*/v1/payroll/pay-items/:kind/:code', async ({ params: raw, request }) => {
+      const { kind, code } = params(raw);
+      const patch = (await request.json()) as PayItemPatch;
+      const before = held(db, kind, code, patch.expected_version);
+      if (before instanceof Response) return before;
+      const description = patch.description == null ? before.description : patch.description.trim() || null;
+      if (description && [...description].length > 500) return refused(400, { field: 'description', code: 'TOO_LONG' });
+      const stopped = patch.stopped ?? before.stopped_at !== null;
+      if (stopped && !before.stopped_at && before.open_runs.length > 0) {
+        return refused(409, { field: 'stopped', code: 'IN_OPEN_RUN' }, ...before.open_runs.map((run) => ({ field: `open_run:${run.run_id}`, code: run.month })));
+      }
+      const renames = patch.name_ar != null || patch.name_en != null;
+      const readyType = before.source === 'READY' && kind !== 'ALLOWANCE';
+      if (readyType && renames) return refused(400, { field: 'name_ar', code: 'NOT_ALLOWED' });
+      if ((readyType || kind !== 'DEDUCTION') && (patch.legal_basis != null || patch.legal_basis_note != null)) return refused(400, { field: 'legal_basis', code: 'NOT_ALLOWED' });
+      const name_ar = clean(patch.name_ar ?? before.name_ar);
+      const name_en = clean(patch.name_en ?? before.name_en) || null;
+      if (renames) {
+        const problem = nameProblem(db, kind, name_ar, name_en ?? '', code);
+        if (problem) return problem;
+      }
+      const legal_basis = patch.legal_basis ?? before.legal_basis;
+      const legal_basis_note = (patch.legal_basis_note ?? before.legal_basis_note)?.trim() || null;
+      if (!legal_basis && legal_basis_note) return refused(400, { field: 'legal_basis', code: 'REQUIRED' });
+      if (legal_basis_note && [...legal_basis_note].length > 500) return refused(400, { field: 'legal_basis_note', code: 'TOO_LONG' });
+      const renamed = name_ar !== before.name_ar || name_en !== before.name_en;
+      const same = !renamed && description === before.description && stopped === (before.stopped_at !== null) && legal_basis === before.legal_basis && legal_basis_note === before.legal_basis_note;
+      if (same) return HttpResponse.json(before);
+      const kept: Kept = { description, stopped_at: stopped ? (before.stopped_at ?? new Date().toISOString()) : null, version: before.version + 1 };
+      if (kind === 'ALLOWANCE') {
+        db.payItems.allowances.set(code, { ...kept, code, name_ar, name_en });
+        for (const row of db.components.filter((one) => one.code === code)) Object.assign(row, { name_ar, name_en: name_en ?? name_ar });
+      } else if (readyType) db.payItems.ready.set(code, kept);
+      else {
+        Object.assign(db.entryNames.find((name) => name.code === code) as MockEntryName, { ...kept, name_ar, name_en, legal_basis, legal_basis_note });
+        for (const entry of db.entries.filter((one) => one.code === code && before.open_runs.some((run) => run.run_id === one.run_id))) Object.assign(entry, { name_ar, name_en: name_en ?? undefined });
+      }
+      if (renamed) for (const run of db.runs) if (run.status === 'CALCULATED' && before.open_runs.some(({ run_id }) => run_id === run.id)) run.needs_recalculation = true;
+      return HttpResponse.json(itemsOf(db, kind).find((item) => item.code === code));
+    }),
+    http.delete('*/v1/payroll/pay-items/:kind/:code', ({ params: raw, request }) => {
+      const { kind, code } = params(raw);
+      const item = held(db, kind, code, Number(new URL(request.url).searchParams.get('expected_version')));
+      if (item instanceof Response) return item;
+      if (item.source === 'READY') return refused(409, { field: 'code', code: 'READY_ITEM' });
+      const onPayslip = kind === 'ALLOWANCE' && [...db.payslips.values()].some((slips) => slips.some((slip) => slip.lines.some((line) => line.code === code)));
+      const joinedHere = db.entryNames.some((name) => name.joined_into === code);
+      if (item.use_count > 0 || onPayslip || joinedHere) return refused(409, { field: 'code', code: 'ITEM_USED' });
+      if (kind === 'ALLOWANCE') db.payItems.allowances.delete(code);
+      else db.entryNames.splice(db.entryNames.findIndex((name) => name.code === code), 1);
+      return new HttpResponse(null, { status: 204 });
+    }),
+  ];
+}

@@ -508,6 +508,7 @@ const SERVER_PROBLEMS: Record<string, string> = {
   TOO_LONG: 'form.tooLong',
   RESERVED_CODE: 'pay.error.reserved',
   RESERVED_NAME: 'entries.error.nameReserved',
+  NAME_STOPPED: 'entries.error.nameStopped',
 };
 
 /** Server field problems → the form's error keys. */

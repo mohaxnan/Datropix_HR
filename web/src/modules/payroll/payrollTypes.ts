@@ -172,6 +172,12 @@ export type DeductionBasis = Schemas['DeductionBasis'];
 export type EntryNameJoinPreview = Schemas['EntryNameJoinPreview'];
 export type EntryNameJoinInput = Schemas['EntryNameJoinInput'];
 export type EntryNamesJoined = Schemas['EntryNamesJoined'];
+/** An allowance, an addition or a deduction as the company sets it up (T-0280 S2). */
+export type PayItem = Schemas['PayItem'];
+export type PayItemKind = Schemas['PayItemKind'];
+export type PayItemList = Schemas['PayItemList'];
+export type PayItemInput = Schemas['PayItemInput'];
+export type PayItemPatch = Schemas['PayItemPatch'];
 
 /** The items of a run with their printed names, one per code and kind (T-0180). */
 export type RunColumn = Schemas['RunColumn'];

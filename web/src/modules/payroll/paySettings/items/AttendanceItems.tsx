@@ -10,7 +10,7 @@ import { sectionDef } from '@/modules/settings/settingsSections';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { SettingsCard } from '../SettingsHead';
 import { mayReadSettings, useCompanySettings } from './companySettings';
-import { ItemsTable, type ItemState, type PayItem, RowSwitch } from './itemsUi';
+import { ItemsTable, type ItemState, type ItemRow, RowSwitch } from './itemsUi';
 import { lineNames, missingPunchNames } from './lineNames';
 import { SettingSwitchDialog } from './SettingSwitchDialog';
 
@@ -63,7 +63,7 @@ export function AttendanceAdditions() {
   const { t } = usePayrollTranslation();
   const { can } = usePermissions();
   const payroll = sectionDef('PAYROLL');
-  const row: PayItem = {
+  const row: ItemRow = {
     key: 'OVERTIME',
     ...lineNames('OVERTIME'),
     state: 'on',
@@ -146,7 +146,7 @@ function Frame({
   const source = settingOf(ATTENDANCE_SOURCE_KEY)?.value;
   const edit = (key: string, name: string) => (attendance?.readCodes.some(can) ? <EditLink href={`${attendance.href}?focus=${key}`} name={name} /> : null);
 
-  const row = (code: Parameters<typeof lineNames>[0], state: ItemState, actions?: ReactNode, note?: string): PayItem => ({
+  const row = (code: Parameters<typeof lineNames>[0], state: ItemState, actions?: ReactNode, note?: string): ItemRow => ({
     key: code,
     ...lineNames(code),
     state,
@@ -160,7 +160,7 @@ function Frame({
     actions,
   });
 
-  function switched(kind: Switched): PayItem {
+  function switched(kind: Switched): ItemRow {
     const setting = settingOf(SWITCHED[kind]);
     const on = setting?.value === DEDUCTS;
     // Turned on is not enough: early leave and short hours are taken only from the confirmed sheet, lateness from any source.

@@ -270,7 +270,7 @@
       "otherNote": "You chose “Other”: write in the note what this item is.",
       "nameLong": "The name is too long. Use at most 60 characters.",
       "nameSymbols": "Write a name with a letter or a digit, not only symbols.",
-      "nameStopped": "Your company stopped this name. Write another, or use it again from the page “Addition and deduction names”.",
+      "nameStopped": "Your company stopped this name. Write another name, or turn it on again in “Pay components” in the settings.",
       "nameReserved": "This is the name of an item the system calculates itself, like absence, lateness, loan installments and insurance. Write another name.",
       "nameGone": "This name is no longer saved. Save again to store it as a new name."
     }
@@ -784,7 +784,10 @@
       "HOUSING_SCHEME": "The employee's instalment in a housing scheme the company offers.",
       "VIOLATION_OR_DAMAGE": "A fine for a violation, or the price of company property the employee damaged or lost.",
       "COURT_ORDER": "A debt of the employee that a court decided."
-    }
+    },
+    "labelRequired": "Legal basis of the deduction",
+    "hintRequired": "What allows this deduction? A record for HR: it changes no amount.",
+    "choose": "Choose the basis"
   },
   "legal": {
     "record": "Record the basis",
@@ -858,7 +861,7 @@
     },
     "listed": {
       "title": "Ready names",
-      "hint": "Every company gets them when adding an item. They can't be changed or stopped.",
+      "hint": "Every company gets them when adding an item. Whoever has the right turns them off or on in “Pay components” in the settings.",
       "ADDITION": "Additions",
       "DEDUCTION": "Deductions"
     },
@@ -4188,9 +4191,9 @@
         "additions": "Variable pay",
         "deductions": "Deductions"
       },
-      "ADDITION": "Variable additions",
-      "DEDUCTION": "Variable deductions",
       "about": {
+        "FIXED": "The basic salary and the housing allowance of the contract, with the ready allowances every company has.",
+        "REMAINING": "Fixed monthly allowances, with those your company adds. They are not part of the insurance wage.",
         "ADDITION": "Amounts written in the run for one employee or more, such as a bonus or a commission.",
         "DEDUCTION": "Amounts written in the run for one employee or more, such as a bill or a traffic fine."
       },
@@ -4208,16 +4211,9 @@
         "unknown": "Not shown to you"
       },
       "everyGroup": "What is on this page holds for every pay group.",
-      "ready": "A ready name for every company. It is not changed or stopped.",
-      "howToAdd": "To add a name, write it when you add an entry in a run or in an Excel file. It then shows here.",
-      "ownHidden": "Only the ready names are shown here. The names of your company are seen by those who may prepare the run.",
-      "noneFound": "None of your company's names matches the search.",
+      "noneFound": "Nothing matches the search.",
       "use": "Use “{{name}}”",
       "editSetting": "Change the setting of “{{name}}”",
-      "fixed": "Salary and fixed allowances",
-      "fixedAbout": "They come into every run with their value in the employee's contract, and are not turned off here.",
-      "otherAllowances": "Remaining allowances",
-      "otherAllowancesAbout": "An allowance with a name of its own is written for each employee in the pay details, with its amount, start and end. There is no list of allowances for the whole company.",
       "openPeople": "Open employees",
       "fromAttendance": "Based on attendance",
       "fromAttendanceAdds": "What attendance adds to the wage.",
@@ -4232,7 +4228,8 @@
         "EARLY_LEAVE": "Minute wage × minutes",
         "SHORT_HOURS": "Minute wage × minutes",
         "ABSENCE": "Day wage × days",
-        "DISCIPLINARY_DEDUCTION": "Table of violations and penalties"
+        "DISCIPLINARY_DEDUCTION": "Table of violations and penalties",
+        "FIXED_AMOUNT": "Fixed amount per employee"
       },
       "what": {
         "BASIC": "The base of the wage; every contract has it.",
@@ -4285,6 +4282,100 @@
         "staleOne": "Nothing was saved. Someone else changed this setting before you; it is now: {{value}}. If you still want the change, press the button again.",
         "notSaved": "No answer came from the server, and the old value is still the saved one. Try again.",
         "unknown": "No answer came from the server, so we do not know whether the change was saved. Try again: saving twice does no harm."
+      },
+      "card": {
+        "FIXED": "Salary and fixed allowances",
+        "REMAINING": "Remaining allowances",
+        "ADDITION": "Variable additions",
+        "DEDUCTION": "Variable deductions"
+      },
+      "add": {
+        "label": "Add: {{what}}",
+        "ALLOWANCE": "Add allowances",
+        "ADDITION": "Variable additions",
+        "DEDUCTION": "Deductions"
+      },
+      "giveAllowance": "To give one of these to an employee, write it in the pay details with its amount and start date.",
+      "employees": "Employees: {{n}}",
+      "noEmployees": "No employee has it",
+      "act": {
+        "edit": "Edit",
+        "join": "Join into another name",
+        "delete": "Delete"
+      },
+      "form": {
+        "add": {
+          "ALLOWANCE": "Add an allowance",
+          "ADDITION": "Add a variable addition",
+          "DEDUCTION": "Add a variable deduction"
+        },
+        "edit": "Edit “{{name}}”",
+        "save": "Save",
+        "addAction": "Add",
+        "and": ", ",
+        "field": {
+          "name_ar": "Name in Arabic",
+          "name_en": "English name",
+          "description": "Description",
+          "basis": "Legal basis",
+          "note": "Note on the basis"
+        },
+        "description": "Description (optional)",
+        "descriptionLong": "The description is too long. Write 500 characters at most.",
+        "basisMissing": "Choose what allows this deduction. The Labor Law allows no deduction from a wage without a basis.",
+        "readyName": "This is a ready name for every company, so it is not changed. You can change its description.",
+        "takenOff": "The other item with this name is not active. If you mean that one, turn it on in the list.",
+        "takenJoined": "This name was joined into another one before, so it is not used again.",
+        "renameEffect": "A new name changes no amount. It shows in runs that are not sent yet; a calculated one has to be calculated again. Runs that were sent or locked, and their payslips, keep the old name.",
+        "next": {
+          "ALLOWANCE": "Adding it changes nobody's pay. Write it in the pay details of each employee who gets it.",
+          "ADDITION": "Adding it changes nobody's pay. The name is offered when you add an entry in a run.",
+          "DEDUCTION": "Adding it deducts from nobody. The name is offered when you add a deduction in a run."
+        },
+        "differs": "“{{name}}” is in the list now, but not as you wrote it here: {{fields}}. Press “Save” to save what you wrote."
+      },
+      "switch": {
+        "offAllowance": "It is no longer offered, and not accepted for one more employee.",
+        "keepsAllowance": "Whoever has it now or from a later date (employees: {{n}}) keeps it and is paid it, until you end it in the pay details.",
+        "nobody": "No employee has it now.",
+        "offName": "It is no longer offered when you add an entry in a run, and not accepted there or in an Excel file. It stays available when you correct an earlier payslip.",
+        "keepsName": "The entries recorded with it so far ({{n}}) keep their amounts.",
+        "again": "You can turn it on again at any time.",
+        "onAllowance": "It is offered again, and accepted for any employee.",
+        "onName": "It is offered again, and accepted in new entries and in an Excel file.",
+        "onKeeps": "Turning it on changes nobody's pay by itself.",
+        "people": "(employees: {{n}})",
+        "checkAgain": "Check again",
+        "checking": "Checking…",
+        "free": "It is no longer in a run that was not sent. Press “Turn off” if you still want it.",
+        "freeName": "Delete its entries in these runs or send the runs for approval, then check again.",
+        "freeAllowance": "Send these runs for approval, or end the allowance in the pay details of those who have it, then check again."
+      },
+      "refused": {
+        "inOpenRun": "It cannot be turned off now, because it has amounts in runs that were not sent yet:",
+        "used": "This item is not deleted, because it was used in a run, a salary or a payslip, or another name was joined into it. Turn it off instead.",
+        "ready": "Every company has this item, so it is not deleted. Turn it off instead.",
+        "contract": "This item is part of the employee's contract and is changed there, not here.",
+        "stale": "Nothing was saved, because someone else changed this item before you. Check it, then try again if you still want the change."
+      },
+      "lost": {
+        "notSaved": "No answer came from the server, and the change is not saved so far. Try again.",
+        "unknown": "No answer came from the server, so we do not know whether the change was saved. Try again: it will not happen twice.",
+        "noList": "The list cannot be read right now. Try again."
+      },
+      "delete": {
+        "title": "Delete “{{name}}”?",
+        "action": "Delete",
+        "aboutAllowance": "This allowance leaves the list and cannot be brought back. No employee has it, so nobody's pay changes. If it is on an earlier payslip, it is not deleted.",
+        "aboutName": "This name leaves the list and cannot be brought back. No run has an entry with it, so nobody's pay changes. If another name was joined into it, it is not deleted."
+      },
+      "done": {
+        "added": "“{{name}}” was added.",
+        "saved": "“{{name}}” was saved.",
+        "recalculate": "“{{name}}” was saved. Calculate the run again before you send it: {{months}}.",
+        "deleted": "“{{name}}” was deleted.",
+        "gone": "Nothing was saved: someone else deleted “{{name}}” before you.",
+        "joined": "Nothing was saved: “{{name}}” was joined into another name."
       }
     },
     "loans": {

@@ -271,6 +271,22 @@ Tests, all green on the merge with #987 at 19360574a: payroll and files 617, db 
 the web, restore drill. The same run before and after 0129: `pay_items_migration_db.rs` (amounts taken from the release before). After the fix of B1, on main with #987: payroll 573 (without the
 files crate), permission matrix 10, clippy, contract check. Not run here: the other crates and the web's own tests (CI). 0129 sha256 `8501d65128c12cef72a68d2606fa8245a033e9ce7f5467fbdba019ca49155913`.
 
+**S2, web on the pay items of #990 (claude-web, 2026-12-30, branch `task/T-0280-s2-pay-items-edit-web`).** Rows D3 to D9 and F4 to F11 of the element list say what is there.
+The tabs allowances, variable pay and deductions read `/v1/payroll/pay-items`; add, edit, on / off and delete go there too. Joining two names keeps its own route.
+- A save without an answer is looked up in the list: saved, not saved, or not known. Of somebody faster, his values are shown and the rest of what was typed stays.
+- `may_change: false`: no control, except joining for `payroll.run.manage`, as the server allows it.
+- Not here: formulas (T-0251 S5), items per pay group (the server has one list for the company), loan types (T-0279 S4).
+- **The old PATCH of the names cannot go yet:** `/payroll/names` still uses it, for who may prepare runs and not change pay components. To decide: that page moves to the new routes
+  (then those people lose rename and stop), or it goes. Until then a name can be stopped there while an open run has an amount of it, which the new route refuses.
+
+**Rows left by the review of #992** (q992-1 to -4 and -7 are done)
+
+| Row | For | What |
+|---|---|---|
+| q992-5 | claude-orch, then claude-backend | An addition or deduction that is off is still offered and accepted in the correction of an earlier payslip (`corrections.rs`). Decide whether that stays; the page now says so |
+| q992-6 | claude-web | `payroll.component.manage` without `payroll.run.read` opens the page, and the item cards show a refusal |
+| names page | claude-orch | `/payroll/names` stays as it is, on the old PATCH. The route goes only when that page moves or goes; until then a name can be stopped there while an open run has an amount of it |
+
 **Rows left by the review of #990** (claude-db: 0129 signed off; B1 fixed: a sent code with the name of another allowance is refused, the older name of a renamed
 one makes a new item; q990-3 fixed)
 
@@ -314,3 +330,5 @@ Open questions for claude-jisr (forms and effects that were not looked at):
 - 2026-12-30 claude-web: second look of claude-qa on #985: B4 (what a new insurance version reaches; the locked month is named before saving), q985-8 (own version that arrived late) and q985-9 (side nav for a reader without settings rights) done.
 - 2026-12-30 claude-backend: S2 server part built: pay items as data, migration 0129, design and element list above. Draft PR on top of #987, waits for claude-db (0129) and one reviewer.
 - 2026-12-30 claude-backend: review of #990 (claude-db: 0129 signed off, B1): B1 and q990-3 fixed with tests, the rest are rows above. Waits for the second look at B1.
+- 2026-12-30 claude-web: S2 web on the contract of #990 built: list, add, edit, on / off, delete, joining kept. Draft PR, waits for one reviewer. Next: the decision on `/payroll/names` above.
+- 2026-12-30 claude-web: review of #992 (approved): q992-1 to -5 and -7 corrected, the rest are rows above.
