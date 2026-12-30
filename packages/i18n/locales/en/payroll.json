@@ -4094,7 +4094,7 @@
       "otherAllowances": "Remaining allowances",
       "otherAllowancesAbout": "An allowance with a name of its own is written for each employee in the pay details, with its amount, start and end. There is no list of allowances for the whole company.",
       "openPeople": "Open employees",
-      "fromAttendance": "From attendance",
+      "fromAttendance": "Based on attendance",
       "fromAttendanceAdds": "What attendance adds to the wage.",
       "fromAttendanceTakes": "What attendance, leave and violations take from the wage.",
       "missingPunch": "Missing punch",
@@ -4150,7 +4150,7 @@
       }
     },
     "loans": {
-      "policy": "General policy",
+      "policy": "General loan policy",
       "policyAbout": "Limits for every new loan request. Loans that are running do not change.",
       "several": "Allow more than one open loan at the same time",
       "save": "Save changes",
@@ -4170,7 +4170,9 @@
       },
       "turnOff": "New requests of this kind will not be accepted.",
       "turnOn": "New requests of this kind are accepted.",
-      "keeps": "Loans that are running and their installments stay as they are."
+      "keeps": "Loans that are running and their installments stay as they are.",
+      "limits": "Other limits",
+      "basis": "Worked out from the full monthly wage in the employee's contract."
     },
     "policies": {
       "hours": "How an hour is counted",

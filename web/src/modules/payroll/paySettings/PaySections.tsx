@@ -21,7 +21,7 @@ type ComponentTab = (typeof COMPONENT_TABS)[number];
 
 /**
  * `/admin/settings/pay-components` — what a wage is made of, a tab for each kind of amount. `?tab=insurance`, the address
- * of the insurance rates of before, opens the deductions at that card.
+ * of the insurance rates of before, opens the deductions with that card first: the others grow while they load.
  */
 export function PayComponentsPage({ def }: { def: SectionDef }) {
   const { t } = usePayrollTranslation();
@@ -51,9 +51,10 @@ export function PayComponentsPage({ def }: { def: SectionDef }) {
             </>
           ) : (
             <>
+              {insurance ? <Insurance def={def} asked /> : null}
               <AttendanceDeductions />
               <NamesCard kind="DEDUCTION" />
-              <Insurance def={def} open={insurance} />
+              {insurance ? null : <Insurance def={def} />}
             </>
           )}
         </div>
@@ -63,15 +64,13 @@ export function PayComponentsPage({ def }: { def: SectionDef }) {
 }
 
 /** The rates of the social insurance, which every wage pays by law. */
-function Insurance({ def, open }: { def: SectionDef; open: boolean }) {
+function Insurance({ def, asked = false }: { def: SectionDef; /** The reader came for them: they get the focus. */ asked?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!open) return;
-    box.current?.scrollIntoView?.({ block: 'start' });
-    box.current?.focus({ preventScroll: true });
-  }, [open]);
+    if (asked) box.current?.focus({ preventScroll: true });
+  }, [asked]);
   return (
-    <div ref={box} tabIndex={-1} className="scroll-mt-4 rounded-card border border-border bg-card p-4 outline-none md:p-6">
+    <div ref={box} tabIndex={-1} className="rounded-card border border-border bg-card p-4 outline-none md:p-6">
       <GosiRatesPage def={def} framed />
     </div>
   );

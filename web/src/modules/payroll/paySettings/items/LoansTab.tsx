@@ -7,6 +7,7 @@ import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import type { ApiFailure } from '@/lib/apiResult';
 import { useAdminTranslation } from '@/lib/useAdminTranslation';
+import { cn } from '@/lib/utils';
 import { CheckboxField } from '@/modules/approvals/approvalsUi';
 import { formatSettingValue } from '@/modules/settings/SettingControl';
 import { SettingsHistory } from '@/modules/settings/SettingsHistory';
@@ -16,9 +17,11 @@ import { FactStrips, SettingsCard } from '../SettingsHead';
 import { saveSettings, useCompanySettings } from './companySettings';
 import { ItemsTable, RowSwitch } from './itemsUi';
 import { loanNames } from './lineNames';
-import { ADVANCE_KEY, checkPolicy, LOAN_FIELDS, type LoanDrafts, type LoanField, savedText } from './loanPolicy';
+import { ADVANCE_KEY, checkPolicy, LOAN_FIELDS, type LoanDrafts, type LoanField, type LoanKey, savedText } from './loanPolicy';
 import { SettingSwitchDialog } from './SettingSwitchDialog';
 
+/** The two rules that stand over the table; the others have a card of their own. */
+const MAIN: readonly LoanKey[] = ['loans.max_wage_multiple', 'loans.one_active'];
 const HISTORY_KEYS = [...LOAN_FIELDS.map(({ key }) => key as string), ADVANCE_KEY];
 
 /** The rules for new loan requests, and the kinds of loans there are. */
@@ -33,8 +36,10 @@ export function LoansTab() {
   const setSettings = (fresh: SettingView[]) => setData({ ...state.data, settings: fresh });
   return (
     <div className="flex flex-col gap-6">
-      <LoanPolicy settings={settings} onSettings={setSettings} />
-      <LoanKinds settings={settings} onSettings={setSettings} />
+      <LoansCard settings={settings} onSettings={setSettings} />
+      <SettingsCard id="pay-loan-limits" title={t('paySettings.loans.limits')} about={t('paySettings.loans.policyAbout')}>
+        <PolicyForm fields={LOAN_FIELDS.filter((field) => !MAIN.includes(field.key))} settings={settings} onSettings={setSettings} />
+      </SettingsCard>
     </div>
   );
 }
@@ -44,7 +49,8 @@ interface PartProps {
   onSettings: (settings: SettingView[]) => void;
 }
 
-function LoanPolicy({ settings, onSettings }: PartProps) {
+/** Some of the rules, with a save of their own. */
+function PolicyForm({ fields: asked, settings, onSettings }: PartProps & { fields: readonly LoanField[] }) {
   const { t } = usePayrollTranslation();
   const { t: ta } = useAdminTranslation();
   const client = useApiClient();
@@ -55,9 +61,8 @@ function LoanPolicy({ settings, onSettings }: PartProps) {
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [notice, setNotice] = useState<{ tone: 'success' | 'warning'; text: string } | null>(null);
-  const [history, setHistory] = useState(false);
 
-  const fields = LOAN_FIELDS.filter(({ key }) => settings.some((setting) => setting.key === key));
+  const fields = asked.filter(({ key }) => settings.some((setting) => setting.key === key));
   const settingOf = (key: string) => settings.find((setting) => setting.key === key);
   const mayChange = fields.every(({ key }) => settingOf(key)?.can_change);
   const { changes, errors } = checkPolicy(settings, drafts);
@@ -67,10 +72,10 @@ function LoanPolicy({ settings, onSettings }: PartProps) {
 
   // From the search of the settings: to the field that was looked for.
   useEffect(() => {
-    const box = focusKey ? document.querySelector<HTMLElement>(`[data-setting="${CSS.escape(focusKey)}"]`) : null;
+    const box = focusKey ? form.current?.querySelector<HTMLElement>(`[data-setting="${CSS.escape(focusKey)}"]`) : null;
     if (!box) return;
     box.scrollIntoView?.({ block: 'center' });
-    (box.matches('button') ? box : (box.querySelector<HTMLElement>('input, select') ?? box)).focus({ preventScroll: true });
+    box.querySelector<HTMLElement>('input, select')?.focus({ preventScroll: true });
   }, [focusKey]);
 
   function type(key: LoanField['key'], value: string | boolean) {
@@ -137,7 +142,7 @@ function LoanPolicy({ settings, onSettings }: PartProps) {
         : undefined;
     return (
       <div key={key} data-setting={key}>
-        <Field label={label(key)} hint={ta(`settings.key.${i18nKeyOf(key)}.desc`)} error={error}>
+        <Field label={label(key)} hint={field.kind === 'select' ? t('paySettings.loans.basis') : ta(`settings.key.${i18nKeyOf(key)}.desc`)} error={error}>
           {(props) =>
             field.kind === 'select' ? (
               <Select {...props} name={key} value={String(shown)} disabled={saving} onChange={(event) => type(key, event.target.value)}>
@@ -148,7 +153,7 @@ function LoanPolicy({ settings, onSettings }: PartProps) {
                 ))}
               </Select>
             ) : (
-              <Input {...props} name={key} inputMode={field.kind === 'money' ? 'decimal' : 'numeric'} dir="ltr" className="text-start" value={String(shown)} disabled={saving} onChange={(event) => type(key, event.target.value)} />
+              <Input {...props} name={key} inputMode={field.kind === 'money' ? 'decimal' : 'numeric'} value={String(shown)} disabled={saving} onChange={(event) => type(key, event.target.value)} />
             )
           }
         </Field>
@@ -156,11 +161,73 @@ function LoanPolicy({ settings, onSettings }: PartProps) {
     );
   }
 
+  if (!mayChange) {
+    return (
+      <>
+        <p className="text-sm text-muted-foreground">{t('paySettings.loans.readOnly')}</p>
+        <FactStrips facts={fields.map(({ key }) => ({ label: label(key), value: formatSettingValue(ta, key, settingOf(key)?.value) }))} />
+      </>
+    );
+  }
+  const boxes = fields.filter(({ kind }) => kind !== 'flag');
+  const flags = fields.filter(({ kind }) => kind === 'flag').map(control);
+  return (
+    <form ref={form} noValidate onSubmit={(event) => void save(event)} className="flex flex-col gap-4">
+      <div className="grid gap-x-6 gap-y-4 md:grid-cols-2">
+        {boxes.map(control)}
+        {/* Beside a single field its checkbox stands on the line of the field; under several it stands below them. */}
+        <div className={cn('flex flex-col gap-1', boxes.length === 1 ? 'md:pt-6.5' : 'md:col-span-2')}>{flags}</div>
+      </div>
+      <div role="status" aria-live="polite" className="empty:hidden">
+        {notice ? <InlineMessage tone={notice.tone}>{notice.text}</InlineMessage> : null}
+      </div>
+      {failure ? <SaveFailureMessage failure={failure} /> : null}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" className="max-md:h-11" disabled={!dirty || saving}>
+          {saving ? ta('common.saving') : t('paySettings.loans.save')}
+        </Button>
+        {dirty && !saving ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="max-md:h-11"
+            onClick={() => {
+              setDrafts({});
+              setChecked(false);
+              setFailure(null);
+              setNotice(null);
+            }}
+          >
+            {t('paySettings.cancel')}
+          </Button>
+        ) : null}
+      </div>
+    </form>
+  );
+}
+
+/** The general policy over the two kinds there are. The salary advance can be turned off; a loan cannot. */
+function LoansCard({ settings, onSettings }: PartProps) {
+  const { t } = usePayrollTranslation();
+  const { t: ta } = useAdminTranslation();
+  const focusKey = new URLSearchParams(useLocationSearch()).get('focus');
+  const card = useRef<HTMLDivElement>(null);
+  const [history, setHistory] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  const advance = settings.find(({ key }) => key === ADVANCE_KEY);
+  const on = advance?.value === true;
+  const name = t('paySettings.loans.kind.ADVANCE');
+
+  useEffect(() => {
+    if (focusKey === ADVANCE_KEY) card.current?.querySelector<HTMLElement>('[role="switch"]')?.focus();
+  }, [focusKey]);
+
   return (
     <SettingsCard
-      id="pay-loan-policy"
-      title={t('paySettings.loans.policy')}
-      about={t('paySettings.loans.policyAbout')}
+      id="pay-loan-kinds"
+      title={t('paySettings.items.tab.loans')}
+      about={t('paySettings.loans.kindsAbout')}
       action={
         <Button type="button" variant="outline" className="max-md:h-11" onClick={() => setHistory(true)}>
           <HistoryIcon aria-hidden="true" />
@@ -168,82 +235,40 @@ function LoanPolicy({ settings, onSettings }: PartProps) {
         </Button>
       }
     >
-      {mayChange ? (
-        <form ref={form} noValidate onSubmit={(event) => void save(event)} className="flex flex-col gap-5">
-          <div className="grid gap-x-6 gap-y-4 md:grid-cols-2">{fields.filter(({ kind }) => kind !== 'flag').map(control)}</div>
-          <div className="flex flex-col gap-1">{fields.filter(({ kind }) => kind === 'flag').map(control)}</div>
-          <div role="status" aria-live="polite">
-            {notice ? <InlineMessage tone={notice.tone}>{notice.text}</InlineMessage> : null}
-          </div>
-          {failure ? <SaveFailureMessage failure={failure} /> : null}
-          <div className="flex flex-wrap items-center gap-3">
-            <Button type="submit" className="max-md:h-11" disabled={!dirty || saving}>
-              {saving ? ta('common.saving') : t('paySettings.loans.save')}
-            </Button>
-            {dirty && !saving ? (
-              <Button
-                type="button"
-                variant="outline"
-                className="max-md:h-11"
-                onClick={() => {
-                  setDrafts({});
-                  setChecked(false);
-                  setFailure(null);
-                  setNotice(null);
-                }}
-              >
-                {t('paySettings.cancel')}
-              </Button>
-            ) : null}
-          </div>
-        </form>
-      ) : (
-        <>
-          <p className="text-sm text-muted-foreground">{t('paySettings.loans.readOnly')}</p>
-          <FactStrips facts={fields.map(({ key }) => ({ label: label(key), value: formatSettingValue(ta, key, settingOf(key)?.value) }))} />
-        </>
-      )}
-      <SettingsHistory open={history} onOpenChange={setHistory} keys={HISTORY_KEYS} />
-    </SettingsCard>
-  );
-}
-
-/** The two kinds there are. The salary advance can be turned off; a loan cannot. */
-function LoanKinds({ settings, onSettings }: PartProps) {
-  const { t } = usePayrollTranslation();
-  const [asking, setAsking] = useState(false);
-  const [done, setDone] = useState<string | null>(null);
-  const advance = settings.find(({ key }) => key === ADVANCE_KEY);
-  const on = advance?.value === true;
-  const name = t('paySettings.loans.kind.ADVANCE');
-  return (
-    <SettingsCard id="pay-loan-kinds" title={t('paySettings.items.tab.loans')} about={t('paySettings.loans.kindsAbout')}>
-      <div role="status" aria-live="polite">
+      <section aria-labelledby="pay-loan-policy" className="flex flex-col gap-3 rounded-input bg-muted p-4">
+        <h3 id="pay-loan-policy" className="text-sm font-semibold">
+          {t('paySettings.loans.policy')}
+        </h3>
+        <PolicyForm fields={LOAN_FIELDS.filter(({ key }) => MAIN.includes(key))} settings={settings} onSettings={onSettings} />
+      </section>
+      <div role="status" aria-live="polite" className="empty:hidden">
         {done ? <InlineMessage tone="success">{done}</InlineMessage> : null}
       </div>
-      <ItemsTable
-        label={t('paySettings.items.tab.loans')}
-        rows={[
-          { key: 'LOAN', ...loanNames('LOAN'), state: 'on', about: t('paySettings.loans.what.LOAN') },
-          {
-            key: 'ADVANCE',
-            ...loanNames('ADVANCE'),
-            state: advance ? (on ? 'on' : 'off') : 'unknown',
-            about: t('paySettings.loans.what.ADVANCE'),
-            actions: advance?.can_change ? (
-              <RowSwitch
-                on={on}
-                settingKey={ADVANCE_KEY}
-                label={t('paySettings.items.use', { name })}
-                onPress={() => {
-                  setDone(null);
-                  setAsking(true);
-                }}
-              />
-            ) : undefined,
-          },
-        ]}
-      />
+      <div ref={card}>
+        <ItemsTable
+          label={t('paySettings.items.tab.loans')}
+          rows={[
+            { key: 'LOAN', ...loanNames('LOAN'), state: 'on', about: t('paySettings.loans.what.LOAN') },
+            {
+              key: 'ADVANCE',
+              ...loanNames('ADVANCE'),
+              state: advance ? (on ? 'on' : 'off') : 'unknown',
+              about: t('paySettings.loans.what.ADVANCE'),
+              actions: advance?.can_change ? (
+                <RowSwitch
+                  on={on}
+                  label={t('paySettings.items.use', { name })}
+                  onPress={() => {
+                    setDone(null);
+                    setAsking(true);
+                  }}
+                />
+              ) : undefined,
+            },
+          ]}
+        />
+      </div>
+      <SettingsHistory open={history} onOpenChange={setHistory} keys={HISTORY_KEYS} />
       {asking ? (
         <SettingSwitchDialog
           title={t(on ? 'paySettings.items.turn.off' : 'paySettings.items.turn.on', { name })}

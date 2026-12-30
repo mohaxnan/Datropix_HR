@@ -46,13 +46,13 @@ export function ItemsTable({ label, rows, basis = false }: { label: string; rows
             <tr key={row.key} data-item={row.key} className="border-t border-border">
               <th scope="row" className={cn(cell, 'min-w-36 font-normal wrap-anywhere')}>
                 {row.name_en ? (
-                  <bdi lang="en" className="block">
-                    {row.name_en}
-                  </bdi>
+                  <span className="block font-medium">
+                    <bdi lang="en">{row.name_en}</bdi>
+                  </span>
                 ) : null}{' '}
-                <bdi lang="ar" className={cn('block', row.name_en && 'text-muted-foreground')}>
-                  {row.name_ar}
-                </bdi>
+                <span className={cn('block', row.name_en && 'text-muted-foreground')}>
+                  <bdi lang="ar">{row.name_ar}</bdi>
+                </span>
                 <span className="mt-1 block text-control text-muted-foreground md:hidden">
                   {row.basis ? <span className="block">{row.basis}</span> : null}
                   {row.about}
@@ -79,14 +79,13 @@ export function ItemsTable({ label, rows, basis = false }: { label: string; rows
 }
 
 /** On or off, at the end of a row. Pressing it asks first: `onPress` opens the question, so it never turns by itself. */
-export function RowSwitch({ on, label, settingKey, onPress }: { on: boolean; label: string; /** The setting behind it: the search of the settings finds it by this. */ settingKey?: string; onPress: () => void }) {
+export function RowSwitch({ on, label, onPress }: { on: boolean; label: string; onPress: () => void }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={on}
       aria-label={label}
-      data-setting={settingKey}
       onClick={onPress}
       className="inline-flex size-9 shrink-0 items-center justify-center rounded-input outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:size-11"
     >

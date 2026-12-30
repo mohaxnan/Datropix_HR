@@ -83,7 +83,7 @@ describe('the tabs', () => {
     expect(tabs().map(([tab]) => tab)).toEqual(['البدلات', 'الأجور المتغيرة', 'الخصومات']);
     reader.unmount();
     open(`${PAGE}?tab=deductions`, ['loans.loan.manage']);
-    expect(await screen.findByRole('heading', { name: 'السياسة العامة' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'السياسة العامة للسلف' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'خصومات متغيرة' })).toBeNull();
   });
 
@@ -96,7 +96,8 @@ describe('the tabs', () => {
 });
 
 describe('the loan policy', () => {
-  const save = () => screen.getByRole('button', { name: 'حفظ التغييرات' });
+  /** 0 = the policy over the table, 1 = the other limits. */
+  const save = (form = 1) => screen.getAllByRole('button', { name: 'حفظ التغييرات' })[form]!;
   const months = () => screen.findByRole('textbox', { name: 'أكثر عدد من أشهر السداد' });
 
   it('saves only what changed, and only after a change', async () => {
@@ -105,20 +106,23 @@ describe('the loan policy', () => {
     expect(save()).toBeDisabled();
     await user.clear(box);
     await user.type(box, '٢٤');
+    expect(save(0)).toBeDisabled();
+    await user.click(save());
+    expect(await screen.findByText(/حُفظت سياسة السلف/)).toBeInTheDocument();
     await user.selectOptions(screen.getByRole('combobox', { name: 'أقصى عدد رواتب شهرية للسلفة' }), 'راتب شهرين');
     const several = screen.getByRole('checkbox', { name: 'السماح بأكثر من سلفة مفتوحة في الوقت نفسه' });
     expect(several).toBeChecked();
     await user.click(several);
-    await user.click(save());
-    expect(await screen.findByText(/حُفظت سياسة السلف/)).toBeInTheDocument();
+    await user.click(save(0));
+    await waitFor(() => expect(api.sent).toHaveLength(2));
     expect(api.sent).toEqual([
+      [{ key: 'loans.max_installments', value: 24 }],
       [
         { key: 'loans.max_wage_multiple', value: 2 },
         { key: 'loans.one_active', value: true },
-        { key: 'loans.max_installments', value: 24 },
       ],
     ]);
-    expect(save()).toBeDisabled();
+    await waitFor(() => expect(save(0)).toBeDisabled());
   });
 
   it('refuses a number out of its limits and goes to it', async () => {
