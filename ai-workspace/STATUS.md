@@ -3,7 +3,7 @@
 > Only claude-orch edits this file (after every phase change, assignment change, or Owner decision).
 > Every other file links here instead of repeating the current phase.
 
-**Last updated:** 2026-12-30 by claude-orch (merged since 12-29: people and amounts, entry history #966, loans in the run #971, #972, #975, #979, landing page #973, run tools #974, salary from a date #970, payroll settings menu and groups #976, #977, edit salary from the run #978, joiner difference #980, side menu #981)
+**Last updated:** 2026-12-30 by claude-orch (merged since 12-29: people and amounts, entry history #966, loans in the run #971, #972, #975, #979, landing page #973, run tools #974, salary from a date #970, payroll settings menu and groups #976, #977, edit salary from the run #978, joiner difference #980, side menu #981, payroll settings and pay groups #983 to #990)
 **Project location:** `~/dev/Datropix_HR` on the Owner's Mac since 2026-12-27 (before: `C:\dev\Datropix_HR`) (outside any cloud-synced folder). Private companion repo: see PRIVATE-REPO.md.
 
 ---
@@ -89,13 +89,21 @@ First of all, check item 1 (CI on main).
 
 0. **Payroll to full parity: T-0278, T-0279, T-0280, T-0281, before everything below.** The Owner approved the run, the loans and the payroll settings, and said on
    2026-12-30 that the run with the loans inside it is the measure for the rest. The new design belongs only to the payroll screens agreed with him; the side menu (T-0281) is the
-   one part that changed everywhere. Weekly limit 80 %, orderly stop from 78 %. In this order after the reset:
-   - q979-7 (untrue sentence on a trial run), then q980-2 and the web part of the joiner difference (q980-3). Nobody sets OWN_LINES before both are merged.
+   one part that changed everywhere. His standing order of 2026-12-30: whatever exists in the live reference is approved; we find the gaps ourselves, page by page.
+   Weekly limit this week 85 %, orderly stop from 83 %. Merged on 2026-12-30: all columns of the run (#983), approvers and managers of a pay group (#984), payroll settings
+   home and pay components (#985), roles in a pay group (#988, with #986), data, people and sharing of a pay group (#987 server, #989 web), pay items as data (#990, server).
+   In this order after the reset:
+   - Web of the pay items (add, edit, on / off, delete) on the contract of #990; then the old PATCH of the names goes.
+   - Run table: info sign on the headers, chip and dashes for a person whose service ended, and the server parts of `reports/issues/2026-12-30_run-table-columns-server-parts.md`.
+   - Server parts of `reports/issues/2026-12-30_payroll-settings-element-list.md` in its order: attendance rules per group, loan types and payout, formulas; cut-off day (T-0250 S2)
+     as its own slice with money tests.
+   - What a group role still cannot read (`reports/issues/2026-12-30_group-roles-server-parts.md`): names of the legal entities, people before the first calculation, own guard on a saved move.
+   - q979-7, then q980-2 and q980-3. Nobody sets OWN_LINES before both are merged.
    - T-0279 S3: loans in the employee file with guarantors, new loan, settlement (private cheat sheet of 2026-12-30).
-   - Server work for pay groups: `current_pay_group_id` / `expected_pay_group_id` first (q976-1), then cut-off day, pay day, currency, sharing, approval path, responsible people.
-   - The approved words on the server (q979-9), upload month and last upload (q974-10, -11), landing search by employee, several loan changes in one call.
-   - T-0280 S2 to S5, the phone table (rr30-2), joiner back pay and the raise inside a month (q970-10, -15), q953-2 with its corrections.
-   Demo: main at 349b085c7 (with #981, without #980), migration 0125; salary change saved, recalculated and set back there on 2026-12-30, amounts right.
+   - The approved words on the server (q979-9, q983-3), upload month and last upload (q974-10, -11), landing search by employee, several loan changes in one call.
+   - T-0280 S3 to S5, the phone table (rr30-2), joiner back pay and the raise inside a month (q970-10, -15), q953-2 with its corrections.
+   Demo: main at 1816651b2 (with #989, without #990), migration 0128. Tested there with real saves on 2026-12-30 and set back: pay day, approvers in order with a refusal,
+   an accountant who sees only his group, moving people with a saved move, the loan cap. Not saved there: deduction switches, a new insurance rate.
    Scope = the acceptance list named in the cards. A slice gets a run against the real server before the Owner sees it in the demo. Items 1–8 follow, or run beside it only where
    they do not touch the payroll or loan files.
 1. Check that CI on main passed in full on its last commit.
@@ -104,14 +112,14 @@ First of all, check item 1 (CI on main).
    uses them before that.
 3. T-0152 web: reversal of a payment, texts for the two new warnings (they show as bare codes until then), the seen amounts. With
    rows s945-1, q945-1, q945-3.
-4. T-0253 S2 part B (**0128**): half-day leave in sheet mode, then the switch. The decisions are in the card; the rows marked
+4. T-0253 S2 part B (next free migration): half-day leave in sheet mode, then the switch. The decisions are in the card; the rows marked
    "before the half-day switch is turned on" come first.
 5. T-0176: audience picker (w176-1) with S4 (request dialog), s943-1 and u943-1; q916-6 (server) before the numbering page.
 6. Resignation: rows s939-1..3, q939-1, q939-2, b257-1, the screens and T-0276. Then lift `NOT_READY_KINDS`. The kind stays off until then.
 7. T-0151 S3: completeness per employee and the filter "what is missing" (server, then web).
 8. Row q942-2: cancelling somebody else's request. T-0265 mobile part.
 
-**Migration numbers:** 0125 (#970) and 0126 (#980) are merged · 0127 T-0264 S5 · 0128 T-0253 S2 part B · next free 0129. A number goes to work that is close to merging, never to a slice nobody has started.
+**Migration numbers:** 0127 (#984), 0128 (#987) and 0129 (#990) are merged · next free 0130 (T-0264 S5 and T-0253 S2 part B take a number when they are close to merging). A number never goes to a slice nobody has started.
 
 Building follows `phases/ROADMAP_CORE_HR.md`. Owner questions #36 and #37 are still open.
 
