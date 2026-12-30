@@ -233,6 +233,17 @@ it('whoever has a role in a group reads who works on it, and changes nothing the
   expect(api.refused()).toEqual([]);
 });
 
+it('a sent run offers no link to a request that the server does not open to him', async () => {
+  const api = setup({ first: [http.get('*/v1/approvals/requests/:id', () => HttpResponse.json({ error: { code: 'NOT_FOUND', message: '', request_id: 'r', details: [] } }, { status: 404 }))] });
+  api.manager.roles.set(api.factory.id, 'RUN_EXECUTOR');
+  sendRun(api.db, api.factoryRun);
+  api.open(PAYROLL_PATHS.run(api.factoryRun.id));
+  await table();
+  await waitFor(() => expect(screen.queryAllByRole('status', { name: /تحميل/ })).toHaveLength(0));
+  expect(button(/^إرسال المسير للموافقة/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'افتح طلب الموافقة' })).not.toBeInTheDocument();
+});
+
 describe('what a role does not open', () => {
   it.each([
     ['another group', (api: ReturnType<typeof setup>) => PAYROLL_PATHS.groupRuns(api.secret.id)],

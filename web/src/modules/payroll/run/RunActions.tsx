@@ -51,7 +51,7 @@ import type { RunData } from './runData';
 import { useRunFiles } from './runFiles';
 import { LineButton, RunLine } from './RunLine';
 import { useRunDirectory } from './runDirectory';
-import { useRunRights } from '../groupRights';
+import { useGroupRights, useRunRights } from '../groupRights';
 
 /** Only for a locked run and its right (T-0244 S2): its own chunk. */
 const ReopenRunDialog = lazy(() => import('../reopen/ReopenRunDialog').then((module) => ({ default: module.ReopenRunDialog })));
@@ -300,7 +300,9 @@ export function RunActions({
   const arrow = <ArrowLeftIcon className="ltr:rotate-180" aria-hidden="true" />;
   const mayCalculate = actions.includes('calculate') && mayPrepare && calculateHere;
   const maySend = actions.includes('review') && mayPrepare && !outdated && !trial;
-  const waitsForApproval = run.status === 'REVIEWED' && !stuck && returned.kind !== 'rejected' && returned.kind !== 'loading' && returned.kind !== 'unreadable';
+  /** The server does not open the request to him: a role in a pay group is offered no link that ends in "no access". */
+  const closedRequest = useGroupRights().byRole && returned.kind === 'unreadable';
+  const waitsForApproval = run.status === 'REVIEWED' && !stuck && returned.kind !== 'rejected' && returned.kind !== 'loading' && !closedRequest;
   const calculateWords = busy === 'calculate' ? t('run.calculating') : run.status === 'DRAFT' ? t('run.calculate') : t('run.recalculate');
   // The one next step of the run: calculate it, send it, open its approval, lock it, pay it.
   let main: ReactNode = null;

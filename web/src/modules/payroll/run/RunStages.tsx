@@ -29,8 +29,7 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 import { PayNotes, type PayNotesOfRun } from './payNotes';
 import { RUN_STAGES_ID } from './RunDrawer';
 import { type SheetLook, sheetLookOf, stagesOf } from './runPageModel';
-import { useRunRights } from '../groupRights';
-import { useRecordRights } from '../groupRights';
+import { useRecordRights, useRunRights } from '../groupRights';
 
 interface SheetProps {
   run: PayrollRun;

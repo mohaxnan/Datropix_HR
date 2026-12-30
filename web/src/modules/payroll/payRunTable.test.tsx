@@ -31,7 +31,7 @@ vi.setConfig({ testTimeout: 40_000 });
 
 vi.mock('@/modules/auth/session', async (original) => ({
   ...(await original<typeof import('@/modules/auth/session')>()),
-  useOptionalSession: () => ({ state: { status: 'signed-in', session: { membership_id: 'member-1' } } }),
+  useOptionalSession: () => ({ state: { status: 'signed-in', session: { membership_id: 'member-1', memberships: [] } } }),
 }));
 
 const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
