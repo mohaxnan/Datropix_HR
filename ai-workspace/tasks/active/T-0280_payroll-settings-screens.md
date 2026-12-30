@@ -94,15 +94,45 @@ target is **B**. An ADR comes before the build. It fixes:
 | G4 | not | No server field |
 | G5 | partly | The setting is there; the server offers "always 30" only (`offered_day_bases`), so there is nothing to choose yet |
 | G6 | partly | Search, department filter, add several, remove. The list is that of the latest calculated run. Who cannot be moved is said after the try, per person |
-| G7 | partly | The company's path is shown with the way to change it. No path per group on the server |
-| G8 | not | No server route |
+| G7 | done in S1b | Switch and ordered approvers per group (T-0250 S3) |
+| G8 | done in S1b | People and roles per group; see the open line there |
 | G9 | partly | Four links; the other two targets (allowances, loans) have no page yet |
 | G10 to G17 | not in S1 | Only today's pages under the new menu: names of additions and deductions, insurance rates, end-of-service rules, hours of the overtime rate |
 
 Missing server parts, field by field: `reports/issues/2026-12-30_pay-group-settings-server-parts.md`.
+
+**S1b, approvers and managers of a group, web part (claude-web, 2026-12-30, branch `task/T-0280-s1b-group-roles-web`, PR #986, on top of #984).**
+Closes G7 and G8 of the page. Pictures are with claude-orch, not in this repo.
+
+| Part of the page | Element | State |
+|---|---|---|
+| Collaborators and roles | Card of the approval chain, switch with title and helper text | built now |
+| | Rows with number, handle, person, delete; add approver | built now: mouse, finger, arrow keys, or a small menu |
+| | Switched off | our rule: the company's path applies, in one line with its link |
+| | Card of the managers: person, role, delete; add colleague | built now |
+| | About the roles | built now, from the server's list |
+| | Photo of the person | needs the server; the first letter stands there |
+| Details | Name (both languages), rename, legal entity, on / off | have |
+| | Cut-off day, pay day | needs the server |
+| | Payment currency | built now, read only (one for the company); per group needs the server |
+| | Attendance sheet | have, read only with its link; per group needs the server |
+| | Payslip sharing: switch, days after, e-mail | needs the server |
+| | Day basis: 30 days or calendar days | have; the second choice needs the server |
+| Payroll employees | Title, add employees, search, choose all, remove, names, empty state | have |
+| | Filter | have, by department |
+| | Who is in the group now | needs the server; today the people of the latest calculated run |
+| Calculation | Variable pay, deductions, leave settlement, end of service | have |
+| | Allowances, loans | their pages come with S2 and T-0279 S4, S5; then two lines in `calcLinks` |
+
+Saving: each list by itself against one version. Two people at once: the other's list is shown and the reader decides. A lost answer: the page reads again and says saved, not saved or not known.
+Somebody without access is marked and must go before the switch is turned on. Leaving with unsaved changes asks. A reader without the right has no control.
+Checks: see the report `2026-12-30_claude-web_T-0280-s1b.md`.
+Open: a role reaches the web only for somebody who already reads payroll (issue `2026-12-30_group-roles-server-parts.md`, line 1). `GroupRoles.tsx` is used by no page any more; it goes together
+with its tests in `paySettings.test.tsx`, which another branch holds now.
 
 ## Log
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
 - 2026-12-29 claude-research + claude-orch: S0 done. The law check found a missing legal floor in our end-of-service rules (S4, T-0116 law-280-1).
 - 2026-12-30 claude-web: S1 web part built: settings menu, group cards, the four parts of a group, several employees placed at once, today's payroll settings pages under the new menu. Old addresses work. PR to main, waits for review.
 - 2026-12-30 claude-web: review of #976 (claude-qa, approved): q976-1 to q976-11 done, q976-12 is a server row. #977 (T-0279 S2 messages, 1e691c06) taken into the branch.
+- 2026-12-30 claude-web: S1b web part built on #984; PR #986, draft, waits for #984 and for review.

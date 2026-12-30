@@ -2208,3 +2208,10 @@
 - About 50 columns times 500 rows: measure sorting and scrolling before and after a change of a cell.
 - `useKept` answers "ready" while it reads again: ask the raw state when "more is coming" matters.
 - A test that seems to take ten minutes: the machine slept. Run it again before looking for a cause.
+
+## 2026-12-30 — T-0280 S1b: approvers and managers of a pay group (branch `task/T-0280-s1b-group-roles-web`)
+- An effect never returns the answer of a DOM call: `scrollIntoView` gives a promise in new Chrome, and React then crashes ("destroy is not a function"). jsdom does not show it; a run in the browser does.
+- Two lists with one version: `useTeamPart` keeps what was saved when the change began. Another list there now = conflict; the same = only the other list changed, send again with the new version.
+- Reordering for mouse and finger: `useRowOrder` (pointer events, list changes only when let go). Native drag and drop does nothing on a phone. The arrow keys and a menu do the same.
+- `npm run tokens` once in a new worktree, or vite answers 500 for the CSS.
+- `components/ui/switch.tsx` is the one on / off switch; no `translate`, so it follows the direction.
