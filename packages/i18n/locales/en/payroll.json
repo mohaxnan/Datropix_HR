@@ -4058,13 +4058,119 @@
     },
     "items": {
       "tab": {
+        "allowances": "Allowances",
+        "loans": "Loans",
         "additions": "Variable pay",
-        "deductions": "Deductions",
-        "insurance": "Social insurance"
+        "deductions": "Deductions"
       },
       "ADDITION": "Variable additions",
       "DEDUCTION": "Variable deductions",
-      "about": "The names your company wrote. They hold for every group."
+      "about": {
+        "ADDITION": "Amounts written in the run for one employee or more, such as a bonus or a commission.",
+        "DEDUCTION": "Amounts written in the run for one employee or more, such as a bill or a traffic fine."
+      },
+      "col": {
+        "name": "Name",
+        "state": "State",
+        "basis": "Worked out from",
+        "about": "Description",
+        "actions": "Actions"
+      },
+      "state": {
+        "on": "Active",
+        "off": "Not active",
+        "joined": "Joined",
+        "unknown": "Not shown to you"
+      },
+      "everyGroup": "What is on this page holds for every pay group.",
+      "ready": "A ready name for every company. It is not changed or stopped.",
+      "howToAdd": "To add a name, write it when you add an entry in a run or in an Excel file. It then shows here.",
+      "ownHidden": "Only the ready names are shown here. The names of your company are seen by those who may prepare the run.",
+      "noneFound": "None of your company's names matches the search.",
+      "use": "Use “{{name}}”",
+      "editSetting": "Change the setting of “{{name}}”",
+      "fixed": "Salary and fixed allowances",
+      "fixedAbout": "They come into every run with their value in the employee's contract, and are not turned off here.",
+      "otherAllowances": "Remaining allowances",
+      "otherAllowancesAbout": "An allowance with a name of its own is written for each employee in the pay details, with its amount, start and end. There is no list of allowances for the whole company.",
+      "openPeople": "Open employees",
+      "fromAttendance": "From attendance",
+      "fromAttendanceAdds": "What attendance adds to the wage.",
+      "fromAttendanceTakes": "What attendance, leave and violations take from the wage.",
+      "missingPunch": "Missing punch",
+      "basis": {
+        "CONTRACT": "Fixed amount of the contract",
+        "OVERTIME": "Hourly wage plus half the basic hourly wage",
+        "UNPAID_LEAVE": "Day wage × days",
+        "SICK_LEAVE_REDUCED": "The unpaid share of the day wage",
+        "LATE": "Minute wage × minutes over the allowance",
+        "EARLY_LEAVE": "Minute wage × minutes",
+        "SHORT_HOURS": "Minute wage × minutes",
+        "ABSENCE": "Day wage × days",
+        "DISCIPLINARY_DEDUCTION": "Table of violations and penalties"
+      },
+      "what": {
+        "BASIC": "The base of the wage; every contract has it.",
+        "HOUSING": "The housing allowance of the contract. With the basic salary it makes the insurance wage.",
+        "OTHER": "The other allowances of the contract, together.",
+        "OVERTIME": "Overtime hours that were approved, or written in the run.",
+        "UNPAID_LEAVE": "Days of leave without pay.",
+        "SICK_LEAVE_REDUCED": "Days of sick leave that are not paid in full.",
+        "MISSING_PUNCH": "The day counts as attended and nothing is deducted for it.",
+        "LATE": "Minutes after the start of work, over the allowance of the month.",
+        "EARLY_LEAVE": "Minutes of leaving before the end of work.",
+        "SHORT_HOURS": "What is missing of the hours due that day.",
+        "ABSENCE": "Work days the employee was absent without leave.",
+        "DISCIPLINARY_DEDUCTION": "A money penalty for a recorded violation."
+      },
+      "waits": {
+        "source": "Not deducted now, because attendance does not affect the wage.",
+        "sheet": "Not deducted now: the run has to take attendance from the confirmed sheet."
+      },
+      "turn": {
+        "on": "Turn on “{{name}}”?",
+        "off": "Turn off “{{name}}”?",
+        "onAction": "Turn on",
+        "offAction": "Turn off",
+        "onDone": "“{{name}}” is on.",
+        "offDone": "“{{name}}” is off.",
+        "check": "This takes from employees' wages. Check its legal basis in the official source before you turn it on.",
+        "LATE": "Late minutes over the allowance of the month are deducted.",
+        "EARLY_LEAVE": "Minutes of early leave on the confirmed attendance sheet are deducted.",
+        "SHORT_HOURS": "Minutes of short hours on the confirmed attendance sheet are deducted.",
+        "offEffect": "Nothing is deducted for it from now on.",
+        "everyone": "It holds for all employees and every pay group.",
+        "runs": "A calculated run that was not sent has to be calculated again. A run that was sent, approved or locked does not change."
+      },
+      "save": {
+        "stale": "Nothing was saved. Someone else changed these before you: {{names}}. Their new values are shown now, and what you typed in the others is kept. Check them, then save.",
+        "staleOne": "Nothing was saved. Someone else changed this setting before you; it is now: {{value}}. If you still want the change, press the button again.",
+        "notSaved": "No answer came from the server, and the old value is still the saved one. Try again.",
+        "unknown": "No answer came from the server, so we do not know whether the change was saved. Try again: saving twice does no harm."
+      }
+    },
+    "loans": {
+      "policy": "General policy",
+      "policyAbout": "Limits for every new loan request. Loans that are running do not change.",
+      "several": "Allow more than one open loan at the same time",
+      "save": "Save changes",
+      "saved": "The loan policy is saved. It holds for new requests.",
+      "range": "Write a number from {{min}} to {{max}}.",
+      "order": "The smallest amount cannot be more than the largest.",
+      "readOnly": "These limits are changed by those who may manage loans or the company settings.",
+      "denied": "The loan policy is not shown to you. Those who may manage loans or the company settings see it.",
+      "kindsAbout": "Two fixed kinds, requested by the employee or by HR for them. The general policy applies to both.",
+      "kind": {
+        "LOAN": "Loan in installments",
+        "ADVANCE": "Salary advance"
+      },
+      "what": {
+        "LOAN": "An amount paid back from the wage in monthly installments.",
+        "ADVANCE": "A part of a coming salary paid early, then recovered from the salary."
+      },
+      "turnOff": "New requests of this kind will not be accepted.",
+      "turnOn": "New requests of this kind are accepted.",
+      "keeps": "Loans that are running and their installments stay as they are."
     },
     "policies": {
       "hours": "How an hour is counted",

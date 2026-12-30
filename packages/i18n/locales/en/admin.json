@@ -611,6 +611,12 @@
         "past_other": "Up to {{count}} days before the day of the request",
         "future_one": "Up to 1 day after the day of the request",
         "future_other": "Up to {{count}} days after the day of the request"
+      },
+      "sar": "SAR {{amount}}",
+      "wage_multiple": {
+        "none": "No limit",
+        "salaries_one": "{{count}} monthly wage",
+        "salaries_other": "{{count}} monthly wages"
       }
     },
     "weekday": {

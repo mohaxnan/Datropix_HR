@@ -159,31 +159,6 @@ describe('the pages in the menu', () => {
     });
   }
 
-  it('the old address of the wage parts opens the insurance rates, as before', async () => {
-    openSection('/admin/settings/pay-components', PAY);
-    expect(await screen.findByRole('heading', { level: 1, name: 'مكونات الراتب' })).toBeInTheDocument();
-    expect(tabs().map((tab) => [tab.textContent, tab.getAttribute('aria-current')])).toEqual([
-      ['الأجور المتغيرة', null],
-      ['الخصومات', null],
-      ['التأمينات الاجتماعية', 'page'],
-    ]);
-  });
-
-  it('additions and deductions have an address each', async () => {
-    const { user } = openSection('/admin/settings/pay-components?tab=additions', PAY);
-    expect(await screen.findByRole('heading', { name: 'إضافات متغيرة' })).toBeInTheDocument();
-    await user.click(screen.getByRole('link', { name: 'الخصومات' }));
-    expect(await screen.findByRole('heading', { name: 'خصومات متغيرة' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'إضافات متغيرة' })).toBeNull();
-  });
-
-  it('who may not change the names of the company sees the rates only, on every address', async () => {
-    openSection('/admin/settings/pay-components?tab=deductions', ['payroll.run.read']);
-    expect(await screen.findByRole('heading', { level: 1, name: 'مكونات الراتب' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'الخصومات' })).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'خصومات متغيرة' })).toBeNull();
-  });
-
   it('the payroll settings of the company keep every setting they had, under two headings', async () => {
     const settings = [...allSettings(), setting('payroll.overtime_day_hours', 'PAYROLL', 'STRING', 'EIGHT_OR_CONTRACT'), setting('payroll.receipt_reminder_days', 'PAYROLL', 'INTEGER', 3)];
     openSection('/admin/settings/payroll', ['platform.settings.read', 'platform.settings.update', 'payroll.run.read', 'time.shift.manage'], {
@@ -196,15 +171,6 @@ describe('the pages in the menu', () => {
       expect(screen.getAllByText(name).length, name).toBeGreaterThan(0);
     }
     expect(screen.getByRole('link', { name: 'افتح إعدادات الحضور' })).toHaveAttribute('href', '/admin/settings/attendance');
-  });
-
-  it('the deductions lead to those that attendance brings, for who may read them', async () => {
-    const reader = openSection('/admin/settings/pay-components?tab=deductions', [...PAY, 'time.shift.manage']);
-    expect(await screen.findByRole('link', { name: 'افتح إعدادات الحضور' })).toHaveAttribute('href', '/admin/settings/attendance');
-    reader.unmount();
-    openSection('/admin/settings/pay-components?tab=deductions', PAY);
-    await screen.findByRole('heading', { name: 'خصومات متغيرة' });
-    expect(screen.queryByRole('link', { name: 'افتح إعدادات الحضور' })).toBeNull();
   });
 
   it('end of service and the wage of leave paid out have a tab each, with nothing left out', async () => {

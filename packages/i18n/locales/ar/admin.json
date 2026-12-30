@@ -627,6 +627,16 @@
         "future_few": "حتى {{count}} أيام بعد يوم الطلب",
         "future_many": "حتى {{count}} يومًا بعد يوم الطلب",
         "future_other": "حتى {{count}} يوم بعد يوم الطلب"
+      },
+      "sar": "{{amount}} ريال",
+      "wage_multiple": {
+        "none": "بلا حد",
+        "salaries_zero": "{{count}} راتب",
+        "salaries_one": "راتب شهر واحد",
+        "salaries_two": "راتب شهرين",
+        "salaries_few": "{{count}} رواتب شهرية",
+        "salaries_many": "{{count}} راتبًا شهريًا",
+        "salaries_other": "{{count}} راتب شهري"
       }
     },
     "weekday": {

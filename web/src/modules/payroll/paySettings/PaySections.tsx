@@ -1,48 +1,79 @@
+import { useEffect, useRef } from 'react';
 import { Link, useLocationSearch } from '@/app/router';
+import { DeniedState } from '@/components/states';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { SettingsSectionPage } from '@/modules/settings/SettingsSectionPage';
 import { EosRulesPage, GosiRatesPage } from '@/modules/settings/SettingsViewPages';
 import { type SectionDef, sectionDef } from '@/modules/settings/settingsSections';
-import { EntryNames } from '../EntryNamesPage';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { AllowancesTab } from './items/AllowancesTab';
+import { AttendanceAdditions, AttendanceDeductions } from './items/AttendanceItems';
+import { mayReadSettings } from './items/companySettings';
+import { LoansTab } from './items/LoansTab';
+import { NamesCard } from './items/NamesCard';
 import { SettingsHead } from './SettingsHead';
 
 // The payroll sections of the settings (`/admin/settings/…`) as pages of the payroll settings (T-0280 S1): the pages of
 // before under the head, the names and the places of the approved design.
 
-const COMPONENT_TABS = ['additions', 'deductions', 'insurance'] as const;
+const COMPONENT_TABS = ['allowances', 'loans', 'additions', 'deductions'] as const;
 type ComponentTab = (typeof COMPONENT_TABS)[number];
 
 /**
- * `/admin/settings/pay-components` — what a wage is made of: the company's own additions and deductions, and the
- * insurance rates. The address without a tab opens the rates, as it always did.
+ * `/admin/settings/pay-components` — what a wage is made of, a tab for each kind of amount. `?tab=insurance`, the address
+ * of the insurance rates of before, opens the deductions at that card.
  */
 export function PayComponentsPage({ def }: { def: SectionDef }) {
   const { t } = usePayrollTranslation();
-  const mayNames = usePermissions().can(PERMISSION.payrollRunManage);
+  const { can } = usePermissions();
   const asked = new URLSearchParams(useLocationSearch()).get('tab');
-  const tab: ComponentTab = (mayNames && COMPONENT_TABS.find((one) => one === asked)) || 'insurance';
-  const head = (
-    <SettingsHead
-      title={t('paySettings.menu.components')}
-      tab={tab}
-      tabs={(mayNames ? COMPONENT_TABS : (['insurance'] as const)).map((key) => ({ key, label: t(`paySettings.items.tab.${key}`), href: `/admin/settings/pay-components?tab=${key}` }))}
-    />
-  );
-  if (tab === 'insurance') {
-    return (
-      <>
-        {head}
-        <GosiRatesPage def={def} framed />
-      </>
-    );
-  }
+  const mayPay = def.readCodes.some(can);
+  const tabs = COMPONENT_TABS.filter((tab) => (tab === 'loans' ? mayReadSettings(can, PERMISSION.loansManage) : mayPay));
+  const insurance = asked === 'insurance';
+  const wanted = insurance ? 'deductions' : asked;
+  const tab: ComponentTab | undefined = tabs.find((one) => one === wanted) ?? tabs[0];
   return (
     <>
-      {head}
-      <EntryNames key={tab} kind={tab === 'additions' ? 'ADDITION' : 'DEDUCTION'} />
-      {tab === 'deductions' ? <AttendanceDeductions /> : null}
+      <SettingsHead title={t('paySettings.menu.components')} tab={tab} tabs={tabs.map((key) => ({ key, label: t(`paySettings.items.tab.${key}`), href: `/admin/settings/pay-components?tab=${key}` }))} />
+      {tab === undefined ? (
+        <DeniedState />
+      ) : tab === 'allowances' ? (
+        <AllowancesTab />
+      ) : tab === 'loans' ? (
+        <LoansTab />
+      ) : (
+        <div key={tab} className="flex flex-col gap-6">
+          <p className="text-sm text-muted-foreground">{t('paySettings.items.everyGroup')}</p>
+          {tab === 'additions' ? (
+            <>
+              <AttendanceAdditions />
+              <NamesCard kind="ADDITION" />
+            </>
+          ) : (
+            <>
+              <AttendanceDeductions />
+              <NamesCard kind="DEDUCTION" />
+              <Insurance def={def} open={insurance} />
+            </>
+          )}
+        </div>
+      )}
     </>
+  );
+}
+
+/** The rates of the social insurance, which every wage pays by law. */
+function Insurance({ def, open }: { def: SectionDef; open: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    box.current?.scrollIntoView?.({ block: 'start' });
+    box.current?.focus({ preventScroll: true });
+  }, [open]);
+  return (
+    <div ref={box} tabIndex={-1} className="scroll-mt-4 rounded-card border border-border bg-card p-4 outline-none md:p-6">
+      <GosiRatesPage def={def} framed />
+    </div>
   );
 }
 
@@ -63,7 +94,7 @@ export function EosSettingsPage({ def }: { def: SectionDef }) {
 }
 
 /** The deductions that attendance brings into a wage are set with the attendance rules: the way there. */
-function AttendanceDeductions() {
+function AttendanceRulesLink() {
   const { t } = usePayrollTranslation();
   const { can } = usePermissions();
   const attendance = sectionDef('ATTENDANCE');
@@ -93,7 +124,7 @@ export function AttendancePoliciesPage({ def }: { def: SectionDef }) {
           { title: t('paySettings.policies.hours'), about: t('paySettings.policies.hoursAbout'), keys: ['payroll.overtime_day_hours'] },
           { title: t('paySettings.policies.paying'), about: t('paySettings.policies.payingAbout'), keys: ['payroll.receipt_reminder_days', 'payroll.cash_exemption_reference', 'payroll.cash_exemption_date'] },
         ],
-        end: <AttendanceDeductions />,
+        end: <AttendanceRulesLink />,
       }}
     />
   );
