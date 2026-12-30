@@ -11,6 +11,7 @@ use payroll::pay_group_people::{
     self, MyPayGroupList, PayGroupApprovalInput, PayGroupCandidatePage, PayGroupManagersInput,
     PayGroupPeople,
 };
+use payroll::pay_group_settings::{self, PayGroupSettings, PayGroupSettingsInput};
 use payroll::pay_groups::{
     self, PayGroup, PayGroupInput, PayGroupList, PayGroupMember, PayGroupMemberInput,
     PayGroupPatch, PayGroupRunInput,
@@ -225,6 +226,54 @@ pub async fn list_pay_group_candidates(
     let (id, q) = (path.pay_group_id, query.q.as_deref());
     Ok(ApiJson(
         pay_group_people::candidates(&module(&state), &caller, id, q, &page).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/pay-groups/{pay_group_id}/settings",
+    tag = "payroll",
+    operation_id = "getPayGroupSettings",
+    params(PayGroupPath),
+    responses(
+        (status = 200, description = "What the group chose: pay day, where its runs take attendance from, and how its people get their payslips; with the company's attendance source, whether the company's e-mail sends this notice, and whether the caller may change them. The day rules are in `/v1/payroll/calculation-settings`. 404 unknown group. Needs payroll.run.read or a role in this group.", body = PayGroupSettings),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_pay_group_settings(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayGroupPath>,
+) -> Result<ApiJson<PayGroupSettings>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        pay_group_settings::get(&module(&state), &caller, path.pay_group_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/payroll/pay-groups/{pay_group_id}/settings",
+    tag = "payroll",
+    operation_id = "setPayGroupSettings",
+    params(PayGroupPath),
+    request_body = PayGroupSettingsInput,
+    responses(
+        (status = 200, description = "The settings after the change; it replaces all of them. The pay day shows on the open runs at once and changes no amount. The attendance source reaches the runs opened from now on: an open run keeps what it was opened with. Sharing off hides every payslip of the group from its employees, old ones too; the days count for the runs locked from now on. 404 unknown group; 400 `pay_day` (1-31), `payslip_sharing.share_after_days` (0-31) OUT_OF_RANGE; 409 `expected_version` STALE_VERSION. Needs payroll.component.manage, or the role PAYROLL_ADMIN in this group. Audited with the old and the new values.", body = PayGroupSettings),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn set_pay_group_settings(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayGroupPath>,
+    ApiJson(input): ApiJson<PayGroupSettingsInput>,
+) -> Result<ApiJson<PayGroupSettings>, ApiError> {
+    let caller = caller(&state, principal);
+    let id = path.pay_group_id;
+    Ok(ApiJson(
+        pay_group_settings::set(&module(&state), &caller, &meta, id, &input).await?,
     ))
 }
 

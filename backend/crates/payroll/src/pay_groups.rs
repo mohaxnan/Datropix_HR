@@ -24,7 +24,7 @@ use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{Datelike, Months, NaiveDate};
 use db::TenantTx;
-use kernel::{AppError, Timestamp};
+use kernel::{AppError, CivilDate, Timestamp};
 use people::payroll::PayrollEmployee;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -32,6 +32,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::group_rights::{self, GroupRight};
+use crate::pay_group_settings::pay_date;
 use crate::runs::{PayrollRun, RunStatus};
 use crate::{Payroll, RUN_MANAGE, conflict, field_error, invalid, query_failed};
 
@@ -73,6 +74,12 @@ pub struct PayGroup {
     /// Off: no new run, nobody placed in it.
     pub active: bool,
     pub created_at: Timestamp,
+    /// 1-31: the day of the month its salaries are paid; null = not stated (T-0280). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub pay_day: Option<i32>,
+    /// What it chose for the runs it opens; None = the company's setting. Sent by the settings of the group.
+    #[serde(skip)]
+    pub(crate) attendance_source: Option<tenancy::settings::SheetAttendanceSource>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -216,6 +223,7 @@ fn name(field: &str, value: &str) -> Result<String, AppError> {
 
 fn to_group(row: &sqlx::postgres::PgRow) -> Result<PayGroup, sqlx::Error> {
     let created: chrono::DateTime<chrono::Utc> = row.try_get("created_at")?;
+    let source: Option<String> = row.try_get("attendance_source")?;
     Ok(PayGroup {
         id: row.try_get("id")?,
         legal_entity_id: row.try_get("legal_entity_id")?,
@@ -224,12 +232,14 @@ fn to_group(row: &sqlx::postgres::PgRow) -> Result<PayGroup, sqlx::Error> {
         is_default: row.try_get("is_default")?,
         active: row.try_get("active")?,
         created_at: Timestamp::from_datetime(created),
+        pay_day: row.try_get::<Option<i16>, _>("pay_day")?.map(i32::from),
+        attendance_source: crate::pay_group_settings::source_from(source.as_deref())?,
     })
 }
 
 macro_rules! group_columns {
     () => {
-        "id, legal_entity_id, name_ar, name_en, is_default, active, created_at"
+        "id, legal_entity_id, name_ar, name_en, is_default, active, created_at, pay_day, attendance_source"
     };
 }
 
@@ -1041,7 +1051,7 @@ pub async fn create_run(
     }
 }
 
-/// Fills [`PayrollRun::pay_group`] and [`PayrollRun::nobody_to_pay`].
+/// Fills [`PayrollRun::pay_group`], [`PayrollRun::nobody_to_pay`] and the pay date of a run that is not locked.
 pub(crate) async fn fill(tx: &mut TenantTx, runs: &mut [PayrollRun]) -> Result<(), AppError> {
     if runs.is_empty() {
         return Ok(());
@@ -1052,17 +1062,22 @@ pub(crate) async fn fill(tx: &mut TenantTx, runs: &mut [PayrollRun]) -> Result<(
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
-    let named: Vec<(Uuid, String, Option<String>, bool)> = sqlx::query_as(
-        "SELECT id, name_ar, name_en, is_default FROM payroll_pay_groups WHERE tenant_id = $1 AND id = ANY($2)",
+    type Named = (Uuid, String, Option<String>, bool, Option<i16>);
+    let named: Vec<Named> = sqlx::query_as(
+        "SELECT id, name_ar, name_en, is_default, pay_day FROM payroll_pay_groups WHERE tenant_id = $1 AND id = ANY($2)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(&groups)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("name the pay groups of runs"))?;
+    let pay_days: HashMap<Uuid, i32> = named
+        .iter()
+        .filter_map(|(id, .., pay_day)| Some((*id, i32::from((*pay_day)?))))
+        .collect();
     let named: HashMap<Uuid, RunPayGroup> = named
         .into_iter()
-        .map(|(id, name_ar, name_en, is_default)| {
+        .map(|(id, name_ar, name_en, is_default, _)| {
             (
                 id,
                 RunPayGroup {
@@ -1106,6 +1121,14 @@ pub(crate) async fn fill(tx: &mut TenantTx, runs: &mut [PayrollRun]) -> Result<(
     for run in runs {
         run.pay_group = named.get(&run.pay_group_id).cloned();
         run.nobody_to_pay = nobody.contains(&run.id);
+        if run.status != RunStatus::Locked {
+            // What an earlier lock wrote ended with the reopening.
+            run.payslips_shared_from = None;
+            run.pay_date = pay_days
+                .get(&run.pay_group_id)
+                .and_then(|day| pay_date(run.period_start.as_naive(), *day))
+                .map(CivilDate::from_naive);
+        }
     }
     Ok(())
 }

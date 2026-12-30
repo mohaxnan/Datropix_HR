@@ -70,7 +70,7 @@ pub async fn answer_own(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let (payslip, _) = own_payslip(&mut tx, caller, run_id).await?;
+    let (payslip, _) = own_payslip(&mut tx, caller, run_id, module.today()).await?;
     let note = trimmed(input.note.as_deref());
     if note.is_some() && input.answer == SalaryAnswer::Received {
         return Err(invalid("note", "NOT_ALLOWED"));

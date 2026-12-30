@@ -94,6 +94,7 @@ pub mod open_payments;
 mod overtime;
 pub mod pay_group_members;
 pub mod pay_group_people;
+pub mod pay_group_settings;
 pub mod pay_groups;
 pub mod payments;
 pub mod payslip_files;

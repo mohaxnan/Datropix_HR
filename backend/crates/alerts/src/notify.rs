@@ -29,6 +29,8 @@ pub struct Notice {
     /// Tells apart several notifications of one kind about one entity (an activation number, a due
     /// date + threshold); `None` = one per entity and kind. ASCII letters, digits, `_` `.` `-`.
     pub discriminator: Option<String>,
+    /// Shown in the app only: it never goes by e-mail, whatever the company and the person chose.
+    pub in_app_only: bool,
 }
 
 impl Notice {
@@ -40,6 +42,7 @@ impl Notice {
             employee_id: None,
             params: NotificationParams::default(),
             discriminator: None,
+            in_app_only: false,
         }
     }
 
@@ -55,6 +58,12 @@ impl Notice {
 
     pub fn once_per(mut self, discriminator: impl Into<String>) -> Self {
         self.discriminator = Some(discriminator.into());
+        self
+    }
+
+    /// false: in the app only.
+    pub fn by_email(mut self, by_email: bool) -> Self {
+        self.in_app_only = !by_email;
         self
     }
 
@@ -110,8 +119,8 @@ pub async fn notify(
     }
     let inserted = sqlx::query(
         "INSERT INTO notifications (tenant_id, recipient_membership_id, kind, entity_type, entity_id, employee_id, \
-           params, dedupe_key) \
-         SELECT m.tenant_id, m.id, $3, $4, $5, $6, $7, $8 FROM user_memberships m \
+           params, dedupe_key, in_app_only) \
+         SELECT m.tenant_id, m.id, $3, $4, $5, $6, $7, $8, $9 FROM user_memberships m \
          WHERE m.tenant_id = $1 AND m.id = ANY($2) AND m.status = 'active' \
          ON CONFLICT (tenant_id, recipient_membership_id, dedupe_key) DO NOTHING",
     )
@@ -123,6 +132,7 @@ pub async fn notify(
     .bind(notice.employee_id)
     .bind(notice.params.to_db())
     .bind(notice.dedupe_key())
+    .bind(notice.in_app_only)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("insert notifications"))?

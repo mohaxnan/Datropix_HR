@@ -177,6 +177,16 @@ pub(crate) async fn may_on_run(
     allowed(on_run(tx, caller, right, run_id).await)
 }
 
+/// [`on_group`] as a question.
+pub(crate) async fn may_on_group(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    right: GroupRight,
+    pay_group_id: Uuid,
+) -> Result<bool, AppError> {
+    allowed(on_group(tx, caller, right, pay_group_id).await)
+}
+
 /// The caller holds the permission for the whole company.
 pub(crate) async fn holds(
     tx: &mut TenantTx,

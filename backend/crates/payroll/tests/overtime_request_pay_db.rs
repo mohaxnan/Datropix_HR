@@ -654,3 +654,44 @@ async fn a_rest_day_and_a_holiday_go_from_the_request_to_the_salary() {
     assert_eq!(paid(&w, run, w.first, "OVERTIME").await, 46_042);
     w.db.drop_database().await;
 }
+
+/// T-0280 S1: what a request will do follows the attendance source of the employee's pay group, not only the company's.
+#[tokio::test]
+async fn the_preview_of_a_request_follows_the_source_of_his_pay_group() {
+    use attendance::overtime_request::{OvertimePreviewQuery, OvertimeRequestEffect, preview};
+    use tenancy::settings::SheetAttendanceSource as Source;
+    let w = world().await;
+    let owner = caller(&w.owner);
+    let query = OvertimePreviewQuery {
+        employee_id: Some(w.first),
+        work_date: CivilDate::from_naive(nov(12)),
+        minutes: Some(60),
+    };
+    let sheet = preview(&w.time, &owner, &query).await.unwrap().effect;
+    assert_eq!(sheet, OvertimeRequestEffect::Sheet);
+    let groups = payroll::pay_groups::list(&w.module, &owner, None)
+        .await
+        .unwrap();
+    for (version, source, effect) in [
+        (1, Some(Source::Live), OvertimeRequestEffect::EnteredByHand),
+        (2, None, OvertimeRequestEffect::Sheet),
+    ] {
+        let input = payroll::pay_group_settings::PayGroupSettingsInput {
+            pay_day: None,
+            attendance_source: source,
+            payslip_sharing: payroll::pay_group_settings::PayslipSharing {
+                enabled: true,
+                share_after_days: None,
+                email: true,
+            },
+            expected_version: version,
+        };
+        let group = groups.items[0].id;
+        payroll::pay_group_settings::set(&w.module, &owner, &meta(), group, &input)
+            .await
+            .unwrap();
+        let found = preview(&w.time, &owner, &query).await.unwrap().effect;
+        assert_eq!(found, effect);
+    }
+    w.db.drop_database().await;
+}

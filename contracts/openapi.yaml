@@ -1411,6 +1411,61 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/pay-groups/{pay_group_id}/settings:
+    get:
+      tags:
+        - payroll
+      operationId: getPayGroupSettings
+      parameters:
+        - name: pay_group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "What the group chose: pay day, where its runs take attendance from, and how its people get their payslips; with the company's attendance source, whether the company's e-mail sends this notice, and whether the caller may change them. The day rules are in `/v1/payroll/calculation-settings`. 404 unknown group. Needs payroll.run.read or a role in this group."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayGroupSettings"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - payroll
+      operationId: setPayGroupSettings
+      parameters:
+        - name: pay_group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayGroupSettingsInput"
+        required: true
+      responses:
+        "200":
+          description: "The settings after the change; it replaces all of them. The pay day shows on the open runs at once and changes no amount. The attendance source reaches the runs opened from now on: an open run keeps what it was opened with. Sharing off hides every payslip of the group from its employees, old ones too; the days count for the runs locked from now on. 404 unknown group; 400 `pay_day` (1-31), `payslip_sharing.share_after_days` (0-31) OUT_OF_RANGE; 409 `expected_version` STALE_VERSION. Needs payroll.component.manage, or the role PAYROLL_ADMIN in this group. Audited with the old and the new values."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayGroupSettings"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/calculation-settings:
     get:
       tags:
@@ -23170,7 +23225,7 @@ components:
           format: uuid
         is_default:
           type: boolean
-          description: "The group of everybody not placed elsewhere; exactly one per legal entity, always on."
+          description: The group of everybody not placed elsewhere; exactly one per legal entity, always on.
         legal_entity_id:
           type: string
           format: uuid
@@ -23180,6 +23235,12 @@ components:
           type:
             - string
             - "null"
+        pay_day:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "1-31: the day of the month its salaries are paid; null = not stated (T-0280). Always sent."
     PayGroupInput:
       type: object
       description: A new pay group.
@@ -23616,6 +23677,79 @@ components:
           type: string
           description: "`YYYY-MM`."
           pattern: ^\d{4}-\d{2}$
+      additionalProperties: false
+    PayGroupSettings:
+      type: object
+      description: What a pay group chose.
+      required:
+        - pay_group_id
+        - version
+        - pay_day
+        - attendance_source
+        - company_attendance_source
+        - payslip_sharing
+        - email_ready
+        - may_change
+      properties:
+        attendance_source:
+          oneOf:
+            - $ref: "#/components/schemas/SheetAttendanceSource"
+              description: What the group chose for the runs opened from now on; null = it follows the company.
+            - type: "null"
+        company_attendance_source:
+          $ref: "#/components/schemas/SheetAttendanceSource"
+          description: The company's setting `payroll.attendance_source`.
+        email_ready:
+          type: boolean
+          description: |-
+            The company sends the notice "payslip ready" by e-mail today. False: `payslip_sharing.email` has no effect until the
+            company turns that on in its e-mail settings.
+        may_change:
+          type: boolean
+          description: The caller may change them.
+        pay_day:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: 1-31, the last day in a shorter month; null = not stated.
+        pay_group_id:
+          type: string
+          format: uuid
+        payslip_sharing:
+          $ref: "#/components/schemas/PayslipSharing"
+        version:
+          type: integer
+          format: int32
+          description: Sent back as `expected_version`.
+    PayGroupSettingsInput:
+      type: object
+      description: "All settings of the group from now on: it replaces what was stated."
+      required:
+        - pay_day
+        - attendance_source
+        - payslip_sharing
+        - expected_version
+      properties:
+        attendance_source:
+          oneOf:
+            - $ref: "#/components/schemas/SheetAttendanceSource"
+              description: Null = follow the company.
+            - type: "null"
+        expected_version:
+          type: integer
+          format: int32
+          description: The `version` the caller read.
+        pay_day:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: 1-31, or null for no pay day.
+          maximum: 31
+          minimum: 1
+        payslip_sharing:
+          $ref: "#/components/schemas/PayslipSharing"
       additionalProperties: false
     CalculationSettings:
       type: object
@@ -40927,8 +41061,7 @@ components:
             `run_id` is the run of the default pay group only. These are the pay groups of the legal entity that have somebody placed for a month up to this one and never ran it (T-0250, q852-6): nobody pays those people for it until the group runs or skips that month. Empty for a legal entity without placed people.
     PayrollMonthGroup:
       type: object
-      description: >-
-        A payroll month of one pay group.
+      description: A payroll month of one pay group.
       required:
         - pay_group_id
         - legal_entity_id
@@ -40941,9 +41074,25 @@ components:
         - next_step
         - blocked_by
       properties:
-        pay_group_id:
-          type: string
-          format: uuid
+        blocked_by:
+          oneOf:
+            - $ref: "#/components/schemas/PayrollUnclosedMonth"
+              description: |-
+                The oldest earlier month of the group that is neither LOCKED nor SKIPPED: the month a new run is refused with
+                (409 `month` PREVIOUS_UNCLOSED). Null when there is none; trial runs do not count. A new run can be refused for
+                another reason too (EARLIER_THAN_LATEST, MEMBER_MONTH_UNRUN).
+            - type: "null"
+        is_default:
+          type: boolean
+        left_out:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: |-
+            How many people the last calculation does not pay (`total` of the run's exclusions). Null when nothing was
+            calculated (no run, DRAFT, SKIPPED): only a calculation knows it. While `run.needs_recalculation` is true it is
+            the number of the calculation that is out of date.
         legal_entity_id:
           type: string
           format: uuid
@@ -40953,38 +41102,38 @@ components:
           type:
             - string
             - "null"
-        is_default:
-          type: boolean
-        people_count:
-          type: integer
-          format: int64
-          description: >-
-            The people employed in the month whom the group pays in it, as they stand now: whom a calculation would make a payslip for. Known without a run. `run.employee_count` is the number of the last calculation; the two differ when somebody joined or left since.
-        run:
-          oneOf:
-            - $ref: "#/components/schemas/PayrollRun"
-            - type: "null"
-          description: >-
-            The run of the month as the run list shows it; null when there is none. `is_trial` tells a trial run from a live one: a group has at most one run a month, live or trial.
-        left_out:
-          type:
-            - integer
-            - "null"
-          format: int64
-          description: >-
-            How many people the last calculation does not pay (`total` of the run's exclusions). Null when nothing was calculated (no run, DRAFT, SKIPPED): only a calculation knows it. While `run.needs_recalculation` is true it is the number of the calculation that is out of date.
         next_step:
           oneOf:
             - $ref: "#/components/schemas/PayrollMonthStepCode"
+              description: |-
+                The step to do now, by the rule of `next_step` in the month state, judged for the people and the run of this
+                group. As there, it can be ATTENDANCE or REQUESTS although the server lets the run go on without them. Null when nothing is left to do: the run
+                is LOCKED or SKIPPED, or it is a calculated trial run, which is never sent.
             - type: "null"
-          description: >-
-            The step to do now, by the rule of `next_step` in the month state, judged for the people and the run of this group. As there, it can be ATTENDANCE or REQUESTS although the server lets the run go on without them. Null when nothing is left to do: the run is LOCKED or SKIPPED, or it is a calculated trial run, which is never sent.
-        blocked_by:
+        pay_date:
           oneOf:
-            - $ref: "#/components/schemas/PayrollUnclosedMonth"
+            - $ref: "#/components/schemas/CivilDate"
+              description: |-
+                The pay day of the group in this month, that of the run when there is one (T-0280); null = not stated. Always
+                sent.
             - type: "null"
-          description: >-
-            The oldest earlier month of the group that is neither LOCKED nor SKIPPED: the month a new run is refused with (409 `month` PREVIOUS_UNCLOSED). Null when there is none; trial runs do not count. A new run can be refused for another reason too (EARLIER_THAN_LATEST, MEMBER_MONTH_UNRUN).
+        pay_group_id:
+          type: string
+          format: uuid
+        people_count:
+          type: integer
+          format: int64
+          description: |-
+            The people employed in the month whom the group pays in it, as they stand now: whom a calculation would make a
+            payslip for. Known without a run. `run.employee_count` is the number of the last calculation; the two differ
+            when somebody joined or left since.
+        run:
+          oneOf:
+            - $ref: "#/components/schemas/PayrollRun"
+              description: |-
+                The run of the month as the run list shows it; null when there is none. `is_trial` tells a trial run from a live
+                one: a group has at most one run a month, live or trial.
+            - type: "null"
     PayrollMonthOverview:
       type: object
       description: >-
@@ -41167,8 +41316,8 @@ components:
           $ref: "#/components/schemas/DayRules"
           description: |-
             What the wage of a day is divided by and how a month worked in part is paid in this run (T-0251 S1): taken
-            from the payroll calculation settings (`/v1/payroll/calculation-settings`) when the run was opened, and
-            kept: a later change of the settings reaches the runs opened after it. Always sent.
+            from the payroll calculation settings (`/v1/payroll/calculation-settings`) when the run was opened, and kept:
+            a later change of the settings reaches the runs opened after it. Always sent.
         deduction_total:
           $ref: "#/components/schemas/Money"
         employee_count:
@@ -41210,11 +41359,19 @@ components:
           description: |-
             Calculated, and every person of the run is left out (`exclusions`) or it has nobody (T-0250 S1): there is no
             payment step; it is sent and locked like any run, so the next month of its group can open. Always sent.
+        pay_date:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: |-
+                The pay day of the run's group in this month (T-0280, `/v1/payroll/pay-groups/{id}/settings`): shown, and proposed
+                as the date of the bank file while it is not over. An open run follows the group, a locked one keeps its date. Null
+                when the group states no pay day. It changes no amount. Always sent.
+            - type: "null"
         pay_group:
           oneOf:
-            - type: "null"
             - $ref: "#/components/schemas/RunPayGroup"
-          description: The names of that group. Always sent.
+              description: The names of that group. Always sent.
+            - type: "null"
         pay_group_id:
           type: string
           format: uuid
@@ -41223,9 +41380,16 @@ components:
             the run was made for another group. Always sent.
         payment:
           oneOf:
-            - type: "null"
             - $ref: "#/components/schemas/RunPaymentSummary"
-          description: "Who was paid and who is still due (T-0150). Sent for a LOCKED run only."
+              description: Who was paid and who is still due (T-0150). Sent for a LOCKED run only.
+            - type: "null"
+        payslips_shared_from:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: |-
+                The first day the employees see the payslips of this locked run; null = since it was locked, or it is not locked
+                yet. A group that does not share payslips shows none (T-0280). Always sent.
+            - type: "null"
         period_end:
           $ref: "#/components/schemas/CivilDate"
         period_start:
@@ -41246,8 +41410,8 @@ components:
         reopened_at:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
+              description: The last reopening after a lock; null when it was never reopened (T-0244 S2). Always sent.
             - type: "null"
-          description: The last reopening after a lock; null when it was never reopened (T-0244 S2). Always sent.
         reviewed_at:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
@@ -41260,8 +41424,8 @@ components:
         skipped_at:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
+              description: When the month was skipped; null unless SKIPPED (T-0244 S5). Always sent.
             - type: "null"
-          description: When the month was skipped; null unless SKIPPED (T-0244 S5). Always sent.
         status:
           $ref: "#/components/schemas/RunStatus"
         warning_count:
@@ -41271,10 +41435,10 @@ components:
         wps_exported_at:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
+              description: |-
+                The last export of the bank (WPS) file of this run; null when none. Reopening after it needs
+                `acknowledge_bank_file` (T-0244 S2). Always sent.
             - type: "null"
-          description: |-
-            The last export of the bank (WPS) file of this run; null when none. Reopening after it needs
-            `acknowledge_bank_file` (T-0244 S2). Always sent.
     PayrollUnclosedMonth:
       type: object
       description: >-
@@ -45567,6 +45731,31 @@ components:
           items:
             $ref: "#/components/schemas/PayslipEarlierSalary"
           description: "Unpaid salaries of earlier months that are handed over with this one, as they were when this run was locked: under the net pay and not part of it."
+    PayslipSharing:
+      type: object
+      description: How the people of a group get their payslips.
+      required:
+        - enabled
+        - share_after_days
+        - email
+      properties:
+        email:
+          type: boolean
+          description: |-
+            The notice that the payslip is ready also goes by e-mail, without any amount. Needs the company's e-mail: see
+            `email_ready`.
+        enabled:
+          type: boolean
+          description: The employees see and download their payslips themselves.
+        share_after_days:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: |-
+            0-31 days after the pay day, or after the lock when the group has no pay day; null = as soon as the run is locked.
+            Never before the lock.
+      additionalProperties: false
     PayslipEarlierSalary:
       type: object
       description: "An unpaid salary of an earlier month that is paid together with this one."
