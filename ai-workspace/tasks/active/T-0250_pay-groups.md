@@ -93,7 +93,7 @@ its own run per month. One default group keeps today's behaviour, so a company t
   group. Done / next:
   - [x] migration, contract, client, matrix rows, isolation registries, restore-drill seed
   - [x] `pay_group_people_db.rs`: 11 tests green on a local PostgreSQL
-  - [ ] existing payroll, approvals, db, isolation and api tests run on the branch
+  - [x] CI on 78032511: every job that ran is green (rust, rust-test 1-3, isolation, contract, restore-drill, node, e2e). Local, PostgreSQL 17: payroll, approvals, files, reports, people 1005 passed, 0 failed; permission matrix, isolation suite, clippy, contract check passed. No existing test was changed.
   - [ ] claude-db sign-off of 0127; review by claude-qa, and claude-security for the rights of a role
   - [ ] web: the page (cards 1 and 2) and the route gates from `GET /v1/payroll/my-pay-groups`
 
@@ -125,3 +125,4 @@ its own run per month. One default group keeps today's behaviour, so a company t
   web texts of q917-5 on the settlement page.
 - 2026-12-27 claude-web: S1 web, PR #866. `/payroll/pay-groups` (payroll.run.read; controls with payroll.run.manage): groups per legal entity with the default one marked, new group, rename, on / off, placing an employee from a month; refusals in sentences (GROUP_HAS_UNRUN_MONTHS and MONTH_OPENED name their month). Runs: group badge in the list and on the run, `?group=` filter, group choice in the new-run and trial dialogs only where an entity has an own group that is on, trial offer per pay group; `nobody_to_pay` said in words, no payment step. Linked from the payroll settings card and the runs list. Not built: a list of the members of a group (no route in the contract), reach limited to chosen groups (server note above). The month check / month page still read the default group's run (server note above): no change on the web.
 - 2026-12-28 claude-web: web part of q852-6, in PR of branch `task/T-0251-s1-web` (with T-0251 S1 web). The month page names each pay group that has people for a month it never ran, with its oldest such month and a link to the new-run dialog of that month and group (`unrun_pay_group_months` of the month state, else of the last check; said once; nothing when the list is empty or left out); the month card on the runs page counts them after a check. Without `payroll.run.manage` the groups are named without the link. Tests `payGroups/unrunMonths.test.tsx` (11).
+- 2026-12-30 claude-backend: S3 server, PR #984 (approvers and payroll managers of a group, migration 0127). State and next steps: Evidence, S3.
