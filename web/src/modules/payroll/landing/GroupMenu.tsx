@@ -4,7 +4,6 @@ import { useRef } from 'react';
 import { navigate } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, menuItemClasses } from '@/components/ui/dropdown-menu';
-import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import type { PayGroup } from '../payGroups/payGroupsModel';
 import { PAYROLL_PATHS } from '../paths';
@@ -14,10 +13,9 @@ import type { GroupTasks } from './useGroupTasks';
 /** The ⋮ of a group: all its runs, its people, a trial run while one may be made, its settings; each only for whom it works. */
 export function GroupMenu({ group, name, month, tasks, trial, ownPage = false, className }: { group: PayGroup; name: string; month: string; tasks: GroupTasks; /** The month has no run yet, so a trial run could take it. */ trial: boolean; /** On the page of the group itself. */ ownPage?: boolean; className?: string }) {
   const { t } = usePayrollTranslation();
-  const { can } = usePermissions();
   // A dialog opens once the menu has given the focus back to its button: that is where the focus returns to later.
   const next = useRef<(() => void) | null>(null);
-  const mayPlace = tasks.mayManage(group) && can(PERMISSION.employeeRead) && group.active;
+  const mayPlace = tasks.mayManage(group) && group.active;
   const mayTry = trial && tasks.mayTry(group);
   if (ownPage && !mayPlace && !mayTry && !tasks.maySettings) return null;
   return (

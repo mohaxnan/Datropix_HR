@@ -22,7 +22,8 @@ export function BankFileDialog({ run, onClose }: { run: PayrollRun; onClose: () 
   const monthLabel = useMonthLabel();
   const today = useTodayCivilDate();
   const bank = useBankFile(run);
-  const [valueDate, setValueDate] = useState(today);
+  // The pay day of the group while it is not over: the bank takes no earlier day than today.
+  const [valueDate, setValueDate] = useState(() => (run.pay_date && run.pay_date >= today ? run.pay_date : today));
   const [wageType, setWageType] = useState<WageType>('WAGES');
   const [language, setLanguage] = useState<FileLanguage>('AR');
   const [dateError, setDateError] = useState<string | null>(null);

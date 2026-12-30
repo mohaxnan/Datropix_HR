@@ -33,15 +33,18 @@ export function useLandingData(groupId?: string) {
   }, [client, groupId]);
 }
 
-/** How many people each group pays in the month, by group; known without a run. Only groups that are on. `people` is never of another month. */
+const NO_DATES: ReadonlyMap<string, string> = new Map();
+
+/** How many people each group pays in the month and on which day, by group; known without a run. Only groups that are on. Never of another month. */
 export function useGroupPeople(month: string) {
   const client = useApiClient();
-  const { state, reload } = useApiLoad<{ month: string; people: ReadonlyMap<string, number> }>(async () => {
+  const { state, reload } = useApiLoad<{ month: string; people: ReadonlyMap<string, number>; payDates: ReadonlyMap<string, string> }>(async () => {
     const answer = await payrollApi.monthOverview(client, { month });
     if (!answer.response.ok || !answer.data) return { error: answer.error, response: answer.response };
-    return { data: { month, people: new Map(answer.data.items.map((item) => [item.pay_group_id, item.people_count])) }, response: answer.response };
+    return { data: { month, people: new Map(answer.data.items.map((item) => [item.pay_group_id, item.people_count])), payDates: new Map(answer.data.items.flatMap((item) => (item.pay_date ? [[item.pay_group_id, item.pay_date] as const] : []))) }, response: answer.response };
   }, [client, month]);
-  return { people: state.status === 'ready' && state.data.month === month ? state.data.people : null, failed: state.status === 'failed', reload };
+  const known = state.status === 'ready' && state.data.month === month ? state.data : null;
+  return { people: known?.people ?? null, payDates: known?.payDates ?? NO_DATES, failed: state.status === 'failed', reload };
 }
 
 type MonthState = Schemas['PayrollMonthState'];

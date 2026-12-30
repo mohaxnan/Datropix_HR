@@ -31,9 +31,9 @@ const OF_RUN: ReadonlyArray<readonly [method: string, rest: RegExp, right: Right
 ];
 
 const OF_GROUP: ReadonlyArray<readonly [method: string, rest: RegExp, right: Right]> = [
-  ['GET', /^\/(people|calculation-settings)$/, 'VIEW'],
+  ['GET', /^\/(people|members|settings|calculation-settings)$/, 'VIEW'],
   ['POST', /^\/runs$/, 'PREPARE'],
-  ['PUT', /^\/calculation-settings$/, 'CHANGE_SETTINGS'],
+  ['PUT', /^\/(calculation-settings|settings)$/, 'CHANGE_SETTINGS'],
 ];
 
 export interface GroupManagerMock {
@@ -63,6 +63,12 @@ export function asGroupManager(db: PayrollDb, manager: GroupManagerMock, behind:
   };
   const seen = (groupId: string) => has('VIEW', groupId);
 
+  /** `allowed_actions` lists what this reader may do (`Viewer::may`): a salary is carried with the company's right only. */
+  const itemFor = (item: Schemas['RunPayments']['items'][number], groupId: string | null) => ({
+    ...item,
+    allowed_actions: has('RECORD_PAYMENTS', groupId) ? item.allowed_actions.filter((action) => action !== 'CARRY' && action !== 'UNDO_CARRY') : [],
+  });
+
   async function payroll(request: Request): Promise<Response | undefined> {
     const path = new URL(request.url).pathname.replace(/^.*\/v1\/payroll/, '');
     if (path === '/my-pay-groups') {
@@ -89,22 +95,29 @@ export function asGroupManager(db: PayrollDb, manager: GroupManagerMock, behind:
     if (history) {
       const runId = [...db.payslips].find(([, slips]) => slips.some(({ id }) => id === history[1]))?.[0];
       const run = db.runs.find(({ id }) => id === runId);
-      return run && seen(groupIdOfRun(db, run)) ? undefined : refuse(request);
+      if (!run || !seen(groupIdOfRun(db, run))) return refuse(request);
+      const answer = await getResponse(behind(), request);
+      if (!answer?.ok) return answer;
+      const body = (await answer.json()) as Schemas['SalaryPaymentHistory'];
+      return HttpResponse.json({ ...body, item: itemFor(body.item, groupIdOfRun(db, run)) });
     }
     const [, kind, id, rest = ''] = /^\/(runs|pay-groups)\/([^/]+)(\/.*)?$/.exec(path) ?? [];
     const right = (kind === 'runs' ? OF_RUN : kind === 'pay-groups' ? OF_GROUP : []).find(([method, address]) => method === request.method && address.test(rest))?.[2];
     const run = kind === 'runs' ? db.runs.find((one) => one.id === id) : null;
     const groupId = kind === 'pay-groups' ? id! : run ? groupIdOfRun(db, run) : null;
     if (!right || !has(right, groupId)) return refuse(request);
+    // Whom he could add is asked with the right to move people: the company's.
+    if (rest === '/members' && new URL(request.url).searchParams.get('who') === 'OTHERS') return refuse(request);
+    if (kind === 'pay-groups' && rest === '/settings') {
+      const answer = await getResponse(behind(), request);
+      if (!answer?.ok) return answer;
+      return HttpResponse.json({ ...((await answer.json()) as Schemas['PayGroupSettings']), may_change: has('CHANGE_SETTINGS', groupId) });
+    }
     if (kind === 'runs' && rest.startsWith('/payments')) {
-      // `allowed_actions` lists what this reader may do: a salary is carried with the company's right only.
       const answer = await getResponse(behind(), request);
       if (!answer?.ok) return answer;
       const body = (await answer.json()) as Schemas['RunPayments'];
-      const own = (item: Schemas['RunPayments']['items'][number]) => ({
-        ...item,
-        allowed_actions: has('RECORD_PAYMENTS', groupId) ? item.allowed_actions.filter((action) => action !== 'CARRY' && action !== 'UNDO_CARRY') : [],
-      });
+      const own = (item: Schemas['RunPayments']['items'][number]) => itemFor(item, groupId);
       return HttpResponse.json({ ...body, items: body.items.map(own), earlier: (body.earlier ?? []).map(own) });
     }
     if (kind === 'pay-groups' && rest === '/people') {

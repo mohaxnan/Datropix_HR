@@ -1,7 +1,6 @@
 import { useTranslation } from 'react-i18next';
-import { ApiStatus } from '@/components/common/ApiStatus';
 import { TodayDate } from '@/components/common/TodayDate';
-import { AccountMenu, LanguageSwitcher, MobileNav, NotificationBell } from './deferredControls';
+import { AccountMenu, ApiStatus, LanguageSwitcher, MobileNav, NotificationBell } from './deferredControls';
 
 /**
  * Top bar. It must fit a 360 px phone (T-0141, UAT L4): below `sm` the product name lives only in the

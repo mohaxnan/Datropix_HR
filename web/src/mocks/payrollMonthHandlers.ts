@@ -4,6 +4,7 @@ import { shiftMonth } from '@/modules/leave/leaveModel';
 import type { CheckPerson, CheckReason, MonthCheck, MonthState, MonthStep } from '@/modules/payroll/monthModel';
 import type { PayrollRun, Payslip } from '@/modules/payroll/payrollTypes';
 import type { OpenDifference, OpenDifferenceSum } from '@/modules/payroll/waiting/waitingModel';
+import { groupSettingsOf, payDateIn } from './payGroupPageMock';
 import { defaultGroupOf, groupIdOfRun, payGroupsOf, unrunMonthsOf } from './payGroupsMock';
 import { type PayrollDb, calculate, contractOf, paidIn } from './payrollHandlers';
 import { MOCK_LEGAL_ENTITIES, type PeopleDb } from './peopleData';
@@ -165,6 +166,7 @@ function overview(db: PayrollDb, month: string, only: string | null): Schemas['P
         is_default: group.is_default,
         people_count: paidIn(db, { legal_entity_id: group.legal_entity_id, pay_group_id: group.id, month } as PayrollRun).length,
         run: own.find((run) => run.month === month) ?? null,
+        pay_date: own.find((run) => run.month === month)?.pay_date ?? payDateIn(month, groupSettingsOf(db, group.id).pay_day),
         left_out: null,
         next_step: null,
         blocked_by: unclosed ? { run_id: unclosed.id, month: unclosed.month, status: unclosed.status } : null,

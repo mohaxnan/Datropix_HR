@@ -11,18 +11,25 @@ What the page of a pay group still needs. The web shows none of it, so there is 
 
 1. **Closed by T-0280 S1c (PR #988):** a payroll manager of a group without the company's payroll right gets the menu entry and works in his group. What the
    server still refuses him is under "What a group role cannot read" below.
-2. **Whom to choose, for approvers AND for payroll managers.** Both lists on the page choose a person from `GET /v1/access/users`, which needs `platform.user.read`.
+2. **Closed by #987 and T-0280 S1d.** **Whom to choose, for approvers AND for payroll managers.** Both lists on the page choose a person from `GET /v1/access/users`, which needs `platform.user.read`.
    Whoever may change the approvers (`approvals.type.manage`) or assign a role (`may_assign`) without that right cannot add anybody; the page says so.
    Wanted: one small read "who can be chosen for this pay group", open to whoever may change either list: membership id, employee number, names in both languages,
    active or not; with a search word and pages. No role, right or e-mail of the person is needed.
 3. **Photo of a person** in `EmployeeRef`. Today the first letter of the name stands in the circle.
-4. **Details of a group:** `cut_off_day`, `pay_day` (T-0250 S2), with a version.
+4. **`pay_day` closed by #987 and T-0280 S1d; `cut_off_day` open.** **Details of a group:** `cut_off_day`, `pay_day` (T-0250 S2), with a version.
 5. **Currency of a group.** Today one for the company (`general.currency`, only SAR). The page shows it, read only.
-6. **Attendance sheet on / off per group.** Today one setting for the company; the page shows it with its link.
-7. **Sharing of the payslip per group:** on / off for the employees, days after the pay day, by e-mail.
+6. **Closed by #987 and T-0280 S1d.** **Attendance sheet on / off per group.** Today one setting for the company; the page shows it with its link.
+7. **Closed by #987 and T-0280 S1d.** **Sharing of the payslip per group:** on / off for the employees, days after the pay day, by e-mail.
 8. **Days of the calendar month as day basis** (`offered_day_bases`, T-0251 S2). With one value offered there is nothing to choose.
-9. **People of a group** (T-0250 S4): a read of who is in the group now, with department and whether he can be moved. Today the page takes the people of the latest calculated run, so a group without one has no list.
+9. **Closed by #987 and T-0280 S1d.** **People of a group** (T-0250 S4): a read of who is in the group now, with department and whether he can be moved. Today the page takes the people of the latest calculated run, so a group without one has no list.
 10. **Closed by T-0280 S2 and S1c:** «البدلات» and «السلف» lead to their tabs.
+
+Found while building T-0280 S1d (P2):
+- `GET …/members` has no filter by department or by present group, so both lists have only a search.
+- For the members of the default group `movable_from` is always null. Moving them starts from the first month without a run of that group; a run of the new group is only known from the refusal (`MONTH_OPENED`, with its month).
+- **A saved move can be replaced without a word by a direct call:** `pay_groups::place` overwrites the row of the same month (`ON CONFLICT DO UPDATE`), and `expected_pay_group_id` passes when it names that group. The web asks first (review of #989). Wanted: 409 with the saved move unless the caller says that he replaces it.
+- Web, not server: `EmployeeEntryDialog.tsx` still creates a month by legal entity, so for somebody of another group the main group's run is made. It needs the group of the employee in that month.
+- Web, not server: line 12 below is now possible with `…/members` (open to the role): names before the first calculation.
 
 ## What a group role cannot read (T-0280 S1c, checked against `backend/crates/payroll` of #984)
 The page does without each of them and says so where it matters; it sends no call that it knows will be refused. A = the page is poorer, B = a step is missing.

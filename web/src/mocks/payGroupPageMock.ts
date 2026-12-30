@@ -1,0 +1,183 @@
+import type { Schemas } from '@datropix/api-client';
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
+import { isMonth } from '@/modules/payroll/paths';
+import type { PayrollRun } from '@/modules/payroll/payrollTypes';
+import { defaultGroupOf, groupIdOfRun, groupOfEmployee, payGroupsOf } from './payGroupsMock';
+import type { PayrollDb } from './payrollHandlers';
+
+/**
+ * The reads and the settings behind the page of one pay group (T-0280 S1), as `pay_group_members.rs`,
+ * `pay_group_settings.rs` and the candidates of `pay_group_people.rs` answer them: the same months, orders and refusals.
+ */
+
+type Settings = Schemas['PayGroupSettings'];
+type SettingsInput = Schemas['PayGroupSettingsInput'];
+type Employee = PayrollDb['people']['employees'][number];
+/** What a group chose; untouched it behaves as before there was a choice. */
+export type GroupSettingsMock = Pick<Settings, 'version' | 'pay_day' | 'attendance_source' | 'payslip_sharing'>;
+
+function error(status: number, code: string, details: Array<{ field: string; code: string }> = []) {
+  return HttpResponse.json({ error: { code, message: 'mock', request_id: 'mock-request', details } }, { status });
+}
+const invalid = (field: string, code: string) => error(400, 'VALIDATION_FAILED', [{ field, code }]);
+
+export function groupSettingsOf(db: PayrollDb, groupId: string): GroupSettingsMock {
+  const { settings } = payGroupsOf(db);
+  const own = settings.get(groupId) ?? { version: 1, pay_day: null, attendance_source: null, payslip_sharing: { enabled: true, share_after_days: null, email: true } };
+  settings.set(groupId, own);
+  return own;
+}
+
+/** The pay day in a month: its last day when the month is shorter (as the server's `pay_date`). */
+export function payDateIn(month: string, payDay: number | null): string | null {
+  if (payDay === null) return null;
+  const last = new Date(`${shiftMonth(month, 1)}-01T00:00:00Z`);
+  last.setUTCDate(0);
+  return `${month}-${String(Math.min(payDay, last.getUTCDate())).padStart(2, '0')}`;
+}
+
+/** An open run shows the pay day its group has today and no day of sharing; a locked one keeps what the lock wrote. */
+function datesOfRuns(db: PayrollDb): void {
+  for (const run of db.runs) {
+    if (run.status !== 'LOCKED') Object.assign(run, { pay_date: payDateIn(run.month, groupSettingsOf(db, groupIdOfRun(db, run)).pay_day), payslips_shared_from: null });
+    else Object.assign(run, { pay_date: run.pay_date ?? null, payslips_shared_from: run.payslips_shared_from ?? null });
+  }
+}
+
+/** What the lock writes on the run (as the server's `at_lock`): the day only when it is after today. */
+export function writeDatesAtLock(db: PayrollDb, run: PayrollRun): void {
+  const own = groupSettingsOf(db, groupIdOfRun(db, run));
+  const payDate = payDateIn(run.month, own.pay_day);
+  const days = own.payslip_sharing.share_after_days;
+  const day = new Date(`${payDate ?? db.today}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + (days ?? 0));
+  const shared = day.toISOString().slice(0, 10);
+  Object.assign(run, { pay_date: payDate, payslips_shared_from: days !== null && shared > db.today ? shared : null });
+}
+
+function settingsView(db: PayrollDb, groupId: string): Settings {
+  const store = payGroupsOf(db);
+  return { pay_group_id: groupId, ...structuredClone(groupSettingsOf(db, groupId)), company_attendance_source: store.companySource, email_ready: store.emailReady, may_change: store.settingsAllowed };
+}
+
+/** Whom the cursor names is the last one shown; when he is no longer in the list the reader begins again. */
+function pageOf<T>(items: readonly T[], query: URLSearchParams, id: (item: T) => string) {
+  const cursor = query.get('cursor');
+  const limit = Number(query.get('limit') ?? 50);
+  const at = cursor ? items.findIndex((item) => id(item) === cursor) : -1;
+  if (cursor && at < 0) return null;
+  const rest = items.slice(at + 1);
+  const shown = rest.slice(0, limit);
+  const more = rest.length > limit;
+  return { items: shown, page: { has_more: more, next_cursor: more ? id(shown.at(-1)!) : null } };
+}
+
+const finds = (query: URLSearchParams, texts: readonly string[]) => {
+  const wanted = (query.get('q') ?? '').trim().toLowerCase();
+  return texts.some((text) => text.toLowerCase().includes(wanted));
+};
+const refOf = ({ id, employee_code, full_name_ar, full_name_en }: Employee) => ({ id, employee_code, full_name_ar, full_name_en });
+
+/** The month the group runs next: that of its latest live run while it is open, else the one after it. */
+function nextMonth(db: PayrollDb, groupId: string): string {
+  const latest = db.runs.filter((run) => !run.is_trial && groupIdOfRun(db, run) === groupId).sort((a, b) => b.month.localeCompare(a.month))[0];
+  if (!latest) return monthOf(db.today);
+  return latest.status === 'LOCKED' || latest.status === 'SKIPPED' ? shiftMonth(latest.month, 1) : latest.month;
+}
+
+const movesOf = (db: PayrollDb, employeeId: string) => payGroupsOf(db).members.filter((row) => row.employee_id === employeeId).sort((a, b) => a.from_month.localeCompare(b.from_month));
+
+/** The first month from `month` on that a move is accepted for (as `movable_from`). */
+function movableFrom(db: PayrollDb, employee: Employee, month: string, old: string, target: string): string | null {
+  const next = movesOf(db, employee.id).find((row) => row.from_month > month)?.from_month;
+  const first = db.runs
+    .filter((run) => run.month >= month)
+    .filter((run) => {
+      const group = groupIdOfRun(db, run);
+      return ([old, target].includes(group) && (!next || run.month < next)) || (group === target && !run.is_trial);
+    })
+    .reduce((last, run) => (shiftMonth(run.month, 1) > last ? shiftMonth(run.month, 1) : last), month);
+  return (!next || first < next) && (!employee.end_date || employee.end_date >= `${first}-01`) ? first : null;
+}
+
+export function createPayGroupPageHandlers(db: PayrollDb): RequestHandler[] {
+  const store = payGroupsOf(db);
+  const find = (id: unknown) => store.groups.find((group) => group.id === String(id));
+  return [
+    http.all('*/v1/payroll/*', () => {
+      datesOfRuns(db);
+      return undefined;
+    }),
+    http.get('*/v1/payroll/pay-groups/:groupId/settings', ({ params }) => {
+      if (!store.readAllowed) return error(403, 'FORBIDDEN');
+      const group = find(params.groupId);
+      return group ? HttpResponse.json(settingsView(db, group.id)) : error(404, 'NOT_FOUND');
+    }),
+    http.put('*/v1/payroll/pay-groups/:groupId/settings', async ({ params, request }) => {
+      const input = (await request.json()) as SettingsInput;
+      if (!store.settingsAllowed) return error(403, 'FORBIDDEN');
+      // A field that is left out is refused, also one that may be null.
+      const missing = (['pay_day', 'attendance_source', 'payslip_sharing', 'expected_version'] as const).find((field) => !(field in input));
+      if (missing || !('share_after_days' in input.payslip_sharing)) return error(400, 'VALIDATION_FAILED');
+      const { pay_day, attendance_source, payslip_sharing } = input;
+      if (pay_day !== null && (pay_day < 1 || pay_day > 31)) return invalid('pay_day', 'OUT_OF_RANGE');
+      const days = payslip_sharing.share_after_days;
+      if (days !== null && (days < 0 || days > 31)) return invalid('payslip_sharing.share_after_days', 'OUT_OF_RANGE');
+      const group = find(params.groupId);
+      if (!group) return error(404, 'NOT_FOUND');
+      const own = groupSettingsOf(db, group.id);
+      if (input.expected_version !== own.version) return error(409, 'CONFLICT', [{ field: 'expected_version', code: 'STALE_VERSION' }]);
+      const next = { pay_day, attendance_source, payslip_sharing };
+      if (JSON.stringify(next) !== JSON.stringify({ pay_day: own.pay_day, attendance_source: own.attendance_source, payslip_sharing: own.payslip_sharing })) Object.assign(own, next, { version: own.version + 1 });
+      return HttpResponse.json(settingsView(db, group.id));
+    }),
+    http.get('*/v1/payroll/pay-groups/:groupId/members', ({ params, request }) => {
+      const query = new URL(request.url).searchParams;
+      const others = query.get('who') === 'OTHERS';
+      if (others ? !store.manageAllowed : !store.readAllowed) return error(403, 'FORBIDDEN');
+      if (query.has('month') && !isMonth(query.get('month')!)) return invalid('month', 'INVALID_FORMAT');
+      const group = find(params.groupId);
+      if (!group) return error(404, 'NOT_FOUND');
+      const month = query.get('month') ?? nextMonth(db, group.id);
+      const home = defaultGroupOf(db, group.legal_entity_id).id;
+      const people = db.people.employees
+        .filter((one) => one.legal_entity_id === group.legal_entity_id && (!one.end_date || one.end_date >= `${month}-01`) && (others || one.hire_date < `${shiftMonth(month, 1)}-01`))
+        .filter((one) => (groupOfEmployee(db, one.id, group.legal_entity_id, month) === group.id) !== others)
+        .filter((one) => finds(query, [one.employee_code, one.full_name_ar, one.full_name_en]))
+        .sort((a, b) => a.employee_code.localeCompare(b.employee_code));
+      const page = pageOf(people, query, ({ id }) => id);
+      if (!page) return invalid('cursor', 'INVALID_VALUE');
+      const target = others ? group.id : home;
+      const items = page.items.map((one): Schemas['PayGroupPerson'] => {
+        const current = groupOfEmployee(db, one.id, group.legal_entity_id, month);
+        const unit = db.people.orgUnits.find(({ id }) => id === one.org_unit_id);
+        const moves = movesOf(db, one.id);
+        const next = moves.find((row) => row.from_month > month);
+        return {
+          employee: refOf(one),
+          org_unit_name_ar: unit?.name_ar ?? null,
+          org_unit_name_en: unit?.name_en ?? null,
+          pay_group_id: current,
+          since_month: moves.findLast((row) => row.from_month <= month)?.from_month ?? null,
+          next_move: next ? { pay_group_id: next.pay_group_id, from_month: next.from_month } : null,
+          movable_from: current !== target && (!others || group.active) ? movableFrom(db, one, month, current, target) : null,
+        };
+      });
+      return HttpResponse.json({ month, total: people.length, items, page: page.page } satisfies Schemas['PayGroupPersonPage']);
+    }),
+    http.get('*/v1/payroll/pay-groups/:groupId/candidates', ({ params, request }) => {
+      const query = new URL(request.url).searchParams;
+      if (!store.readAllowed || (!store.mayApproval && store.assigns.length === 0)) return error(403, 'FORBIDDEN');
+      if (!find(params.groupId)) return error(404, 'NOT_FOUND');
+      const found = store
+        .directory()
+        .filter(({ status, employee }) => status === 'ACTIVE' && (employee ? finds(query, [employee.employee_code, employee.full_name_ar, employee.full_name_en]) : !query.get('q')))
+        .sort((a, b) => Number(!a.employee) - Number(!b.employee) || (a.employee?.employee_code ?? a.membership_id).localeCompare(b.employee?.employee_code ?? b.membership_id));
+      const page = pageOf(found, query, ({ membership_id: id }) => id);
+      if (!page) return invalid('cursor', 'INVALID_VALUE');
+      const items = page.items.map(({ membership_id, employee }): Schemas['PayGroupCandidate'] => ({ membership_id, employee: employee ?? null, active: true, can_decide: !store.cannotDecide.has(membership_id) }));
+      return HttpResponse.json({ items, page: page.page } satisfies Schemas['PayGroupCandidatePage']);
+    }),
+  ];
+}

@@ -2,9 +2,8 @@ import { ChevronDownIcon, EllipsisVerticalIcon, InfoIcon, PlusIcon, Trash2Icon }
 import { Popover } from 'radix-ui';
 import { type KeyboardEvent, type PointerEvent, type ReactNode, type Ref, useEffect, useId, useRef, useState } from 'react';
 import { Link } from '@/app/router';
-import { ApiFailureState, LoadingState, SaveFailureMessage } from '@/components/states';
+import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import { InlineMessage, Select, focusRingClasses } from '@/components/ui/field';
 import { Switch } from '@/components/ui/switch';
 import { useApiClient } from '@/lib/api';
@@ -19,6 +18,7 @@ import { PAYROLL_PATHS } from '../paths';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type Members, PersonAvatar, PersonSelect, useMembers, usePersonName } from './PersonSelect';
 import { RolesDialog, useRoleName } from './RolesDialog';
+import { LeaveQuestion, SaveLine } from './SaveLine';
 import { payGroupsApi } from './payGroupsApi';
 import {
   type ApprovalDraft,
@@ -41,19 +41,21 @@ import {
   sameManagers,
 } from './teamModel';
 import { useRowOrder } from './useRowOrder';
-import { type TeamEditing, type TeamPart, useTeamPart } from './useTeamPart';
+import { type Editing, type SavedPart, useSavedPart } from './useSavedPart';
 
-const APPROVAL: TeamPart<ApprovalDraft> = {
+const APPROVAL: SavedPart<Team, ApprovalDraft> = {
   read: approvalOf,
   same: sameApproval,
-  send: (client, groupId, { on, rows }, version) =>
-    payGroupsApi.setApproval(client, groupId, { approval_required: on, approver_membership_ids: rows.map(({ id }) => id), expected_version: version }),
+  load: (client, now) => payGroupsApi.team(client, now.pay_group_id),
+  send: (client, now, { on, rows }) =>
+    payGroupsApi.setApproval(client, now.pay_group_id, { approval_required: on, approver_membership_ids: rows.map(({ id }) => id), expected_version: now.version }),
 };
-const MANAGERS: TeamPart<ManagersDraft> = {
+const MANAGERS: SavedPart<Team, ManagersDraft> = {
   read: managersOf,
   same: sameManagers,
-  send: (client, groupId, rows, version) =>
-    payGroupsApi.setManagers(client, groupId, { managers: rows.flatMap(({ id, role }) => (role ? [{ membership_id: id, role }] : [])), expected_version: version }),
+  load: (client, now) => payGroupsApi.team(client, now.pay_group_id),
+  send: (client, now, rows) =>
+    payGroupsApi.setManagers(client, now.pay_group_id, { managers: rows.flatMap(({ id, role }) => (role ? [{ membership_id: id, role }] : [])), expected_version: now.version }),
 };
 
 /** The third part: who approves the runs of the group, one after the other, and who works on them with which role (T-0250 S3). */
@@ -69,9 +71,9 @@ export function GroupTeam({ groupId }: { groupId: string }) {
 
 function EditTeam({ team, onTeam }: { team: Team; onTeam: (team: Team) => void }) {
   const { t } = usePayrollTranslation();
-  const members = useMembers();
-  const approval = useTeamPart(APPROVAL, team, onTeam);
-  const managers = useTeamPart(MANAGERS, team, onTeam);
+  const members = useMembers(team.pay_group_id);
+  const approval = useSavedPart(APPROVAL, team, onTeam);
+  const managers = useSavedPart(MANAGERS, team, onTeam);
   const guard = useLeaveGuard(approval.dirty || managers.dirty, PAYROLL_PATHS.payGroups);
   return (
     <div className="flex flex-col gap-7">
@@ -87,22 +89,7 @@ function EditTeam({ team, onTeam }: { team: Team; onTeam: (team: Team) => void }
       ) : null}
       {team.may_change_approval ? <EditApproval editing={approval} members={members} /> : <ReadApproval team={team} />}
       {team.roles.some(({ may_assign: may }) => may) ? <EditManagers team={team} editing={managers} members={members} /> : <ReadManagers team={team} />}
-      {guard.asking ? (
-        <Dialog open onOpenChange={(open) => (open ? undefined : guard.stay())}>
-          <DialogContent closeLabel={t('common.close')}>
-            <DialogTitle>{t('paySettings.team.leave.title')}</DialogTitle>
-            <DialogDescription>{t('paySettings.team.leave.text')}</DialogDescription>
-            <DialogFooter>
-              <Button type="button" variant="outline" className="max-md:h-11" onClick={guard.leave}>
-                {t('paySettings.team.leave.go')}
-              </Button>
-              <Button type="button" className="max-md:h-11" onClick={guard.stay}>
-                {t('paySettings.team.leave.stay')}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      ) : null}
+      <LeaveQuestion guard={guard} />
     </div>
   );
 }
@@ -110,7 +97,7 @@ function EditTeam({ team, onTeam }: { team: Team; onTeam: (team: Team) => void }
 const NO_PROBLEMS: RowProblems = new Map();
 let created = 0;
 /** A key no saved row has. */
-const newRow = (): TeamRow => ({ key: `new-${(created += 1)}`, id: '', employee: null, active: true });
+const newRow = (): TeamRow => ({ key: `new-${(created += 1)}`, id: '', employee: null, active: true, canDecide: true });
 
 const listClasses = 'overflow-hidden rounded-card border border-border';
 const rowClasses = 'flex items-start gap-1.5 border-b border-border px-3.5 py-2.5 last:border-b-0 sm:gap-2.5';
@@ -147,9 +134,25 @@ function PersonLine({ person, children }: { person: Person; children?: ReactNode
   );
 }
 
-function NoAccess({ what }: { what: 'approver' | 'manager' }) {
+function NoAccess({ what }: { what: 'approver' | 'manager' | 'decide' }) {
   const { t } = usePayrollTranslation();
   return <span className="block text-xs text-warning-fg">{t(`paySettings.team.noAccess.${what}`)}</span>;
+}
+
+/** Who is in the chain and could not decide now, and what becomes of his step then. */
+function ApproverNote({ row }: { row: Person }) {
+  if (!row.active) return <NoAccess what="approver" />;
+  return row.canDecide ? null : <NoAccess what="decide" />;
+}
+
+/** While the switch is on: they decide one after the other, and who does when the only one of them sent the run (q988-3). */
+function OwnPath() {
+  const { t } = usePayrollTranslation();
+  return (
+    <p className="text-sm text-muted-foreground">
+      {t('paySettings.team.onEffect')} {t('paySettings.team.ownRun')}
+    </p>
+  );
 }
 
 /** While the switch is off: the company's own path decides, never nobody. Its page is linked for whoever may open it. */
@@ -175,7 +178,7 @@ function CompanyPathLink() {
   ) : null;
 }
 
-function EditApproval({ editing, members }: { editing: TeamEditing<ApprovalDraft>; members: Members }) {
+function EditApproval({ editing, members }: { editing: Editing<ApprovalDraft>; members: Members }) {
   const { t } = usePayrollTranslation();
   const nameOf = usePersonName();
   const switchId = useId();
@@ -232,7 +235,7 @@ function EditApproval({ editing, members }: { editing: TeamEditing<ApprovalDraft
         </div>
         <Switch id={switchId} aria-describedby={`${switchId}-hint`} checked={value.on} disabled={saving} onCheckedChange={(on) => change({ ...value, on })} />
       </div>
-      {value.on ? <p className="text-sm text-muted-foreground">{t('paySettings.team.onEffect')}</p> : <CompanyPath />}
+      {value.on ? <OwnPath /> : <CompanyPath />}
       <div className={listClasses}>
         <ul ref={order.list} aria-label={t('paySettings.team.approvers')} className="empty:hidden">
           {value.rows.map((row, index) => {
@@ -270,6 +273,7 @@ function EditApproval({ editing, members }: { editing: TeamEditing<ApprovalDraft
                       label={t('paySettings.team.approver', { n: index + 1 })}
                       members={members}
                       taken={new Set(value.rows.map(({ id }) => id))}
+                      decides
                       disabled={saving}
                       error={problem !== undefined}
                       errorId={errorId}
@@ -279,7 +283,7 @@ function EditApproval({ editing, members }: { editing: TeamEditing<ApprovalDraft
                   ) : (
                     <PersonLine person={row} />
                   )}
-                  {row.active || problem ? null : <NoAccess what="approver" />}
+                  {problem ? null : <ApproverNote row={row} />}
                   <RowError id={errorId} problem={problem} />
                 </div>
                 <RemoveButton
@@ -308,7 +312,7 @@ function EditApproval({ editing, members }: { editing: TeamEditing<ApprovalDraft
           {t('paySettings.team.err.empty')}
         </InlineMessage>
       ) : null}
-      <SaveLine editing={editing} rowsRefused={refused.size > 0} onSave={save} onDiscard={() => setTried(false)} now={<ApprovalWords draft={saved} />} />
+      <SaveLine editing={editing} refused={refused.size > 0 ? t('paySettings.team.rowsRefused') : undefined} onSave={save} onDiscard={() => setTried(false)} now={<ApprovalWords draft={saved} />} />
     </SettingsCard>
   );
 }
@@ -410,71 +414,6 @@ function AddRow({ buttonRef, first, label, full, disabled, onAdd }: { buttonRef:
   );
 }
 
-/** Under a list that was changed: save or take it back, and what came of it. */
-function SaveLine<D>({ editing, rowsRefused, onSave, onDiscard, now }: { editing: TeamEditing<D>; /** The refusal stands at its row. */ rowsRefused: boolean; onSave: () => void; onDiscard: () => void; /** What is saved now, in words. */ now: ReactNode }) {
-  const { t } = usePayrollTranslation();
-  const { dirty, conflict, saving, note } = editing;
-  const topRef = useRef<HTMLDivElement>(null);
-  // The save line goes away with the change: the keyboard goes on from what came of it.
-  useEffect(() => {
-    if (note || conflict) topRef.current?.focus();
-  }, [note, conflict]);
-  function discard() {
-    onDiscard();
-    editing.discard();
-  }
-  return (
-    <>
-      <div ref={topRef} tabIndex={-1} className="outline-none empty:hidden">
-        {conflict ? (
-          <InlineMessage tone="warning" role="alert">
-            <p className="font-semibold">{t('paySettings.team.conflict.title')}</p>
-            <div className="my-2">
-              <p>{t('paySettings.team.conflict.now')}</p>
-              {now}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" className="max-md:h-11" disabled={saving} onClick={discard}>
-                {t('paySettings.team.conflict.take')}
-              </Button>
-              <Button type="button" variant="outline" className="max-md:h-11" disabled={saving} onClick={() => void editing.save({ over: true })}>
-                {t('paySettings.team.conflict.over')}
-              </Button>
-            </div>
-          </InlineMessage>
-        ) : note?.kind === 'saved' && !dirty ? (
-          <InlineMessage tone="success" role="status">
-            {t('paySettings.team.saved')}
-          </InlineMessage>
-        ) : note?.kind === 'lost' || note?.kind === 'notSaved' ? (
-          <InlineMessage tone="warning" role="alert">
-            {t(`paySettings.team.${note.kind}`)}
-          </InlineMessage>
-        ) : note?.kind === 'refused' ? (
-          rowsRefused ? (
-            <InlineMessage tone="danger" role="alert">
-              {t('paySettings.team.rowsRefused')}
-            </InlineMessage>
-          ) : (
-            <SaveFailureMessage failure={note.failure} />
-          )
-        ) : null}
-      </div>
-      {dirty && !conflict ? (
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Button type="button" className="max-md:h-11" aria-disabled={saving || undefined} aria-busy={saving || undefined} onClick={() => (saving ? undefined : onSave())}>
-            {t(saving ? 'paySettings.team.saving' : 'paySettings.team.save')}
-          </Button>
-          <Button type="button" variant="outline" className="max-md:h-11" disabled={saving} onClick={discard}>
-            {t('paySettings.cancel')}
-          </Button>
-          <p className="text-sm text-muted-foreground">{t('paySettings.team.unsaved')}</p>
-        </div>
-      ) : null}
-    </>
-  );
-}
-
 function ApprovalWords({ draft }: { draft: ApprovalDraft }) {
   const { t } = usePayrollTranslation();
   const nameOf = usePersonName();
@@ -511,7 +450,7 @@ function AboutRoles({ team }: { team: Team }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button type="button" variant="outline" className="max-md:h-11" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      <Button type="button" variant="link" className="px-0 text-foreground underline max-md:h-11" aria-haspopup="dialog" onClick={() => setOpen(true)}>
         {t('paySettings.team.aboutRoles')}
         <InfoIcon aria-hidden="true" />
       </Button>
@@ -520,7 +459,7 @@ function AboutRoles({ team }: { team: Team }) {
   );
 }
 
-function EditManagers({ team, editing, members }: { team: Team; editing: TeamEditing<ManagersDraft>; members: Members }) {
+function EditManagers({ team, editing, members }: { team: Team; editing: Editing<ManagersDraft>; members: Members }) {
   const { t } = usePayrollTranslation();
   const nameOf = usePersonName();
   const roleName = useRoleName();
@@ -621,7 +560,7 @@ function EditManagers({ team, editing, members }: { team: Team; editing: TeamEdi
           <p className="px-3.5 py-3 text-sm text-muted-foreground">{t('paySettings.team.noManagers')}</p>
         ) : null}
       </div>
-      <SaveLine editing={editing} rowsRefused={refused.size > 0} onSave={save} onDiscard={() => setTried(false)} now={<ManagersWords rows={saved} />} />
+      <SaveLine editing={editing} refused={refused.size > 0 ? t('paySettings.team.rowsRefused') : undefined} onSave={save} onDiscard={() => setTried(false)} now={<ManagersWords rows={saved} />} />
     </SettingsCard>
   );
 }
@@ -653,13 +592,13 @@ function ReadApproval({ team }: { team: Team }) {
   return (
     <SettingsCard id="pay-group-approval" title={t('paySettings.team.approval')}>
       <p className="text-sm font-semibold">{t(on ? 'paySettings.team.nowOn' : 'paySettings.team.nowOff')}</p>
-      {on ? null : <CompanyPath />}
+      {on ? <OwnPath /> : <CompanyPath />}
       {rows.length > 0 ? (
         <ol aria-label={t('paySettings.team.approvers')} className={listClasses}>
           {rows.map((row, index) => (
             <li key={row.key} className={rowClasses}>
               <Place index={index} />
-              <PersonLine person={row}>{row.active ? null : <NoAccess what="approver" />}</PersonLine>
+              <PersonLine person={row}><ApproverNote row={row} /></PersonLine>
             </li>
           ))}
         </ol>

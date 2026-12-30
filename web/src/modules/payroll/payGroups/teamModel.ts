@@ -21,6 +21,8 @@ export interface Person {
   employee: EmployeeRef | null;
   /** false: he left or lost his access. */
   active: boolean;
+  /** false: he may not open approval requests, so he is no approver. */
+  canDecide: boolean;
 }
 
 export interface TeamRow extends Person {
@@ -39,22 +41,19 @@ export type ManagersDraft = readonly ManagerRow[];
 
 export const approvalOf = (team: Team): ApprovalDraft => ({
   on: team.approval_required,
-  rows: [...team.approvers].sort((a, b) => a.position - b.position).map(({ membership_id: id, employee, active }) => ({ key: id, id, employee, active })),
+  rows: [...team.approvers].sort((a, b) => a.position - b.position).map(({ membership_id: id, employee, active, can_decide: decides }) => ({ key: id, id, employee, active, canDecide: decides !== false })),
 });
 
 export const managersOf = (team: Team): ManagersDraft =>
-  team.managers.map(({ membership_id: id, employee, active, role }) => ({ key: id, id, employee, active, role }));
+  team.managers.map(({ membership_id: id, employee, active, role }) => ({ key: id, id, employee, active, canDecide: true, role }));
 
 const sameOrder = (a: readonly TeamRow[], b: readonly TeamRow[]) => a.length === b.length && a.every(({ id }, index) => id === b[index]!.id);
 
 /** The order counts: they decide one after the other. */
 export const sameApproval = (a: ApprovalDraft, b: ApprovalDraft): boolean => a.on === b.on && sameOrder(a.rows, b.rows);
 
-/** The order does not count: the server lists the managers by role. */
-export const sameManagers = (a: ManagersDraft, b: ManagersDraft): boolean => {
-  const words = (rows: ManagersDraft) => rows.map(({ id, role }) => `${id} ${role}`).sort();
-  return words(a).join() === words(b).join();
-};
+/** The order counts: the server keeps the one that was saved. */
+export const sameManagers = (a: ManagersDraft, b: ManagersDraft): boolean => sameOrder(a, b) && a.every(({ role }, index) => role === b[index]!.role);
 
 /** The row at `from` stands at `to` afterwards; everything else keeps its order. */
 export function moved<T>(rows: readonly T[], from: number, to: number): T[] {
@@ -65,18 +64,19 @@ export function moved<T>(rows: readonly T[], from: number, to: number): T[] {
 }
 
 /** What is wrong with a row, by its key: `payroll:team.err.<value>`. */
-export type RowProblems = ReadonlyMap<string, 'person' | 'role' | 'gone' | 'twice'>;
+export type RowProblems = ReadonlyMap<string, 'person' | 'role' | 'gone' | 'twice' | 'cannotDecide'>;
 
 /**
- * What the server would refuse. `gone` = without access now: he must be taken out before the switch is turned on or the
+ * What the server would refuse. `gone` = without access now, `cannotDecide` = without the right to open requests: he must be taken out before the switch is turned on or the
  * list changes; turning the switch off alone keeps him.
  */
 export function approvalProblems(draft: ApprovalDraft, saved: ApprovalDraft): { empty: boolean; rows: RowProblems } {
   const judged = draft.on || !sameOrder(draft.rows, saved.rows);
-  const rows = new Map<string, 'person' | 'gone'>();
-  for (const { key, id, active } of draft.rows) {
+  const rows = new Map<string, 'person' | 'gone' | 'cannotDecide'>();
+  for (const { key, id, active, canDecide } of draft.rows) {
     if (!id) rows.set(key, 'person');
     else if (judged && !active) rows.set(key, 'gone');
+    else if (judged && !canDecide) rows.set(key, 'cannotDecide');
   }
   return { empty: draft.on && draft.rows.length === 0, rows };
 }
@@ -92,12 +92,15 @@ export function managerProblems(draft: ManagersDraft, saved: ManagersDraft): Row
   return rows;
 }
 
+const REFUSED: Record<string, 'gone' | 'twice' | 'cannotDecide' | undefined> = { NOT_FOUND: 'gone', DUPLICATE: 'twice', CANNOT_DECIDE: 'cannotDecide' };
+
 /** The rows a refusal names (`approver_membership_ids[2]` NOT_FOUND), by their key. */
 export function refusedRows(failure: ApiFailure | null, field: 'approver_membership_ids' | 'managers', rows: readonly TeamRow[]): RowProblems {
-  const found = new Map<string, 'gone' | 'twice'>();
+  const found = new Map<string, 'gone' | 'twice' | 'cannotDecide'>();
   for (const { field: at, code } of failure?.details ?? []) {
     const row = at.startsWith(`${field}[`) ? rows[Number.parseInt(at.slice(field.length + 1), 10)] : undefined;
-    if (row && (code === 'NOT_FOUND' || code === 'DUPLICATE')) found.set(row.key, code === 'NOT_FOUND' ? 'gone' : 'twice');
+    const problem = REFUSED[code];
+    if (row && problem) found.set(row.key, problem);
   }
   return found;
 }

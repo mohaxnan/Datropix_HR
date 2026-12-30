@@ -7,14 +7,14 @@ import { PAYROLL_PATHS } from '../paths';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { GroupMenu } from './GroupMenu';
 import { type GroupRow, alertOf, employeesOf, isOldCount, startOf, statusOf } from './landingModel';
-import { MonthAlert, RunFacts, StartButton, StatusChips } from './parts';
+import { MonthAlert, PayDate, RunFacts, StartButton, StatusChips } from './parts';
 import type { GroupTasks } from './useGroupTasks';
 
 export const headCell = 'h-14 px-3.5 text-start text-sm font-semibold';
 export const bodyCell = 'px-3.5 py-3 text-start align-middle';
 
 /** The groups of a month as a list: how each stands, how many it pays, and the way to all its runs. */
-export function GroupList({ rows, month, today, nameOf, people, tasks }: { rows: readonly GroupRow[]; month: string; today: string; nameOf: (row: GroupRow) => { name: string; beside: string | null }; /** The people of each group; null = not known. */ people: ReadonlyMap<string, number> | null; tasks: GroupTasks }) {
+export function GroupList({ rows, month, today, nameOf, people, payDates, tasks }: { rows: readonly GroupRow[]; month: string; today: string; nameOf: (row: GroupRow) => { name: string; beside: string | null }; /** The people of each group; null = not known. */ people: ReadonlyMap<string, number> | null; /** The day each group pays. */ payDates: ReadonlyMap<string, string>; tasks: GroupTasks }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const caption = t('landing.groups', { month: monthLabel(month) });
@@ -31,14 +31,14 @@ export function GroupList({ rows, month, today, nameOf, people, tasks }: { rows:
           </tr>
         </thead>
         {rows.map((row) => (
-          <ListRow key={row.group.id} row={row} {...nameOf(row)} month={month} today={today} employees={employeesOf(row, people)} tasks={tasks} />
+          <ListRow key={row.group.id} row={row} {...nameOf(row)} month={month} today={today} employees={employeesOf(row, people)} payDate={row.run?.pay_date ?? payDates.get(row.group.id) ?? null} tasks={tasks} />
         ))}
       </table>
     </TableRegion>
   );
 }
 
-function ListRow({ row, name, beside, month, today, employees, tasks }: { row: GroupRow; name: string; beside: string | null; month: string; today: string; employees: number | null; tasks: GroupTasks }) {
+function ListRow({ row, name, beside, month, today, employees, payDate, tasks }: { row: GroupRow; name: string; beside: string | null; month: string; today: string; employees: number | null; payDate: string | null; tasks: GroupTasks }) {
   const { t } = usePayrollTranslation();
   const alertId = useId();
   const { group, run } = row;
@@ -50,6 +50,7 @@ function ListRow({ row, name, beside, month, today, employees, tasks }: { row: G
         <th scope="row" className={`${bodyCell} font-semibold`}>
           {name}
           {beside ? <span className="block text-xs font-normal text-muted-foreground">{beside}</span> : null}
+          <PayDate date={payDate} />
         </th>
         <td className={bodyCell}>
           <StatusChips run={run} later={row.later} />

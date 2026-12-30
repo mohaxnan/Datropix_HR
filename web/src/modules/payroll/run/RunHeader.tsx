@@ -5,10 +5,14 @@ import { currentLocale } from '@/app/i18n';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Button } from '@/components/ui/button';
 import { focusRingClasses } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { useApiLoad } from '@/lib/apiResult';
+import { useTodayCivilDate } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { PAYROLL_PATHS } from '../paths';
-import { useGroupName } from '../payGroups/PayGroupUi';
+import { useGroupName, useDayLabel } from '../payGroups/PayGroupUi';
+import { payGroupsApi } from '../payGroups/payGroupsApi';
 import type { PayrollRun } from '../payrollTypes';
 import type { TableDesign } from '../tableView';
 import { usePayrollTranslation } from '../usePayrollTranslation';
@@ -27,10 +31,38 @@ export function RunHeader({ run, entityName, actions }: { run: PayrollRun; entit
         { label: monthLabel(run.month) },
       ]}
       title={t('run.title', { month: monthLabel(run.month) })}
-      subtitle={period}
+      subtitle={
+        <>
+          <span className="block">{period}</span>
+          <RunDates run={run} />
+        </>
+      }
       actions={actions}
     />
   );
+}
+
+/** The day the salaries are transferred, and until it comes the day the payslips of a locked run are shared; nothing where the group has none. */
+function RunDates({ run }: { run: PayrollRun }) {
+  const { t } = usePayrollTranslation();
+  const day = useDayLabel();
+  const today = useTodayCivilDate();
+  const { pay_date: payDate, payslips_shared_from: shared } = run;
+  return (
+    <>
+      {payDate ? <span className="block">{t('paySettings.payDay.on', { date: day(payDate) })}</span> : null}
+      {run.status === 'LOCKED' && run.pay_group_id && shared && shared > today ? <SharedFrom groupId={run.pay_group_id} date={day(shared)} /> : null}
+    </>
+  );
+}
+
+/** The day is written on the run also while its group shares no payslips: then no day is promised. */
+function SharedFrom({ groupId, date }: { groupId: string; date: string }) {
+  const { t } = usePayrollTranslation();
+  const client = useApiClient();
+  const { state } = useApiLoad(() => payGroupsApi.settings(client, groupId), [client, groupId]);
+  if (state.status !== 'ready') return null;
+  return <span className="block">{state.data.payslip_sharing.enabled ? t('paySettings.sharing.fromDate', { date }) : t('paySettings.sharing.isOff')}</span>;
 }
 
 /** "From 01 May to 31 May": the days of the run without the year, which the title says. */

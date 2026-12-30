@@ -49,18 +49,22 @@ describe('a part now, the rest later', () => {
     expect(partOf(entry({ amount: null, days: 5 }), '2.5')).toEqual({ error: 'entries.error.days' });
   });
 
-  it('later months: the open runs of this legal entity, and the first month without a run', () => {
-    const run = (month: string, status: PayrollRun['status'] = 'DRAFT', legal_entity_id = 'a') => ({ id: month, month, status, legal_entity_id }) as PayrollRun;
+  it('later months: the open runs of this legal entity, those of its own group first, and the first month its group has no run of', () => {
+    const run = (month: string, status: PayrollRun['status'] = 'DRAFT', legal_entity_id = 'a', pay_group_id = 'g') => ({ id: `${month}-${pay_group_id}`, month, status, legal_entity_id, pay_group_id }) as PayrollRun;
     const now = run('2026-11', 'CALCULATED');
-    expect(laterMonths(now, [now, run('2027-01'), run('2026-12', 'LOCKED'), run('2027-02', 'DRAFT', 'b'), run('2026-10')])).toEqual({ open: [run('2027-01')], next: '2027-02' });
-    expect(laterMonths(now, [now]).next).toBe('2026-12');
+    expect(laterMonths(now, [now, run('2027-01'), run('2026-12', 'LOCKED'), run('2027-02', 'DRAFT', 'b'), run('2026-10')])).toEqual({ open: [run('2027-01')], own: true, next: '2027-02' });
+    expect(laterMonths(now, [now])).toEqual({ open: [], own: false, next: '2026-12' });
+    // A run of another group can pay him by then, but it holds no month of this group (q988-1).
+    const other = run('2026-12', 'DRAFT', 'a', 'other');
+    expect(laterMonths(now, [now, other])).toEqual({ open: [other], own: false, next: '2026-12' });
+    expect(laterMonths(now, [now, other, run('2027-01')]).open).toEqual([run('2027-01'), other]);
   });
 
   it('a moved amount never goes to a trial run, which still holds its month (T-0244 S9)', () => {
     const run = (month: string, is_trial = false) => ({ id: month, month, status: 'DRAFT', legal_entity_id: 'a', is_trial }) as PayrollRun;
     const now = run('2026-11');
-    expect(laterMonths(now, [now, run('2026-12', true), run('2027-01')])).toEqual({ open: [run('2027-01')], next: '2027-02' });
-    expect(laterMonths(now, [now, run('2026-12', true)])).toEqual({ open: [], next: '2027-01' });
+    expect(laterMonths(now, [now, run('2026-12', true), run('2027-01')])).toEqual({ open: [run('2027-01')], own: true, next: '2027-02' });
+    expect(laterMonths(now, [now, run('2026-12', true)])).toEqual({ open: [], own: false, next: '2027-01' });
   });
 });
 

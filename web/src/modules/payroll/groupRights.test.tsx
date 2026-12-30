@@ -207,6 +207,31 @@ describe.each(GROUP_ROLES)('the role %s in one group', (role) => {
     expect(api.refused()).toEqual([]);
   });
 
+  it('the payslip of a locked run: the payment is recorded by who pays, and carried by none (q988-2)', async () => {
+    const api = setup();
+    api.manager.roles.set(api.factory.id, role);
+    api.lock(api.factoryRun);
+    const slip = api.db.payslips.get(api.factoryRun.id)![0]!;
+    api.open(PAYROLL_PATHS.payslip(api.factoryRun.id, slip.employee_id));
+    const block = within(await screen.findByRole('region', { name: 'الصرف' }));
+    await waitFor(() => expect(block.queryAllByRole('status', { name: /تحميل/ })).toHaveLength(0));
+    await block.findByText(/لم يُصرف/);
+    expect(!!block.queryByRole('button', { name: /^سجّل/ })).toBe(rights.pays);
+    expect(block.queryByRole('button', { name: /القادم/ })).not.toBeInTheDocument();
+    expect(api.refused()).toEqual([]);
+  });
+
+  it('reads whom his group pays, and moves nobody: the list of the others is never asked for', async () => {
+    const api = setup();
+    api.manager.roles.set(api.factory.id, role);
+    api.open(PAYROLL_PATHS.payGroup(api.factory.id, 'people'));
+    const people = within(await screen.findByRole('table', { name: 'موظفي المسير' }));
+    expect(people.getAllByRole('row')).toHaveLength(3);
+    expect(people.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(button(/^إضافة موظفين|^إزالة/)).not.toBeInTheDocument();
+    expect(api.refused()).toEqual([]);
+  });
+
   it('opens the settings of his group, and changes them only with that right', async () => {
     const api = setup();
     api.manager.roles.set(api.factory.id, role);
@@ -219,6 +244,11 @@ describe.each(GROUP_ROLES)('the role %s in one group', (role) => {
     await screen.findByText('متى يسري التغيير؟');
     expect(screen.queryByText(/^للعرض فقط/) === null).toBe(rights.settings);
     expect(button(/تعديل الاسم|إيقاف/)).not.toBeInTheDocument();
+    // His own choices of the group: a control only for who may change them, the words for everybody (T-0280 S1d).
+    expect(await screen.findByRole('heading', { name: 'مشاركة قسيمة الراتب' })).toBeInTheDocument();
+    expect(!!screen.queryByRole('combobox', { name: 'تاريخ صرف الحوالة' })).toBe(rights.settings);
+    expect(!!screen.queryByRole('switch', { name: 'إدراج كشف الحضور والإنصراف في مسير الرواتب' })).toBe(rights.settings);
+    expect(!!screen.queryByText('الموظفون يعرضون قسائمهم ويحمّلونها')).toBe(!rights.settings);
     expect(api.refused()).toEqual([]);
   });
 });
