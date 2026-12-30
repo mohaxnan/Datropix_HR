@@ -1,4 +1,4 @@
-import { EllipsisVerticalIcon, InfoIcon, PlusIcon, Trash2Icon } from 'lucide-react';
+import { ChevronDownIcon, EllipsisVerticalIcon, InfoIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { Popover } from 'radix-ui';
 import { type KeyboardEvent, type PointerEvent, type ReactNode, type Ref, useEffect, useId, useRef, useState } from 'react';
 import { Link } from '@/app/router';
@@ -89,7 +89,7 @@ function EditTeam({ team, onTeam }: { team: Team; onTeam: (team: Team) => void }
       {team.roles.some(({ may_assign: may }) => may) ? <EditManagers team={team} editing={managers} members={members} /> : <ReadManagers team={team} />}
       {guard.asking ? (
         <Dialog open onOpenChange={(open) => (open ? undefined : guard.stay())}>
-          <DialogContent closeLabel={t('paySettings.team.leave.stay')}>
+          <DialogContent closeLabel={t('common.close')}>
             <DialogTitle>{t('paySettings.team.leave.title')}</DialogTitle>
             <DialogDescription>{t('paySettings.team.leave.text')}</DialogDescription>
             <DialogFooter>
@@ -117,7 +117,7 @@ const rowClasses = 'flex items-start gap-1.5 border-b border-border px-3.5 py-2.
 
 function Place({ index }: { index: number }) {
   return (
-    <span className="mt-2 inline-flex size-7 shrink-0 items-center justify-center rounded-badge border border-input bg-chip-neutral text-control tabular-nums" aria-hidden="true">
+    <span className="mt-2 inline-flex size-7 shrink-0 items-center justify-center rounded-badge border border-input bg-border text-control tabular-nums" aria-hidden="true">
       {index + 1}
     </span>
   );
@@ -579,22 +579,25 @@ function EditManagers({ team, editing, members }: { team: Team; editing: TeamEdi
                         <PersonLine person={row} />
                       )}
                     </div>
-                    <Select
-                      className="h-11 border-border sm:col-span-5"
-                      aria-label={t('paySettings.team.roleOf', { name: labelOf(row, index) })}
-                      aria-invalid={problem === 'role' || undefined}
-                      aria-describedby={problem === 'role' ? errorId : undefined}
-                      disabled={saving}
-                      value={row.role}
-                      onChange={(event) => setRow(row.key, { role: event.target.value as GroupRole })}
-                    >
-                      {row.role ? null : <option value="">{t('paySettings.team.chooseRole')}</option>}
-                      {mine.map((role) => (
-                        <option key={role} value={role}>
-                          {roleName(role)}
-                        </option>
-                      ))}
-                    </Select>
+                    <div className="relative min-w-0 sm:col-span-5">
+                      <Select
+                        className="h-11 appearance-none truncate border-border pe-9"
+                        aria-label={t('paySettings.team.roleOf', { name: labelOf(row, index) })}
+                        aria-invalid={problem === 'role' || undefined}
+                        aria-describedby={problem === 'role' ? errorId : undefined}
+                        disabled={saving}
+                        value={row.role}
+                        onChange={(event) => setRow(row.key, { role: event.target.value as GroupRole })}
+                      >
+                        {row.role ? null : <option value="">{t('paySettings.team.chooseRole')}</option>}
+                        {mine.map((role) => (
+                          <option key={role} value={role}>
+                            {roleName(role)}
+                          </option>
+                        ))}
+                      </Select>
+                      <ChevronDownIcon className="pointer-events-none absolute inset-y-0 end-3 my-auto size-4.5" aria-hidden="true" />
+                    </div>
                   </div>
                   {row.active || problem ? null : <NoAccess what="manager" />}
                   <RowError id={errorId} problem={problem} />

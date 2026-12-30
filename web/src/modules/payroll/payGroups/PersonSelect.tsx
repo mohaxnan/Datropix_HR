@@ -120,7 +120,10 @@ function PersonList({ value, label, members, taken, onChoose }: { value: string;
   const marked = useRef<HTMLLIElement>(null);
   const { state, reload } = members;
 
-  useEffect(() => marked.current?.scrollIntoView?.({ block: 'nearest' }), [at]);
+  // Braces: a new browser answers with a promise, which is no cleanup of an effect.
+  useEffect(() => {
+    void marked.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [at]);
 
   if (state.status === 'loading') {
     return (
