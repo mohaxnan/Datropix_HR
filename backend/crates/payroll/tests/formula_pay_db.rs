@@ -157,6 +157,7 @@ async fn overtime(w: &World, run: Uuid, who: usize, minutes: i32) {
         idempotency_key: None,
         consent_on: None,
         reason: None,
+        payment_way: None,
     };
     payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), run, &input)
         .await

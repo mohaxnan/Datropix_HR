@@ -200,6 +200,9 @@ fn bonus(employee_id: Uuid, halalas: i64) -> RunEntryInput {
         consent_on: None,
         reason: None,
     }
+    payment_way: None,
+        payment_way: None,
+    }
 }
 
 fn bulk_bonus(employee_ids: Vec<Uuid>, halalas: i64) -> RunEntriesInput {
@@ -215,6 +218,9 @@ fn bulk_bonus(employee_ids: Vec<Uuid>, halalas: i64) -> RunEntriesInput {
         note: None,
         idempotency_key: None,
         reason: None,
+    }
+    payment_way: None,
+        payment_way: None,
     }
 }
 

@@ -27,6 +27,7 @@ use crate::payments::{self, PayslipPayment};
 use crate::payslip_pdf::{self, PayslipLanguage, PayslipPdf};
 use crate::runs::{PayrollRun, load};
 use crate::work_days::{Employment, WorkDays, work_days};
+use crate::entry_ways::OutsideRunAmount;
 use crate::{PAYSLIP_READ_OWN, Payroll, invalid, query_failed};
 
 macro_rules! payslip_columns {
@@ -102,6 +103,11 @@ pub struct PayslipFacts {
     /// instead. Not sent for payslips calculated before, and without GOSI terms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub insurable_wage: Option<i64>,
+    /// Additions recorded in the run and paid by hand outside it (T-0280), one per entry: for information only. They are in no
+    /// line and no total of this payslip, are not printed on it, and nothing says that they were handed over. Not sent when there
+    /// are none, and for payslips calculated before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outside_run: Vec<OutsideRunAmount>,
     /// Which words of ours the payslip is printed with: 0 (not sent) = «حسم», as payslips calculated before T-0278 S10 were
     /// printed and stay; 1 = «خصم»; 2 = also the names of basic, housing and transport since T-0280 S3c.
     #[serde(default, skip_serializing_if = "is_zero")]

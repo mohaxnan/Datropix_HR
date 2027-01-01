@@ -779,6 +779,9 @@ fn bonus(employee: Uuid) -> RunEntryInput {
         consent_on: None,
         reason: None,
     }
+    payment_way: None,
+        payment_way: None,
+    }
 }
 
 #[tokio::test]

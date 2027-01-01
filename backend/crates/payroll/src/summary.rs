@@ -136,6 +136,10 @@ pub struct RunSummary {
     /// not in this figure although the company pays it to the insurance. Null when `breakdown_withheld`. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub net_plus_employer: Option<Money>,
+    /// Additions recorded in the run and paid by hand outside it (T-0280): in no other figure of this answer. Null when
+    /// `breakdown_withheld`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub outside_run: Option<Money>,
     /// One line per item (code and kind) of the run, as the run's columns: the amounts of a group add up to
     /// that group's total; `employee_count` = the people with the item.
     pub by_item: Vec<RunColumn>,
@@ -295,6 +299,7 @@ pub(crate) async fn build(
         totals: columns.totals,
         in_run,
         net_plus_employer: in_run.map(|paid| paid.net_plus_employer()),
+        outside_run: (!breakdown_withheld).then_some(columns.outside_run_total),
         by_item: if breakdown_withheld {
             Vec::new()
         } else {

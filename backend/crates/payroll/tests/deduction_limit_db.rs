@@ -216,6 +216,9 @@ fn typed(w: &World, code: &str, amount: i64) -> RunEntryInput {
         consent_on: None,
         reason: None,
     }
+    payment_way: None,
+        payment_way: None,
+    }
 }
 
 async fn add(w: &World, run: Uuid, input: &RunEntryInput) -> RunEntry {

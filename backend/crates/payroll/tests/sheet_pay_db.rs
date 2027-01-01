@@ -445,6 +445,9 @@ fn by_hand(
         consent_on: None,
         reason: None,
     }
+    payment_way: None,
+        payment_way: None,
+    }
 }
 
 /// The version of an entry nobody changed since it was added.

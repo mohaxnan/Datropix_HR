@@ -83,6 +83,7 @@ pub mod entry_files;
 pub mod entry_history;
 pub mod entry_import;
 pub mod entry_names;
+pub mod entry_ways;
 pub mod exclusions;
 pub mod formula;
 pub mod full_month;

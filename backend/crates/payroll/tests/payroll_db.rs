@@ -394,6 +394,9 @@ fn entry(
         consent_on: None,
         reason: None,
     }
+    payment_way: None,
+        payment_way: None,
+    }
 }
 
 #[tokio::test]
@@ -5529,6 +5532,9 @@ fn for_all(
         note: like.note,
         idempotency_key: key,
         reason: None,
+    }
+    payment_way: None,
+        payment_way: None,
     }
 }
 
