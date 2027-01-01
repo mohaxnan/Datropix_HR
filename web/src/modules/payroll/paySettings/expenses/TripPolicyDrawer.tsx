@@ -372,9 +372,17 @@ export function TripPolicyDrawer({ policy, policies, read, guard, onTyped, onClo
 /** Asked before something typed is lost. While it is being saved, leaving is not offered: the change may be stored all the same. */
 function LeaveDrawer({ saving, onStay, onLeave }: { saving: boolean; onStay: () => void; onLeave: () => void }) {
   const { t } = usePayrollTranslation();
+  const stay = useRef<HTMLButtonElement>(null);
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onStay())}>
-      <DialogContent closeLabel={t('drawer.leave.stay')}>
+      <DialogContent
+        closeLabel={t('drawer.leave.stay')}
+        onOpenAutoFocus={(event) => {
+          // Enter pressed at once loses nothing.
+          event.preventDefault();
+          stay.current?.focus();
+        }}
+      >
         <DialogTitle>{t(saving ? 'paySettings.expenses.saving' : 'drawer.leave.title')}</DialogTitle>
         <DialogDescription>{t(saving ? 'paySettings.expenses.trip.wait' : 'drawer.leave.text')}</DialogDescription>
         <DialogFooter>
@@ -383,7 +391,7 @@ function LeaveDrawer({ saving, onStay, onLeave }: { saving: boolean; onStay: () 
               {t('drawer.leave.go')}
             </Button>
           )}
-          <Button type="button" onClick={onStay}>
+          <Button ref={stay} type="button" onClick={onStay}>
             {t(saving ? 'common.close' : 'drawer.leave.stay')}
           </Button>
         </DialogFooter>

@@ -1,0 +1,59 @@
+# T-0283 — Trip policy (small)
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR (parity slices) |
+| Deliverable | Named trip policies with their employees, cities and three amounts |
+| Role | claude-backend → claude-web (one slice, server and page together) |
+| Owner | claude-backend |
+| Status | IN REVIEW |
+| Priority | P1 |
+| Size | S |
+| Depends on | T-0280 S2 |
+| Reviewer | claude-qa |
+| Branch | `task/T-0283-trip-policy` (on `task/T-0280-s3c-ready-allowance-names`, PR #1009) |
+| Created / Started / Done | 2027-01-01 / 2027-01-01 / — |
+| Source | Build sheet of the pay items page (private, with claude-orch), tab "other expenses" |
+
+## Goal
+The short trip policy of the pay items page. T-0270 stays the large model and is not needed for it.
+
+## Scope
+- In: name; counted by day or by night (one less than the days); employees; cities with travel days and the amounts for stay, transport and food, with the total; add, edit, delete.
+- Out: trip requests, booking, advance and settlement (T-0270).
+
+## Acceptance
+- [x] The total of a trip by day and by night equals the worked example in the test.
+- [x] One employee is in one policy only, or the page says which one applies.
+- [x] Rights as on the other pay item tabs; isolation tests on the new tables.
+
+## Related
+T-0270, T-0280
+
+## Evidence
+Built, server and page:
+- Second card on the last tab; `?tab=expenses&policy=trip` has a card per policy with its table, and the sentence that the policies are only stored for now.
+- Side drawer for new and edit: name, by day or by night with what each means, employees, destinations that fold, total worked out while typing. Escape, the cross, a click
+  beside it and the browser's Back ask when something is typed; while saving the drawer stays.
+- Employees: search and five filters (location, unit, grade, job title, legal entity) by the server, 50 at a time. Whoever has another policy cannot be chosen and its name is shown.
+- New city from the form. Delete after a question.
+- Migration 0136: four tables, RLS + FORCE, composite foreign keys, audit, one version per policy.
+
+Small choices:
+- One trip policy per employee, kept by a unique key; a save that breaks it is refused with 409 IN_OTHER_POLICY and the page names who and where, with a button to take them out.
+- By day or by night changes no total: the total is the three amounts added. The choice is stored for the day trips are paid.
+- Another person's save: his values come into the form beside what is typed and are named; of the employees and the destinations both changes count. A policy deleted meanwhile
+  can be saved again as a new one.
+- Whoever leaves the company stays in his policy until he is taken out. Names of policies and cities exist once, in any spelling.
+- Limits of our own: 0 to 365 days, 0 to 10,000,000 SAR an amount, 200 destinations, 10,000 employees.
+
+Missing: paying a trip (T-0270 or its own slice); rename or delete of a city; a run of the page on the real server (only mock data so far).
+
+Checks on 2027-01-01 and 02 (Mac):
+- (numbers follow when the running builds end)
+- Pictures, Arabic and English, 1440 and 390: local evidence folder `2027-01-01_trips`.
+
+0135 belongs to an open branch: the migration order test is red until it is merged. claude-db sign-off of 0136 pending.
+
+## Log
+- 2027-01-01 claude-backend: taken, built, in review.

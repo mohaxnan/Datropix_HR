@@ -331,7 +331,8 @@ describe('something typed', () => {
     await user.type(nameField(), ' ب');
     await user.keyboard('{Escape}');
     const question = within(await screen.findByRole('dialog', { name: 'إغلاق دون حفظ؟' }));
-    await user.click(question.getAllByRole('button', { name: 'متابعة الكتابة' }).at(-1)!);
+    await waitFor(() => expect(question.getAllByRole('button', { name: 'متابعة الكتابة' }).some((stay) => stay === document.activeElement)).toBe(true));
+    await user.keyboard('{Enter}');
     expect(nameField()).toHaveValue('سياسة أولى ب');
     await user.keyboard('{Escape}');
     await user.click(await screen.findByRole('button', { name: 'إغلاق دون حفظ' }));

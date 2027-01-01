@@ -2227,3 +2227,8 @@
   included: order a test accordingly. NEXT: the web part (way control, line, warning, three events, refusals).
   Review of #1004: "he leaves" is known long before `employees.end_date` (set only by the deactivation): an exit case or a settlement says it first. A fact of an upper module reaches a
   lower one through a port that fails closed (`payroll::Leavers`: without it no loan is paid out with a run).
+- 2027-01-01 T-0283 business trip policies, server and page (branch `task/T-0283-trip-policy`, migration 0136, on #1009). Lessons: (1) "In one policy only" = a unique key on
+  (tenant, employee) plus one advisory lock per company; the refusal names the place in the list, the page reads the list again to say who and where. (2) A list another module
+  filters comes from `people::placements`; the choices of the filters come in the same answer, so the page needs no right on the employee files. (3) Two people in one big form:
+  merge three ways (began on / typed / now) instead of asking him to type again. (4) Dialogs opened from a form stand outside the `<form>`: submit events go up through portals.
+  (5) A test spy on `*/path-*` also meets the paths below it. NEXT: merge after 0135; a look at the page on the real server.

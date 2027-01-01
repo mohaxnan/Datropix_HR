@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
+import { cn } from '@/lib/utils';
 import { FormDialog, TableRegion } from '@/modules/approvals/approvalsUi';
 import { useLeaveGuard } from '@/modules/people/drafts/useLeaveGuard';
 import { payrollApi } from '../../payrollApi';
@@ -129,7 +130,7 @@ function PolicyCard({ policy, mayChange, onEdit, onDelete }: { policy: TripPolic
                 <th scope="col" className={thClasses}>{t('paySettings.expenses.trip.place.city')}</th>
                 <th scope="col" className={thClasses}>{t('paySettings.expenses.trip.place.days')}</th>
                 {columns.map((column) => (
-                  <th key={column} scope="col" className={`${thClasses} text-end whitespace-nowrap`}>
+                  <th key={column} scope="col" className={cn(thClasses, 'text-end whitespace-nowrap')}>
                     {t(`paySettings.expenses.trip.place.${column}`)}
                   </th>
                 ))}
