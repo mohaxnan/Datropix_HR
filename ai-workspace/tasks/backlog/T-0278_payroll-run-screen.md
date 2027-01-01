@@ -393,6 +393,8 @@ Branch `task/T-0278-s11-run-columns-web`. No migration.
 - No value is a dash with its reason, never 0.00: cash, no account, bank name not recorded, could not be read, no social insurance, not kept by an earlier calculation.
 - A stored view gets the new standard columns once.
 - Not in the Excel file of the table (the page says so, issue row 11). The bank of an account in the Kingdom is always a dash (issue row 5).
+- After the review of #997: the last day of service is only in the payslip list, no other list of people sends it (B1). The total of the insurable wages is a dash when nobody shown is insured, and who
+  is not insured has no establishment. In the old look the drawer reads the numbers when its folded part is opened, and never beside the table's own reading.
 - «خصم» in every text of `payroll.json`; the word «حسم» stays only in the search words of the settings menu, and is still understood in the Excel upload.
 
 ## Evidence (filled by owner before moving to review/)
@@ -491,7 +493,7 @@ Not run on a real server.
 
 S11 (2027-01-01):
 - payroll and people with their database tests (PostgreSQL 17): 828 passed, 0 failed, 2 ignored. Clippy with `-D warnings` on payroll, people, api: clean. Contract check: OK.
-- Web: lint, type check, build and bundle budget pass; i18n 32 passed; whole suite 4482 passed, 1 failed (`payments.test.tsx`, fails on `main` too, only on the first day of a month).
+- Web: lint, type check, build and bundle budget pass; i18n 32 passed; whole suite 4482 passed; `payments.test.tsx` failed in the first run and is repaired (fixed lock day in the mock, see the daily report).
 - Looked at with the mock server in Chrome: both looks, settings, drawer, phone width, English. NOT looked at against the real server.
 - NOT run here: database tests of api, reports, selfservice, eos (CI).
 
