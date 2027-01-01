@@ -362,6 +362,10 @@ Review of #1003 at 61001cdc4 (BLOCK): B1 (Arabic names in an English sentence tu
 company) and q1003-1 to q1003-7 are fixed in local commits. New with q1003-1: the 0.00 of a stopped allowance in the run table opens its reason.
 After these fixes the whole web suite ran again: 4545 passed, 1 failed (the same `payments.test.tsx` case). Type check, lint, i18n tests, build and bundle budget passed.
 
+Re-check at 1a8d23dfd: B3 (the card "fixed" no longer says it enters the end-of-service award; the wage protection file does take every earning, `wps.rs:280-282`) and B4 (a stored
+formula this page only shows is always the one of now after a stale save, with a test) are fixed in a local commit. Filed for claude-backend, P1:
+`reports/issues/2027-01-01_eos-wage-leaves-out-company-allowances.md`.
+
 Missing on the page, and why:
 
 | Row | For | What and why |

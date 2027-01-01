@@ -31,3 +31,5 @@ Decisions of claude-orch on s3w-4 and s3w-6 built: a stored formula with functio
 pushed: the review of #1003 and the new head of #999 come first. Housing (s3w-1) follows after its server part.
 
 Review of #1003: B1, B2 and q1003-1 to q1003-7 fixed, local commit, details in the card. Not pushed.
+
+After the re-check at 1a8d23dfd: B3 and B4 fixed in a local commit, and the P1 issue `2027-01-01_eos-wage-leaves-out-company-allowances.md` filed for claude-backend. Not pushed.

@@ -2,7 +2,7 @@ import type { ApiClient } from '@datropix/api-client';
 import { useEffect, useMemo, useState } from 'react';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
-import { type FormulaPart, type FormulaProblem, type FormulaProblemCode, type FormulaWords, type Vocabulary, problemsOf, sameParts } from '../../formula/formulaModel';
+import { type FormulaPart, type FormulaProblem, type FormulaProblemCode, type FormulaWords, type Vocabulary, isBeyondField, problemsOf, sameParts } from '../../formula/formulaModel';
 import { payrollApi } from '../../payrollApi';
 import type { PayItem, PayItemSetting, PayItemSettingInput } from '../../payrollTypes';
 
@@ -50,6 +50,12 @@ const choiceOf = (setting: PayItemSetting): Choice => ({
 
 /** Saving it would change something: a formula that is not used does not count. */
 const differs = (now: Choice, saved: Choice) => now.way !== saved.way || (now.way === 'FORMULA' && !sameParts(now.parts, saved.parts));
+
+/**
+ * A newer state of the server under what was chosen here. The choice stays, but for a formula this page only shows: nobody can have
+ * written it here, so it is always the stored one of now.
+ */
+const onNewer = (setting: PayItemSetting, choice: Choice): Partial<Scope> => ({ setting, choice: isBeyondField(choice.parts) ? { ...choice, parts: choiceOf(setting).parts } : choice });
 
 /** What is stated after the change; the switch and the way of paying stay as they are. */
 function inputOf(setting: PayItemSetting, { way, parts }: Choice): PayItemSettingInput {
@@ -186,7 +192,7 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
           keep(one, setting, setting.version !== kept?.version);
           continue;
         }
-        change(one, { setting });
+        change(one, onNewer(setting, choice));
         if (kept && setting.version !== kept.version) {
           setScope(one);
           return { kind: 'stale' };
@@ -211,7 +217,7 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
         if (!read.ok) return { kind: stale ? 'stale' : 'unknown' };
         if (differs(choice, choiceOf(read.data))) {
           // What was chosen here stays; the next try starts from the state of now.
-          change(one, { setting: read.data });
+          change(one, onNewer(read.data, choice));
           return { kind: read.data.version === setting.version ? 'notSaved' : 'stale' };
         }
         result = read.data;

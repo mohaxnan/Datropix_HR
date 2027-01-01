@@ -287,6 +287,30 @@ describe('the form', () => {
     expect(api.db.payItems.settings.get('TRANSPORT')!.get('')!.formula).toEqual(stored);
   });
 
+  it('shows and keeps the formula somebody else saved meanwhile, when it is one this page only shows', async () => {
+    const api = setup();
+    const stored = (least: string): FormulaPart[] => [{ type: 'FUNCTION', name: 'MAX' }, { type: 'OPEN' }, fixed, { type: 'COMMA' }, number(least), { type: 'CLOSE' }];
+    const ofCompany = () => api.db.payItems.settings.get('TRANSPORT')!.get('')!;
+    await set(api, 'TRANSPORT', [number('5')]);
+    ofCompany().formula = stored('5');
+    const { user } = await open(api);
+    const form = await edit(user, 'TRANSPORT');
+    await user.selectOptions(way(form), 'FIXED_AMOUNT');
+    await set(api, 'TRANSPORT', [number('900')], undefined, 1);
+    ofCompany().formula = stored('900');
+    await user.click(form.getByRole('button', { name: 'حفظ التغييرات' }));
+    expect(await form.findByText(/لأن شخصًا آخر غيّرها قبلك/)).toBeInTheDocument();
+    expect(way(form)).toHaveValue('FIXED_AMOUNT');
+    await user.selectOptions(way(form), 'FORMULA');
+    expect(words()).toMatch(/MAX.*900\)/);
+    const before = api.puts().length;
+    await user.type(form.getByLabelText(/^الوصف/), 'شهري');
+    await user.click(form.getByRole('button', { name: 'حفظ التغييرات' }));
+    await screen.findByText('حُفظ «بدل النقل».');
+    expect(api.puts()).toHaveLength(before);
+    expect(ofCompany()).toMatchObject({ version: 2, formula: stored('900') });
+  });
+
   it('locks both names of a ready allowance, not those of the company', async () => {
     const api = setup();
     const { user } = await open(api);

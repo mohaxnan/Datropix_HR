@@ -4196,7 +4196,7 @@
         "deductions": "Deductions"
       },
       "about": {
-        "FIXED": "The fixed part of the wage: the basic salary and the housing allowance of the contract, with the ready allowances every company has. It is part of the wage protection file and of the end-of-service award; the insurance wage is the basic salary with housing.",
+        "FIXED": "The fixed part of the wage: the basic salary and the housing allowance of the contract, with the ready allowances every company has. It is part of the wage protection file; the insurance wage is the basic salary with housing.",
         "REMAINING": "Monthly allowances by the work of the employee or the policy of the company, with those your company adds. They are part of the wage protection file and not of the insurance wage.",
         "ADDITION": "Amounts written in the run for one employee or more, such as a bonus or a commission.",
         "DEDUCTION": "Amounts written in the run for one employee or more, such as a bill or a traffic fine."
