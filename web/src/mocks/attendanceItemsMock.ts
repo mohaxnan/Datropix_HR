@@ -73,6 +73,8 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
       enabled: own?.enabled ?? company?.enabled ?? (code in SETTINGS ? minutes.get(code) === true : true),
       enabled_inherited: own?.enabled == null,
       may_switch: !leave && (group !== '' || code === 'ABSENCE'),
+      // The minutes of a sheet are counted by the company's switch only.
+      may_switch_on: !leave && (code === 'ABSENCE' || (group !== '' && code === 'MISSING_PUNCH')),
       setting_key: SETTINGS[code] ?? null,
       formula: { parts: formula, sentence: sentence(db, code, formula, nameOf) },
     };
@@ -95,7 +97,7 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
       const input = (await request.json()) as AttendanceItemInput;
       const now = view(code, group);
       if (now.version !== input.expected_version) return refused(409, { field: 'expected_version', code: 'STALE_VERSION' });
-      if (input.enabled != null && !now.may_switch) return refused(400, { field: 'enabled', code: 'NOT_OFFERED' });
+      if (input.enabled != null && !(input.enabled ? now.may_switch_on : now.may_switch)) return refused(400, { field: 'enabled', code: 'NOT_OFFERED' });
       const base = (input.base as FormulaPart[] | null | undefined) ?? null;
       const found = base ? problems(base) : [];
       if (found.length > 0) return refused(400, ...found.map(({ code: problem, at }) => ({ field: at === null ? 'base' : `base.${at}`, code: problem })));

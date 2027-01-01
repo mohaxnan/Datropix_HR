@@ -22,14 +22,21 @@ export interface SwitchChange {
   source: unknown;
 }
 
-/** The switch of a pay group, or that of absence. */
+/**
+ * The switch of a pay group, or that of absence. A confirmed sheet keeps the rule of the company it was confirmed with;
+ * only a switch the group states itself goes over it (server: `attendance_month`). So the setting of today never says that
+ * nobody's pay changes, unless nothing is taken from attendance for this kind at all.
+ */
 export function switchEffects(t: Translate, { code, was, on, group, asCompany, source }: SwitchChange): string[] {
   const turn = (key: string, names: Record<string, string> = {}) => t(`paySettings.items.turn.${key}`, names);
+  const idle = source !== undefined && !reaches(code, source);
+  const bySheet = group !== null && isSwitched(code) && !idle;
+  const stops = was || (bySheet && !asCompany) ? [turn('offEffect.stays')] : bySheet ? [] : [turn('offEffect.nothing')];
   return [
-    ...(on === undefined ? [] : [turn(on ? code : was ? 'offEffect.stays' : 'offEffect.nothing')]),
-    ...(source !== undefined && !reaches(code, source) ? [t(reachesNot(code))] : []),
+    ...(on === undefined ? [] : on ? [turn(code)] : stops),
+    ...(idle ? [t(reachesNot(code))] : []),
     group === null ? turn('everyone') : asCompany ? turn(on === undefined ? 'asCompanyUnknown' : on ? 'asCompanyOn' : 'asCompanyOff', { group }) : turn('onlyGroup', { group }),
-    ...(group !== null && isSwitched(code) ? [turn('onlyGroupSheet')] : []),
+    ...(bySheet && source !== 'LIVE' ? [turn(asCompany ? 'asCompanySheet' : 'onlyGroupSheet')] : []),
     turn('reach.runs'),
   ];
 }

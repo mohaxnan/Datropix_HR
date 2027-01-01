@@ -437,7 +437,7 @@ way HOUSING is worked out is set here (next section).
 - **Kept.** Formulas in `payroll_runs.item_rules`, the result per person in `facts.attendance.rates.bases`: later attendance differences, corrections that start from what was paid and the
   review of sick days read it there. A second correction of a month whose wage was read anew does not know the base: WAGE_UNKNOWN, start from the data.
 - Below zero or a division by zero: FORMULA_STOPPED, only for who has such a line.
-- **Switches** (`src/item_switches.rs`): absence for the company and a group; lateness, early leave, short hours and a missing punch for a group, over the company settings (`setting_key`), which stay the company's
+- **Switches** (`src/item_switches.rs`): absence for the company and a group; lateness, early leave, short hours (a group only OFF, `may_switch_on`) and a missing punch for a group, over the company settings (`setting_key`), which stay the company's
   switch and are frozen in a confirmed sheet. Off: the facts stay on sheet and payslip, no line. `payroll_runs.item_switches` and `facts.attendance.rates.switches` keep what was stated. The sheet itself
   does not know pay groups: it shows and compares minutes by the company's policy only.
 - **Missing punch** (MISSING_PUNCH, one day a case): only a case settled as NOT_WORKED on the attendance sheet, and only where `payroll.missing_punch_deduction` = DAY_RATE or the group says so.

@@ -314,6 +314,20 @@ async fn a_switch_is_offered_only_where_it_works_and_an_approved_month_keeps_it(
                     "NOT_OFFERED",
                 );
             }
+            // The sheet counts minutes by the company's switch: a group takes them only where the company does.
+            let minutes = ["LATE", "EARLY_LEAVE", "SHORT_HOURS"].contains(&code);
+            assert_eq!(now.may_switch_on, offered && !minutes, "{code}");
+            if offered && minutes {
+                refused(
+                    switch(code, scope, true).await,
+                    ErrorCode::ValidationFailed,
+                    "enabled",
+                    "NOT_OFFERED",
+                );
+                assert_eq!(item(&w, code, scope).await.version, 0);
+                let off = switch(code, scope, false).await.unwrap();
+                assert!(!off.enabled && !off.enabled_inherited);
+            }
         }
     }
 
@@ -324,7 +338,9 @@ async fn a_switch_is_offered_only_where_it_works_and_an_approved_month_keeps_it(
         let rates = slip(&w, run, 0).await.facts.attendance.unwrap().rates;
         serde_json::to_value(rates.unwrap().switches).unwrap()
     };
-    assert_eq!(kept().await, json!({"ABSENCE": false}));
+    let stated =
+        json!({"ABSENCE": false, "EARLY_LEAVE": false, "LATE": false, "SHORT_HOURS": false});
+    assert_eq!(kept().await, stated);
     switch("ABSENCE", Some(default), true).await.unwrap();
     let input = payroll::reopen::PayrollRunReopenInput {
         reason: "Synthetic reason".into(),
@@ -335,7 +351,7 @@ async fn a_switch_is_offered_only_where_it_works_and_an_approved_month_keeps_it(
         .await
         .unwrap();
     w.calculate(run).await;
-    assert_eq!(kept().await, json!({"ABSENCE": false}));
+    assert_eq!(kept().await, stated);
     w.db.drop_database().await;
 }
 
