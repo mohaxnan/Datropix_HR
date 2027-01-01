@@ -271,7 +271,7 @@ describe('the corrections of a payslip', () => {
     expect(screen.getByRole('button', { name: 'تنتظرك: انتهت خدمته (1)' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'سُوّي في المخالصة النهائية' }));
     const dialog = within(await screen.findByRole('dialog'));
-    expect(dialog.getByText('هل أدخلت 100.00 ر.س في المخالصة النهائية؟ بعد التسجيل لن يصرفه أو يحسمه أي مسير.')).toBeInTheDocument();
+    expect(dialog.getByText('هل أدخلت 100.00 ر.س في المخالصة النهائية؟ بعد التسجيل لن يصرفه أو يخصمه أي مسير.')).toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: 'نعم، أدخلته في المخالصة' }));
     expect(await screen.findByText('لا فروقات مفتوحة')).toBeInTheDocument();
     expect(one.cancel_reason).toBe('FINAL_SETTLEMENT');

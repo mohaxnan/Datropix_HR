@@ -65,7 +65,7 @@ export type User = ReturnType<Api['show']>['user'];
 export const drawer = async (name: string) => within(await screen.findByRole('dialog', { name }));
 /** From the column of the table to the drawer of his loans. */
 export async function openLoans(api: Api, user: User, id?: string) {
-  await user.click((await api.row(id)).getByRole('button', { name: /^.*\(قسط سلفة/ }));
+  await user.click((await api.row(id)).getByRole('button', { name: /^.*\(سلفة،/ }));
   const panel = await drawer('خصومات القروض');
   await panel.findAllByRole('region');
   return panel;

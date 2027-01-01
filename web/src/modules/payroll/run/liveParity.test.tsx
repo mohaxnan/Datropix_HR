@@ -79,7 +79,7 @@ describe('the sign in the head of a column', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent('الأيام المخصومة يدويًا');
     // Pressing it sorts nothing.
     expect(document.querySelector('[data-column="workDays"]')).not.toHaveAttribute('aria-sort');
-    expect(document.querySelectorAll('[data-column-info]')).toHaveLength(3);
+    expect(document.querySelectorAll('[data-column-info]')).toHaveLength(4);
   });
 
   it('follows the rule the run is calculated with, and claims nothing the server does not say', () => {
