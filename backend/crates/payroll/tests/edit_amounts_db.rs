@@ -287,7 +287,7 @@ async fn every_entry_write_fails(
         assert_eq!(error.code, code, "{error:?}");
     }
     if code == ErrorCode::Forbidden {
-        let names = payroll::entry_names::suggest(module, &as_him, EntryKind::Addition, Some("مك"))
+        let names = payroll::entry_names::suggest(module, &as_him, EntryKind::Addition, Some("مك"), None)
             .await
             .unwrap_err();
         assert_eq!(names.code, ErrorCode::Forbidden);
@@ -374,7 +374,7 @@ async fn amounts_need_their_own_right_and_say_where_they_were_changed() {
     payroll::runs::delete_entry(&w.module, &editor, &meta(), run, listed.id, listed.version)
         .await
         .unwrap();
-    let names = payroll::entry_names::suggest(&w.module, &editor, EntryKind::Addition, None)
+    let names = payroll::entry_names::suggest(&w.module, &editor, EntryKind::Addition, None, None)
         .await
         .unwrap();
     assert!(!names.items.is_empty());

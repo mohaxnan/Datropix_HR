@@ -486,6 +486,54 @@ async fn an_allowance_added_by_a_correction_has_the_name_of_the_list() {
     w.db.drop_database().await;
 }
 
+/// T-0280 S3f: what was paid by hand outside the run was never on the payslip, so a new calculation of that month does not find it
+/// missing and the next run does not pay it a second time.
+#[tokio::test]
+async fn an_addition_outside_the_run_is_no_difference_of_the_month() {
+    use payroll::item_settings::{self, PayItemSettingInput, PaymentWay};
+    let w = world().await;
+    let october = calculated(&w, "2026-10").await;
+    let before = slip(&w, october).await;
+    let outside = PayItemSettingInput {
+        enabled: Some(true),
+        payment_way: Some(PaymentWay::OutsideRun),
+        ..Default::default()
+    };
+    let item = (payroll::pay_items::PayItemKind::Addition, "BONUS");
+    item_settings::set(&w.module, &caller(&w.hr), &meta(), item, None, &outside)
+        .await
+        .unwrap();
+    let bonus = payroll::runs::RunEntryInput {
+        employee_id: w.person,
+        kind: payroll::runs::EntryKind::Addition,
+        code: Some("BONUS".into()),
+        name_ar: None,
+        name_en: None,
+        amount: Some(Money::from_halalas(77_700)),
+        overtime_minutes: None,
+        days: None,
+        note: None,
+        idempotency_key: None,
+        consent_on: None,
+        payment_way: None,
+        reason: None,
+    };
+    payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), october, &bonus)
+        .await
+        .unwrap();
+    calculate(&w, october).await;
+    send(&w, october).await;
+    approve_and_lock(&w, october).await;
+    let paid = slip(&w, october).await;
+    assert_eq!(paid.net_amount, before.net_amount);
+    assert_eq!(paid.facts.outside_run[0].amount, 77_700);
+    // One day added by hand, 6 000 / 30, is the whole difference.
+    let draft = typed(PayslipCorrectionStart::Data, days("WORK_DAYS_ADDED", 1));
+    let shown = preview(&w, october, &draft).await.unwrap();
+    assert_eq!(shown.figures.net_difference.halalas(), 20_000);
+    w.db.drop_database().await;
+}
+
 #[tokio::test]
 async fn what_he_owes_needs_his_consent_and_is_taken_within_half_the_wage() {
     let w = world().await;

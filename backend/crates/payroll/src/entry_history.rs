@@ -15,11 +15,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
+use crate::entry_ways::EntryPaymentWay;
 use crate::runs::{
     ENTRY_CREATED, ENTRY_DELETED, ENTRY_UPDATED, EntryKind, EntrySource, RunEntry, entries_of,
     load, use_current_names,
 };
-use crate::entry_ways::EntryPaymentWay;
 use crate::{Payroll, RUN_READ, entry_names};
 
 const ENTITY: &str = "payroll_run_entry";

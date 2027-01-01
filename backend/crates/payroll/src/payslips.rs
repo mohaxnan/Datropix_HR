@@ -19,6 +19,7 @@ use uuid::Uuid;
 use crate::attendance_month::PayslipAttendance;
 use crate::calc::{DaysX100, GosiTerms, LineKind, PayLine, mul_div};
 use crate::deduction_limit::PayslipDeductionLimit;
+use crate::entry_ways::OutsideRunAmount;
 use crate::gosi::{GosiRegime, terms_on};
 use crate::group_rights::{GroupRight, holds, on_run};
 use crate::one_calculation::{Attempts, stands};
@@ -27,7 +28,6 @@ use crate::payments::{self, PayslipPayment};
 use crate::payslip_pdf::{self, PayslipLanguage, PayslipPdf};
 use crate::runs::{PayrollRun, load};
 use crate::work_days::{Employment, WorkDays, work_days};
-use crate::entry_ways::OutsideRunAmount;
 use crate::{PAYSLIP_READ_OWN, Payroll, invalid, query_failed};
 
 macro_rules! payslip_columns {

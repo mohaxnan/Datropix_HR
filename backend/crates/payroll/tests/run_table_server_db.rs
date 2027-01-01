@@ -689,6 +689,7 @@ async fn either_word_for_a_deduction_finds_the_same_item() {
             &caller(&w.hr),
             EntryKind::Deduction,
             Some(typed),
+            None,
         )
         .await
         .unwrap();

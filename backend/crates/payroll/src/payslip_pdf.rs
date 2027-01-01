@@ -187,6 +187,14 @@ pub struct PayslipPdf {
 pub fn line_label(code: &str, language: PayslipLanguage) -> String {
     pick_label(SYSTEM_LABELS, code, language)
         .or_else(|| pick_label(ENTRY_LABELS, code, language))
+        .or_else(|| {
+            let ready = crate::entry_names::ready_addition(code)?;
+            let name = match language {
+                PayslipLanguage::Ar => ready.name_ar,
+                PayslipLanguage::En => ready.name_en,
+            };
+            Some(name.to_owned())
+        })
         .unwrap_or_else(|| code.replace('_', " "))
 }
 

@@ -713,6 +713,7 @@ mod tests {
                 employee_id: slip.employee_id,
                 left_out: None,
                 totals: groups.totals_of(slip),
+                outside_run: Money::from_halalas(0),
             })
             .collect();
         let first = rows[0].totals;

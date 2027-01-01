@@ -34,8 +34,8 @@ use crate::calc::{
 use crate::company_names::{self, EntryLegalWarning};
 use crate::deduction_limit::{self, Consents, PayslipDeductionLimit, hold_differences};
 use crate::entry_files::{ENTRY_OWNER_TYPE, count_files};
-use crate::entry_ways::{EntryPaymentWay, OutsideRunAmount, Ways};
 use crate::entry_names::{self, EntryItem, KnownName};
+use crate::entry_ways::{EntryPaymentWay, OutsideRunAmount, Ways};
 use crate::gosi::{GosiRegime, terms_on};
 use crate::group_rights::{GroupRight, groups_with, on_run};
 use crate::payslips::{
@@ -1098,9 +1098,8 @@ pub async fn add_entries(
     let item = (&item, way);
     let mut items = Vec::with_capacity(wanted.len());
     for one in &wanted {
-        items.push(
-            insert_entry(&mut tx, caller, meta, run_id, one, item, EntrySource::Bulk).await?,
-        );
+        items
+            .push(insert_entry(&mut tx, caller, meta, run_id, one, item, EntrySource::Bulk).await?);
     }
     mark_stale(&mut tx, &run).await?;
     tx.commit().await?;

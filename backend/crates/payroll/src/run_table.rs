@@ -521,7 +521,9 @@ fn band_of(column: &RunTableColumn, groups: &Groups) -> Band {
         C::Overtime | C::AdditionsTotal => Band::Group(RunColumnGroup::Addition),
         C::Allowances | C::Gross => Band::Earnings,
         C::Deductions | C::Gosi | C::DeductionsTotal => Band::Group(RunColumnGroup::Deduction),
-        C::Net | C::PaymentMethod | C::Difference | C::OutsideRun => Band::Group(RunColumnGroup::Payment),
+        C::Net | C::PaymentMethod | C::Difference | C::OutsideRun => {
+            Band::Group(RunColumnGroup::Payment)
+        }
         C::Item => {
             let kind = column.kind.unwrap_or(LineKind::Earning);
             Band::Group(groups.get(column.code.as_deref().unwrap_or_default(), kind))
@@ -599,10 +601,7 @@ fn headers(
                 (pick("مجموع الخصومات", "Total deductions"), 16.0)
             }
             RunTableColumnName::OutsideRun => (
-                pick(
-                    "يُصرف يدويًا خارج المسير",
-                    "Paid by hand outside the run",
-                ),
+                pick("يُصرف يدويًا خارج المسير", "Paid by hand outside the run"),
                 20.0,
             ),
             RunTableColumnName::Difference => (
@@ -674,8 +673,7 @@ fn outside_note(shown: &[&Payslip], ar: bool) -> Option<String> {
         .map(|slip| outside_run_of(slip))
         .filter(|amount| *amount > 0)
         .collect();
-    let (people, total) = (amounts.len(), Money::from_halalas(amounts.iter().sum()));
-    let total = crate::payslip_pdf::money(total.halalas());
+    let (people, total) = (amounts.len(), documents::format_money(amounts.iter().sum()));
     (people > 0).then(|| {
         if ar {
             format!(

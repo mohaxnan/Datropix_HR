@@ -78,10 +78,7 @@ impl ItemWays {
     };
 
     /// 400 `default_payment_way` NOT_ALLOWED when it is not one of the ways.
-    pub(crate) fn of(
-        way: PaymentWay,
-        default: Option<EntryPaymentWay>,
-    ) -> Result<Self, AppError> {
+    pub(crate) fn of(way: PaymentWay, default: Option<EntryPaymentWay>) -> Result<Self, AppError> {
         match chosen_ways(way.ways(), default) {
             Ok((_, default)) => Ok(ItemWays { way, default }),
             Err(WayProblem::DefaultNotAllowed) => {

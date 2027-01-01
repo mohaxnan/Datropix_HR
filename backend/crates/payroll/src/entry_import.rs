@@ -33,6 +33,7 @@ use uuid::Uuid;
 use crate::entry_names::{
     self, EntryItem, KnownName, Remembered, match_key, same_item_key, spellings,
 };
+use crate::entry_ways::{EntryPaymentWay, ItemWays, Ways};
 use crate::group_rights::{GroupRight, on_run};
 use crate::runs::{self, EntryKind, EntrySource, PayrollRun, RunEntry, RunEntryInput};
 use crate::{Payroll, conflict, field_error, invalid, name_join};
@@ -184,7 +185,7 @@ pub async fn template(
 ) -> Result<EntryWorkbook, AppError> {
     let (mut tx, run) = open_run(module, caller, run_id, false).await?;
     let staff = Staff::of(&mut tx, &run).await?;
-    let names = Names::load(&mut tx).await?;
+    let names = Names::load(&mut tx, Some(run.pay_group_id)).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -226,11 +227,11 @@ pub async fn check(
     let (mut tx, run) = open_run(module, caller, run_id, false).await?;
     let judged = judge(&mut tx, &run, rows).await?;
     tx.commit().await?;
-    let sum = |wanted: EntryKind| {
+    let sum = |wanted: &dyn Fn(&ReadyEntry) -> bool| {
         judged
             .iter()
             .filter_map(|row| row.ready.as_ref())
-            .filter(|ready| ready.input.kind == wanted)
+            .filter(|ready| wanted(ready))
             .filter_map(|ready| ready.input.amount)
             .map(Money::halalas)
             .sum::<i64>()
@@ -239,8 +240,9 @@ pub async fn check(
         ready: count(&judged, EntryRowStatus::Ready),
         refused: count(&judged, EntryRowStatus::Refused),
         already_saved: count(&judged, EntryRowStatus::AlreadySaved),
-        ready_additions: Money::from_halalas(sum(EntryKind::Addition)),
-        ready_deductions: Money::from_halalas(sum(EntryKind::Deduction)),
+        ready_additions: Money::from_halalas(sum(&|one| one.input.kind == EntryKind::Addition)),
+        ready_outside_run: Money::from_halalas(sum(&|one| one.way == EntryPaymentWay::OutsideRun)),
+        ready_deductions: Money::from_halalas(sum(&|one| one.input.kind == EntryKind::Deduction)),
         ready_overtime_minutes: judged
             .iter()
             .filter_map(|row| row.ready.as_ref()?.input.overtime_minutes)
@@ -458,6 +460,7 @@ impl Names {
     async fn load(tx: &mut TenantTx, pay_group_id: Option<Uuid>) -> Result<Names, AppError> {
         let all = entry_names::all_remembered(tx).await?;
         let stopped_types = entry_names::stopped_types(tx).await?;
+        let own_instead = entry_names::own_instead(tx).await?;
         let mut offered: BTreeSet<String> = [EntryKind::Addition, EntryKind::Deduction]
             .into_iter()
             .flat_map(|kind| {
@@ -467,6 +470,7 @@ impl Names {
             })
             .filter(|(kind, code)| {
                 !stopped_types.contains(&(kind.db_value().to_owned(), (*code).to_owned()))
+                    && !own_instead.contains(code)
             })
             .filter_map(|(_, code)| entry_names::label(code))
             .map(|(name_ar, _)| name_ar.to_owned())
@@ -770,6 +774,7 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
             .filter(|_| !both)
             .and_then(|minutes| i32::try_from(minutes).ok()),
         note: (!note.is_empty()).then(|| note.clone()),
+        payment_way: EntryPaymentWay::InRun,
         same_name_in_run: false,
         problems: Vec::new(),
     };
