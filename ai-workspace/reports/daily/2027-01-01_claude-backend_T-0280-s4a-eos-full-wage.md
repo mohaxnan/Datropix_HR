@@ -28,3 +28,4 @@ Answers the issue `2027-01-01_eos-wage-leaves-out-company-allowances.md` (on the
 - Run / open first: `backend/crates/eos/src/wage.rs`, `backend/crates/eos/tests/last_wage/mod.rs`.
 - Traps: the formulas in force when it is calculated count, there is no history of them; `payroll::full_month` is the one place.
 - Open questions: rows s4a-1 to s4a-6 in the card.
+- S4b (`task/T-0280-s4b-eos-rows`): rows q1006-3, -4, -8, -9 and s3w-12; the open rows are in card T-0280 under S4b.

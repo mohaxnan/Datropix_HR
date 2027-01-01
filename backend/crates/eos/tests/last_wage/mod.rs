@@ -403,3 +403,78 @@ async fn without_a_contract_nothing_is_sent() {
     refused(&error, ErrorCode::Conflict, "wage", code);
     w.db.drop_database().await;
 }
+
+async fn status(w: &World, id: Uuid, status: &'static str) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE eos_settlements SET status = $2 WHERE id = $1")
+        .bind(id)
+        .bind(status)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// q1006-3: two rows of one code whose dates overlap are one part with their sum, and a second one added after the
+/// sending is noticed.
+#[tokio::test]
+async fn overlapping_rows_of_one_allowance_add_up() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let worker = two_years(&w, "W1").await;
+    let start = date(2024, 12, 11);
+    allowance(&w, worker, ("TRANSPORT", 60_000), start, None).await;
+    let draft = settle(&w, worker, TerminationType::ContractEnd).await;
+    let sent = settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap();
+    assert!(!warned(&sent, settlements::WAGE_CHANGED));
+    allowance(&w, worker, ("TRANSPORT", 10_000), date(2026, 6, 1), None).await;
+    let read = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert!(warned(&read, settlements::WAGE_CHANGED));
+    assert_eq!(read.wage_base, sent.wage_base);
+
+    status(&w, draft.id, "DRAFT").await;
+    let terms = RecalculateInput::default();
+    let again = settlements::recalculate(&w.eos, &hr, &meta(), draft.id, &terms)
+        .await
+        .unwrap();
+    assert_eq!(again.wage_base.halalas(), 1_320_000);
+    let parts = again.wage_parts.unwrap();
+    let own: Vec<_> = parts.iter().filter(|p| p.code == "TRANSPORT").collect();
+    assert_eq!(own.len(), 1);
+    assert_eq!(own[0].entered.halalas(), 70_000);
+    w.db.drop_database().await;
+}
+
+/// q1006-4: one sent before the parts were kept, whose award wage is right and the wage of its leave balance is not.
+#[tokio::test]
+async fn a_sent_one_without_parts_compares_every_wage() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let worker = two_years(&w, "W1").await;
+    annual_balance(&w, worker, 1_000, 0).await;
+    let draft = settle(&w, worker, TerminationType::ContractEnd).await;
+    assert!(line(&draft, "LEAVE_ENCASHMENT").is_some());
+    as_before(&w, draft.id).await;
+    let code = settlements::WAGE_CHANGED;
+    let read = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert!(!warned(&read, code));
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE eos_settlements SET calculation = jsonb_set(calculation, '{lines}', (SELECT jsonb_agg(CASE WHEN \
+         l ->> 'code' = 'LEAVE_ENCASHMENT' THEN l || '{\"wage_base\": 1000000}' ELSE l END) \
+         FROM jsonb_array_elements(calculation -> 'lines') l)) WHERE id = $1",
+    )
+    .bind(draft.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    // The database keeps the amounts of a sent one, so it is sent after that.
+    status(&w, draft.id, "PENDING_APPROVAL").await;
+    let read = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert!(warned(&read, code));
+    assert_eq!(read.wage_base.halalas(), 1_250_000);
+    w.db.drop_database().await;
+}

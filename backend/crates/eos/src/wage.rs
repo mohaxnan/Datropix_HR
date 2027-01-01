@@ -7,7 +7,7 @@
 //! codes of the list, and the run pays both. It always counts: the law's base has no fixed allowance left out, and the
 //! exception of Art. 86 (items that vary, by agreement) has no place to record the agreement yet, so a commission counts too.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use chrono::NaiveDate;
 use db::TenantTx;
@@ -143,17 +143,25 @@ pub(crate) async fn last_wages(
                 other: contract.other_allowances,
                 allowances: pay.allowances.iter().map(|(_, amount)| amount).sum(),
             };
-            let own = entered.get(&employee.id);
-            let allowances = pay.allowances.into_iter().map(|(code, amount)| Allowance {
-                names: names
-                    .get(&code)
-                    .map(|name| (name.name_ar.clone(), name.name_en.clone())),
-                entered: own
-                    .and_then(|own| own.iter().find(|(of, _)| *of == code))
-                    .map_or(amount, |(_, entered)| *entered),
-                code,
-                amount,
-            });
+            // Rows of one code whose dates overlap are all paid: one part with their sum.
+            let sums = |rows: &[(String, i64)]| {
+                let mut of = BTreeMap::<String, i64>::new();
+                for (code, amount) in rows {
+                    *of.entry(code.clone()).or_default() += amount;
+                }
+                of
+            };
+            let own = sums(entered.get(&employee.id).map_or(&[], Vec::as_slice));
+            let allowances = sums(&pay.allowances)
+                .into_iter()
+                .map(|(code, amount)| Allowance {
+                    names: names
+                        .get(&code)
+                        .map(|name| (name.name_ar.clone(), name.name_en.clone())),
+                    entered: own.get(&code).copied().unwrap_or(amount),
+                    code,
+                    amount,
+                });
             let last = LastWage {
                 wage,
                 housing_entered: contract.housing_allowance,
