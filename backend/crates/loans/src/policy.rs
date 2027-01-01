@@ -1,4 +1,5 @@
-//! The company loan policy (card T-0154, spec 13 §3, §9): the eligibility lines of a request, its
+//! The loan policy (card T-0154, spec 13 §3, §9), the company's with what the employee's legal entity states in its place
+//! ([`crate::entity_policy`]): the eligibility lines of a request, its
 //! schedule with the balance after each installment and the employee's other open loans. Every
 //! default keeps the behaviour before T-0154. A share of the wage above the limit of Art. 92 only warns
 //! here: [`crate::consent`] refuses the approval and the payout without the employee's consent (T-0228).
@@ -350,7 +351,7 @@ pub(crate) async fn evaluate(
     first_month: NaiveDate,
     today: NaiveDate,
 ) -> Result<LoanPreview, AppError> {
-    let policy = tenancy::settings::loan_policy(tx).await?;
+    let policy = crate::entity_policy::of_entity(tx, employee.legal_entity_id).await?;
     let terms = people::directory::contract_terms_on(tx, employee.id, today).await?;
     let other_active = open_loans_of(tx, employee.id).await?;
     let principal = input.principal.halalas();

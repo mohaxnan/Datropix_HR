@@ -21,6 +21,9 @@ const WHOLE_DAY: i32 = 10_000;
 pub struct Effect {
     /// A day to deduct.
     pub absent: bool,
+    /// Settled as not worked, whatever the policy takes for it: a pay group may take the day where the company does not, and
+    /// the sheet does not know pay groups (T-0280).
+    pub not_worked: bool,
     pub leave: Option<String>,
     /// Late, early-leave and short minutes that the policy deducts and nobody waived.
     pub deducted: [i64; 3],
@@ -33,7 +36,13 @@ impl Effect {
     /// More is deducted, or less overtime is paid, than `before`. `leave` = the share of the wage (basis points)
     /// the leave on the day costs, `before` and now; 0 without one.
     pub fn against(&self, before: &Effect, leave: (i32, i32)) -> bool {
-        let lost = |effect: &Effect, leave: i32| if effect.absent { WHOLE_DAY } else { leave };
+        let lost = |effect: &Effect, leave: i32| {
+            if effect.absent || effect.not_worked {
+                WHOLE_DAY
+            } else {
+                leave
+            }
+        };
         let (was, is) = (lost(before, leave.0), lost(self, leave.1));
         let minutes = |effect: &Effect| effect.deducted.iter().sum::<i64>();
         is > was
@@ -43,9 +52,16 @@ impl Effect {
 }
 
 impl SheetDayValue {
+    /// The whole day is taken for its missing punch, so its minutes are not (T-0280).
+    pub fn takes_the_day(&self, policy: &SheetPolicy) -> bool {
+        self.missing_punch_not_worked
+            && policy.missing_punch_deduction == SheetDeductionRule::DayRate
+    }
+
     pub fn effect(&self, policy: &SheetPolicy) -> Effect {
+        let free = self.minutes_waived || self.takes_the_day(policy);
         let counted = |rule: SheetDeductionRule, minutes: i64| {
-            if rule == SheetDeductionRule::MinuteRate && !self.minutes_waived {
+            if rule == SheetDeductionRule::MinuteRate && !free {
                 minutes
             } else {
                 0
@@ -53,6 +69,7 @@ impl SheetDayValue {
         };
         Effect {
             absent: self.status == DayStatus::Absent && !self.absence_excused,
+            not_worked: self.missing_punch_not_worked,
             leave: (self.status == DayStatus::OnLeave)
                 .then(|| self.leave_type_code.clone())
                 .flatten(),
@@ -97,6 +114,9 @@ impl SheetDayValue {
         if let Some(requested) = self.overtime_requested_minutes {
             key.push_str(&format!(".r{requested}"));
         }
+        if self.missing_punch_not_worked {
+            key.push_str(".n");
+        }
         key
     }
 
@@ -140,6 +160,7 @@ impl SheetDay {
             check_in: self.check_in.map(Timestamp::from_datetime),
             check_out: self.check_out.map(Timestamp::from_datetime),
             missing_punch: self.missing_punch,
+            missing_punch_not_worked: false,
             absence_excused: false,
             minutes_waived: false,
             late_minutes: self.late_minutes,
@@ -172,6 +193,9 @@ impl SheetDay {
         };
         value.absence_excused = value.status == DayStatus::Absent && before.absence_excused;
         value.minutes_waived = before.minutes_waived && before.minutes() == value.minutes();
+        value.missing_punch_not_worked = before.missing_punch_not_worked
+            && self.may_be_not_worked()
+            && (before.check_in, before.check_out) == (value.check_in, value.check_out);
         let decided = before.overtime_accepted_minutes + before.overtime_refused_minutes;
         let requested = (
             before.overtime_requested_minutes,
@@ -251,6 +275,35 @@ mod tests {
             excused_minutes: 0,
             overtime_requested_minutes: None,
         }
+    }
+
+    /// T-0280: the answer "not worked" holds while the punches are the same, and is worth a day.
+    #[test]
+    fn a_missing_punch_settled_as_not_worked_is_a_day_until_the_punch_comes() {
+        let mut policy = policy(SheetDeductionRule::MinuteRate, 0);
+        policy.missing_punch_deduction = SheetDeductionRule::DayRate;
+        let mut open = day(DayStatus::Present);
+        (
+            open.missing_punch,
+            open.late_minutes,
+            open.exact_late_minutes,
+        ) = (true, 20, 20);
+        open.check_in = Some(chrono::DateTime::UNIX_EPOCH);
+        let mut settled = open.value();
+        settled.missing_punch_not_worked = true;
+        assert_ne!(settled.key(), open.value().key());
+        let (before, was_open) = (settled.effect(&policy), open.value().effect(&policy));
+        assert_eq!((before.deducted, was_open.deducted), ([0; 3], [20, 0, 0]));
+        assert!(before.against(&was_open, (0, 0)));
+        assert_eq!(open.value_after(&policy, Some(&settled)), settled);
+        let mut complete = open.clone();
+        complete.missing_punch = false;
+        complete.check_out = Some(chrono::DateTime::UNIX_EPOCH + chrono::Duration::hours(8));
+        let after = complete.value_after(&policy, Some(&settled));
+        assert!(!after.missing_punch_not_worked);
+        assert!(!after.effect(&policy).against(&before, (0, 0)));
+        open.status = DayStatus::Absent;
+        assert!(!open.may_be_not_worked());
     }
 
     /// T-0247: a reader outside the circle gets the day with `private`, and the key he got decides it as the real one.

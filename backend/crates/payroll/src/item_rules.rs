@@ -34,7 +34,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use uuid::Uuid;
 
-use crate::calc::{ByFormula, EmployeeMonth, HOUSING, mul_div};
+use crate::calc::{ByFormula, EmployeeMonth, HOUSING, calculate, mul_div};
 use crate::components::{MAX_AMOUNT, READY_ALLOWANCES};
 use crate::entry_names::label;
 use crate::formula::exact::Rounding;
@@ -42,6 +42,8 @@ use crate::formula::{
     Exact, Formula, Function, ItemName, Limits, LineProblem, Operator, Part, Sentence, TextValue,
     Value, Values, Variable, order_of, sentence, work_out_line,
 };
+use crate::item_base::{self, BASE_ITEMS, ItemBase, RunBase, value_of};
+use crate::pay_items::PayItemKind;
 use crate::payslips::PayComponentName;
 use crate::query_failed;
 
@@ -61,6 +63,10 @@ pub struct LineFormula {
     /// contract gives, which is the amount of the line. Not sent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raised_to: Option<i64>,
+    /// Halalas. Only with a deduction, when the formula gives more than the law allows for the same days or minutes (those at
+    /// the full wage): what the law allows, which is the amount of the line. Not sent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lowered_to: Option<i64>,
 }
 
 /// A value a formula was worked out with.
@@ -86,17 +92,33 @@ pub struct FormulaStop {
     pub text_en: String,
 }
 
-/// The formulas of one run in the order they are worked out.
+/// The formulas of one run.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct RunRules {
+    /// Of allowances, in the order they are worked out.
     formulas: Vec<(String, Formula)>,
+    /// What days and hours taken off are priced from (T-0280 S3d): only the items with another base than the built-in one.
+    bases: Vec<RunBase>,
 }
 
-/// Code → parts of the allowances that have a formula.
+/// Code → parts of the items that have a formula. The code says which kind: no allowance has the code of a line that the
+/// calculation writes.
 pub(crate) type Stored = BTreeMap<String, Vec<Part>>;
 
 impl RunRules {
     pub(crate) fn of(stored: Stored) -> Result<Self, AppError> {
+        let (bases, stored): (Stored, Stored) = stored
+            .into_iter()
+            .partition(|(code, _)| BASE_ITEMS.contains(&code.as_str()));
+        let bases = bases
+            .into_iter()
+            .map(|(code, whole)| {
+                RunBase::of(&code, whole).ok_or_else(|| {
+                    tracing::error!(item = %code, "the stored base of an attendance item does not read");
+                    AppError::internal()
+                })
+            })
+            .collect::<Result<_, AppError>>()?;
         // Checked when they were saved; one that does not read any more is an error, never a fixed amount in silence.
         let mut formulas: BTreeMap<String, Formula> = stored
             .into_iter()
@@ -120,18 +142,24 @@ impl RunRules {
                 .into_iter()
                 .filter_map(|code| formulas.remove_entry(&code))
                 .collect(),
+            bases,
         })
     }
 
     /// As it is kept on the run. None when there is no formula.
     pub(crate) fn as_json(&self) -> Result<Option<Json>, AppError> {
-        if self.formulas.is_empty() {
+        if self.formulas.is_empty() && self.bases.is_empty() {
             return Ok(None);
         }
         let stored: BTreeMap<&str, &[Part]> = self
             .formulas
             .iter()
             .map(|(code, formula)| (code.as_str(), formula.parts()))
+            .chain(
+                self.bases
+                    .iter()
+                    .map(|base| (base.code.as_str(), base.whole.as_slice())),
+            )
             .collect();
         serde_json::to_value(stored)
             .map(Some)
@@ -141,11 +169,13 @@ impl RunRules {
     /// With the sentence of each formula, built once for everybody in the run. An item that was deleted since gets a name
     /// that says so: nobody is shown a code.
     pub(crate) fn in_words(&self, mut names: BTreeMap<String, ItemName>) -> SpokenRules<'_> {
-        for (code, formula) in &self.formulas {
-            for code in formula.items().into_iter().chain([code.as_str()]) {
-                if !names.contains_key(code) {
-                    names.insert(code.to_owned(), both(DELETED_ITEM));
-                }
+        let of_allowances = self
+            .formulas
+            .iter()
+            .flat_map(|(code, formula)| formula.items().into_iter().chain([code.as_str()]));
+        for code in of_allowances.chain(self.bases.iter().flat_map(|base| base.base.items())) {
+            if !names.contains_key(code) {
+                names.insert(code.to_owned(), both(DELETED_ITEM));
             }
         }
         let sentences = self
@@ -153,9 +183,15 @@ impl RunRules {
             .iter()
             .map(|(code, formula)| sentence(formula.parts(), code, &names))
             .collect();
+        let of_bases = self
+            .bases
+            .iter()
+            .map(|base| sentence(&base.whole, &base.code, &names))
+            .collect();
         SpokenRules {
             rules: self,
             sentences,
+            of_bases,
             names,
         }
     }
@@ -166,15 +202,18 @@ pub(crate) struct SpokenRules<'a> {
     rules: &'a RunRules,
     /// As `rules.formulas`.
     sentences: Vec<Sentence>,
+    /// As `rules.bases`.
+    of_bases: Vec<Sentence>,
     names: BTreeMap<String, ItemName>,
 }
 
 impl SpokenRules<'_> {
-    /// Works out the allowances of `month` that have a formula, and answers what could not be.
+    /// Works out the allowances of `month` that have a formula, and what days and hours taken off are priced from; answers what
+    /// could not be.
     pub(crate) fn apply(&self, month: &mut EmployeeMonth) -> Vec<FormulaStop> {
         let names = &self.names;
         let mut stops = Vec::new();
-        if self.rules.formulas.is_empty() {
+        if self.rules.formulas.is_empty() && self.rules.bases.is_empty() {
             return stops;
         }
         // The amounts entered for him, before any formula. Two rows of one code are one allowance.
@@ -190,6 +229,7 @@ impl SpokenRules<'_> {
         let mut full_month = Worked::new(month, &entered, of_days, of_days);
         // What the full wage has more than a day of this month is priced from.
         let mut not_in_days = 0;
+        let mut less_in_days: BTreeMap<&str, i64> = BTreeMap::new();
         for ((code, formula), words) in self.rules.formulas.iter().zip(&self.sentences) {
             let Some(amount) = entered.get(code).copied() else {
                 // Nobody gets an allowance from a formula alone.
@@ -203,7 +243,9 @@ impl SpokenRules<'_> {
             let (pays, wage) = match (now, full) {
                 (Ok(now), Ok(full)) => {
                     let (now_pays, values, raised) = if paid_days > 0 {
-                        not_in_days += above_its_days(&full, &now, paid_days, of_days);
+                        let less = above_its_days(&full, &now, paid_days, of_days);
+                        not_in_days += less;
+                        less_in_days.insert(code, less);
                         (now.halalas, now.used, now.raised)
                     } else {
                         (0, Vec::new(), false)
@@ -215,21 +257,13 @@ impl SpokenRules<'_> {
                             sentence: words.clone(),
                             values: shown(values, names),
                             raised_to: raised.then_some(now_pays),
+                            lowered_to: None,
                         },
                     };
                     (pays, full.halalas)
                 }
                 (Err(problem), _) | (_, Err(problem)) => {
-                    let name = name_of(code, names);
-                    let (text_ar, text_en) = problem.texts();
-                    stops.push(FormulaStop {
-                        code: code.clone(),
-                        name_ar: name.ar,
-                        name_en: name.en,
-                        problem,
-                        text_ar: text_ar.to_owned(),
-                        text_en: text_en.to_owned(),
-                    });
+                    stops.push(stop(code, name_of(code, names), problem));
                     (ByFormula::Stopped, amount)
                 }
             };
@@ -247,7 +281,57 @@ impl SpokenRules<'_> {
         if not_in_days > 0 {
             month.days_wage = Some(month.monthly_wage() - not_in_days);
         }
+        full_month.as_days_cost(month, &less_in_days);
+        self.bases(month, &mut full_month, &mut stops);
         stops
+    }
+
+    /// What the days and hours taken off `month` are priced from. A base that cannot be worked out costs nothing, and is a stop
+    /// when the month has such a line.
+    fn bases(&self, month: &mut EmployeeMonth, worked: &mut Worked, stops: &mut Vec<FormulaStop>) {
+        for (rule, words) in self.rules.bases.iter().zip(&self.of_bases) {
+            let (monthly, used) = match worked.base(&rule.base) {
+                Ok(found) => found,
+                Err(problem) => {
+                    let takes = calculate(month).lines.iter().any(|l| l.code == rule.code);
+                    if takes {
+                        let name = label(&rule.code).map_or_else(|| same(&rule.code), both);
+                        stops.push(stop(&rule.code, name, problem));
+                    }
+                    (Exact::ZERO, Vec::new())
+                }
+            };
+            let mut values = shown(used, &self.names);
+            values.push(value_of(
+                Variable::DaysInMonth,
+                Exact::whole(month.rules.day_divisor(month.days_in_period)),
+            ));
+            if rule.by_the_hour() {
+                values.push(value_of(Variable::HoursInDay, month.hours_in_day()));
+            }
+            let base = ItemBase {
+                monthly,
+                rule: LineFormula {
+                    sentence: words.clone(),
+                    values,
+                    raised_to: None,
+                    lowered_to: None,
+                },
+            };
+            month.bases.insert(rule.code.clone(), base);
+        }
+    }
+}
+
+fn stop(code: &str, name: ItemName, problem: LineProblem) -> FormulaStop {
+    let (text_ar, text_en) = problem.texts();
+    FormulaStop {
+        code: code.to_owned(),
+        name_ar: name.ar,
+        name_en: name.en,
+        problem,
+        text_ar: text_ar.to_owned(),
+        text_en: text_en.to_owned(),
     }
 }
 
@@ -314,12 +398,6 @@ impl Worked {
         days_in_month: i64,
     ) -> Self {
         let number = |number: i64| Value::Number(Exact::whole(number));
-        // A contract without hours or days counts as one, as in every other line (`calc::day_minutes`).
-        let hours_in_day = Exact::new(
-            i128::from(month.weekly_hours.max(1)),
-            i128::from(month.work_days_per_week.max(1)),
-        )
-        .unwrap_or(Exact::ZERO);
         let variables = BTreeMap::from([
             (Variable::DaysInMonth, number(days_in_month)),
             (Variable::WorkingDays, number(working_days)),
@@ -327,7 +405,7 @@ impl Worked {
             // the month is in WORKING_DAYS.
             (Variable::VacationDays, number(0)),
             (Variable::DaysType, Value::Text(TextValue::Working)),
-            (Variable::HoursInDay, Value::Number(hours_in_day)),
+            (Variable::HoursInDay, Value::Number(month.hours_in_day())),
             (
                 Variable::BasicSalary,
                 Value::Number(Exact::from_halalas(month.basic)),
@@ -404,6 +482,38 @@ impl Worked {
                 Err(problem)
             }
         }
+    }
+
+    /// From now on the wage and the allowances are what a day TAKEN OFF `month` is priced from: an allowance whose formula pays
+    /// less for a day of it than in a full month (`less`, halalas) counts with that less (`EmployeeMonth::days_wage`).
+    fn as_days_cost(&mut self, month: &EmployeeMonth, less: &BTreeMap<&str, i64>) {
+        for (code, less) in less {
+            if let Some(value) = self.values.items.get_mut(*code)
+                && let Some(lower) = value.minus(Exact::from_halalas(*less))
+            {
+                *value = lower;
+            }
+        }
+        let wage = Exact::from_halalas(month.wage_of_days());
+        self.values
+            .variables
+            .insert(Variable::FullPackage, Value::Number(wage));
+    }
+
+    /// The monthly amount a base gives, and the values used.
+    fn base(&mut self, base: &Formula) -> Result<(Exact, Vec<Used>), LineProblem> {
+        for item in base.items() {
+            if self.stopped.contains(item) {
+                return Err(LineProblem::UsesStoppedItem);
+            }
+            // An allowance he does not have.
+            self.values
+                .items
+                .entry(item.to_owned())
+                .or_insert(Exact::ZERO);
+        }
+        let (exact, _) = work_out_line(base, &self.values)?;
+        Ok((exact, self.used(base)))
     }
 
     /// What a fixed monthly amount gives for the days paid: exact, and rounded as [`crate::calc`] does.
@@ -494,11 +604,21 @@ pub(crate) fn names_of(list: &HashMap<String, PayComponentName>) -> BTreeMap<Str
 pub(crate) type StatedFormulas = BTreeMap<(Option<Uuid>, String), Option<Vec<Part>>>;
 
 pub(crate) async fn stated(tx: &mut TenantTx) -> Result<StatedFormulas, AppError> {
+    stated_of(tx, PayItemKind::Allowance).await
+}
+
+/// The same for what days and hours taken off are priced from: whole formulas, with their frames.
+pub(crate) async fn stated_bases(tx: &mut TenantTx) -> Result<StatedFormulas, AppError> {
+    stated_of(tx, PayItemKind::Deduction).await
+}
+
+async fn stated_of(tx: &mut TenantTx, kind: PayItemKind) -> Result<StatedFormulas, AppError> {
     let rows: Vec<(Option<Uuid>, String, Option<Json>)> = sqlx::query_as(
         "SELECT pay_group_id, item_code, formula FROM payroll_item_settings \
-         WHERE tenant_id = $1 AND item_kind = 'ALLOWANCE' AND calculation IS NOT NULL",
+         WHERE tenant_id = $1 AND item_kind = $2 AND calculation IS NOT NULL",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(kind.as_db())
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read the formulas of pay items"))?;
@@ -516,7 +636,11 @@ pub(crate) async fn stated(tx: &mut TenantTx) -> Result<StatedFormulas, AppError
 /// How the salary and housing are worked out as long as nobody states anything else: the monthly amount by the days of the
 /// month in service, or by the days of a leave that is paid ahead. It is what [`crate::calc`] does with them, put in words: a
 /// run does not work it out again ([`in_force`]), so it pays and shows what it did before these words existed.
+/// The same for days and hours taken off, which are priced from the full wage ([`crate::item_base`]).
 pub(crate) fn built_in(code: &str) -> Option<Vec<Part>> {
+    if let Some(whole) = item_base::whole(code, &item_base::built_in()) {
+        return Some(whole);
+    }
     let amount = match code {
         "BASIC" => Variable::BasicSalary,
         HOUSING => Variable::FixedAmount,
@@ -590,7 +714,9 @@ pub(crate) async fn of_run(
             .map_err(|_| AppError::internal())?
             .unwrap_or_default()
     } else {
-        in_force(&stated(tx).await?, Some(pay_group_id))
+        let mut stored = in_force(&stated(tx).await?, Some(pay_group_id));
+        stored.extend(in_force(&stated_bases(tx).await?, Some(pay_group_id)));
+        stored
     };
     RunRules::of(stored)
 }
@@ -600,8 +726,8 @@ pub(crate) async fn of_run(
 mod tests {
     use super::*;
     use crate::calc::{
-        AttendanceMinutes, Calculated, DayRules, LEGAL_OVERTIME_PREMIUM_BP, LateRule, LineKind,
-        PayLine, Proration, SickReduction, calculate,
+        AttendanceMinutes, Calculated, DayRules, DaysX100, EARLY_LEAVE, LEGAL_OVERTIME_PREMIUM_BP,
+        LateRule, LineKind, PayLine, Proration, SHORT_HOURS, SICK_LEAVE_REDUCED, SickReduction,
     };
 
     fn var(variable: Variable) -> Part {
@@ -635,10 +761,12 @@ mod tests {
             other: 20_001,
             recurring: vec![("TRANSPORT".into(), 61_111), ("PHONE".into(), 9_999)],
             by_formula: BTreeMap::new(),
+            bases: BTreeMap::new(),
             days_wage: None,
             weekly_hours: 48,
             work_days_per_week: 6,
             absent_days: 2,
+            not_worked_days: 0,
             late_minutes: 35,
             unpaid_leave_days: 1,
             days_x100: None,
@@ -1098,5 +1226,183 @@ mod tests {
             .unwrap();
         let back: Stored = serde_json::from_value(kept).unwrap();
         assert_eq!(back["TRANSPORT"], as_without_a_formula());
+    }
+
+    /// Every kind of deduction a base can stand on, and a formula that pays transport only in a full month.
+    fn month_with_everything(days: i64, before: i64) -> EmployeeMonth {
+        EmployeeMonth {
+            absent_days: 1,
+            not_worked_days: 1,
+            days_x100: DaysX100::when_not_whole(150, 50),
+            sick_reduced: vec![
+                SickReduction {
+                    days: 3,
+                    deducted_bp: 2_500,
+                },
+                SickReduction {
+                    days: 2,
+                    deducted_bp: 10_000,
+                },
+            ],
+            late_rule: LateRule {
+                by_minute: true,
+                allowance_minutes: 5,
+            },
+            minutes: AttendanceMinutes {
+                early_leave: 17,
+                short: 43,
+            },
+            ..month(days, days - before, before, DayRules::default())
+        }
+    }
+
+    fn base(code: &str, base: &[Part]) -> Vec<Part> {
+        item_base::whole(code, base).unwrap()
+    }
+
+    fn full_package() -> Vec<Part> {
+        vec![var(Variable::FullPackage)]
+    }
+
+    fn worked(rules: &RunRules, month: &EmployeeMonth) -> (Calculated, Vec<FormulaStop>) {
+        let mut month = month.clone();
+        let stops = rules.in_words(BTreeMap::new()).apply(&mut month);
+        (calculate(&month), stops)
+    }
+
+    fn taken(result: &Calculated, code: &str) -> Vec<(i64, Option<i64>)> {
+        let of = result.lines.iter().filter(|line| line.code == code);
+        of.map(|line| {
+            let rule = line.formula.as_ref();
+            (line.amount, rule.and_then(|rule| rule.lowered_to))
+        })
+        .collect()
+    }
+
+    /// The full wage as a base written out is to the halala what is taken without one, in every month and for every joiner, also
+    /// when an allowance pays nothing in a part of a month.
+    #[test]
+    fn the_full_wage_as_a_base_takes_what_is_taken_without_one() {
+        let transport = ("TRANSPORT", only_in_a_full_month());
+        let plain = rules(std::slice::from_ref(&transport));
+        let mut with = vec![transport];
+        with.extend(BASE_ITEMS.map(|code| (code, base(code, &full_package()))));
+        let with = rules(&with);
+        for (days, before) in (28..=31).flat_map(|d| (0..d).map(move |b| (d, b))) {
+            let month = month_with_everything(days, before);
+            let ((expected, _), (found, stops)) = (worked(&plain, &month), worked(&with, &month));
+            assert!(stops.is_empty());
+            for code in BASE_ITEMS {
+                let lines = taken(&found, code);
+                assert!(!lines.is_empty() && lines.iter().all(|(_, lowered)| lowered.is_none()));
+                let amounts = |of: &[(i64, _)]| of.iter().map(|(a, _)| *a).collect::<Vec<_>>();
+                assert_eq!(amounts(&lines), amounts(&taken(&expected, code)), "{code}");
+            }
+            assert_eq!(found.net, expected.net, "{days} {before}");
+        }
+        // Built in, so a run does not even keep it.
+        let stated = BASE_ITEMS
+            .map(|code| ((None, code.to_owned()), Some(base(code, &full_package()))))
+            .into();
+        assert!(in_force(&stated, None).is_empty());
+    }
+
+    /// 7 333.37 basic: a day is 244.4456…, an hour of 8 is 30.5557….
+    #[test]
+    fn a_lower_base_takes_less_and_the_line_shows_it() {
+        let basic = [var(Variable::BasicSalary)];
+        let rules = rules(&BASE_ITEMS.map(|code| (code, base(code, &basic))));
+        let (found, stops) = worked(&rules, &month_with_everything(31, 0));
+        assert!(stops.is_empty());
+        for (code, amounts) in [
+            ("ABSENCE", vec![36_667]),
+            ("UNPAID_LEAVE", vec![12_222]),
+            (SICK_LEAVE_REDUCED, vec![18_333, 48_889]),
+            ("LATE", vec![1_528]),
+            (EARLY_LEAVE, vec![866]),
+            (SHORT_HOURS, vec![2_190]),
+            (item_base::MISSING_PUNCH, vec![24_445]),
+        ] {
+            let lines: Vec<_> = amounts.into_iter().map(|amount| (amount, None)).collect();
+            assert_eq!(taken(&found, code), lines, "{code}");
+        }
+        let said = |code: &str, n: usize| {
+            let mut of = found.lines.iter().filter(|line| line.code == code);
+            let rule = of.nth(n).unwrap().formula.clone().unwrap();
+            let values: Vec<String> = rule.values.iter().map(|v| v.value.clone()).collect();
+            (rule.sentence.en, values.join(" "))
+        };
+        assert_eq!(
+            said("ABSENCE", 0),
+            (
+                "((Basic salary) ÷ Days of the month) × Number of days".to_owned(),
+                "7333.37 30 1.5".to_owned()
+            )
+        );
+        assert_eq!(said(SICK_LEAVE_REDUCED, 0).1, "7333.37 30 3 0.25");
+        assert_eq!(said("LATE", 0).1, "7333.37 30 8 0.5");
+    }
+
+    /// Twice the full wage: no line takes more than without a base, and each says so.
+    #[test]
+    fn a_base_above_the_full_wage_is_lowered_to_it() {
+        let twice = [var(Variable::FullPackage), op(Operator::Times), number("2")];
+        let rules = rules(&BASE_ITEMS.map(|code| (code, base(code, &twice))));
+        let month = month_with_everything(31, 0);
+        let ((found, _), plain) = (worked(&rules, &month), calculate(&month));
+        for code in BASE_ITEMS {
+            let lines: Vec<_> = taken(&plain, code)
+                .into_iter()
+                .map(|(amount, _)| (amount, Some(amount)))
+                .collect();
+            assert_eq!(taken(&found, code), lines, "{code}");
+        }
+        assert_eq!(found.net, plain.net);
+    }
+
+    /// An allowance that pays nothing in this part of a month costs nothing in a base either; one he does not have is 0.
+    #[test]
+    fn a_base_of_allowances_costs_what_a_paid_day_gives() {
+        let of = |code: &str| {
+            [Part::Item {
+                code: code.to_owned(),
+            }]
+        };
+        let rules = rules(&[
+            ("TRANSPORT", only_in_a_full_month()),
+            ("ABSENCE", base("ABSENCE", &of("TRANSPORT"))),
+            ("UNPAID_LEAVE", base("UNPAID_LEAVE", &of("PHONE"))),
+            ("LATE", base("LATE", &of("NOBODY_HAS_IT"))),
+        ]);
+        let full = worked(&rules, &month_with_everything(31, 0)).0;
+        assert_eq!(taken(&full, "ABSENCE"), [(3_056, None)]);
+        assert_eq!(taken(&full, "LATE"), [(0, None)]);
+        let part = worked(&rules, &month_with_everything(31, 1)).0;
+        assert_eq!(taken(&part, "ABSENCE"), [(0, None)]);
+        assert_eq!(taken(&part, "UNPAID_LEAVE"), [(167, None)]);
+    }
+
+    /// A base below zero stops the line of whoever has one, and nobody else.
+    #[test]
+    fn a_base_that_cannot_be_worked_out_stops_only_who_has_the_line() {
+        let below = [
+            var(Variable::BasicSalary),
+            op(Operator::Minus),
+            number("8000"),
+        ];
+        let rules = rules(&[("ABSENCE", base("ABSENCE", &below))]);
+        let month = month_with_everything(30, 0);
+        let (found, stops) = worked(&rules, &month);
+        assert_eq!(
+            (stops[0].code.as_str(), stops[0].problem),
+            ("ABSENCE", LineProblem::BelowZero)
+        );
+        assert_eq!(taken(&found, "ABSENCE"), [(0, None)]);
+        let present = EmployeeMonth {
+            absent_days: 0,
+            days_x100: None,
+            ..month
+        };
+        assert!(worked(&rules, &present).1.is_empty());
     }
 }
