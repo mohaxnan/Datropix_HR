@@ -101,6 +101,8 @@ function Form({ entity, policy, onPolicy, onTyped, onBusy, onSaved }: Props & { 
   function rebase(now: LoanScopePolicy, theirs: readonly EntityField[]) {
     onPolicy(now);
     drop(theirs);
+    // "No limit" cannot be stated for a legal entity: the company has it now, so there is no value to make its own.
+    if (now.max_wage_multiple === 0) setPinned((before) => before.filter((field) => field !== 'max_wage_multiple'));
     setNotice({ tone: 'warning', text: theirs.length > 0 ? t('paySettings.items.save.stale', { names: names(theirs) }) : t('paySettings.loans.entity.stale') });
     onSaved();
   }

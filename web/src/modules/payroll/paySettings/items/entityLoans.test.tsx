@@ -94,6 +94,14 @@ describe('which legal entity', () => {
     expect((await dialog('إيقاف «سلفة السيارة»؟')).getByText('الجهة التي لها إعداد خاص بهذا النوع يبقى لها إعدادها.')).toBeInTheDocument();
   });
 
+  it('the same in a company whose only legal entity has a setting of its own (q1016-9)', async () => {
+    const { db, user } = open({ prepare: (all) => (all.entities.ids = [SECOND]) });
+    await user.selectOptions(await pick(), '');
+    await waitFor(() => expect(row(carId(db)).getByRole('switch')).toBeChecked());
+    await user.click(row(carId(db)).getByRole('switch'));
+    expect((await dialog('إيقاف «سلفة السيارة»؟')).getByText('الجهة التي لها إعداد خاص بهذا النوع يبقى لها إعدادها.')).toBeInTheDocument();
+  });
+
   it('the search of the settings comes to the value of the company', async () => {
     open({ more: '&focus=loans.max_wage_multiple' });
     expect(await pick()).toHaveValue('');
@@ -179,6 +187,21 @@ describe('the policy of a legal entity', () => {
     expect(sent).toEqual([{ expected_version: 0, max_wage_multiple: 3, wage_basis: null, one_active: null }]);
     expect(wagesNow()).toHaveAccessibleDescription(/خاص بهذه الجهة\./);
     expect(screen.queryByRole('button', { name: /^اجعله خاصًا بهذه الجهة: أقصى/ })).toBeNull();
+  });
+
+  it('a value made its own is let go when the company has "no limit" meanwhile (q1016-10)', async () => {
+    const { db, sent, user } = open();
+    await wages();
+    await user.click(screen.getByRole('button', { name: 'اجعله خاصًا بهذه الجهة: أقصى عدد رواتب شهرية للسلفة' }));
+    await user.click(several());
+    db.entities.company.max_wage_multiple = 0;
+    db.entities.policies.set(FIRST, { max_wage_multiple: null, wage_basis: 'BASIC_WAGE', one_active: null, version: 1 });
+    await user.click(save());
+    await screen.findByText(/لم يُحفظ شيء/);
+    expect(wagesNow()).toHaveValue('0');
+    await user.click(save());
+    await screen.findByText(/حُفظت سياسة السلف/);
+    expect(sent.at(-1)).toMatchObject({ max_wage_multiple: null, one_active: true });
   });
 
   it('one value goes back to that of the company, the others stay its own', async () => {
