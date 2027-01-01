@@ -40841,9 +40841,11 @@ components:
       additionalProperties: false
     AttendanceItem:
       type: object
-      description: A deduction that attendance or leave works out, for the company or for one pay group.
+      description: |-
+        A deduction that attendance or leave works out, a disciplinary penalty or overtime, for the company or for one pay group.
       required:
         - code
+        - kind
         - name_ar
         - name_en
         - pay_group_id
@@ -40859,9 +40861,13 @@ components:
         code:
           type: string
           description: |-
-            The code of its payslip line: UNPAID_LEAVE, SICK_LEAVE_REDUCED, ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or
-            MISSING_PUNCH. Of a missing punch only the days that somebody settled as not worked on the attendance sheet are taken;
-            every other one costs nothing.
+            The code of its payslip line: UNPAID_LEAVE, SICK_LEAVE_REDUCED, ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS,
+            MISSING_PUNCH, DISCIPLINARY_DEDUCTION or OVERTIME. Of a missing punch only the days that somebody settled as not worked
+            on the attendance sheet are taken; every other one costs nothing. DISCIPLINARY_DEDUCTION is every penalty that takes
+            money: its base is read when a violation is recorded, and a recorded one keeps its amount.
+        kind:
+          $ref: "#/components/schemas/PayItemKind"
+          description: ADDITION for OVERTIME, DEDUCTION for the others.
         name_ar:
           type: string
         name_en:
@@ -40885,8 +40891,8 @@ components:
         may_switch:
           type: boolean
           description: |-
-            `enabled` can be sent here. Never for unpaid leave and sick days. Of the minutes and of a missing punch the company's switch is a company
-            setting: `setting_key`.
+            `enabled` can be sent here. Never for unpaid leave, sick days, penalties and overtime. Of the minutes and of a missing
+            punch the company's switch is a company setting: `setting_key`.
         setting_key:
           type:
             - string
@@ -40901,14 +40907,16 @@ components:
           items:
             $ref: "#/components/schemas/FormulaPart"
           description: |-
-            What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in full
-            wage.
+            What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in one:
+            the full wage, of a penalty the basic salary.
         base_inherited:
           type: boolean
           description: "Not stated here: a pay group follows the company, the company the built-in base."
         formula:
           $ref: "#/components/schemas/ItemFormula"
-          description: The whole formula, the base in its frame. Nobody is charged more than the same days or minutes at the full wage.
+          description: |-
+            The whole formula, the base in its frame. Nobody is charged more than the same days or minutes at the full wage, and no
+            hour of overtime pays less than the hour of the full wage and half the hour of the basic salary.
     AttendanceItemList:
       type: object
       required:
@@ -40945,7 +40953,7 @@ components:
           items:
             $ref: "#/components/schemas/FormulaPart"
           description: |-
-            At most 60 parts. Null or left out: not stated here, so the base of the company, or the full wage, is in force.
+            At most 60 parts. Null or left out: not stated here, so the base of the company, or the built-in one, is in force.
       additionalProperties: false
     AttendanceItemCheckInput:
       type: object
@@ -41337,8 +41345,9 @@ components:
             - "null"
           format: int64
           description: |-
-            Halalas. Only with housing, when the formula gives less than the contract does for the days of this month: what the
-            contract gives, which is the amount of the line. Not sent otherwise.
+            Halalas, and the amount of the line. Only with housing, when the formula gives less than the contract does for the days of
+            this month: what the contract gives; and with overtime, when the base gives less than the law: what the law gives. Not
+            sent otherwise.
         lowered_to:
           type:
             - integer
@@ -42098,7 +42107,7 @@ components:
         monthly_wage:
           type: integer
           format: int64
-          description: Every fixed component of a full month.
+          description: Every fixed component of a full month; with `formula` on the line, what its base gives for a full month (T-0280).
         premium_bp:
           type: integer
           format: int32
@@ -42684,7 +42693,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/LineFormula"
               description: |-
-                Only with an allowance that a formula works out, and with absence, unpaid leave, sick days and minutes taken
+                Only with an allowance that a formula works out, and with overtime, absence, unpaid leave, sick days and minutes taken
                 off that are not priced from the full wage (T-0280): the rule and the values of this person when the run was
                 calculated. Not sent for any other line.
             - type: "null"
@@ -51254,7 +51263,9 @@ components:
       properties:
         daily_wage:
           $ref: "#/components/schemas/Money"
-          description: Basic salary / 30 on `occurred_on` (0 without a contract).
+          description: |-
+            The monthly base / 30 on `occurred_on` (0 without a contract). The base is the basic salary, or for a penalty that takes
+            money the one the company or the pay group chose (T-0280).
         deduction_amount:
           $ref: "#/components/schemas/Money"
           description: The money the penalty takes (DEDUCTION / SUSPENSION), else 0.
@@ -51282,7 +51293,8 @@ components:
           items:
             type: string
           description: |-
-            NO_CONTRACT, DISMISSAL_NEEDS_EOS, TABLE_NEEDS_VERIFICATION. (DISCOVERED_OVER_30_DAYS_AGO is
+            NO_CONTRACT, DISMISSAL_NEEDS_EOS, TABLE_NEEDS_VERIFICATION, PENALTY_BASE_NOT_WORKED_OUT (the chosen base cannot be
+            worked out for him, so the basic salary counts). (DISCOVERED_OVER_30_DAYS_AGO is
             a 422 since T-0128; violations recorded before may still carry it.)
     ReturnInput:
       type: object

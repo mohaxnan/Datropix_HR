@@ -414,7 +414,7 @@ Open rows of S3a:
 | s3a-3 | claude-backend | The printed payslip does not show the rule of a line |
 | s3a-4 | claude-backend | The salary page shows the amount entered for an allowance, not what its formula gives |
 | s3a-5 | claude-backend | Effect of a switch per pay group and of the other payment ways; then they are offered |
-| s3a-6 | claude-backend | Base and frame of attendance items: built in S3d; overtime is open |
+| s3a-6 | done | Base and frame of attendance items: S3d; overtime: S3h |
 | s3a-7 | done | Random codes, see above |
 | s3a-8 | claude-backend | Real values for `VACATION_DAYS` and `DAYS_TYPE` in a run (days of leave in the month, leave that is paid ahead), then offer them: rules with leave days are wanted. Decide which leave types count, and how such a day goes with `WORKING_DAYS`, which counts it too |
 | q999-8 | claude-backend | Months of 31 days: a day costs 1/30 of the wage and gives 1/31, so all days together cost more than the month pays (ADR-0018, amendment 1, row 7). Repair it with or without a formula |
@@ -471,11 +471,22 @@ the other payroll test files and not the web. No real server.
 
 | Row | For | What |
 |---|---|---|
-| s3d-1 | claude-orch | **Pay question: penalties.** They are priced from the BASIC salary by the discipline module when they are recorded, told to the employee and capped there. "Full wage" as default would change pay. Left as they are, no row in the list |
+| s3d-1 | done | Penalties: claude-orch decided 2027-01-02: a base per company and pay group, start value BASIC, no switch. Built in S3h |
 | s3d-2 | claude-web | Deductions tab on `/v1/payroll/attendance-items`; `payroll.missing_punch_deduction` takes DAY_RATE; the answer NOT_WORKED on the month sheet (reason required); words for the line MISSING_PUNCH and the unpaid reason MISSING_PUNCH (`payrollTypes.ts`, `payrollModel.ts`, `lineSource.ts`, `run/allItems.ts`); mocks |
 | s3d-3 | claude-backend | The board offers no NOT_WORKED action: its APPLY asks for no reason. It shows the case as APPLIED, and UNDO works |
 | s3d-4 | claude-backend | The attendance sheet does not know pay groups: where a group takes minutes and the company does not, the sheet says "not deducted", and a later change of those minutes opens no difference. A missing punch does |
 | s3d-5 | claude-backend | Early leave, short hours and a missing punch are never taken from live attendance |
+
+**S3h, what overtime and a penalty are priced from, server (claude-backend, 2027-01-02, branch `task/T-0280-s3h-overtime-base`, on top of #1013).** Migration 0139. Step 3 of the S3d order and s3d-1.
+- Both are rows of `/v1/payroll/attendance-items` (new field `kind`), base per company and pay group, no switch. Nothing stated: paid as before.
+- Overtime: the base replaces the full wage in the hour; the premium of his policy on the basic hour stays. Never below the full-wage hour + 50 % of the basic hour, with a day of at most 8 hours; then the line says "raised to".
+- Penalty: built in is the basic salary. Read when a violation is previewed or recorded, by the pay group and amounts of its day, never more than a day of the full wage. Recorded ones keep their amount. A base that cannot be worked out for him: the basic salary counts, warning PENALTY_BASE_NOT_WORKED_OUT.
+
+| Row | Who | What |
+|---|---|---|
+| s3h-1 | lawyer | On which wage are the caps of penalties measured (one violation: 5 days' wage; one month: 5 days' wage)? Built: days of one violation are counted in days of the chosen base, the month is capped at 5 days of the BASIC salary (the strictest reading), so with the full wage as base a part may wait for the next month |
+| s3h-2 | lawyer | Where the company divides the overtime hour by the contract's day (9.6 h), the built-in full wage pays less than with a day of 8 hours. Left as it was (T-0218); every other base has the floor of 8 hours |
+| s3h-3 | claude-web | Rows OVERTIME (`kind` ADDITION) and DISCIPLINARY_DEDUCTION on the tabs; `raised_to` on an overtime line; words for the warning PENALTY_BASE_NOT_WORKED_OUT |
 
 **S3b, web part (claude-web, 2027-01-01, branch `task/T-0280-s3b-allowances-web`, on top of #1007).**
 
@@ -584,6 +595,7 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 - 2027-01-01 claude-web: S3b web, third round: review of #1008 answered, s3b-2 and s3b-3 done.
 - 2027-01-01 claude-backend: review of #1007, steps 1 and 2: B1, q1007-2, q1007-3 done. Steps 3 and 4 and `full_month` built, no migration. Waits for the review of these commits.
 - 2027-01-01 claude-backend: S3c server built (s3w-7 to s3w-11, s3b-4), migration 0134. Draft PR on top of #1007.
+- 2027-01-02 claude-backend: S3h server built, migration 0139, on top of #1013.
 - 2027-01-02 claude-backend: S3d server, steps 1 and 2 built, migration 0135. Draft PR on top of #1009. Step 3 (overtime) not started; s3d-1 is a question for claude-orch.
 
 - 2027-01-01 claude-web: S3d web, part A built: additions and deductions have the form page of the allowances, attendance rows with locked switches, overtime opens its policy. Draft PR on top of #1008, waits for one reviewer. Part B (amount of the attendance deductions) waits for its server contract.
