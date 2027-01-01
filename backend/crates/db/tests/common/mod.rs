@@ -1644,6 +1644,7 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, effective_from) \
          SELECT $1, id, 'TRANSPORT', 'بدل نقل', 'Transport', 50000, DATE '2026-01-01' FROM employees WHERE tenant_id = $1",
         // The component above made its item in payroll_allowances (trigger of 0129).
+        // Switched off, so the trigger of 0131 makes its row in payroll_item_settings.
         "INSERT INTO payroll_ready_entry_types (tenant_id, kind, code, description, stopped_at, created_by_membership_id) \
          VALUES ($1, 'ADDITION', 'BONUS', 'Seed', now(), $3)",
         "INSERT INTO payroll_entry_names (tenant_id, kind, name_ar, name_en, match_key, match_key_en, \
@@ -1691,9 +1692,6 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, $3, 'RUN_VIEWER', $3 FROM payroll_pay_groups WHERE tenant_id = $1 AND is_default LIMIT 1",
         // T-0251 S1: the company states its payroll day basis (the built-in value).
         "INSERT INTO payroll_calculation_settings (tenant_id, day_basis) VALUES ($1, 'DAYS_30')",
-        // T-0280 S3a: the company states how it works out an allowance (the built-in way).
-        "INSERT INTO payroll_item_settings (tenant_id, item_kind, item_code, calculation) \
-         VALUES ($1, 'ALLOWANCE', 'TRANSPORT', 'FIXED_AMOUNT')",
         // T-0244 S5 safeguards: a penalty the skipped month gave back.
         "INSERT INTO payroll_skip_items (tenant_id, run_id, skipped_at, kind, item_id, employee_id, amount) \
          SELECT $1, r.id, now(), 'PENALTY', gen_random_uuid(), e.id, 100 FROM payroll_runs r, employees e \

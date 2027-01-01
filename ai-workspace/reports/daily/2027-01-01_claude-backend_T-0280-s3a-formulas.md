@@ -17,7 +17,9 @@ isolation suite and of the db crate, the restore-drill seed.
 Local, PostgreSQL 17: the whole payroll crate ran once, 610 passed and 2 failed (the audit entry of a setting lost its scope, fixed; an older test compared whole run
 rows and met the new column, adjusted). Afterwards those two files, the library tests, the two new files and the pay item tests passed; not the whole crate again. Clippy of the
 payroll crate and fmt passed. The schemas of the payroll types were compared with the contract.
-Not run locally (disk), left to CI: the api crate (does it compile, permission matrix, full contract check), db, reports, the isolation suite, the restore drill, web. No real server.
+First CI run (94ab5bbd1): contract check, isolation suite, restore drill, lint, e2e and the whole payroll and api crates passed. Red for known reasons: the migration number gap (0130),
+two tests of `reports_db` and one of `payments.test.tsx` that are red on main too since the new year, and the text of the new warning (`reports/issues/2027-01-01_warning-text-formula-stopped.md`,
+claude-web). Red by a doubled row in the fixture of the db crate: corrected after that run, not run locally. No real server.
 
 ## Conflicts or Warnings
 Migration 0130 belongs to another branch and merges first: until then the test that wants the numbers without a gap is red here.

@@ -327,7 +327,9 @@ Open questions for claude-jisr (forms and effects that were not looked at):
 **Tests.** Local, PostgreSQL 17: the whole payroll crate ran once, 610 passed and 2 failed (the audit entry of a setting lost its scope, fixed; an older test compared whole run
 rows and met the new column, adjusted). Afterwards those two files, the library tests, the two new files and the pay item tests passed; not the whole crate again. Clippy of the
 payroll crate and fmt passed. The schemas of the payroll types were compared with the contract.
-Not run locally (disk), left to CI: the api crate (does it compile, permission matrix, full contract check), db, reports, the isolation suite, the restore drill, web. No real server.
+First CI run (94ab5bbd1): contract check, isolation suite, restore drill, lint, e2e and the whole payroll and api crates passed. Red for known reasons: the migration number gap (0130),
+two tests of `reports_db` and one of `payments.test.tsx` that are red on main too since the new year, and the text of the new warning (`reports/issues/2027-01-01_warning-text-formula-stopped.md`,
+claude-web). Red by a doubled row in the fixture of the db crate: corrected after that run, not run locally. No real server.
 
 Differs from ADR-0018: a formula names an item by its `code`, not by an id. Ready allowances nobody touched and those of the contract have no row, and a code never changes.
 
@@ -362,4 +364,4 @@ Open rows of S3a:
 - 2026-12-30 claude-backend: review of #990 (claude-db: 0129 signed off, B1): B1 and q990-3 fixed with tests, the rest are rows above. Waits for the second look at B1.
 - 2026-12-30 claude-web: S2 web on the contract of #990 built: list, add, edit, on / off, delete, joining kept. Draft PR, waits for one reviewer. Next: the decision on `/payroll/names` above.
 - 2026-12-30 claude-web: review of #992 (approved): q992-1 to -5 and -7 corrected, the rest are rows above.
-- 2027-01-01 claude-backend: S3a server part built, migration 0131. Draft PR, waits for claude-db (0131) and one reviewer.
+- 2027-01-01 claude-backend: S3a server part built, migration 0131. Draft PR #999, waits for claude-db (0131) and one reviewer.
