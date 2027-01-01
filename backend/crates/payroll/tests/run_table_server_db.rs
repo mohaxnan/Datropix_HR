@@ -7,20 +7,25 @@ mod group_world;
 use std::sync::Arc;
 
 use access::testing::{member_with_role, tenant_with_roles};
-use access::{DefaultRole, Principal};
+use access::{DataScope, DefaultRole, Principal};
 use group_world::{World, caller, locked, member, meta, world};
 use kernel::{ErrorCode, Money, PageRequest};
 use payroll::calc::LineKind;
 use payroll::columns::RunColumns;
+use payroll::corrections::{
+    self, PayslipCorrectedLine, PayslipCorrectionDraft, PayslipCorrectionInput,
+};
 use payroll::entry_names::match_key;
+use payroll::group_rights::GroupRole;
 use payroll::pay_items::{self, PayItemKind, PayItemPatch};
-use payroll::payslips::PayslipPage;
+use payroll::payslips::{PayslipListing, PayslipPage};
 use payroll::runs::{EntryKind, RunEntryInput};
 use secrets::{FieldRef, Keyring, LocalKek};
 use uuid::Uuid;
 
 const IBAN: &str = "SA0380000000608010167519";
 const NATIONAL_ID: &str = "1000000001";
+const IQAMA: &str = "2000000002";
 const REGISTRATION: &str = "990001112";
 
 async fn seal(w: &World, keyring: &Keyring, person: Uuid, column: &'static str, value: &str) {
@@ -41,6 +46,9 @@ async fn seal(w: &World, keyring: &Keyring, person: Uuid, column: &'static str, 
         "national_id_enc" => sqlx::query(
             "UPDATE employees SET national_id_enc = $2, national_id_bidx = $3 WHERE id = $1",
         ),
+        "iqama_number_enc" => sqlx::query(
+            "UPDATE employees SET iqama_number_enc = $2, iqama_number_bidx = $3 WHERE id = $1",
+        ),
         other => panic!("{other}"),
     };
     query
@@ -53,13 +61,24 @@ async fn seal(w: &World, keyring: &Keyring, person: Uuid, column: &'static str, 
     tx.commit().await.unwrap();
 }
 
-/// [`world`] with a keyring; E1 has an IBAN, an identity number, a business unit and a last day.
+async fn run_sql(w: &World, sql: &'static str, id: Uuid) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let done = sqlx::query(sql).bind(id).execute(&mut *tx).await.unwrap();
+    assert_eq!(done.rows_affected(), 1, "{sql}");
+    tx.commit().await.unwrap();
+}
+
+/// [`world`] with a keyring; E1 has an IBAN, an identity number, a business unit and a last day; E2 an iqama and a last day
+/// after the month.
 async fn filled() -> World {
     let mut w = world().await;
     let keyring = Arc::new(Keyring::new(Arc::new(LocalKek::for_tests(7))));
     w.module.keyring = Some(keyring.clone());
     seal(&w, &keyring, w.people[0], "iban_enc", IBAN).await;
     seal(&w, &keyring, w.people[0], "national_id_enc", NATIONAL_ID).await;
+    seal(&w, &keyring, w.people[1], "iqama_number_enc", IQAMA).await;
+    let later = "UPDATE employees SET end_date = '2027-03-15', status = 'INACTIVE' WHERE id = $1";
+    run_sql(&w, later, w.people[1]).await;
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let t = *w.tenant.tenant_id.as_uuid();
     sqlx::query("UPDATE legal_entities SET gosi_registration_no = $2 WHERE tenant_id = $1")
@@ -87,11 +106,34 @@ async fn filled() -> World {
     w
 }
 
+/// With the masked numbers, as the page asks when one of their columns is on.
 async fn list(w: &World, who: &Principal, run: Uuid) -> PayslipPage {
+    let listing = PayslipListing {
+        with_identity: true,
+        employee_id: None,
+    };
+    list_as(w, who, run, listing).await
+}
+
+async fn list_as(w: &World, who: &Principal, run: Uuid, listing: PayslipListing) -> PayslipPage {
     let page = PageRequest::new(None, None).unwrap();
-    payroll::payslips::list(&w.module, &caller(who), run, &page)
+    payroll::payslips::list_as(&w.module, &caller(who), &meta(), run, &page, listing)
         .await
         .unwrap()
+}
+
+/// What the audit log says about openings of the masked numbers, the first one first.
+async fn openings(w: &World) -> Vec<serde_json::Value> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let rows: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT after_data FROM audit_events WHERE tenant_id = $1 AND action = 'people.personal.list_view' \
+         ORDER BY occurred_at, id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    rows
 }
 
 async fn columns(w: &World, who: &Principal, run: Uuid) -> RunColumns {
@@ -101,8 +143,13 @@ async fn columns(w: &World, who: &Principal, run: Uuid) -> RunColumns {
 }
 
 /// A manager of the pay group with this role, and no other right.
-async fn group_member(w: &World, group: Uuid, role: &str) -> Principal {
+async fn group_member(w: &World, group: Uuid, role: GroupRole) -> Principal {
     let who = member(w, DefaultRole::Manager).await;
+    join_group(w, group, &who, role).await;
+    who
+}
+
+async fn join_group(w: &World, group: Uuid, who: &Principal, role: GroupRole) {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query(
         "INSERT INTO payroll_pay_group_managers (tenant_id, pay_group_id, membership_id, role, created_by_membership_id) \
@@ -111,13 +158,12 @@ async fn group_member(w: &World, group: Uuid, role: &str) -> Principal {
     .bind(w.tenant.tenant_id.as_uuid())
     .bind(group)
     .bind(who.membership_id)
-    .bind(role)
+    .bind(role.as_db())
     .bind(w.owner.membership_id)
     .execute(&mut *tx)
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    who
 }
 
 /// Takes a permission from the roles the HR admin holds.
@@ -149,6 +195,8 @@ fn assert_without_identity(page: &PayslipPage) {
         "***",
         IBAN,
         NATIONAL_ID,
+        IQAMA,
+        "identity_unreadable",
     ] {
         assert!(!text.contains(hidden), "{hidden}");
     }
@@ -161,7 +209,16 @@ async fn masked_numbers_only_for_who_reads_the_employee_file() {
     let run = w.open(group, "2027-01").await;
     w.calculate(run).await;
 
+    // Nobody asked: nothing is opened, and nothing recorded.
+    let unasked = list_as(&w, &w.hr, run, PayslipListing::default()).await;
+    assert_without_identity(&unasked);
+    assert!(openings(&w).await.is_empty());
+
     let page = list(&w, &w.hr, run).await;
+    let expected = serde_json::json!({
+        "columns": ["ID_NUMBER", "SALARY_ACCOUNT"], "row_count": 3, "payroll_run_id": run,
+    });
+    assert_eq!(openings(&w).await, [expected]);
     let first = &page.employees[0];
     let identity = first.identity.as_ref().unwrap();
     assert_eq!(
@@ -169,37 +226,97 @@ async fn masked_numbers_only_for_who_reads_the_employee_file() {
         Some("********************7519")
     );
     assert_eq!(identity.id_number_masked.as_deref(), Some("******0001"));
+    // Nothing was typed; the bank is read from the number.
     assert_eq!(identity.bank_name, None);
-    let none = page.employees[1].identity.as_ref().unwrap();
+    assert_eq!(
+        (
+            identity.bank_name_ar.as_deref(),
+            identity.bank_name_en.as_deref()
+        ),
+        (Some("مصرف الراجحي"), Some("Al Rajhi Bank"))
+    );
+    let second = page.employees[1].identity.as_ref().unwrap();
+    assert_eq!(second.id_number_masked.as_deref(), Some("******0002"));
+    let none = page.employees[2].identity.as_ref().unwrap();
     assert_eq!(
         (&none.account_masked, &none.id_number_masked),
         (&None, &None)
     );
     let text = serde_json::to_string(&page).unwrap();
-    assert!(!text.contains(IBAN) && !text.contains(NATIONAL_ID));
+    assert!(!text.contains(IBAN) && !text.contains(NATIONAL_ID) && !text.contains(IQAMA));
     assert_eq!(first.end_date.unwrap().to_string(), "2027-01-31");
     assert_eq!(
         first.business_unit_name_en.as_deref(),
         Some("Synthetic Unit")
     );
-    assert_eq!(page.employees[1].end_date, None);
+    // He leaves after the month: known to who reads the employee file.
+    assert_eq!(
+        page.employees[1].end_date.unwrap().to_string(),
+        "2027-03-15"
+    );
+    assert_eq!(page.employees[2].end_date, None);
     assert_eq!(page.establishment.legal_entity_id, w.entity);
     assert_eq!(
         page.establishment.gosi_registration_no.as_deref(),
         Some(REGISTRATION)
     );
 
-    // Every role of a pay group sees the run without them.
-    for role in ["PAYROLL_ADMIN", "RUN_VIEWER", "PAYMENT_OFFICER"] {
-        let who = group_member(&w, group, role).await;
+    // One person, as his drawer asks: one row is recorded for one person.
+    let one = PayslipListing {
+        with_identity: true,
+        employee_id: Some(w.people[1]),
+    };
+    let page = list_as(&w, &w.hr, run, one).await;
+    let ids: Vec<Uuid> = page.employees.iter().map(|one| one.employee_id).collect();
+    assert_eq!((page.items.len(), ids), (1, vec![w.people[1]]));
+    assert_eq!(openings(&w).await[1]["row_count"], 1);
+
+    // Every role of a pay group sees the run without them, and so does somebody whose right to the employee file holds only
+    // for a department.
+    let department: Uuid = {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let id = sqlx::query_scalar(
+            "INSERT INTO org_units (tenant_id, name_ar, name_en) VALUES ($1, 'قسم', 'Synthetic Unit') RETURNING id",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        id
+    };
+    let scoped = access::testing::member(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        &[(DefaultRole::HrAdmin.code(), DataScope::OrgUnit(department))],
+    )
+    .await;
+    join_group(&w, group, &scoped, GroupRole::RunViewer).await;
+    let mut readers = vec![scoped];
+    for role in GroupRole::ALL {
+        readers.push(group_member(&w, group, role).await);
+    }
+    for who in readers {
         let page = list(&w, &who, run).await;
-        assert_eq!(page.items.len(), 3, "{role}");
+        assert_eq!(page.items.len(), 3);
         assert_without_identity(&page);
+        let last_days: Vec<Option<String>> = page
+            .employees
+            .iter()
+            .map(|one| one.end_date.map(|day| day.to_string()))
+            .collect();
+        assert_eq!(last_days, [Some("2027-01-31".to_owned()), None, None]);
         let text = serde_json::to_string(&page).unwrap();
         assert!(!text.contains(REGISTRATION) && !text.contains("gosi_registration_no"));
         assert_eq!(page.establishment.name_en, "Synthetic Main");
         assert!(!columns(&w, &who, run).await.items_nobody_has.is_empty());
     }
+    assert_eq!(
+        openings(&w).await.len(),
+        2,
+        "nothing was opened for them, so nothing is recorded"
+    );
     // One payslip and the lists of people elsewhere never carry them, whoever reads.
     let one = payroll::payslips::get(&w.module, &caller(&w.hr), run, w.people[0])
         .await
@@ -228,6 +345,198 @@ async fn masked_numbers_only_for_who_reads_the_employee_file() {
         .await
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::NotFound);
+    w.db.drop_database().await;
+}
+
+/// Review of #997, B1: a last day after the month is in no other list of people either, whoever reads.
+#[tokio::test]
+async fn other_lists_of_people_never_have_the_last_day() {
+    let w = filled().await;
+    let group = w.default_group().await;
+    // He leaves later too, and has no contract in the month: this run does not pay him.
+    let later = "UPDATE employees SET end_date = '2027-03-15', status = 'INACTIVE' WHERE id = $1";
+    run_sql(&w, later, w.people[2]).await;
+    let none = "UPDATE contracts SET start_date = '2027-03-01' WHERE employee_id = $1";
+    run_sql(&w, none, w.people[2]).await;
+    let run = w.open(group, "2027-01").await;
+    locked(&w, run).await;
+
+    let viewer = group_member(&w, group, GroupRole::RunViewer).await;
+    for who in [&viewer, &w.hr] {
+        let me = caller(who);
+        let payments = payroll::payments::list(&w.module, &me, run).await.unwrap();
+        let him = payments
+            .items
+            .iter()
+            .find(|item| item.employee.employee_id == w.people[1])
+            .unwrap();
+        let history = payroll::payments::history(&w.module, &me, him.payslip_id)
+            .await
+            .unwrap();
+        let excluded = payroll::exclusions::of_run(&w.module, &me, run)
+            .await
+            .unwrap();
+        assert_eq!(excluded.total, 1);
+        assert_eq!(
+            excluded.groups[0].people[0].employee.employee_id,
+            w.people[2]
+        );
+        let filter = payroll::open_payments::OpenSalaryFilter::default();
+        let page = PageRequest::new(None, None).unwrap();
+        let open = payroll::open_payments::list(&w.module, &me, &filter, &page).await;
+        // The salaries still due of the whole company are not for a viewer of one group.
+        let open = if who == &w.hr {
+            serde_json::to_string(&open.unwrap()).unwrap()
+        } else {
+            assert_eq!(open.unwrap_err().code, ErrorCode::Forbidden);
+            String::new()
+        };
+        for (what, text) in [
+            ("payments", serde_json::to_string(&payments).unwrap()),
+            ("history", serde_json::to_string(&history).unwrap()),
+            ("exclusions", serde_json::to_string(&excluded).unwrap()),
+            ("open payments", open),
+        ] {
+            assert!(!text.contains("2027-03-15"), "{what}");
+            assert!(!text.contains("2027-01-31"), "{what}");
+        }
+    }
+    w.db.drop_database().await;
+}
+
+/// q994-3: one damaged value leaves out one identity, never the list or an amount.
+#[tokio::test]
+async fn a_damaged_number_does_not_hide_the_payslips() {
+    let w = filled().await;
+    let run = w.open(w.default_group().await, "2027-01").await;
+    w.calculate(run).await;
+    let whole = list(&w, &w.hr, run).await;
+    let damage = "UPDATE employees SET iban_enc = set_byte(iban_enc, octet_length(iban_enc) - 1, \
+                  get_byte(iban_enc, octet_length(iban_enc) - 1) # 1) WHERE id = $1";
+    run_sql(&w, damage, w.people[0]).await;
+
+    let page = list(&w, &w.hr, run).await;
+    assert_eq!(page.items, whole.items);
+    assert_eq!(page.employees[0].identity, None);
+    assert!(page.employees[0].identity_unreadable);
+    assert_eq!(page.employees[1..], whole.employees[1..]);
+    assert!(!page.employees[1].identity_unreadable);
+    w.db.drop_database().await;
+}
+
+/// What the page of a run shows as the insurable wage of E1, E2 and E3.
+fn insurable(page: &PayslipPage) -> Vec<Option<i64>> {
+    page.items
+        .iter()
+        .map(|slip| slip.social_insurance.unwrap().insurable_wage)
+        .map(|wage| wage.map(Money::halalas))
+        .collect()
+}
+
+/// Makes the payslips of `run` look like those calculated before S10.
+async fn forget_what_s10_keeps(w: &World, run: Uuid) {
+    let mut tx = w.db.migrator().begin().await.unwrap();
+    for sql in [
+        "ALTER TABLE payroll_payslips DISABLE TRIGGER USER",
+        "SELECT set_config('app.tenant_id', $1, true)",
+        "UPDATE payroll_payslips SET facts = facts - 'words' - 'insurable_wage' WHERE run_id = $1",
+        "ALTER TABLE payroll_payslips ENABLE TRIGGER USER",
+    ] {
+        let query = sqlx::query(sql);
+        let query = match sql {
+            sql if sql.starts_with("SELECT") => {
+                query.bind(w.tenant.tenant_id.as_uuid().to_string())
+            }
+            sql if sql.starts_with("UPDATE") => query.bind(run),
+            _ => query,
+        };
+        query.execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+}
+
+/// q994-7, q994-8: a part of a month, a wage outside the bounds, and the difference of a corrected month.
+#[tokio::test]
+async fn the_insurable_wage_is_the_one_the_shares_were_counted_on() {
+    let w = world().await;
+    let (full, above, joiner) = (w.people[0], w.people[1], w.people[2]);
+    // Three halalas above the highest insurable wage: the shares are the same, so they do not tell it.
+    let high = "UPDATE contracts SET basic_salary = 4500003 WHERE employee_id = $1";
+    run_sql(&w, high, above).await;
+    let joined = "UPDATE employees SET hire_date = '2027-01-17' WHERE id = $1";
+    run_sql(&w, joined, joiner).await;
+    let started = "UPDATE contracts SET start_date = '2027-01-17' WHERE employee_id = $1";
+    run_sql(&w, started, joiner).await;
+    let group = w.default_group().await;
+    let run = locked(&w, w.open(group, "2027-01").await).await.id;
+
+    let now = list(&w, &w.hr, run).await;
+    let wages = insurable(&now);
+    assert_eq!(wages[..2], [Some(600_000), Some(4_500_000)]);
+    let part = wages[2].unwrap();
+    assert!(part > 0 && part < 450_000, "{part}");
+    let shares = now.items[2].social_insurance.unwrap();
+    assert_eq!(
+        shares.total,
+        shares
+            .employee_share
+            .checked_add(shares.employer_share)
+            .unwrap()
+    );
+
+    forget_what_s10_keeps(&w, run).await;
+    let old = list(&w, &w.hr, run).await;
+    assert_eq!(insurable(&old), [Some(600_000), None, None]);
+    for (old, now) in old.items.iter().zip(&now.items) {
+        let (old, now) = (old.social_insurance.unwrap(), now.social_insurance.unwrap());
+        assert_eq!(
+            (old.employee_share, old.employer_share, old.total),
+            (now.employee_share, now.employer_share, now.total)
+        );
+    }
+    let one = payroll::payslips::get(&w.module, &caller(&w.hr), run, full)
+        .await
+        .unwrap();
+    assert_eq!(one.social_insurance, old.items[0].social_insurance);
+
+    // A correction of January is paid in February: it is no part of the wage of February.
+    let draft = PayslipCorrectionDraft {
+        start_from: None,
+        keep: None,
+        lines: Some(vec![PayslipCorrectedLine {
+            code: "BONUS".to_owned(),
+            days: None,
+            minutes: None,
+            amount: Some(Money::from_halalas(50_000)),
+        }]),
+    };
+    let me = caller(&w.hr);
+    let shown = corrections::preview(&w.module, &me, run, full, &draft)
+        .await
+        .unwrap();
+    let input = PayslipCorrectionInput {
+        draft,
+        check: shown.check,
+        reason: "synthetic correction".to_owned(),
+        consent_on: None,
+    };
+    corrections::create(&w.module, &me, &meta(), run, full, &input)
+        .await
+        .unwrap();
+    let february = locked(&w, w.open(group, "2027-02").await).await.id;
+    for keeps in [true, false] {
+        if !keeps {
+            forget_what_s10_keeps(&w, february).await;
+        }
+        let page = list(&w, &w.hr, february).await;
+        let slip = &page.items[0];
+        assert!(
+            slip.lines
+                .iter()
+                .any(|line| line.code == "CORRECTION_ADDED")
+        );
+        assert_eq!(insurable(&page)[0], Some(600_000));
+    }
     w.db.drop_database().await;
 }
 
@@ -347,29 +656,7 @@ async fn every_item_in_use_and_the_totals_are_the_sums_of_the_parts() {
 
     // A payslip calculated before S10: the wage follows from its lines, else it is not claimed. Its words stay.
     let run = locked(&w, run).await.id;
-    let mut tx = w.db.migrator().begin().await.unwrap();
-    sqlx::query("ALTER TABLE payroll_payslips DISABLE TRIGGER USER")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
-        .bind(w.tenant.tenant_id.as_uuid().to_string())
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    let changed = sqlx::query(
-        "UPDATE payroll_payslips SET facts = facts - 'words' - 'insurable_wage' WHERE run_id = $1",
-    )
-    .bind(run)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
-    assert_eq!(changed.rows_affected(), 3);
-    sqlx::query("ALTER TABLE payroll_payslips ENABLE TRIGGER USER")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
+    forget_what_s10_keeps(&w, run).await;
     let old = list(&w, &w.hr, run).await;
     for (slip, before) in old.items.iter().zip(&page.items) {
         assert_eq!(slip.social_insurance, before.social_insurance);
@@ -425,5 +712,100 @@ async fn either_word_for_a_deduction_finds_the_same_item() {
         .await
         .unwrap_err();
     assert_eq!(error.details[0].code, "NAME_TAKEN");
+    w.db.drop_database().await;
+}
+
+/// q994-5: the company's own name from before the ready type was called so comes first, in every way in.
+#[tokio::test]
+async fn the_own_name_of_the_company_comes_before_the_ready_type() {
+    let w = world().await;
+    let run = w.open(w.default_group().await, "2027-01").await;
+    let (name, me) = ("خصم آخر", caller(&w.hr));
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let code: String = sqlx::query_scalar(
+        "INSERT INTO payroll_entry_names (tenant_id, kind, name_ar, match_key) VALUES ($1, 'DEDUCTION', $2, $3) \
+         RETURNING code",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(name)
+    .bind(match_key(name))
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let saved = entry(&w, run, name, 100).await;
+    assert_eq!(saved.code, code);
+    // The other word is still the ready type.
+    assert_eq!(entry(&w, run, "حسم آخر", 100).await.code, "OTHER_DEDUCTION");
+
+    // An edit that sends the name as it is.
+    let item = async || {
+        let all = pay_items::list(&w.module, &me, Some(PayItemKind::Deduction)).await;
+        let all = all.unwrap().items;
+        all.into_iter().find(|item| item.code == code).unwrap()
+    };
+    let change = PayItemPatch {
+        expected_version: item().await.version,
+        name_ar: Some(name.to_owned()),
+        name_en: Some("Own other".to_owned()),
+        ..Default::default()
+    };
+    let kind = PayItemKind::Deduction;
+    let changed = pay_items::update(&w.module, &me, &meta(), kind, &code, &change)
+        .await
+        .unwrap();
+    assert_eq!(
+        (changed.name_ar.as_str(), changed.name_en.as_deref()),
+        (name, Some("Own other"))
+    );
+
+    // Stopped: it is refused, and never becomes the ready type. The entry that has it may still be edited.
+    let off = PayItemPatch {
+        expected_version: changed.version,
+        stopped: Some(true),
+        ..Default::default()
+    };
+    let refused = pay_items::update(&w.module, &me, &meta(), kind, &code, &off).await;
+    assert_eq!(refused.unwrap_err().details[0].code, "IN_OPEN_RUN");
+    let stop = "UPDATE payroll_entry_names SET stopped_at = now() WHERE tenant_id = $1";
+    run_sql(&w, stop, *w.tenant.tenant_id.as_uuid()).await;
+    let input = RunEntryInput {
+        days: None,
+        employee_id: w.people[1],
+        kind: EntryKind::Deduction,
+        code: None,
+        name_ar: Some(name.to_owned()),
+        name_en: None,
+        amount: Some(Money::from_halalas(100)),
+        overtime_minutes: None,
+        note: Some("synthetic".to_owned()),
+        idempotency_key: None,
+        consent_on: None,
+        reason: None,
+    };
+    let error = payroll::runs::add_entry(&w.module, &me, &meta(), run, &input)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (
+            error.details[0].field.as_str(),
+            error.details[0].code.as_str()
+        ),
+        ("name_ar", "NAME_STOPPED")
+    );
+    let edit = payroll::runs::RunEntryUpdate {
+        expected_version: saved.version,
+        name_ar: Some(name.to_owned()),
+        amount: Some(Money::from_halalas(200)),
+        ..Default::default()
+    };
+    let edited = payroll::runs::update_entry(&w.module, &me, &meta(), run, saved.id, &edit)
+        .await
+        .unwrap();
+    assert_eq!(
+        (edited.code, edited.amount),
+        (code, Some(Money::from_halalas(200)))
+    );
     w.db.drop_database().await;
 }

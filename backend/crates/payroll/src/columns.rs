@@ -21,7 +21,7 @@ use crate::entry_names::{is_remembered, is_reserved_code};
 use crate::exclusions::PayrollExclusionReason;
 use crate::group_rights::{GroupRight, on_run};
 use crate::one_calculation::Calculation;
-use crate::pay_items::PayItemKind;
+use crate::pay_items::{PayItem, PayItemKind};
 use crate::payslip_pdf::SYSTEM_LABELS;
 use crate::payslips::{PayComponentName, Payslip, free_names};
 use crate::reporting::printed_names;
@@ -88,7 +88,8 @@ pub struct RunGroupTotals {
     /// `fixed_pay` without the basic wage (BASIC, JOINER_DIFFERENCE_BASIC): the total allowances (T-0278 S10). Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub allowances: Money,
-    /// What it costs the company: `net` + `employer` (T-0278 S10). Always sent.
+    /// Earnings + additions − deductions + the employer's share, which is `net` + `employer` (T-0278 S10). The employee's own
+    /// social insurance share is among the deductions, so it is not in it although the company pays it over too. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub cost: Money,
 }
@@ -97,7 +98,8 @@ pub struct RunGroupTotals {
 const BASIC_CODES: [&str; 2] = ["BASIC", JOINER_DIFFERENCE_BASIC];
 
 impl RunGroupTotals {
-    /// The cost (T-0278): earnings + additions − deductions + the employer's share. The one place it is calculated.
+    /// The cost (T-0278): earnings + additions − deductions + the employer's share, without the employee's own social insurance
+    /// share (it is a deduction). The one place it is calculated.
     pub(crate) fn net_plus_employer(&self) -> Money {
         Money::from_halalas(
             self.fixed_pay.halalas() + self.additions.halalas() - self.deductions.halalas()
@@ -169,14 +171,22 @@ pub async fn run_columns(
     Ok(columns)
 }
 
-/// The pay items in use that are not among `columns`. Names only: nothing about a person, a basis or its note.
+/// The pay items in use that are not among `columns`, each code and kind once: an allowance and an addition may share a code.
+/// Names only: nothing about a person, a basis or its note.
 async fn items_nobody_has(
     module: &Payroll,
     tx: &mut TenantTx,
     columns: &[RunColumn],
 ) -> Result<Vec<RunColumn>, AppError> {
-    let mut others = Vec::new();
-    for item in crate::pay_items::in_use(module, tx).await? {
+    Ok(others_than(
+        columns,
+        crate::pay_items::in_use(module, tx).await?,
+    ))
+}
+
+fn others_than(columns: &[RunColumn], in_use: Vec<PayItem>) -> Vec<RunColumn> {
+    let mut others: Vec<RunColumn> = Vec::new();
+    for item in in_use {
         let (kind, group) = match item.kind {
             PayItemKind::Allowance => (LineKind::Earning, RunColumnGroup::FixedPay),
             PayItemKind::Addition => (LineKind::Earning, RunColumnGroup::Addition),
@@ -184,6 +194,7 @@ async fn items_nobody_has(
         };
         if columns
             .iter()
+            .chain(&others)
             .any(|column| column.code == item.code && column.kind == kind)
         {
             continue;
@@ -198,7 +209,7 @@ async fn items_nobody_has(
             employee_count: 0,
         });
     }
-    Ok(others)
+    others
 }
 
 /// The columns of one calculation of a run, in the caller's transaction (no permission check): what [`run_columns`]
@@ -448,6 +459,34 @@ fn columns_of(payslips: &[Payslip], groups: &Groups) -> Vec<RunColumn> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// q994-6: an allowance and an addition of one code are one column.
+    #[test]
+    fn a_code_of_two_kinds_of_earning_is_listed_once() {
+        let item = |kind: PayItemKind, code: &str| crate::pay_items::ready_for_tests(kind, code);
+        let in_use = vec![
+            item(PayItemKind::Allowance, "FOOD"),
+            item(PayItemKind::Addition, "FOOD"),
+            item(PayItemKind::Deduction, "FOOD"),
+            item(PayItemKind::Addition, "BONUS"),
+        ];
+        let others = others_than(&[], in_use.clone());
+        let keys = |columns: &[RunColumn]| -> Vec<(String, LineKind, RunColumnGroup)> {
+            columns
+                .iter()
+                .map(|column| (column.code.clone(), column.kind, column.group))
+                .collect()
+        };
+        let expected = [
+            ("FOOD", LineKind::Earning, RunColumnGroup::FixedPay),
+            ("FOOD", LineKind::Deduction, RunColumnGroup::Deduction),
+            ("BONUS", LineKind::Earning, RunColumnGroup::Addition),
+        ]
+        .map(|(code, kind, group)| (code.to_owned(), kind, group));
+        assert_eq!(keys(&others), expected);
+        // What the run has is not repeated either.
+        assert_eq!(keys(&others_than(&others[..2], in_use)), expected[2..]);
+    }
     use crate::calc::PayLine;
     use crate::payslips::PayslipFacts;
 

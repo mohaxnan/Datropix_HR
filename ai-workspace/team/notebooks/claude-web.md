@@ -2244,3 +2244,11 @@
 - The page is in `payroll/paySettings/items`, not in `settings`. `itemChanges.ts` decides what became of a save; the dialogs only say it. The mock is `mocks/payItemHandlers.ts`.
 - An allowance somebody has is in nearly every open run, so switching it off is mostly refused: the question shows the months and "check again" in place of "turn off".
 - Text for screen readers beside a label inside one button loses its space in the name: use `aria-label`.
+
+## 2027-01-01 — T-0278 S11: new run table columns (branch `task/T-0278-s11-run-columns-web`)
+- A new fact of an employee: `ROW_FACTS` (`runSelectionModel.ts`), `EXTRA_COLUMNS` and, if on from the start, `SINCE_S11` with a higher `SINCE` (`tableView.ts`), its band in `groupedTable.ts`, `facts.<id>` in both languages.
+- Masked numbers: `showsIdentity(view)` decides whether `useRunData` asks for them. Never ask without a column: each reading is audited.
+- No value: `NoValue` with a reason under `facts.none`. An amount of each payslip that is no group sum: `isOfPayslip`.
+- Nobody's items come from `/columns` (`items_nobody_has`); the page no longer reads the company's names.
+- Database tests without Docker: `initdb` and `pg_ctl` of Homebrew `postgresql@17` on a free port, `TEST_DATABASE_ADMIN_URL`.
+- Bank of a Saudi IBAN (S12): the server reads it, the page never does (it has only the masked number). Typed name first, then the one of the page's language, then the English one.

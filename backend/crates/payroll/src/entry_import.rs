@@ -437,6 +437,8 @@ impl Staff {
 struct Names {
     /// (kind, key of the Arabic or English name) → the name, and whether the company stopped using it.
     remembered: HashMap<(&'static str, String), (Remembered, bool)>,
+    /// (kind, key of the Arabic name) of every name of the company: it comes before a listed type, as for a name typed by hand.
+    own: HashSet<(&'static str, String)>,
     /// The ready types the company switched off (T-0280 S2): (kind, code).
     stopped_types: HashSet<(String, String)>,
     /// For the list in the file.
@@ -467,6 +469,10 @@ impl Names {
         );
         Ok(Names {
             remembered: by_typed_name(&all),
+            own: all
+                .iter()
+                .map(|known| (known.kind.db_value(), match_key(&known.name.1)))
+                .collect(),
             stopped_types,
             offered,
         })
@@ -800,7 +806,8 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
             consent_on: None,
             reason: None,
         };
-        match runs::entry_problems(&input) {
+        let own = names.own.contains(&(kind.db_value(), match_key(&name)));
+        match runs::entry_problems(&input, own) {
             Err(found) => {
                 for problem in found {
                     let field = match problem.field.as_str() {
@@ -900,6 +907,7 @@ mod tests {
         };
         let till = known("NAME_A", "عجز الصندوق", Some("Till shortage"), false);
         Names {
+            own: HashSet::new(),
             stopped_types: HashSet::new(),
             remembered: HashMap::from([
                 (("DEDUCTION", match_key("عجز الصندوق")), till.clone()),
