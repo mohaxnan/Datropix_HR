@@ -281,6 +281,7 @@ mod tests {
             other: 50_000,
             recurring: vec![],
             by_formula: Default::default(),
+            bases: Default::default(),
             days_wage: None,
             weekly_hours: 48,
             work_days_per_week: 6,

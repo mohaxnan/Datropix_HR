@@ -131,6 +131,24 @@ pub async fn world_in(db: TestDb) -> World {
 }
 
 impl World {
+    /// A new company finds commission switched off (T-0280 S3c).
+    pub async fn commission_on(&self) {
+        let patch = payroll::pay_items::PayItemPatch {
+            stopped: Some(false),
+            ..Default::default()
+        };
+        payroll::pay_items::update(
+            &self.module,
+            &caller(&self.hr),
+            &meta(),
+            payroll::pay_items::PayItemKind::Allowance,
+            "COMMISSION_ALLOWANCE",
+            &patch,
+        )
+        .await
+        .unwrap();
+    }
+
     pub async fn default_group(&self) -> Uuid {
         let groups = payroll::pay_groups::list(&self.module, &caller(&self.hr), None)
             .await

@@ -313,6 +313,7 @@ impl Taken {
             other: rates.monthly_wage - rates.monthly_basic,
             recurring: Vec::new(),
             by_formula: BTreeMap::new(),
+            bases: rates.bases.clone(),
             days_wage: rates.days_wage,
             weekly_hours: rates.weekly_hours,
             work_days_per_week: rates.work_days_per_week,
@@ -631,6 +632,7 @@ mod tests {
         work_days_per_week: 5,
         overtime_day: OvertimeDayRule::EightOrContract,
         overtime_premium_bp: crate::calc::LEGAL_OVERTIME_PREMIUM_BP,
+        bases: BTreeMap::new(),
     };
 
     fn pay(days: &[SheetDayValue]) -> i64 {
@@ -645,6 +647,40 @@ mod tests {
         let unpaid = HashSet::from(["unpaid".to_owned()]);
         let policy = policy(SheetDeductionRule::MinuteRate);
         Taken::of(&policy, &days, &unpaid, &HashMap::new()).pay(&policy, &RATES)
+    }
+
+    /// A month priced from the basic salary: a day given back is the 166.67 that were taken, not the 200.00 of the full wage.
+    #[test]
+    fn a_difference_is_priced_from_the_base_of_its_month() {
+        use crate::formula::{Exact, Sentence};
+        use crate::item_base::{ABSENCE, ItemBase};
+        use crate::item_rules::LineFormula;
+        let base = ItemBase {
+            monthly: Exact::whole(5_000),
+            rule: LineFormula {
+                sentence: Sentence {
+                    ar: String::new(),
+                    en: String::new(),
+                },
+                values: Vec::new(),
+                raised_to: None,
+                lowered_to: None,
+            },
+        };
+        let rates = AttendanceRates {
+            bases: BTreeMap::from([(ABSENCE.to_owned(), base)]),
+            ..RATES
+        };
+        // As the payslip keeps it.
+        let kept = serde_json::from_value(serde_json::to_value(&rates).unwrap()).unwrap();
+        assert_eq!(rates, kept);
+        let taken = |status: DayStatus| {
+            let days = Days::from([(NaiveDate::from_ymd_opt(2026, 11, 1).unwrap(), day(status))]);
+            let policy = policy(SheetDeductionRule::MinuteRate);
+            Taken::of(&policy, &days, &HashSet::new(), &HashMap::new()).pay(&policy, &kept)
+        };
+        let gap = taken(DayStatus::Present) - taken(DayStatus::Absent);
+        assert_eq!(gap, 16_667);
     }
 
     #[test]

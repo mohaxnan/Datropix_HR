@@ -13,7 +13,7 @@
 //! - A leave that came or went after the confirmation counts as it stood on the sheet; what changed is a
 //!   difference ([`crate::attendance_difference`]). Otherwise one day would be taken twice.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use attendance::compute::{AttendanceTotals, DayStatus};
 use attendance::sheet::{PayDays, PayMonth, PaySheet, SheetDayValue};
@@ -34,7 +34,7 @@ use crate::calc::{
     AttendanceMinutes, DAY_X100, DEDUCTED_DAYS_MAY_REPEAT, EmployeeMonth, LateRule,
     SICK_LEAVE_REDUCED, WORK_DAYS_ADDED, day_minutes,
 };
-use crate::corrections::UNPAID_LEAVE;
+use crate::item_base::{ItemBase, UNPAID_LEAVE};
 use crate::payslips::{CarriedLine, CarryReason, Payslip, payslips_of};
 use crate::runs::PayrollRun;
 use crate::{Payroll, conflict, field_error, query_failed};
@@ -105,7 +105,7 @@ pub struct PayslipSheet {
 }
 
 /// The wages of a full month and the length of the day, as the calculation used them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct AttendanceRates {
     /// Halalas.
@@ -123,6 +123,10 @@ pub struct AttendanceRates {
     /// also for payslips calculated before policies existed.
     #[serde(default = "legal_overtime_premium")]
     pub overtime_premium_bp: i32,
+    /// What a day or an hour of an item is priced from when it is not `days_wage` or `monthly_wage`, by the code of its line:
+    /// ABSENCE, UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS (T-0280). Not sent when there is none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bases: BTreeMap<String, ItemBase>,
 }
 
 fn legal_overtime_premium() -> i32 {
@@ -694,6 +698,7 @@ impl RunMonth {
                 work_days_per_week: month.work_days_per_week,
                 overtime_day: month.overtime_day,
                 overtime_premium_bp: month.overtime_premium_bp,
+                bases: month.bases.clone(),
             }),
             differences: if month.is_some() { due } else { Vec::new() },
             waiting: Vec::new(),

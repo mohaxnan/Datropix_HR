@@ -3920,6 +3920,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/attendance-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The deductions attendance and leave work out, for the company or one pay group (T-0280): what a day or an hour of each
+         *     is priced from, and which of it is inherited. Always all of them. Needs `payroll.run.read`. 404 unknown pay group.
+         */
+        get: operations["listAttendanceItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/attendance-items/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description What the company, or one pay group, states about the item from now on; it replaces what was stated. The company writes
+         *     the base only, the frame around it stays. Needs `payroll.component.manage`. 404 unknown item or pay group. 400 `base`
+         *     or `base.<place of the part>` with a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
+         *     reaches have to be calculated again; a run that was sent, or was ever locked, keeps what it was calculated with.
+         *     Audited.
+         */
+        put: operations["setAttendanceItem"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/attendance-items/{code}/base-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Looks at a base without saving it: every problem with its place in `base`, and the whole formula with it in words.
+         *     Needs `payroll.component.manage`. 404 unknown item.
+         */
+        post: operations["checkAttendanceItemBase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/calculation-settings": {
         parameters: {
             query?: never;
@@ -4525,7 +4588,7 @@ export interface paths {
          *
          *     404 unknown item; 400 as createPayItem, `name_ar` NOT_ALLOWED for a new name of a READY item and
          *     `legal_basis` NOT_ALLOWED for a ready type of addition or deduction; 409 `code` CONTRACT_ITEM (changed in the
-         *     contract) or NAME_JOINED, `expected_version` STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
+         *     contract; of HOUSING the description can be changed here) or NAME_JOINED, `expected_version` STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
          */
         patch: operations["updatePayItem"];
         trace?: never;
@@ -10411,8 +10474,58 @@ export interface components {
             /** @description The half starts on the day after this date (the second half of a night shift). */
             starts_next_day: boolean;
         };
+        /** @description A deduction that attendance or leave works out, for the company or for one pay group. */
+        AttendanceItem: {
+            /**
+             * @description What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in full
+             *     wage.
+             */
+            base: components["schemas"]["FormulaPart"][];
+            /** @description Not stated here: a pay group follows the company, the company the built-in base. */
+            base_inherited: boolean;
+            /** @description The code of its payslip line: UNPAID_LEAVE, SICK_LEAVE_REDUCED, ABSENCE, LATE, EARLY_LEAVE or SHORT_HOURS. */
+            code: string;
+            /** @description The whole formula, the base in its frame. Nobody is charged more than the same days or minutes at the full wage. */
+            formula: components["schemas"]["ItemFormula"];
+            name_ar: string;
+            name_en: string;
+            /**
+             * Format: uuid
+             * @description Null: the company.
+             */
+            pay_group_id: string | null;
+            /**
+             * Format: int32
+             * @description Sent back as `expected_version`. 0: nothing is stated here yet.
+             */
+            version: number;
+        };
+        /** @description A base to look at without saving it. */
+        AttendanceItemCheckInput: {
+            base: components["schemas"]["FormulaPart"][];
+        };
+        /** @description What the company or the pay group states about the item from now on. It replaces what was stated. */
+        AttendanceItemInput: {
+            /** @description At most 60 parts. Null or left out: not stated here, so the base of the company, or the full wage, is in force. */
+            base?: components["schemas"]["FormulaPart"][] | null;
+            /**
+             * Format: int32
+             * @description The `version` that was read.
+             */
+            expected_version: number;
+        };
+        AttendanceItemList: {
+            /** @description What a base may be made of: the same for every item. */
+            base_words: components["schemas"]["FormulaWords"];
+            /** @description Always all of them, in the order to show them. */
+            items: components["schemas"]["AttendanceItem"][];
+        };
         /** @description The wages of a full month and the length of the day, as the calculation used them. */
         AttendanceRates: {
+            /** @description What a day or an hour of an item is priced from when it is not `days_wage` or `monthly_wage`, by the code of its line: ABSENCE, UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS (T-0280). Not sent when there is none. */
+            bases?: {
+                [key: string]: components["schemas"]["ItemBase"];
+            };
             /**
              * Format: int64
              * @description Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is less than `monthly_wage`: in a month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280). Not sent otherwise.
@@ -15671,6 +15784,12 @@ export interface components {
             role_codes: string[];
             state: components["schemas"]["InviteState"];
         };
+        /** @description What one person's day or hour of an item is priced from. */
+        ItemBase: {
+            /** @description The base for a full month, in riyals and exact: a whole number, or a fraction such as `10000/3`. */
+            monthly: string;
+            rule: components["schemas"]["LineFormula"];
+        };
         /** @description A formula with its rule in words. */
         ItemFormula: {
             parts: components["schemas"]["FormulaPart"][];
@@ -17111,6 +17230,12 @@ export interface components {
         };
         /** @description How a line came about: the rule and the values used. */
         LineFormula: {
+            /**
+             * Format: int64
+             * @description Halalas. Only with a deduction, when the formula gives more than the law allows for the same days or minutes (those at
+             *     the full wage): what the law allows, which is the amount of the line. Not sent otherwise.
+             */
+            lowered_to?: number | null;
             /**
              * Format: int64
              * @description Halalas. Only with housing, when the formula gives less than the contract does for the days of this month: what the
@@ -19580,6 +19705,9 @@ export interface components {
             name_en: string | null;
             /** @description The runs that are not sent yet and have an amount of it, by month: while there is one, it cannot be switched off. */
             open_runs: components["schemas"]["PayItemOpenRun"][];
+            /** @description What a ready allowance or housing is for, in our words: shown while `description` is null. Not sent for other items. */
+            ready_description_ar?: string | null;
+            ready_description_en?: string | null;
             section: components["schemas"]["PayItemSection"];
             source: components["schemas"]["PayItemSource"];
             stopped_at: components["schemas"]["Timestamp"] | null;
@@ -19590,7 +19718,7 @@ export interface components {
             use_count: number;
             /**
              * Format: int32
-             * @description Sent back as `expected_version`. 0: nothing was changed about a ready item yet (and for CONTRACT, always).
+             * @description Sent back as `expected_version`. 0: nothing was changed about a ready item yet (and for BASIC and OTHER, always). HOUSING has the version of its setting.
              */
             version: number;
         };
@@ -21005,7 +21133,7 @@ export interface components {
             /**
              * Format: int32
              * @description Which words of ours the payslip is printed with: 0 (not sent) = «حسم», as payslips calculated before T-0278 S10 were
-             *     printed and stay; 1 = «خصم».
+             *     printed and stay; 1 = «خصم»; 2 = also the names of basic, housing and transport since T-0280 S3c.
              */
             words?: number;
         };
@@ -37032,6 +37160,113 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayslipFilePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listAttendanceItems: {
+        parameters: {
+            query?: {
+                /** @description What is set for this pay group. Left out: for the company. */
+                pay_group_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What is in force there, and which of it is inherited. Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttendanceItemList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setAttendanceItem: {
+        parameters: {
+            query?: {
+                /** @description What is set for this pay group. Left out: for the company. */
+                pay_group_id?: string;
+            };
+            header?: never;
+            path: {
+                /** @description `code` of the item. */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttendanceItemInput"];
+            };
+        };
+        responses: {
+            /** @description What is in force now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttendanceItem"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    checkAttendanceItemBase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `code` of the item. */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttendanceItemCheckInput"];
+            };
+        };
+        responses: {
+            /** @description Every problem of the base, each placed in `base`, and the whole formula in words. Nothing is saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormulaCheck"];
                 };
             };
             /** @description Any error, in the standard error format. */

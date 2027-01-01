@@ -31,11 +31,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::calc::HOUSING;
 use crate::company_names::{
     self, CompanyEntryNamePatch, DeductionBasis, MAX_BASIS_NOTE, lock_names, lock_open_runs,
 };
 use crate::components::{
-    self, Known, READY_ALLOWANCES, allowance_key, fresh_code, hold_allowance_codes, name_problem,
+    self, ABOUT_HOUSING, Known, READY_ALLOWANCES, fresh_code, hold_allowance_codes,
+    is_same_allowance, name_problem,
 };
 use crate::entry_names::{self, EntryItem, clean, item_of, label, listed, match_key, spellings};
 use crate::item_rules;
@@ -176,12 +178,18 @@ pub struct PayItem {
     pub name_en: Option<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub description: Option<String>,
+    /// What a ready allowance or housing is for, in our words: shown while `description` is null. Not sent for other items.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ready_description_ar: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ready_description_en: Option<String>,
     /// For the company. A pay group may have its own: see its setting.
     pub calculation: PayItemCalculation,
     /// Since when it is off. Null: in use.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub stopped_at: Option<Timestamp>,
-    /// Sent back as `expected_version`. 0: nothing was changed about a ready item yet (and for CONTRACT, always).
+    /// Sent back as `expected_version`. 0: nothing was changed about a ready item yet (and for BASIC and OTHER, always). HOUSING has the
+    /// version of its setting.
     pub version: i32,
     /// ADDITION, DEDUCTION: the entries in all runs. ALLOWANCE: how often it was written for an employee, ended ones too.
     /// CONTRACT: 0, not counted.
@@ -208,7 +216,8 @@ pub struct PayItem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayItemList {
-    /// Allowances, additions, deductions; in each those of the contract, the ready ones, then the company's by Arabic name.
+    /// Allowances, additions, deductions; in each BASIC, TRANSPORT, HOUSING and COMMISSION_ALLOWANCE, the
+    /// other ready ones, then the company's by Arabic name.
     pub items: Vec<PayItem>,
     /// The caller may add, change and delete.
     pub may_change: bool,
@@ -412,6 +421,10 @@ pub(crate) async fn update_in(
     patch: &PayItemPatch,
 ) -> Result<PayItem, AppError> {
     let before = hold(module, tx, kind, code, patch.expected_version).await?;
+    let describes_housing = is_housing(&before) && only_describes(&before, patch);
+    if before.source == PayItemSource::Contract && !describes_housing {
+        return Err(contract_item());
+    }
     let wanted = Wanted::of(&before, patch)?;
     if wanted.stopped && before.stopped_at.is_none() {
         refuse_in_open_run(&before)?;
@@ -419,6 +432,7 @@ pub(crate) async fn update_in(
     }
     let ready_type = before.source == PayItemSource::Ready && kind != PayItemKind::Allowance;
     let changed = match kind.entry() {
+        None if describes_housing => describe_housing(tx, &before, &wanted).await?,
         None => change_allowance(module, tx, caller, &before, &wanted, patch).await?,
         Some(_) if ready_type => {
             if patch.name_ar.is_some() || patch.name_en.is_some() {
@@ -457,6 +471,9 @@ pub async fn delete(
 ) -> Result<(), AppError> {
     let mut tx = begin_change(module, caller).await?;
     let before = hold(module, &mut tx, kind, code, expected_version).await?;
+    if before.source == PayItemSource::Contract {
+        return Err(contract_item());
+    }
     if before.source == PayItemSource::Ready {
         return Err(conflict(
             "Every company has this item. Switch it off instead.",
@@ -531,12 +548,9 @@ async fn hold(
         lock_names(tx, &[code]).await?;
     }
     let item = item(module, tx, kind, code).await?;
-    if item.source == PayItemSource::Contract {
-        return Err(conflict(
-            "This allowance belongs to the contract and is changed there.",
-            "code",
-            "CONTRACT_ITEM",
-        ));
+    // BASIC and OTHER take no change at all, so that is said before the version.
+    if item.source == PayItemSource::Contract && !is_housing(&item) {
+        return Err(contract_item());
     }
     if item.joined_into.is_some() {
         return Err(is_joined("code"));
@@ -549,6 +563,54 @@ async fn hold(
         ));
     }
     Ok(item)
+}
+
+fn contract_item() -> AppError {
+    conflict(
+        "This allowance belongs to the contract and is changed there.",
+        "code",
+        "CONTRACT_ITEM",
+    )
+}
+
+fn is_housing(item: &PayItem) -> bool {
+    item.source == PayItemSource::Contract && item.code == HOUSING
+}
+
+/// Nothing but the description differs. What a page sends that saves every field may be sent along.
+fn only_describes(item: &PayItem, patch: &PayItemPatch) -> bool {
+    let same = |sent: &Option<String>, has: Option<&str>| {
+        sent.as_deref()
+            .is_none_or(|sent| clean(sent) == clean(has.unwrap_or_default()))
+    };
+    same(&patch.name_ar, Some(&item.name_ar))
+        && same(&patch.name_en, item.name_en.as_deref())
+        && patch.stopped != Some(true)
+        && patch.legal_basis.is_none()
+        && patch.legal_basis_note.is_none()
+}
+
+/// The company's description of housing, on its setting (0134): housing has no row of its own.
+async fn describe_housing(
+    tx: &mut TenantTx,
+    before: &PayItem,
+    wanted: &Wanted,
+) -> Result<bool, AppError> {
+    if !wanted.differs {
+        return Ok(false);
+    }
+    sqlx::query(
+        "INSERT INTO payroll_item_settings (tenant_id, item_kind, item_code, description) VALUES ($1, $2, $3, $4) \
+         ON CONFLICT ON CONSTRAINT payroll_item_settings_scope DO UPDATE SET description = EXCLUDED.description",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(before.kind.as_db())
+    .bind(&before.code)
+    .bind(&wanted.description)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("describe housing"))?;
+    Ok(true)
 }
 
 /// The state and the description after a change.
@@ -786,10 +848,9 @@ fn used() -> AppError {
 
 /// 409 when another allowance than `own` has this name, with or without the Arabic article.
 fn refuse_taken(items: &[PayItem], own: Option<&str>, name_ar: &str) -> Result<(), AppError> {
-    let key = allowance_key(name_ar);
-    let taken = items
-        .iter()
-        .any(|item| Some(item.code.as_str()) != own && allowance_key(&item.name_ar) == key);
+    let taken = items.iter().any(|item| {
+        Some(item.code.as_str()) != own && is_same_allowance(&item.code, &item.name_ar, name_ar)
+    });
     if taken { Err(name_taken()) } else { Ok(()) }
 }
 
@@ -854,6 +915,10 @@ async fn write_audit(
 /// The id of the item's row.
 async fn id_of(tx: &mut TenantTx, item: &PayItem) -> Result<Uuid, AppError> {
     let query = match (item.kind, item.source) {
+        (PayItemKind::Allowance, PayItemSource::Contract) => sqlx::query_scalar(
+            "SELECT id FROM payroll_item_settings WHERE tenant_id = $1 AND item_kind = 'ALLOWANCE' AND item_code = $2 \
+             AND pay_group_id IS NULL AND $3::text IS NULL",
+        ),
         (PayItemKind::Allowance, _) => sqlx::query_scalar(
             "SELECT id FROM payroll_allowances WHERE tenant_id = $1 AND code = $2 AND $3::text IS NULL",
         ),
@@ -937,6 +1002,11 @@ fn blank(kind: PayItemKind, source: PayItemSource, code: &str, name_ar: &str) ->
         }
         _ => PayItemSection::Fixed,
     };
+    let about = match components::ready_allowance(code) {
+        Some(ready) if kind == PayItemKind::Allowance => Some((ready.about_ar, ready.about_en)),
+        None if kind == PayItemKind::Allowance && code == HOUSING => Some(ABOUT_HOUSING),
+        _ => None,
+    };
     PayItem {
         kind,
         code: code.to_owned(),
@@ -945,6 +1015,8 @@ fn blank(kind: PayItemKind, source: PayItemSource, code: &str, name_ar: &str) ->
         name_ar: name_ar.to_owned(),
         name_en: None,
         description: None,
+        ready_description_ar: about.map(|(ar, _)| ar.to_owned()),
+        ready_description_en: about.map(|(_, en)| en.to_owned()),
         calculation: PayItemCalculation::FixedAmount,
         stopped_at: None,
         version: 0,
@@ -968,6 +1040,34 @@ struct AllowanceRow {
     version: i32,
     use_count: i64,
     employee_count: i64,
+}
+
+/// The order of the fixed allowances.
+const FIRST_ITEMS: [&str; 4] = ["BASIC", "TRANSPORT", HOUSING, "COMMISSION_ALLOWANCE"];
+
+/// Since when an item that starts off is off: since the company has payroll. Now, before its first pay group.
+async fn since_the_start(tx: &mut TenantTx) -> Result<Timestamp, AppError> {
+    sqlx::query_scalar(
+        "SELECT COALESCE(min(created_at), now()) FROM payroll_pay_groups WHERE tenant_id = $1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_one(&mut **tx)
+    .await
+    .map(Timestamp::from_datetime)
+    .map_err(query_failed("read since when payroll is there"))
+}
+
+/// (description, version) of the company's setting of housing.
+async fn housing_setting(tx: &mut TenantTx) -> Result<Option<(Option<String>, i32)>, AppError> {
+    sqlx::query_as(
+        "SELECT description, version FROM payroll_item_settings \
+         WHERE tenant_id = $1 AND item_kind = 'ALLOWANCE' AND item_code = $2 AND pay_group_id IS NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(HOUSING)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read the description of housing"))
 }
 
 async fn allowances(tx: &mut TenantTx, today: NaiveDate) -> Result<Vec<PayItem>, AppError> {
@@ -1020,6 +1120,11 @@ async fn allowances(tx: &mut TenantTx, today: NaiveDate) -> Result<Vec<PayItem>,
             items.push(PayItem {
                 name_en: Some(ready.name_en.to_owned()),
                 employee_count: Some(0),
+                stopped_at: if ready.starts_off {
+                    Some(since_the_start(tx).await?)
+                } else {
+                    None
+                },
                 ..blank(kind, PayItemSource::Ready, ready.code, ready.name_ar)
             });
         }
@@ -1028,6 +1133,19 @@ async fn allowances(tx: &mut TenantTx, today: NaiveDate) -> Result<Vec<PayItem>,
         own.into_iter()
             .map(|row| to_item(row, PayItemSource::Company)),
     );
+    if let Some(housing) = items.iter_mut().find(|item| item.code == HOUSING)
+        && let Some((description, version)) = housing_setting(tx).await?
+    {
+        housing.description = description;
+        housing.version = version;
+    }
+    // As the first card of the page shows them.
+    items.sort_by_key(|item| {
+        FIRST_ITEMS
+            .iter()
+            .position(|code| *code == item.code)
+            .unwrap_or(FIRST_ITEMS.len())
+    });
     // A ready allowance nobody touched has no row, and may have a formula.
     let stated = item_rules::stated(tx).await?;
     for item in &mut items {
