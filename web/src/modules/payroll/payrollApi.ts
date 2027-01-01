@@ -11,6 +11,8 @@ import type {
   FormulaCheckInput,
   PayComponent,
   PayComponentInput,
+  AttendanceItem,
+  AttendanceItemInput,
   PayItemInput,
   PayItemKind,
   PayItemPatch,
@@ -34,6 +36,9 @@ import type {
   RunTableInput,
   TicketCostInput,
   TicketPolicyInput,
+  TripCandidateQuery,
+  TripPolicyInput,
+  TripPolicyUpdate,
   WpsFile,
   WpsFileInput,
 } from './payrollTypes';
@@ -230,11 +235,32 @@ export const payrollApi = {
   /** What is wrong with a formula, without saving it. */
   checkFormula: (client: ApiClient, kind: PayItemKind, code: string, body: FormulaCheckInput) =>
     client.POST('/v1/payroll/pay-items/{kind}/{code}/formula-check', { params: { path: { kind, code } }, body }),
+  /** The deductions attendance and leave work out, as they are for the company or one pay group (T-0280 S3d). Needs `payroll.run.read`. */
+  attendanceItems: (client: ApiClient, payGroupId: string | null) => client.GET('/v1/payroll/attendance-items', { params: { query: { pay_group_id: payGroupId ?? undefined } } }),
+  /** Replaces what the company, or the pay group, states about one of them. */
+  setAttendanceItem: (client: ApiClient, code: string, payGroupId: string | null, body: AttendanceItemInput) =>
+    client.PUT('/v1/payroll/attendance-items/{code}', { params: { path: { code }, query: { pay_group_id: payGroupId ?? undefined } }, body }),
+  checkAttendanceBase: (client: ApiClient, code: string, base: AttendanceItem['base']) =>
+    client.POST('/v1/payroll/attendance-items/{code}/base-check', { params: { path: { code } }, body: { base } }),
   /** The annual ticket policy with the cost per nationality (T-0282). */
   ticketPolicy: (client: ApiClient) => client.GET('/v1/payroll/ticket-policy'),
   setTicketPolicy: (client: ApiClient, body: TicketPolicyInput) => client.PUT('/v1/payroll/ticket-policy', { body }),
   setTicketCost: (client: ApiClient, nationality: string, body: TicketCostInput) =>
     client.PUT('/v1/payroll/ticket-policy/costs/{nationality}', { params: { path: { nationality } }, body }),
+  /** The business trip policies with their destinations and how many employees each has (T-0283). */
+  tripPolicies: (client: ApiClient) => client.GET('/v1/payroll/trip-policies'),
+  /** One of them, with the names of its employees. */
+  tripPolicy: (client: ApiClient, policyId: string) => client.GET('/v1/payroll/trip-policies/{policy_id}', { params: { path: { policy_id: policyId } } }),
+  addTripPolicy: (client: ApiClient, body: TripPolicyInput) => client.POST('/v1/payroll/trip-policies', { body }),
+  /** The whole policy: what is not sent is removed. */
+  replaceTripPolicy: (client: ApiClient, policyId: string, body: TripPolicyUpdate) =>
+    client.PUT('/v1/payroll/trip-policies/{policy_id}', { params: { path: { policy_id: policyId } }, body }),
+  deleteTripPolicy: (client: ApiClient, policyId: string, expectedVersion: number) =>
+    client.DELETE('/v1/payroll/trip-policies/{policy_id}', { params: { path: { policy_id: policyId }, query: { expected_version: expectedVersion } } }),
+  /** Who can be chosen for a trip policy, and who has another one. */
+  tripCandidates: (client: ApiClient, query: TripCandidateQuery) => client.GET('/v1/payroll/trip-policies/candidates', { params: { query } }),
+  tripCities: (client: ApiClient) => client.GET('/v1/payroll/trip-cities'),
+  addTripCity: (client: ApiClient, name: string) => client.POST('/v1/payroll/trip-cities', { body: { name } }),
   /** What joining `code` into `into` would do now; its `check` goes back with {@link joinNames}. */
   previewNameJoin: (client: ApiClient, code: string, into: string) =>
     client.GET('/v1/payroll/company-entry-names/{code}/join', { params: { path: { code }, query: { into } } }),

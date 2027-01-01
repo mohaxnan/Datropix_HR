@@ -386,8 +386,8 @@ way HOUSING is worked out is set here (next section).
 - **One setting, two levels.** `payroll_item_settings`: one row per item and scope (company = `pay_group_id` NULL, or a pay group, which wins, value by
   value) with switch, payment way, way of working out and formula, under one `version`. No row = built in: on, IN_RUN, FIXED_AMOUNT, so a company that
   exists is paid as before. The company's switch is `stopped_at` of the item (one truth); a trigger raises the version of this row with it.
-- **Only what has an effect can be chosen** (`offered_…`, 400 NOT_OFFERED): FORMULA for an allowance of the list and for HOUSING of the contract. Not yet: a switch per pay group, another
-  payment way, formulas of additions. Deductions of attendance and leave: next section.
+- **Only what has an effect can be chosen** (`offered_…`, 400 NOT_OFFERED): FORMULA for an allowance of the list and for HOUSING of the contract; OUTSIDE_RUN and BOTH for an addition (next section). Not yet: a switch per pay group,
+  formulas of additions. Deductions of attendance and leave: next section.
 - **The engine** (`formula`) knows no database: parts → tree (`read`, every problem with its place) → exact fractions (`exact`, `work`) → one rounding at the
   end (`work_out_line`). Only the branch an IF takes is worked out; AND and OR stop where the answer is known. At most 400 parts and depth 12 (`Limits`). `sentence` reads it out in both languages.
 - **Items are named by `code`**, not by an id: a ready allowance nobody touched and the allowances of the contract have no row, and a code never
@@ -415,6 +415,17 @@ way HOUSING is worked out is set here (next section).
 - Lock order: allowance codes, open runs, the item, the setting.
 - Not built: the payslip PDF does not print the rule; the salary page shows the amount entered, not the result.
 
+## An addition in the run or outside it (src/entry_ways.rs, T-0280 S3f, migration 0138)
+- **The item** has one way or both with a default (`payment_way`, `default_payment_way` of its setting), for the company or a pay group; the group's pair wins as a whole. Built in: in the
+  run. The rule on ways and default is the one of the loan types (`loans::types::chosen_ways`). Allowances and deductions: in the run only.
+- **The entry** keeps its own `payment_way`. New without one: the default in force for the run's pay group, also from a file. A way the item does not have: 409 `payment_way`
+  PAYMENT_WAY_NOT_ALLOWED. A later change of the setting moves no entry and marks no run; only a change of the entry's way or item is checked again.
+- **Outside the run** = recorded, in nothing that is calculated: `runs::months_of` leaves it out, which the run and the corrections both use. So it is not in a line, gross, net, the bank file,
+  the cost, the reports, the half-wage limit, the wage of the social insurance or of the end of service. It is in `facts.outside_run`, `RunColumns.outside_run`, the summary and the
+  Excel table (column OUTSIDE_RUN and a note). Nowhere does it say that it was paid: nobody records that yet.
+- A new reader of `payroll_run_entries` that adds amounts must leave OUTSIDE_RUN out.
+- **Ready additions** (`entry_names::READY_ADDITIONS`): codes `ADD_READY_…`, which no company can have. A company that has one of these names as its own keeps it, and is not offered the ready one.
+
 ## What a day or an hour taken off is priced from (src/attendance_items.rs, src/item_base.rs, T-0280 S3d, migration 0135)
 `GET /v1/payroll/attendance-items` (`?pay_group_id=`), `PUT …/{code}`, `POST …/{code}/base-check`. Unpaid leave, sick days below full pay, absence, lateness, early leave, short hours.
 - **Frame and base.** The frame belongs to the program (`item_base::frame`), the company or a pay group writes the base: full wage, basic salary, allowances in use. Stored is the WHOLE
@@ -440,6 +451,14 @@ cost per nationality (`payroll_ticket_costs`).
 - `GET` lists every nationality of an active employee and every one with a cost, with the number of employees. No cost = null, never 0.
 - `PUT` saves the policy, `PUT …/costs/{nationality}` one cost. A cost can come before the policy: `pays` is null until it is chosen.
 - One version for both (409 STALE_VERSION); 0 = nothing was ever saved. Without family 0 members are stored.
+
+## The business trip policies (src/trip_policies.rs, T-0283, migration 0136)
+`/v1/payroll/trip-policies` and `/v1/payroll/trip-cities` (read `payroll.run.read`, change and list of candidates `payroll.component.manage`).
+- **Stored only**, as the ticket policy. T-0270 is the large model of trips. PER_DAY / PER_NIGHT says how days of stay will be counted; no total changes by it.
+- A policy is saved whole, with destinations and employees under one version (409 STALE_VERSION). `total` of a destination = its three amounts added.
+- One trip policy per employee: 409 IN_OTHER_POLICY at `employee_ids[n]`; `GET …/candidates` names the other policy. Only active employees can be added;
+  whoever leaves stays until he is taken out.
+- One change of policies and cities per company at a time (advisory lock). Cities are added and listed, not renamed or deleted.
 
 ## The company's names, put in order (src/company_names.rs, T-0170, migration 0044)
 `GET /v1/payroll/company-entry-names` and `PATCH …/{code}` (`payroll.run.manage`): rename, stop, use again; never delete.

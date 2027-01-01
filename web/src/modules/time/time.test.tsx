@@ -2,7 +2,7 @@ import { addDays, todayCivilDate } from '@datropix/date-utils';
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Screen flows with many mocked calls: more than the 5 s default on a busy machine.
 vi.setConfig({ testTimeout: 15_000 });
@@ -66,6 +66,8 @@ function mockApi(extra: RequestHandler[] = []) {
 function withSession(ui: ReactNode) {
   return <SessionProvider>{ui}</SessionProvider>;
 }
+
+afterEach(() => vi.useRealTimers());
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/');
@@ -186,6 +188,8 @@ describe('Daily attendance', () => {
   });
 
   it('shows today live from the punches so far', async () => {
+    // At noon in Riyadh: a minute after midnight, the punch of a minute ago is of yesterday.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${todayCivilDate()}T12:00:00+03:00`) });
     const { client, db } = mockApi();
     const employee = db.employees[0]!;
     db.punches.push({

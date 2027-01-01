@@ -5,6 +5,7 @@ import { isolated } from '../../formula/formulaModel';
 import type { PayItem } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { useItemName } from './itemName';
+import { isAttendanceItem } from './itemPaths';
 
 /** What stands in the way, said in the open dialog. */
 export function Alert({ children, tone = 'warning' }: { children: ReactNode; tone?: 'warning' | 'danger' }) {
@@ -29,7 +30,7 @@ export function useTrouble(refused: Readonly<Record<string, string>>, items: rea
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const users = inFormulaOf(failure);
-  const named = items.filter(({ code }) => users?.includes(code)).map((item) => `«${isolated(nameOf(item))}»`);
+  const named = [...items.filter(({ code }) => users?.includes(code)).map(nameOf), ...(users ?? []).filter(isAttendanceItem).map((code) => t(`line.${code}`))].map((name) => `«${isolated(name)}»`);
   const refusal = failure?.details.map(({ code }) => refused[code]).find(Boolean);
   const own = users
     ? named.length > 0

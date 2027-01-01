@@ -98,7 +98,7 @@ describe('housing, when the formula gives less than the contract', () => {
     const { run, slip, client } = await setup(DOUBLE, 'HOUSING');
     renderScreen(<PayslipPage runId={run.id} employeeId={slip.employee_id} />, { client, permissions: ALL });
     await screen.findByText('حُسب بالمعادلة');
-    expect(document.querySelector('[data-raised]')).toBeNull();
+    expect(document.querySelector('[data-limited]')).toBeNull();
   });
 });
 
