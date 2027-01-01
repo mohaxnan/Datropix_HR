@@ -20,6 +20,7 @@ import type { Loan, LoanStage, LoanSummary } from './loanTypes';
 import { MissingConsentLine } from './MissingConsent';
 import { LOANS_PATHS } from './paths';
 import { RequestLoanDialog } from './RequestLoanDialog';
+import { useLoanTypeName } from './useLoanTypeName';
 import { useLoansTranslation } from './useLoansTranslation';
 
 type Filter = 'ALL' | LoanStage;
@@ -74,6 +75,7 @@ function LoansTable({
   withEmployee: boolean;
 }) {
   const { t } = useLoansTranslation();
+  const typeName = useLoanTypeName();
   const monthLabel = useMonthLabel();
   const directory = useEmployeeDirectory();
   return (
@@ -97,12 +99,12 @@ function LoansTable({
               <tr key={loan.id} className="border-t border-border">
                 <th scope="row" className={thClasses}>
                   <Link href={LOANS_PATHS.loan(loan.id)} className="text-primary underline-offset-4 hover:underline">
-                    {withEmployee ? directory.name(loan.employee_id) || t('common.unknownEmployee') : t(`kind.${loan.kind}`)}
+                    {withEmployee ? directory.name(loan.employee_id) || t('common.unknownEmployee') : typeName(loan)}
                   </Link>
                   <span className="block text-xs text-muted-foreground">
                     {withEmployee ? (
                       <>
-                        {t(`kind.${loan.kind}`)}
+                        {typeName(loan)}
                         {employee ? (
                           <>
                             {' · '}

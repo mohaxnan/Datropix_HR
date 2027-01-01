@@ -3,7 +3,7 @@ import { toLatinDigits } from '@/lib/digits';
 import { shiftMonth } from '@/modules/leave/leaveModel';
 import { parseSar } from '@/modules/payroll/payrollModel';
 import { PERMISSION } from '@/lib/permissions';
-import type { CorrectDisbursementInput, DisburseInput, Loan, LoanInput, LoanInstallment, LoanKind, PayoutMethod, PlanInput, SettleEffect, SettleInput } from './loanTypes';
+import type { CorrectDisbursementInput, DisburseInput, EligibilityCheck, Loan, LoanInput, LoanInstallment, LoanKind, PayoutMethod, PlanInput, SettleEffect, SettleInput } from './loanTypes';
 
 /**
  * Loan rules on the web side: the installment plan preview (the server builds the real one the same
@@ -28,6 +28,8 @@ export function installmentPlan(principal: number, count: number, firstMonth: st
 
 export interface LoanFormValues {
   employee_id: string;
+  /** The type that is asked for (`/v1/loan-types`) and the rule it follows; they go together. */
+  loan_type_id: string;
   kind: LoanKind;
   amount: string;
   installments: string;
@@ -35,7 +37,7 @@ export interface LoanFormValues {
   note: string;
 }
 
-export const EMPTY_LOAN_FORM: LoanFormValues = { employee_id: '', kind: 'LOAN', amount: '', installments: '', first_month: '', note: '' };
+export const EMPTY_LOAN_FORM: LoanFormValues = { employee_id: '', loan_type_id: '', kind: 'LOAN', amount: '', installments: '', first_month: '', note: '' };
 export const NOTE_MAX = 500;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -59,6 +61,7 @@ export function validateLoan(
 ): { errors: LoanFormErrors; body?: LoanInput } {
   const errors: LoanFormErrors = {};
   if (onBehalf && !values.employee_id) errors.employee_id = 'form.required';
+  if (!values.loan_type_id) errors.loan_type_id = 'form.required';
   const amount = values.amount.trim() ? parseSar(values.amount) : null;
   if (!values.amount.trim()) errors.amount = 'form.required';
   else if (amount === null || amount < MIN_PRINCIPAL || amount > MAX_PRINCIPAL) errors.amount = 'request.error.amount';
@@ -74,6 +77,7 @@ export function validateLoan(
   if (Object.keys(errors).length > 0 || amount === null || count === null) return { errors };
   const body: LoanInput = {
     kind: values.kind,
+    loan_type_id: values.loan_type_id,
     principal: amount,
     installment_count: count,
     first_month: values.first_month,
@@ -81,6 +85,31 @@ export function validateLoan(
   };
   if (onBehalf) body.employee_id = values.employee_id;
   return { errors, body };
+}
+
+/** The policy's rules about the whole request (409 `eligibility`), each with its sentence `request.policy.*`. */
+const POLICY_RULES: readonly string[] = ['SERVICE_MONTHS', 'ONE_ACTIVE', 'PROBATION'];
+
+/**
+ * Why the server did not take a request, for its type and for the company's loan policy: texts at the fields, and the rules
+ * that belong to none. `checks` = the lines of the preview; those about the wage are missing for who may not see it.
+ */
+export function requestRefusal({ details }: Pick<ApiFailure, 'details'>, checks: readonly Pick<EligibilityCheck, 'code' | 'outcome' | 'limit'>[] = []): { fields: LoanFormErrors; rules: string[] } {
+  const fields: LoanFormErrors = {};
+  const failed = (code: EligibilityCheck['code']) => checks.find((check) => check.code === code && check.outcome === 'FAIL');
+  for (const { field, code } of details) {
+    if (field === 'loan_type_id') fields.loan_type_id = code === 'TYPE_STOPPED' ? 'request.error.typeStopped' : 'request.error.typeGone';
+    else if (field === 'kind') fields.loan_type_id = 'request.error.typeChanged';
+    else if (code === 'ADVANCE_DISABLED') fields.loan_type_id = 'request.policy.ADVANCE_DISABLED';
+    else if (field === 'installment_count' && code === 'ABOVE_MAX') fields.installments = 'request.policy.MAX_INSTALLMENTS';
+    else if (field === 'principal' && code === 'BELOW_MIN') fields.amount = 'request.policy.MIN_AMOUNT';
+    else if (field === 'principal' && code === 'ABOVE_MAX') {
+      const wages = failed('MAX_WAGE_MULTIPLE');
+      // A limit of 0: the policy counts the basic wage, and the contract has none (q998-6).
+      fields.amount = wages?.limit === 0 ? 'request.policy.WAGE_ZERO' : wages ? 'request.policy.MAX_WAGE_MULTIPLE' : failed('MAX_AMOUNT') ? 'request.policy.MAX_AMOUNT' : 'request.policy.ABOVE';
+    }
+  }
+  return { fields, rules: details.filter(({ field, code }) => field === 'eligibility' && POLICY_RULES.includes(code)).map(({ code }) => `request.policy.${code}`) };
 }
 
 /** The share of the principal already repaid, 0–100 (whole percent, rounded down). */

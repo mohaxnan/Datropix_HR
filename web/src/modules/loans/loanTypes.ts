@@ -18,6 +18,13 @@ export type UndoLoanSkipInput = Schemas['UndoLoanSkipInput'];
 export type ChangeLoanMonthAmountInput = Schemas['ChangeLoanMonthAmountInput'];
 export type LoanInstallment = Schemas['LoanInstallment'];
 export type LoanKind = Schemas['LoanKind'];
+/** The company's types (T-0279 S4). */
+export type LoanType = Schemas['LoanType'];
+export type LoanTypeRef = Schemas['LoanTypeRef'];
+export type LoanTypeList = Schemas['LoanTypeList'];
+export type LoanTypeInput = Schemas['LoanTypeInput'];
+export type LoanTypePatch = Schemas['LoanTypePatch'];
+export type LoanPayoutWay = Schemas['LoanPayoutWay'];
 export type LoanStage = Schemas['LoanStage'];
 export type LoanSummary = Schemas['LoanSummary'];
 export type InstallmentState = Schemas['InstallmentState'];

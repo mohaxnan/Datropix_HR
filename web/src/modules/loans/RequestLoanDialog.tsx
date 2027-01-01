@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
+import { Button } from '@/components/ui/button';
 import { useTodayCivilDate } from '@/lib/date';
 import { FormDialog, usePick } from '@/modules/approvals/approvalsUi';
 import type { DirectoryEmployee } from '@/modules/people/employeeDirectory';
@@ -19,16 +20,17 @@ import {
   installmentsText,
   parseCount,
   payrollConflictKey,
+  requestRefusal,
   validateLoan,
 } from './loansModel';
 import { Money, useMonthLabel } from './loansUi';
 import { ConsentQuestion } from './LoanConsent';
-import type { Loan, LoanKind, LoanPreview } from './loanTypes';
+import type { EligibilityCheck, Loan, LoanPreview } from './loanTypes';
+import { useLoanTypeName } from './useLoanTypeName';
 import { useLoansTranslation } from './useLoansTranslation';
 
 const SERVER_FIELD: Record<string, keyof LoanFormValues> = {
   employee_id: 'employee_id',
-  kind: 'kind',
   principal: 'amount',
   installment_count: 'installments',
   first_month: 'first_month',
@@ -50,7 +52,7 @@ const SERVER_CODE: Record<string, string> = {
 const PREVIEW_DELAY_MS = 500;
 
 /**
- * Request a loan or a salary advance: amount (SAR), number of monthly installments, first month,
+ * Request a loan of one of the company's types that are offered: amount (SAR), number of monthly installments, first month,
  * note — with the installment plan shown as it is typed. `onBehalf` = HR files for an employee.
  * The request goes to approval at once (PENDING). When it takes more of the wage than the limit, the employee reads how
  * much and may give his consent: it belongs to exactly these values, and only his own request carries it (T-0228).
@@ -75,36 +77,45 @@ export function RequestLoanDialog({
   const directory = useEmployeeDirectory({ activeOnly: true });
   const pick = usePick();
   const employeeName = employee ? pick(employee.full_name_ar, employee.full_name_en) : '';
-  const [values, setValues] = useState<LoanFormValues>(() => ({ ...EMPTY_LOAN_FORM, first_month: currentMonth, employee_id: employee?.id ?? '' }));
+  const typeName = useLoanTypeName();
+  const types = useApiLoad(() => loansApi.types(client), [client]);
+  const [typed, setTyped] = useState<LoanFormValues>(() => ({ ...EMPTY_LOAN_FORM, first_month: currentMonth, employee_id: employee?.id ?? '' }));
+  /** null = the first type on offer; '' = the chosen one is not taken any more, and he picks again. */
+  const [picked, setPicked] = useState<string | null>(null);
+  const offered = types.state.status === 'ready' ? types.state.data.items.filter((type) => type.offered) : [];
+  const type = picked === null ? offered[0] : offered.find(({ id }) => id === picked);
+  const values: LoanFormValues = { ...typed, loan_type_id: type?.id ?? '', kind: type?.kind ?? 'LOAN' };
   const [errors, setErrors] = useState<LoanFormErrors>({});
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   /** A refusal from payroll (T-0164) said in words: PAYROLL_BUSY / LOCKED_MONTH. */
   const [conflict, setConflict] = useState<string | null>(null);
+  /** The rules of the loan policy that stand against the request as a whole. */
+  const [rules, setRules] = useState<string[]>([]);
 
-  const set = (key: keyof LoanFormValues, value: string) => setValues((current) => ({ ...current, [key]: value }));
+  const set = (key: keyof LoanFormValues, value: string) => setTyped((current) => ({ ...current, [key]: value }));
   const amount = parseSar(values.amount);
   const count = parseCount(installmentsText(values));
   const plan =
     amount && count && count <= MAX_INSTALLMENTS && /^\d{4}-\d{2}$/.test(values.first_month) ? installmentPlan(amount, count, values.first_month) : [];
 
-  const typed = validateLoan(values, { onBehalf, currentMonth }).body;
-  const key = typed ? JSON.stringify(typed) : null;
+  const body = validateLoan(values, { onBehalf, currentMonth }).body;
+  const key = body ? JSON.stringify(body) : null;
   const [preview, setPreview] = useState<{ key: string; data: LoanPreview } | null>(null);
   const [agreedTo, setAgreedTo] = useState<string | null>(null);
   const shown = preview && preview.key === key && preview.data.consent_required ? preview.data : null;
-  const asked = useRef({ client, typed });
+  const asked = useRef({ client, body });
   useEffect(() => {
-    asked.current = { client, typed };
+    asked.current = { client, body };
   });
   useEffect(() => {
     if (!key) return;
     let active = true;
     const timer = window.setTimeout(() => {
-      const { client: api, typed: body } = asked.current;
-      if (!body) return;
+      const { client: api, body: now } = asked.current;
+      if (!now) return;
       // A refusal here is said when the request is sent.
-      void callApi(() => loansApi.preview(api, body)).then((outcome) => {
+      void callApi(() => loansApi.preview(api, now)).then((outcome) => {
         if (active && outcome.ok) setPreview({ key, data: outcome.data });
       });
     }, PREVIEW_DELAY_MS);
@@ -121,6 +132,7 @@ export function RequestLoanDialog({
     setSaving(true);
     setFailure(null);
     setConflict(null);
+    setRules([]);
     let needed = preview?.key === key ? preview.data : null;
     if (!needed) {
       // Never sent before he could read that his consent is asked for.
@@ -144,19 +156,30 @@ export function RequestLoanDialog({
       onCreated(outcome.data);
       return false;
     }
-    return refused(outcome.failure);
+    return refused(outcome.failure, needed.checks);
   }
 
-  function refused(problem: ApiFailure): boolean {
-    const fields: LoanFormErrors = {};
+  /** The type is not taken any more: the list is read again, and nothing else is picked for him. */
+  async function pickAgain() {
+    setPicked('');
+    const now = await callApi(() => loansApi.types(client));
+    if (now.ok) types.setData(now.data);
+  }
+
+  function refused(problem: ApiFailure, checks?: readonly EligibilityCheck[]): boolean {
+    const policy = requestRefusal(problem, checks);
+    const fields: LoanFormErrors = { ...policy.fields };
+    if (fields.loan_type_id) void pickAgain();
+    setRules(policy.rules);
     for (const detail of problem.details) {
       const field = SERVER_FIELD[detail.field] ?? (detail.code === 'NOT_LINKED' ? 'amount' : undefined);
-      if (field) fields[field] = SERVER_CODE[detail.code] ?? 'form.invalid';
+      if (field && !fields[field]) fields[field] = SERVER_CODE[detail.code] ?? 'form.invalid';
     }
     if (Object.keys(fields).length > 0) {
       setErrors(fields);
       return true;
     }
+    if (policy.rules.length > 0) return false;
     const conflictKey = payrollConflictKey(problem);
     if (conflictKey) setConflict(conflictKey);
     else setFailure(problem);
@@ -173,10 +196,11 @@ export function RequestLoanDialog({
       description={t('request.hint')}
       saving={saving}
       failure={failure}
-      hasErrors={Object.keys(errors).length > 0}
+      hasErrors={Object.values(errors).some(Boolean)}
       onClose={onClose}
       onSubmit={submit}
       submitLabel={t('request.submit')}
+      submitDisabled={types.state.status !== 'ready' || offered.length === 0}
     >
       {onBehalf ? (
         <Field label={t('request.employee')} required error={err('employee_id')}>
@@ -195,14 +219,37 @@ export function RequestLoanDialog({
           }
         </Field>
       ) : null}
-      <Field label={t('request.kind')} hint={t(`kindHint.${values.kind}`)} required error={err('kind')}>
+      <Field label={t('request.kind')} hint={type ? (type.description ?? t(`kindHint.${type.kind}`)) : undefined} required error={err('loan_type_id')}>
         {(control) => (
-          <Select {...control} name="kind" value={values.kind} onChange={(event) => set('kind', event.target.value as LoanKind)}>
-            <option value="LOAN">{t('kind.LOAN')}</option>
-            <option value="ADVANCE">{t('kind.ADVANCE')}</option>
+          <Select
+            {...control}
+            name="loan_type"
+            disabled={offered.length === 0}
+            value={type?.id ?? ''}
+            onChange={(event) => {
+              setPicked(event.target.value);
+              setErrors((before) => ({ ...before, loan_type_id: undefined }));
+            }}
+          >
+            {type ? null : <option value="">{t(types.state.status === 'loading' ? 'request.typesLoading' : 'request.pickType')}</option>}
+            {offered.map((one) => (
+              <option key={one.id} value={one.id}>
+                {typeName({ loan_type: one, kind: one.kind })}
+              </option>
+            ))}
           </Select>
         )}
       </Field>
+      {types.state.status === 'failed' ? (
+        <InlineMessage tone="warning" role="alert">
+          <p>{t('request.typesFailed')}</p>
+          <Button type="button" size="sm" variant="outline" className="mt-2 max-sm:h-11" onClick={types.reload}>
+            {t('request.typesRetry')}
+          </Button>
+        </InlineMessage>
+      ) : types.state.status === 'ready' && offered.length === 0 ? (
+        <InlineMessage role="status">{t('request.typesNone')}</InlineMessage>
+      ) : null}
       <Field label={t('request.amount')} required error={err('amount')}>
         {(control) => <Input {...control} name="amount" inputMode="decimal" dir="ltr" value={values.amount} onChange={(event) => set('amount', event.target.value)} />}
       </Field>
@@ -248,6 +295,16 @@ export function RequestLoanDialog({
           <ConsentQuestion preview={shown} own={!onBehalf} agreed={agreedTo === key} onAgree={(agreed) => setAgreedTo(agreed ? key : null)} />
         ) : null}
       </div>
+      {rules.length > 0 ? (
+        <InlineMessage tone="danger" role="alert">
+          <p>{t('request.policy.title')}</p>
+          <ul className="mt-1 flex list-disc flex-col gap-1 ps-5">
+            {rules.map((rule) => (
+              <li key={rule}>{t(rule)}</li>
+            ))}
+          </ul>
+        </InlineMessage>
+      ) : null}
       {conflict ? (
         <InlineMessage tone="warning" role="alert">
           {t(conflict)}

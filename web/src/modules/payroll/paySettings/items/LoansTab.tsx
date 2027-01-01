@@ -8,25 +8,22 @@ import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import type { ApiFailure } from '@/lib/apiResult';
 import { useAdminTranslation } from '@/lib/useAdminTranslation';
-import { cn } from '@/lib/utils';
 import { CheckboxField } from '@/modules/approvals/approvalsUi';
 import { useLeaveGuard } from '@/modules/people/drafts/useLeaveGuard';
 import { formatSettingValue } from '@/modules/settings/SettingControl';
 import { SettingsHistory } from '@/modules/settings/SettingsHistory';
-import { errorsByKey, i18nKeyOf, type SettingView } from '@/modules/settings/settingsModel';
+import { CHOICES, errorsByKey, i18nKeyOf, type SettingView } from '@/modules/settings/settingsModel';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { FactStrips, SettingsCard } from '../SettingsHead';
 import { saveSettings, useCompanySettings } from './companySettings';
-import { ItemsTable, RowSwitch } from './itemsUi';
-import { loanNames } from './lineNames';
+import { LoanTypes } from './LoanTypes';
 import { ADVANCE_KEY, checkPolicy, LOAN_FIELDS, REACHES_RUNNING, type LoanDrafts, type LoanField, type LoanKey, savedText } from './loanPolicy';
-import { SettingSwitchDialog } from './SettingSwitchDialog';
 
-/** The two rules that stand over the table; the others have a card of their own. */
-const MAIN: readonly LoanKey[] = ['loans.max_wage_multiple', 'loans.one_active'];
+/** The rules that stand over the table; the others have a card of their own. */
+const MAIN: readonly LoanKey[] = ['loans.max_wage_multiple', 'loans.wage_basis', 'loans.one_active'];
 const HISTORY_KEYS = [...LOAN_FIELDS.map(({ key }) => key as string), ADVANCE_KEY];
 
-/** The rules for new loan requests, and the kinds of loans there are. */
+/** The rules for new loan requests, and the types of loan there are. */
 export function LoansTab() {
   const { t } = usePayrollTranslation();
   const { state, reload, setData } = useCompanySettings();
@@ -191,19 +188,26 @@ function PolicyForm({ fields: asked, settings, onSettings, onTyped }: PartProps 
       );
     }
     const problem = checked ? errors[key] : undefined;
-    const limits = field.kind === 'money' ? { min: formatSettingValue(ta, key, field.min), max: formatSettingValue(ta, key, field.max) } : { min: field.min, max: field.max };
+    const limits = field.kind === 'choice' ? {} : field.kind === 'money' ? { min: formatSettingValue(ta, key, field.min), max: formatSettingValue(ta, key, field.max) } : { min: field.min, max: field.max };
     const error = problem
       ? t(`paySettings.loans.${problem}`, limits)
       : refused[key]
         ? ta(`settings.error.${refused[key]}`, { defaultValue: ta('settings.error.generic') })
         : undefined;
+    const options =
+      field.kind === 'select'
+        ? Array.from({ length: field.max - field.min + 1 }, (_, index) => field.min + index)
+        : field.kind === 'choice'
+          ? (CHOICES[key]?.values ?? [])
+          : null;
+    // The number and the wage it counts stand side by side: the help of the second says what both mean.
     return (
       <div key={key} data-setting={key}>
-        <Field label={label(key)} hint={field.kind === 'select' ? t('paySettings.loans.basis') : ta(`settings.key.${i18nKeyOf(key)}.desc`)} error={error}>
+        <Field label={field.kind === 'choice' ? t('paySettings.loans.wageBasis') : label(key)} hint={field.kind === 'select' ? undefined : ta(`settings.key.${i18nKeyOf(key)}.desc`)} error={error}>
           {(props) =>
-            field.kind === 'select' ? (
+            options ? (
               <Select {...props} name={key} value={String(shown)} disabled={saving} onChange={(event) => type(key, event.target.value)}>
-                {Array.from({ length: field.max - field.min + 1 }, (_, index) => field.min + index).map((value) => (
+                {options.map((value) => (
                   <option key={value} value={value}>
                     {formatSettingValue(ta, key, value)}
                   </option>
@@ -232,8 +236,7 @@ function PolicyForm({ fields: asked, settings, onSettings, onTyped }: PartProps 
     <form ref={form} noValidate onSubmit={(event) => void save(event)} className="flex flex-col gap-4">
       <div className="grid gap-x-6 gap-y-4 md:grid-cols-2">
         {boxes.map(control)}
-        {/* Beside a single field its checkbox stands on the line of the field; under several it stands below them. */}
-        <div className={cn('flex flex-col gap-1', boxes.length === 1 ? 'md:pt-6.5' : 'md:col-span-2')}>{flags}</div>
+        <div className="flex flex-col gap-1 md:col-span-2">{flags}</div>
       </div>
       <div role="status" aria-live="polite" className="empty:hidden">
         {notice ? <InlineMessage tone={notice.tone}>{notice.text}</InlineMessage> : null}
@@ -263,23 +266,11 @@ function PolicyForm({ fields: asked, settings, onSettings, onTyped }: PartProps 
   );
 }
 
-/** The general policy over the two kinds there are. The salary advance can be turned off; a loan cannot. */
+/** The general policy over the types of loan. */
 function LoansCard({ settings, onSettings, onTyped }: PartProps & Typed) {
   const { t } = usePayrollTranslation();
   const { t: ta } = useAdminTranslation();
-  const focusKey = new URLSearchParams(useLocationSearch()).get('focus');
-  const card = useRef<HTMLDivElement>(null);
   const [history, setHistory] = useState(false);
-  const [asking, setAsking] = useState(false);
-  const [done, setDone] = useState<string | null>(null);
-  const advance = settings.find(({ key }) => key === ADVANCE_KEY);
-  const on = advance?.value === true;
-  const name = t('paySettings.loans.kind.ADVANCE');
-
-  useEffect(() => {
-    if (focusKey === ADVANCE_KEY) card.current?.querySelector<HTMLElement>('[role="switch"]')?.focus();
-  }, [focusKey]);
-
   return (
     <SettingsCard
       id="pay-loan-kinds"
@@ -298,50 +289,8 @@ function LoansCard({ settings, onSettings, onTyped }: PartProps & Typed) {
         </h3>
         <PolicyForm fields={LOAN_FIELDS.filter(({ key }) => MAIN.includes(key))} settings={settings} onSettings={onSettings} onTyped={onTyped} />
       </section>
-      <div role="status" aria-live="polite" className="empty:hidden">
-        {done ? <InlineMessage tone="success">{done}</InlineMessage> : null}
-      </div>
-      <div ref={card}>
-        <ItemsTable
-          label={t('paySettings.items.tab.loans')}
-          rows={[
-            { key: 'LOAN', ...loanNames('LOAN'), state: 'on', about: t('paySettings.loans.what.LOAN') },
-            {
-              key: 'ADVANCE',
-              ...loanNames('ADVANCE'),
-              state: advance ? (on ? 'on' : 'off') : 'unknown',
-              about: t('paySettings.loans.what.ADVANCE'),
-              actions: advance?.can_change ? (
-                <RowSwitch
-                  on={on}
-                  label={t('paySettings.items.use', { name })}
-                  onPress={() => {
-                    setDone(null);
-                    setAsking(true);
-                  }}
-                />
-              ) : undefined,
-            },
-          ]}
-        />
-      </div>
+      <LoanTypes settings={settings} onSettings={onSettings} />
       <SettingsHistory open={history} onOpenChange={setHistory} keys={HISTORY_KEYS} />
-      {asking ? (
-        <SettingSwitchDialog
-          title={t(on ? 'paySettings.items.turn.off' : 'paySettings.items.turn.on', { name })}
-          effects={[t(on ? 'paySettings.loans.turnOff' : 'paySettings.loans.turnOn'), t('paySettings.loans.keeps')]}
-          submitLabel={t(on ? 'paySettings.items.turn.offAction' : 'paySettings.items.turn.onAction')}
-          change={{ key: ADVANCE_KEY, value: !on }}
-          seen={settings}
-          onClose={() => setAsking(false)}
-          onFresh={onSettings}
-          onSaved={(fresh) => {
-            onSettings(fresh);
-            setAsking(false);
-            setDone(t(on ? 'paySettings.items.turn.offDone' : 'paySettings.items.turn.onDone', { name }));
-          }}
-        />
-      ) : null}
     </SettingsCard>
   );
 }

@@ -2244,3 +2244,10 @@
 - The page is in `payroll/paySettings/items`, not in `settings`. `itemChanges.ts` decides what became of a save; the dialogs only say it. The mock is `mocks/payItemHandlers.ts`.
 - An allowance somebody has is in nearly every open run, so switching it off is mostly refused: the question shows the months and "check again" in place of "turn off".
 - Text for screen readers beside a label inside one button loses its space in the name: use `aria-label`.
+
+## 2027-01-01 — T-0279 S4: types of loan (branch `task/T-0279-s4-loan-types-web`)
+- The name of a loan comes from `useLoanTypeName()` (modules/loans), never from `kind.*` alone. A test server of a screen with a request needs `GET /v1/loan-types`.
+- `offered` of a type already counts the policy of the salary advance: never look at `stopped_at` to decide what can be asked for.
+- A test of a request signs in as `HR` (no other loan); the owner of the first mock loan is asked for his consent and nothing is sent.
+- What a save became (`Outcome`, lost answer, STALE) is shared in `items/itemChanges.ts` and `items/itemTrouble.tsx`; use them for a next tab.
+- Pictures: `createRequire` on `tests/e2e` of the main checkout gives Playwright; `vite --mode mock --port <free> --strictPort`.

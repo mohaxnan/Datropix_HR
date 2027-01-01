@@ -14,6 +14,7 @@ import type { Loan } from '@/modules/loans/loanTypes';
 import { loansApi } from '@/modules/loans/loansApi';
 import { refusalKey } from '@/modules/loans/loansModel';
 import { LOANS_PATHS } from '@/modules/loans/paths';
+import { useLoanTypeName } from '@/modules/loans/useLoanTypeName';
 import { useLoansTranslation } from '@/modules/loans/useLoansTranslation';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { isOpenRun } from '../../entryMonth';
@@ -355,12 +356,13 @@ function NotAllSaved({ kept, closed, why, doubt, readFailed, onReadAgain, saved,
 function Info({ loan, own }: { loan: Loan; own: boolean }) {
   const { t } = usePayrollTranslation();
   const { t: tLoans } = useLoansTranslation();
+  const typeName = useLoanTypeName();
   const monthLabel = useMonthLabel();
   const heading = useId();
   const next = loan.next_installment;
   const last = lastMonth(planOf(loan));
   const facts: Fact[] = [
-    { label: t('runLoans.kind'), value: tLoans(`kind.${loan.kind}`) },
+    { label: t('runLoans.kind'), value: typeName(loan) },
     { label: t('runLoans.info.status'), value: tLoans(`stage.${loan.stage}`) },
     { label: t('runLoans.info.amount'), value: <Sar halalas={loan.principal} unit /> },
     { label: t('runLoans.info.repaid'), value: <Sar halalas={loan.repaid} unit /> },
