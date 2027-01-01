@@ -25,7 +25,7 @@ import { closePanel, openLine, openNotes, runAction, runActions } from './run/ru
 vi.setConfig({ testTimeout: 20_000 });
 
 const HR = grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts, PERMISSION.employeeRead]);
-const NOTE = 'راجع بدل النقل للموظف الثاني';
+const NOTE = 'راجع بدل مواصلات للموظف الثاني';
 const riyals = (halalas: number) => (halalas / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
 const SEND = 'حُسب المسير من جديد. راجع الأرقام، ثم أرسله للاعتماد. يُرسل بطلب جديد.';
 const TITLE = 'أعاد المعتمِد المسير للتعديل.';

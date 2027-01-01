@@ -25,19 +25,38 @@ export interface PayItemsMock {
 }
 export const createPayItemsMock = (): PayItemsMock => ({ allowances: new Map(), ready: new Map(), settings: new Map(), attendance: new Map(), minutes: new Map([['LATE', true]]) });
 
-/** As `components::READY_ALLOWANCES`. `own`: codes a company gave the same allowance itself, before it was ready. */
-const READY_ALLOWANCES: Record<string, { name_ar: string; name_en: string; fixed?: true; own?: readonly string[] }> = {
-  TRANSPORT: { name_ar: 'بدل النقل', name_en: 'Transport allowance', fixed: true },
-  COMMISSION_ALLOWANCE: { name_ar: 'عمولة', name_en: 'Commission', fixed: true },
+/** As the server: what a ready allowance or housing is for. */
+const ABOUT: Record<string, readonly [ar: string, en: string]> = {
+  TRANSPORT: ['مبلغ شهري لتنقل الموظف بين السكن والعمل', 'A monthly amount for the way between home and work'],
+  COMMISSION_ALLOWANCE: ['عمولة ثابتة تُصرف كل شهر. العمولة التي تتغير من شهر لآخر تُدخل في المسير', 'A fixed commission paid every month. One that changes from month to month is entered in the run'],
+  PAY_READY_REMOTE_WORK: ['مبلغ شهري لتكاليف العمل من خارج مقر العمل', 'A monthly amount for the costs of working away from the workplace'],
+  PAY_READY_MOBILE: ['مبلغ شهري للمكالمات والإنترنت لأغراض العمل', 'A monthly amount for calls and data used for work'],
+  PAY_READY_FOOD: ['مبلغ شهري للوجبات', 'A monthly amount for meals'],
+  PAY_READY_EDUCATION: ['مبلغ شهري لتعليم الموظف أو أبنائه', 'A monthly amount for the education of the employee or the children'],
+  PAY_READY_COST_OF_LIVING: ['مبلغ شهري لمواجهة ارتفاع تكاليف المعيشة', 'A monthly amount for higher living costs'],
+  HOUSING: ['بدل السكن المنصوص عليه في عقد الموظف، ومبلغه من العقد', "The housing allowance of the employee's contract; the amount comes from the contract"],
+};
+const aboutOf = (code: string) => (ABOUT[code] ? { ready_description_ar: ABOUT[code][0], ready_description_en: ABOUT[code][1] } : {});
+
+/** As `components::READY_ALLOWANCES`. `older`: names it had before. `off`: off until the company switches it on. `own`: codes a company gave the same allowance itself, before it was ready. */
+const READY_ALLOWANCES: Record<string, { name_ar: string; name_en: string; fixed?: true; off?: true; older?: readonly string[]; own?: readonly string[] }> = {
+  TRANSPORT: { name_ar: 'بدل مواصلات', name_en: 'Transportation', fixed: true, older: ['بدل النقل'] },
+  COMMISSION_ALLOWANCE: { name_ar: 'عمولة', name_en: 'Commission', fixed: true, off: true },
   PAY_READY_REMOTE_WORK: { name_ar: 'بدل العمل عن بعد', name_en: 'Remote work allowance', own: ['REMOTE_WORK'] },
   PAY_READY_MOBILE: { name_ar: 'بدل الهاتف', name_en: 'Mobile allowance', own: ['PHONE', 'MOBILE'] },
   PAY_READY_FOOD: { name_ar: 'بدل الطعام', name_en: 'Food allowance', own: ['FOOD'] },
   PAY_READY_EDUCATION: { name_ar: 'بدل التعليم', name_en: 'Education allowance', own: ['EDUCATION', 'EDUCATIONAL'] },
   PAY_READY_COST_OF_LIVING: { name_ar: 'بدل غلاء المعيشة', name_en: 'Cost of living allowance', own: ['COST_OF_LIVING'] },
 };
+/** The items of the first card, in its order. */
+const FIRST_ITEMS = ['BASIC', 'TRANSPORT', 'HOUSING', 'COMMISSION_ALLOWANCE'];
+const SINCE_THE_START = '2026-01-01T00:00:00Z';
+/** One of ours that nobody touched yet. */
+const untouched = (code: string): MockAllowance => ({ ...NEW, code, name_ar: READY_ALLOWANCES[code]!.name_ar, name_en: READY_ALLOWANCES[code]!.name_en, stopped_at: READY_ALLOWANCES[code]!.off ? SINCE_THE_START : null });
+const isCalled = ({ name_ar, older = [] }: (typeof READY_ALLOWANCES)[string], name: string) => [name_ar, ...older].some((one) => allowanceKey(one) === allowanceKey(name));
 /** The company has the same allowance as an item of its own, by name or by code: then it is not offered the ready one. */
-const isOwnItem = ({ name_ar, own = [] }: (typeof READY_ALLOWANCES)[string], item: Pick<MockAllowance, 'code' | 'name_ar'>) =>
-  allowanceKey(item.name_ar) === allowanceKey(name_ar) || own.includes(item.code.replace(/_ALLOWANCE$/, ''));
+const isOwnItem = (ready: (typeof READY_ALLOWANCES)[string], item: Pick<MockAllowance, 'code' | 'name_ar'>) =>
+  isCalled(ready, item.name_ar) || (ready.own ?? []).includes(item.code.replace(/_ALLOWANCE$/, ''));
 const NEW: Kept = { description: null, stopped_at: null, version: 0 };
 type Detail = { field: string; code: string };
 
@@ -57,13 +76,23 @@ function storedAllowances(db: PayrollDb): Map<string, MockAllowance> {
   return db.payItems.allowances;
 }
 
-export const allowanceStopped = (db: PayrollDb, code: string) => Boolean(db.payItems.allowances.get(code)?.stopped_at);
+export const allowanceStopped = (db: PayrollDb, code: string) => Boolean((db.payItems.allowances.get(code) ?? (READY_ALLOWANCES[code] ? untouched(code) : null))?.stopped_at);
 export const readyStopped = (db: PayrollDb, code: string) => Boolean(db.payItems.ready.get(code)?.stopped_at);
 export const hasAllowanceCode = (db: PayrollDb, code: string) => storedAllowances(db).has(code) || code in READY_ALLOWANCES;
-/** The allowance the company calls so, before or after somebody has it. */
-export const allowanceNamed = (db: PayrollDb, name: string) => [...storedAllowances(db).values()].find((one) => allowanceKey(one.name_ar) === allowanceKey(name));
+/** The allowance the company calls so, before or after somebody has it; else the ready one of that name, today's or an older one. */
+export function allowanceNamed(db: PayrollDb, name: string): MockAllowance | undefined {
+  const stored = storedAllowances(db);
+  const ready = Object.keys(READY_ALLOWANCES).find((code) => isCalled(READY_ALLOWANCES[code]!, name));
+  return [...stored.values()].find((one) => allowanceKey(one.name_ar) === allowanceKey(name)) ?? (ready ? (stored.get(ready) ?? untouched(ready)) : undefined);
+}
 
 const blank = { calculation: 'FIXED_AMOUNT', use_count: 0, employee_count: null, last_month: null, open_runs: [], joined_into: null, legal_basis: null, legal_basis_note: null } as const;
+
+/** The description and the version of housing stand on its setting. */
+function housingKept(db: PayrollDb) {
+  const setting = db.payItems.settings.get('HOUSING')?.get('');
+  return { description: setting?.description ?? null, version: setting?.version ?? 0 };
+}
 
 function allowances(db: PayrollDb): PayItem[] {
   const stored = storedAllowances(db);
@@ -72,6 +101,7 @@ function allowances(db: PayrollDb): PayItem[] {
     return {
       ...blank,
       ...item,
+      ...aboutOf(item.code),
       kind: 'ALLOWANCE',
       calculation: calculationOf(db, item.code),
       source,
@@ -86,15 +116,16 @@ function allowances(db: PayrollDb): PayItem[] {
     };
   };
   const contract = (['BASIC', 'HOUSING', 'OTHER'] as const).map(
-    (code): PayItem => ({ ...blank, ...NEW, ...printedName(code), kind: 'ALLOWANCE', code, calculation: calculationOf(db, code), source: 'CONTRACT', section: code === 'OTHER' ? 'REMAINING' : 'FIXED', open_runs: [] }),
+    (code): PayItem => ({ ...blank, ...NEW, ...(code === 'HOUSING' ? housingKept(db) : {}), ...aboutOf(code), ...printedName(code), kind: 'ALLOWANCE', code, calculation: calculationOf(db, code), source: 'CONTRACT', section: code === 'OTHER' ? 'REMAINING' : 'FIXED', open_runs: [] }),
   );
   const own = [...stored.values()].filter(({ code }) => !(code in READY_ALLOWANCES)).sort((a, b) => a.name_ar.localeCompare(b.name_ar, 'ar'));
   const ready = Object.entries(READY_ALLOWANCES).flatMap(([code, names]) => {
     const kept = stored.get(code);
     if (!kept && own.some((one) => isOwnItem(names, one))) return [];
-    return [view(kept ?? { ...NEW, name_ar: names.name_ar, name_en: names.name_en, code }, 'READY')];
+    return [view(kept ?? untouched(code), 'READY')];
   });
-  return [...contract, ...ready, ...own.map((one) => view(one, 'COMPANY'))];
+  const place = ({ code }: PayItem) => (FIRST_ITEMS.includes(code) ? FIRST_ITEMS.indexOf(code) : FIRST_ITEMS.length);
+  return [...contract, ...ready, ...own.map((one) => view(one, 'COMPANY'))].sort((a, b) => place(a) - place(b));
 }
 
 function variable(db: PayrollDb, kind: 'ADDITION' | 'DEDUCTION'): PayItem[] {
@@ -161,14 +192,15 @@ function nameProblem(db: PayrollDb, kind: PayItemKind, name_ar: string, name_en:
   if (problems.length > 0) return refused(400, ...problems);
   const key = kind === 'ALLOWANCE' ? allowanceKey : matchKey;
   const others = itemsOf(db, kind).filter((item) => item.code !== own && (kind === 'ALLOWANCE' || item.source === 'COMPANY'));
-  return others.some((item) => key(item.name_ar) === key(name_ar)) ? refused(409, { field: 'name_ar', code: 'NAME_TAKEN' }) : null;
+  const older = (item: PayItem) => kind === 'ALLOWANCE' && item.code in READY_ALLOWANCES && isCalled(READY_ALLOWANCES[item.code]!, name_ar);
+  return others.some((item) => key(item.name_ar) === key(name_ar) || older(item)) ? refused(409, { field: 'name_ar', code: 'NAME_TAKEN' }) : null;
 }
 
 /** The item as it stands, or why it cannot be changed. */
-function held(db: PayrollDb, kind: PayItemKind, code: string, version: number): PayItem | Response {
+function held(db: PayrollDb, kind: PayItemKind, code: string, version: number, describes = false): PayItem | Response {
   const item = itemsOf(db, kind).find((one) => one.code === code);
   if (!item) return refused(404);
-  if (item.source === 'CONTRACT') return refused(409, { field: 'code', code: 'CONTRACT_ITEM' });
+  if (item.source === 'CONTRACT' && !(describes && code === 'HOUSING')) return refused(409, { field: 'code', code: 'CONTRACT_ITEM' });
   if (item.joined_into) return refused(409, { field: 'code', code: 'NAME_JOINED' });
   return item.version === version ? item : refused(409, { field: 'expected_version', code: 'STALE_VERSION' });
 }
@@ -202,10 +234,16 @@ export function payItemHandlers(db: PayrollDb) {
     http.patch('*/v1/payroll/pay-items/:kind/:code', async ({ params: raw, request }) => {
       const { kind, code } = params(raw);
       const patch = (await request.json()) as PayItemPatch;
-      const before = held(db, kind, code, patch.expected_version);
+      // Of housing only the description is changed here; the rest is the contract's.
+      const describes = patch.name_ar == null && patch.name_en == null && patch.stopped !== true && patch.legal_basis == null && patch.legal_basis_note == null;
+      const before = held(db, kind, code, patch.expected_version, describes);
       if (before instanceof Response) return before;
       const description = patch.description == null ? before.description : patch.description.trim() || null;
       if (description && [...description].length > 500) return refused(400, { field: 'description', code: 'TOO_LONG' });
+      if (before.source === 'CONTRACT') {
+        if (description !== before.description) bumpSetting(db, code, { description });
+        return HttpResponse.json(itemsOf(db, kind).find((item) => item.code === code));
+      }
       const stopped = patch.stopped ?? before.stopped_at !== null;
       if (stopped && !before.stopped_at && before.open_runs.length > 0) {
         return refused(409, { field: 'stopped', code: 'IN_OPEN_RUN' }, ...before.open_runs.map((run) => ({ field: `open_run:${run.run_id}`, code: run.month })));

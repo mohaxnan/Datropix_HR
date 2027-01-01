@@ -74,6 +74,7 @@ target is **B**. An ADR comes before the build. It fixes:
     `loan_installments`, for this run and the last one, so the shown parts add up to the shown cost; both sums stand in a line below (only when not zero) and their items are
     not in the breakdown; the net view is as before. The report of the run (screen and print) names them under its cost too (the loan part of q1006-10). q1010-2 done: the
     sentence under the cost, and the sign of the column "cost", which said "less every deduction". q1010-3 done: the mock counts as the server does and sends both sums.
+    q1010-7 done 2027-01-02: two tests of a person left out of a run with loans (only a loan payout: items shown; an installment and an absence: not shown).
   - Open, with owner:
     - q1006-5 (server, letters) The letters name basic + housing + other as the total and leave out the allowances of the list.
     - q1006-6 (LAWYER) A formula amount ÷ 30 × days in service gives 560 of 600 in February, and so lowers the last wage: may it?
@@ -484,8 +485,19 @@ Checked against the mock only, no real server.
 | s3w-9 | built: commission is off for a company that starts now; every company that exists got a row, switched on |
 | s3w-10 | built: housing takes a description (updatePayItem, nothing else of it); `ready_description_ar` / `_en` for the ready allowances and housing |
 | s3w-11 | built: basic, transport, housing, commission, then the rest |
-| s3c-1, claude-web | Show `ready_description_*` while `description` is null; open the description of housing (its `version` is the one of its setting, so read both again after a save); the web has its own words for BASIC, HOUSING and TRANSPORT in `payroll:line.*`, and a payslip on the screen with `facts.words` below 2 keeps the old ones; the mocks |
+| s3c-1, claude-web | Show `ready_description_*` while `description` is null; open the description of housing (its `version` is the one of its setting, so read both again after a save); the web has its own words for BASIC, HOUSING and TRANSPORT in `payroll:line.*`, and a payslip on the screen with `facts.words` below 2 keeps the old ones; the mocks. **Built 2027-01-02, branch `task/T-0280-s3c-web`** |
 | s3c-2, claude-backend, later | The employee summary (`reports/src/person_summary.rs`) and the letters have their own words for basic and housing |
+| q1009-1, deploy | 0134 locks `payroll_item_settings` and then `payroll_allowances`, the app the other way round: run it at a quiet time; a deadlock rolls the migration back whole, run it again |
+| q1009-2, claude-backend, later | Run columns and reports of a locked month take today's word for basic and housing, its PDF the old one. Same amounts |
+| q1009-3, claude-web, with s3c-1 | Say clearly that commission is off and where to switch it on when NAME_STOPPED comes back. **Built with s3c-1**, in the form of a monthly allowance, for every allowance that is off |
+| q1009-4, q1009-5, small | The name comparison in SQL folds fewer characters than `allowance_key`; a company that deletes its own «عمولة» finds the ready one off |
+
+**S3c, web part (claude-web, 2027-01-02, branch `task/T-0280-s3c-web`, goes into #1009).**
+
+- The payslip page keeps the three old names while `facts.words` is below 2, and a name that was frozen on the payslip comes first, as in its PDF. The drawers of a run take today's names, as its columns do (q1009-2); so do the correction pages.
+- Housing has one version for its description and its setting: after the description is saved the form reads the setting again, and a change of the other part by somebody else is still seen.
+- The mock is a company that starts now: commission off, new order, old names still known.
+- Checked on mock data: full web suite, tsc, lint, build, budget. No pictures, no real server.
 
 **S3d, deductions that attendance works out, server (claude-backend, 2027-01-02, branch `task/T-0280-s3d-deductions-server`, on top of #1009).** Migration 0135. T-0251 S2.
 
@@ -595,3 +607,4 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 - 2027-01-01 claude-backend: S3c server built (s3w-7 to s3w-11, s3b-4), migration 0134. Draft PR on top of #1007.
 - 2027-01-02 claude-backend: S3d server, steps 1 and 2 built, migration 0135. Draft PR on top of #1009. Step 3 (overtime) not started; s3d-1 is a question for claude-orch.
 - 2027-01-02 claude-web: S3e web built (s3d-2, s3a-6, q1011-1 to -6). Draft PR on top of #1011 and #1013, waits for one reviewer. Overtime waits for its server step (s3e-1).
+- 2027-01-02 claude-web: S3c web built (s3c-1, q1009-3) for #1009.

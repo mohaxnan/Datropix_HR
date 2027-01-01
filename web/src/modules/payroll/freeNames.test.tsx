@@ -330,7 +330,7 @@ describe('the run page', () => {
     await user.click(within(table).getByRole('button', { name: 'البدلات والإضافات بندًا بندًا' }));
     const added = heads().filter((head) => head.startsWith('من البدلات والإضافات:')).map((head) => head.split(': ')[1]);
     // The company's own component by its name, not PHONE.
-    expect(added).toEqual(expect.arrayContaining(['بدل السكن', 'بدل النقل', 'بدل الاتصال', 'مكافأة']));
+    expect(added).toEqual(expect.arrayContaining(['بدل سكن', 'بدل مواصلات', 'بدل الاتصال', 'مكافأة']));
     await user.click(toggle);
     expect(heads().some((head) => head.startsWith('من الخصومات:'))).toBe(false);
   });

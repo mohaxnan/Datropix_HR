@@ -144,12 +144,12 @@ describe('the page of an allowance that is there', () => {
     const again = await screen.findByRole('button', { name: /مرة أخرى|إعادة المحاولة|حاول/ });
     down = false;
     await user.click(again);
-    expect(await screen.findByRole('heading', { level: 1, name: 'تعديل بدل النقل' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'تعديل بدل مواصلات' })).toBeInTheDocument();
   });
 
   it('reads in English', async () => {
     open('TRANSPORT', setup(), { locale: 'en' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'Edit Transport allowance' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Edit Transportation' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Allowance details' })).toBeInTheDocument();
     expect(await screen.findByRole('option', { name: 'Fixed value' })).toBeInTheDocument();
   });
@@ -280,7 +280,7 @@ describe('while and after saving', () => {
     expect(question.queryByRole('button', { name: 'اخرج بلا حفظ' })).toBeNull();
     expect(address()).toBe(`${LIST}&item=TRANSPORT`);
     answer();
-    expect(await screen.findByText(/حُفظ «بدل النقل»/)).toBeInTheDocument();
+    expect(await screen.findByText(/حُفظ «بدل مواصلات»/)).toBeInTheDocument();
     expect(address()).toBe(LIST);
     expect(screen.queryByRole('dialog')).toBeNull();
   });

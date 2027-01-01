@@ -16,7 +16,7 @@ import { SettingsCard } from '../SettingsHead';
 import { ItemDeleteDialog, ItemSwitchDialog } from './ItemDialogs';
 import { type ItemRow, ItemsTable, RowSwitch } from './itemsUi';
 import { usePayItems } from './itemChanges';
-import { useItemName } from './itemName';
+import { useItemAbout, useItemName } from './itemName';
 import { NEW_ITEM, itemHref } from './itemPaths';
 import { isHousing } from './itemValue';
 import type { FormProps } from './useItemForm';
@@ -161,6 +161,7 @@ export function ItemsCard({ tasks, kind, section, add = false, children }: { tas
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const nameOf = useItemName();
+  const aboutItem = useItemAbout();
   const { can } = usePermissions();
   const { state, reload, items, mayChange, mayJoin, open } = tasks;
   const [search, setSearch] = useState('');
@@ -200,7 +201,7 @@ export function ItemsCard({ tasks, kind, section, add = false, children }: { tas
         </span>
       </Link>
     );
-    const about = contract ? t(`paySettings.items.what.${code as 'BASIC' | 'HOUSING' | 'OTHER'}`) : item.description;
+    const about = aboutItem.of(item) ?? (contract ? t(`paySettings.items.what.${code as 'BASIC' | 'HOUSING' | 'OTHER'}`) : null);
     const line = use(item);
     const basis = itemKind === 'DEDUCTION' && source === 'COMPANY' && !item.joined_into ? (item.legal_basis ? t('basis.is', { basis: t(`basis.name.${item.legal_basis}`) }) : t('basis.missing')) : null;
     return {

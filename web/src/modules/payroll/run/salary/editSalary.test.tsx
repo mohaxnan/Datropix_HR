@@ -180,7 +180,7 @@ describe('before it is saved', () => {
     expect(await form.findByText('اكتب مبلغًا جديدًا ليظهر هنا أول شهر يُصرف به.')).toBeInTheDocument();
     expect(form.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['البند', 'قبل', 'بعد']);
     await type(user, form, /^الراتب الأساسي/, '9,000.50');
-    await type(user, form, /^بدل النقل/, '0');
+    await type(user, form, /^بدل مواصلات/, '0');
     expect(cells('basic_salary')).toEqual(['8,000.00', '9,000.50']);
     expect(cells('allowance:TRANSPORT')).toEqual(['500.00', 'يتوقف']);
     expect(cells('total')).toEqual(['11,000.00', '11,500.50']);
@@ -211,7 +211,7 @@ describe('before it is saved', () => {
     const { user, form } = await open(api);
     await type(user, form, /^الراتب الأساسي/, '9000');
     at(form, api.next);
-    await waitFor(() => expect(form.getByLabelText(/^بدل السكن/)).toHaveValue('3,000.00'));
+    await waitFor(() => expect(form.getByLabelText(/^بدل سكن/)).toHaveValue('3,000.00'));
     expect(form.getByLabelText(/^الراتب الأساسي/)).toHaveValue('9000');
     expect(await form.findByText(/^مسير .+ هذا لا يتغير\.$/)).toBeInTheDocument();
   });
@@ -225,12 +225,12 @@ describe('before it is saved', () => {
     });
     const { user, form } = await open(api);
     expect(form.getByText(/^ينتهي في .+، وينتهي معه المبلغ الجديد/)).toBeInTheDocument();
-    await type(user, form, /^بدل النقل/, '0');
+    await type(user, form, /^بدل مواصلات/, '0');
     expect(form.getByText(/^له تاريخ انتهاء: .+ صار بلا تاريخ انتهاء\.$/)).toBeInTheDocument();
-    await type(user, form, /^بدل النقل/, '700');
+    await type(user, form, /^بدل مواصلات/, '700');
     at(form, api.next);
-    expect(await form.findByText(/^لا يُصرف له في .+: بدل النقل\. ما كتبته لذلك لن يُحفظ/)).toBeInTheDocument();
-    expect(form.queryByLabelText(/^بدل النقل/)).toBeNull();
+    expect(await form.findByText(/^لا يُصرف له في .+: بدل مواصلات\. ما كتبته لذلك لن يُحفظ/)).toBeInTheDocument();
+    expect(form.queryByLabelText(/^بدل مواصلات/)).toBeNull();
   });
 
   it('a date in a closed month is not sent; a cleared date shows no pay', async () => {
@@ -253,7 +253,7 @@ describe('before it is saved', () => {
   it('without the right to allowances they are shown and stay', async () => {
     const api = setup({ prepare: (db) => (salariesOf(db.people).mayChangeAllowances = false) });
     const { user, form } = await open(api);
-    expect(form.queryByLabelText(/^بدل النقل/)).toBeNull();
+    expect(form.queryByLabelText(/^بدل مواصلات/)).toBeNull();
     expect(cells('allowance:TRANSPORT')).toEqual(['500.00', '500.00']);
     expect(form.getByText(/^لا تملك صلاحية تعديل البدلات الشهرية/)).toBeInTheDocument();
     await raise(user, form);
@@ -332,7 +332,7 @@ describe('saving', () => {
     api.other(api.next, { housing_allowance: 300_000 });
     const { user, form } = await open(api);
     const item = form.getByText(/^تعديل راتب من/);
-    expect(plain(item.textContent)).toMatch(/بدل السكن 3,000\.00 ر\.س$/);
+    expect(plain(item.textContent)).toMatch(/بدل سكن 3,000\.00 ر\.س$/);
     await raise(user, form);
     await save(user, form);
     expect(await form.findByText('أكّد أن المسجَّل من تاريخ لاحق يبقى، ثم احفظ.')).toBeInTheDocument();
@@ -341,7 +341,7 @@ describe('saving', () => {
     await save(user, form);
     // Its housing was entered for that date; its basic follows the new salary.
     await waitFor(() => expect(document.querySelector('[data-moved]')).not.toBeNull());
-    expect(plain(document.querySelector('[data-moved] li')!.textContent)).toMatch(/الراتب الأساسي 9,000\.00.*بدل السكن 3,000\.00/);
+    expect(plain(document.querySelector('[data-moved] li')!.textContent)).toMatch(/الراتب الأساسي 9,000\.00.*بدل سكن 3,000\.00/);
     expect(api.sent()[0]).toMatchObject({ keep_later_changes: true });
     await user.click(screen.getByRole('button', { name: 'إغلاق' }));
     await gone();
@@ -356,9 +356,9 @@ describe('saving', () => {
     expect(await form.findByText(/^الراتب الأساسي: لا يتغير به أي شهر، لأن مبلغًا آخر سُجّل من .+\.$/)).toBeInTheDocument();
     expect(form.queryByText(/^أول شهر يُصرف بالراتب الجديد/)).toBeNull();
     // Another part is paid by the month: each is said by itself.
-    await type(user, form, /^بدل السكن/, '2500');
-    expect(form.getByText(/^بدل السكن: أول شهر يُصرف بالمبلغ الجديد/)).toBeInTheDocument();
-    expect(form.getByText(/^يدخل في مسير .+ هذا: بدل السكن\.$/)).toBeInTheDocument();
+    await type(user, form, /^بدل سكن/, '2500');
+    expect(form.getByText(/^بدل سكن: أول شهر يُصرف بالمبلغ الجديد/)).toBeInTheDocument();
+    expect(form.getByText(/^يدخل في مسير .+ هذا: بدل سكن\.$/)).toBeInTheDocument();
   });
 
   it('housing recorded for later in the month: the raise is paid this month, as said', async () => {
@@ -440,9 +440,9 @@ describe('the server refuses', () => {
     expect(await form.findByText(/^تغيّر راتبه المسجّل بعد أن فتحت هذه النافذة/)).toBeInTheDocument();
     // It stands under the form: it is brought into sight.
     expect(seen).toHaveBeenCalled();
-    expect(form.getAllByRole('listitem').map((line) => plain(line.textContent))).toEqual(['بدل السكن: كان 2,000.00 ر.س وصار 2,500.00 ر.س']);
+    expect(form.getAllByRole('listitem').map((line) => plain(line.textContent))).toEqual(['بدل سكن: كان 2,000.00 ر.س وصار 2,500.00 ر.س']);
     expect(form.getAllByRole('listitem')[0]!.querySelectorAll('[data-slot="riyal"]')).toHaveLength(2);
-    expect(form.getByLabelText(/^بدل السكن/)).toHaveValue('2,500.00');
+    expect(form.getByLabelText(/^بدل سكن/)).toHaveValue('2,500.00');
     expect(form.getByLabelText(/^الراتب الأساسي/)).toHaveValue('9000');
     await save(user, form);
     await gone();
@@ -457,9 +457,9 @@ describe('the server refuses', () => {
     await raise(user, form);
     mine(api.db).effective_to = null;
     await save(user, form);
-    expect(await form.findByText('بدل النقل: صار بلا تاريخ انتهاء')).toBeInTheDocument();
+    expect(await form.findByText('بدل مواصلات: صار بلا تاريخ انتهاء')).toBeInTheDocument();
     expect(form.queryByText(/لم يتغير؛ التغيير في تاريخ آخر/)).toBeNull();
-    expect(form.getByLabelText(/^بدل النقل/)).toHaveAccessibleDescription('بلا تاريخ انتهاء.');
+    expect(form.getByLabelText(/^بدل مواصلات/)).toHaveAccessibleDescription('بلا تاريخ انتهاء.');
   });
 
   it('a later change that came meanwhile must be agreed to', async () => {
@@ -553,11 +553,11 @@ describe('the date while a save is running (B2)', () => {
     await save(user, form);
     await form.findByRole('button', { name: 'تحقق مرة أخرى' });
     at(form, api.next);
-    await waitFor(() => expect(form.getByLabelText(/^بدل السكن/)).toHaveValue('3,000.00'));
+    await waitFor(() => expect(form.getByLabelText(/^بدل سكن/)).toHaveValue('3,000.00'));
     await user.click(form.getByRole('button', { name: 'تحقق مرة أخرى' }));
     await waitFor(() => expect(form.getByRole('button', { name: SAVE })).toBeEnabled());
     expect(form.getByLabelText(/^يبدأ من/)).toHaveValue(api.next);
-    expect(form.getByLabelText(/^بدل السكن/)).toHaveValue('3,000.00');
+    expect(form.getByLabelText(/^بدل سكن/)).toHaveValue('3,000.00');
     await save(user, form);
     await gone();
     expect(api.sent().map(({ effective_from, housing_allowance }) => [effective_from, housing_allowance])).toEqual([[api.next, 300_000]]);
@@ -665,9 +665,9 @@ it('in English', async () => {
   const { user } = api.show(HR, 'en');
   await user.click((await menuOf(api, user, 'More actions')).getByRole('menuitem', { name: 'Edit salary' }));
   const form = within(await screen.findByRole('dialog', { name: 'Edit salary' }));
-  await user.clear(await form.findByLabelText(/^Basic salary/));
-  await user.type(form.getByLabelText(/^Basic salary/), '9000');
-  expect(form.getByLabelText(/^Transport allowance/)).toHaveValue('500.00');
+  await user.clear(await form.findByLabelText(/^Basic Salary/));
+  await user.type(form.getByLabelText(/^Basic Salary/), '9000');
+  expect(form.getByLabelText(/^Transportation/)).toHaveValue('500.00');
   expect(form.getByText(/^The first month paid with the new salary is .+, the month of this run\.$/)).toBeInTheDocument();
   await user.click(form.getByRole('button', { name: /^Save/ }));
   expect(await form.findByText('Write the reason for the change.')).toBeInTheDocument();
