@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use crate::loans::{LoanInput, LoanKind, LoanStage, format_month};
 use crate::query_failed;
-use crate::schedule::{Planned, month_start, plan};
+use crate::schedule::{Planned, month_start};
 use crate::types::LoanTypeRef;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -343,23 +343,22 @@ pub fn check(
     lines
 }
 
-/// The preview of `input` for `employee` (policy, wage, open loans read in `tx`).
+/// The preview of `input` with its schedule `planned` for `employee` (policy, wage, open loans read in `tx`).
 pub(crate) async fn evaluate(
     tx: &mut TenantTx,
     employee: &EmployeeFacts,
     input: &LoanInput,
-    first_month: NaiveDate,
+    planned: &[Planned],
     today: NaiveDate,
 ) -> Result<LoanPreview, AppError> {
     let policy = crate::entity_policy::of_entity(tx, employee.legal_entity_id).await?;
     let terms = people::directory::contract_terms_on(tx, employee.id, today).await?;
     let other_active = open_loans_of(tx, employee.id).await?;
     let principal = input.principal.halalas();
-    let planned = plan(principal, input.installment_count, first_month);
     let largest = planned.iter().map(|p| p.amount).max().unwrap_or(0);
     let together = crate::consent::read(tx, &[employee.id], today)
         .await?
-        .with_new(employee.id, &planned);
+        .with_new(employee.id, planned);
     let cap_wage = match (terms, policy.wage_basis) {
         (Some(_), LoanWageBasis::Basic) => {
             people::directory::basic_wage_on(tx, employee.id, today).await?
@@ -380,7 +379,7 @@ pub(crate) async fn evaluate(
         &facts,
         input.kind,
         principal,
-        input.installment_count,
+        i32::try_from(planned.len()).unwrap_or(i32::MAX),
         planned.last().map(|p| p.due_month),
         together,
     );
@@ -394,7 +393,7 @@ pub(crate) async fn evaluate(
             c.code == EligibilityCode::InstallmentShare && c.outcome == CheckOutcome::Warn
         })),
         checks,
-        schedule: with_balances(&planned),
+        schedule: with_balances(planned),
         installment_share_bp: share,
         other_active,
     })
@@ -452,6 +451,7 @@ pub(crate) fn stage_from(value: &str) -> Option<LoanStage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schedule::plan;
 
     fn d(y: i32, m: u32, day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, day).unwrap()

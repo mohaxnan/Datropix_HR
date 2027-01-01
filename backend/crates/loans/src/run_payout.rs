@@ -23,7 +23,7 @@ use alerts::{NotificationKind, NotificationParams};
 use audit::{Action, Actor, RequestMeta};
 use chrono::NaiveDate;
 use db::TenantTx;
-use kernel::AppError;
+use kernel::{AppError, CivilDate};
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -59,6 +59,46 @@ pub const BANK_FILE_EXPORTED: &str = "BANK_FILE_EXPORTED";
 pub struct LoanPayoutWayInput {
     /// One of the loan's `payout_ways`.
     pub payout_way: LoanPayoutWay,
+    /// Only with OUTSIDE: the day it is to be paid by hand, from the day of the request on, at most two years ahead (T-0279 S3).
+    /// Left out: stays as it is; null: none.
+    #[serde(default, deserialize_with = "present")]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<CivilDate>))]
+    pub payout_due_on: Option<Option<CivilDate>>,
+}
+
+/// Tells a value that was sent, null too, from one that was left out.
+fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::deserialize(deserializer).map(Some)
+}
+
+/// The due date after the change: none with the run. 400 `payout_due_on` NOT_ALLOWED with the run, OUT_OF_RANGE before the day of
+/// the request or more than two years after today.
+fn due_after(
+    loan: &Loan,
+    input: LoanPayoutWayInput,
+    today: NaiveDate,
+) -> Result<Option<CivilDate>, AppError> {
+    let stated = input.payout_due_on.flatten();
+    if input.payout_way == LoanPayoutWay::InRun {
+        return match stated {
+            Some(_) => Err(invalid("payout_due_on", "NOT_ALLOWED")),
+            None => Ok(None),
+        };
+    }
+    let Some(stated) = stated else {
+        // Left out: as it is. Null: none.
+        return Ok(loan.payout_due_on.filter(|_| input.payout_due_on.is_none()));
+    };
+    let day = stated.as_naive();
+    let requested = approvals::saudi_date(loan.created_at.as_datetime()).min(today);
+    if day < requested || day > add_months(today, 24) {
+        return Err(invalid("payout_due_on", "OUT_OF_RANGE"));
+    }
+    Ok(Some(stated))
 }
 
 /// The way a new loan of the type starts with for somebody of the legal entity.
@@ -84,7 +124,7 @@ pub(crate) async fn start_way(
 /// employee; never one's own loan. 400 `payout_way` NOT_ALLOWED (the type does not allow it; by hand is always allowed for who is known to leave); 409 `status` NOT_AWAITING_PAYOUT
 /// (paid, closed or needs no payment), IN_PAYROLL (a run that was sent, approved or locked carries the loan),
 /// BANK_FILE_EXPORTED (it was reopened after its bank file was exported), `month`
-/// PAYROLL_BUSY. A run that is only calculated lets the loan go and asks for a new calculation. The way of today again changes
+/// PAYROLL_BUSY. A run that is only calculated lets the loan go and asks for a new calculation. The way of today again with the same due date changes
 /// nothing. Audited.
 pub async fn set_way(
     module: &Loans,
@@ -127,11 +167,13 @@ pub async fn set_way(
         ));
     }
     let way = input.payout_way;
-    if way == loan.payout_way {
+    let due = due_after(&loan, input, module.today())?;
+    if way == loan.payout_way && due == loan.payout_due_on {
         return answer(module, &mut tx, caller, id).await;
     }
     // No run pays a leaver, so by hand is open to him whatever the type allows (q1004-11).
-    if !loan.payout_ways.contains(&way)
+    if way != loan.payout_way
+        && !loan.payout_ways.contains(&way)
         && !(way == LoanPayoutWay::Outside
             && leaving(module, &mut tx, &[loan.employee_id])
                 .await?
@@ -140,23 +182,28 @@ pub async fn set_way(
         return Err(invalid("payout_way", "NOT_ALLOWED"));
     }
     let left = let_go(&mut tx, module.payroll_months.as_ref(), &loan).await?;
-    sqlx::query("UPDATE loans SET payout_way = $3 WHERE tenant_id = $1 AND id = $2")
-        .bind(tx.tenant().tenant_id.as_uuid())
-        .bind(id)
-        .bind(way.db_value())
-        .execute(&mut *tx)
-        .await
-        .map_err(query_failed("change the payout way"))?;
+    sqlx::query(
+        "UPDATE loans SET payout_way = $3, payout_due_on = $4 WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(way.db_value())
+    .bind(due.map(|day| day.as_naive()))
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("change the payout way"))?;
     let actor = Some(caller.principal.membership_id);
-    record_event(&mut tx, id, way_event(way, actor)).await?;
+    if way != loan.payout_way {
+        record_event(&mut tx, id, way_event(way, actor)).await?;
+    }
     audit_change(
         &mut tx,
         &Actor::from_principal(&caller.principal),
         meta,
         LOAN_PAYOUT_WAY_CHANGED,
         id,
-        json!({ "payout_way": loan.payout_way, "payroll_run_id": left }),
-        json!({ "payout_way": way }),
+        json!({ "payout_way": loan.payout_way, "payroll_run_id": left, "payout_due_on": loan.payout_due_on }),
+        json!({ "payout_way": way, "payout_due_on": due }),
     )
     .await?;
     let after = answer(module, &mut tx, caller, id).await?;

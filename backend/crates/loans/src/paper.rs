@@ -59,19 +59,7 @@ async fn authorize(
             .await
             .map_err(query_failed("find the loan of a paper"))?
             .ok_or_else(AppError::not_found)?;
-    let me = caller.principal.membership_id;
-    let own = people::directory::employee_of_membership(tx, me).await? == Some(employee_id);
-    let mut hr = false;
-    for right in [LOAN_REQUEST_ON_BEHALF, LOAN_DISBURSE, LOAN_MANAGE] {
-        hr = hr || holds_on(tx, caller, right, employee_id).await?;
-    }
-    if !own && !hr {
-        return Err(if holds_on(tx, caller, LOAN_READ, employee_id).await? {
-            AccessDenied.into()
-        } else {
-            AppError::not_found()
-        });
-    }
+    let own = opens(tx, caller, employee_id).await?;
     match action {
         FileAction::Open | FileAction::CheckAgain => return Ok(()),
         FileAction::Attach => {}
@@ -99,8 +87,31 @@ async fn authorize(
     }
 }
 
+/// Who opens the papers of this employee's loans: he himself (`true`) and HR (`false`). 403 for anybody else who sees the loans,
+/// 404 for the rest.
+pub(crate) async fn opens(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    employee_id: Uuid,
+) -> Result<bool, AppError> {
+    let me = caller.principal.membership_id;
+    if people::directory::employee_of_membership(tx, me).await? == Some(employee_id) {
+        return Ok(true);
+    }
+    for right in [LOAN_REQUEST_ON_BEHALF, LOAN_DISBURSE, LOAN_MANAGE] {
+        if holds_on(tx, caller, right, employee_id).await? {
+            return Ok(false);
+        }
+    }
+    Err(if holds_on(tx, caller, LOAN_READ, employee_id).await? {
+        AccessDenied.into()
+    } else {
+        AppError::not_found()
+    })
+}
+
 /// Does the caller hold `permission` with this employee in scope?
-async fn holds_on(
+pub(crate) async fn holds_on(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     permission: Permission,

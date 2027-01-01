@@ -89,6 +89,7 @@ pub fn file_owners(database: &Database) -> files::Owners {
         .with(std::sync::Arc::new(leave::paper::LeavePapers))
         .with(std::sync::Arc::new(custody::damage_files::DamageFiles))
         .with(std::sync::Arc::new(loans::paper::LoanPapers))
+        .with(std::sync::Arc::new(loans::settlements::LoanSettlementFiles))
         .with(std::sync::Arc::new(people::papers::ChangePapers))
         .with(std::sync::Arc::new(people::papers::EventPapers))
         // T-0264 S1: the papers a new hire uploads into his pre-hire space.

@@ -13,6 +13,7 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use kernel::{PageRequest, SystemClock};
 use loans::Loans;
+use loans::additions::{self, LoanAdditionInput};
 use loans::changes::{
     CloseLoanChangeInput, LoanChangeInput, LoanChangeRequest, LoanChangeRequestList,
     WithdrawLoanChangeInput,
@@ -32,6 +33,7 @@ use loans::month_changes::{
 };
 use loans::policy::LoanPreview;
 use loans::run_payout::{self, LoanPayoutWayInput};
+use loans::settlements::{self, LoanSettlements};
 use loans::statement::StatementLanguage;
 use loans::timeline::LoanTimeline;
 use serde::Deserialize;
@@ -390,7 +392,7 @@ pub async fn correct_loan_disbursement(
     params(LoanPath),
     request_body = LoanPayoutWayInput,
     responses(
-        (status = 200, description = "The loan with the way it is paid out (T-0279): IN_RUN = with the employee's next payroll run, as an addition on that payslip; OUTSIDE = by hand, recorded with disburseLoan. Until it is paid. Needs `loans.loan.disburse` or `loans.loan.manage` on the employee; never one's own loan. The way it has already changes nothing. A run that is only calculated lets the loan go and asks for a new calculation. 400 `payout_way` NOT_ALLOWED (the type does not allow it; OUTSIDE is always allowed for an employee who is known to leave); 409 `status` NOT_AWAITING_PAYOUT / IN_PAYROLL (a run that was sent, approved or locked pays it) / BANK_FILE_EXPORTED (that run was reopened after its bank file was exported, so the bank may have paid it), `month` PAYROLL_BUSY (try again). Confirming an exit case of the employee or sending his settlement sets the way to OUTSIDE; while he leaves, no run pays a loan out. Audited.", body = Loan),
+        (status = 200, description = "The loan with the way it is paid out (T-0279): IN_RUN = with the employee's next payroll run, as an addition on that payslip; OUTSIDE = by hand, recorded with disburseLoan. Until it is paid. Needs `loans.loan.disburse` or `loans.loan.manage` on the employee; never one's own loan. The way it has already with the same `payout_due_on` changes nothing. A run that is only calculated lets the loan go and asks for a new calculation. 400 `payout_way` NOT_ALLOWED (the type does not allow it; OUTSIDE is always allowed for an employee who is known to leave); 409 `status` NOT_AWAITING_PAYOUT / IN_PAYROLL (a run that was sent, approved or locked pays it) / BANK_FILE_EXPORTED (that run was reopened after its bank file was exported, so the bank may have paid it), `month` PAYROLL_BUSY (try again). Confirming an exit case of the employee or sending his settlement sets the way to OUTSIDE; while he leaves, no run pays a loan out. Audited.", body = Loan),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -751,6 +753,53 @@ pub async fn withdraw_loan_change_request(
     let (loan, request) = (path.loan_id, path.request_id);
     Ok(ApiJson(
         loans::changes::withdraw(&module, &caller, &meta, loan, request, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/loans/{loan_id}/additions",
+    tag = "loans",
+    operation_id = "addToLoan",
+    params(LoanPath),
+    request_body = LoanAdditionInput,
+    responses(
+        (status = 200, description = "The loan with what was added to its guarantors or its description (T-0279 S3). What was sent with the request stays as it is; an addition is never changed or taken away, and it says who added it and when. Needs `loans.loan.manage` on the employee; never one's own loan. 400 `guarantor_names` / `note` TOO_LONG, `guarantor_names` REQUIRED when both are left out; 409 `loan_id` LOAN_CLOSED (repaid, refused or cancelled), ALREADY_ADDED (the same text is there), TOO_MANY (50). Audited without the text.", body = Loan),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn add_to_loan(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LoanPath>,
+    ApiJson(input): ApiJson<LoanAdditionInput>,
+) -> Result<ApiJson<Loan>, ApiError> {
+    let (caller, module) = (caller(&state, principal), module(&state));
+    Ok(ApiJson(
+        additions::add(&module, &caller, &meta, path.loan_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/loans/{loan_id}/settlements",
+    tag = "loans",
+    operation_id = "listLoanSettlements",
+    params(LoanPath),
+    responses(
+        (status = 200, description = "The early payments recorded for the loan, with their notes, their files and who recorded them (T-0279 S3). Needs `loans.loan.read` on the employee.", body = LoanSettlements),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_loan_settlements(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<LoanPath>,
+) -> Result<ApiJson<LoanSettlements>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        settlements::list(&module(&state), &caller, path.loan_id).await?,
     ))
 }
 
