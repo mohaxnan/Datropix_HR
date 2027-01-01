@@ -396,6 +396,17 @@ const TICKET_POLICY_ELSEWHERE: [(&str, &str); 2] = [
     ("PUT", "/v1/payroll/ticket-policy/costs/{nationality}"),
 ];
 
+/// T-0283: a name exists once, a version fits one change, and the matrix knows no policy. Every default role (owner, hr_admin
+/// allowed through `payroll.component.manage`; hr_officer, manager, employee 403) and another company (404) are in
+/// crates/payroll tests/trip_policies_db.rs.
+const TRIP_POLICIES_ELSEWHERE: [(&str, &str); 5] = [
+    ("POST", "/v1/payroll/trip-policies"),
+    ("GET", "/v1/payroll/trip-policies/{policy_id}"),
+    ("PUT", "/v1/payroll/trip-policies/{policy_id}"),
+    ("DELETE", "/v1/payroll/trip-policies/{policy_id}"),
+    ("POST", "/v1/payroll/trip-cities"),
+];
+
 /// T-0279 S4: a name exists once, and a deleted type is gone, so one request fits one caller only. Who may (owner, hr_admin;
 /// hr_officer, employee 403) and another company (404) are in crates/eos tests/loan_types.
 const LOAN_TYPES_ELSEWHERE: [(&str, &str); 2] = [
@@ -2511,6 +2522,27 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "GET",
             "/v1/payroll/ticket-policy",
             "/v1/payroll/ticket-policy".to_owned(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/trip-policies",
+            "/v1/payroll/trip-policies".to_owned(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/trip-policies/candidates",
+            "/v1/payroll/trip-policies/candidates".to_owned(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/trip-cities",
+            "/v1/payroll/trip-cities".to_owned(),
             None,
             HR,
         ),
@@ -6926,6 +6958,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(SALARY_CHANGE_ELSEWHERE.iter())
         .chain(PAY_ITEMS_ELSEWHERE.iter())
         .chain(TICKET_POLICY_ELSEWHERE.iter())
+        .chain(TRIP_POLICIES_ELSEWHERE.iter())
         .chain(LOAN_TYPES_ELSEWHERE.iter())
         .chain(ROSTER_FILE_OWNED.iter())
         .chain(FILE_UPDATE_OWNED.iter())
