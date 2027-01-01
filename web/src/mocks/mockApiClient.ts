@@ -193,6 +193,10 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const eos = createEosDb({ loans, custody });
   const exitPlans = createExitPlansDb({ people });
   const leaver = people.employees[5]!;
+  // What they have beyond the contract (T-0280 S4a); the fifth employee has an allowance whose formula cannot be worked out.
+  const transport = { code: 'TRANSPORT', name_ar: 'بدل مواصلات', name_en: 'Transportation', amount: 60_000, entered: 60_000 };
+  eos.pay.set(leaver.id, [transport, { code: 'PHONE', name_ar: 'بدل الاتصال', name_en: 'Phone allowance', amount: 45_000, entered: 30_000 }]);
+  eos.pay.set(people.employees[4]!.id, [transport, { code: 'PHONE', name_ar: 'بدل الاتصال', name_en: 'Phone allowance', amount: 30_000, entered: 30_000, formula_stopped: true }]);
   const leaverSettlement = addMockSettlement(eos, { employee_id: leaver.id, termination_type: 'RESIGNATION', last_working_day: people.today });
   confirmMockExit(exitPlans, taskRules, tasks, leaver.id, leaverSettlement.id, loans);
   // Its exit lines (T-0152 S2): he left 20 days before the end of his notice. A second case carries both the notice

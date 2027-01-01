@@ -359,7 +359,7 @@ function eos(db: ReportsDb, url: URL): Schemas['EosLiabilityReport'] {
       leave_days_x100: 1_250,
       leave_encashment: leave,
       total: award + leave,
-      warnings: i === 0 ? ['NO_ANNUAL_LEAVE_TYPE'] : [],
+      warnings: i === 0 ? ['NO_ANNUAL_LEAVE_TYPE'] : i === 2 ? ['FORMULA_STOPPED'] : [],
     };
   });
   const sum = (pick: (row: Schemas['EosLiabilityRow']) => number | null) => items.reduce((s, r) => s + (pick(r) ?? 0), 0);

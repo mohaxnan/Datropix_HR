@@ -1,5 +1,6 @@
 import { PlusIcon, Trash2Icon, WalletIcon } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from '@/app/router';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
@@ -11,6 +12,7 @@ import { FormDialog, Notice, TableRegion, usePick } from '@/modules/approvals/ap
 import type { PayEmployee } from './EmployeeEntryDialog';
 import { EmployeePaySections } from './EmployeePaySections';
 import { callDelete, payrollApi } from './payrollApi';
+import { itemsHref } from './paySettings/items/itemPaths';
 import { CourtDecisionsSection } from './sending/CourtDecisions';
 import { SalaryHoldsSection } from './holds/SalaryHolds';
 import { type ComponentErrors, type ComponentValues, serverErrors, validateComponent } from './payrollModel';
@@ -208,6 +210,18 @@ function ComponentDialog({
   const set = (key: keyof ComponentValues, value: string) => setValues((prev) => ({ ...prev, [key]: value }));
   useClearedErrors(values, setErrors);
   const error = (key: keyof ComponentValues) => (errors[key] ? t(errors[key]!) : undefined);
+  // Switched off for the company, as commission is from the start: said with the way to where it is switched on (q1009-3).
+  const nameError =
+    errors.name_ar === 'entries.error.nameStopped' ? (
+      <>
+        {t('pay.error.off', { name: values.name_ar.trim() })}{' '}
+        <Link href={itemsHref('ALLOWANCE')} className="underline underline-offset-4">
+          {t('pay.error.offLink')}
+        </Link>
+      </>
+    ) : (
+      error('name_ar')
+    );
 
   async function submit() {
     const checked = validateComponent(values);
@@ -242,7 +256,7 @@ function ComponentDialog({
       onClose={onClose}
       onSubmit={submit}
     >
-      <Field label={t('pay.nameAr')} required error={error('name_ar')}>
+      <Field label={t('pay.nameAr')} required error={nameError}>
         {(control) => <Input {...control} lang="ar" dir="rtl" value={values.name_ar} onChange={(event) => set('name_ar', event.target.value)} />}
       </Field>
       <Field label={t('pay.nameEn')} hint={t('pay.nameEnHint')} error={error('name_en')}>
