@@ -164,14 +164,14 @@ export function createCorrectionHandlers(db: PayrollDb, calculate: (db: PayrollD
   }
 
   /** The payslip calculated once more with today's data; the stored run and payslips stay as they are. */
-  function again(run: PayrollRun, employeeId: string): PayLine[] | null {
+  function again(run: PayrollRun, employeeId: string): Payslip | null {
     const stored = db.payslips.get(run.id)!;
     const kept = { ...run };
     calculate(db, run);
-    const lines = db.payslips.get(run.id)!.find((slip) => slip.employee_id === employeeId)?.lines ?? null;
+    const now = db.payslips.get(run.id)!.find((slip) => slip.employee_id === employeeId) ?? null;
     db.payslips.set(run.id, stored);
     Object.assign(run, kept);
-    return lines;
+    return now;
   }
 
   interface Built {
@@ -194,7 +194,9 @@ export function createCorrectionHandlers(db: PayrollDb, calculate: (db: PayrollD
       return unitOf(code, { start, fromSheet }) ? [] : [{ field, code: 'NOT_ALLOWED' }];
     });
     if (problems.length > 0) return error(400, 'VALIDATION_FAILED', problems);
-    const calculated = start === 'DATA' ? again(run, slip.employee_id) : null;
+    const now = start === 'DATA' ? again(run, slip.employee_id) : null;
+    if (now?.facts.formula_stops) return conflict('draft.start_from', 'FORMULA_STOPPED');
+    const calculated = now?.lines ?? null;
     if (start === 'DATA' && !calculated) return conflict('draft.start_from', hasLeft(slip.employee_id) ? 'NOT_IN_RUN' : 'NO_CONTRACT');
 
     const codes = new Set(typed.map(({ code }) => code));

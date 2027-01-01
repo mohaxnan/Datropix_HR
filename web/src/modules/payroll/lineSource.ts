@@ -2,7 +2,7 @@ import { ENTRY_TYPES } from './payrollModel';
 import type { PayLine, Payslip, RunEntry } from './payrollTypes';
 
 /** Where an amount of a payslip comes from: the place to look when it is wrong. */
-export type LineSource = 'contract' | 'component' | 'attendance' | 'leave' | 'loan' | 'penalty' | 'custody' | 'hold' | 'gosi' | 'entered' | 'sheet' | 'sheetAndEntered' | 'difference' | 'correction';
+export type LineSource = 'contract' | 'formula' | 'component' | 'attendance' | 'leave' | 'loan' | 'penalty' | 'custody' | 'hold' | 'gosi' | 'entered' | 'sheet' | 'sheetAndEntered' | 'difference' | 'correction';
 
 const BY_CODE: Readonly<Record<string, LineSource>> = {
   BASIC: 'contract',
@@ -39,7 +39,7 @@ const ENTERED: ReadonlySet<string> = new Set([
   ...ENTRY_TYPES.DEDUCTION.filter((code) => code !== 'ADVANCE_RECOVERY'),
 ]);
 
-type Line = Pick<PayLine, 'code' | 'kind' | 'name_ar'>;
+type Line = Pick<PayLine, 'code' | 'kind' | 'name_ar'> & Partial<Pick<PayLine, 'formula'>>;
 
 /** The employee's entries behind a line. `entries` = those that were in the calculation. */
 export function entriesOfLine(line: Pick<PayLine, 'code' | 'kind'>, entries: readonly RunEntry[]): RunEntry[] {
@@ -55,5 +55,7 @@ export function lineSource(line: Line, entries: readonly RunEntry[], facts?: Pay
   if (line.code === 'LOAN_PAYOUT') return 'loan';
   // First: an advance taken back by hand has the code of the loans module.
   if (entriesOfLine(line, entries).length > 0 || ENTERED.has(line.code) || line.name_ar) return 'entered';
-  return BY_CODE[line.code] ?? 'component';
+  const source = BY_CODE[line.code] ?? 'component';
+  // Housing by a formula; raised to the contract, the amount is the contract's (ADR-0018, amendment 2).
+  return source === 'contract' && line.formula && line.formula.raised_to == null ? 'formula' : source;
 }

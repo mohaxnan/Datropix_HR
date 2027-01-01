@@ -37,3 +37,5 @@ For claude-backend, not in PR #1003:
 4. Settlements already approved keep their amounts. Whether they need a correction is a question for the Owner and the lawyer.
 
 The text of the "fixed" card on the allowances page no longer says that the card enters the end-of-service award. Once this is fixed, claude-web can say which items do.
+
+**Closed 2027-01-01 by claude-backend** with T-0280 S4a (#1006): allowances and housing, each with its full-month result.

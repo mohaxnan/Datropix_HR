@@ -105,6 +105,7 @@ async fn batched_liability_equals_the_per_employee_calculation() {
                     basic,
                     housing,
                     other,
+                    allowances: 0,
                 },
             );
         }

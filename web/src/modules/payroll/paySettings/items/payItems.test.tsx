@@ -275,7 +275,7 @@ describe('what attendance takes', () => {
     await table();
     const states = ['UNPAID_LEAVE', 'SICK_LEAVE_REDUCED', 'MISSING_PUNCH', 'LATE', 'EARLY_LEAVE', 'SHORT_HOURS', 'ABSENCE', 'DISCIPLINARY_DEDUCTION'].map((key) => [
       key,
-      row(key).queryByText('نشطة') ? 'on' : row(key).queryByText('غير نشطة') ? 'off' : 'unknown',
+      row(key).queryByText('نشطة') ? 'on' : row(key).queryByText('غير نشط') ? 'off' : 'unknown',
       row(key).queryByRole('switch') !== null,
     ]);
     expect(states).toEqual([
@@ -296,7 +296,7 @@ describe('what attendance takes', () => {
     await table();
     expect(row('LATE').getByText('نشطة')).toBeInTheDocument();
     expect(row('SHORT_HOURS').getByRole('switch')).toBeChecked();
-    expect(row('SHORT_HOURS').getByText('غير نشطة')).toBeInTheDocument();
+    expect(row('SHORT_HOURS').getByText('غير نشط')).toBeInTheDocument();
     expect(row('SHORT_HOURS').getAllByText(/من الكشف المؤكد/).length).toBeGreaterThan(0);
   });
 
@@ -381,6 +381,6 @@ describe('the variable additions', () => {
     expect(await screen.findByRole('heading', { name: 'Variable additions' })).toBeInTheDocument();
     expect(await screen.findByText('اسم C1')).toBeInTheDocument();
     expect(row('BONUS').getByText('Active')).toBeInTheDocument();
-    expect(row('C2').getByText('Not active')).toBeInTheDocument();
+    expect(row('C2').getByText('Inactive')).toBeInTheDocument();
   });
 });
