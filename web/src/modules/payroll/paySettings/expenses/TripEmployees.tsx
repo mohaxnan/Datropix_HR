@@ -61,8 +61,8 @@ export function TripEmployees({ policyId, chosen: before, onClose, onChosen }: {
                       value={filters[filter] ?? ''}
                       disabled={!options || options[key].length === 0}
                       onChange={({ target }) => {
-                        const { [filter]: _, ...others } = filters;
-                        list.setFilters(target.value ? { ...others, [filter]: target.value } : others);
+                        const others = Object.entries(filters).filter(([name]) => name !== filter);
+                        list.setFilters(Object.fromEntries(target.value ? [...others, [filter, target.value]] : others));
                       }}
                     >
                       <option value="">{t('paySettings.expenses.trip.pick.all')}</option>

@@ -160,7 +160,7 @@ export const inputOf = (draft: TripDraft): TripPolicyInput => ({
 
 /** Why somebody cannot be in the policy. `where`: the name of the policy he has; null = it could not be read. */
 export interface Refused {
-  why: 'other' | 'left';
+  why: 'other' | 'gone';
   people: ReadonlyArray<{ person: TripPerson; where: string | null }>;
 }
 
@@ -197,7 +197,7 @@ async function refusal(failure: ApiFailure, draft: TripDraft, read: ReadPolicies
     return { kind: 'people', refused: { why: 'other', people: taken.map((person) => ({ person, where: where(person.id) })) } };
   }
   const left = named(failure, 'NOT_FOUND', draft);
-  if (left.length > 0) return { kind: 'people', refused: { why: 'left', people: left.map((person) => ({ person, where: null })) } };
+  if (left.length > 0) return { kind: 'people', refused: { why: 'gone', people: left.map((person) => ({ person, where: null })) } };
   return { kind: 'refused', failure };
 }
 

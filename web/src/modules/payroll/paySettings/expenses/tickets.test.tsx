@@ -38,15 +38,15 @@ const amount = () => screen.getByRole('textbox', { name: /تكلفة التذك�
 afterEach(() => window.history.replaceState(null, '', '/'));
 
 describe('the last tab', () => {
-  it('has one card, and its policy opens and closes as a page of its own', async () => {
+  it('has two cards, and a policy opens and closes as a page of its own', async () => {
     const { user } = open({ at: PAGE });
     expect(await screen.findByRole('link', { name: 'مصاريف أخرى' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(['تذكرة الطيران']);
+    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(['تذكرة الطيران', 'رحلات العمل']);
     await user.click(screen.getByRole('link', { name: 'عرض السياسة: تذكرة الطيران' }));
     expect(await screen.findByRole('heading', { name: 'إعدادات التذاكر' })).toBeInTheDocument();
     expect(screen.getByText(/وصرف التذاكر في المسير يأتي لاحقًا/)).toBeInTheDocument();
     await user.click(screen.getByRole('link', { name: 'العودة إلى مصاريف أخرى' }));
-    expect(await screen.findByRole('link', { name: /عرض السياسة/ })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'عرض السياسة: تذكرة الطيران' })).toBeInTheDocument();
   });
 
   it('reads in English', async () => {
