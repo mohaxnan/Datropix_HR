@@ -4,7 +4,7 @@
 
 use db::TenantTx;
 use kernel::AppError;
-use secrets::{ColumnRef, FieldRef, Keyring};
+use secrets::{ColumnRef, FieldRef, Keyring, SecretsError};
 use uuid::Uuid;
 
 /// One encrypted column pair: `<name>_enc` + `<name>_bidx` of `table`.
@@ -20,6 +20,60 @@ pub(crate) fn keyring(keyring: Option<&Keyring>) -> Result<&Keyring, AppError> {
         tracing::error!("field encryption is not configured (SECRETS_KEK)");
         AppError::internal()
     })
+}
+
+/// Why a stored ciphertext gave no value.
+#[derive(Debug)]
+pub(crate) enum Unopened {
+    /// This one is damaged, or its key was destroyed: the others may still open.
+    Unreadable,
+    /// The database or the keys cannot be reached: nothing opens.
+    Failed(AppError),
+}
+
+impl From<AppError> for Unopened {
+    fn from(error: AppError) -> Self {
+        Unopened::Failed(error)
+    }
+}
+
+impl From<Unopened> for AppError {
+    fn from(error: Unopened) -> Self {
+        match error {
+            Unopened::Unreadable => AppError::internal(),
+            Unopened::Failed(error) => error,
+        }
+    }
+}
+
+/// Opens an optional stored ciphertext; the log names the column, never a value.
+async fn open_one(
+    keyring_option: Option<&Keyring>,
+    tx: &mut TenantTx,
+    field: FieldRef<'_>,
+    ciphertext: Option<&[u8]>,
+) -> Result<Option<String>, Unopened> {
+    let Some(ciphertext) = ciphertext else {
+        return Ok(None);
+    };
+    let column = field.column;
+    let plaintext = match keyring(keyring_option)?
+        .open_field(tx, field, ciphertext)
+        .await
+    {
+        Ok(plaintext) => plaintext,
+        Err(error @ (SecretsError::Rejected | SecretsError::Shredded)) => {
+            tracing::error!(column, %error, "a stored value cannot be opened");
+            return Err(Unopened::Unreadable);
+        }
+        Err(error) => return Err(AppError::from(error).into()),
+    };
+    String::from_utf8(plaintext.to_vec())
+        .map(Some)
+        .map_err(|_| {
+            tracing::error!(column, "decrypted value is not UTF-8");
+            Unopened::Unreadable
+        })
 }
 
 impl Sealed {
@@ -55,30 +109,6 @@ impl Sealed {
         Ok((ciphertext, index.mac.to_vec()))
     }
 
-    pub(crate) async fn open(
-        self,
-        keyring: &Keyring,
-        tx: &mut TenantTx,
-        row: Uuid,
-        ciphertext: &[u8],
-    ) -> Result<String, AppError> {
-        let plaintext = keyring
-            .open_field(
-                tx,
-                FieldRef {
-                    table: self.table,
-                    column: self.enc,
-                    row: row.as_bytes(),
-                },
-                ciphertext,
-            )
-            .await?;
-        String::from_utf8(plaintext.to_vec()).map_err(|_| {
-            tracing::error!(column = self.enc, "decrypted value is not UTF-8");
-            AppError::internal()
-        })
-    }
-
     /// Every blind index `value` may be stored under (all readable key versions).
     pub(crate) async fn candidates(
         self,
@@ -110,13 +140,23 @@ impl Sealed {
         row: Uuid,
         ciphertext: Option<&[u8]>,
     ) -> Result<Option<String>, AppError> {
-        match ciphertext {
-            None => Ok(None),
-            Some(ciphertext) => Ok(Some(
-                self.open(keyring_or_fail(keyring)?, tx, row, ciphertext)
-                    .await?,
-            )),
-        }
+        Ok(self.try_open(keyring, tx, row, ciphertext).await?)
+    }
+
+    /// [`Sealed::open_opt`] that tells a damaged value from a failure.
+    pub(crate) async fn try_open(
+        self,
+        keyring: Option<&Keyring>,
+        tx: &mut TenantTx,
+        row: Uuid,
+        ciphertext: Option<&[u8]>,
+    ) -> Result<Option<String>, Unopened> {
+        let field = FieldRef {
+            table: self.table,
+            column: self.enc,
+            row: row.as_bytes(),
+        };
+        open_one(keyring, tx, field, ciphertext).await
     }
 }
 
@@ -156,28 +196,24 @@ impl SealedText {
 
     pub(crate) async fn open_opt(
         self,
-        keyring_option: Option<&Keyring>,
+        keyring: Option<&Keyring>,
         tx: &mut TenantTx,
         row: Uuid,
         ciphertext: Option<&[u8]>,
     ) -> Result<Option<String>, AppError> {
-        let Some(ciphertext) = ciphertext else {
-            return Ok(None);
-        };
-        let plaintext = keyring(keyring_option)?
-            .open_field(tx, self.field(&row), ciphertext)
-            .await?;
-        String::from_utf8(plaintext.to_vec())
-            .map(Some)
-            .map_err(|_| {
-                tracing::error!(column = self.column, "decrypted value is not UTF-8");
-                AppError::internal()
-            })
+        Ok(self.try_open(keyring, tx, row, ciphertext).await?)
     }
-}
 
-fn keyring_or_fail(keyring_option: Option<&Keyring>) -> Result<&Keyring, AppError> {
-    keyring(keyring_option)
+    /// [`SealedText::open_opt`] that tells a damaged value from a failure.
+    pub(crate) async fn try_open(
+        self,
+        keyring: Option<&Keyring>,
+        tx: &mut TenantTx,
+        row: Uuid,
+        ciphertext: Option<&[u8]>,
+    ) -> Result<Option<String>, Unopened> {
+        open_one(keyring, tx, self.field(&row), ciphertext).await
+    }
 }
 
 pub(crate) const NATIONAL_ID: Sealed = Sealed {

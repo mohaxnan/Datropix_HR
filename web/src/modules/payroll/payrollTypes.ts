@@ -279,6 +279,8 @@ export interface Payslip {
   deduction_amount: number;
   net_amount: number;
   employer_contribution: number;
+  /** What the shares are counted on, and both of them (T-0278 S10); left out without social insurance. */
+  social_insurance?: Schemas['PayslipSocialInsurance'] | null;
   /** What a court-order hold kept back (its SALARY_HELD lines); left out when no hold kept anything (T-0244, u811-17). */
   held_amount?: number | null;
   lines: PayLine[];
@@ -296,13 +298,17 @@ export interface Payslip {
 export type PayHistory = Schemas['PayHistory'];
 export type PayHistoryMonth = Schemas['PayHistoryMonth'];
 
-/** A person of the run's table as recorded today (T-0198 item 5, PR #442). Never with a bank number. */
+/** A person of the run's table as recorded today (T-0198 item 5, PR #442). His numbers only masked, and only when asked for (T-0278 S11). */
 export type PayslipEmployee = Schemas['PayslipEmployee'];
+
+export type RunEstablishment = Schemas['RunEstablishment'];
 
 export interface PayslipPage {
   items: Payslip[];
   /** The people of `items`; missing from a server before #442. */
   employees?: PayslipEmployee[];
+  /** Where the people of the run are registered for social insurance (T-0278 S11). */
+  establishment?: RunEstablishment;
   page: PageInfo;
 }
 

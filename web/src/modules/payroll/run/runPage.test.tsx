@@ -293,7 +293,7 @@ describe('sending right after a new calculation (q955-6)', () => {
     expect(dialog.getByRole('button', CONFIRM)).toBeDisabled();
     next.hold = false;
     next.release();
-    expect(await dialog.findByText(/قد يُحسم اليوم نفسه مرتين/)).toBeVisible();
+    expect(await dialog.findByText(/قد يُخصم اليوم نفسه مرتين/)).toBeVisible();
     expect(dialog.getByRole('button', CONFIRM)).toBeEnabled();
   });
 
@@ -310,7 +310,7 @@ describe('sending right after a new calculation (q955-6)', () => {
     expect(dialog.getByRole('button', CONFIRM)).toBeDisabled();
     next.fail = false;
     await user.click(within(dialog.getByRole('alert')).getByRole('button', { name: 'حاول مرة أخرى' }));
-    expect(await dialog.findByText(/قد يُحسم اليوم نفسه مرتين/)).toBeVisible();
+    expect(await dialog.findByText(/قد يُخصم اليوم نفسه مرتين/)).toBeVisible();
     expect(dialog.getByRole('button', CONFIRM)).toBeEnabled();
   });
 });

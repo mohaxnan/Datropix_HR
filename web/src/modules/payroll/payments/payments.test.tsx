@@ -63,7 +63,10 @@ function setWidth(wide: boolean) {
 }
 
 beforeEach(() => setWidth(true));
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 describe('paying a locked run', () => {
   it('records two people at once; the others stay due, and the sums move with them', async () => {
@@ -123,6 +126,39 @@ describe('paying a locked run', () => {
     expect(sent).toEqual([
       expect.objectContaining({ method: 'CASH', reference: null, method_reason: 'حسابه البنكي مغلق الآن', paid_on: api.run.period_start, payslips: [{ payslip_id: api.slips[1]!.id, expected_version: 0 }] }),
     ]);
+  });
+
+  // Half past midnight in Riyadh is still the day before in UTC.
+  it.each([
+    ['the first day of a month', '2027-02-01'],
+    ['the second day', '2027-02-02'],
+    ['the last day', '2027-02-28'],
+    ['the first day of a year', '2027-01-01'],
+  ])('cash can be recorded today on %s, and only an earlier date has the hint', async (_, today) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${today}T00:30:00+03:00`) });
+    const sent: unknown[] = [];
+    const api = setup({
+      extra: [
+        http.post(RECORD, async ({ request }) => {
+          sent.push(await request.clone().json());
+          return undefined;
+        }),
+      ],
+    });
+    api.db.cashExempt = true;
+    const { user } = await openList(api);
+    await user.click(screen.getByRole('button', { name: `سجّل الصرف ${api.nameOf(1)}` }));
+    await user.click(dialog().getByRole('radio', { name: 'نقدًا' }));
+    const date = dialog().getByLabelText(/^تاريخ الصرف/);
+    expect(date).toHaveValue(today);
+    expect(dialog().queryByText('هذا التاريخ قبل قفل المسير. تأكد منه.')).toBeNull();
+    fireEvent.change(date, { target: { value: api.run.period_start } });
+    expect(dialog().getByText('هذا التاريخ قبل قفل المسير. تأكد منه.')).toBeInTheDocument();
+    fireEvent.change(date, { target: { value: today } });
+    await user.type(dialog().getByLabelText(/^لماذا لم يُصرف/), 'حسابه البنكي مغلق الآن');
+    await user.click(dialog().getByRole('button', { name: /^سجّل صرف/ }));
+    await screen.findByText(/^سُجّل الصرف\. العدد: 1/);
+    expect(sent).toEqual([expect.objectContaining({ method: 'CASH', paid_on: today })]);
   });
 
   it('without the recorded exemption only the bank is offered (T-0229)', async () => {

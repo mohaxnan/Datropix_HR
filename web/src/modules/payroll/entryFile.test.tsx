@@ -71,7 +71,7 @@ describe('entries from one Excel file', () => {
     expect(await dialog().findByText(/نُزّل القالب\. املأه/)).toBeInTheDocument();
     expect(files).toEqual([`payroll-items-${run.month}-template.xlsx`]);
 
-    await pick(user, file([0, 'إضافة,مكافأة نجاح,500,,'], [1, 'حسم,عجز الصندوق,150.5,,'], [2, 'وقت إضافي,,,90,'], ['X99', 'إضافة,مكافأة نجاح,1.234,,']));
+    await pick(user, file([0, 'إضافة,مكافأة نجاح,500,,'], [1, 'خصم,عجز الصندوق,150.5,,'], [2, 'وقت إضافي,,,90,'], ['X99', 'إضافة,مكافأة نجاح,1.234,,']));
     const ready = within(await dialog().findByRole('region', { name: '3 صفوف جاهزة للحفظ' }));
     expect(ready.getByText(/^إضافات:/).parentElement).toHaveTextContent('إضافات: 500.00 ر.س · خصومات: 150.50 ر.س · عمل إضافي: 1:30 ساعة');
     expect(ready.getByText(paid[0]!.full_name_ar)).toBeInTheDocument();
@@ -103,7 +103,7 @@ describe('entries from one Excel file', () => {
     // Columns: kind, name, amount, minutes, note, hours.
     await pick(
       user,
-      file([0, 'عمل إضافي,,,,,2:30'], [1, 'عمل إضافي,,,,,2.5'], [2, 'عمل إضافي,,,90,,1:30'], [0, 'حسم,عجز الصندوق,10,,,2'], [1, 'عمل إضافي,,,,,صباحًا'], [2, 'عمل إضافي,,,,,400']),
+      file([0, 'عمل إضافي,,,,,2:30'], [1, 'عمل إضافي,,,,,2.5'], [2, 'عمل إضافي,,,90,,1:30'], [0, 'خصم,عجز الصندوق,10,,,2'], [1, 'عمل إضافي,,,,,صباحًا'], [2, 'عمل إضافي,,,,,400']),
     );
     const ready = within(await dialog().findByRole('region', { name: 'صف واحد جاهز للحفظ' }));
     expect(ready.getByText(/عمل إضافي: 2:30 ساعة/)).toBeInTheDocument();
@@ -273,8 +273,8 @@ describe('entries from one Excel file', () => {
     const { start, file } = setup();
     const { user } = await start();
     await openDialog(user);
-    await pick(user, file([0, 'إضافة,مكافأة نجاح,500,,'], [1, 'حسم,عجز الصندوق,-50,,']));
-    expect(await dialog().findByText(/الخصم يُكتب بمبلغ موجب والنوع «حسم»/)).toBeInTheDocument();
+    await pick(user, file([0, 'إضافة,مكافأة نجاح,500,,'], [1, 'خصم,عجز الصندوق,-50,,']));
+    expect(await dialog().findByText(/الخصم يُكتب بمبلغ موجب والنوع «خصم»/)).toBeInTheDocument();
     await user.click(dialog().getByRole('button', { name: 'احفظ الصف الجاهز' }));
     await dialog().findByText('حُفظ بند واحد في المسير.');
     await pick(user, file([0, 'إضافة,مكافأة نجاح,500,,']));

@@ -14,7 +14,7 @@ import { testSession } from '@/test/apiStub';
 import { renderScreen } from '@/test/fakeApi';
 import { fileColumns } from './amountParts';
 import { approvalProgress, initials } from './approvalSteps';
-import { extraOffered, groupTotal, groupedColumns, groupedItems, rowGroupTotals, runGroupTotals, totalAmount } from './groupedTable';
+import { extraOffered, groupTotal, groupedColumns, groupedItems, isOfPayslip, rowGroupTotals, runGroupTotals, totalAmount } from './groupedTable';
 import { PayrollRunPage } from './PayrollRunPage';
 import { payrollApi } from './payrollApi';
 import { formatSar } from './payrollModel';
@@ -101,7 +101,7 @@ describe('the grouped table (wide screen, the default)', () => {
     expect(under('الإضافات').at(-1)).toBe('إجمالي الإضافات');
     // What the total of the deductions holds besides its own band is said under its name.
     expect(under('الخصومات').at(-1)).toMatch(/^إجمالي الخصومات/);
-    expect(under('التأمينات')).toHaveLength(2);
+    expect(under('التأمينات').slice(1)).toEqual(['حصة المنشأة في التأمينات', 'الأجر الخاضع للتأمينات', 'إجمالي التأمينات', 'منشأة التأمينات']);
     // The salary stands beside the name, and the net alone at the end.
     expect(bands[0]).toHaveTextContent('الراتب');
     expect(under('ملخص الرواتب')).toEqual(['الراتب الصافي']);
@@ -155,7 +155,7 @@ describe('the grouped table (wide screen, the default)', () => {
     const { user } = page.show();
     const grid = await table();
     // The gross and the cost are columns on request.
-    await toggleColumns(user, 'الراتب الإجمالي', 'التكلفة على المنشأة');
+    await toggleColumns(user, 'الراتب الإجمالي', 'التكلفة');
     const region = screen.getByRole('region', { name: 'إجماليات المسير' });
     const tile = (key: string) => region.querySelector(`[data-tile="${key}"]`)?.textContent;
     await showNet(user);
@@ -174,13 +174,13 @@ describe('the grouped table (wide screen, the default)', () => {
     const own = page.slips.find((one) => one.employee_id === page.person.id)!;
     // The allowances are the server's fixed pay without the basic salary; the cost its net and the employer's share.
     expect(cellOf(mine, 'إجمالي البدلات')).toContain(formatSar(ROW.fixed_pay - basicOf(own.lines)));
-    expect(cellOf(mine, 'التكلفة على المنشأة')).toContain(formatSar(ROW.net + ROW.employer));
+    expect(cellOf(mine, 'التكلفة')).toContain(formatSar(ROW.net + ROW.employer));
     expect(cellOf(mine, 'إجمالي الإضافات')).toContain(formatSar(ROW.additions));
     expect(cellOf(mine, 'الراتب الإجمالي')).toContain(formatSar(ROW.gross));
     expect(cellOf(mine, 'إجمالي الخصومات')).toContain(formatSar(ROW.deductions));
     // The whole run: the total row is the server's own sum.
     const last = grid.getAllByRole('row').at(-1)!;
-    expect(cellOf(last, 'التكلفة على المنشأة')).toContain(formatSar(RUN.net + RUN.employer));
+    expect(cellOf(last, 'التكلفة')).toContain(formatSar(RUN.net + RUN.employer));
     expect(cellOf(last, 'إجمالي الإضافات')).toContain(formatSar(RUN.additions));
     expect(cellOf(last, 'الراتب الإجمالي')).toContain(formatSar(RUN.gross));
     expect(cellOf(last, 'إجمالي الخصومات')).toContain(formatSar(RUN.deductions));
@@ -550,10 +550,16 @@ describe('the model', () => {
   it('a total cell is an amount the server sent, or two of its sums together', () => {
     const sums = { fixed_pay: 7, additions: 3, gross: 10, deductions: 4, net: 6, employer: 1 };
     const slip = { gross_amount: 99, deduction_amount: 98, lines: [{ code: 'BASIC', kind: 'EARNING', amount: 5 }, { code: 'HOUSING', kind: 'EARNING', amount: 2 }] as PayLine[] };
-    expect(TOTAL_COLUMNS.map((id) => totalAmount(id, slip, sums))).toEqual([7, 3, 10, 4, 1, 2, 7]);
+    expect(TOTAL_COLUMNS.map((id) => totalAmount(id, slip, sums))).toEqual([7, 3, 10, 4, 1, 2, 7, undefined, 0]);
     // Without the groups only the payslip's own figures are known.
-    expect(TOTAL_COLUMNS.map((id) => totalAmount(id, slip, undefined))).toEqual([undefined, undefined, 99, 98, undefined, undefined, undefined]);
-    expect(TOTAL_COLUMNS.map((id) => groupTotal(id, sums))).toEqual([7, 3, 10, 4, 1, undefined, 7]);
+    expect(TOTAL_COLUMNS.map((id) => totalAmount(id, slip, undefined))).toEqual([undefined, undefined, 99, 98, undefined, undefined, undefined, undefined, 0]);
+    expect(TOTAL_COLUMNS.filter((id) => !isOfPayslip(id)).map((id) => groupTotal(id, sums))).toEqual([7, 3, 10, 4, 1, undefined, 7]);
+    // The server's own, when it sends them (T-0278 S11).
+    expect([groupTotal('allowanceTotal', { ...sums, allowances: 2, cost: 9 }, []), groupTotal('cost', { ...sums, allowances: 2, cost: 9 })]).toEqual([2, 9]);
+    // What the social insurance is counted on is each payslip's own (T-0278 S11).
+    const social_insurance = { insurable_wage: 7, employee_share: 1, employer_share: 2, total: 3 };
+    expect([totalAmount('insurableWage', { ...slip, social_insurance }, sums), totalAmount('insuranceTotal', { ...slip, social_insurance }, undefined)]).toEqual([7, 3]);
+    expect(totalAmount('insurableWage', { ...slip, social_insurance: { ...social_insurance, insurable_wage: null } }, sums)).toBeUndefined();
     // The lines were not sent: the allowances are not known, and never shown as nothing.
     expect(groupTotal('allowanceTotal', sums, [])).toBeUndefined();
     expect(groupTotal('allowanceTotal', { ...sums, fixed_pay: 0 }, [])).toBe(0);

@@ -272,7 +272,7 @@ describe('stopping a salary (T-0278 S3)', () => {
 });
 
 describe('one person', () => {
-  it('the new look: his pay opens to its three parts, and his data without the identity number', async () => {
+  it('the new look: his pay opens to its three parts, and his data with his numbers masked', async () => {
     const api = await setup({ entries: [{ who: 0 }] });
     const { user } = api.show();
     await user.click((await api.row(0)).getByRole('button', { name: api.name(0) }));
@@ -287,7 +287,7 @@ describe('one person', () => {
     expect(parts).toHaveTextContent(formatSar(api.slip(0).deduction_amount));
 
     const data = panel.getByRole('region', { name: 'بيانات الموظف' });
-    expect([...data.querySelectorAll('dt')].map((one) => one.textContent)).toEqual(['المسمى الوظيفي', 'تاريخ الانضمام', 'الرقم الوظيفي', 'الجنسية', 'القسم', 'الموقع', 'وحدة العمل', 'نوع الوظيفة']);
+    expect([...data.querySelectorAll('dt')].map((one) => one.textContent)).toEqual(['المسمى الوظيفي', 'تاريخ الانضمام', 'الرقم الوظيفي', 'الجنسية', 'القسم', 'الموقع', 'وحدة العمل', 'نوع الوظيفة', 'رقم الهوية أو الإقامة', 'البنك', 'الحساب البنكي', 'طريقة الدفع']);
     expect(data).toHaveTextContent('دوام كامل');
     expect(panel.getByRole('link', { name: 'عرض ملف الموظف' })).toHaveAttribute('href', `/people/employees/${api.paid[0]!.id}?tab=pay`);
   });

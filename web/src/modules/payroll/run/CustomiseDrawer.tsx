@@ -2,7 +2,7 @@ import { RotateCcwIcon } from 'lucide-react';
 import { useState } from 'react';
 import { ColumnPanel } from '@/components/common/ColumnPanel';
 import { Button } from '@/components/ui/button';
-import { type Band, type BandColumns } from '../groupedTable';
+import { type Band, type BandColumns, inBandOf, isPayInfo } from '../groupedTable';
 import { type ColumnId, DEFAULT_VIEW, type ExtraColumn, type ItemColumn, type TableLayout, type TableView, extraOf, isFactColumn, isItemColumn, withoutLostSort } from '../tableView';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { CheckRow, DrawerSection } from './drawerParts';
@@ -27,7 +27,6 @@ export function CustomiseDrawer({
   offered,
   extraOffered,
   itemBands,
-  incomplete,
   labelOf,
   onView,
   onClose,
@@ -39,8 +38,6 @@ export function CustomiseDrawer({
   extraOffered: readonly ExtraColumn[];
   /** Every item under its band, hidden or not. */
   itemBands: ReadonlyArray<Pick<BandColumns, 'band'> & { items: readonly ItemColumn[] }>;
-  /** The company may have more items than this reader is told. */
-  incomplete: boolean;
   labelOf: (id: ColumnId) => string;
   onView: (next: TableView) => void;
   onClose: () => void;
@@ -48,11 +45,9 @@ export function CustomiseDrawer({
   const { t } = usePayrollTranslation();
   const [draft, setDraft] = useState(() => draftOf(view));
   const change = (next: Partial<Draft>) => setDraft((prev) => ({ ...prev, ...next }));
-  /** In the new look the days paid stand in the salary group, and the employer's share in the one of the insurance. */
-  const inBandOf = (band: Band) => extraOffered.filter((id) => (band === 'salary' && id === 'workDays') || (band === 'insurance' && id === 'employer'));
-  const amongItems = itemBands.flatMap(({ band }) => inBandOf(band));
-  const facts = extraOffered.filter((id) => isFactColumn(id) && id !== 'payment' && !amongItems.includes(id));
-  const payInfo = extraOffered.filter((id) => id === 'payment');
+  const amongItems = itemBands.flatMap(({ band }) => inBandOf(band, extraOffered));
+  const facts = extraOffered.filter((id) => isFactColumn(id) && !isPayInfo(id) && !amongItems.includes(id));
+  const payInfo = extraOffered.filter(isPayInfo);
   const others: readonly ExtraColumn[] = extraOffered.filter((id) => id === 'diff' || id === 'payslip');
   const beside = extraOffered.filter((id) => !isFactColumn(id) && !others.includes(id) && !amongItems.includes(id));
   const items = itemBands.flatMap((band) => band.items);
@@ -101,16 +96,15 @@ export function CustomiseDrawer({
               inBand.length > 0 ? (
                 <fieldset key={band} className="mt-3">
                   <legend className="font-semibold">{t(`runPage.band.${band satisfies Band}`)}</legend>
-                  {band === 'salary' ? inBandOf(band).map(extraRow) : null}
+                  {band === 'salary' ? inBandOf(band, extraOffered).map(extraRow) : null}
                   {inBand.map((id) => (
                     <CheckRow key={id} name={`column-${id}`} label={labelOf(id)} checked={!draft.hidden.includes(id)} onChange={(on) => change({ hidden: toggled(draft.hidden, id, !on) })} />
                   ))}
-                  {band === 'insurance' ? inBandOf(band).map(extraRow) : null}
+                  {band === 'insurance' ? inBandOf(band, extraOffered).map(extraRow) : null}
                 </fieldset>
               ) : null,
             )}
             <p className="mt-2 text-sm text-muted-foreground">{t('tools.customise.payTotals')}</p>
-            {incomplete ? <p className="mt-2 text-sm text-muted-foreground">{t('tools.customise.incomplete')}</p> : null}
           </DrawerSection>
           {payInfo.length > 0 ? (
             <DrawerSection title={t('runPage.band.payInfo')} count={counted(0, payInfo)}>

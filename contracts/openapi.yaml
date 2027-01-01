@@ -15102,6 +15102,20 @@ paths:
           required: false
           schema:
             type: string
+        - name: with_identity
+          in: query
+          description: |-
+            true: also `identity` of each person, masked, for a reader who may see it. Such a read is recorded in the audit log.
+          required: false
+          schema:
+            type: boolean
+        - name: employee_id
+          in: query
+          description: Only this person of the run.
+          required: false
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: A page of the run's payslips, by employee code.
@@ -43065,7 +43079,10 @@ components:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
             - type: "null"
-          description: The last day of his employment, when it is recorded (T-0278 S10); null without one.
+          description: |-
+            The last day of his employment, when it is recorded (T-0278 S10); null without one. Only in the payslips of a run;
+            every other list sends null. One after the end of the run's month is sent only to a reader with company-wide
+            `people.employee.read`; for others it is null as well.
         business_unit_name_ar:
           type:
             - string
@@ -43080,8 +43097,13 @@ components:
             - $ref: "#/components/schemas/PayslipEmployeeIdentity"
             - type: "null"
           description: |-
-            Only in the payslips of a run, and only for a reader with company-wide `people.employee.read`, who sees the same in
-            the employee file (T-0278 S10); left out for everybody else, managers of a pay group included.
+            Only in the payslips of a run, only when asked for (`with_identity`), and only for a reader with company-wide
+            `people.employee.read`, who sees the same in the employee file (T-0278 S10); left out for everybody else, managers of a
+            pay group included. Every such answer is recorded in the audit log, without the values.
+        identity_unreadable:
+          type: boolean
+          description: |-
+            true: `identity` was asked for and may be seen, but what is stored could not be read, so it is left out. Else not sent.
         hire_date:
           $ref: "#/components/schemas/CivilDate"
           description: |-
@@ -43180,7 +43202,22 @@ components:
           type:
             - string
             - "null"
-          description: The name (else the BIC) of the bank of a foreign account; null for the others, whose bank is not recorded.
+          description: |-
+            The name (else the BIC) of the bank of a foreign account, as it was typed; null for the others, whose bank is not
+            recorded.
+        bank_name_ar:
+          type:
+            - string
+            - "null"
+          description: |-
+            The bank of a Saudi IBAN, read from the number (T-0278 S12); null for every other account, when the bank is not known
+            from the number, and when only its English name is confirmed. Always sent (not required in the contract, for older
+            mocks).
+        bank_name_en:
+          type:
+            - string
+            - "null"
+          description: "As `bank_name_ar`; null only when the bank is not known from the number, or for another kind of account."
         id_number_masked:
           type:
             - string
@@ -43208,7 +43245,8 @@ components:
             - type: "null"
           description: |-
             The wage both shares are counted on: basic + housing within the bounds, for the days employed. Null when a payslip
-            calculated before T-0278 S10 does not show it (a part month, or a wage outside the bounds).
+            calculated before T-0278 S10 does not show it (a part month, a wage outside the bounds, or one whose rate is no
+            longer on file).
         employee_share:
           $ref: "#/components/schemas/Money"
           description: The line GOSI_EMPLOYEE; 0 without one.
@@ -44590,7 +44628,9 @@ components:
             `fixed_pay` without the basic wage (BASIC, JOINER_DIFFERENCE_BASIC): the total allowances (T-0278 S10). Always sent.
         cost:
           $ref: "#/components/schemas/Money"
-          description: "What it costs the company: `net` + `employer` (T-0278 S10). Always sent."
+          description: |-
+            Earnings + additions − deductions + the employer's share, which is `net` + `employer` (T-0278 S10). The employee's own
+            social insurance share is among the deductions, so it is not in it although the company pays it over too. Always sent.
         additions:
           $ref: "#/components/schemas/Money"
           description: "The items of group ADDITION: the total additions."

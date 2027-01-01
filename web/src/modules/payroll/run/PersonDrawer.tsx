@@ -4,7 +4,9 @@ import { Link } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { InlineMessage, focusRingClasses } from '@/components/ui/field';
 import { useDateFormatters } from '@/lib/date';
-import { PERMISSION } from '@/lib/permissions';
+import { useApiClient } from '@/lib/api';
+import { useApiLoad } from '@/lib/apiResult';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
@@ -12,17 +14,21 @@ import type { ItemGroups } from '../amountParts';
 import { PayDetails, PayLines, PayNotice, PayWarnings } from '../EmployeePayPanel';
 import { isOpenRun } from '../entryMonth';
 import { PAYROLL_PATHS } from '../paths';
+import { payrollApi } from '../payrollApi';
 import { itemKey } from '../payrollModel';
-import type { EntryKind, PayLine, Payslip, PayslipEmployee, RunGroupTotals } from '../payrollTypes';
-import { Sar, useLegalEntities } from '../payrollUi';
-import { factText } from '../runSelectionModel';
+import type { EntryKind, PayLine, Payslip, PayslipEmployee, PayslipPage, RunEstablishment, RunGroupTotals } from '../payrollTypes';
+import { Sar } from '../payrollUi';
+import { IDENTITY_FACTS, factText, identityGap, identityText } from '../runSelectionModel';
 import type { UncalculatedChanges } from '../runEntries';
 import type { TableDesign } from '../tableView';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import type { DrawerPerson } from './AmountDrawer';
 import { type RunMonth, panelMonth } from './runMonth';
+import { Establishment, NoValue } from './NoValue';
 import { PersonHead, SideDrawer } from './SideDrawer';
 import { useRecordRights } from '../groupRights';
+
+type TableNumbers = 'reading' | 'read' | 'failed' | null;
 
 /** An amount of one group; undefined = the server did not say how the earnings are split. */
 interface Sums {
@@ -39,6 +45,8 @@ export function PersonDrawer({
   person,
   payslip,
   facts,
+  tableNumbers,
+  establishment,
   sums,
   groups,
   design,
@@ -56,6 +64,9 @@ export function PersonDrawer({
   payslip: Payslip;
   /** His data as recorded today; undefined from a server that does not send it. */
   facts: PayslipEmployee | undefined;
+  /** Where the table is with the masked numbers; null = it does not read them. */
+  tableNumbers: TableNumbers;
+  establishment: RunEstablishment | undefined;
   sums: RunGroupTotals | undefined;
   groups: ItemGroups;
   design: TableDesign;
@@ -74,9 +85,17 @@ export function PersonDrawer({
   const { t } = usePayrollTranslation();
   const { run } = month;
   const old = design === 'old';
+  /** Whose folded part was opened: in the old look his numbers stand there, and each reading of them is recorded. */
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
   const pay = { ...panelMonth(month), employeeId: person.id, name: person.name, payslip, changes, onAdd };
   const split: Sums = { pay: sums?.fixed_pay, additions: sums?.additions };
   const code = <bdi dir="ltr">{person.code}</bdi>;
+  const data = (
+    <>
+      <EmployeeData key={person.id} runId={run.id} employeeId={person.id} facts={facts} code={person.code} table={tableNumbers} seen={!old || openedFor === person.id} />
+      <Insurance payslip={payslip} establishment={establishment} />
+    </>
+  );
   return (
     <SideDrawer
       title={person.name}
@@ -107,12 +126,12 @@ export function PersonDrawer({
         <>
           <Total payslip={payslip} split={split} paid={leftOut === null} />
           {listItems ? <ItemLists payslip={payslip} groups={groups} split={split} lineLabel={lineLabel} onItem={onItem} /> : null}
-          <EmployeeData facts={facts} code={person.code} legalEntityId={run.legal_entity_id} />
+          {data}
           <FileButton employeeId={person.id} />
         </>
       )}
       <PayWarnings payslip={payslip} open={isOpenRun(run)} />
-      <More>
+      <More key={person.id} onOpen={() => setOpenedFor(person.id)}>
         <Link href={PAYROLL_PATHS.payslip(run.id, person.id)} className="w-fit text-sm text-primary underline-offset-4 hover:underline max-md:py-3">
           {t('panel.payslip')}
         </Link>
@@ -121,6 +140,7 @@ export function PersonDrawer({
             {t('runLoans.title')}
           </Button>
         ) : null}
+        {old ? data : null}
         {old ? null : <PayLines {...pay} lineLabel={lineLabel} />}
         <PayDetails {...pay} />
       </More>
@@ -175,12 +195,33 @@ function Total({ payslip, split, paid }: { payslip: Payslip; split: Sums; paid: 
   );
 }
 
-/** Who he is, as recorded today: eight facts, the ones nobody recorded with a line. Never his identity number. */
-function EmployeeData({ facts, code, legalEntityId }: { facts: PayslipEmployee | undefined; code: string; legalEntityId: string }) {
+/**
+ * His masked numbers, read for him alone when the table did not read them (T-0278 S11). Each reading is recorded, so not
+ * before they are `seen`, and not beside the table's own. Null for who may not see them: then nothing is said about them.
+ */
+function useNumbers(runId: string, employeeId: string, facts: PayslipEmployee | undefined, table: TableNumbers, seen: boolean) {
+  const client = useApiClient();
+  const may = useRecordRights().can(PERMISSION.employeeRead);
+  const known = facts?.identity || facts?.identity_unreadable ? facts : null;
+  const waits = !seen || table === 'reading';
+  const ask = may && !known && !waits && table !== 'read';
+  const { state } = useApiLoad<PayslipPage | null>(
+    async () => (ask ? payrollApi.listPayslips(client, runId, { employee_id: employeeId, with_identity: true, limit: 1 }) : { data: null, response: new Response() }),
+    [client, runId, employeeId, ask],
+  );
+  if (!may) return null;
+  if (!known && (waits || (ask && state.status === 'ready' && !state.data))) return { person: undefined, asked: 'reading' } as const;
+  const person = known ?? (state.status === 'ready' ? state.data?.employees?.find((one) => one.employee_id === employeeId) : undefined);
+  const asked = known || state.status === 'ready' ? 'read' : state.status === 'failed' ? 'failed' : 'reading';
+  return asked === 'read' && !person?.identity && !person?.identity_unreadable ? null : ({ person, asked } as const);
+}
+
+/** Who he is and where his salary goes, as recorded today; what nobody recorded with a line. His numbers only masked. */
+function EmployeeData({ runId, employeeId, facts, code, table, seen }: { runId: string; employeeId: string; facts: PayslipEmployee | undefined; code: string; table: TableNumbers; seen: boolean }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const dates = useDateFormatters();
-  const entities = useLegalEntities();
+  const numbers = useNumbers(runId, employeeId, facts, table, seen);
   const heading = useId();
   if (!facts) return null;
   const place = pick(facts.work_location_name_ar ?? '', facts.work_location_name_en ?? '');
@@ -191,8 +232,16 @@ function EmployeeData({ facts, code, legalEntityId }: { facts: PayslipEmployee |
     ['nationality', factText(facts, 'nationality', pick, t)],
     ['department', factText(facts, 'department', pick, t)],
     ['place', place || null],
-    ['entity', entities.list.some(({ id }) => id === legalEntityId) ? entities.name(legalEntityId) : null],
+    ['unit', factText(facts, 'businessUnit', pick, t)],
     ['kind', facts.employment_kind ? t(`person.kind.${facts.employment_kind}`) : null],
+    ...(numbers
+      ? IDENTITY_FACTS.map((fact): [string, ReactNode] => {
+          const text = identityText(numbers.person, fact, pick);
+          if (text === null) return [fact, <NoValue key={fact} why={t(`facts.none.${identityGap(numbers.person, fact, numbers.asked)}`)} />];
+          return [fact, fact === 'bank' ? text : <bdi key={fact} dir="ltr">{text}</bdi>];
+        })
+      : []),
+    ['payment', factText(facts, 'payment', pick, t)],
   ];
   return (
     <section aria-labelledby={heading} className="rounded-card border border-border bg-muted px-4 py-3.5">
@@ -207,6 +256,40 @@ function EmployeeData({ facts, code, legalEntityId }: { facts: PayslipEmployee |
           </div>
         ))}
       </dl>
+    </section>
+  );
+}
+
+/** What his social insurance is counted on, both shares, and where he is registered (T-0278 S11). */
+function Insurance({ payslip, establishment }: { payslip: Payslip; establishment: RunEstablishment | undefined }) {
+  const { t } = usePayrollTranslation();
+  const mayReadNumber = usePermissions().can(PERMISSION.companyRead);
+  const heading = useId();
+  const insurance = payslip.social_insurance;
+  const amount = (halalas: number) => <Sar halalas={halalas} unit />;
+  return (
+    <section aria-labelledby={heading} className="rounded-card border border-border bg-muted px-4 py-3.5">
+      <h3 id={heading} className="font-semibold">
+        {t('runPage.band.insurance')}
+      </h3>
+      {insurance ? (
+        <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+          {[
+            ['wage', insurance.insurable_wage === null ? <NoValue key="wage" why={t('facts.none.insurableWage')} /> : amount(insurance.insurable_wage)] as const,
+            ['employee', amount(insurance.employee_share)] as const,
+            ['employer', amount(insurance.employer_share)] as const,
+            ['total', amount(insurance.total)] as const,
+            ...(establishment ? [['establishment', <Establishment key="establishment" establishment={establishment} mayReadNumber={mayReadNumber} />] as const] : []),
+          ].map(([key, value]) => (
+            <div key={key} className="min-w-0">
+              <dt className="text-muted-foreground">{t(`person.insurance.${key}`)}</dt>
+              <dd className="font-semibold wrap-anywhere">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="mt-2 text-sm text-muted-foreground">{t('person.insurance.none')}</p>
+      )}
     </section>
   );
 }
@@ -308,10 +391,10 @@ function ItemList({ title, lines, lineLabel, onItem }: { title: string; lines: r
 }
 
 /** Folded, so that the drawer opens as it was agreed: his entries with their files, days, attendance, how he is paid. */
-function More({ children }: { children: ReactNode }) {
+function More({ onOpen, children }: { onOpen: () => void; children: ReactNode }) {
   const { t } = usePayrollTranslation();
   return (
-    <details className="group/more rounded-card border border-border">
+    <details className="group/more rounded-card border border-border" onToggle={({ currentTarget }) => (currentTarget.open ? onOpen() : undefined)}>
       <summary className={cn('flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-card px-4 py-2 text-sm font-medium hover:bg-accent [&::-webkit-details-marker]:hidden', focusRingClasses)}>
         <span className="flex items-center gap-2">
           <InfoIcon className="size-4 text-muted-foreground" aria-hidden="true" />

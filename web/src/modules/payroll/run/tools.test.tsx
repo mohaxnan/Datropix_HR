@@ -78,7 +78,7 @@ describe('customise the view', () => {
     const closed = within(await screen.findByRole('dialog', { name: 'تخصيص جدول الرواتب' }));
     expect(closed.queryByRole('checkbox')).toBeNull();
     // Of the facts only the name, of the summary only the net.
-    expect(closed.getByRole('button', { name: /^بيانات الموظف 1\/8$/ })).toBeInTheDocument();
+    expect(closed.getByRole('button', { name: /^بيانات الموظف 1\/10$/ })).toBeInTheDocument();
     expect(closed.getByRole('button', { name: /^ملخص.* 1\/3$/ })).toBeInTheDocument();
     expect(closed.getByRole('button', { name: 'حفظ التغييرات' })).toBeDisabled();
     await user.keyboard('{Escape}');

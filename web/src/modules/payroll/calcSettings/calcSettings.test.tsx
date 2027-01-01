@@ -112,7 +112,7 @@ describe('the company settings', () => {
     expect(part.getByText(BY_MONTH_DAYS)).toBeInTheDocument();
     expect(part.getByText(ONLY_ONE)).toBeInTheDocument();
     // The part month only: never the unpaid days.
-    expect(part.getByText('لا يخص أيام الغياب ولا الإجازة بلا أجر: تلك تُحسم بأساس أجر اليوم.')).toBeInTheDocument();
+    expect(part.getByText('لا يخص أيام الغياب ولا الإجازة بلا أجر: تلك تُخصم بأساس أجر اليوم.')).toBeInTheDocument();
     // No value the server does not offer, no choice, nothing to save.
     expect(screen.queryByText(MONTH_DAYS)).toBeNull();
     expect(screen.queryByText(BY_DAY_WAGE)).toBeNull();
