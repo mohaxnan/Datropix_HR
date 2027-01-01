@@ -50,7 +50,11 @@ Small choices:
 Missing: paying a trip (T-0270 or its own slice); rename or delete of a city; a run of the page on the real server (only mock data so far).
 
 Checks on 2027-01-01 and 02 (Mac):
-- (numbers follow when the running builds end)
+- `cargo test -p payroll --lib trip_policies` 3 passed; `--test trip_policies_db` 7 passed (two people, rights, another company, refusals of the database); `-p people --lib` 130 passed.
+- `-p api`: permission matrix 10, catalog, routes and money types 9 passed; contract check ok; db crate: isolation, catalog 16 passed, SQL scan 7 passed (after one correction);
+  `tests/isolation` 38 passed. `cargo fmt` and clippy (people, payroll, api, all targets) clean. The whole payroll crate was not run.
+- Web: 4676 passed, 1 failed (`payrollModel.test.ts`, names of payslip lines: names of the base branch #1009 in `payslip_pdf.rs`, which this card does not touch);
+  typecheck, lint, build and bundle budget ok; i18n 32 passed.
 - Pictures, Arabic and English, 1440 and 390: local evidence folder `2027-01-01_trips`.
 
 0135 belongs to an open branch: the migration order test is red until it is merged. claude-db sign-off of 0136 pending.

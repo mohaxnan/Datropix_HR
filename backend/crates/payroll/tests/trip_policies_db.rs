@@ -455,7 +455,7 @@ async fn rights_audit_and_another_company() {
         if reads {
             assert_eq!(list.unwrap().may_change, changes, "{what}");
             assert_eq!(one.unwrap(), now, "{what}");
-            assert_eq!(cities.unwrap().items, [city.clone()], "{what}");
+            assert_eq!(cities.unwrap().items, std::slice::from_ref(&city), "{what}");
         } else {
             forbidden(list, &what);
             forbidden(one, &what);
@@ -587,12 +587,14 @@ async fn the_database_refuses_what_the_api_never_sends() {
         .unwrap();
     let two = create(&w, &policy("Two", &[], &[])).await.unwrap();
     let to_city = |days: i32, stay: i64, transport: i64, food: i64| {
+        // Audited: made of numbers and ids of this test only.
         format!(
             "INSERT INTO payroll_trip_policy_destinations (tenant_id, policy_id, city_id, position, travel_days, \
              accommodation, transport, food) VALUES ($1, $2, '{}', 1, {days}, {stay}, {transport}, {food})",
             city.id
         )
     };
+    // Audited: made of numbers and ids of this test only.
     let person = format!(
         "INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id) VALUES ($1, $2, '{}')",
         w.people[0]
@@ -616,7 +618,7 @@ async fn the_database_refuses_what_the_api_never_sends() {
         ),
     ] {
         let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-        // The text is made of numbers and ids of this test only.
+        // Audited: made of numbers and ids of this test only.
         let answer = sqlx::query(sqlx::AssertSqlSafe(statement))
             .bind(t)
             .bind(two.id)
