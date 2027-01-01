@@ -95,7 +95,8 @@
     "custodyWaivedValue": "No deduction",
     "noticePay": "Notice pay (Article 76)",
     "compensation": "Compensation for termination without a valid reason (Article 77)",
-    "noticeOwed": "Deduction for missing notice (Article 76)"
+    "noticeOwed": "Deduction for missing notice (Article 76)",
+    "leaveWage": "Monthly wage the leave balance is paid on"
   },
   "col": {
     "tier": "Period",
@@ -109,7 +110,7 @@
     "totalSar": "Net (SAR)"
   },
   "warning": {
-    "NO_CONTRACT": "This employee has no contract, so the wage counted as zero. Add the contract, then recalculate.",
+    "NO_CONTRACT": "No contract covers this employee's last working day, so the wage counted as zero. The settlement cannot be sent for approval until you add the contract and recalculate.",
     "NET_NEGATIVE": "The deductions are larger than the dues. Agree with the employee how to pay the rest.",
     "LOANS_IN_PAYROLL": "Some loan installments are in a calculated payroll run; that run deducts them, not this settlement.",
     "LOAN_PAYOUT_IN_PAYROLL": "A payroll run whose salary is not paid yet pays this employee a loan, so what they owe is not final. If the run is still open, sending the settlement takes the loan out of it, and the loan is then paid by hand. If the run was sent, approved or locked, record the payment of that salary or send the run back, then send the settlement. The exception is a run whose bank file was exported: the loan stays in it even if it is reopened, so record the payment of that salary.",
@@ -122,7 +123,10 @@
     "LOANS_CHANGED": "The loans changed after the settlement was sent, so it is back to draft. Review the calculation, then send it again.",
     "openDifferencesLink": "Show his open differences",
     "NOTICE_OWED_NOT_DEDUCTED": "The employee owes an amount for notice that is not deducted from this net. It is deducted only when HR confirms it.",
-    "NOTICE_AND_COMPENSATION_BOTH": "The settlement has both the notice pay and the Article 77 compensation. It cannot be sent for approval until HR confirms that both are due."
+    "NOTICE_AND_COMPENSATION_BOTH": "The settlement has both the notice pay and the Article 77 compensation. It cannot be sent for approval until HR confirms that both are due.",
+    "FORMULA_STOPPED": "A formula in this employee's pay cannot be worked out, so the amount entered was counted in its place. The settlement cannot be sent for approval until the formula, or the data it needs, is corrected and the settlement is recalculated.",
+    "WAGE_CHANGED": "The employee's wage on the last working day is no longer the one this settlement was calculated with. Recalculate, check the amounts, then send it for approval.",
+    "wageChangedSent": "The employee's wage on the last working day changed after this settlement was sent. If it is approved, it goes back to draft and is not confirmed, so that it is recalculated and sent again."
   },
   "custody": {
     "title": "Unreturned custody",
@@ -212,7 +216,11 @@
     "openRequest": "Open the approval request",
     "draftHint": "Draft: recalculate if the salary, leave balance or loans changed, then send it for approval.",
     "provisional": "Provisional settlement: not approved yet.",
-    "confirmationOutdated": "The settlement was not sent: the amount changed since it was confirmed. Recalculate, check the new amounts, confirm them again, then send it for approval."
+    "confirmationOutdated": "The settlement was not sent: the amount changed since it was confirmed. Recalculate, check the new amounts, confirm them again, then send it for approval.",
+    "wageRefused": {
+      "NO_CONTRACT": "The settlement was not sent: no contract covers the employee's last working day, so the last wage is not known. Add the contract, recalculate, then send it.",
+      "FORMULA_STOPPED": "The settlement was not sent: a formula in the employee's pay cannot be worked out, so the last wage is not known. Correct the formula or the data it needs, recalculate, then send it."
+    }
   },
   "terms": {
     "title": "Recalculate",
@@ -285,5 +293,13 @@
       "nothingOwed": "By today's data the employee owes nothing for notice. Recalculate, then check the amounts.",
       "notBoth": "By today's data the settlement does not have both amounts. Recalculate, then check the amounts."
     }
+  },
+  "wagePart": {
+    "BASIC": "Basic Salary",
+    "HOUSING": "Housing",
+    "OTHER": "Other allowances of the contract",
+    "unnamed": "Monthly allowance",
+    "byFormula": "What the formula gives for a full month. The amount entered:",
+    "stopped": "Its formula cannot be worked out, so this is the amount entered."
   }
 }

@@ -46,7 +46,7 @@ describe('the types of loan', () => {
     expect(row(car(db).names.id).getAllByText('لشراء سيارة، بعد موافقة المدير المالي.').length).toBeGreaterThan(0);
     expect(row(car(db).names.id).getAllByText('عدد السلف: 1').length).toBeGreaterThan(0);
     expect(row(car(db).names.id).queryByRole('button', { name: /حذف/ })).toBeNull();
-    expect(row(off(db).names.id).getByText('غير نشطة')).toBeInTheDocument();
+    expect(row(off(db).names.id).getByText('غير نشط')).toBeInTheDocument();
     expect(row(off(db).names.id).getByRole('button', { name: 'حذف: سلفة الزواج' })).toBeInTheDocument();
     expect(row(off(db).names.id).getByRole('switch')).not.toBeChecked();
   });
@@ -208,7 +208,7 @@ describe('a type that is there', () => {
     await user.click(question.getByRole('button', { name: 'إيقاف' }));
     expect(await screen.findByText('أُوقف «سلفة على الراتب».')).toBeInTheDocument();
     expect(sent).toEqual([['PATCH', { stopped: true, expected_version: 1 }]]);
-    expect(row('ADVANCE').getByText('غير نشطة')).toBeInTheDocument();
+    expect(row('ADVANCE').getByText('غير نشط')).toBeInTheDocument();
     await user.click(row('ADVANCE').getByRole('switch'));
     await user.click((await dialog('تفعيل «سلفة على الراتب»؟')).getByRole('button', { name: 'تفعيل' }));
     await waitFor(() => expect(db.types[1]!.stopped_at).toBeNull());
@@ -247,7 +247,7 @@ describe('a type that is there', () => {
     // Any change reads the types again; the settings on the page still say "on".
     await user.click(row(car(db).names.id).getByRole('switch'));
     await user.click((await dialog('إيقاف «سلفة السيارة»؟')).getByRole('button', { name: 'إيقاف' }));
-    await waitFor(() => expect(row('ADVANCE').getByText('غير نشطة')).toBeInTheDocument());
+    await waitFor(() => expect(row('ADVANCE').getByText('غير نشط')).toBeInTheDocument());
     const { question, press } = await turnOn(user);
     expect(question.getByText(/يتغير معه إعداد للشركة أيضًا/)).toBeInTheDocument();
     await press();

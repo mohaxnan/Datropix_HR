@@ -1,9 +1,11 @@
 import { MergeIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiFailureState, LoadingState } from '@/components/states';
-import { Button } from '@/components/ui/button';
+import { Link } from '@/app/router';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { InlineMessage, Input } from '@/components/ui/field';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { cn } from '@/lib/utils';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { EntryNamesLink } from '../../EntryNamesLink';
 import { JoinNamesDialog } from '../../JoinNamesDialog';
@@ -15,6 +17,9 @@ import { ItemDeleteDialog, ItemFormDialog, ItemSwitchDialog } from './ItemDialog
 import { type ItemRow, ItemsTable, RowSwitch } from './itemsUi';
 import { usePayItems } from './itemChanges';
 import { useItemName } from './itemName';
+import { NEW_ALLOWANCE, allowanceHref } from './allowancePaths';
+import { isHousing } from './itemValue';
+import type { FormProps, HalfSaved } from './useItemForm';
 
 /** With more items of the company than this the card has a search. */
 const FEW_ITEMS = 8;
@@ -22,6 +27,26 @@ const FEW_ITEMS = 8;
 type Section = PayItem['section'];
 type Task = { what: 'add' } | { what: 'edit' | 'off' | 'on' | 'delete'; item: PayItem } | { what: 'join'; item: PayItem; /** The one that is meant already. */ into?: string };
 type Said = { tone: 'success' | 'warning'; text: string };
+
+/** What is said of a form that was left in the middle: never "not saved" when nobody knows. */
+function halfText({ saved, unknown }: HalfSaved) {
+  if (unknown) return ({ added: 'paySettings.items.done.unknownNew', part: 'paySettings.items.done.unknownHalf', none: 'paySettings.items.done.unknown' } as const)[saved];
+  return saved === 'added' ? 'paySettings.items.done.halfNew' : 'paySettings.items.done.half';
+}
+
+/** How the last change ended. It may open with the list: an allowance is changed on a page of its own. */
+function SaidMessage({ said }: { said: Said | null }) {
+  const box = useRef<HTMLDivElement>(null);
+  // The row may be gone, and the button that had the focus with it.
+  useEffect(() => {
+    if (said) box.current?.focus();
+  }, [said]);
+  return (
+    <div ref={box} role="status" aria-live="polite" tabIndex={-1} className="outline-none">
+      {said ? <InlineMessage tone={said.tone}>{said.text}</InlineMessage> : null}
+    </div>
+  );
+}
 
 /** What can be done to the items of one kind, and the dialogs for it. */
 export function usePayItemTasks(kind: PayItemKind) {
@@ -32,11 +57,6 @@ export function usePayItemTasks(kind: PayItemKind) {
   const { state, reload, setData, read } = usePayItems(kind);
   const [task, setTask] = useState<Task | null>(null);
   const [said, setSaid] = useState<Said | null>(null);
-  const saidRef = useRef<HTMLDivElement>(null);
-  // The row may be gone, and the button that had the focus with it.
-  useEffect(() => {
-    if (said) saidRef.current?.focus();
-  }, [said]);
 
   const items = state.status === 'ready' ? state.data.items : [];
   const mayChange = state.status === 'ready' && state.data.may_change;
@@ -58,39 +78,39 @@ export function usePayItemTasks(kind: PayItemKind) {
   }
   const put = (item: PayItem) => (before: PayItem[]) => (before.some(({ code }) => code === item.code) ? before.map((one) => (one.code === item.code ? item : one)) : [...before, item]);
 
-  const message = (
-    <div ref={saidRef} role="status" aria-live="polite" tabIndex={-1} className="outline-none">
-      {said ? <InlineMessage tone={said.tone}>{said.text}</InlineMessage> : null}
-    </div>
-  );
+  const message = <SaidMessage said={said} />;
+  const clearMessage = useCallback(() => setSaid(null), []);
 
   const close = () => setTask(null);
+  const keyOf = kind === 'ALLOWANCE' ? allowanceKey : nameKey;
   const onGone = (item: PayItem) => (joined: boolean) => finish(t(joined ? 'paySettings.items.done.joined' : 'paySettings.items.done.gone', { name: nameOf(item) }), undefined, 'warning');
+  /** What was calculated before is not right any more: which runs, when the list says it. `alone`: after a sentence that names the item. */
+  function again(after: PayItem, recalculate: boolean, alone = false): string | null {
+    if (!recalculate) return null;
+    const name = nameOf(after);
+    // The list does not say which runs pay housing.
+    if (isHousing(after)) return t(alone ? 'paySettings.items.done.againHousing' : 'paySettings.items.done.recalculateHousing', { name });
+    const months = [...new Set(after.open_runs.filter(({ status }) => status === 'CALCULATED').map(({ month }) => monthLabel(month)))];
+    return months.length > 0 ? t(alone ? 'paySettings.items.done.again' : 'paySettings.items.done.recalculate', { name, months: months.join(t('paySettings.items.form.and')) }) : null;
+  }
+
+  /** What the form of an item needs, and what it ends with. */
+  const formOf = (item: PayItem | null): FormProps => ({
+    kind,
+    item,
+    items,
+    read,
+    sameNamed: (typed) => items.find((other) => other.code !== item?.code && keyOf(other.name_ar) === keyOf(typed)),
+    onJoin: mayJoinNames ? (from, into) => setTask({ what: 'join', item: from, into }) : undefined,
+    onClose: close,
+    onGone: item ? onGone(item) : close,
+    onSaved: (after, recalculate) => finish(again(after, recalculate) ?? t(item ? 'paySettings.items.done.saved' : 'paySettings.items.done.added', { name: nameOf(after) }), put(after)),
+    onHalf: (after, how) =>
+      finish([t(halfText(how), { name: nameOf(after) }), again(after, how.recalculate, true)].filter(Boolean).join(' '), put(after), 'warning'),
+  });
   let dialog: ReactNode = null;
   if (task?.what === 'add' || task?.what === 'edit') {
-    const item = task.what === 'edit' ? task.item : null;
-    const keyOf = kind === 'ALLOWANCE' ? allowanceKey : nameKey;
-    dialog = (
-      <ItemFormDialog
-        kind={kind}
-        item={item}
-        items={items}
-        read={read}
-        sameNamed={(typed) => items.find((other) => other.code !== item?.code && keyOf(other.name_ar) === keyOf(typed))}
-        onJoin={mayJoinNames ? (from, into) => setTask({ what: 'join', item: from, into }) : undefined}
-        onClose={close}
-        onGone={item ? onGone(item) : close}
-        onSaved={(after, recalculate) => {
-          const months = recalculate ? [...new Set(after.open_runs.filter(({ status }) => status === 'CALCULATED').map(({ month }) => monthLabel(month)))] : [];
-          finish(
-            months.length > 0
-              ? t('paySettings.items.done.recalculate', { name: nameOf(after), months: months.join(t('paySettings.items.form.and')) })
-              : t(item ? 'paySettings.items.done.saved' : 'paySettings.items.done.added', { name: nameOf(after) }),
-            put(after),
-          );
-        }}
-      />
-    );
+    dialog = <ItemFormDialog {...formOf(task.what === 'edit' ? task.item : null)} />;
   } else if (task?.what === 'off' || task?.what === 'on') {
     const stop = task.what === 'off';
     dialog = (
@@ -139,13 +159,13 @@ export function usePayItemTasks(kind: PayItemKind) {
     );
   }
 
-  return { state, reload, items, mayChange, mayJoin, open, message, dialog };
+  return { state, reload, items, mayChange, mayJoin, open, formOf, message, hasMessage: said !== null, clearMessage, dialog };
 }
 
-type Tasks = ReturnType<typeof usePayItemTasks>;
+export type ItemTasks = ReturnType<typeof usePayItemTasks>;
 
 /** One card of the page: the items of a section, with what this reader may do to each. */
-export function ItemsCard({ tasks, kind, section, add = false, children }: { tasks: Tasks; kind: PayItemKind; section: Section; /** With the button that adds one. */ add?: boolean; children?: ReactNode }) {
+export function ItemsCard({ tasks, kind, section, add = false, children }: { tasks: ItemTasks; kind: PayItemKind; section: Section; /** With the button that adds one. */ add?: boolean; children?: ReactNode }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const nameOf = useItemName();
@@ -180,6 +200,17 @@ export function ItemsCard({ tasks, kind, section, add = false, children }: { tas
         </span>
       </Button>
     );
+    const edit =
+      itemKind === 'ALLOWANCE' ? (
+        <Link href={allowanceHref(code)} data-form-of={code} title={t('paySettings.items.act.edit')} className={cn(buttonVariants({ variant: 'ghost', size: 'icon' }), 'max-md:size-11')}>
+          <PencilIcon aria-hidden="true" />
+          <span className="sr-only">
+            {t('paySettings.items.act.edit')}: {name}
+          </span>
+        </Link>
+      ) : (
+        button('edit', <PencilIcon aria-hidden="true" />)
+      );
     const about = contract ? t(`paySettings.items.what.${code as 'BASIC' | 'HOUSING' | 'OTHER'}`) : item.description;
     const line = use(item);
     const basis = itemKind === 'DEDUCTION' && source === 'COMPANY' && !item.joined_into ? (item.legal_basis ? t('basis.is', { basis: t(`basis.name.${item.legal_basis}`) }) : t('basis.missing')) : null;
@@ -189,22 +220,28 @@ export function ItemsCard({ tasks, kind, section, add = false, children }: { tas
       name_en: item.name_en,
       state: item.stopped_at ? 'off' : 'on',
       stateText: item.joined_into ? t('paySettings.items.state.joined') : undefined,
-      basis: itemKind !== 'ALLOWANCE' ? undefined : t(`paySettings.items.basis.${contract ? 'CONTRACT' : item.calculation}`),
+      basis: itemKind !== 'ALLOWANCE' ? undefined : t(`paySettings.items.basis.${item.calculation}`),
       about: (
         <>
           {about ? <bdi className="block wrap-anywhere whitespace-pre-line">{about}</bdi> : <span className="block max-lg:hidden">-</span>}
           {[line, basis].map((text) => (text ? <span key={text} className="block text-muted-foreground">{text}</span> : null))}
         </>
       ),
-      // Of the contract it is changed there; joined for good, there is nothing left to do with it.
+      // Of the contract it is changed there, but for how housing is worked out; joined for good, there is nothing left to do with it.
       actions:
-        contract || item.joined_into || !(mayChange || mayJoin(item)) ? undefined : (
+        isHousing(item) && mayChange ? (
+          <>
+            {edit}
+            {/* In place of the switch, so that the pencils stand in one line. */}
+            <span aria-hidden="true" className="size-9 shrink-0 max-md:size-11" />
+          </>
+        ) : contract || item.joined_into || !(mayChange || mayJoin(item)) ? undefined : (
           <>
             {mayJoin(item) ? button('join', <MergeIcon aria-hidden="true" />) : null}
             {mayChange ? (
               <>
                 {source === 'COMPANY' && item.use_count === 0 ? button('delete', <Trash2Icon aria-hidden="true" />) : null}
-                {button('edit', <PencilIcon aria-hidden="true" />)}
+                {edit}
                 <RowSwitch on={!item.stopped_at} label={t('paySettings.items.use', { name })} onPress={() => open({ what: item.stopped_at ? 'on' : 'off', item })} />
               </>
             ) : null}
@@ -219,19 +256,24 @@ export function ItemsCard({ tasks, kind, section, add = false, children }: { tas
       title={title}
       about={t(`paySettings.items.about.${card}`)}
       action={
-        add && mayChange ? (
+        !add || !mayChange ? undefined : kind === 'ALLOWANCE' ? (
+          <Link href={allowanceHref(NEW_ALLOWANCE)} data-form-of={NEW_ALLOWANCE} className={cn(buttonVariants({ variant: 'outline' }), 'max-md:h-11')}>
+            <PlusIcon aria-hidden="true" />
+            {addLabel}
+          </Link>
+        ) : (
           <Button
             type="button"
             variant="outline"
             className="max-md:h-11"
-            // Two of the labels name what is added and not that something is.
-            aria-label={kind === 'ALLOWANCE' ? undefined : t('paySettings.items.add.label', { what: addLabel })}
+            // The label names what is added and not that something is.
+            aria-label={t('paySettings.items.add.label', { what: addLabel })}
             onClick={() => open({ what: 'add' })}
           >
             <PlusIcon aria-hidden="true" />
             {addLabel}
           </Button>
-        ) : undefined
+        )
       }
     >
       {children}

@@ -110,12 +110,12 @@ const has = (failure: ApiFailure, ...codes: string[]) => failure.details.some(({
 /** Why nothing can be shown or saved, as a key of `fix.refused`; null: another failure. */
 export function refusalOf(failure: ApiFailure | null): string | null {
   if (!failure) return null;
-  const known = ['OWN_PAYSLIP', 'NOT_LOCKED', 'NOT_IN_RUN', 'NO_CONTRACT', 'WAGE_UNKNOWN', 'USE_SHEET', 'NO_DIFFERENCE', 'TOO_MANY', 'IN_SENT_RUN', 'LATER_CORRECTION', 'NOT_LEFT', 'NOTHING_OWED'];
+  const known = ['OWN_PAYSLIP', 'NOT_LOCKED', 'NOT_IN_RUN', 'NO_CONTRACT', 'FORMULA_STOPPED', 'WAGE_UNKNOWN', 'USE_SHEET', 'NO_DIFFERENCE', 'TOO_MANY', 'IN_SENT_RUN', 'LATER_CORRECTION', 'NOT_LEFT', 'NOTHING_OWED'];
   return known.find((code) => has(failure, code)) ?? (has(failure, 'CANCELLED') ? 'CLOSED' : null);
 }
 
 /** The other start helps with these. */
-export const OTHER_START: Readonly<Record<string, PayslipCorrectionStart>> = { NOT_IN_RUN: 'PAID', NO_CONTRACT: 'PAID', WAGE_UNKNOWN: 'DATA' };
+export const OTHER_START: Readonly<Record<string, PayslipCorrectionStart>> = { NOT_IN_RUN: 'PAID', NO_CONTRACT: 'PAID', FORMULA_STOPPED: 'PAID', WAGE_UNKNOWN: 'DATA' };
 
 /** No answer, or one that does not say whether it was saved. */
 export const isUnsure = (failure: ApiFailure): boolean => ['NETWORK', 'INTERNAL', 'SERVICE_UNAVAILABLE'].includes(failure.code);

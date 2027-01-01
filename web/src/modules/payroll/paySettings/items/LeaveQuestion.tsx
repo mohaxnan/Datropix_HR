@@ -4,25 +4,27 @@ import type { useLeaveGuard } from '@/modules/people/drafts/useLeaveGuard';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 
 /** Asked before something typed is lost. `onLeave`: leaving may end on the same page again, so its forms start anew. */
-export function LeaveQuestion({ guard, text, onLeave }: { guard: ReturnType<typeof useLeaveGuard>; text: string; onLeave: () => void }) {
+export function LeaveQuestion({ guard, text, onLeave, wait }: { guard: ReturnType<typeof useLeaveGuard>; text: string; onLeave: () => void; /** Something is being saved: that is said, and leaving is not offered. */ wait?: string }) {
   const { t } = usePayrollTranslation();
   if (!guard.asking) return null;
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : guard.stay())}>
       <DialogContent closeLabel={t('paySettings.loans.leave.stay')}>
-        <DialogTitle>{t('paySettings.loans.leave.title')}</DialogTitle>
-        <DialogDescription>{text}</DialogDescription>
+        <DialogTitle>{wait ? t('paySettings.items.form.saving') : t('paySettings.loans.leave.title')}</DialogTitle>
+        <DialogDescription>{wait ?? text}</DialogDescription>
         <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              guard.leave();
-              onLeave();
-            }}
-          >
-            {t('paySettings.loans.leave.go')}
-          </Button>
+          {wait ? null : (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                guard.leave();
+                onLeave();
+              }}
+            >
+              {t('paySettings.loans.leave.go')}
+            </Button>
+          )}
           <Button type="button" onClick={guard.stay}>
             {t('paySettings.loans.leave.stay')}
           </Button>

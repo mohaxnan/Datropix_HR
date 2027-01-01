@@ -46,15 +46,19 @@ async function open(api: Api, locale?: 'en') {
   return view;
 }
 const row = (code: string) => document.querySelector<HTMLElement>(`[data-item="${code}"]`);
-const dialog = async () => within(await screen.findByRole('dialog'));
+/** The form of an allowance is a page: its actions stand in the head, outside the form itself. */
+const page = async () => {
+  await screen.findByRole('form');
+  return within(document.body);
+};
 async function edit(user: Awaited<ReturnType<typeof open>>['user'], code: string) {
-  await user.click(within(row(code)!).getByRole('button', { name: /^(تعديل|Edit)/ }));
-  const form = await dialog();
-  await form.findByRole('combobox', { name: /^(طريقة الحساب|Way of)/ });
+  await user.click(within(row(code)!).getByRole('link', { name: /^(تعديل|Edit)/ }));
+  const form = await page();
+  await form.findByRole('combobox', { name: /^(يُحسب بناء على|Calculated based)/ });
   return form;
 }
-type Form = Awaited<ReturnType<typeof dialog>>;
-const way = (form: Form) => form.getByRole('combobox', { name: /^(طريقة الحساب|Way of)/ });
+type Form = Awaited<ReturnType<typeof page>>;
+const way = (form: Form) => form.getByRole('combobox', { name: /^(يُحسب بناء على|Calculated based)/ });
 const box = (form: Form) => form.findByRole('textbox', { name: /^(المعادلة|Formula)/ });
 const chips = () => [...document.querySelectorAll('[data-part]')].map((one) => one.textContent);
 const words = () => document.querySelector('[data-formula-sentence]')?.textContent?.replace(/[\u2066-\u2069]/g, '') ?? null;
@@ -73,7 +77,7 @@ describe('the formula field', () => {
     expect(way(form)).toHaveValue('FIXED_AMOUNT');
     await user.selectOptions(way(form), 'معادلة مخصصة');
     const input = await box(form);
-    expect(form.getByRole('button', { name: 'مسح' })).toBeDisabled();
+    expect(form.getByRole('button', { name: 'إزالة' })).toBeDisabled();
     await pick(user, form, /^إضافة متغير/, 'المحدد');
     await waitFor(() => expect(input).toHaveFocus());
     await user.keyboard('/30*12.5');
@@ -92,8 +96,8 @@ describe('the formula field', () => {
     expect(chips()).toEqual(['المبلغ المحدد للموظف', '÷', '28', '×', '12.5']);
     await user.keyboard('{Home}(');
     await user.keyboard('{End}');
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-    await pick(user, form, /^إضافة عملية/, 'مغلق');
+    expect(screen.getByRole('form')).toBeInTheDocument();
+    await pick(user, form, /^أضف عوامل المعادلة/, 'مغلق');
     await waitFor(() => expect(input).toHaveFocus());
     expect(words()).toContain('(المبلغ المحدد للموظف ÷ 28 × 12.5)');
     await user.click(form.getByRole('button', { name: 'حفظ التغييرات' }));
@@ -124,7 +128,7 @@ describe('the formula field', () => {
     fireEvent.mouseDown(document.querySelector<HTMLElement>('[data-part="1"]')!, { clientX: 118 });
     await user.keyboard('{Delete}');
     expect(chips()).toEqual(['المبلغ المحدد للموظف', '5', '+', '2']);
-    await user.click(form.getByRole('button', { name: 'مسح' }));
+    await user.click(form.getByRole('button', { name: 'إزالة' }));
     expect(chips()).toEqual([]);
     expect(input).toHaveFocus();
   });
@@ -177,50 +181,66 @@ describe('the formula field', () => {
     expect(form.getByRole('button', { name: 'Fold the formula' })).toHaveAttribute('aria-expanded', 'true');
   });
 
+  it('says in the list what the name of a variable does not say', async () => {
+    const api = setup();
+    await set(api, 'TRANSPORT', [number('1')]);
+    const { user } = await open(api);
+    const form = await edit(user, 'TRANSPORT');
+    await box(form);
+    await user.click(form.getByRole('button', { name: /^إضافة متغير/ }));
+    // In the text of the option itself, so a screen reader says it with the name.
+    const leave = await form.findByRole('option', { name: /^أيام إجازة صُرف راتبها مقدمًا.*قيمتها 0 في المسير العادي/ });
+    expect(form.getByRole('option', { name: 'أيام الشهر' })).toBeInTheDocument();
+    expect(form.queryByRole('option', { name: /^نوع الأيام/ })).toBeNull();
+    await user.click(leave);
+    expect(document.querySelector('[data-formula-notes]')).toHaveTextContent('أيام الإجازة السنوية المأخوذة هذا الشهر محسوبة ضمن أيام الخدمة');
+  });
+
   it('never shows a code, also not of something it has no name for', async () => {
     const api = setup();
     await set(api, 'TRANSPORT', [{ type: 'ITEM', code: 'PHONE' }]);
-    api.db.payItems.settings.get('TRANSPORT')!.get('')!.formula = [{ type: 'ITEM', code: 'PAY_X7Q' }, op('PLUS'), { type: 'VARIABLE', key: 'VACATION_DAYS' }];
+    api.db.payItems.settings.get('TRANSPORT')!.get('')!.formula = [{ type: 'ITEM', code: 'PAY_X7Q' }, op('PLUS'), { type: 'VARIABLE', key: 'NEWER_THAN_THIS' } as unknown as FormulaPart];
     const { user } = await open(api);
     const form = await edit(user, 'TRANSPORT');
     await box(form);
     expect(chips()).toEqual(['متغير غير متاح', '+', 'متغير غير متاح']);
-    expect(screen.getByRole('dialog')).not.toHaveTextContent(/PAY_X7Q|VACATION_DAYS/);
+    expect(screen.getByRole('form')).not.toHaveTextContent(/PAY_X7Q|NEWER_THAN/);
   });
 });
 
 describe('the form', () => {
   const fill = async (user: Awaited<ReturnType<typeof open>>['user'], form: Form) => {
-    await user.type(form.getByLabelText(/^الاسم بالإنجليزية/), 'Food allowance');
-    await user.type(form.getByLabelText(/^الاسم بالعربية/), 'بدل طعام');
+    await user.type(form.getByLabelText(/^الاسم \(بالإنجليزية\)/), 'Clothing allowance');
+    await user.type(form.getByLabelText(/^الاسم \(بالعربية\)/), 'بدل لباس');
   };
 
   it('asks for both names and the way before it sends a new allowance', async () => {
     const api = setup();
     const { user } = await open(api);
-    await user.click(screen.getByRole('button', { name: 'إضافة بدلات' }));
-    const form = await dialog();
+    await user.click(screen.getByRole('link', { name: 'إضافة بدلات' }));
+    const form = await page();
     await user.click(form.getByRole('button', { name: 'إرسال' }));
-    expect(await form.findByText('اختر طريقة الحساب.')).toBeInTheDocument();
-    await waitFor(() => expect(form.getByLabelText(/^الاسم بالإنجليزية/)).toHaveFocus());
-    expect(form.getByLabelText(/^الاسم بالعربية/)).toBeInvalid();
+    expect(await form.findByText('اختر ما يُحسب البدل بناء عليه.')).toBeInTheDocument();
+    expect(form.getByRole('alert')).toHaveTextContent('راجع الحقول المحددة قبل الحفظ.');
+    await waitFor(() => expect(form.getByLabelText(/^الاسم \(بالإنجليزية\)/)).toHaveFocus());
+    expect(form.getByLabelText(/^الاسم \(بالعربية\)/)).toBeInvalid();
     expect(api.writes()).toEqual([]);
   });
 
   it('adds one with a formula in two steps', async () => {
     const api = setup();
     const { user } = await open(api);
-    await user.click(screen.getByRole('button', { name: 'إضافة بدلات' }));
-    const form = await dialog();
+    await user.click(screen.getByRole('link', { name: 'إضافة بدلات' }));
+    const form = await page();
     await fill(user, form);
     await user.selectOptions(way(form), 'معادلة مخصصة');
     await box(form);
     await pick(user, form, /^إضافة متغير/, 'بدل النقل');
     await user.keyboard('*2');
     await user.click(form.getByRole('button', { name: 'إرسال' }));
-    await screen.findByText('أُضيف «بدل طعام».');
+    await screen.findByText('أُضيف «بدل لباس».');
     const [post, put] = api.writes();
-    expect(post!.body).toEqual({ kind: 'ALLOWANCE', name_ar: 'بدل طعام', name_en: 'Food allowance' });
+    expect(post!.body).toEqual({ kind: 'ALLOWANCE', name_ar: 'بدل لباس', name_en: 'Clothing allowance' });
     expect(put!.body).toMatchObject({ expected_version: 0, enabled: true, calculation: 'FORMULA', formula: [{ type: 'ITEM', code: 'TRANSPORT' }, op('TIMES'), number('2')] });
     expect(api.writes()).toHaveLength(2);
   });
@@ -229,16 +249,16 @@ describe('the form', () => {
     let fail = true;
     const api = setup([http.put(SETTING, () => (fail ? HttpResponse.json({ error: { code: 'SERVICE_UNAVAILABLE', message: 'x', request_id: 'r', details: [] } }, { status: 503 }) : undefined))]);
     const { user } = await open(api);
-    await user.click(screen.getByRole('button', { name: 'إضافة بدلات' }));
-    const form = await dialog();
+    await user.click(screen.getByRole('link', { name: 'إضافة بدلات' }));
+    const form = await page();
     await fill(user, form);
     await user.selectOptions(way(form), 'معادلة مخصصة');
     await user.type(await box(form), '300');
     await user.click(form.getByRole('button', { name: 'إرسال' }));
-    expect(await form.findByText('أُضيف «بدل طعام». لم تُحفظ طريقة الحساب حتى الآن. حاول مرة أخرى.')).toBeInTheDocument();
+    expect(await form.findByText('أُضيف «بدل لباس». لم تُحفظ طريقة الحساب حتى الآن. حاول مرة أخرى.')).toBeInTheDocument();
     fail = false;
     await user.click(form.getByRole('button', { name: 'حفظ التغييرات' }));
-    await screen.findByText('أُضيف «بدل طعام».');
+    await screen.findByText('أُضيف «بدل لباس».');
     expect(api.writes().map(({ method }) => method)).toEqual(['POST', 'PUT', 'PUT']);
   });
 
@@ -315,12 +335,12 @@ describe('the form', () => {
     const api = setup();
     const { user } = await open(api);
     const form = await edit(user, 'TRANSPORT');
-    expect(form.getByLabelText(/^الاسم بالعربية/)).toBeDisabled();
-    expect(form.getByLabelText(/^الاسم بالإنجليزية/)).toBeDisabled();
+    expect(form.getByLabelText(/^الاسم \(بالعربية\)/)).toBeDisabled();
+    expect(form.getByLabelText(/^الاسم \(بالإنجليزية\)/)).toBeDisabled();
     expect(form.getByLabelText(/^الوصف/)).toBeEnabled();
     await user.click(form.getByRole('button', { name: 'إلغاء' }));
     const own = await edit(user, 'PHONE');
-    expect(own.getByLabelText(/^الاسم بالعربية/)).toBeEnabled();
+    expect(own.getByLabelText(/^الاسم \(بالعربية\)/)).toBeEnabled();
   });
 
   const gone = () => HttpResponse.json({ error: { code: 'SERVICE_UNAVAILABLE', message: 'x', request_id: 'r', details: [] } }, { status: 503 });
@@ -430,8 +450,7 @@ describe('the form', () => {
     ]);
     const { user } = await open(api);
     const form = await edit(user, 'TRANSPORT');
-    expect(within(way(form)).getAllByRole('option').map(({ textContent }) => textContent)).toEqual(['مبلغ ثابت']);
-    expect(within(row('HOUSING')!).queryByRole('button')).toBeNull();
+    expect(within(way(form)).getAllByRole('option').map(({ textContent }) => textContent)).toEqual(['قيمة ثابتة']);
   });
 
   it('sets a pay group apart from the company, and saves each that was changed', async () => {
@@ -443,7 +462,7 @@ describe('the form', () => {
     await user.selectOptions(await form.findByRole('combobox', { name: 'يسري على' }), made.data!.id);
     await waitFor(() => expect(way(form)).toHaveValue('AS_COMPANY'));
     await waitFor(() => expect(words()).toMatch(/معادلة الشركة.*المبلغ المحدد للموظف × 2/));
-    await user.selectOptions(way(form), 'مبلغ ثابت');
+    await user.selectOptions(way(form), 'قيمة ثابتة');
     expect(form.getByRole('option', { name: 'مجموعة الفروع (لم يُحفظ)' })).toBeInTheDocument();
     await user.click(form.getByRole('button', { name: 'حفظ التغييرات' }));
     await screen.findByText(/حُفظ «بدل النقل»/);
@@ -454,12 +473,53 @@ describe('the form', () => {
     expect(within(row('TRANSPORT')!).getAllByText('معادلة مخصصة').length).toBeGreaterThan(0);
   });
 
+  it('opens housing of the contract for its value alone, and says what the contract keeps', async () => {
+    const api = setup();
+    const { user } = await open(api);
+    for (const code of ['BASIC', 'OTHER']) expect(within(row(code)!).queryByRole('link')).toBeNull();
+    expect(within(row('HOUSING')!).queryByRole('switch')).toBeNull();
+    expect(row('HOUSING')).toHaveTextContent('معادلة مخصصة');
+    const form = await edit(user, 'HOUSING');
+    expect(form.getByRole('textbox', { name: /الاسم \(بالعربية\)/ })).toBeDisabled();
+    expect(form.getByRole('textbox', { name: /الاسم \(بالإنجليزية\)/ })).toBeDisabled();
+    expect(form.queryByRole('textbox', { name: /الوصف/ })).toBeNull();
+    // The formula of every company: shown with what its words mean, and not written here.
+    expect(words()).toContain('إذا(نوع الأيام = إجازة صُرف راتبها مقدمًا، أيام إجازة صُرف راتبها مقدمًا، أيام الخدمة في الشهر)');
+    const notes = document.querySelector('[data-formula-notes]')!;
+    expect([...notes.querySelectorAll('dt')].map(({ textContent }) => textContent)).toEqual(['أيام إجازة صُرف راتبها مقدمًا', 'نوع الأيام']);
+    expect(notes).toHaveTextContent('قيمتها 0 في المسير العادي');
+    await user.click(form.getByRole('button', { name: 'إزالة وكتابة معادلة أخرى' }));
+    await waitFor(() => expect(form.getByRole('textbox', { name: /^المعادلة/ })).toHaveFocus());
+    // The way back to the formula that is gone (q1008-9).
+    await user.selectOptions(form.getByRole('combobox', { name: /^يُحسب بناء على/ }), 'قيمة ثابتة');
+    expect(form.getByText(/وهذه نتيجة المعادلة الجاهزة نفسها/)).toBeInTheDocument();
+    await user.selectOptions(form.getByRole('combobox', { name: /^يُحسب بناء على/ }), 'معادلة مخصصة');
+    expect(form.getByText(/توقّف إرسال المسير حتى تُصحَّح/)).toBeInTheDocument();
+    expect(form.getByText(/لا يقل ما يُصرف عن بدل السكن في العقد/)).toBeInTheDocument();
+    expect(form.getByText(/التأمينات الاجتماعية تُحسب على المبلغ المكتوب في العقد/)).toBeInTheDocument();
+    expect(form.queryByText(/نهاية الخدمة/)).toBeNull();
+    await user.type(await box(form), '2000');
+    await user.click(form.getByRole('button', { name: 'حفظ التغييرات' }));
+    expect(await screen.findByText(/المسيرات المحسوبة التي يشملها التغيير ولم تُرسل بعد تحتاج إعادة حساب/)).toBeInTheDocument();
+    expect(api.writes()).toEqual([expect.objectContaining({ method: 'PUT', path: '/ALLOWANCE/HOUSING/setting', body: { expected_version: 0, enabled: true, payment_way: null, calculation: 'FORMULA', formula: [number('2000')] } })]);
+    await waitFor(() => expect(row('HOUSING')).toHaveTextContent('معادلة مخصصة'));
+  });
+
+  it('closes housing without sending anything when nothing was changed', async () => {
+    const api = setup();
+    const { user } = await open(api);
+    const form = await edit(user, 'HOUSING');
+    await user.click(form.getByRole('button', { name: 'حفظ التغييرات' }));
+    await waitFor(() => expect(screen.queryByRole('form')).toBeNull());
+    expect(api.writes()).toEqual([]);
+  });
+
   it('names the formulas that use an item, when it is to be turned off', async () => {
     const api = setup();
     await set(api, 'TRANSPORT', [{ type: 'ITEM', code: 'COMMISSION_ALLOWANCE' }]);
     const { user } = await open(api);
     await user.click(within(row('COMMISSION_ALLOWANCE')!).getByRole('switch'));
-    const form = await dialog();
+    const form = within(await screen.findByRole('dialog'));
     await user.click(form.getByRole('button', { name: /إيقاف/ }));
     expect(await form.findByText(/معادلات هذه البنود تستخدمه: «\u2068بدل النقل\u2069»/)).toBeInTheDocument();
   });

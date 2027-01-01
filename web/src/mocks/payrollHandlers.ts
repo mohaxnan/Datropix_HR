@@ -348,18 +348,17 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     const earn = (code: string, amount: number, quantity: number | null = null, unit: PayLine['unit'] = null, name = {}) =>
       amount > 0 && lines.push({ code, kind: 'EARNING', ...name, amount, quantity, unit, rate_bp: null });
     earn('BASIC', contract.basic_salary);
-    earn('HOUSING', contract.housing_allowance);
-    earn('OTHER', contract.other_allowances);
     const entered = new Map<string, number>();
     for (const { code, amount } of componentsIn(db, employee.id, run.period_end, run.period_end)) entered.set(code, (entered.get(code) ?? 0) + amount);
     const { paid, stops } = paidAllowances(db, { period_end: run.period_end, pay_group_id: groupIdOfRun(db, run) }, contract, entered, (code) => {
       const named = db.components.find((one) => one.code === code) ?? printedName(code);
       return { name_ar: named.name_ar, name_en: named.name_en ?? named.name_ar };
     });
-    for (const { code, halalas, formula } of paid) {
-      if (formula) lines.push({ code, kind: 'EARNING', amount: halalas, quantity: null, unit: null, rate_bp: null, formula });
-      else earn(code, halalas);
-    }
+    const pay = ({ code, halalas, formula }: (typeof paid)[number]) =>
+      formula ? lines.push({ code, kind: 'EARNING', amount: halalas, quantity: null, unit: null, rate_bp: null, formula }) : earn(code, halalas);
+    for (const one of paid) if (one.code === 'HOUSING') pay(one);
+    earn('OTHER', contract.other_allowances);
+    for (const one of paid) if (one.code !== 'HOUSING') pay(one);
     const entries = db.entries.filter((entry) => entry.run_id === run.id && entry.employee_id === employee.id);
     let overtimeMinutes = 0;
     const monthly =

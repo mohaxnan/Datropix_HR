@@ -2284,3 +2284,22 @@
 - The audit drops keys with the same value on both sides: what names the row goes only in `after`.
 - Two cards over one record: each keeps the record its typing began on (`from`) and compares with it; the newest one only gives the version (q1005-1).
 - A delayed focus (`requestAnimationFrame`) in a test: wait one frame before typing on, also when the field already has the focus (q1005-2).
+
+## 2027-01-01 — T-0280 S3b: housing by a formula (branch `task/T-0280-s3b-allowances-web`)
+- `isHousing` (`items/itemValue.ts`) is the one item of the contract that opens; BASIC and OTHER stay closed (409 CONTRACT_ITEM). Its setting is sent with `enabled: true`.
+- The list has no `open_runs` for items of the contract, so a text about months cannot be built from it.
+- `raised_to` stands on the formula of the line (`LineFormula`), so every place that shows the formula says it.
+- A sentence about what an amount counts for (insurance, end of service) depends on server slices that are still open: ask before writing it.
+- The form of an allowance is a page (`AllowanceFormPage.tsx`), that of an addition or a deduction a dialog; both use `useItemForm.tsx`.
+- `useLeaveGuard.goTo` opens the next page only after a `popstate`: between the save and that moment the form is still live, so block a second press with a ref.
+- `t()` takes any text: a key of another namespace passes the type check and is printed as it is. Look at the error state in a picture.
+- A lazy page that is still loading hides the old page and keeps it mounted: "is it still mounted" does not say that the reader is still there. Ask the address too before moving him.
+- `history.replaceState` changes what `useLocationSearch` returns at the next render, also without an event: a `key` made from the address then starts the form anew.
+- The mock has the ready allowances of the server; a test that adds an allowance needs a name none of them has («بدل لباس»).
+- The cost of a run (`net_plus_employer`, `cost`) is the server's in the figures, the report, the table, the PDF and the Excel file: never correct it here.
+
+## 2027-01-01 — T-0280 S4a web: what the wage of a settlement is made of (branch `task/T-0280-s4a-eos-web`)
+- `wage_parts` is absent in an old settlement: `wagePartsOf` gives null and the page says nothing of parts. Only `in_award` parts add up to `wage_base`.
+- WAGE_CHANGED is added when a settlement is read, not in the list; a sent one cannot be recalculated, so it has another sentence.
+- In the mock `EosDb.pay` gives an employee allowances beyond the contract; code HOUSING there is the result of its formula.
+- `useItemValue.unknown`: the last save had no answer and could not be read again. Say "we do not know", never "not saved".
