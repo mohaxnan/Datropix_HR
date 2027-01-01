@@ -1,7 +1,9 @@
 import type { Schemas } from '@datropix/api-client';
 import type { PayLine, PayrollRun, PayslipSource } from '@/modules/payroll/payrollTypes';
 import { consentCheck, stops } from './loansConsent';
-import type { LoansDb } from './loansHandlers';
+import { type LoansDb, seedLoanFor } from './loansHandlers';
+import type { Loan } from '@/modules/loans/loanTypes';
+import { shiftMonth } from '@/modules/leave/leaveModel';
 import { paidWithRun, refresh, unpaidWithRun } from './loansRules';
 import type { PayrollDb } from './payrollHandlers';
 
@@ -56,10 +58,8 @@ export function linkRunLoans(payroll: PayrollDb, loans: LoansDb): void {
       const waiting = loans.loans.filter((loan) => loan.employee_id === employeeId && loan.stage === 'AWAITING_PAYOUT' && loan.payout_way === 'IN_RUN' && (loan.payout_run_id === run.id || (!loan.payout_run_id && !isClosed(run))));
       const paid = waiting.filter((loan) => gets && !stops(consentCheck(loans, loan)));
       if (!run.is_trial) for (const loan of waiting) loan.payout_run_id = paid.includes(loan) ? run.id : null;
-      const named = paid.map((loan) => ({ loan, name_ar: loan.loan_type?.name_ar ?? TYPE[loan.kind].name_ar, name_en: loan.loan_type?.name_en ?? TYPE[loan.kind].name_en }));
       return {
-        lines: named.map(({ loan, name_ar, name_en }): PayLine => ({ code: 'LOAN_PAYOUT', kind: 'EARNING', name_ar: `صرف ${name_ar}`, name_en: `${name_en} paid out`, amount: loan.principal, quantity: null, unit: null, rate_bp: null })),
-        sources: named.map(({ loan, name_ar, name_en }): PayslipSource => ({ code: 'LOAN_PAYOUT', record_kind: 'LOAN', record_id: loan.id, amount: loan.principal, loan_type: { kind: loan.kind, name_ar, name_en } })),
+        ...payoutOf(paid),
         waits: paid.length < waiting.length,
       };
     },
@@ -86,4 +86,29 @@ export function linkRunLoans(payroll: PayrollDb, loans: LoansDb): void {
       }
     },
   };
+}
+
+/** A line and a source for each loan that a run pays out. */
+function payoutOf(loans: readonly Loan[]): { lines: PayLine[]; sources: PayslipSource[] } {
+  const named = loans.map((loan) => ({ loan, name_ar: loan.loan_type?.name_ar ?? TYPE[loan.kind].name_ar, name_en: loan.loan_type?.name_en ?? TYPE[loan.kind].name_en }));
+  return {
+    lines: named.map(({ loan, name_ar, name_en }): PayLine => ({ code: 'LOAN_PAYOUT', kind: 'EARNING', name_ar: `صرف ${name_ar}`, name_en: `${name_en} paid out`, amount: loan.principal, quantity: null, unit: null, rate_bp: null })),
+    sources: named.map(({ loan, name_ar, name_en }): PayslipSource => ({ code: 'LOAN_PAYOUT', record_kind: 'LOAN', record_id: loan.id, amount: loan.principal, loan_type: { kind: loan.kind, name_ar, name_en } })),
+  };
+}
+
+/** For the demo: last month's locked run paid somebody a loan (T-0279 S5). Returns what records it, once his salary is paid. */
+export function seedPaidPayout(payroll: PayrollDb, loans: LoansDb): (() => void) | null {
+  const run = payroll.runs.find(({ status }) => status === 'LOCKED');
+  const slip = run && payroll.payslips.get(run.id)?.[4];
+  const type = loans.types.find(({ names }) => names.name_en === 'Car loan');
+  if (!run || !slip || !type) return null;
+  const loan = seedLoanFor(loans, slip.employee_id, { kind: 'LOAN', principal: 600_000, installment_count: 12, first_month: shiftMonth(run.month, 1), note: null }, true);
+  Object.assign(loan, { loan_type: type.names, payout_way: 'IN_RUN', payout_run_id: run.id });
+  const { lines, sources } = payoutOf([loan]);
+  slip.lines.push(...lines);
+  slip.facts = { ...slip.facts, sources: [...(slip.facts.sources ?? []), ...sources] };
+  for (const key of ['gross_amount', 'net_amount'] as const) slip[key] += loan.principal;
+  for (const key of ['gross_total', 'net_total'] as const) run[key] += loan.principal;
+  return () => payroll.loans?.paid(run, slip.employee_id, { paid_on: loans.today, method: 'BANK_TRANSFER', reference: 'TRX-2044' });
 }

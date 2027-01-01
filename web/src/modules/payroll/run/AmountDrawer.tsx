@@ -123,7 +123,7 @@ export function AmountDrawer({
         <Steps onPrevious={before ? () => onPerson(before) : null} onNext={after ? () => onPerson(after) : null} />
       </PersonHead>
       <div ref={amountRef} tabIndex={-1} className="rounded-card bg-muted px-4 py-5 text-center outline-none">
-        <p className="text-sm text-muted-foreground">{t('drawer.totalOf', { item: label })}</p>
+        <p className="text-sm text-muted-foreground">{t('drawer.totalOf', { item: title })}</p>
         <p className={cn('mt-1 text-xl font-bold', deduction && amount > 0 && 'text-danger-fg')}>
           <Sar halalas={deduction ? -amount : amount} signed={deduction && amount > 0} unit />
         </p>
