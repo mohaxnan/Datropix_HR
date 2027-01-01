@@ -13141,6 +13141,113 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/attendance-items:
+    get:
+      tags:
+        - payroll
+      operationId: listAttendanceItems
+      description: |-
+        The deductions attendance and leave work out, for the company or one pay group (T-0280): what a day or an hour of each
+        is priced from, and which of it is inherited. Always all of them. Needs `payroll.run.read`. 404 unknown pay group.
+      parameters:
+        - name: pay_group_id
+          in: query
+          description: "What is set for this pay group. Left out: for the company."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: What is in force there, and which of it is inherited. Needs payroll.run.read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttendanceItemList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/attendance-items/{code}:
+    put:
+      tags:
+        - payroll
+      operationId: setAttendanceItem
+      description: |-
+        What the company, or one pay group, states about the item from now on; it replaces what was stated. The company writes
+        the base only, the frame around it stays. Needs `payroll.component.manage`. 404 unknown item or pay group. 400 `base`
+        or `base.<place of the part>` with a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
+        reaches have to be calculated again; a run that was sent, or was ever locked, keeps what it was calculated with.
+        Audited.
+      parameters:
+        - name: code
+          in: path
+          description: "`code` of the item."
+          required: true
+          schema:
+            type: string
+        - name: pay_group_id
+          in: query
+          description: "What is set for this pay group. Left out: for the company."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AttendanceItemInput"
+        required: true
+      responses:
+        "200":
+          description: What is in force now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttendanceItem"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/attendance-items/{code}/base-check:
+    post:
+      tags:
+        - payroll
+      operationId: checkAttendanceItemBase
+      description: |-
+        Looks at a base without saving it: every problem with its place in `base`, and the whole formula with it in words.
+        Needs `payroll.component.manage`. 404 unknown item.
+      parameters:
+        - name: code
+          in: path
+          description: "`code` of the item."
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AttendanceItemCheckInput"
+        required: true
+      responses:
+        "200":
+          description: Every problem of the base, each placed in `base`, and the whole formula in words. Nothing is saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FormulaCheck"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/company-entry-names:
     get:
       tags:
@@ -40724,6 +40831,93 @@ components:
           items:
             $ref: "#/components/schemas/FormulaPart"
       additionalProperties: false
+    AttendanceItem:
+      type: object
+      description: A deduction that attendance or leave works out, for the company or for one pay group.
+      required:
+        - code
+        - name_ar
+        - name_en
+        - pay_group_id
+        - version
+        - base
+        - base_inherited
+        - formula
+      properties:
+        code:
+          type: string
+          description: "The code of its payslip line: UNPAID_LEAVE, SICK_LEAVE_REDUCED, ABSENCE, LATE, EARLY_LEAVE or SHORT_HOURS."
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        pay_group_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "Null: the company."
+        version:
+          type: integer
+          format: int32
+          description: "Sent back as `expected_version`. 0: nothing is stated here yet."
+        base:
+          type: array
+          items:
+            $ref: "#/components/schemas/FormulaPart"
+          description: |-
+            What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in full
+            wage.
+        base_inherited:
+          type: boolean
+          description: "Not stated here: a pay group follows the company, the company the built-in base."
+        formula:
+          $ref: "#/components/schemas/ItemFormula"
+          description: The whole formula, the base in its frame. Nobody is charged more than the same days or minutes at the full wage.
+    AttendanceItemList:
+      type: object
+      required:
+        - items
+        - base_words
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AttendanceItem"
+          description: Always all of them, in the order to show them.
+        base_words:
+          $ref: "#/components/schemas/FormulaWords"
+          description: "What a base may be made of: the same for every item."
+    AttendanceItemInput:
+      type: object
+      description: What the company or the pay group states about the item from now on. It replaces what was stated.
+      required:
+        - expected_version
+      properties:
+        expected_version:
+          type: integer
+          format: int32
+          description: The `version` that was read.
+        base:
+          type:
+            - array
+            - "null"
+          items:
+            $ref: "#/components/schemas/FormulaPart"
+          description: |-
+            At most 60 parts. Null or left out: not stated here, so the base of the company, or the full wage, is in force.
+      additionalProperties: false
+    AttendanceItemCheckInput:
+      type: object
+      description: A base to look at without saving it.
+      required:
+        - base
+      properties:
+        base:
+          type: array
+          items:
+            $ref: "#/components/schemas/FormulaPart"
+      additionalProperties: false
     FormulaCheck:
       type: object
       required:
@@ -41105,6 +41299,14 @@ components:
           description: |-
             Halalas. Only with housing, when the formula gives less than the contract does for the days of this month: what the
             contract gives, which is the amount of the line. Not sent otherwise.
+        lowered_to:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: |-
+            Halalas. Only with a deduction, when the formula gives more than the law allows for the same days or minutes (those at
+            the full wage): what the law allows, which is the amount of the line. Not sent otherwise.
     LineFormulaValue:
       type: object
       description: A value a formula was worked out with.
@@ -42442,8 +42644,9 @@ components:
           oneOf:
             - $ref: "#/components/schemas/LineFormula"
               description: |-
-                Only with an allowance that a formula works out (T-0280): the rule and the values of this person when the
-                run was calculated. Not sent for any other line.
+                Only with an allowance that a formula works out, and with absence, unpaid leave, sick days and minutes taken
+                off that are not priced from the full wage (T-0280): the rule and the values of this person when the run was
+                calculated. Not sent for any other line.
             - type: "null"
         kind:
           $ref: "#/components/schemas/LineKind"
@@ -44567,6 +44770,27 @@ components:
           description: >-
             The part of the hourly basic wage paid on top for overtime, from his overtime policy (T-0237); 5000 = 50 %,
             also for payslips calculated before policies existed.
+        bases:
+          type: object
+          description: >-
+            What a day or an hour of an item is priced from when it is not `days_wage` or `monthly_wage`, by the code of its line:
+            ABSENCE, UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS (T-0280). Not sent when there is none.
+          additionalProperties:
+            $ref: "#/components/schemas/ItemBase"
+          propertyNames:
+            type: string
+    ItemBase:
+      type: object
+      description: What one person's day or hour of an item is priced from.
+      required:
+        - monthly
+        - rule
+      properties:
+        monthly:
+          type: string
+          description: "The base for a full month, in riyals and exact: a whole number, or a fraction such as `10000/3`."
+        rule:
+          $ref: "#/components/schemas/LineFormula"
     UnpricedAttendance:
       type: string
       description: Something attendance counted that changed no pay.

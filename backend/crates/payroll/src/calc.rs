@@ -34,6 +34,9 @@ use serde::{Deserialize, Serialize};
 use tenancy::settings::OvertimeDayRule;
 use uuid::Uuid;
 
+use crate::formula::Exact;
+use crate::item_base::{self, ItemBase, at_its_base};
+
 /// The longest day the default overtime rule divides by (the ministry's guide, T-0218).
 const EIGHT_HOURS: i128 = 8 * 60;
 /// Art. 107: the part of the basic wage paid on top for an overtime hour, in basis points: the least an
@@ -342,7 +345,8 @@ pub struct PayLine {
     /// (T-0278 S7). That line and this one together are what is paid of it. Not sent for any other line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub of_code: Option<String>,
-    /// Only with an allowance that a formula works out (T-0280): the rule and the values of this person when the run was
+    /// Only with an allowance that a formula works out, and with absence, unpaid leave, sick days and minutes taken off that
+    /// are not priced from the full wage (T-0280): the rule and the values of this person when the run was
     /// calculated. Not sent for any other line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub formula: Option<crate::item_rules::LineFormula>,
@@ -424,6 +428,8 @@ pub struct EmployeeMonth {
     /// more of an allowance than a paid one gives (T-0280). Overtime and days added by hand keep the full wage: a deducted
     /// day is never more than it, a paid day never less (ADR-0018, amendment 1, row 7).
     pub days_wage: Option<i64>,
+    /// What a day or an hour of an item is priced from when it is not that wage, by the code of the line (T-0280 S3d).
+    pub bases: BTreeMap<String, ItemBase>,
     pub weekly_hours: i64,
     pub work_days_per_week: i64,
     /// Whole days; see `days_x100`.
@@ -706,7 +712,13 @@ pub(crate) fn days_line(code: &str, kind: LineKind, monthly_wage: i64, days: i64
     counted(code, kind, amount, days, LineUnit::Days)
 }
 
-fn counted(code: &str, kind: LineKind, amount: i64, quantity: i64, unit: LineUnit) -> PayLine {
+pub(crate) fn counted(
+    code: &str,
+    kind: LineKind,
+    amount: i64,
+    quantity: i64,
+    unit: LineUnit,
+) -> PayLine {
     PayLine {
         quantity: Some(quantity),
         unit: Some(unit),
@@ -883,6 +895,11 @@ impl EmployeeMonth {
     /// Days the wage of a day divides the monthly wage by: 30, or the days of the month when the run says so.
     fn day_divisor(&self) -> i128 {
         i128::from(self.rules.day_divisor(self.days_in_period))
+    }
+
+    /// Hours of his day. A contract without hours or days counts as one, as in [`day_minutes`].
+    pub(crate) fn hours_in_day(&self) -> Exact {
+        item_base::hours_in_day(self.weekly_hours, self.work_days_per_week)
     }
 
     /// `days` taken off by hand.
@@ -1189,6 +1206,19 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
     for (code, amount) in &input.deductions {
         lines.push(line(code, LineKind::Deduction, *amount));
     }
+    // So far at the full wage, which is the most the law allows.
+    let mut lines: Vec<PayLine> = lines
+        .into_iter()
+        .map(|line| match input.bases.get(&line.code) {
+            Some(base) => at_its_base(
+                line,
+                base,
+                input.rules.day_divisor(input.days_in_period),
+                input.hours_in_day(),
+            ),
+            None => line,
+        })
+        .collect();
     let mut insurable_wage = None;
     if let Some(gosi) = input.gosi {
         let base =
@@ -1252,6 +1282,7 @@ pub(crate) fn joiner_lines(joiner_difference: JoinerDifference) -> Vec<PayLine> 
         other: 0,
         recurring: vec![("TRANSPORT".to_owned(), 60_000)],
         by_formula: Default::default(),
+        bases: Default::default(),
         days_wage: None,
         weekly_hours: 48,
         work_days_per_week: 6,
@@ -1293,6 +1324,7 @@ mod tests {
             other: 50_000,
             recurring: vec![],
             by_formula: Default::default(),
+            bases: Default::default(),
             days_wage: None,
             weekly_hours: 48,
             work_days_per_week: 6,

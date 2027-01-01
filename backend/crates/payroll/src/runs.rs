@@ -2137,6 +2137,7 @@ pub(crate) async fn months_of(
             other: contract.other_allowances,
             recurring: recurring.get(&employee.id).cloned().unwrap_or_default(),
             by_formula: BTreeMap::new(),
+            bases: BTreeMap::new(),
             days_wage: None,
             weekly_hours: i64::from(contract.weekly_hours),
             work_days_per_week,
