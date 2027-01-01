@@ -63,7 +63,7 @@ function Group({ id }: { id: string }) {
     data: true,
     people: true,
     roles: true,
-    calc: calcLinks(can, (card) => sectionDef(card)?.readCodes.some(can) ?? false).length > 0,
+    calc: calcLinks(can, (card) => sectionDef(card)?.readCodes.some(can) ?? false, id).length > 0,
   };
   const wanted = readPayGroupPart(useLocationSearch());
   const part = shown[wanted] ? wanted : 'data';
@@ -139,7 +139,7 @@ function Group({ id }: { id: string }) {
             ) : part === 'roles' ? (
               <GroupTeam groupId={group.id} />
             ) : part === 'calc' ? (
-              <GroupCalc />
+              <GroupCalc groupId={group.id} />
             ) : (
               <GroupData group={group} runs={data.runs} entity={entities.name(group.legal_entity_id)} onOpen={() => setDone(null)} onChanged={changed} />
             )}
