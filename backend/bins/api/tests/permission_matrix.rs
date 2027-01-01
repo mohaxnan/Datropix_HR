@@ -3368,6 +3368,7 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"expected_version": 0})),
             ADMINS,
         ),
+        // Read with `platform.settings.read` too, as the company's loan settings are; changed by who manages loans.
         case(
             "GET",
             "/v1/loan-policy",
@@ -3376,14 +3377,14 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
                 fixture.legal_entity_id
             ),
             None,
-            ADMINS,
+            HR,
         ),
         case(
             "GET",
             "/v1/loan-policy/legal-entities",
             "/v1/loan-policy/legal-entities".into(),
             None,
-            ADMINS,
+            HR,
         ),
         case(
             "PUT",
