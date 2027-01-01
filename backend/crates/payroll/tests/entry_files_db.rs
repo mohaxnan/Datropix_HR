@@ -241,6 +241,7 @@ impl World {
                 idempotency_key: None,
                 consent_on: None,
                 reason: None,
+                payment_way: None,
             },
         )
         .await
@@ -472,6 +473,7 @@ async fn the_paper_of_a_written_consent_is_a_file_of_the_entry() {
         idempotency_key: None,
         consent_on: None,
         reason: None,
+        payment_way: None,
     };
     let entry = payroll::runs::add_entry(&w.module, &hr, &meta(), w.run, &input)
         .await

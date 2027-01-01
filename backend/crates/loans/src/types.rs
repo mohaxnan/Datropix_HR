@@ -749,23 +749,41 @@ impl Wanted {
     }
 }
 
-/// The ways in their order, each once, and the default among them: `payout_ways` REQUIRED, `default_payout` NOT_ALLOWED.
+/// What is wrong with the payment ways somebody chose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WayProblem {
+    NoWay,
+    /// The default is not one of the ways.
+    DefaultNotAllowed,
+}
+
+/// The ways in their order, each once, and the default: the first way when none is named. One rule for the types of loans and
+/// for the additions of payroll (T-0280).
+pub fn chosen_ways<W: Copy + Ord>(
+    ways: &[W],
+    default: Option<W>,
+) -> Result<(Vec<W>, W), WayProblem> {
+    let mut ways = ways.to_vec();
+    ways.sort_unstable();
+    ways.dedup();
+    let first = *ways.first().ok_or(WayProblem::NoWay)?;
+    let default = default.unwrap_or(first);
+    if ways.contains(&default) {
+        Ok((ways, default))
+    } else {
+        Err(WayProblem::DefaultNotAllowed)
+    }
+}
+
+/// [`chosen_ways`] for the fields of a loan type: `payout_ways` REQUIRED, `default_payout` NOT_ALLOWED.
 fn ways_checked(
     ways: &[LoanPayoutWay],
     default_payout: Option<LoanPayoutWay>,
 ) -> Result<(Vec<LoanPayoutWay>, LoanPayoutWay), kernel::FieldError> {
-    let mut ways = ways.to_vec();
-    ways.sort_unstable();
-    ways.dedup();
-    let Some(first) = ways.first().copied() else {
-        return Err(field_error("payout_ways", "REQUIRED"));
-    };
-    let default = default_payout.unwrap_or(first);
-    if ways.contains(&default) {
-        Ok((ways, default))
-    } else {
-        Err(field_error("default_payout", "NOT_ALLOWED"))
-    }
+    chosen_ways(ways, default_payout).map_err(|problem| match problem {
+        WayProblem::NoWay => field_error("payout_ways", "REQUIRED"),
+        WayProblem::DefaultNotAllowed => field_error("default_payout", "NOT_ALLOWED"),
+    })
 }
 
 fn one_space(name: &str) -> String {

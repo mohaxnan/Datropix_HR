@@ -437,6 +437,17 @@ VALUES (:'tenant'::uuid, 'DEDUCTION', 'TRAFFIC_FINE', now());
 INSERT INTO payroll_ticket_policies (tenant_id, pays, includes_family, max_family_members, version)
 VALUES (:'tenant'::uuid, 'YEARLY', true, 3, 2);
 INSERT INTO payroll_ticket_costs (tenant_id, nationality, amount) VALUES (:'tenant'::uuid, 'EGY', 90000);
+-- T-0283 (migration 0136): a trip policy with one city and every employee.
+INSERT INTO payroll_trip_cities (tenant_id, name, name_key) VALUES (:'tenant'::uuid, 'مدينة تجريبية', 'مدينه تجريبيه');
+INSERT INTO payroll_trip_policies (tenant_id, name, name_key, stay_basis)
+VALUES (:'tenant'::uuid, 'Synthetic trips', 'synthetic trips', 'PER_NIGHT');
+INSERT INTO payroll_trip_policy_destinations (tenant_id, policy_id, city_id, position, travel_days, accommodation, transport, food)
+SELECT p.tenant_id, p.id, c.id, 1, 1, 50000, 20000, 15000
+FROM payroll_trip_policies p JOIN payroll_trip_cities c ON c.tenant_id = p.tenant_id WHERE p.tenant_id = :'tenant'::uuid;
+INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id)
+SELECT p.tenant_id, p.id, e.id
+FROM payroll_trip_policies p JOIN employees e ON e.tenant_id = p.tenant_id WHERE p.tenant_id = :'tenant'::uuid;
+
 -- T-0280 S4c (migration 0137): what a legal entity states of the loan policy and of a type of loan.
 INSERT INTO loan_entity_policies (tenant_id, legal_entity_id, max_wage_multiple)
 SELECT :'tenant'::uuid, id, 3 FROM legal_entities WHERE tenant_id = :'tenant'::uuid LIMIT 1;
@@ -456,6 +467,10 @@ WHERE e.tenant_id = :'tenant'::uuid;
 -- T-0280 S5 (migration 0141): a note of the payroll team on each of them.
 INSERT INTO payroll_run_notes (tenant_id, run_id, employee_id, body, created_by_membership_id)
 SELECT r.tenant_id, r.id, e.id, 'Synthetic note', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = r.tenant_id ORDER BY m.id LIMIT 1)
+FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
+WHERE e.tenant_id = :'tenant'::uuid;
+INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount, payment_way)
+SELECT e.tenant_id, r.id, e.id, 'ADDITION', 'BONUS', 1000, 'OUTSIDE_RUN'
 FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
 WHERE e.tenant_id = :'tenant'::uuid;
 INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, gosi_regime, days_in_period, employed_days,
@@ -769,6 +784,9 @@ VALUES (:'tenant'::uuid, 'ALLOWANCE', 'COMMISSION_ALLOWANCE', 'FORMULA', '[{"typ
 INSERT INTO payroll_item_settings (tenant_id, pay_group_id, item_kind, item_code, calculation)
 SELECT tenant_id, id, 'ALLOWANCE', 'COMMISSION_ALLOWANCE', 'FIXED_AMOUNT' FROM payroll_pay_groups
 WHERE tenant_id = :'tenant'::uuid AND NOT is_default;
+-- T-0280 S3f (migration 0138): an addition with both ways; an entry of it outside the run stands above.
+INSERT INTO payroll_item_settings (tenant_id, item_kind, item_code, payment_way, default_way)
+VALUES (:'tenant'::uuid, 'ADDITION', 'BONUS', 'BOTH', 'OUTSIDE_RUN');
 -- T-0150 (migration 0056): a locked month; every payment is recorded, then the first one is undone.
 INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end)
 SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM legal_entities WHERE tenant_id = :'tenant'::uuid;

@@ -389,6 +389,7 @@ async fn faults_are_named_before_any_run_and_the_calculation_agrees() {
         idempotency_key: None,
         consent_on: None,
         reason: None,
+        payment_way: None,
     };
     payroll::runs::add_entry(
         &w.module,

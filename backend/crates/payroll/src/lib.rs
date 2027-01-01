@@ -85,6 +85,7 @@ pub mod entry_files;
 pub mod entry_history;
 pub mod entry_import;
 pub mod entry_names;
+pub mod entry_ways;
 pub mod exclusions;
 pub mod formula;
 pub mod full_month;
@@ -136,6 +137,7 @@ pub mod summary_pdf;
 pub mod ticket_policy;
 pub mod time_locks;
 pub mod trial;
+pub mod trip_policies;
 pub mod work_days;
 pub mod wps;
 

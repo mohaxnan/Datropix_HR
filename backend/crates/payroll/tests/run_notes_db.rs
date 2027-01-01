@@ -121,7 +121,7 @@ async fn a_note_says_who_wrote_it_and_who_changed_it_and_stays_out_of_payslips_a
     let ids: Vec<Uuid> = list.items.iter().map(|note| note.id).collect();
     assert_eq!(ids, [newer.id, note.id], "newest first");
     assert!(
-        read(&w, &w.hr, place(&w, run, 2))
+        read(&w, &w.owner, place(&w, run, 2))
             .await
             .unwrap()
             .items
@@ -313,6 +313,17 @@ async fn a_deleted_or_skipped_run_takes_its_notes_with_it() {
         .await
         .unwrap();
     assert_eq!(stored(&w).await, 0);
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let removed: Option<i64> = sqlx::query_scalar(
+        "SELECT (before_data ->> 'notes_removed')::bigint FROM audit_events \
+         WHERE entity_id = $1 AND action = 'payroll.run.delete'",
+    )
+    .bind(run)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    drop(tx);
+    assert_eq!(removed, Some(1));
 
     let run = w.open(group, "2027-01").await;
     w.calculate(run).await;
@@ -325,5 +336,42 @@ async fn a_deleted_or_skipped_run_takes_its_notes_with_it() {
         .await
         .unwrap();
     assert_eq!(stored(&w).await, 0);
+    w.db.drop_database().await;
+}
+
+/// q1022-1: whatever his right, nobody reads, writes or counts the notes on himself.
+#[tokio::test]
+async fn nobody_reaches_the_notes_on_himself() {
+    let w = world().await;
+    let group = w.default_group().await;
+    let run = w.open(group, "2027-01").await;
+    w.calculate(run).await;
+    w.link(w.people[0], &w.hr).await;
+    let admin = group_member(&w, group, GroupRole::PayrollAdmin).await;
+    w.link(w.people[1], &admin).await;
+    for (who, person, seen) in [(&w.hr, 0, [0, 1, 0]), (&admin, 1, [1, 0, 0])] {
+        let at = place(&w, run, person);
+        let note = write(&w, &w.owner, at, TEXT).await.unwrap();
+        if person == 0 {
+            write(&w, &w.owner, place(&w, run, 1), TEXT).await.unwrap();
+        } else {
+            let others = place(&w, run, 0);
+            assert_eq!(read(&w, who, others).await.unwrap().items.len(), 1);
+        }
+        for answer in [
+            read(&w, who, at).await.map(|_| ()),
+            write(&w, who, at, TEXT).await.map(|_| ()),
+            change(&w, who, at, &note, "x").await.map(|_| ()),
+            delete(&w, who, at, &note).await,
+        ] {
+            refused(answer, ErrorCode::Forbidden, "employee_id", "OWN_PAYSLIP");
+        }
+        let columns = payroll::columns::run_columns(&w.module, &caller(who), run)
+            .await
+            .unwrap();
+        let counted: Vec<i64> = columns.rows.iter().map(|row| row.note_count).collect();
+        assert_eq!(counted, seen);
+    }
+    assert_eq!(stored(&w).await, 3);
     w.db.drop_database().await;
 }

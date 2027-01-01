@@ -22,7 +22,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::calc::{LineKind, PayLine, is_joiner_difference};
-use crate::columns::{Groups, RunColumnGroup};
+use crate::columns::{Groups, RunColumnGroup, outside_run_of};
 use crate::group_rights::{GroupRight, on_run};
 use crate::payslip_pdf::{PayslipLanguage, month_name};
 use crate::payslips::{Payslip, free_names, payslips_of, previous_run_id, words_of};
@@ -72,6 +72,9 @@ pub enum RunTableColumnName {
     Gross,
     /// Every deduction: the payslip's deduction amount (T-0235).
     DeductionsTotal,
+    /// The additions paid by hand outside the run (T-0280): in no other column. A note above the table names their sum when the
+    /// people of the file have some, also without this column.
+    OutsideRun,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -247,6 +250,7 @@ pub async fn xlsx(
         notes: {
             let mut notes = notes(&run, &entity, shown.len(), payslips.len(), language);
             notes.extend(joiner_note(&shown, &input.columns, ar));
+            notes.extend(outside_note(&shown, ar));
             notes
         },
         bands: bands(&input.columns, &groups, ar),
@@ -380,6 +384,7 @@ fn amount(slip: &Payslip, column: &RunTableColumn, groups: &Groups) -> Option<i6
         RunTableColumnName::Net => Some(slip.net_amount.halalas()),
         RunTableColumnName::Gross => Some(slip.gross_amount.halalas()),
         RunTableColumnName::DeductionsTotal => Some(slip.deduction_amount.halalas()),
+        RunTableColumnName::OutsideRun => Some(outside_run_of(slip)),
         RunTableColumnName::Basic
         | RunTableColumnName::Allowances
         | RunTableColumnName::Overtime
@@ -517,7 +522,9 @@ fn band_of(column: &RunTableColumn, groups: &Groups) -> Band {
         C::Overtime | C::AdditionsTotal => Band::Group(RunColumnGroup::Addition),
         C::Allowances | C::Gross => Band::Earnings,
         C::Deductions | C::Gosi | C::DeductionsTotal => Band::Group(RunColumnGroup::Deduction),
-        C::Net | C::PaymentMethod | C::Difference => Band::Group(RunColumnGroup::Payment),
+        C::Net | C::PaymentMethod | C::Difference | C::OutsideRun => {
+            Band::Group(RunColumnGroup::Payment)
+        }
         C::Item => {
             let kind = column.kind.unwrap_or(LineKind::Earning);
             Band::Group(groups.get(column.code.as_deref().unwrap_or_default(), kind))
@@ -594,6 +601,10 @@ fn headers(
             RunTableColumnName::DeductionsTotal => {
                 (pick("مجموع الخصومات", "Total deductions"), 16.0)
             }
+            RunTableColumnName::OutsideRun => (
+                pick("يُصرف يدويًا خارج المسير", "Paid by hand outside the run"),
+                20.0,
+            ),
             RunTableColumnName::Difference => (
                 pick("الفرق عن الشهر السابق", "Change from last month"),
                 20.0,
@@ -653,6 +664,27 @@ fn joiner_note(shown: &[&Payslip], columns: &[RunTableColumn], ar: bool) -> Opti
             "Basic pay and allowances are of a full month here; the column with the days before joining is not in this file."
         };
         text.to_owned()
+    })
+}
+
+/// What was recorded in the run and is in none of its figures (T-0280).
+fn outside_note(shown: &[&Payslip], ar: bool) -> Option<String> {
+    let amounts: Vec<i64> = shown
+        .iter()
+        .map(|slip| outside_run_of(slip))
+        .filter(|amount| *amount > 0)
+        .collect();
+    let (people, total) = (amounts.len(), documents::format_money(amounts.iter().sum()));
+    (people > 0).then(|| {
+        if ar {
+            format!(
+                "إضافات مسجلة تُصرف يدويًا خارج المسير: {total} ريال، عدد الموظفين {people}. ليست في الصافي ولا في أي مجموع هنا."
+            )
+        } else {
+            format!(
+                "Additions on record that are paid by hand outside the run: SAR {total}, employees: {people}. They are not in the net or in any total here."
+            )
+        }
     })
 }
 
@@ -858,6 +890,7 @@ mod tests {
                 component_names: Vec::new(),
                 formula_stops: Vec::new(),
                 insurable_wage: None,
+                outside_run: Vec::new(),
                 words: 1,
             },
             warnings: Vec::new(),

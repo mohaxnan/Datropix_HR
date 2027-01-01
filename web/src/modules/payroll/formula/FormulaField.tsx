@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { FormulaPicker, type PickerChoice } from './FormulaPicker';
-import { type Draft, type FormulaPart, type FormulaProblem, OFFERED_SIGNS, type Vocabulary, commit, insert, isolated, moveTo, offeredVariables, remove, signText, step, type } from './formulaModel';
+import { type Draft, type Frame, type FormulaPart, type FormulaProblem, OFFERED_SIGNS, type Vocabulary, commit, insert, isolated, moveTo, offeredVariables, remove, signText, step, type } from './formulaModel';
 import { useFormulaNames } from './useFormulaNames';
 
 /** From this many characters on the sentence starts folded. */
@@ -17,7 +17,7 @@ const UNFINISHED: ReadonlySet<string> = new Set(['EMPTY', 'ENDS_WITH_OPERATOR', 
  * The formula of a pay item (T-0280 S3), the same field on every tab: the parts stand in a row with a cursor between them.
  * Digits and signs are typed, names come from the lists. The field decides nothing: `problems` comes from who holds the value.
  */
-export function FormulaField({ label, known, value, problems, checking, shown, disabled = false, onChange }: { label: string; known: Vocabulary; value: readonly FormulaPart[]; problems: readonly FormulaProblem[]; /** Under the field, e.g. that the server could not be asked. */ checking?: string | null; /** The problems are shown although nobody was in the field yet (after "save"). */ shown: boolean; disabled?: boolean; onChange: (parts: readonly FormulaPart[]) => void }) {
+export function FormulaField({ label, known, value, problems, checking, shown, disabled = false, frame, onChange }: { label: string; known: Vocabulary; value: readonly FormulaPart[]; problems: readonly FormulaProblem[]; /** Under the field, e.g. that the server could not be asked. */ checking?: string | null; /** The problems are shown although nobody was in the field yet (after "save"). */ shown: boolean; disabled?: boolean; /** Fixed parts around what is written here: the sentence says the whole. */ frame?: Frame | null; onChange: (parts: readonly FormulaPart[]) => void }) {
   const { t } = usePayrollTranslation();
   const forwardKey = Direction.useDirection() === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
   const names = useFormulaNames(known);
@@ -128,7 +128,7 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
       </span>
     );
   };
-  const sentence = value.length > 0 ? names.sentence(value) : '';
+  const sentence = value.length > 0 ? names.sentence([...(frame?.before ?? []), ...value, ...(frame?.after ?? [])]) : '';
   function circleText({ code, items = [], group }: FormulaProblem): string | null {
     const circle = items.flatMap((one) => known.items.get(one) ?? []).map((item) => `«${isolated(names.pick(item))}»`);
     if (code !== 'CIRCLE' || circle.length === 0) return null;

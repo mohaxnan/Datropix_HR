@@ -670,6 +670,34 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         insert: "INSERT INTO payroll_ticket_costs (tenant_id, nationality, amount) VALUES ($1, 'EGY', 100) \
                  ON CONFLICT (tenant_id, nationality) DO UPDATE SET amount = EXCLUDED.amount",
     },
+    // T-0283 (0136): names from the user id; the employee of a policy is a new one, since he has one policy at most.
+    TenantTable {
+        name: "payroll_trip_cities",
+        insert: "INSERT INTO payroll_trip_cities (tenant_id, name, name_key) VALUES ($1, 'qa ' || $2::text, 'qa ' || $2::text)",
+    },
+    TenantTable {
+        name: "payroll_trip_policies",
+        insert: "INSERT INTO payroll_trip_policies (tenant_id, name, name_key) VALUES ($1, 'qa ' || $2::text, 'qa ' || $2::text)",
+    },
+    TenantTable {
+        name: "payroll_trip_policy_destinations",
+        insert: "WITH p AS (INSERT INTO payroll_trip_policies (tenant_id, name, name_key) \
+                 VALUES ($1, 'qa dest ' || $2::text, 'qa dest ' || $2::text) RETURNING tenant_id, id) \
+                 INSERT INTO payroll_trip_policy_destinations (tenant_id, policy_id, city_id, position, travel_days, \
+                 accommodation, transport, food) SELECT p.tenant_id, p.id, c.id, 1, 1, 100, 100, 100 \
+                 FROM p, payroll_trip_cities c LIMIT 1",
+    },
+    TenantTable {
+        name: "payroll_trip_policy_employees",
+        insert: "WITH p AS (INSERT INTO payroll_trip_policies (tenant_id, name, name_key) \
+                 VALUES ($1, 'qa emp ' || $2::text, 'qa emp ' || $2::text) RETURNING tenant_id, id), \
+                 e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'trip_' || left(md5($2::text), 12), 'أ', 'ب', 'A', 'B', 'SAU', 'MALE', DATE '2026-01-01', id \
+                 FROM legal_entities LIMIT 1 RETURNING id) \
+                 INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id) \
+                 SELECT p.tenant_id, p.id, e.id FROM p, e",
+    },
     // T-0121 payroll tables: dates derive from the user id (unique per runtime role); the run of
     // an entry / payslip is created in the same statement.
     TenantTable {
@@ -1744,6 +1772,14 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO loan_entity_policies (tenant_id, legal_entity_id, max_wage_multiple) \
          SELECT $1, id, 3 FROM legal_entities WHERE tenant_id = $1 LIMIT 1",
         "INSERT INTO payroll_ticket_costs (tenant_id, nationality, amount) VALUES ($1, 'EGY', 90000)",
+        // T-0283: a trip policy with a city and an employee.
+        "INSERT INTO payroll_trip_cities (tenant_id, name, name_key) VALUES ($1, 'Synthetic city', 'synthetic city')",
+        "INSERT INTO payroll_trip_policies (tenant_id, name, name_key) VALUES ($1, 'Synthetic trips', 'synthetic trips')",
+        "INSERT INTO payroll_trip_policy_destinations (tenant_id, policy_id, city_id, position, travel_days, accommodation, \
+         transport, food) SELECT $1, p.id, c.id, 1, 1, 100, 100, 100 FROM payroll_trip_policies p, payroll_trip_cities c \
+         WHERE p.tenant_id = $1 AND c.tenant_id = $1",
+        "INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id) \
+         SELECT $1, p.id, e.id FROM payroll_trip_policies p, employees e WHERE p.tenant_id = $1 AND e.tenant_id = $1 LIMIT 1",
         // T-0244 S5 safeguards: a penalty the skipped month gave back.
         "INSERT INTO payroll_skip_items (tenant_id, run_id, skipped_at, kind, item_id, employee_id, amount) \
          SELECT $1, r.id, now(), 'PENALTY', gen_random_uuid(), e.id, 100 FROM payroll_runs r, employees e \

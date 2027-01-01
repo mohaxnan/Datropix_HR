@@ -12817,6 +12817,250 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/trip-policies:
+    get:
+      tags:
+        - payroll
+      operationId: listTripPolicies
+      responses:
+        "200":
+          description: "The business trip policies of the company with their destinations and the number of their employees; getTripPolicy has their names (T-0283). Stored only: nothing pays from them yet. Needs payroll.run.read."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripPolicyList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - payroll
+      operationId: createTripPolicy
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TripPolicyInput"
+        required: true
+      responses:
+        "201":
+          description: The new policy. An employee has one trip policy at most. 400 `name` REQUIRED, TOO_LONG, INVALID_VALUE; `destinations`, `employee_ids` TOO_MANY; `destinations[n].city_id` DUPLICATE, NOT_FOUND; `destinations[n].travel_days`, `.accommodation`, `.transport`, `.food` OUT_OF_RANGE; `employee_ids[n]` DUPLICATE, NOT_FOUND (no active employee of the company). 409 `name` NAME_TAKEN; `employee_ids[n]` IN_OTHER_POLICY (the candidates say which). Needs payroll.component.manage. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripPolicy"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/trip-policies/candidates:
+    get:
+      tags:
+        - payroll
+      operationId: listTripPolicyCandidates
+      parameters:
+        - name: policy_id
+          in: query
+          description: "The policy that is being changed: its own employees can be chosen, also those who left. Left out: a new policy."
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: q
+          in: query
+          description: Part of the name or the employee number, at most 100 characters.
+          required: false
+          schema:
+            type: string
+        - name: work_location_id
+          in: query
+          description: Needs people.employee.read.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: Exactly this unit, without the units below it.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: grade_id
+          in: query
+          description: Needs people.employee.read.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: position_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: Items per page (1-200, default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "Who can be chosen for a trip policy: the active employees by name, number and job title, and what the list can be filtered by. Whoever has another trip policy is listed with its name and cannot be chosen. 404 unknown `policy_id`; 400 `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). Needs payroll.component.manage; `work_location_id` and `grade_id` also need people.employee.read, and their options are null without it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripCandidatePage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/trip-policies/{policy_id}:
+    get:
+      tags:
+        - payroll
+      operationId: getTripPolicy
+      parameters:
+        - name: policy_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: One trip policy. 404 unknown policy. Needs payroll.run.read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripPolicy"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - payroll
+      operationId: replaceTripPolicy
+      parameters:
+        - name: policy_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TripPolicyUpdate"
+        required: true
+      responses:
+        "200":
+          description: The policy after the change; the whole policy is replaced, its destinations and employees included. Somebody who left the company and has the policy may stay in it. 404 unknown policy; 409 `expected_version` STALE_VERSION; else as createTripPolicy. Needs payroll.component.manage. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripPolicy"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - payroll
+      operationId: deleteTripPolicy
+      parameters:
+        - name: policy_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: expected_version
+          in: query
+          description: The `version` that was read.
+          required: true
+          schema:
+            type: integer
+            format: int32
+      responses:
+        "204":
+          description: Deleted. Its employees are free for another policy; the cities stay. 404 unknown policy; 409 `expected_version` STALE_VERSION. Needs payroll.component.manage. Audited.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/trip-cities:
+    get:
+      tags:
+        - payroll
+      operationId: listTripCities
+      responses:
+        "200":
+          description: The cities a trip policy can name, by name. Needs payroll.run.read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripCityList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - payroll
+      operationId: createTripCity
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TripCityInput"
+        required: true
+      responses:
+        "201":
+          description: The new city; it stays for every policy of the company. 400 `name` REQUIRED, TOO_LONG, INVALID_VALUE; 409 `name` NAME_TAKEN, in any spelling. Needs payroll.component.manage. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripCity"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/pay-items:
     get:
       tags:
@@ -13595,6 +13839,13 @@ paths:
           required: false
           schema:
             type: string
+        - name: pay_group_id
+          in: query
+          description: "The pay group of the run: `payment_way` of each name is then the one of this group. Omit for the company's."
+          required: false
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: "What an addition or a deduction may be called: the listed types, then the company's remembered names. Needs payroll.run.edit_amounts."
@@ -14891,7 +15142,7 @@ paths:
       description: |-
         The notes of the payroll team on this person in this run (T-0280 S5), newest first. Never on a payslip, never in a
         notice, and not shown to the employee. Needs `payroll.run.read`, or a role in the run's pay group. 404 unknown run, or a
-        person who is not in it.
+        person who is not in it. 403 `employee_id` OWN_PAYSLIP for the notes on the caller himself, whatever his right.
       parameters:
         - name: run_id
           in: path
@@ -14926,7 +15177,7 @@ paths:
         Adds a note. Needs `payroll.run.edit_amounts`, or a role in the run's pay group that gives it, and an open run (DRAFT or
         CALCULATED, also one that was reopened): 409 `status` RUN_NOT_OPEN. 404 as the list. 400 `text` REQUIRED, TOO_LONG,
         INVALID_VALUE; 409 `text` TOO_MANY (100 notes). Asks for no new calculation. Audited without the text. Deleting or
-        skipping the run deletes its notes.
+        skipping the run deletes its notes. Nobody writes notes on himself: 403 `employee_id` OWN_PAYSLIP, whatever his right.
       parameters:
         - name: run_id
           in: path
@@ -40922,6 +41173,354 @@ components:
           format: int32
           description: The `version` of the policy the caller read.
       additionalProperties: false
+    TripStayBasis:
+      type: string
+      description: "How the days of stay of a trip are counted. PER_DAY: as many as the trip has. PER_NIGHT: one less."
+      enum:
+        - PER_DAY
+        - PER_NIGHT
+    TripCity:
+      type: object
+      description: A city a trip policy can name.
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    TripCityList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          description: By name.
+          items:
+            $ref: "#/components/schemas/TripCity"
+    TripCityInput:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          description: 1 to 100 characters; once per company, in any spelling.
+      additionalProperties: false
+    TripDestination:
+      type: object
+      description: What a policy pays for a trip to one city.
+      required:
+        - city_id
+        - city_name
+        - travel_days
+        - accommodation
+        - transport
+        - food
+        - total
+      properties:
+        city_id:
+          type: string
+          format: uuid
+        city_name:
+          type: string
+        travel_days:
+          type: integer
+          format: int32
+        accommodation:
+          $ref: "#/components/schemas/Money"
+        transport:
+          $ref: "#/components/schemas/Money"
+        food:
+          $ref: "#/components/schemas/Money"
+        total:
+          $ref: "#/components/schemas/Money"
+          description: The three amounts added; not multiplied by days.
+    TripPolicyEmployee:
+      type: object
+      description: An employee of a trip policy.
+      required:
+        - employee
+        - active
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        active:
+          type: boolean
+          description: "false: he left the company. He stays here until he is taken out."
+    TripPolicy:
+      type: object
+      description: "A business trip policy (T-0283). Stored only: nothing pays from it yet."
+      required:
+        - id
+        - name
+        - stay_basis
+        - version
+        - destinations
+        - employees
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        stay_basis:
+          $ref: "#/components/schemas/TripStayBasis"
+        version:
+          type: integer
+          format: int32
+          description: Of the policy with its destinations and employees; sent back as `expected_version`.
+        destinations:
+          type: array
+          description: In the order they were saved.
+          items:
+            $ref: "#/components/schemas/TripDestination"
+        employees:
+          type: array
+          description: By employee number.
+          items:
+            $ref: "#/components/schemas/TripPolicyEmployee"
+    TripPolicySummary:
+      type: object
+      description: "A trip policy in the list: how many employees it has, without their names (`GET` of the policy has them)."
+      required:
+        - id
+        - name
+        - stay_basis
+        - version
+        - destinations
+        - employee_count
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        stay_basis:
+          $ref: "#/components/schemas/TripStayBasis"
+        version:
+          type: integer
+          format: int32
+          description: Of the policy with its destinations and employees; sent back as `expected_version`.
+        destinations:
+          type: array
+          description: In the order they were saved.
+          items:
+            $ref: "#/components/schemas/TripDestination"
+        employee_count:
+          type: integer
+          format: int64
+    TripPolicyList:
+      type: object
+      required:
+        - items
+        - may_change
+      properties:
+        items:
+          type: array
+          description: Oldest first.
+          items:
+            $ref: "#/components/schemas/TripPolicySummary"
+        may_change:
+          type: boolean
+          description: The caller may add, change and delete them, and add cities.
+    TripDestinationInput:
+      type: object
+      required:
+        - city_id
+        - travel_days
+        - accommodation
+        - transport
+        - food
+      properties:
+        city_id:
+          type: string
+          format: uuid
+          description: A city of the company, once per policy.
+        travel_days:
+          type: integer
+          format: int32
+          description: 0 to 365.
+        accommodation:
+          $ref: "#/components/schemas/Money"
+          description: "Each amount: 0 to 10,000,000 SAR."
+        transport:
+          $ref: "#/components/schemas/Money"
+        food:
+          $ref: "#/components/schemas/Money"
+      additionalProperties: false
+    TripPolicyInput:
+      type: object
+      description: A whole trip policy, as it is to be from now on.
+      required:
+        - name
+        - stay_basis
+        - destinations
+        - employee_ids
+      properties:
+        name:
+          type: string
+          description: 1 to 100 characters; once per company, in any spelling.
+        stay_basis:
+          $ref: "#/components/schemas/TripStayBasis"
+        destinations:
+          type: array
+          description: At most 200; may be empty.
+          items:
+            $ref: "#/components/schemas/TripDestinationInput"
+        employee_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Everybody who has this policy, at most 10,000; may be empty. Nobody who has another trip policy.
+      additionalProperties: false
+    TripPolicyUpdate:
+      type: object
+      description: A whole trip policy in place of the one that was read.
+      required:
+        - name
+        - stay_basis
+        - destinations
+        - employee_ids
+        - expected_version
+      properties:
+        name:
+          type: string
+          description: 1 to 100 characters; once per company, in any spelling.
+        stay_basis:
+          $ref: "#/components/schemas/TripStayBasis"
+        destinations:
+          type: array
+          description: At most 200; may be empty. Whatever is not in the list is removed.
+          items:
+            $ref: "#/components/schemas/TripDestinationInput"
+        employee_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Everybody who has this policy, at most 10,000; may be empty. Nobody who has another trip policy.
+        expected_version:
+          type: integer
+          format: int32
+          description: The `version` the caller read.
+      additionalProperties: false
+    TripFilterOption:
+      type: object
+      description: Something the list can be filtered by.
+      required:
+        - id
+        - name_ar
+        - name_en
+      properties:
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+    TripCandidateOptions:
+      type: object
+      description: What the whole list, without any filter, can be filtered by; each only when somebody has it.
+      required:
+        - work_locations
+        - org_units
+        - grades
+        - positions
+        - legal_entities
+      properties:
+        work_locations:
+          type:
+            - array
+            - "null"
+          description: "Null = the caller may not filter by it: who works where is for readers with `people.employee.read`."
+          items:
+            $ref: "#/components/schemas/TripFilterOption"
+        org_units:
+          type: array
+          items:
+            $ref: "#/components/schemas/TripFilterOption"
+        grades:
+          type:
+            - array
+            - "null"
+          description: "Null = the caller may not filter by it: the grades are for readers with `people.employee.read`."
+          items:
+            $ref: "#/components/schemas/TripFilterOption"
+        positions:
+          type: array
+          items:
+            $ref: "#/components/schemas/TripFilterOption"
+        legal_entities:
+          type: array
+          items:
+            $ref: "#/components/schemas/TripFilterOption"
+    TripPolicyRef:
+      type: object
+      description: The name of a trip policy.
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    TripCandidate:
+      type: object
+      description: Somebody who can be chosen for a trip policy, or who has another one.
+      required:
+        - employee
+        - active
+        - job_title_ar
+        - job_title_en
+        - other_policy
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        active:
+          type: boolean
+          description: "false: he left, and is listed because the policy has him."
+        job_title_ar:
+          type:
+            - string
+            - "null"
+        job_title_en:
+          type:
+            - string
+            - "null"
+        other_policy:
+          oneOf:
+            - $ref: "#/components/schemas/TripPolicyRef"
+              description: Another trip policy has him, so he cannot be chosen (409 IN_OTHER_POLICY). Null = he can.
+            - type: "null"
+    TripCandidatePage:
+      type: object
+      required:
+        - total
+        - items
+        - options
+        - page
+      properties:
+        total:
+          type: integer
+          format: int64
+          description: How many match, on all pages.
+        items:
+          type: array
+          description: By employee number.
+          items:
+            $ref: "#/components/schemas/TripCandidate"
+        options:
+          $ref: "#/components/schemas/TripCandidateOptions"
+        page:
+          $ref: "#/components/schemas/PageInfo"
     PayItemKind:
       type: string
       description: |-
@@ -41026,7 +41625,7 @@ components:
           type:
             - string
             - "null"
-          description: "What a ready allowance or housing is for, in our words: shown while `description` is null. Not sent for other items."
+          description: "What a ready allowance, housing or a ready addition is for, in our words: shown while `description` is null. Not sent for other items."
         ready_description_en:
           type:
             - string
@@ -41093,11 +41692,60 @@ components:
         may_change:
           type: boolean
           description: The caller may add, change and delete.
+    EntryPaymentWay:
+      type: string
+      description: |-
+        The way one entry takes (T-0280). IN_RUN: with the salary, in the payroll run. OUTSIDE_RUN: by hand, outside the run:
+        recorded, in no total.
+      enum:
+        - IN_RUN
+        - OUTSIDE_RUN
+    OutsideRunAmount:
+      type: object
+      description: |-
+        An addition that was recorded in the run and is paid outside it (T-0280). Not part of the payslip: in no line and no
+        total.
+      required: [ code, name_ar, name_en, amount ]
+      properties:
+        code:
+          type: string
+          description: The code of the addition.
+        name_ar:
+          type: string
+          description: Its name when the run was calculated.
+        name_en:
+          type: string
+          description: The Arabic name when there is no English one.
+        amount:
+          type: integer
+          format: int64
+          description: Halalas, > 0.
+    RunOutsideItem:
+      type: object
+      description: |-
+        An addition recorded in the run and paid by hand outside it (T-0280), over all its payslips. It is no column of the run:
+        no total, cost or net has it.
+      required: [ code, name_ar, name_en, amount, employee_count ]
+      properties:
+        code:
+          type: string
+        name_ar:
+          type: string
+        name_en:
+          type: string
+          description: The Arabic name when there is no English one.
+        amount:
+          $ref: "#/components/schemas/Money"
+        employee_count:
+          type: integer
+          format: int64
+          description: The people who have it.
     PaymentWay:
       type: string
       description: |-
         How an addition, an allowance or a deduction reaches the employee. IN_RUN: with the salary, in the payroll run.
-        OUTSIDE_RUN: by hand, outside the run. BOTH: the one or the other, chosen each time. Today only IN_RUN can be chosen.
+        OUTSIDE_RUN: by hand, outside the run. BOTH: the one or the other, chosen each time. The last two only for an
+        addition.
       enum:
         - IN_RUN
         - OUTSIDE_RUN
@@ -41121,6 +41769,10 @@ components:
         - offered_payment_ways
         - offered_calculations
       properties:
+        default_payment_way:
+          $ref: "#/components/schemas/EntryPaymentWay"
+          description: |-
+            The way a new entry takes when none is chosen: with BOTH the one that was set, else the only one. Always sent.
         kind:
           $ref: "#/components/schemas/PayItemKind"
         code:
@@ -41145,6 +41797,7 @@ components:
           $ref: "#/components/schemas/PaymentWay"
         payment_way_inherited:
           type: boolean
+          description: Of `default_payment_way` too.
         calculation:
           $ref: "#/components/schemas/PayItemCalculation"
           description: "FORMULA: `formula` works the amount out."
@@ -41195,6 +41848,12 @@ components:
       required:
         - expected_version
       properties:
+        default_payment_way:
+          oneOf:
+            - $ref: "#/components/schemas/EntryPaymentWay"
+            - type: "null"
+          description: |-
+            Goes with `payment_way` and is one of its ways (else NOT_ALLOWED). Left out with BOTH: in the run.
         expected_version:
           type: integer
           format: int32
@@ -41208,6 +41867,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/PaymentWay"
             - type: "null"
+          description: For an addition also OUTSIDE_RUN or BOTH. Entries that exist keep their way.
         calculation:
           oneOf:
             - $ref: "#/components/schemas/PayItemCalculation"
@@ -42005,6 +42665,10 @@ components:
         - ready_deductions
         - check
       properties:
+        ready_outside_run:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            Of `ready_additions`, what is paid by hand outside the run (T-0280). Always sent.
         already_saved:
           type: integer
           format: int64
@@ -42054,6 +42718,11 @@ components:
         - same_name_in_run
         - problems
       properties:
+        payment_way:
+          $ref: "#/components/schemas/EntryPaymentWay"
+          description: |-
+            The way the entry takes: the default of the addition in the run's pay group (T-0280); the file has no column
+            for it. ALREADY_SAVED: the way of the entry the run holds. Always sent.
         amount:
           oneOf:
             - $ref: "#/components/schemas/Money"
@@ -42298,6 +42967,15 @@ components:
         - name_en
         - listed
       properties:
+        payment_way:
+          $ref: "#/components/schemas/PaymentWay"
+          description: |-
+            The ways the entry can take (T-0280), in the pay group that was asked for, else as the company states them.
+            Anything but an addition: IN_RUN. Always sent.
+        default_payment_way:
+          $ref: "#/components/schemas/EntryPaymentWay"
+          description: |-
+            The way it takes when none is sent. Always sent.
         code:
           type: string
           description: Send it as `code` of the entry.
@@ -44999,6 +45677,14 @@ components:
         - overtime_minutes
         - attendance_computed_to
       properties:
+        outside_run:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutsideRunAmount"
+          description: |-
+            Additions recorded in the run and paid by hand outside it (T-0280), one per entry: for information only. They are
+            in no line and no total of this payslip, are not printed on it, and nothing says that they were handed over. Not
+            sent when there are none, and for payslips calculated before.
         insurable_wage:
           type:
             - integer
@@ -46295,13 +46981,29 @@ components:
         - run_id
         - columns
       properties:
+        outside_run:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunOutsideItem"
+          description: |-
+            What was recorded in the run and is paid by hand outside it (T-0280), by code: shown beside the run, in none of its
+            figures. Nothing says that it was handed over. Empty when there is none. Always sent.
+        outside_run_total:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            The sum of `outside_run`. Always sent.
+        outside_run_left_out:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            Of `outside_run_total`, what belongs to the people the run leaves out (the `rows` with `left_out`). Leaving
+            somebody out stops his salary only: these amounts are outside the run, so nothing here holds them back. Always sent.
         items_nobody_has:
           type: array
           items:
             $ref: "#/components/schemas/RunColumn"
           description: |-
             The other pay items of the company in use (T-0278 S10), as in listPayItems without those that are off: nobody in this
-            calculation has them, so `amount` and `employee_count` are 0. Allowances, additions, deductions. Empty before the
+            calculation has them, also not outside the run, so `amount` and `employee_count` are 0. Allowances, additions, deductions. Empty before the
             first calculation. The Excel file of the table refuses them (NOT_IN_RUN). Always sent.
         columns:
           type: array
@@ -46407,6 +47109,10 @@ components:
         - employee_id
         - totals
       properties:
+        outside_run:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            His additions paid by hand outside the run (T-0280): in none of `totals`. Always sent.
         employee_id:
           type: string
           format: uuid
@@ -46421,7 +47127,7 @@ components:
         note_count:
           type: integer
           format: int64
-          description: The notes of the payroll team on him in this run (T-0280 S5). Always sent.
+          description: The notes of the payroll team on him in this run (T-0280 S5); 0 on the caller's own row. Always sent.
     RunSummary:
       type: object
       description: The summary of one calculated run (T-0244 slice 1). Integer halalas throughout.
@@ -46437,6 +47143,21 @@ components:
         - change
         - breakdown_withheld
       properties:
+        outside_run:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: |-
+            Additions recorded in the run and paid by hand outside it (T-0280): in no other figure of this answer. Null when
+            `breakdown_withheld`. Always sent.
+        outside_run_left_out:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: |-
+            Of `outside_run`, what belongs to the people the run leaves out (`counts.left_out`). Leaving somebody out stops his
+            salary only: these amounts are outside the run, so nothing here holds them back. Null when `breakdown_withheld`.
+            Always sent.
         by_employment_kind:
           type: array
           items:
@@ -46657,6 +47378,12 @@ components:
         - employee_ids
         - kind
       properties:
+        payment_way:
+          oneOf:
+            - $ref: "#/components/schemas/EntryPaymentWay"
+            - type: "null"
+          description: |-
+            As in RunEntryInput, for every entry.
         reason:
           type:
             - string
@@ -46740,6 +47467,10 @@ components:
         - file_count
         - created_at
       properties:
+        payment_way:
+          $ref: "#/components/schemas/EntryPaymentWay"
+          description: |-
+            OUTSIDE_RUN: recorded here and paid by hand (T-0280); in no payslip amount, total or bank file. Always sent.
         consent_on:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
@@ -46820,6 +47551,14 @@ components:
         - employee_id
         - kind
       properties:
+        payment_way:
+          oneOf:
+            - $ref: "#/components/schemas/EntryPaymentWay"
+            - type: "null"
+          description: |-
+            An ADDITION with an amount: in the run or outside it (T-0280), one of the ways the item has in the run's pay group
+            (else 409 `payment_way` PAYMENT_WAY_NOT_ALLOWED). Without it the entry takes the default of the item. OUTSIDE_RUN
+            for anything else: NOT_ALLOWED.
         reason:
           type:
             - string
@@ -46919,6 +47658,14 @@ components:
       required:
         - expected_version
       properties:
+        payment_way:
+          oneOf:
+            - $ref: "#/components/schemas/EntryPaymentWay"
+            - type: "null"
+          description: |-
+            An ADDITION with an amount: the other way, as in RunEntryInput. Without it the entry keeps its way, also when the
+            item lost it since; with another item or in `days` the way has to fit (409 PAYMENT_WAY_NOT_ALLOWED, 400
+            NOT_ALLOWED).
         reason:
           type:
             - string
@@ -47174,6 +47921,10 @@ components:
       description: "What an entry said at one time. `amount`, `overtime_minutes` and `days`: exactly one is set."
       required: [ code, name_ar, name_en, amount, overtime_minutes, days, consent_on ]
       properties:
+        payment_way:
+          $ref: "#/components/schemas/EntryPaymentWay"
+          description: |-
+            OUTSIDE_RUN: paid by hand (T-0280). Always sent.
         code:
           type: string
         name_ar:
@@ -47250,7 +48001,9 @@ components:
         deduction but the GOSI share; GOSI = the employee's GOSI share; DIFFERENCE = net of this month less the
         net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`;
         FIXED_PAY_TOTAL / ADDITIONS_TOTAL = the earnings of group FIXED_PAY / ADDITION (T-0235); GROSS = every
-        earning; DEDUCTIONS_TOTAL = every deduction. Above the header the file has a row of the groups.
+        earning; DEDUCTIONS_TOTAL = every deduction; OUTSIDE_RUN = the additions paid by hand outside the run (T-0280), in no
+        other column (a note above the table names their sum also without this column). Above the header the file has a row of the
+        groups.
       enum:
         - DEPARTMENT
         - JOB_TITLE
@@ -47269,6 +48022,7 @@ components:
         - ADDITIONS_TOTAL
         - GROSS
         - DEDUCTIONS_TOTAL
+        - OUTSIDE_RUN
     RunTableInput:
       type: object
       description: |-

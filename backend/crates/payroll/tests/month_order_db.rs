@@ -485,6 +485,7 @@ async fn a_run_with_entries_or_that_was_sent_is_never_skipped() {
         idempotency_key: None,
         consent_on: None,
         reason: None,
+        payment_way: None,
     };
     payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), january, &entry)
         .await

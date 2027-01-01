@@ -15,6 +15,7 @@ import { SettingControl, formatSettingValue } from './SettingControl';
 import { SettingsHistory } from './SettingsHistory';
 import {
   ATTENDANCE_SOURCE_KEY,
+  DEDUCTING,
   DEDUCTION_KEYS,
   OUTSIDE_WINDOW_PERMISSION,
   OVERTIME_DAY_KEY,
@@ -215,7 +216,7 @@ export function SettingsSectionPage({ def, frame }: { def: SectionDef; frame?: S
     const text = formatSettingValue(t, setting.key, value);
     return isDefault ? t('settings.review.default', { value: text }) : text;
   };
-  const startsDeducting = pending.some((change) => DEDUCTION_KEYS.has(change.key) && change.value === 'MINUTE_RATE');
+  const startsDeducting = pending.some((change) => DEDUCTION_KEYS.has(change.key) && DEDUCTING.has(change.value));
   const source = pending.find((change) => change.key === ATTENDANCE_SOURCE_KEY);
   const overtimeDay = pending.find((change) => change.key === OVERTIME_DAY_KEY);
   const touchesSecurity = pending.some((change) => byKey.get(change.key)?.group === 'SECURITY');
