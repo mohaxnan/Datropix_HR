@@ -422,6 +422,7 @@ Rows for the server (names and defaults come from it; the web shows what it send
 | s3w-9 | Commission is off for a new company. Today the server has it on, like the mock: `pay_items.rs` `blank()` gives `stopped_at: None` to a ready allowance without a row. Companies that pay it must keep it on | `pay_items.rs`, `item_settings.rs` |
 | s3w-10 | A description for housing that the company can change, and a ready description for each ready allowance | `pay_items.rs` |
 | s3w-11 | Order of the first card: basic, transport, housing, commission | `pay_items.rs` |
+| s3w-12 | A loan paid out in the run (`LOAN_PAYOUT`) is not a cost: it is money that comes back. Today it is an addition and so part of `cost` and `net_plus_employer`, of the run, of each row and of `previous`. Leave it out of both and send its sum apart (e.g. `loan_payouts` in `RunGroupTotals`), also of the last run; `net`, `gross` and `additions` stay. The PDF and the Excel file use the same sum. To decide with it: the deductions of the cost also hold loan installments, so money that comes back makes the cost of its month smaller. After that the web says under the cost «سلف تُصرف مع الراتب: 3,000.00، ليست من التكلفة» / "Loans paid with the salary: 3,000.00, not a cost" in the figures and the report, with a test that earnings + additions − deductions is still the net | `columns.rs` `net_plus_employer()`, `summary.rs`, `summary_pdf.rs` |
 
 (These numbers are of this table; the table of S3a below has a s3w-7 of its own.)
 
