@@ -564,7 +564,7 @@ async fn live(
 /// The days of the sheets. `silent` = an open sheet of a month without any punch: no day counts. `stated`: by payroll, now or
 /// for a run that was sent; a sheet that kept what his pay group stated counts by that.
 fn from_sheets(month: &PayMonth, silent: bool, stated: &Switches) -> HashMap<Uuid, Attended> {
-    let before_0140 = stated.without_minutes_on();
+    let before_0140 = stated.before_0140();
     let sheets: HashMap<Uuid, &PaySheet> = month
         .sheets
         .iter()

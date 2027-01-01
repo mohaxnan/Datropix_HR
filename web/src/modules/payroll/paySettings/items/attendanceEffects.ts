@@ -17,8 +17,8 @@ export interface SwitchChange {
   group: string | null;
   /** The group gives up its own switch. */
   asCompany?: boolean;
-  /** Whether anything is taken from attendance for it here (`has_effect`). */
-  hasEffect: boolean;
+  /** False: nothing is taken from attendance for it here (`has_effect`); a server that does not say it is not read as that. */
+  hasEffect: boolean | undefined;
   /** Where the runs take attendance from; undefined: not known. */
   source: unknown;
 }
@@ -31,9 +31,9 @@ export function switchEffects(t: Translate, { code, was, on, group, asCompany, h
   const turn = (key: string, names: Record<string, string> = {}) => t(`paySettings.items.turn.${key}`, names);
   return [
     ...(on === undefined ? [] : [turn(on ? code : was ? 'offEffect.stays' : 'offEffect.nothing')]),
-    ...(hasEffect ? [] : [t(reachesNot(code))]),
+    ...(hasEffect !== false ? [] : [t(reachesNot(code)), ...(group === null ? [t('paySettings.items.waits.groups')] : [])]),
     group === null ? turn('everyone') : asCompany ? turn(on === undefined ? 'asCompanyUnknown' : on ? 'asCompanyOn' : 'asCompanyOff', { group }) : turn('onlyGroup', { group }),
-    ...(isSwitched(code) && hasEffect && source !== 'LIVE' ? [turn('confirmedSheet')] : []),
+    ...(isSwitched(code) && hasEffect !== false && source !== 'LIVE' ? [turn('confirmedSheet')] : []),
     turn('reach.runs'),
   ];
 }

@@ -121,6 +121,7 @@ export function PersonDrawer({
       {old ? (
         <>
           <Figures payslip={payslip} split={split} paid={leftOut === null} />
+          {leftOut !== null && payslip.net_amount < 0 ? <CalculatedNet halalas={payslip.net_amount} /> : null}
           <ItemLists payslip={payslip} groups={groups} split={split} lineLabel={lineLabel} onItem={onItem} />
           <OutsideRunSection facts={payslip.facts} />
         </>
@@ -148,6 +149,16 @@ export function PersonDrawer({
         <PayDetails {...pay} />
       </More>
     </SideDrawer>
+  );
+}
+
+/** The run does not pay him, and what was calculated is below zero: that is what the warning is about. */
+function CalculatedNet({ halalas }: { halalas: number }) {
+  const { t } = usePayrollTranslation();
+  return (
+    <p data-calculated-net="" className="px-4 pb-3 text-sm text-muted-foreground">
+      {t('person.calculatedNet')} <Sar halalas={halalas} unit />
+    </p>
   );
 }
 
@@ -182,6 +193,7 @@ function Total({ payslip, split, paid }: { payslip: Payslip; split: Sums; paid: 
         </span>
         <ChevronDownIcon className={cn('size-4 shrink-0', open && 'rotate-180')} aria-hidden="true" />
       </button>
+      {!paid && payslip.net_amount < 0 ? <CalculatedNet halalas={payslip.net_amount} /> : null}
       <div id={id} hidden={!open} className="px-4 pb-4">
         <dl className="flex flex-col gap-3 rounded-card border border-border px-3.5 py-3 text-sm">
           {parts.map(({ label, halalas }) => (

@@ -104,6 +104,8 @@ describe('resources', () => {
     // An example of a name in English, in the field for it.
     'payroll:paySettings.items.form.exampleEn.ALLOWANCE',
     'common:nav.maker',
+    // The name of a field in quotation marks, in a list.
+    'payroll:paySettings.loans.entity.quoted',
     // Employee list (T-0243): "name: value", "from – to" and "group (count)" — the words come from other strings.
     'people:list.chips.value',
     'people:list.chips.range',

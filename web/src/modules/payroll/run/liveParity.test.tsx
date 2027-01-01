@@ -79,7 +79,8 @@ describe('the sign in the head of a column', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent('الأيام المخصومة يدويًا');
     // Pressing it sorts nothing.
     expect(document.querySelector('[data-column="workDays"]')).not.toHaveAttribute('aria-sort');
-    expect(document.querySelectorAll('[data-column-info]')).toHaveLength(4);
+    // An item that is entered by hand has nothing to explain.
+    expect(document.querySelector('[data-column="EARNING:BONUS"] [data-column-info]')).toBeNull();
   });
 
   it('follows the rule the run is calculated with, and claims nothing the server does not say', () => {
@@ -176,12 +177,12 @@ describe('somebody whose service ended', () => {
     expect(rowOf(third.slip)).not.toHaveTextContent(/(^|[^\d.])0\.00/);
   });
 
-  it('somebody left out who did not leave keeps his zeros; a leaver with deductions keeps his amounts', async () => {
+  it('somebody left out has dashes too when he did not leave, or when something was calculated for him', async () => {
     const empty = { lines: [], gross_amount: 0, deduction_amount: 0, net_amount: 0, employer_contribution: 0 };
     const stays = setup((one) => void Object.assign(one, empty), 'NO_CONTRACT');
     const { unmount } = stays.show();
     await table();
-    expect(cellOf(stays.slip, 'net')).toHaveTextContent('0.00');
+    await waitFor(() => expect(cellOf(stays.slip, 'net')).toHaveTextContent('—مستبعد'));
     unmount();
     const owes = setup((one, run) => {
       endOn(one, run, run.period_start);
@@ -190,7 +191,7 @@ describe('somebody whose service ended', () => {
     }, 'NO_CONTRACT');
     owes.show();
     await table();
-    expect(cellOf(owes.slip, 'EARNING:BASIC')).not.toHaveTextContent('—');
+    await waitFor(() => expect(cellOf(owes.slip, 'EARNING:BASIC')).toHaveTextContent(/^—$/));
   });
 });
 

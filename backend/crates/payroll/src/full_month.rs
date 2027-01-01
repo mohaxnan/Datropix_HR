@@ -11,8 +11,10 @@ use people::payroll::PayrollEmployee;
 use uuid::Uuid;
 
 use crate::calc::{AttendanceMinutes, EmployeeMonth, LEGAL_OVERTIME_PREMIUM_BP, LateRule};
-use crate::item_base::PENALTY;
+use crate::formula::{Part, Variable};
+use crate::item_base::{PENALTY, base_in};
 use crate::item_rules::{self, FormulaStop, RunRules, StatedFormulas};
+use crate::pay_groups::employee_group_at;
 
 /// The housing and the allowances of one employee for a full month, in halalas.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -189,7 +191,23 @@ impl discipline::PenaltyWage for PenaltyWages {
             let Some(base) = month.bases.get(PENALTY) else {
                 return Ok(discipline::MonthlyWage::Basic);
             };
-            if stops.iter().any(|stop| stop.code == PENALTY) {
+            // A stopped allowance stands in the full wage with the amount entered for him, which is not what he is paid; a penalty is
+            // fixed for good, so the full wage is not known then.
+            let unknown = if stops.is_empty() {
+                false
+            } else {
+                let first = on.with_day(1).unwrap_or(on);
+                let entity = employee.legal_entity_id;
+                let group = employee_group_at(tx, employee.id, entity, first).await?;
+                let whole = item_rules::in_force(&stated, Some(group)).remove(PENALTY);
+                let full = Variable::FullPackage.key();
+                let names_it = |part: &Part| matches!(part, Part::Variable { key } if key == full);
+                stops.iter().any(|stop| stop.code == PENALTY)
+                    || whole.is_some_and(|whole| {
+                        base_in(PENALTY, &whole).is_some_and(|base| base.iter().any(names_it))
+                    })
+            };
+            if unknown {
                 return Ok(discipline::MonthlyWage::NotWorkedOut);
             }
             // A day never costs more than a day of the full wage.

@@ -84,6 +84,7 @@ function server(start: SettingView[], answers: Array<'ok' | 'lost' | 'lostSaved'
   let now = start;
   const sent: unknown[] = [];
   const api = fakeApi({
+    'GET /v1/loan-policy/legal-entities': () => jsonResponse(200, { items: [], reads_company: true }),
     'GET /v1/tenancy/settings': () => jsonResponse(200, { settings: now }),
     'GET /v1/payroll/pay-items': ({ query }) => jsonResponse(200, { items: ITEMS.filter(({ kind }) => kind === query.get('kind')), may_change: mayChange }),
     'GET /v1/payroll/pay-groups': () => jsonResponse(200, { items: [] }),

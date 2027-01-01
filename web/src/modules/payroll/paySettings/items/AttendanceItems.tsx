@@ -257,7 +257,7 @@ function Frame({
           <RowSwitch on={on === true} label={label} onPress={() => onSwitch(code, !on)} />
         ) : null}
       </>,
-      [group !== '' && item?.enabled_inherited === false && t('paySettings.items.amount.ownSwitch'), on === true && idle && t(reachesNot(code))],
+      [group !== '' && item?.enabled_inherited === false && t('paySettings.items.amount.ownSwitch'), on === true && idle && t(reachesNot(code)), on === true && idle && !group && t('paySettings.items.waits.groups')],
     );
   }
 

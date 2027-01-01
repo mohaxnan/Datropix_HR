@@ -225,6 +225,9 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
   const attendance = sectionDef('ATTENDANCE');
   const names = lineNames(code);
   const family = code === 'OVERTIME' ? 'OVERTIME' : code === 'DISCIPLINARY_DEDUCTION' ? 'PENALTY' : 'TAKEN';
+  // The built-in full wage follows the company's day for overtime; the legal least is worked out for every other base (`calc.rs`, overtime_line).
+  const inForce = way === 'FORMULA' ? parts : (company ?? item).base;
+  const ofFullWage = sameParts(inForce, [{ type: 'VARIABLE', key: 'FULL_PACKAGE' }]);
   const rules = code === 'OVERTIME' && can(PERMISSION.timeAttendanceRead) ? { href: TIME_PATHS.policies, text: t('paySettings.items.openPolicy') } : code === 'DISCIPLINARY_DEDUCTION' && can(PERMISSION.disciplineRuleManage) ? { href: '/discipline/table', text: t('paySettings.items.basis.DISCIPLINARY_DEDUCTION') } : rule && attendance?.readCodes.some(can) ? { href: `${attendance.href}?focus=${rule}`, text: t('paySettings.items.amount.rulesLink') } : null;
   return (
     <>
@@ -303,7 +306,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
             <FormulaSentence title={t('paySettings.items.value.companyFormula')} text={sentenceOf(company ?? item)} />
           ) : null}
           {baseChanged && !takeChanged && family !== 'PENALTY' ? <p role="status" className="text-sm">{t('paySettings.items.turn.reach.runs')}</p> : null}
-          <InlineMessage>{t(`paySettings.items.amount.limit.${family}`)}</InlineMessage>
+          <InlineMessage>{t(`paySettings.items.amount.limit.${family === 'OVERTIME' && ofFullWage ? 'OVERTIME_FULL' : family}`)}</InlineMessage>
         </SettingsCard>
         {rules ? (
           <SettingsCard id="item-rules" title={t(`paySettings.items.amount.rules.${family}`)} about={t(`paySettings.items.amount.rulesAbout.${family}`)}>

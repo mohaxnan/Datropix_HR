@@ -189,7 +189,7 @@ async fn absence_decided(
             JobFailure::retry("a short absence was not decided")
         })?;
     if !decided {
-        return overtime_decided(calendar, tx, ids, overtime).await;
+        return overtime_decided(ports.0, tx, ids, overtime).await;
     }
     tx.commit().await?;
     tracing::info!(short_absence_id = %ids.0, status = status.db_value(), "short absence decided");

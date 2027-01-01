@@ -78,7 +78,7 @@ describe('the list for the company and a pay group', () => {
     expect(row('LATE').getAllByText('التفعيل خاص بهذه المجموعة').length).toBeGreaterThan(0);
     expect(row('ABSENCE').queryByText('إعداد خاص بهذه المجموعة')).toBeNull();
     expect(address()).toBe(`${LIST}&group=${api.shops.id}`);
-    expect(screen.getByText('هذه القائمة واحدة لكل مجموعات الرواتب.')).toBeInTheDocument();
+    expect(screen.getByText('الأسماء هنا مشتركة بين كل مجموعات الرواتب، والحالة المعروضة هي حالة الشركة.')).toBeInTheDocument();
   });
 
   it('turns lateness off for the group alone and keeps its base', async () => {
@@ -207,18 +207,24 @@ describe('overtime, on the tab of the additions', () => {
     await user.selectOptions(await picker(), api.shops.id);
     await waitFor(() => expect(row('OVERTIME').getAllByText('إعداد خاص بهذه المجموعة').length).toBeGreaterThan(0));
     expect(address()).toBe(`${ADDITIONS}&group=${api.shops.id}`);
-    expect(screen.getByText('هذه القائمة واحدة لكل مجموعات الرواتب.')).toBeInTheDocument();
+    expect(screen.getByText('الأسماء هنا مشتركة بين كل مجموعات الرواتب، والحالة المعروضة هي حالة الشركة.')).toBeInTheDocument();
   });
 
   it('its form: the amount, the floor of the law, the policy; saved for the group', async () => {
     const api = setup();
     const { user } = openAdditions(api, `&group=${api.shops.id}&item=OVERTIME`);
     const amount = within(await screen.findByRole('region', { name: 'مبلغ الإضافة المتغيرة' }));
-    expect(amount.getByText(/^الحد الأدنى النظامي للساعة الإضافية: أجر الساعة من الأجر الكامل، ومعه 50٪/)).toBeInTheDocument();
+    // The built-in full wage has no floor: its hour follows the company's day for overtime.
+    const floor = /^حين تُحسب الساعة الإضافية من غير الأجر الكامل فلها حد أدنى نظامي.*على يوم لا يزيد على 8 ساعات/;
+    const ofFullWage = /^تُحسب الساعة الآن من الأجر الكامل.*«كيف تُحسب الساعة»/;
+    expect(amount.getByText(ofFullWage)).toBeInTheDocument();
+    expect(amount.queryByText(floor)).toBeNull();
     expect(amount.queryByText(/لا يُخصم أكثر/)).toBeNull();
     expect(screen.getByRole('link', { name: 'سياسة العمل الإضافي' })).toHaveAttribute('href', '/admin/time/policies');
     await user.selectOptions(amount.getByRole('combobox', { name: /^يُحسب بناء على/ }), 'FORMULA');
     await toBasic(user);
+    expect(amount.getByText(floor)).toBeInTheDocument();
+    expect(amount.queryByText(ofFullWage)).toBeNull();
     expect(sentence()).toContain('((الراتب الأساسي) ÷ أيام الشهر ÷ ساعات اليوم) + (معدل الساعة − 1) × (الراتب الأساسي ÷ أيام الشهر) ÷ ساعات اليوم');
     await user.click(press('حفظ التغييرات'));
     await screen.findByText(/^حُفظ «العمل الإضافي»\. المسيرات المحسوبة/);
@@ -432,6 +438,9 @@ describe('what a change does, before it is saved', () => {
     expect(said({ on: true, asCompany: true, source: undefined })).toEqual(['turn.LATE', 'turn.asCompanyOn', 'turn.confirmedSheet', 'turn.reach.runs']);
     expect(said({ asCompany: true })).toEqual(['turn.offEffect.nothing', 'turn.asCompanyOff', 'turn.confirmedSheet', 'turn.reach.runs']);
     expect(said({ code: 'EARLY_LEAVE', on: true, hasEffect: false, source: 'LIVE' })).toEqual(['turn.EARLY_LEAVE', 'waits.sheet', 'turn.onlyGroup', 'turn.reach.runs']);
+    // Of the company another group may differ; a server that does not say `has_effect` is not read as "no effect".
+    expect(said({ code: 'EARLY_LEAVE', on: true, group: null, hasEffect: false, source: 'LIVE' })).toEqual(['turn.EARLY_LEAVE', 'waits.sheet', 'waits.groups', 'turn.everyone', 'turn.reach.runs']);
+    expect(said({ was: true, hasEffect: undefined })).toEqual(['turn.offEffect.stays', 'turn.onlyGroup', 'turn.confirmedSheet', 'turn.reach.runs']);
     expect(said({ code: 'ABSENCE', group: null })).toEqual(['turn.offEffect.nothing', 'turn.everyone', 'turn.reach.runs']);
     expect(said({ source: 'LIVE', was: true })).toEqual(['turn.offEffect.stays', 'turn.onlyGroup', 'turn.reach.runs']);
   });

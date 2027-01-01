@@ -775,16 +775,17 @@ pub fn chosen_ways<W: Copy + Ord>(
     }
 }
 
-/// [`chosen_ways`] of a type of loan: `payout_ways` REQUIRED, `default_payout` NOT_ALLOWED.
+/// The ways in their order, each once, and the default among them: `payout_ways` REQUIRED, `default_payout` NOT_ALLOWED.
+=======
+/// [`chosen_ways`] for the fields of a loan type: `payout_ways` REQUIRED, `default_payout` NOT_ALLOWED.
 fn ways_checked(
     ways: &[LoanPayoutWay],
     default_payout: Option<LoanPayoutWay>,
 ) -> Result<(Vec<LoanPayoutWay>, LoanPayoutWay), kernel::FieldError> {
-    match chosen_ways(ways, default_payout) {
-        Ok(chosen) => Ok(chosen),
-        Err(WayProblem::NoWay) => Err(field_error("payout_ways", "REQUIRED")),
-        Err(WayProblem::DefaultNotAllowed) => Err(field_error("default_payout", "NOT_ALLOWED")),
-    }
+    chosen_ways(ways, default_payout).map_err(|problem| match problem {
+        WayProblem::NoWay => field_error("payout_ways", "REQUIRED"),
+        WayProblem::DefaultNotAllowed => field_error("default_payout", "NOT_ALLOWED"),
+    })
 }
 
 fn one_space(name: &str) -> String {

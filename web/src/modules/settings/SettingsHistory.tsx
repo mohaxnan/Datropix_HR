@@ -41,6 +41,15 @@ export function historyRows(events: readonly AuditEvent[], keys: ReadonlySet<str
   return rows;
 }
 
+/** A history that the log keeps under another type than the settings of the company. */
+export interface HistorySource {
+  entityType: string;
+  /** The event with the values by setting key; null = about something else. */
+  read: (event: AuditEvent) => AuditEvent | null;
+  /** What stands for a value that is not set. */
+  unset: string;
+}
+
 type Load =
   | { status: 'idle' | 'loading' }
   | { status: 'failed'; failure: ApiFailure }
@@ -54,10 +63,12 @@ export function SettingsHistory({
   open,
   onOpenChange,
   keys,
+  source,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   keys: readonly string[];
+  source?: HistorySource;
 }) {
   const { t, i18n } = useAdminTranslation();
   const client = useApiClient();
@@ -69,11 +80,12 @@ export function SettingsHistory({
   const [moreFailure, setMoreFailure] = useState<ApiFailure | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const keySet = useMemo(() => new Set(keys), [keys]);
+  const entityType = source?.entityType ?? SETTING_ENTITY;
 
   async function fetchPage(cursor: string | null) {
     return callApi(() =>
       client.GET('/v1/audit/events', {
-        params: { query: { entity_type: SETTING_ENTITY, limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) } },
+        params: { query: { entity_type: entityType, limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) } },
       }),
     );
   }
@@ -100,7 +112,7 @@ export function SettingsHistory({
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reload each time the drawer opens
-  }, [open, client]);
+  }, [open, client, entityType]);
 
   async function loadMore() {
     if (load.status !== 'ready' || !load.cursor) return;
@@ -108,7 +120,7 @@ export function SettingsHistory({
     setMoreFailure(null);
     const outcome = await callApi(() =>
       client.GET('/v1/audit/events', {
-        params: { query: { entity_type: SETTING_ENTITY, limit: PAGE_SIZE, cursor: load.cursor ?? undefined } },
+        params: { query: { entity_type: entityType, limit: PAGE_SIZE, cursor: load.cursor ?? undefined } },
       }),
     );
     setLoadingMore(false);
@@ -131,8 +143,9 @@ export function SettingsHistory({
   const label = (key: string) => t(`settings.key.${i18nKeyOf(key)}.label`, { defaultValue: key });
   const rows =
     load.status === 'ready'
-      ? historyRows(load.events, keySet).filter((row) => !filter || row.key === filter)
+      ? historyRows(source ? load.events.flatMap((event) => source.read(event) ?? []) : load.events, keySet).filter((row) => !filter || row.key === filter)
       : [];
+  const shown = (key: string, value: unknown) => (source && value == null ? source.unset : formatSettingValue(t, key, value));
 
   function actor(event: AuditEvent): string {
     if (event.actor_kind !== 'USER') return t('settings.history_by_system');
@@ -179,8 +192,8 @@ export function SettingsHistory({
                 <span className="font-medium">{label(row.key)}</span>
                 <span>
                   {t('settings.history_line', {
-                    before: formatSettingValue(t, row.key, row.before),
-                    after: formatSettingValue(t, row.key, row.after),
+                    before: shown(row.key, row.before),
+                    after: shown(row.key, row.after),
                     interpolation: { escapeValue: false },
                   })}
                 </span>

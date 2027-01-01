@@ -2343,3 +2343,15 @@
 - A new standard column of the run table: add it to `EXTRA_COLUMNS` and `DEFAULT_EXTRA`, raise `SINCE`, and say in `loadView` from which number it is added once.
 - An Arabic string without an Arabic letter fails the i18n test, so a pure pattern like `{{text}} ({{way}})` needs a word.
 - Two branches that both added keys at one place of the locale files: merge the JSON by keys from the three stages of the index, not by lines.
+
+## 2027-01-02 — T-0280 S5 run table, part 1 (branch `task/T-0280-s5-run-table-web`)
+- `isNotPaid` decides the dashes, for everybody the run leaves out. What is entered after the calculation still shows beside the dash.
+- The head of an entered column has the word as its description (`aria-describedby`), not in its name; in tests read heads with `headText`.
+- Inside a flex button a leading space in a nested span is lost in the accessible name: put `{' '}` directly in the button.
+- The month of the mock is not calculated at first: press "calculate" before a picture of the table.
+## 2027-01-02 — T-0280 S4c web: loan policy per legal entity (branch `task/T-0280-s4c-loan-policy-web`)
+- A save sends all that the entity states (`statedWith`, `statedAfter`): a value nobody touched goes as null and stays with the company. The same for a type, or its other half is lost.
+- `scopesOf` decides who sees the picker, once as the page opens; the search of the settings opens the company's values.
+- Two siblings with the same `key` leave the old one on the page, with only a console warning: give each its own prefix.
+- `SettingsHistory` takes a `source` for a log that is kept under another entity type.
+- The loans mock has one legal entity; `seedLoanEntities` adds the second.

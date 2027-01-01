@@ -9,7 +9,7 @@
 //! one. A pay group states its own there and wins. Of the minutes and of a missing punch the attendance sheet asks for it
 //! ([`of_people`]) and keeps it at its confirmation, like the company's (T-0280 S3i, migration 0140): a change reaches a confirmed
 //! month only when its sheet is opened again. A sheet confirmed before 0140 kept none; over it the group's own still stands, but
-//! minutes it switches on are not taken ([`Switches::without_minutes_on`]): that sheet would not see a punch corrected later.
+//! what it switches on is not taken ([`Switches::before_0140`]): that sheet would not see a punch corrected later.
 //!
 //! **Kept.** A run that was sent, or was ever locked, keeps what its pay group and the company stated then
 //! (`payroll_runs.item_switches`), and every payslip keeps it for later differences ([`crate::attendance_month::AttendanceRates`]).
@@ -89,10 +89,9 @@ impl Switches {
         self.0.get(code).copied()
     }
 
-    /// For a sheet confirmed before 0140.
-    pub(crate) fn without_minutes_on(&self) -> Switches {
-        let minutes = |code: &str| matches!(code, LATE | EARLY_LEAVE | SHORT_HOURS);
-        let stated = self.0.iter().filter(|(code, on)| !(**on && minutes(code)));
+    /// For a sheet confirmed before 0140: absence, and what is switched off.
+    pub(crate) fn before_0140(&self) -> Switches {
+        let stated = (self.0.iter()).filter(|(code, on)| !**on || setting_key(code).is_none());
         Switches(stated.map(|(code, on)| (code.clone(), *on)).collect())
     }
 
@@ -246,7 +245,7 @@ mod tests {
     }
 
     #[test]
-    fn a_confirmed_sheet_keeps_its_own_and_an_older_one_takes_no_minutes_on() {
+    fn a_confirmed_sheet_keeps_its_own_and_an_older_one_takes_nothing_more() {
         let on = |codes: &[(&str, bool)]| {
             Switches(
                 codes
@@ -267,12 +266,8 @@ mod tests {
         };
         assert_eq!(now.with_kept(&kept), on(&[(ABSENCE, false), (LATE, false)]));
         assert_eq!(
-            now.without_minutes_on(),
-            on(&[
-                (ABSENCE, false),
-                (MISSING_PUNCH, true),
-                (SHORT_HOURS, false)
-            ])
+            now.before_0140(),
+            on(&[(ABSENCE, false), (SHORT_HOURS, false)])
         );
     }
 }
