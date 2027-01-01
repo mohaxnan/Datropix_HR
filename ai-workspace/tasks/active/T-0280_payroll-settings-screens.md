@@ -515,6 +515,7 @@ Checked against the mock only, no real server.
 | s3e-2 | claude-backend, then claude-web | Payment card of additions, and the ready additions that are missing (q1011-7) |
 | s3e-3 | claude-backend, then claude-web | Switch of an entered addition or deduction per pay group (s3a-5); until then its list says that it is the same for every group |
 | s3e-4 | claude-web | The penalties row stays without a formula until s3d-1 is decided |
+| q1015-1 to -5 | done (S3e) | The form of a pay group says what its switch or a new base does before it is saved; a lost answer keeps the choice and blames nobody; a deleted or stopped group in the address is said and cleaned; nothing about all groups while they load; a refused stored base leads to the form |
 | q1011-1 to -6 | done (S3e) | Form address without `tab`; no formula reads for entered items; the formula word only where it can be changed; switch of missing punch and absence; link to how an hour is counted; who can change the policy |
 
 **S3, web part, allowances tab (claude-web, 2027-01-01, branch `task/T-0280-s3-formula-editor-web`, on top of #999).**

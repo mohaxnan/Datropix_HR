@@ -285,6 +285,142 @@ describe('the form of one', () => {
   });
 });
 
+const SETTINGS_OF_GROUP = '*/v1/payroll/pay-groups/:id/settings';
+const LISTS = '*/v1/payroll/attendance-items';
+const effects = () => plain(document.querySelector('[data-effects]')?.textContent);
+
+describe('what a change does, before it is saved', () => {
+  it('the switch of a group: the legal basis, that it leaves the company, confirmed months, and the runs', async () => {
+    const api = setup();
+    const { user } = open(api, `&group=${api.shops.id}&item=EARLY_LEAVE`);
+    const take = await screen.findByRole('combobox', { name: 'الخصم' });
+    expect(document.querySelector('[data-effects]')).toBeNull();
+    await user.selectOptions(take, 'مفعّل');
+    expect(effects()).toContain('تحقق من سنده النظامي');
+    expect(effects()).toContain('تُخصم دقائق الخروج المبكر');
+    expect(effects()).toContain('«الفروع» وحدها، ولا يتغيّر بعدها إذا تغيّر إعداد الشركة');
+    expect(effects()).toContain('شهر أُكد كشفه');
+    expect(effects()).toContain('تحتاج إعادة حساب');
+    await user.selectOptions(take, 'موقوف');
+    expect(effects()).not.toContain('سنده النظامي');
+    expect(effects()).toContain('هو لا يُخصم الآن');
+    await user.selectOptions(take, 'مثل الشركة');
+    expect(document.querySelector('[data-effects]')).toBeNull();
+  });
+
+  it('says that it stays idle while the runs of the group take nothing from attendance', async () => {
+    const api = setup([http.get(SETTINGS_OF_GROUP, () => HttpResponse.json({ attendance_source: 'NONE', company_attendance_source: 'CONFIRMED_SHEET' }))]);
+    const { user } = open(api, `&group=${api.shops.id}&item=ABSENCE`);
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'الخصم' }), 'موقوف');
+    await waitFor(() => expect(effects()).toContain('لا يُخصم الآن، لأن الحضور لا يؤثر على الراتب.'));
+  });
+
+  it('back to the company: what the company does now', async () => {
+    const api = setup();
+    await put(api, 'ABSENCE', { expected_version: 0, enabled: false }, api.shops.id);
+    const { user } = open(api, `&group=${api.shops.id}&item=ABSENCE`);
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'الخصم' }), 'مثل الشركة');
+    expect(effects()).toContain('تتبع مجموعة الرواتب «الفروع» إعداد الشركة، وهو الآن مفعّل');
+    expect(effects()).toContain('سنده النظامي');
+  });
+
+  it('a changed base: which runs are calculated again', async () => {
+    const { user } = open(setup(), '&item=ABSENCE');
+    await screen.findByRole('region', { name: 'مبلغ الخصم' });
+    expect(screen.queryByText(/تحتاج إعادة حساب/)).toBeNull();
+    await toBasic(user);
+    expect(screen.getByText(/تحتاج إعادة حساب/)).toBeInTheDocument();
+  });
+});
+
+it('after a lost answer that was saved all the same, another choice stays, blames nobody and is saved', async () => {
+  let lost = false;
+  let down = false;
+  const api: Api = setup([
+    http.put(ITEM, async () => {
+      if (lost) return undefined;
+      lost = true;
+      await put(api, 'ABSENCE', { expected_version: 0, base: null, enabled: false }, api.shops.id);
+      down = true;
+      return HttpResponse.error();
+    }),
+    http.get(LISTS, () => (down ? HttpResponse.error() : undefined)),
+  ]);
+  const { user } = open(api, `&group=${api.shops.id}&item=ABSENCE`);
+  const take = await screen.findByRole('combobox', { name: 'الخصم' });
+  await user.selectOptions(take, 'موقوف');
+  await user.click(press('حفظ التغييرات'));
+  await screen.findByText(/لا نعرف هل حُفظ التغيير/);
+  down = false;
+  await user.selectOptions(take, 'مثل الشركة');
+  await user.click(press('حفظ التغييرات'));
+  const alert = await screen.findByText(/لم تُحفظ هذه المحاولة/);
+  expect(alert).toHaveTextContent('(موقوف)');
+  expect(screen.queryByText(/شخصًا آخر/)).toBeNull();
+  expect(take).toHaveDisplayValue('مثل الشركة');
+  await user.click(press('حفظ التغييرات'));
+  await screen.findByText(/^حُفظ «خصم الغياب»/);
+  expect(api.writes.at(-1)?.body).toEqual({ expected_version: 1, base: null, enabled: null });
+});
+
+describe('the pay group of the address', () => {
+  const GONE = 'مجموعة الرواتب التي في الرابط غير موجودة أو موقوفة. المعروض الآن هو ما يسري على الشركة.';
+  it.each([
+    ['deleted', '', () => '00000000-0000-4000-8000-00000000dead'],
+    ['deleted, with a form', '&item=LATE', () => '00000000-0000-4000-8000-00000000dead'],
+    ['stopped', '', (api: Api) => addPayGroup(api.db, { legal_entity_id: MOCK_LEGAL_ENTITIES[0]!.id, name_ar: 'قديمة', active: false }).id],
+    ['stopped, with a form', '&item=LATE', (api: Api) => addPayGroup(api.db, { legal_entity_id: MOCK_LEGAL_ENTITIES[0]!.id, name_ar: 'قديمة', active: false }).id],
+  ])('%s: it is said, and the company is shown', async (_, item, idOf) => {
+    const api = setup();
+    open(api, `&group=${idOf(api)}${item}`);
+    expect(await screen.findByText(GONE)).toBeInTheDocument();
+    await listed();
+    expect(address()).toBe(LIST);
+    expect(await picker()).toHaveDisplayValue('الشركة كلها');
+  });
+
+  it('while the groups load nothing is said about all of them', async () => {
+    let go = () => {};
+    const api = setup([http.get('*/v1/payroll/pay-groups', () => new Promise<undefined>((done) => (go = () => done(undefined))))]);
+    open(api);
+    await listed();
+    expect(screen.getByText('جارٍ تحميل مجموعات الرواتب…')).toBeInTheDocument();
+    expect(screen.queryByText('ما في هذه الصفحة يسري على كل مجموعات الرواتب.')).toBeNull();
+    go();
+    expect(await picker()).toBeInTheDocument();
+  });
+});
+
+describe('a stored base the server no longer takes, while only the switch is turned', () => {
+  const refusal = http.put(ITEM, () => HttpResponse.json({ error: { code: 'VALIDATION_FAILED', message: 'x', request_id: 'r', details: [{ field: 'base.0', code: 'ITEM_OFF' }] } }, { status: 400 }));
+
+  it('in the list: the message leads to the form', async () => {
+    const api = setup([refusal]);
+    const { user } = open(api, `&group=${api.shops.id}`);
+    await listed();
+    await user.click(row('ABSENCE').getByRole('switch'));
+    const question = within(await screen.findByRole('dialog'));
+    await user.click(question.getByRole('button', { name: 'إيقاف' }));
+    const alert = within(await question.findByRole('alert'));
+    expect(alert.getByText(/المعادلة المحفوظة لهذا الخصم لم تعد مقبولة/)).toBeInTheDocument();
+    await user.click(alert.getByRole('link', { name: 'فتح نموذج «خصم الغياب»' }));
+    expect(await screen.findByRole('region', { name: 'مبلغ الخصم' })).toBeInTheDocument();
+    expect(address()).toBe(`${LIST}&group=${api.shops.id}&item=ABSENCE`);
+  });
+
+  it('in the form: the problem stands at the formula, and above', async () => {
+    const api = setup([refusal]);
+    await put(createdWithoutRefusal(api), 'LATE', { expected_version: 0, base: [BASIC] }, api.shops.id);
+    const { user } = open(api, `&group=${api.shops.id}&item=LATE`);
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'الخصم' }), 'موقوف');
+    await user.click(press('حفظ التغييرات'));
+    expect(await screen.findByText(/هذا البند موقوف/)).toBeInTheDocument();
+    expect(screen.getByText('راجع الحقول المحددة قبل الحفظ.')).toBeInTheDocument();
+  });
+});
+/** The same company, before the server refused anything. */
+const createdWithoutRefusal = (api: Api): Api => ({ ...api, client: createMockApiClient(createPayrollHandlers(api.db)) });
+
 it('an allowance a base names cannot be turned off, and the deduction is named', async () => {
   const api = setup();
   await put(api, 'LATE', { expected_version: 0, base: [{ type: 'ITEM', code: 'PAY_READY_FOOD' }] });

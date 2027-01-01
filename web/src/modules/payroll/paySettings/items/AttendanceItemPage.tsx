@@ -20,11 +20,12 @@ import { BackLink, FORM_ID, FormHead, isFormAddress } from './ItemFormPage';
 import type { SettableGroups } from './ItemValueFields';
 import type { Said } from './ItemsCard';
 import { LeaveQuestion } from './LeaveQuestion';
-import { type Stated, changeAttendanceItem, statedOf, useAttendanceItems } from './attendanceItemChanges';
+import { switchEffects } from './attendanceEffects';
+import { type Stated, changeAttendanceItem, statedOf, useAttendanceItems, useGroupSource } from './attendanceItemChanges';
 import { type AttendanceCode, deductionsHref } from './itemPaths';
 import { useTrouble } from './itemTrouble';
 import { lineNames } from './lineNames';
-import { ruleKeyOf } from './attendanceRules';
+import { type Switched, ruleKeyOf } from './attendanceRules';
 
 // The form of a deduction that attendance or leave works out (T-0280 S3d): what a day or an hour of it is priced from, for the
 // company or one pay group. The fixed part around it belongs to the server and is only shown.
@@ -51,14 +52,16 @@ export function useServerSentence() {
 
 export function AttendanceItemPage(props: Props) {
   const { t } = usePayrollTranslation();
-  const { code, group } = props;
+  const { code, group, groups } = props;
   const mayChange = usePermissions().can(PERMISSION.payrollComponentManage);
   const list = useAttendanceItems(group);
   // A group that has a base of its own can go back to that of the company: it is shown before.
   const company = useAttendanceItems('');
   const title = t('paySettings.items.form.editNamed', { name: t(`line.${code}`) });
   const item = list.state.status === 'ready' ? list.state.data.items.find((one) => one.code === code) : undefined;
-  if (mayChange && list.state.status === 'ready' && item) {
+  // Nothing is typed for a group that may turn out not to be there, or before it is known what the company does.
+  const waits = group !== '' && (groups.loading || company.state.status === 'loading');
+  if (mayChange && list.state.status === 'ready' && item && !waits) {
     const ofCompany = company.state.status === 'ready' ? company.state.data.items.find((one) => one.code === code) : undefined;
     return <AttendanceForm {...props} title={title} opened={item} company={group ? ofCompany : undefined} words={list.state.data.base_words} />;
   }
@@ -68,7 +71,7 @@ export function AttendanceItemPage(props: Props) {
       <BackLink kind={KIND} href={deductionsHref(group)} />
       {!mayChange ? (
         <DeniedState />
-      ) : list.state.status === 'loading' ? (
+      ) : list.state.status === 'loading' || waits ? (
         <LoadingState lines={6} />
       ) : list.state.status === 'failed' ? (
         <ApiFailureState failure={list.state.failure} onRetry={list.reload} />
@@ -96,6 +99,9 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
   const [doubt, setDoubt] = useState(false);
   /** What the server said about exactly these parts. */
   const [answer, setAnswer] = useState<{ key: string; problems: FormulaProblem[]; failed?: boolean } | null>(null);
+  /** What tries without an answer have sent: it may be saved, so the screen alone says what is wanted. */
+  const tried = useRef({ base: false, take: false });
+  const source = useGroupSource(group);
   const trouble = useTrouble({});
   const formRef = useRef<HTMLFormElement>(null);
   const ended = useRef(false);
@@ -147,16 +153,16 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
     if (mounted.current && isFormAddress(KIND)) guard.goTo(home);
   }
 
-  /** Somebody else was faster: his values are shown where nothing was changed here, and the rest stays. */
+  /** It is saved otherwise now: that is shown where nothing was changed here, and the rest stays. After a try without an answer it may be this very form. */
   function rebase(now: AttendanceItem) {
-    if (!baseChanged) {
+    if (!baseChanged && !tried.current.base) {
       setWay(wayOf(now));
       setParts(now.base);
     }
-    if (!takeChanged) setTake(takeOf(statedOf(now)));
+    if (!takeChanged && !tried.current.take) setTake(takeOf(statedOf(now)));
     setItem(now);
     const state = now.may_switch ? ` (${t(now.enabled ? 'paySettings.items.amount.takes.ON' : 'paySettings.items.amount.takes.OFF')})` : '';
-    trouble.setNotice(t('paySettings.items.amount.stale', { now: `${sentenceOf(now)}${state}` }));
+    trouble.setNotice(t(doubt ? 'paySettings.items.amount.staleOwn' : 'paySettings.items.amount.stale', { now: `${sentenceOf(now)}${state}` }));
   }
 
   async function save(): Promise<'atField' | 'message' | 'closed'> {
@@ -168,6 +174,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
     const outcome = await changeAttendanceItem(client, item, wanted, doubt);
     setSaving(false);
     setDoubt(outcome.kind === 'unknown');
+    if (outcome.kind === 'unknown') tried.current = { base: tried.current.base || baseChanged, take: tried.current.take || takeChanged };
     if (outcome.kind === 'saved') {
       end({ tone: 'success', text: t('paySettings.items.done.recalculateHousing', { name: t(`line.${code}`) }) });
       return 'closed';
@@ -181,8 +188,10 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
       groups.reload();
       return 'closed';
     }
-    if (outcome.kind === 'stale') rebase(outcome.item);
-    else if (outcome.kind === 'refused') trouble.setFailure(outcome.failure);
+    if (outcome.kind === 'stale') {
+      rebase(outcome.item);
+      tried.current = { base: false, take: false };
+    } else if (outcome.kind === 'refused') trouble.setFailure(outcome.failure);
     else trouble.lost(outcome.kind);
     return 'message';
   }
@@ -207,6 +216,9 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
     });
   }
 
+  /** Whether it is taken once this is saved; undefined: that of the company could not be read. */
+  const on = take === 'AS_COMPANY' ? company?.enabled : take === 'ON';
+  const groupName = groups.nameOf(group) ?? t('paySettings.items.amount.unknownGroup');
   const names = lineNames(code);
   const rule = ruleKeyOf(code);
   const attendance = sectionDef('ATTENDANCE');
@@ -229,7 +241,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
       <LeaveQuestion guard={guard} text={t('paySettings.items.form.leave.DEDUCTION')} onLeave={() => undefined} wait={saving ? t('paySettings.items.form.stillSaving.DEDUCTION') : undefined} />
       <BackLink kind={KIND} href={home} />
       <form ref={formRef} id={FORM_ID} noValidate tabIndex={-1} aria-label={title} onSubmit={(event) => void submit(event)} className="mx-auto flex max-w-175 flex-col gap-6 outline-none max-md:pb-20">
-        {asked && baseChanged && problems.length > 0 ? (
+        {asked && problems.length > 0 && (baseChanged || said?.problems.length) ? (
           <InlineMessage tone="danger" role="alert">
             {t('paySettings.items.form.summary')}
           </InlineMessage>
@@ -246,7 +258,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
           <p className="text-sm text-muted-foreground">{t('paySettings.items.amount.fixedName')}</p>
         </SettingsCard>
         <SettingsCard id="item-amount" title={t('paySettings.items.amount.title')} about={t('paySettings.items.amount.about')}>
-          <p className="text-sm font-medium">{group ? t('paySettings.items.amount.forGroup', { name: groups.nameOf(group) ?? t('paySettings.items.amount.unknownGroup') }) : t('paySettings.items.amount.forCompany')}</p>
+          <p className="text-sm font-medium">{group ? t('paySettings.items.amount.forGroup', { name: groupName }) : t('paySettings.items.amount.forCompany')}</p>
           {switches ? (
             <Field label={t('paySettings.items.amount.take')}>
               {(control) => (
@@ -259,6 +271,16 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
                 </Select>
               )}
             </Field>
+          ) : null}
+          {takeChanged ? (
+            <div role="status" data-effects className="flex flex-col gap-2">
+              {on === false ? null : <InlineMessage tone="warning">{t('paySettings.items.turn.check')}</InlineMessage>}
+              <ul className="flex list-disc flex-col gap-1.5 ps-5 text-sm">
+                {switchEffects(t, { code: code as Switched | 'ABSENCE', was: item.enabled, on, group: groupName, asCompany: take === 'AS_COMPANY', source }).map((effect) => (
+                  <li key={effect}>{effect}</li>
+                ))}
+              </ul>
+            </div>
           ) : null}
           <Field label={t('paySettings.items.value.way')} required>
             {(control) => (
@@ -276,6 +298,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
           ) : company || item.base_inherited ? (
             <FormulaSentence title={t('paySettings.items.value.companyFormula')} text={sentenceOf(company ?? item)} />
           ) : null}
+          {baseChanged && !takeChanged ? <p role="status" className="text-sm">{t('paySettings.items.turn.reach.runs')}</p> : null}
           <InlineMessage>{t('paySettings.items.amount.most')}</InlineMessage>
         </SettingsCard>
         {rule && attendance?.readCodes.some(can) ? (

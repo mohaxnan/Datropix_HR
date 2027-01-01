@@ -16,6 +16,7 @@ import { AttendanceSwitchDialog } from './AttendanceSwitchDialog';
 import { type Said, SaidMessage } from './ItemsCard';
 import { useAttendanceItems, useGroupSource } from './attendanceItemChanges';
 import { SWITCHED, type Switched, deductsOf, isSwitched, ruleKeyOf } from './attendanceRules';
+import { reaches as reachesFrom, reachesNot, switchEffects } from './attendanceEffects';
 import { mayReadSettings, useCompanySettings } from './companySettings';
 import { type AttendanceCode, attendanceItemHref } from './itemPaths';
 import { ItemsTable, type ItemState, type ItemRow, RowSwitch } from './itemsUi';
@@ -236,8 +237,8 @@ function Frame({
     const item = itemOf(code);
     const setting = isSwitched(code) && !group ? settingOf(SWITCHED[code]) : undefined;
     const on = setting && isSwitched(code) ? setting.value === deductsOf(code) : item?.enabled;
-    // Turned on is not enough: only lateness and absence are taken from any source, the others from the confirmed sheet alone.
-    const reaches = code === 'LATE' || code === 'ABSENCE' ? source !== 'NONE' : source === 'CONFIRMED_SHEET';
+    // Turned on is not enough.
+    const reaches = reachesFrom(code, source);
     const name = t(`line.${code}`);
     const label = t('paySettings.items.use', { name });
     return row(
@@ -260,20 +261,6 @@ function Frame({
       </>,
       [group !== '' && item?.enabled_inherited === false && t('paySettings.items.amount.ownSwitch'), on === true && source !== undefined && !reaches && t(reachesNot(code))],
     );
-  }
-  const reachesNot = (code: Switched | 'ABSENCE') => (code === 'LATE' || code === 'ABSENCE' ? 'paySettings.items.waits.source' : 'paySettings.items.waits.sheet');
-
-  /** What the switch of a pay group does, or that of absence. */
-  function effectsHere({ code, enabled }: AttendanceItem): string[] {
-    const kind = code as Switched | 'ABSENCE';
-    const idle = source !== undefined && (kind === 'LATE' || kind === 'ABSENCE' ? source === 'NONE' : source !== 'CONFIRMED_SHEET');
-    return [
-      t(enabled ? 'paySettings.items.turn.offEffect.stays' : `paySettings.items.turn.${kind}`),
-      ...(idle ? [t(reachesNot(kind))] : []),
-      group ? t('paySettings.items.turn.onlyGroup', { group: groupName }) : t('paySettings.items.turn.everyone'),
-      ...(group && isSwitched(kind) ? [t('paySettings.items.turn.onlyGroupSheet')] : []),
-      t('paySettings.items.turn.reach.runs'),
-    ];
   }
 
   return (
@@ -315,7 +302,8 @@ function Frame({
         <AttendanceSwitchDialog
           item={asked}
           name={t(`line.${asked.code as Switched}`)}
-          effects={effectsHere(asked)}
+          effects={switchEffects(t, { code: asked.code as Switched | 'ABSENCE', was: asked.enabled, on: !asked.enabled, group: group ? groupName : null, source })}
+          formHref={attendanceItemHref(asked.code, group)}
           onClose={() => setAsked(null)}
           onGone={() => {
             setAsked(null);

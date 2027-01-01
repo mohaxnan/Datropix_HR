@@ -32,6 +32,18 @@ export function DeductionsTab({ head, first, last }: { head: ReactNode; /** Card
     setLeft(opened);
   }, [item, opened]);
 
+  // An address may name a group that was deleted or stopped since: it is said, and the address is that of the company again.
+  const known = !groups.loading && !groups.failed;
+  const settable = groups.groups.some(({ id }) => id === inAddress);
+  const inUse = inAddress !== null && groups.inUse(inAddress);
+  useEffect(() => {
+    if (!inAddress || !known || settable) return;
+    setLeft(null);
+    setChosen('');
+    if (!inUse) setSaid((now) => now ?? { tone: 'warning', text: t('paySettings.items.amount.notHere') });
+    navigate(deductionsHref(''), { replace: true });
+  }, [inAddress, known, settable, inUse, t]);
+
   // A form opened straight from its address may come before the groups, and says itself when the group is not there.
   if (opened) return <AttendanceItemPage key={`${opened} ${inAddress ?? ''}`} code={opened} group={inAddress ?? ''} groups={groups} onSaid={setSaid} />;
 
@@ -65,6 +77,10 @@ export function DeductionsTab({ head, first, last }: { head: ReactNode; /** Card
         )}
       </Field>
     </div>
+  ) : groups.loading ? (
+    <p role="status" className="text-sm text-muted-foreground">
+      {t('paySettings.items.amount.groupsLoading')}
+    </p>
   ) : undefined;
 
   return (

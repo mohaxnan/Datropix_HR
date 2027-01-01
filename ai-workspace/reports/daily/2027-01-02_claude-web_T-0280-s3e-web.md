@@ -11,6 +11,7 @@ Branch `task/T-0280-s3e-deductions-web`, on top of #1011 (web part A) and #1013 
 ## Open
 Rows s3e-1 to s3e-4 in the card: overtime, payment card and missing ready additions, switches of entered items per group, penalties.
 
+After the review: q1015-1 to -5 done with a test each, and the ready allowance names (`task/T-0280-s3c-ready-allowance-names`) merged, which ends q398-3.
+
 ## HANDOFF
-- Next: one reviewer. Then s3e-1 once the server has a base for overtime.
-- The one known red test (q398-3, words of housing on the payslip) belongs to `task/T-0280-s3c-web`.
+- Next: merge. Then s3e-1 once the server has a base for overtime.
