@@ -2324,3 +2324,11 @@
 - `SavedValue.reread`: read the list before the item goes on, or an old description comes back with a new version.
 - `PayLine` in `payrollTypes.ts` is written by hand, not taken from the contract: a new field of a line has to be added there.
 - Lines merged into one row go through `withName`, which drops what is true of only one of them (`name_*`, `of_code`).
+
+## 2027-01-02 — T-0280 S3e (branch `task/T-0280-s3e-deductions-web`)
+- `attendanceRules.ts` holds which attendance item is a company setting and what it holds while on (`deductsOf`: a missing punch DAY_RATE, the others MINUTE_RATE).
+- `PUT /v1/payroll/attendance-items/{code}` replaces what is stated, so always send base and switch together; `enabled` only where `may_switch`, else 400.
+- The fixed part around a base is found with `frameAround` from the server's own formula; never build it in the web.
+- The mock has no pay group of its own, so the picker does not show: create one at `/payroll/runs/new-group` in the same page load (the demo API lives in the page, there is no service worker).
+- Names of variables come from the server and from `formula.frame.*`: compare them with `formula/parts.rs`, the mock had another word.
+- `time.test.tsx` ran red across midnight: a test that stores "now" needs a fixed clock.

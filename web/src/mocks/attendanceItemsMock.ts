@@ -1,0 +1,121 @@
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import { type FormulaPart, type FormulaWords, type Vocabulary, problemsOf, sameParts } from '@/modules/payroll/formula/formulaModel';
+import type { AttendanceItem, AttendanceItemInput, PayItem } from '@/modules/payroll/payrollTypes';
+import { FULL_WAGE, VARIABLES, refused, sentence } from './formulaMock';
+import { payGroupsOf } from './payGroupsMock';
+import type { PayrollDb } from './payrollHandlers';
+
+/**
+ * The deductions attendance and leave work out (T-0280 S3d, backend `attendance_items.rs`): what each is priced from and its
+ * switch, for the company and each pay group. The run of the mock does not use them. Synthetic data only.
+ */
+
+interface Stated {
+  version: number;
+  base: FormulaPart[] | null;
+  enabled: boolean | null;
+}
+/** By the code of the item, then by pay group ('' = the company). */
+export type AttendanceItemsMock = Map<string, Map<string, Stated>>;
+
+const NAMES: Record<string, [string, string]> = {
+  UNPAID_LEAVE: ['إجازة بدون راتب', 'Unpaid leave'],
+  SICK_LEAVE_REDUCED: ['خصم الإجازة المرضية', 'Sick leave deduction'],
+  ABSENCE: ['خصم الغياب', 'Absence'],
+  LATE: ['خصم التأخير', 'Late arrival'],
+  EARLY_LEAVE: ['خصم الخروج المبكر', 'Early leave'],
+  SHORT_HOURS: ['خصم نقص الساعات', 'Short hours'],
+  MISSING_PUNCH: ['خصم البصمة الناقصة', 'Missing punch'],
+};
+const SETTINGS: Record<string, string> = { LATE: 'payroll.late_deduction', EARLY_LEAVE: 'payroll.early_leave_deduction', SHORT_HOURS: 'payroll.short_hours_deduction', MISSING_PUNCH: 'payroll.missing_punch_deduction' };
+
+const variable = (key: string): FormulaPart => ({ type: 'VARIABLE', key });
+const open: FormulaPart = { type: 'OPEN' };
+const close: FormulaPart = { type: 'CLOSE' };
+const by: FormulaPart = { type: 'OPERATOR', name: 'DIVIDED_BY' };
+const times: FormulaPart = { type: 'OPERATOR', name: 'TIMES' };
+const WHOLE: FormulaPart[] = [variable('FULL_PACKAGE')];
+
+/** As `item_base::whole`: the base between brackets in the frame of the item. */
+function whole(code: string, base: readonly FormulaPart[]): FormulaPart[] {
+  const day = [open, open, ...base, close, by, variable('DAYS_IN_MONTH'), close];
+  if (code === 'ABSENCE' || code === 'MISSING_PUNCH' || code === 'UNPAID_LEAVE') return [...day, times, variable('DAYS')];
+  if (code === 'SICK_LEAVE_REDUCED') return [open, ...day, times, variable('VALUE'), close, times, variable('MULTIPLIER')];
+  return [open, ...day, by, variable('HOURS_IN_DAY'), close, times, variable('HOURS')];
+}
+
+export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[]): RequestHandler[] {
+  const { attendance, minutes } = db.payItems;
+  const nameOf = (code: string) => {
+    const item = allowances().find((one) => one.code === code);
+    return { name_ar: item?.name_ar ?? code, name_en: item?.name_en ?? item?.name_ar ?? code };
+  };
+  const words = (): FormulaWords => ({
+    variables: [FULL_WAGE, VARIABLES.find(({ key }) => key === 'BASIC_SALARY')!],
+    items: allowances().filter(({ code, stopped_at }) => code !== 'BASIC' && !stopped_at).map(({ code }) => ({ code, ...nameOf(code) })),
+    max_parts: 60,
+    max_depth: 10,
+  });
+  const view = (code: string, group: string): AttendanceItem => {
+    const company = attendance.get(code)?.get('');
+    const own = attendance.get(code)?.get(group);
+    const base = own?.base ?? company?.base ?? WHOLE;
+    const leave = code === 'UNPAID_LEAVE' || code === 'SICK_LEAVE_REDUCED';
+    const formula = whole(code, base);
+    return {
+      code,
+      name_ar: NAMES[code]![0],
+      name_en: NAMES[code]![1],
+      pay_group_id: group || null,
+      version: own?.version ?? 0,
+      base,
+      base_inherited: !own?.base,
+      enabled: own?.enabled ?? company?.enabled ?? (code in SETTINGS ? minutes.get(code) === true : true),
+      enabled_inherited: own?.enabled == null,
+      may_switch: !leave && (group !== '' || code === 'ABSENCE'),
+      setting_key: SETTINGS[code] ?? null,
+      formula: { parts: formula, sentence: sentence(db, code, formula, nameOf) },
+    };
+  };
+  const problems = (base: readonly FormulaPart[]) => {
+    const known: Vocabulary = { words: words(), own: null, items: new Map(allowances().map(({ code }) => [code, nameOf(code)])) };
+    return problemsOf(base, known);
+  };
+  const groupOf = (request: Request) => new URL(request.url).searchParams.get('pay_group_id') ?? '';
+  const isGroup = (id: string) => id === '' || payGroupsOf(db).groups.some((group) => group.id === id);
+  return [
+    http.get('*/v1/payroll/attendance-items', ({ request }) => {
+      const group = groupOf(request);
+      return isGroup(group) ? HttpResponse.json({ items: Object.keys(NAMES).map((code) => view(code, group)), base_words: words() }) : refused(404);
+    }),
+    http.put('*/v1/payroll/attendance-items/:code', async ({ params, request }) => {
+      const code = String(params.code);
+      const group = groupOf(request);
+      if (!(code in NAMES) || !isGroup(group)) return refused(404);
+      const input = (await request.json()) as AttendanceItemInput;
+      const now = view(code, group);
+      if (now.version !== input.expected_version) return refused(409, { field: 'expected_version', code: 'STALE_VERSION' });
+      if (input.enabled != null && !now.may_switch) return refused(400, { field: 'enabled', code: 'NOT_OFFERED' });
+      const base = (input.base as FormulaPart[] | null | undefined) ?? null;
+      const found = base ? problems(base) : [];
+      if (found.length > 0) return refused(400, ...found.map(({ code: problem, at }) => ({ field: at === null ? 'base' : `base.${at}`, code: problem })));
+      const scopes = attendance.get(code) ?? new Map<string, Stated>();
+      const before = scopes.get(group);
+      const enabled = input.enabled ?? null;
+      const same = (before?.enabled ?? null) === enabled && (before?.base && base ? sameParts(before.base, base) : (before?.base ?? null) === base);
+      if (!same) {
+        scopes.set(group, { version: now.version + 1, base, enabled });
+        attendance.set(code, scopes);
+        for (const run of db.runs) if (run.status === 'CALCULATED' && (!group || run.pay_group_id === group)) run.needs_recalculation = true;
+      }
+      return HttpResponse.json(view(code, group));
+    }),
+    http.post('*/v1/payroll/attendance-items/:code/base-check', async ({ params, request }) => {
+      const code = String(params.code);
+      if (!(code in NAMES)) return refused(404);
+      const { base } = (await request.json()) as { base: FormulaPart[] };
+      const found = problems(base);
+      return HttpResponse.json({ valid: found.length === 0, problems: found.map((one) => ({ ...one, items: [], text_ar: one.code, text_en: one.code })), sentence: sentence(db, code, whole(code, base), nameOf) });
+    }),
+  ];
+}

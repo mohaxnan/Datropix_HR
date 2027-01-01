@@ -187,6 +187,21 @@ describe('one decision', () => {
     expect(setup.sheet.decisions).toHaveLength(1);
   });
 
+  it('settles a missing punch as not worked only with a reason, after saying what it costs', async () => {
+    const setup = setUp();
+    setup.drop(1, DAYS[2]!, 'OUT');
+    const { user } = await open(setup);
+    await user.click(await screen.findByRole('button', { name: /^Other options: / }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Did not work this day' }));
+    const dialog = within(await screen.findByRole('dialog', { name: /^Did not work this day: / }));
+    expect(dialog.getByText(/the wage of this day is deducted/)).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Did not work this day' }));
+    expect(dialog.getByText('Write the reason.')).toBeInTheDocument();
+    await user.type(dialog.getByLabelText(/Reason/), 'Left after an hour{Enter}');
+    expect(await screen.findByText(/^Saved: Day not worked/)).toBeInTheDocument();
+    expect(setup.sheet.decisions[0]).toMatchObject({ decision: 'NOT_WORKED', reason: 'Left after an hour' });
+  });
+
   it('asks for the reason of an excuse and keeps it when the day changed while the dialog was open', async () => {
     const setup = setUp();
     setup.punch(1, DAYS[2]!, '20:00', 'OUT');
