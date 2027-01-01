@@ -106,8 +106,12 @@ export function loanTypeHandlers(db: LoansDb) {
   };
   return [
     http.get('*/v1/loan-types', ({ request }) => {
-      const entity = new URL(request.url).searchParams.get('legal_entity_id') ?? undefined;
-      return HttpResponse.json({ items: db.types.map((type) => view(db, type, entity)), may_change: !entity || !db.entities.readOnly.has(entity) });
+      const query = new URL(request.url).searchParams;
+      const employee = query.get('employee_id');
+      if (employee && query.get('legal_entity_id')) return refused(400, { field: 'employee_id', code: 'NOT_ALLOWED' });
+      const entity = query.get('legal_entity_id') ?? db.people.employees.find(({ id }) => id === employee)?.legal_entity_id;
+      const counted = (type: LoanType): LoanType => (db.entities.readsCompany ? type : { ...type, loan_count: null });
+      return HttpResponse.json({ items: db.types.map((type) => counted(view(db, type, entity))), may_change: !entity || !db.entities.readOnly.has(entity) });
     }),
     http.post('*/v1/loan-types', async ({ request }) => {
       const input = (await request.json()) as LoanTypeInput;

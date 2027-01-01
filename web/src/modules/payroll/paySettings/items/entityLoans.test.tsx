@@ -93,6 +93,9 @@ describe('which legal entity', () => {
     expect(await wages()).toBeEnabled();
     expect(screen.queryByRole('heading', { name: 'حدود أخرى' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'إضافة سلفة' })).toBeNull();
+    await waitFor(() => expect(document.querySelector('[data-item="LOAN"]')).not.toBeNull());
+    // How many loans a type has is for who reads the values of the company.
+    expect(screen.queryByText(/عدد السلف|لا سلف بهذا النوع/)).toBeNull();
     await user.selectOptions(await pick(), SECOND);
     await waitFor(() => expect(wagesNow()).toHaveValue('2'));
   });

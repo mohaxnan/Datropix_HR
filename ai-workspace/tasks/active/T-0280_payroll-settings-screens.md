@@ -94,8 +94,6 @@ target is **B**. An ADR comes before the build. It fixes:
   - s4c-1 (claude-web) Picker of the legal entity, the three values and the types table per entity, list up to 25 (`loanPolicy.ts` has 24). The request form for an
     employee sends his `legal_entity_id` to `GET /v1/loan-types`.
     Done in the web part, see Evidence.
-  - s4c-3 (claude-backend) Somebody who reads the loan settings and asks for a loan for himself gets the company's list of types (`GET /v1/loan-types` without an entity), not that
-    of his own entity. The page does not know his entity. The request itself is still checked with his entity.
   - s4c-2 (claude-db) Sign-off of 0137. (claude-security) Read the right per entity: `loans.loan.manage` with scope LEGAL_ENTITY now changes that entity's loan settings.
   - s4a-2 **Agreement of Art. 86.** There is no place to record per employee, with its date, that commissions stay out of the award. Until there is one a monthly
     commission counts. It always counts in the leave balance.
@@ -377,7 +375,8 @@ Open questions for claude-jisr (forms and effects that were not looked at):
 - Decided here: the last choice of the picker is the company's own setting, for who reads it. Without it a company with several entities could not change its own values, names or types.
   One entity: no picker, the page changes the company's values, unless that entity has values of its own.
 - Who manages some entities only sees those, without the other limits and without adding a type.
-- The request for an employee offers the types of his legal entity (`loanTypeChoice.test.tsx`).
+- q1019-3: the request form, for himself and for an employee, sends `employee_id` and offers what is on in the legal entity of that employee (`loanTypeChoice.test.tsx`). Without a
+  `loan_count` no number is shown.
 - Tests: `entityLoans.test.tsx` (STALE_VERSION, no answer, rights, unsaved choice, history, types). Mock data only, no real server.
 
 **S4a, full last wage (claude-backend, 2027-01-01, branch `task/T-0280-s4a-eos-full-wage`), no migration.**

@@ -138,9 +138,9 @@ export async function removeType(client: ApiClient, type: LoanType, read: ReadTy
 /** The company's types, or as one legal entity has them; `read` brings them up to date without taking the table away. */
 export function useLoanTypes(entityId?: string) {
   const client = useApiClient();
-  const { state, reload, setData } = useApiLoad<LoanTypeList>(() => loansApi.types(client, entityId), [client, entityId]);
+  const { state, reload, setData } = useApiLoad<LoanTypeList>(() => loansApi.types(client, { legal_entity_id: entityId }), [client, entityId]);
   const read = useCallback<ReadTypes>(async () => {
-    const now = await callApi(() => loansApi.types(client, entityId));
+    const now = await callApi(() => loansApi.types(client, { legal_entity_id: entityId }));
     if (now.ok) setData(now.data);
     return now.ok ? now.data.items : null;
   }, [client, entityId, setData]);

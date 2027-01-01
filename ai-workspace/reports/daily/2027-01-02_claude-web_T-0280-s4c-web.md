@@ -5,5 +5,4 @@
 
 ## HANDOFF
 - The PR stands on the S4c server branch and #1012: merge after both, and merge later server commits into it.
-- Open for the server: s4c-3.
 - For review: the company's own setting is the last choice of the picker.

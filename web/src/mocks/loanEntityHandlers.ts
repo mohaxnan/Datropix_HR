@@ -99,7 +99,7 @@ export function loanEntityHandlers(db: LoansDb) {
       if (version !== input.expected_version) return stale();
       const sorted = WAYS.filter((way) => ways?.includes(way));
       entities.types.set(key, { stopped: input.stopped ?? null, payout: ways ? { payout_ways: sorted, default_payout: input.default_payout ?? sorted[0]! } : null, version: version + 1 });
-      return HttpResponse.json(view(db, type, id));
+      return HttpResponse.json({ ...view(db, type, id), ...(entities.readsCompany ? {} : { loan_count: null }) });
     }),
   ];
 }

@@ -59,11 +59,14 @@ const PREVIEW_DELAY_MS = 500;
  */
 export function RequestLoanDialog({
   onBehalf,
+  ownId,
   employee,
   onClose,
   onCreated,
 }: {
   onBehalf: boolean;
+  /** The reader himself, when he asks for his own loan. */
+  ownId?: string;
   /** Chosen before the dialog opened: the request is for him, shown by name and not changed here. */
   employee?: DirectoryEmployee;
   onClose: () => void;
@@ -79,9 +82,9 @@ export function RequestLoanDialog({
   const employeeName = employee ? pick(employee.full_name_ar, employee.full_name_en) : '';
   const typeName = useLoanTypeName();
   const [typed, setTyped] = useState<LoanFormValues>(() => ({ ...EMPTY_LOAN_FORM, first_month: currentMonth, employee_id: employee?.id ?? '' }));
-  /** Whoever asks for an employee sees the types his legal entity has. For himself the server knows it. */
-  const entityId = onBehalf ? (employee ?? directory.byId.get(typed.employee_id))?.legal_entity_id : undefined;
-  const types = useApiLoad(() => loansApi.types(client, entityId), [client, entityId]);
+  /** The types are those of his legal entity, which the server knows; '' = nobody is chosen yet. */
+  const borrower = onBehalf ? typed.employee_id : ownId;
+  const types = useApiLoad(() => loansApi.types(client, { employee_id: borrower }), [client, borrower]);
   /** null = the first type on offer; '' = the chosen one is not taken any more, and he picks again. */
   const [picked, setPicked] = useState<string | null>(null);
   const offered = types.state.status === 'ready' ? types.state.data.items.filter((type) => type.offered) : [];
@@ -164,7 +167,7 @@ export function RequestLoanDialog({
   /** The type is not taken any more: the list is read again, and nothing else is picked for him. */
   async function pickAgain() {
     setPicked('');
-    const now = await callApi(() => loansApi.types(client, entityId));
+    const now = await callApi(() => loansApi.types(client, { employee_id: borrower }));
     if (now.ok) types.setData(now.data);
   }
 

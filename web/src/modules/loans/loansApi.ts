@@ -22,8 +22,8 @@ export const loansApi = {
     client.GET('/v1/loans', { params: { query: compact({ limit: LOANS_PAGE_SIZE, ...query }) } }),
   /** Totals over every loan that matches, not over one page. */
   summary: (client: ApiClient, query: LoanFilter = {}) => client.GET('/v1/loans/summary', { params: { query: compact({ ...query }) } }),
-  /** The types of loan, those that are off too: a request is for one that is `offered`. With `entityId` as that legal entity has them. */
-  types: (client: ApiClient, entityId?: string) => client.GET('/v1/loan-types', { params: { query: compact({ legal_entity_id: entityId }) } }),
+  /** The types of loan, those that are off too: a request is for one that is `offered`. As one legal entity has them, or that of an employee; never both. */
+  types: (client: ApiClient, of: { legal_entity_id?: string } | { employee_id?: string } = {}) => client.GET('/v1/loan-types', { params: { query: compact({ ...of }) } }),
   /** What a legal entity states of a type, all of it: what is null follows the company's type. */
   setTypeOfEntity: (client: ApiClient, id: string, entityId: string, body: LoanTypeEntityInput) =>
     client.PUT('/v1/loan-types/{loan_type_id}/legal-entities/{legal_entity_id}', { params: { path: { loan_type_id: id, legal_entity_id: entityId } }, body }),
