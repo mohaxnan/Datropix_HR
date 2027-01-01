@@ -19,7 +19,7 @@ import {
   yearsX1000,
 } from './eosModel';
 
-const WAGE = { basic: 700_000, housing: 250_000, other: 50_000 }; // base 9,500 SAR; leave wage 10,000 SAR
+const WAGE = { basic: 700_000, housing: 250_000, other: 50_000 }; // 10,000 SAR a month; 9,500 under a rule that leaves `other` out of the award
 
 describe('service length', () => {
   it('counts both the first and the last day', () => {
@@ -56,8 +56,15 @@ describe('arithmetic (mirrors the backend)', () => {
 describe('calculateSettlement', () => {
   const base = { hire_date: '2020-01-01', last_working_day: '2026-12-31', wage: WAGE, leave_days_x100: 1050, loan_outstanding: 500_000 };
 
-  it('builds the lines: two periods, the resignation reduction, leave, loans', () => {
-    const result = calculateSettlement({ ...base, termination_type: 'RESIGNATION' });
+  it('the built-in rule counts the other allowances of the contract for the award too (q1012-4)', () => {
+    const result = calculateSettlement({ ...base, termination_type: 'CONTRACT_END' });
+    expect(result.wage_base).toBe(1_000_000);
+    expect(result.full_award).toBe(2_500_000 + 2_005_479);
+    expect(result.leave_encashment).toBe(350_000);
+  });
+
+  it('builds the lines: two periods, the resignation reduction, leave, loans; here the rule leaves `other` out', () => {
+    const result = calculateSettlement({ ...base, termination_type: 'RESIGNATION', other_in_award: false });
     expect(result.service_days).toBe(2557);
     expect(result.wage_base).toBe(950_000);
     expect(result.full_award).toBe(2_375_000 + 1_905_205);
