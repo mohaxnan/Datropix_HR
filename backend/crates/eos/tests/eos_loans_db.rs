@@ -1044,6 +1044,20 @@ async fn approval_rechecks_the_last_wage() {
     .execute(&mut *tx)
     .await
     .unwrap();
+    // FIXED_AMOUNT * 2 for the housing of the contract, 2,000.
+    sqlx::query(
+        "INSERT INTO payroll_item_settings (tenant_id, item_kind, item_code, calculation, formula) \
+         VALUES ($1, 'ALLOWANCE', 'HOUSING', 'FORMULA', $2)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(serde_json::json!([
+        {"type": "VARIABLE", "key": "FIXED_AMOUNT"},
+        {"type": "OPERATOR", "name": "TIMES"},
+        {"type": "NUMBER", "value": "2"}
+    ]))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
     let approve = async |request: Option<Uuid>| {
         let owner = [&w.owner];
@@ -1067,7 +1081,7 @@ async fn approval_rechecks_the_last_wage() {
         eos::settlements::recalculate(&w.eos, &hr, &meta(), draft.id, &RecalculateInput::default())
             .await
             .unwrap();
-    assert_eq!(again.wage_base.halalas(), before + 60_000);
+    assert_eq!(again.wage_base.halalas(), before + 60_000 + 200_000);
     assert!(!again.warnings.contains(&code));
     let month = PayrollRunInput {
         legal_entity_id: w.entity,

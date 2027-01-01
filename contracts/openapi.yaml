@@ -12832,9 +12832,9 @@ paths:
         formula of another item names the allowance: 409 `stopped` IN_FORMULA (deletePayItem: `code` IN_FORMULA), with one
         more detail for each (field `formula_of:<code of that item>`, code = COMPANY or the id of the pay group).
 
-        404 unknown item; 400 as createPayItem, and `name_ar` / `legal_basis` NOT_ALLOWED for a ready type of addition or
-        deduction; 409 `code` CONTRACT_ITEM (changed in the contract) or NAME_JOINED, `expected_version`
-        STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
+        404 unknown item; 400 as createPayItem, `name_ar` NOT_ALLOWED for a new name of a READY item and
+        `legal_basis` NOT_ALLOWED for a ready type of addition or deduction; 409 `code` CONTRACT_ITEM (changed in the
+        contract) or NAME_JOINED, `expected_version` STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
       parameters:
         - name: kind
           in: path
@@ -12930,13 +12930,17 @@ paths:
         keeps the formulas it was calculated with. When the formula cannot be worked out for somebody, or gives less than
         zero, he gets no line of it, his payslip has the warning FORMULA_STOPPED, and the run cannot be sent.
 
+        HOUSING is an amount of the contract and can have a formula too. It never pays less than the contract gives for the
+        same days (`raised_to` of the line says when that was needed); social insurance counts the amount of the contract.
+
         The switch is the company's and the same as `stopped` of updatePayItem, with its refusals; it raises this version
         too.
 
         404 unknown item or pay group. 400 `enabled` REQUIRED (company) or NOT_OFFERED (pay group); `payment_way`,
         `calculation` NOT_OFFERED; `formula` REQUIRED or NOT_ALLOWED. 400 `formula` or `formula.<place of the part, from 0>`
         with a code of FormulaProblemCode; for CIRCLE also `circle:<code>` for each item of it, and `pay_group:<id>` when it
-        would arise in a pay group that follows the company. 409 `code` CONTRACT_ITEM or NAME_JOINED, `expected_version`
+        would arise in a pay group that follows the company. 409 `code` CONTRACT_ITEM (BASIC and OTHER, and HOUSING when it
+        is switched off: it has no switch, send true) or NAME_JOINED, `expected_version`
         STALE_VERSION, `stopped` IN_OPEN_RUN or IN_FORMULA (see updatePayItem). Audited.
       parameters:
         - name: kind
@@ -12988,7 +12992,8 @@ paths:
       operationId: listFormulaVariables
       description: |-
         The variables and the allowances a formula of this item may use, and its largest size. Needs `payroll.run.read`. 404
-        unknown item; 409 `code` NO_FORMULA (additions and deductions: their amount is entered each time), CONTRACT_ITEM.
+        unknown item; 409 `code` NO_FORMULA (additions and deductions: their amount is entered each time), CONTRACT_ITEM
+        (BASIC and OTHER).
       parameters:
         - name: kind
           in: path
@@ -16135,7 +16140,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: "The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT."
+          description: "The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT."
           content:
             application/json:
               schema:
@@ -40245,8 +40250,8 @@ components:
     PayItemSource:
       type: string
       description: |-
-        CONTRACT: part of every contract, read only here. READY: every company has it, never deleted; an allowance can be
-        renamed, a type of addition or deduction not. COMPANY: added by the company.
+        CONTRACT: part of every contract, read only here. READY: every company has it, never deleted, and its
+        names stay. COMPANY: added by the company.
       enum:
         - CONTRACT
         - READY
@@ -40461,7 +40466,9 @@ components:
             - type: "null"
         may_switch:
           type: boolean
-          description: "`enabled` can be changed here. Not for a pay group today: send null."
+          description: |-
+            `enabled` can be changed here. Not for a pay group today: send null. Not for housing either, which the contract owes:
+            the company sends true.
         offered_payment_ways:
           type: array
           items:
@@ -40898,6 +40905,14 @@ components:
           items:
             $ref: "#/components/schemas/LineFormulaValue"
           description: Each value once, in the order of the formula.
+        raised_to:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: |-
+            Halalas. Only with housing, when the formula gives less than the contract does for the days of this month: what the
+            contract gives, which is the amount of the line. Not sent otherwise.
     LineFormulaValue:
       type: object
       description: A value a formula was worked out with.
@@ -40995,7 +41010,7 @@ components:
           type:
             - string
             - "null"
-          description: "As for a new item. NOT_ALLOWED for a ready type of addition or deduction, as `name_en`."
+          description: "As for a new item. NOT_ALLOWED for a READY item, as `name_en`; an allowance takes the names it has."
         name_en:
           type:
             - string
@@ -49886,6 +49901,7 @@ components:
             NOTICE_CONFIRMATION_TAKEN_BACK (HR had confirmed that deduction and its amount changed: blocks sending while a
             debt is left, until HR deducts it or not on the exit lines), NOTICE_AND_COMPENSATION_BOTH (blocks sending until
             HR confirmed it), PAID_BEFORE_LAST_DAY (the recorded payment is dated before the last working day),
+            FORMULA_STOPPED (a formula of his wage cannot be worked out for him: the amount entered stands in for it, blocks sending),
             WAGE_CHANGED (not confirmed yet, and the wage of the last working day is not the one it was calculated with:
             recalculate; its approval sends it back to DRAFT; said by the settlement and its document, not in the list).
     SettlementExit:
@@ -50128,10 +50144,16 @@ components:
       properties:
         amount:
           $ref: "#/components/schemas/Money"
-          description: A month.
+          description: A month. Of an item with a formula what it gives for a full month; of housing never less than the contract.
+        by_formula:
+          type: boolean
+          description: A formula gives the amount.
         code:
           type: string
           description: BASIC, HOUSING or OTHER of the contract, else the code of an allowance of the company's list.
+        formula_stopped:
+          type: boolean
+          description: "The formula could not be worked out for him: the amount is only what was entered, and the settlement is not sent."
         in_award:
           type: boolean
           description: It counts in `wage_base`, the wage of the award.
@@ -53731,7 +53753,9 @@ components:
           type: array
           items:
             type: string
-          description: NO_CONTRACT (wage missing — the amounts are null and left out of the totals), NO_ANNUAL_LEAVE_TYPE.
+          description: |-
+            NO_CONTRACT (wage missing — the amounts are null and left out of the totals), NO_ANNUAL_LEAVE_TYPE, FORMULA_STOPPED
+            (a formula of his wage cannot be worked out for him: counted with the amount entered).
     ExpiringDocumentsReport:
       type: object
       required:

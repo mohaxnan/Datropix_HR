@@ -207,3 +207,152 @@ async fn a_draft_of_before_asks_for_a_new_calculation_and_a_confirmed_one_stays(
     assert!(!warned(&read, code));
     w.db.drop_database().await;
 }
+
+/// "FIXED_AMOUNT * 2": a word with a colon is an item, one of capitals a variable.
+fn formula(text: &str) -> serde_json::Value {
+    let part = |word: &str| match word {
+        "*" => serde_json::json!({"type": "OPERATOR", "name": "TIMES"}),
+        "/" => serde_json::json!({"type": "OPERATOR", "name": "DIVIDED_BY"}),
+        _ if word.starts_with(|c: char| c.is_ascii_digit()) => {
+            serde_json::json!({"type": "NUMBER", "value": word})
+        }
+        _ => match word.strip_prefix(':') {
+            Some(code) => serde_json::json!({"type": "ITEM", "code": code}),
+            None => serde_json::json!({"type": "VARIABLE", "key": word}),
+        },
+    };
+    text.split_whitespace().map(part).collect()
+}
+
+/// The formula of the allowance `code` for the company, or for `group`.
+async fn rule(w: &World, group: Option<Uuid>, code: &str, text: &str) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_item_settings (tenant_id, pay_group_id, item_kind, item_code, calculation, formula) \
+         VALUES ($1, $2, 'ALLOWANCE', $3, 'FORMULA', $4) \
+         ON CONFLICT ON CONSTRAINT payroll_item_settings_scope DO UPDATE SET formula = EXCLUDED.formula",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(group)
+    .bind(code)
+    .bind(formula(text))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// What a formula gives for a full month counts: housing of 1,500 in the contract times 2 is 3,000 in the award, the leave
+/// balance, the compensation and the report. Housing never falls below the contract.
+#[tokio::test]
+async fn an_amount_with_a_formula_counts_what_a_full_month_gives() {
+    let w = world().await;
+    let hire = date(2024, 12, 11);
+    let new = async |code: &str| {
+        let pay = (1_000_000, 150_000, 0);
+        employee_with(&w, code, hire, ("INDEFINITE", hire), pay).await
+    };
+    let worker = new("W1").await;
+    allowance(&w, worker, ("TRANSPORT", 60_000), hire, None).await;
+    rule(&w, None, "HOUSING", "FIXED_AMOUNT * 2").await;
+    // By the days of the month: a full month whatever his last day is.
+    let by_days = "FIXED_AMOUNT / DAYS_IN_MONTH * WORKING_DAYS";
+    rule(&w, None, "TRANSPORT", by_days).await;
+    let parts = [
+        ("BASIC", 1_000_000),
+        ("HOUSING", 300_000),
+        ("TRANSPORT", 60_000),
+    ];
+    let wage = 1_360_000;
+    let settlement = settle(&w, worker, TerminationType::ContractEnd).await;
+    assert_eq!(amounts(&settlement), parts);
+    assert_eq!(settlement.wage_base.halalas(), wage);
+    assert_eq!(settlement.award_amount.halalas(), wage);
+    let leave = line(&settlement, "LEAVE_ENCASHMENT").unwrap();
+    assert_eq!(leave.wage_base, Some(wage));
+    let by_formula: Vec<bool> = settlement
+        .wage_parts
+        .as_ref()
+        .unwrap()
+        .iter()
+        .map(|p| p.by_formula)
+        .collect();
+    assert_eq!(by_formula, [false, true, true]);
+    let dismissed = new("W2").await;
+    let two_months = settle(&w, dismissed, TerminationType::Art77Unlawful).await;
+    assert_eq!(two_months.compensation.halalas(), 2 * 1_300_000);
+    let wage_of = |items: &[eos::reporting::Liability], id: Uuid| {
+        let item = items.iter().find(|item| item.employee_id == id).unwrap();
+        (item.wage_base, item.warnings.clone())
+    };
+    assert_eq!(wage_of(&report(&w).await, worker), (wage, vec![]));
+
+    // The formula of his pay group wins; the others keep that of the company.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let group: Uuid = sqlx::query_scalar(
+        "INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar, name_en) \
+         SELECT tenant_id, legal_entity_id, 'مجموعة', 'Group' FROM employees WHERE id = $1 RETURNING id",
+    )
+    .bind(worker)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, pay_group_id, from_month) \
+         SELECT tenant_id, id, legal_entity_id, $2, DATE '2026-01-01' FROM employees WHERE id = $1",
+    )
+    .bind(worker)
+    .bind(group)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    rule(&w, Some(group), "HOUSING", "FIXED_AMOUNT * 3").await;
+    let items = report(&w).await;
+    assert_eq!(wage_of(&items, worker).0, wage + 150_000);
+    assert_eq!(wage_of(&items, dismissed).0, 1_300_000);
+    // The draft was calculated with the formula of before.
+    let hr = caller(&w.hr);
+    let read = settlements::get(&w.eos, &hr, settlement.id).await.unwrap();
+    assert!(warned(&read, settlements::WAGE_CHANGED));
+    // Less than the contract: the contract.
+    rule(&w, Some(group), "HOUSING", "FIXED_AMOUNT / 2").await;
+    assert_eq!(wage_of(&report(&w).await, worker).0, 1_210_000);
+    w.db.drop_database().await;
+}
+
+/// A formula that cannot be worked out never counts as nothing: the draft says so, and the settlement is not sent.
+#[tokio::test]
+async fn a_stopped_formula_stops_the_settlement() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let code = settlements::FORMULA_STOPPED;
+    let worker = two_years(&w, "W1").await;
+    allowance(&w, worker, ("TRANSPORT", 60_000), date(2024, 12, 11), None).await;
+    // His contract has no other allowances.
+    rule(&w, None, "TRANSPORT", "FIXED_AMOUNT / :OTHER").await;
+    let draft = settle(&w, worker, TerminationType::ContractEnd).await;
+    assert!(warned(&draft, code));
+    assert_eq!(draft.wage_base.halalas(), 1_310_000);
+    let parts = draft.wage_parts.as_ref().unwrap();
+    assert!(parts[2].formula_stopped && !parts[1].formula_stopped);
+    let item = report(&w).await.remove(0);
+    assert_eq!((item.wage_base, item.warnings), (1_310_000, vec![code]));
+    let error = settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap_err();
+    refused(&error, ErrorCode::Conflict, "wage", code);
+    let read = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(read.status, SettlementStatus::Draft);
+
+    // Corrected: the draft asks for a new calculation, and is sent.
+    rule(&w, None, "TRANSPORT", "FIXED_AMOUNT * 2").await;
+    let read = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert!(warned(&read, settlements::WAGE_CHANGED));
+    let sent = settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap();
+    assert_eq!(sent.wage_base.halalas(), 1_370_000);
+    assert!(!warned(&sent, code));
+    w.db.drop_database().await;
+}

@@ -37,7 +37,8 @@ pub struct Liability {
     pub leave_encashment: i64,
     /// award + leave encashment.
     pub total: i64,
-    /// NO_CONTRACT (no contract covers `as_of`: wage 0), NO_ANNUAL_LEAVE_TYPE.
+    /// NO_CONTRACT (no contract covers `as_of`: wage 0), NO_ANNUAL_LEAVE_TYPE, FORMULA_STOPPED (a formula of his wage cannot be
+    /// worked out for him: counted with the amount entered).
     pub warnings: Vec<&'static str>,
 }
 
@@ -78,13 +79,13 @@ pub async fn liabilities(
     let mut items = Vec::new();
     for employee in employed {
         let mut warnings = Vec::new();
-        let wage = wages
-            .get(&employee.id)
-            .map(|last| last.wage)
-            .unwrap_or_else(|| {
-                warnings.push("NO_CONTRACT");
-                ContractWage::default()
-            });
+        let last = wages.get(&employee.id);
+        match last {
+            None => warnings.push("NO_CONTRACT"),
+            Some(last) if last.stopped() => warnings.push(crate::settlements::FORMULA_STOPPED),
+            Some(_) => {}
+        }
+        let wage = last.map_or_else(ContractWage::default, |last| last.wage);
         let leave = available.get(&employee.id).copied().flatten();
         if leave.is_none() {
             warnings.push("NO_ANNUAL_LEAVE_TYPE");

@@ -73,6 +73,8 @@ pub const CONFIRMATION_OUTDATED: &str = "CONFIRMATION_OUTDATED";
 
 /// Warning: the wage of the last working day is another one than the settlement was calculated with.
 pub const WAGE_CHANGED: &str = "WAGE_CHANGED";
+/// Warning, and 409 `wage` at the sending: a formula of his wage cannot be worked out for him, so nobody is settled on a guess.
+pub const FORMULA_STOPPED: &str = "FORMULA_STOPPED";
 
 macro_rules! settlement_columns {
     () => {
@@ -302,7 +304,8 @@ pub struct Settlement {
     /// confirmation), NOTICE_CONFIRMATION_TAKEN_BACK (HR had confirmed that deduction and its amount
     /// changed: blocks sending while a debt is left, until HR deducts it or not on the exit lines),
     /// NOTICE_AND_COMPENSATION_BOTH (blocks sending until HR confirmed it), PAID_BEFORE_LAST_DAY (the
-    /// recorded payment is dated before the last working day), WAGE_CHANGED (not confirmed yet, and the wage of
+    /// recorded payment is dated before the last working day), FORMULA_STOPPED (a formula of his wage cannot be worked out
+    /// for him: the amount entered stands in for it, blocks sending), WAGE_CHANGED (not confirmed yet, and the wage of
     /// the last working day is not the one it was calculated with: recalculate; its approval sends it back to DRAFT).
     pub warnings: Vec<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -621,6 +624,9 @@ async fn compute(
         warnings.push("NO_CONTRACT");
     }
     let last = last.unwrap_or_default();
+    if last.stopped() {
+        warnings.push(FORMULA_STOPPED);
+    }
     let wage = last.wage;
     // Both counts of the same balance: hundredths to show, exact days to pay (T-0152 S2).
     let leave = leave::payroll::annual_days(tx, employee_id, last_day).await?;
@@ -817,12 +823,15 @@ pub(crate) async fn wage_changed(tx: &mut TenantTx, s: &Settlement) -> Result<bo
     let (_, rules, _) = rules_on(tx, last_day).await?;
     Ok(match &s.wage_parts {
         Some(then) => {
-            let amounts = |parts: &[SettlementWagePart]| -> Vec<(String, Money)> {
-                parts.iter().map(|p| (p.code.clone(), p.amount)).collect()
+            let amounts = |parts: &[SettlementWagePart]| -> Vec<(String, Money, bool)> {
+                let parts = parts.iter();
+                parts
+                    .map(|p| (p.code.clone(), p.amount, p.formula_stopped))
+                    .collect()
             };
             amounts(then) != amounts(&last.parts(&rules))
         }
-        None => last.wage.of(&rules.wage_components) != s.wage_base.halalas(),
+        None => last.stopped() || last.wage.of(&rules.wage_components) != s.wage_base.halalas(),
     })
 }
 
@@ -1286,6 +1295,13 @@ pub async fn submit(
             "The employee has un-returned custody: charge each item to the settlement or record an override reason.",
             "custody",
             CUSTODY_OUTSTANDING,
+        ));
+    }
+    if fresh.warnings.iter().any(|w| w == FORMULA_STOPPED) {
+        return Err(conflict(
+            "A formula of his pay cannot be worked out for him, so his last wage is not known: correct the formula or the data it needs, then recalculate.",
+            "wage",
+            FORMULA_STOPPED,
         ));
     }
     if fresh.warnings.iter().any(|w| w == LOAN_PAYOUT_IN_PAYROLL) {

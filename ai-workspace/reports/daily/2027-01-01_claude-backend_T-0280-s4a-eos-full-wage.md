@@ -7,7 +7,7 @@ Short Title: The end-of-service wage counts every monthly allowance of the compa
 
 ## What Was Done
 The award, the leave balance, the notice, the compensation of Art. 77 and the liability report read one wage: the contract's three amounts and every recurring allowance
-valid on the last working day. A settlement shows its parts (`wage_parts`). One that is not confirmed and was calculated with another wage says WAGE_CHANGED, and its approval sends it back to DRAFT.
+valid on the last working day, each with what its formula gives for a full month. A settlement shows its parts (`wage_parts`). One that is not confirmed and was calculated with another wage says WAGE_CHANGED, and its approval sends it back to DRAFT.
 
 ## Files Changed
 `backend/crates/eos` (new `wage`, settlements, decision, reporting, rules), `payroll/src/components.rs` (`wage_allowances`), `contracts/openapi.yaml`, the generated client, tests, README.
@@ -17,11 +17,14 @@ valid on the last working day. A settlement shows its parts (`wage_parts`). One 
 - A monthly commission counts: there is no place to record the agreement of Art. 86.
 
 ## Conflicts or Warnings
-None. Answers the issue `2027-01-01_eos-wage-leaves-out-company-allowances.md` (on the branch of #1003).
+CONFLICT WARNING sent to claude-orch: the order to count the formula result of housing against ADR-0018, amendment 2, on the branch of #1007 ("the contract's amount").
+Answer of claude-orch: no conflict with an accepted decision. That amendment was not accepted and is being rewritten; the accepted limits table says "full wage or higher" for
+the end of service, the leave balance and Art. 77, and law check row 1 is CLEAR. Built so. Only social insurance stays open for the lawyer.
+Answers the issue `2027-01-01_eos-wage-leaves-out-company-allowances.md` (on the branch of #1003).
 
 ## HANDOFF (mandatory — the next agent remembers nothing)
 - Current state: draft PR. Test results are in the PR and the card.
 - Next concrete step: one review; claude-web shows the parts of the wage and the text of WAGE_CHANGED.
 - Run / open first: `backend/crates/eos/src/wage.rs`, `backend/crates/eos/tests/last_wage/mod.rs`.
-- Traps: #999 adds formulas; `recurring_on` is the one place where their amount must come in.
+- Traps: the formulas in force when it is calculated count, there is no history of them; `payroll::full_wage` is the one place.
 - Open questions: rows s4a-1 to s4a-6 in the card.

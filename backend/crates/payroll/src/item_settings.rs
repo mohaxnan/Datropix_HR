@@ -4,9 +4,10 @@
 //!
 //! **What can be chosen today** is in every answer (`offered_…`); anything else is refused (400 [`NOT_OFFERED`]), so nothing is
 //! stored that has no effect:
-//! - way of working out: a formula for an allowance of the company's list, for the company or a pay group. Additions and
-//!   deductions are amounts somebody enters. Basic, housing and other allowances are what the contract says (409 CONTRACT_ITEM).
-//! - switch: the company's. It is the switch of the item itself ([`crate::pay_items`], with its refusals). One per pay group
+//! - way of working out: a formula for an allowance of the company's list and for the contract's housing, for the company or a
+//!   pay group. Additions and deductions are amounts somebody enters. Basic and other allowances are what the contract says
+//!   (409 CONTRACT_ITEM). The amount of housing stays in the contract, and no formula pays less than it ([`crate::item_rules`]).
+//! - switch: the company's. Housing has none: what a contract grants is owed. It is the switch of the item itself ([`crate::pay_items`], with its refusals). One per pay group
 //!   has no effect on the entries of a run yet.
 //! - payment way: in the run.
 //!
@@ -30,6 +31,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 use uuid::Uuid;
 
+use crate::calc::HOUSING;
 use crate::company_names::lock_open_runs;
 use crate::components::hold_allowance_codes;
 use crate::formula::{
@@ -114,7 +116,8 @@ pub struct PayItemSetting {
     /// The formula in force here, maybe the company's. Null for a fixed amount.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub formula: Option<ItemFormula>,
-    /// `enabled` can be changed here. Not for a pay group today: send null.
+    /// `enabled` can be changed here. Not for a pay group today: send null. Not for housing either, which the contract owes:
+    /// the company sends true.
     pub may_switch: bool,
     /// The ways that can be chosen; another one is refused (400 NOT_OFFERED).
     pub offered_payment_ways: Vec<PaymentWay>,
@@ -315,7 +318,8 @@ fn offered_calculations(item: &PayItem) -> Vec<PayItemCalculation> {
 
 /// Whether the item can have a formula at all.
 fn has_formula(item: &PayItem) -> bool {
-    item.kind == PayItemKind::Allowance && item.source != PayItemSource::Contract
+    item.kind == PayItemKind::Allowance
+        && (item.source != PayItemSource::Contract || item.code == HOUSING)
 }
 
 /// The setting as it is in force for the company or the group.
@@ -434,7 +438,7 @@ pub async fn get(
 }
 
 /// Needs `payroll.run.read`. What a formula of this item may be made of. 404 unknown item; 409 `code` NO_FORMULA for an item
-/// that cannot have one, CONTRACT_ITEM for one of the contract.
+/// that cannot have one, CONTRACT_ITEM for the basic salary and the other allowances of the contract.
 pub async fn words(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -497,11 +501,10 @@ pub async fn words(
 }
 
 fn refuse_without_formula(item: &PayItem) -> Result<(), AppError> {
-    if item.source == PayItemSource::Contract {
-        return Err(contract_item());
-    }
     if has_formula(item) {
         Ok(())
+    } else if item.source == PayItemSource::Contract {
+        Err(contract_item())
     } else {
         Err(conflict(
             "The amount of this item is entered each time; it has no formula.",
@@ -606,7 +609,7 @@ fn circle_in(
 /// 400: `enabled` REQUIRED (company) or NOT_OFFERED (pay group); `payment_way`, `calculation` NOT_OFFERED; `formula` REQUIRED or
 /// NOT_ALLOWED; `formula` or `formula.<place of the part>` with a [`ProblemCode`], and for CIRCLE one `circle:<code>` for each
 /// item, and `pay_group:<id>` when the circle is in a group the company's setting reaches.
-/// 409: `code` CONTRACT_ITEM or NAME_JOINED; `expected_version` STALE_VERSION; `stopped` IN_OPEN_RUN or [`IN_FORMULA`].
+/// 409: `code` CONTRACT_ITEM (not for housing, except when it is switched off) or NAME_JOINED; `expected_version` STALE_VERSION; `stopped` IN_OPEN_RUN or [`IN_FORMULA`].
 /// Audited.
 pub async fn set(
     module: &Payroll,
@@ -625,7 +628,7 @@ pub async fn set(
     hold_allowance_codes(&mut tx).await?;
     lock_open_runs(&mut tx).await?;
     let item = pay_items::item(module, &mut tx, kind, code).await?;
-    if item.source == PayItemSource::Contract {
+    if item.source == PayItemSource::Contract && !has_formula(&item) {
         return Err(contract_item());
     }
     if item.joined_into.is_some() {

@@ -588,49 +588,6 @@ pub(crate) async fn recurring_on(
     Ok(out)
 }
 
-/// One recurring allowance of an employee on a day.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WageAllowance {
-    pub code: String,
-    /// The names the company's list has now.
-    pub name_ar: String,
-    pub name_en: String,
-    /// Halalas a month.
-    pub amount: i64,
-}
-
-/// The recurring allowances that belong to the monthly wage of `employees` on `on`, the same ones as a run of a month that
-/// ends on that day pays (T-0280 S4a). No permission check.
-pub async fn wage_allowances(
-    tx: &mut TenantTx,
-    employees: &[people::payroll::PayrollEmployee],
-    on: NaiveDate,
-) -> Result<HashMap<Uuid, Vec<WageAllowance>>, AppError> {
-    let recurring = recurring_on(tx, &last_paid_days(employees, on)).await?;
-    if recurring.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let names = current_names(tx).await?;
-    Ok(recurring
-        .into_iter()
-        .map(|(employee, list)| {
-            let list = list.into_iter().map(|(code, amount)| {
-                let (name_ar, name_en) = names.get(&code).map_or_else(
-                    || (code.clone(), code.clone()),
-                    |name| (name.name_ar.clone(), name.name_en.clone()),
-                );
-                WageAllowance {
-                    code,
-                    name_ar,
-                    name_en,
-                    amount,
-                }
-            });
-            (employee, list.collect())
-        })
-        .collect())
-}
-
 /// The names the company gives its allowances now: what the calculation writes on the payslips it makes (T-0280 S2).
 pub(crate) async fn current_names(
     tx: &mut TenantTx,

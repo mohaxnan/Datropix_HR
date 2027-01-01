@@ -25,7 +25,7 @@
 //! - overtime (Labour Law Art. 107): per hour the hourly wage PLUS 50 % of the hourly BASIC wage. The
 //!   hourly wage is the monthly wage / 30 / 8, or / the contract's day when that is shorter; the
 //!   company may choose the contract's day also when it is longer (T-0218, [`OvertimeDayRule`]);
-//! - GOSI: contribution wage = basic + housing, bounded by the regime's minimum / maximum, pro rata
+//! - GOSI: contribution wage = basic + housing of the contract (also when a formula pays more housing), bounded by the regime's minimum / maximum, pro rata
 //!   for a part month; employee share deducted, employer share reported (not paid to the employee).
 
 use std::collections::BTreeMap;
@@ -45,6 +45,9 @@ const WHOLE_BP: i128 = 10_000;
 /// Days of the month the daily wage divides by (Saudi practice, D2): the built-in day basis, and what overtime and
 /// the Art. 70 cap always divide by.
 pub const DAYS_PER_MONTH_BASIS: i128 = 30;
+
+/// The line of the contract's housing allowance.
+pub(crate) const HOUSING: &str = "HOUSING";
 
 /// What the monthly wage is divided by for the wage of a day (T-0251 S1): of absence, unpaid leave, the unpaid
 /// share of sick days, days added or taken off by hand, and the minute wage of late, early-leave and short minutes.
@@ -407,12 +410,14 @@ pub struct EmployeeMonth {
     /// Days of the month before the hire date: 0 for whoever did not join in it.
     pub days_before_joining: i64,
     pub basic: i64,
+    /// The housing of the contract. Social insurance counts this one, also when a formula pays more
+    /// (ADR-0018, amendment 2); the full wage has what the formula gives for a full month.
     pub housing: i64,
     pub other: i64,
     /// (code, monthly amount) of the recurring components valid in the month. Of one in `by_formula`: what its formula
     /// gives for a full month, so that the full wage is the wage he really has.
     pub recurring: Vec<(String, i64)>,
-    /// The components of `recurring` that a formula works out (T-0280): what each pays this month.
+    /// The components of `recurring`, and HOUSING, that a formula works out (T-0280): what each pays this month.
     pub by_formula: BTreeMap<String, ByFormula>,
     /// The monthly wage a day or a minute that is TAKEN OFF this month is priced from; None = `monthly_wage()`. Less than that
     /// only in a month worked in part whose formulas pay less for a day than in a full month: an absent day then costs no
@@ -457,8 +462,14 @@ pub struct EmployeeMonth {
 /// What a formula gives for an allowance of one person in the month (T-0280, [`crate::item_rules`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ByFormula {
-    /// The amount, rounded once, with the rule in words.
-    Pays(i64, crate::item_rules::LineFormula),
+    Pays {
+        /// This month, rounded once.
+        now: i64,
+        /// In a full month: its part of the full wage.
+        full: i64,
+        /// In words.
+        rule: crate::item_rules::LineFormula,
+    },
     /// It cannot be worked out: no line, and the run cannot be sent.
     Stopped,
 }
@@ -852,9 +863,16 @@ impl EmployeeMonth {
     /// The full monthly wage: every fixed component.
     pub fn monthly_wage(&self) -> i64 {
         self.basic
-            + self.housing
+            + self.housing_of_a_full_month()
             + self.other
             + self.recurring.iter().map(|(_, amount)| amount).sum::<i64>()
+    }
+
+    fn housing_of_a_full_month(&self) -> i64 {
+        match self.by_formula.get(HOUSING) {
+            Some(ByFormula::Pays { full, .. }) => *full,
+            _ => self.housing,
+        }
     }
 
     /// The monthly wage that days and minutes taken off are priced from: `days_wage`, else the full one.
@@ -936,7 +954,7 @@ impl EmployeeMonth {
             && self.employed_days > 0;
         let fixed = [
             ("BASIC", self.basic),
-            ("HOUSING", self.housing),
+            (HOUSING, self.housing),
             ("OTHER", self.other),
         ];
         let recurring = self.recurring.iter().map(|(c, a)| (c.as_str(), *a));
@@ -944,12 +962,12 @@ impl EmployeeMonth {
         for (code, amount) in fixed.into_iter().chain(recurring) {
             match self.by_formula.get(code) {
                 // The formula says itself what a month worked in part pays.
-                Some(ByFormula::Pays(amount, rule)) => {
-                    if *amount > 0 {
+                Some(ByFormula::Pays { now, rule, .. }) => {
+                    if *now > 0 {
                         let (kind, days) = (LineKind::Earning, part.paid_days);
                         lines.push(PayLine {
                             formula: Some(rule.clone()),
-                            ..counted(code, kind, *amount, days, LineUnit::Days)
+                            ..counted(code, kind, *now, days, LineUnit::Days)
                         });
                     }
                     continue;

@@ -12,7 +12,9 @@ End-of-service settlements per Saudi Labour Law, as DATA-driven rules.
     ART_80_DISMISSAL, PROBATION → NONE; RESIGNATION → RESIGNATION_TIERS (`TerminationType::default_policy`). A
     version stored before a type existed is completed with that policy when read and flagged `needs_verification`;
   - wage base = the last contract's BASIC + HOUSING + OTHER, the actual wage (configurable `wage_components`) and always every
-    recurring allowance of the employee valid on the last working day (`wage::last_wages`, shared with the liability report; T-0280 S4a);
+    recurring allowance of the employee valid on the last working day (`wage::last_wages`, shared with the liability report; T-0280 S4a).
+    An amount with a formula, housing too, counts what it gives for a full month (`payroll::full_wage`); one that cannot be worked out
+    stops the sending (FORMULA_STOPPED);
   - Art. 111 leave encashment: unused ANNUAL balance on the last working day × (BASIC + HOUSING + OTHER) / 30
     (configurable `leave_wage_components`, `leave_days_per_month`).
 - **Settlement** (`/v1/eos/settlements`): DRAFT (calculated: award, leave encashment, outstanding loans

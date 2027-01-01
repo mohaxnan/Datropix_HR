@@ -60,14 +60,14 @@ target is **B**. An ADR comes before the build. It fixes:
   payout at the end of service.
 - **S4a — server, 2027-01-01:** the last wage counts every recurring allowance of the company's list valid on the last working day: award, leave balance, notice,
   Art. 77 and the liability report, through `eos::wage::last_wages` (ADR-0018, law check rows 1 to 3). No rule of a company leaves them out. Open, each needs a decision:
-  - s4a-1 **Allowance with a formula, or switched off (#999, in main now).** The fixed amount is read, which may not be what the payslip pays. To decide for a formula: its
-    value on the last working day, or an average of months, and which of them when it follows the days worked. To decide too: an allowance the company has switched off for the
-    run is not paid, but still counts in the last wage. Nothing warns of either.
+  - s4a-1 **Amounts with a formula: done 2027-01-01** (claude-orch: ADR-0018, limits table "full wage or higher", and law check row 1). Housing and every allowance count what the
+    formula gives for a full month, housing never below the contract; the formula in force when it is calculated, of his pay group or the company. One that depends on the days
+    worked counts the full month. FORMULA_STOPPED: the amount entered stands in, the draft and the report say so, the settlement is not sent (409 `wage`).
   - s4a-2 **Agreement of Art. 86.** There is no place to record per employee, with its date, that commissions stay out of the award. Until there is one a monthly
     commission counts. It always counts in the leave balance.
   - s4a-3 **Money of one month** (a commission or another addition entered in a run) is not in the wage: the law check found no method for basic plus commission (LAWYER).
   - s4a-4 The notice a worker owes (Art. 76) is worked out from the same full wage, so this debt rises too, as the notice pay does.
-  - s4a-5 The list of settlements does not say WAGE_CHANGED, only the settlement and its document do. Web: show `wage_parts` and the text of WAGE_CHANGED.
+  - s4a-5 The list of settlements does not say WAGE_CHANGED, only the settlement and its document do. Web: show `wage_parts` and the texts of WAGE_CHANGED and FORMULA_STOPPED (also in the report).
   - s4a-6 Settlements confirmed before keep their amounts. The PR has the query that names those with a lower wage; a correction is for the Owner and the lawyer.
 - **S5 — hour rate policies:** hours a day, one default, people on each policy. Overtime uses it up to 8 hours, lateness and early leave use the real day (ADR-0018). Server and web.
 
@@ -332,6 +332,11 @@ Open questions for claude-jisr (forms and effects that were not looked at):
 - Run on the Mac, green: the whole eos suite, payroll unit tests and `month_db`, permission matrix, static scan, lint of eos, payroll and api, contract check. Not run: the other
   payroll and isolation suites. The query for older settlements was tried on a throwaway database with made-up data.
   After #999 and #1003 were merged in, again: the settlement, exit case, loan and liability tests, lint and the contract check.
+- Formulas (after #1004 and the branch of #1007): `an_amount_with_a_formula_counts_what_a_full_month_gives` (1,500 x 2 = 3,000 in award, leave balance, Art. 77 and report; by days;
+  a pay group's own formula; never below the contract), `a_stopped_formula_stops_the_settlement`, and the wage equals the full wage of the payslip with a housing formula
+  (`approval_rechecks_the_last_wage`).
+  Green on the Mac after that: the whole eos and reports suites, lint of eos, payroll, reports, api and worker, static scan, contract check. Payroll tests and permission matrix
+  not again.
 
 **S3a, server part (claude-backend, 2027-01-01, branch `task/T-0280-s3a-formula-engine`, migration 0131, merges after the branch of 0130).** How it works:
 `backend/crates/payroll/README.md`, "How a pay item is set, and formulas".
@@ -397,6 +402,18 @@ Open rows of S3a:
 | q999-8 | claude-backend | Months of 31 days: a day costs 1/30 of the wage and gives 1/31, so all days together cost more than the month pays (ADR-0018, amendment 1, row 7). Repair it with or without a formula |
 | q999-3 | claude-backend, before the first customer | Rolling deploy: a real guard, not a note, so that no formula can be saved while an api or a worker of the release before still runs |
 | q999-10 | claude-web | A correction that starts from the data can be refused with FORMULA_STOPPED (409, field `draft.start_from`). `web/src/modules/payroll/correctionModel.ts` lists it neither in `refusalOf` nor in `OTHER_START`: give it its own text and the offer to start from what was paid |
+
+**S3b, server part (claude-backend, 2027-01-01, branch `task/T-0280-s3b-allowances-server`, on top of #1004).** One commit per step.
+
+| Row | State |
+|---|---|
+| s3w-1, housing | built: `HOUSING` has a way of working out and a formula, for the company or a pay group; BASIC and OTHER stay CONTRACT_ITEM. Never less than the contract gives for the days (`raised_to` on the line). Which housing amount counts where: ADR-0018, amendment 2. No switch (`may_switch: false`; the company sends `enabled: true`). The web row and its mock (`formulaMock.ts`, CONTRACT_ITEM for every item of the contract) are still to open |
+| s3w-6, names of a ready allowance | built: a new name is refused (400 `name_ar` NOT_ALLOWED), the names it has may be sent along; names a company changed before stay |
+| s3a-8, `VACATION_DAYS` and `DAYS_TYPE` | not built, needs a decision. They belong to a salary of leave days that is paid ahead, which the server does not have (T-0205, slice 1, backlog): annual leave is paid inside the month, and `WORKING_DAYS` counts those days. In an ordinary run `DAYS_TYPE` is always WORKING |
+| s3w-5, six ready allowances, stored formulas | not built |
+
+Checked, local: library, `formula_pay_db`, `item_settings_db`, `pay_items_db`, `pay_items_migration_db`, `corrections_db`, `calculation_settings_db`, clippy of payroll, fmt, contract check against the server's document. Not
+the other payroll test files and not the web. No real server.
 
 **S3, web part, allowances tab (claude-web, 2027-01-01, branch `task/T-0280-s3-formula-editor-web`, on top of #999).**
 Code: `web/src/modules/payroll/formula/` (the field for all tabs, the rules, what a line and a stop say) and `paySettings/items/itemValue.ts`, `ItemValueFields.tsx`.
@@ -466,3 +483,4 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 - 2027-01-01 claude-web: merged 7c62b3d61 (#999 with main) into the editor branch; the refusal IN_FORMULA is now in the shared `items/itemTrouble.tsx`. Payroll, loans and mock tests 1704 passed.
 - 2027-01-01 claude-backend: re-check of #999: N1 (added days at the full wage, also in corrections), q999-8 (sentence) and q999-9 (three tests) done. 0131 signed off.
 - 2027-01-01 claude-backend: #999 approved. The body of `permission_matrix` for a new allowance no longer sends its own code (refused on purpose now). No other test, seed, demo script, e2e or document sends one. Row q999-10 added.
+- 2027-01-01 claude-backend: S3b server, steps 1 and 2 (s3w-1, s3w-6) built, no migration. Draft PR on top of #1004, waits for one reviewer.
