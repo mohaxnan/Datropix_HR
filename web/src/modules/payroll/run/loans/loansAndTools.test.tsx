@@ -134,8 +134,8 @@ describe('the loans after a tool was used', () => {
     const { user } = api.show();
     await api.row();
     const standard = heads();
-    await toggleColumns(user, 'قسط سلفة');
-    expect(heads()).toEqual(standard.filter((head) => head !== 'قسط سلفة'));
+    await toggleColumns(user, 'سلفة');
+    expect(heads()).toEqual(standard.filter((head) => head !== 'سلفة'));
     expect(screen.getByText(/^أخفيت بندًا واحدًا من الجدول/)).toBeInTheDocument();
     const before = slipOf(api).net_amount;
 
@@ -144,16 +144,16 @@ describe('the loans after a tool was used', () => {
     // The net on screen is of the last calculation: the way to a new one stands there, with or without the column.
     expect(await screen.findByRole('button', { name: 'أعد الحساب' })).toBeInTheDocument();
     expect(document.querySelector(`tr[data-employee="${api.person.id}"]`)).toHaveTextContent(formatSar(before));
-    await toggleColumns(user, 'قسط سلفة');
+    await toggleColumns(user, 'سلفة');
     expect(heads()).toEqual(standard);
-    expect((await api.row()).getByRole('button', { name: /\(قسط سلفة/ })).toHaveTextContent('500.00');
+    expect((await api.row()).getByRole('button', { name: /\(سلفة،/ })).toHaveTextContent('500.00');
 
-    await toggleColumns(user, 'قسط سلفة');
+    await toggleColumns(user, 'سلفة');
     await recalculate(user);
     await waitFor(() => expect(document.querySelector(`tr[data-employee="${api.person.id}"]`)).toHaveTextContent(formatSar(before + 50_000)));
     expect(screen.queryByRole('button', { name: 'أعد الحساب' })).toBeNull();
     // Still hidden, and still offered: others pay an installment.
-    expect((await customise(user)).getByRole('checkbox', { name: 'قسط سلفة' })).not.toBeChecked();
+    expect((await customise(user)).getByRole('checkbox', { name: 'سلفة' })).not.toBeChecked();
   });
 });
 
@@ -202,7 +202,7 @@ describe('a sent run', () => {
     const api = await setup({ prepare: ({ payroll }) => sendRun(payroll, payroll.runs.find((one) => one.month === NOW)!) });
     const { user } = api.show();
     await api.row();
-    await toggleColumns(user, 'قسط سلفة');
+    await toggleColumns(user, 'سلفة');
     await filterBy(user, 'لديهم إضافات أو خصومات هذا الشهر');
     expect(shownPeople()).toContain(api.person.id);
     const choices = await exportChoices(user);

@@ -20449,7 +20449,11 @@ export interface components {
             /** Format: uuid */
             employee_id: string;
             employment_kind?: components["schemas"]["EmploymentKind"] | null;
-            /** @description The last day of his employment, when it is recorded (T-0278 S10); null without one. */
+            /**
+             * @description The last day of his employment, when it is recorded (T-0278 S10); null without one. Only in the payslips of a run;
+             *     every other list sends null. One after the end of the run's month is sent only to a reader with company-wide
+             *     `people.employee.read`; for others it is null as well.
+             */
             end_date?: components["schemas"]["CivilDate"] | null;
             /** @description His name: the list of employees is read in pages, so a larger run must not depend on it. */
             full_name_ar?: string;
@@ -20460,10 +20464,13 @@ export interface components {
              */
             hire_date?: components["schemas"]["CivilDate"];
             /**
-             * @description Only in the payslips of a run, and only for a reader with company-wide `people.employee.read`, who sees the same in
-             *     the employee file (T-0278 S10); left out for everybody else, managers of a pay group included.
+             * @description Only in the payslips of a run, only when asked for (`with_identity`), and only for a reader with company-wide
+             *     `people.employee.read`, who sees the same in the employee file (T-0278 S10); left out for everybody else, managers of a
+             *     pay group included. Every such answer is recorded in the audit log, without the values.
              */
             identity?: components["schemas"]["PayslipEmployeeIdentity"] | null;
+            /** @description true: `identity` was asked for and may be seen, but what is stored could not be read, so it is left out. Else not sent. */
+            identity_unreadable?: boolean;
             /** @description The job title; null when none is set. */
             job_title_ar: string | null;
             job_title_en: string | null;
@@ -20670,7 +20677,8 @@ export interface components {
             employer_share: components["schemas"]["Money"];
             /**
              * @description The wage both shares are counted on: basic + housing within the bounds, for the days employed. Null when a payslip
-             *     calculated before T-0278 S10 does not show it (a part month, or a wage outside the bounds).
+             *     calculated before T-0278 S10 does not show it (a part month, a wage outside the bounds, or one whose rate is no
+             *     longer on file).
              */
             insurable_wage: components["schemas"]["Money"] | null;
             /** @description Both shares together. */
@@ -22973,7 +22981,10 @@ export interface components {
             additions: components["schemas"]["Money"];
             /** @description `fixed_pay` without the basic wage (BASIC, JOINER_DIFFERENCE_BASIC): the total allowances (T-0278 S10). Always sent. */
             allowances?: components["schemas"]["Money"];
-            /** @description What it costs the company: `net` + `employer` (T-0278 S10). Always sent. */
+            /**
+             * @description Earnings + additions − deductions + the employer's share, which is `net` + `employer` (T-0278 S10). The employee's own
+             *     social insurance share is among the deductions, so it is not in it although the company pays it over too. Always sent.
+             */
             cost?: components["schemas"]["Money"];
             /** @description Every deduction: the payslip's `deduction_amount`. */
             deductions: components["schemas"]["Money"];
@@ -39283,8 +39294,12 @@ export interface operations {
             query?: {
                 /** @description `page.next_cursor` of the previous page; omit for the first page. */
                 cursor?: string;
+                /** @description Only this person of the run. */
+                employee_id?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
+                /** @description true: also `identity` of each person, masked, for a reader who may see it. Such a read is recorded in the audit log. */
+                with_identity?: boolean;
             };
             header?: never;
             path: {

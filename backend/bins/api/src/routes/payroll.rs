@@ -24,7 +24,7 @@ use payroll::gosi::{GosiRate, GosiRateInput, GosiRateList};
 use payroll::history::PayHistory;
 use payroll::mudad::MudadCheck;
 use payroll::name_join::{EntryNameJoinInput, EntryNameJoinPreview, EntryNamesJoined};
-use payroll::payslips::{Payslip, PayslipPage, PayslipsPdfInput, RunComparison};
+use payroll::payslips::{Payslip, PayslipListing, PayslipPage, PayslipsPdfInput, RunComparison};
 use payroll::reopen::{PayrollRunReopenInput, ReopenedPayslipPage};
 use payroll::run_operations::{self, RunAction};
 use payroll::run_table::RunTableInput;
@@ -148,6 +148,10 @@ pub struct PayslipQuery {
     pub limit: Option<u32>,
     /// `page.next_cursor` of the previous page; omit for the first page.
     pub cursor: Option<String>,
+    /// true: also `identity` of each person, masked, for a reader who may see it. Such a read is recorded in the audit log.
+    pub with_identity: Option<bool>,
+    /// Only this person of the run.
+    pub employee_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -1118,13 +1122,19 @@ pub async fn join_company_entry_names(
 pub async fn list_payslips(
     State(state): State<AppState>,
     Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
     ApiPath(path): ApiPath<PayrollRunPath>,
     ApiQuery(query): ApiQuery<PayslipQuery>,
 ) -> Result<ApiJson<PayslipPage>, ApiError> {
     let page = PageRequest::new(query.limit, query.cursor)?;
+    let listing = PayslipListing {
+        with_identity: query.with_identity.unwrap_or(false),
+        employee_id: query.employee_id,
+    };
     let caller = caller(&state, principal);
+    let module = module(&state);
     Ok(ApiJson(
-        payroll::payslips::list(&module(&state), &caller, path.run_id, &page).await?,
+        payroll::payslips::list_as(&module, &caller, &meta, path.run_id, &page, listing).await?,
     ))
 }
 
