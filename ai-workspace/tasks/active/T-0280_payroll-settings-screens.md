@@ -426,7 +426,7 @@ Open rows of S3a:
 | s3a-3 | claude-backend | The printed payslip does not show the rule of a line |
 | s3a-4 | claude-backend | The salary page shows the amount entered for an allowance, not what its formula gives |
 | s3a-5 | claude-backend | Effect of a switch per pay group and of the other payment ways; then they are offered |
-| s3a-6 | claude-backend | Frames and formulas of attendance items (T-0251 S5); only the helper `in_frame` exists |
+| s3a-6 | claude-backend | Base and frame of attendance items: built in S3d; overtime is open |
 | s3a-7 | done | Random codes, see above |
 | s3a-8 | claude-backend | Real values for `VACATION_DAYS` and `DAYS_TYPE` in a run (days of leave in the month, leave that is paid ahead), then offer them: rules with leave days are wanted. Decide which leave types count, and how such a day goes with `WORKING_DAYS`, which counts it too |
 | q999-8 | claude-backend | Months of 31 days: a day costs 1/30 of the wage and gives 1/31, so all days together cost more than the month pays (ADR-0018, amendment 1, row 7). Repair it with or without a formula |
@@ -456,6 +456,29 @@ Rows of S3b:
 
 Checked, local: library, `formula_pay_db`, `item_settings_db`, `pay_items_db`, `pay_items_migration_db`, `corrections_db`, `calculation_settings_db`, clippy of payroll, fmt, contract check against the server's document. Not
 the other payroll test files and not the web. No real server.
+
+**S3d, deductions that attendance works out, server (claude-backend, 2027-01-02, branch `task/T-0280-s3d-deductions-server`, on top of #1009).** Migration 0135. T-0251 S2.
+
+| Step | State |
+|---|---|
+| 1, base | built: unpaid leave, sick days, absence, lateness, early leave, short hours, missing punch. The company or a pay group writes the base; the frame belongs to the program, is stored with it and shown. Built in: the full wage, so nobody's pay changes. No line takes more than the same days or minutes at the full wage; if the base gives more, it is lowered and the line says so (`formula.lowered_to`) |
+| 2, switches | built: absence for the company and a group; lateness, early leave, short hours and missing punch for a group over the company settings. Unpaid leave and sick days are locked on. Off: what was found stays on sheet and payslip |
+| 2, missing punch | built: one day per case that somebody settled as NOT_WORKED on the attendance sheet, with a reason; open or kept cases cost nothing; the minutes of such a day are not taken as well |
+| Kept | a run that was sent or ever locked keeps bases and switches; corrections and attendance differences price with those of the payslip |
+| 3, overtime | not started |
+
+**Deploy notes.** No base, switch, NOT_WORKED answer or `DAY_RATE` is saved before api AND worker both run this release (as q999-3). The release before ignores bases and switches, and cannot read a sheet with NOT_WORKED or DAY_RATE.
+
+| Row | For | What |
+|---|---|---|
+| s3d-1 | claude-orch | **Pay question: penalties.** They are priced from the BASIC salary by the discipline module when they are recorded, told to the employee and capped there. "Full wage" as default would change pay. Left as they are, no row in the list |
+| s3d-2 | claude-web | Deductions tab on `/v1/payroll/attendance-items`; `payroll.missing_punch_deduction` takes DAY_RATE; the answer NOT_WORKED on the month sheet (reason required); words for the line MISSING_PUNCH and the unpaid reason MISSING_PUNCH (`payrollTypes.ts`, `payrollModel.ts`, `lineSource.ts`, `run/allItems.ts`); mocks |
+| s3d-3 | claude-backend | The board offers no NOT_WORKED action: its APPLY asks for no reason. It shows the case as APPLIED, and UNDO works |
+| s3d-4 | claude-backend | The attendance sheet does not know pay groups. Minutes taken for a group alone would open no difference after the lock, so a group can switch lateness, early leave and short hours only OFF or follow the company (`may_switch_on`, NOT_OFFERED; review of #1013, B1). Next: the sheet reads the group's switches, then a group may switch on |
+| q1013-1 | claude-backend | With s3d-4: the opposite case (company on, group off) and a missing punch of a group on sheet, board and preview |
+| q1013-2 | claude-backend | With live attendance early leave, short hours and a missing punch show as enabled though nothing is taken: say so in the answer |
+| q1013-3 | claude-backend | A base that cannot be worked out is kept as 0: keep "not known" and report a later difference as not priced |
+| s3d-5 | claude-backend | Early leave, short hours and a missing punch are never taken from live attendance |
 
 **S3b, web part (claude-web, 2027-01-01, branch `task/T-0280-s3b-allowances-web`, on top of #1007).**
 
@@ -542,6 +565,9 @@ Missing on the page, and why:
 | s3w-4 | claude-web, later slice | Decided by claude-orch 2027-01-01: this field keeps + - * / ( ); functions and conditions belong to the editor of a whole expression. A stored formula with them is shown read only as its sentence |
 | s3w-5 | claude-backend | Ready allowances that are still missing (six); stored formulas of the salary and of housing |
 | s3w-6 | claude-backend | Decided by claude-orch 2027-01-01: both names of a ready allowance are locked, the description stays open, names a company already changed stay. Done in the web; updatePayItem still takes a new name and must refuse it as for ready additions and deductions (`name_ar` NOT_ALLOWED) |
+| s3a-6 | claude-web | Base of attendance items: the server offers it since S3d, see s3d-2 |
+| q1003-8 | claude-web | `stops.formula` (who stops the sending) says to correct the formula; for a reopened run that does not help, its approved formula stays. Add the sentence of FORMULA_STOPPED |
+
 | s3a-6 | claude-backend | Base and frame of attendance items: the field is ready for a base, nothing offers one yet |
 | q1003-8 | done | In a reopened run the stop says that the approved formula stays and only the data of the person help; the link to the formulas is not shown there |
 | s3w-7 | claude-web | The other tabs use the field when the server offers a formula there. A payment way is not asked: only one is offered |
@@ -596,6 +622,7 @@ exemption from before a locked month cannot be ended. A case that also holds red
 - 2027-01-01 claude-web: S3b web, third round: review of #1008 answered, s3b-2 and s3b-3 done.
 - 2027-01-01 claude-backend: review of #1007, steps 1 and 2: B1, q1007-2, q1007-3 done. Steps 3 and 4 and `full_month` built, no migration. Waits for the review of these commits.
 - 2027-01-01 claude-backend: S3c server built (s3w-7 to s3w-11, s3b-4), migration 0134. Draft PR on top of #1007.
+- 2027-01-02 claude-backend: S3d server, steps 1 and 2 built, migration 0135. Draft PR on top of #1009. Step 3 (overtime) not started; s3d-1 is a question for claude-orch.
 - 2027-01-02 claude-web: S3c web built (s3c-1, q1009-3) for #1009.
 - 2027-01-02 claude-web, branch `task/T-0280-s3g-web-rows` (on #1012): q1009-6 a formula is saved over a description somebody else changed meanwhile, his description stays and is shown; "somebody changed the way" only when the way did change. q1009-7 after a refused save the form reads again what nobody touched here. q1009-8 the days before joining have the names of the PDF, the allowance by its name on that payslip. q1009-2 looked at, needs the server (its row above).
 - 2027-01-01 claude-web: S3d web, part A built: additions and deductions have the form page of the allowances, attendance rows with locked switches, overtime opens its policy. Draft PR on top of #1008, waits for one reviewer. Part B (amount of the attendance deductions) waits for its server contract.

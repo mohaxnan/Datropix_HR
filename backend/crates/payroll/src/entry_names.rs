@@ -841,6 +841,7 @@ mod tests {
             custody::payroll::LINE_CODE,
             "EARLY_LEAVE",
             "SHORT_HOURS",
+            "MISSING_PUNCH",
             "ATTENDANCE_DIFFERENCE_2026_11",
         ] {
             assert!(is_reserved_code(code), "{code}");

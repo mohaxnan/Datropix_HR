@@ -699,7 +699,7 @@ pub const SETTINGS: &[SettingDef] = &[
         group: SettingGroup::Attendance,
         value_type: ValueType::String,
         default: || json!("UNSET"),
-        check: |v| one_of(v, &["UNSET", "NONE"]),
+        check: |v| one_of(v, &["UNSET", "NONE", "DAY_RATE"]),
     },
     SettingDef {
         key: SHEET_OPEN_EXCEPTIONS,
@@ -1628,7 +1628,7 @@ pub enum SheetAttendanceSource {
     None,
 }
 
-/// What happens to minutes not worked.
+/// What happens to minutes not worked, or to a day with a missing punch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -1638,6 +1638,8 @@ pub enum SheetDeductionRule {
     None,
     /// The wage of the minutes.
     MinuteRate,
+    /// Missing punch only: the wage of a day that somebody settled as not worked (T-0280).
+    DayRate,
 }
 
 /// Open exceptions when the sheet is confirmed ([`SHEET_OPEN_EXCEPTIONS`]).
@@ -1692,6 +1694,8 @@ fn sheet_policy_of(get: impl Fn(&str) -> Value) -> SheetPolicy {
     let rule = |key: &str| {
         if is(key, "MINUTE_RATE") {
             SheetDeductionRule::MinuteRate
+        } else if is(key, "DAY_RATE") {
+            SheetDeductionRule::DayRate
         } else if is(key, "NONE") {
             SheetDeductionRule::None
         } else {
@@ -2876,7 +2880,7 @@ mod tests {
 
     #[test]
     fn value_checks() {
-        let cases: [(&str, Value, Result<(), &str>); 86] = [
+        let cases: [(&str, Value, Result<(), &str>); 88] = [
             (LEAVE_HALF_DAY_ENABLED, json!(true), Ok(())),
             (LEAVE_HALF_DAY_ENABLED, json!("on"), Err("INVALID_VALUE")),
             (LEAVE_REQUEST_MAX_PAST_DAYS, json!(-1), Ok(())),
@@ -2959,7 +2963,9 @@ mod tests {
             (SHORT_HOURS_DEDUCTION, json!("NONE"), Ok(())),
             (SHORT_HOURS_DEDUCTION, json!(1), Err("INVALID_VALUE")),
             (MISSING_PUNCH_DEDUCTION, json!("NONE"), Ok(())),
-            // No deducting value for a missing punch (decision D8).
+            // A day somebody settled as not worked, never minutes (T-0280).
+            (MISSING_PUNCH_DEDUCTION, json!("DAY_RATE"), Ok(())),
+            (LATE_DEDUCTION, json!("DAY_RATE"), Err("INVALID_VALUE")),
             (
                 MISSING_PUNCH_DEDUCTION,
                 json!("MINUTE_RATE"),

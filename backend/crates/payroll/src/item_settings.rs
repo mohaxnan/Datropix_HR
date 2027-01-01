@@ -50,7 +50,7 @@ pub const ITEM_SETTING_UPDATED: Action = Action::new("payroll.pay_item_setting.u
 /// 400 detail code: a value that cannot be chosen (yet). See the module text.
 pub const NOT_OFFERED: &str = "NOT_OFFERED";
 /// 409 detail code (field `stopped` or `code`): a formula in force names the item. One more detail for each: field
-/// `formula_of:<code of the allowance>`, code `COMPANY` or the id of the pay group.
+/// `formula_of:<code of the allowance, or of the line for days and hours taken off>`, code `COMPANY` or the id of the pay group.
 pub const IN_FORMULA: &str = "IN_FORMULA";
 
 /// How an addition, an allowance or a deduction reaches the employee.
@@ -247,12 +247,12 @@ const OF_AN_ALLOWANCE: [Variable; 7] = [
 
 /// The row of one scope.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct Stated {
-    version: i32,
-    enabled: Option<bool>,
+pub(crate) struct Stated {
+    pub version: i32,
+    pub enabled: Option<bool>,
     payment_way: Option<PaymentWay>,
     calculation: Option<PayItemCalculation>,
-    formula: Option<Vec<Part>>,
+    pub formula: Option<Vec<Part>>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -288,7 +288,7 @@ impl Stated {
 }
 
 /// What the company and `pay_group_id` state about one item.
-async fn read(
+pub(crate) async fn read(
     tx: &mut TenantTx,
     kind: PayItemKind,
     code: &str,
@@ -382,11 +382,17 @@ fn answer(
 }
 
 /// Every allowance with its names, and whether it is in use.
-async fn allowances(module: &Payroll, tx: &mut TenantTx) -> Result<Vec<PayItem>, AppError> {
+pub(crate) async fn allowances(
+    module: &Payroll,
+    tx: &mut TenantTx,
+) -> Result<Vec<PayItem>, AppError> {
     pay_items::items_of(module, tx, PayItemKind::Allowance).await
 }
 
-fn names_of(allowances: &[PayItem]) -> BTreeMap<String, ItemName> {
+/// Code → name.
+pub(crate) type Names = BTreeMap<String, ItemName>;
+
+pub(crate) fn names_of(allowances: &[PayItem]) -> Names {
     allowances
         .iter()
         .map(|item| {
@@ -400,21 +406,30 @@ fn names_of(allowances: &[PayItem]) -> BTreeMap<String, ItemName> {
         .collect()
 }
 
-/// What a formula of `own` may name. The basic salary is a variable, so there is one way to name it.
+/// What a formula of `own` may name.
 fn vocabulary(allowances: &[PayItem], own: &str) -> Vocabulary {
     Vocabulary {
         variables: OF_AN_ALLOWANCE.to_vec(),
-        items: allowances
-            .iter()
-            .filter(|item| item.code != "BASIC")
-            .map(|item| (item.code.clone(), item.stopped_at.is_none()))
-            .collect(),
+        items: items_in_use(allowances),
         own: own.to_owned(),
     }
 }
 
+/// The allowances a formula can name, and whether each is in use. The basic salary is a variable, so there is one way to name
+/// it.
+pub(crate) fn items_in_use(allowances: &[PayItem]) -> BTreeMap<String, bool> {
+    allowances
+        .iter()
+        .filter(|item| item.code != "BASIC")
+        .map(|item| (item.code.clone(), item.stopped_at.is_none()))
+        .collect()
+}
+
 /// 404 for a pay group the company does not have.
-async fn known_group(tx: &mut TenantTx, pay_group_id: Option<Uuid>) -> Result<(), AppError> {
+pub(crate) async fn known_group(
+    tx: &mut TenantTx,
+    pay_group_id: Option<Uuid>,
+) -> Result<(), AppError> {
     let Some(id) = pay_group_id else {
         return Ok(());
     };
@@ -471,9 +486,20 @@ pub async fn words(
     refuse_without_formula(&item)?;
     let allowances = allowances(module, &mut tx).await?;
     tx.commit().await?;
+    Ok(words_of(&OF_AN_ALLOWANCE, allowances, code, Limits::WHOLE))
+}
+
+/// `variables` and the allowances in use in words, without `own`.
+pub(crate) fn words_of(
+    variables: &[Variable],
+    allowances: Vec<PayItem>,
+    own: &str,
+    limits: Limits,
+) -> FormulaWords {
     let text = |(ar, en): (&str, &str)| (ar.to_owned(), en.to_owned());
-    let variables = OF_AN_ALLOWANCE
-        .into_iter()
+    let variables = variables
+        .iter()
+        .copied()
         .map(|variable| {
             let (name_ar, name_en) = text(variable.names());
             let texts = if variable == Variable::DaysType {
@@ -502,22 +528,22 @@ pub async fn words(
             }
         })
         .collect();
-    let known = vocabulary(&allowances, code);
+    let in_use = items_in_use(&allowances);
     let items = allowances
         .into_iter()
-        .filter(|item| item.code != code && known.items.get(&item.code) == Some(&true))
+        .filter(|item| item.code != own && in_use.get(&item.code) == Some(&true))
         .map(|item| FormulaItem {
             name_en: item.name_en.unwrap_or_else(|| item.name_ar.clone()),
             name_ar: item.name_ar,
             code: item.code,
         })
         .collect();
-    Ok(FormulaWords {
+    FormulaWords {
         variables,
         items,
-        max_parts: Limits::WHOLE.parts,
-        max_depth: Limits::WHOLE.depth,
-    })
+        max_parts: limits.parts,
+        max_depth: limits.depth,
+    }
 }
 
 fn refuse_without_formula(item: &PayItem) -> Result<(), AppError> {
@@ -586,6 +612,16 @@ pub async fn check(
         problems,
         sentence: sentence(said, code, &names_of(&allowances)),
     })
+}
+
+impl FormulaCheck {
+    pub(crate) fn of(problems: &[Problem], sentence: Sentence) -> Self {
+        FormulaCheck {
+            valid: problems.is_empty(),
+            problems: problems.iter().map(|p| in_words(p, Vec::new())).collect(),
+            sentence,
+        }
+    }
 }
 
 fn in_words(problem: &Problem, items: Vec<String>) -> FormulaProblem {
@@ -671,8 +707,10 @@ pub async fn set(
     let allowances = allowances(module, &mut tx).await?;
     if let Some(parts) = &input.formula {
         let known = vocabulary(&allowances, code);
-        Formula::read(parts, Limits::WHOLE, Some(&known))
-            .map_err(|problems| AppError::validation(problems.iter().map(as_detail).collect()))?;
+        Formula::read(parts, Limits::WHOLE, Some(&known)).map_err(|problems| {
+            let detail = |problem: &Problem| as_detail("formula", problem);
+            AppError::validation(problems.iter().map(detail).collect())
+        })?;
     }
     let names = names_of(&allowances);
     let was = answer(&item, pay_group_id, &before, &names);
@@ -696,7 +734,7 @@ pub async fn set(
         }
         write(&mut tx, (kind, code), pay_group_id, input).await?;
         if moved {
-            mark_runs(&mut tx, code, pay_group_id).await?;
+            mark_runs(&mut tx, (kind, code), pay_group_id, false).await?;
         }
     }
     let after = read(&mut tx, kind, code, pay_group_id).await?;
@@ -708,10 +746,11 @@ pub async fn set(
     Ok(now)
 }
 
-fn as_detail(problem: &Problem) -> FieldError {
+/// `field`, or `field.<place of the part>`.
+pub(crate) fn as_detail(field: &str, problem: &Problem) -> FieldError {
     let field = problem
         .at
-        .map_or_else(|| "formula".to_owned(), |at| format!("formula.{at}"));
+        .map_or_else(|| field.to_owned(), |at| format!("{field}.{at}"));
     field_error(field, problem.code.code())
 }
 
@@ -808,30 +847,33 @@ async fn write(
 }
 
 /// Marks the calculated runs the change reaches: not a run that was ever locked, which keeps its formulas, and for a change
-/// of the company not the runs of a group with a way of its own.
-async fn mark_runs(
+/// of the company not the runs of a group with a way of its own, unless the change is about more than that (`every_group`).
+pub(crate) async fn mark_runs(
     tx: &mut TenantTx,
-    code: &str,
+    (kind, code): (PayItemKind, &str),
     pay_group_id: Option<Uuid>,
+    every_group: bool,
 ) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE payroll_runs r SET needs_recalculation = true \
          WHERE r.tenant_id = $1 AND r.status = 'CALCULATED' AND NOT r.needs_recalculation AND r.reopen_count = 0 \
            AND ($2::uuid IS NULL OR r.pay_group_id = $2) \
-           AND ($2::uuid IS NOT NULL OR NOT EXISTS ( \
+           AND ($2::uuid IS NOT NULL OR $5 OR NOT EXISTS ( \
                SELECT 1 FROM payroll_item_settings s WHERE s.tenant_id = r.tenant_id AND s.pay_group_id = r.pay_group_id \
-                 AND s.item_kind = 'ALLOWANCE' AND s.item_code = $3 AND s.calculation IS NOT NULL))",
+                 AND s.item_kind = $4 AND s.item_code = $3 AND s.calculation IS NOT NULL))",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(pay_group_id)
     .bind(code)
+    .bind(kind.as_db())
+    .bind(every_group)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("mark runs for recalculation"))?;
     Ok(())
 }
 
-/// 409 [`IN_FORMULA`] while a formula of another item names this allowance. `field`: what the caller tried.
+/// 409 [`IN_FORMULA`] while a formula of another item, or what a day or an hour taken off is priced from, names this allowance. `field`: what the caller tried.
 pub(crate) async fn refuse_in_formula(
     tx: &mut TenantTx,
     item: &PayItem,
@@ -840,9 +882,10 @@ pub(crate) async fn refuse_in_formula(
     if item.kind != PayItemKind::Allowance {
         return Ok(());
     }
-    let users: Vec<FieldError> = item_rules::stated(tx)
-        .await?
+    let of_allowances = item_rules::stated(tx).await?;
+    let users: Vec<FieldError> = of_allowances
         .into_iter()
+        .chain(item_rules::stated_bases(tx).await?)
         .filter(|((_, code), formula)| {
             let names_it = |part: &Part| matches!(part, Part::Item { code } if *code == item.code);
             *code != item.code && formula.iter().flatten().any(names_it)
@@ -864,6 +907,26 @@ pub(crate) async fn refuse_in_formula(
     Err(error)
 }
 
+/// The id of the row of one scope.
+pub(crate) async fn row_id(
+    tx: &mut TenantTx,
+    kind: PayItemKind,
+    code: &str,
+    pay_group_id: Option<Uuid>,
+) -> Result<Uuid, AppError> {
+    sqlx::query_scalar(
+        "SELECT id FROM payroll_item_settings \
+         WHERE tenant_id = $1 AND item_kind = $2 AND item_code = $3 AND pay_group_id IS NOT DISTINCT FROM $4",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(kind.as_db())
+    .bind(code)
+    .bind(pay_group_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("find the setting of a pay item"))
+}
+
 async fn record(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
@@ -871,17 +934,7 @@ async fn record(
     before: &PayItemSetting,
     after: &PayItemSetting,
 ) -> Result<(), AppError> {
-    let id: Uuid = sqlx::query_scalar(
-        "SELECT id FROM payroll_item_settings \
-         WHERE tenant_id = $1 AND item_kind = $2 AND item_code = $3 AND pay_group_id IS NOT DISTINCT FROM $4",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(after.kind.as_db())
-    .bind(&after.code)
-    .bind(after.pay_group_id)
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(query_failed("find the setting of a pay item"))?;
+    let id = row_id(tx, after.kind, &after.code, after.pay_group_id).await?;
     // The rule as people read it, beside the parts: the names of the items may change later.
     let shown = |setting: &PayItemSetting| {
         json!({

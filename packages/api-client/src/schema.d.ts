@@ -3920,6 +3920,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/attendance-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The deductions attendance and leave work out, for the company or one pay group (T-0280): what a day or an hour of each
+         *     is priced from, whether it is taken, and which of it is inherited. Always all of them. Needs `payroll.run.read`. 404 unknown pay group.
+         */
+        get: operations["listAttendanceItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/attendance-items/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description What the company, or one pay group, states about the item from now on; it replaces what was stated. The company writes
+         *     the base only, the frame around it stays. Needs `payroll.component.manage`. 404 unknown item or pay group. 400 `enabled`
+         *     NOT_OFFERED; `base` or `base.<place of the part>` with a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
+         *     reaches have to be calculated again; a run that was sent, or was ever locked, keeps what it was calculated with.
+         *     Audited.
+         */
+        put: operations["setAttendanceItem"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/attendance-items/{code}/base-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Looks at a base without saving it: every problem with its place in `base`, and the whole formula with it in words.
+         *     Needs `payroll.component.manage`. 404 unknown item.
+         */
+        post: operations["checkAttendanceItemBase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/calculation-settings": {
         parameters: {
             query?: never;
@@ -8214,7 +8277,8 @@ export interface paths {
          *     `leave.half_day_enabled` true | false (default: whole days only; with true, a leave type whose
          *     `half_day_allowed` is true takes a request for the first or second half of one work day; T-0253. Until
          *     attendance and payroll read the half, true is refused: 400 `changes[i].value` HALF_DAY_NEEDS_S2) ·
-         *     `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
+         *     `payroll.missing_punch_deduction` `UNSET` | `NONE` | `DAY_RATE` (the day, only when it was settled as NOT_WORKED on the
+         *     attendance sheet; T-0280) · `payroll.attendance_difference_recovery`
          *     `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_review_by_chain` `false`
          *     (default) | `true` (confirming a monthly sheet sends it to the company's approval chain; pay reads it as
          *     confirmed once the chain approved, T-0244 S6) · `time.sheet_close_day` `MONTH_END`
@@ -10411,8 +10475,85 @@ export interface components {
             /** @description The half starts on the day after this date (the second half of a night shift). */
             starts_next_day: boolean;
         };
+        /** @description A deduction that attendance or leave works out, for the company or for one pay group. */
+        AttendanceItem: {
+            /**
+             * @description What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in full
+             *     wage.
+             */
+            base: components["schemas"]["FormulaPart"][];
+            /** @description Not stated here: a pay group follows the company, the company the built-in base. */
+            base_inherited: boolean;
+            /**
+             * @description The code of its payslip line: UNPAID_LEAVE, SICK_LEAVE_REDUCED, ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or
+             *     MISSING_PUNCH. Of a missing punch only the days that somebody settled as not worked on the attendance sheet are taken;
+             *     every other one costs nothing.
+             */
+            code: string;
+            /** @description It is deducted. False: what attendance finds stays on the sheet, and no line takes it. */
+            enabled: boolean;
+            /** @description Not stated here: a pay group follows the company, the company the built-in value. */
+            enabled_inherited: boolean;
+            /** @description The whole formula, the base in its frame. Nobody is charged more than the same days or minutes at the full wage. */
+            formula: components["schemas"]["ItemFormula"];
+            /**
+             * @description `enabled` can be sent here. Never for unpaid leave and sick days. Of the minutes and of a missing punch the company's switch is a company
+             *     setting: `setting_key`.
+             */
+            may_switch: boolean;
+            /**
+             * @description `enabled: true` can be sent here as well. False with `may_switch`: a pay group can only send false, or null to follow the
+             *     company. So it is for LATE, EARLY_LEAVE and SHORT_HOURS: the attendance sheet counts minutes by the company's switch.
+             */
+            may_switch_on: boolean;
+            name_ar: string;
+            name_en: string;
+            /**
+             * Format: uuid
+             * @description Null: the company.
+             */
+            pay_group_id: string | null;
+            /**
+             * @description Only for LATE, EARLY_LEAVE, SHORT_HOURS and MISSING_PUNCH: the key of the company setting that is the company's switch, changed like every
+             *     setting. A month whose attendance sheet is confirmed keeps the value of that time, unless the pay group states its own.
+             *     Early leave, short hours and a missing punch are only ever taken from a confirmed or open sheet, never from live
+             *     attendance.
+             */
+            setting_key: string | null;
+            /**
+             * Format: int32
+             * @description Sent back as `expected_version`. 0: nothing is stated here yet.
+             */
+            version: number;
+        };
+        /** @description A base to look at without saving it. */
+        AttendanceItemCheckInput: {
+            base: components["schemas"]["FormulaPart"][];
+        };
+        /** @description What the company or the pay group states about the item from now on. It replaces what was stated. */
+        AttendanceItemInput: {
+            /** @description At most 60 parts. Null or left out: not stated here, so the base of the company, or the full wage, is in force. */
+            base?: components["schemas"]["FormulaPart"][] | null;
+            /** @description Null or left out: not stated here. NOT_OFFERED where `may_switch` is false, and true where `may_switch_on` is. */
+            enabled?: boolean | null;
+            /**
+             * Format: int32
+             * @description The `version` that was read.
+             */
+            expected_version: number;
+        };
+        AttendanceItemList: {
+            /** @description What a base may be made of: the same for every item. */
+            base_words: components["schemas"]["FormulaWords"];
+            /** @description Always all of them, in the order to show them. */
+            items: components["schemas"]["AttendanceItem"][];
+        };
         /** @description The wages of a full month and the length of the day, as the calculation used them. */
         AttendanceRates: {
+            /** @description What a day or an hour of an item is priced from when it is not `days_wage` or `monthly_wage`, by the code of its line: ABSENCE, UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, MISSING_PUNCH (T-0280). Not sent when there is none. */
+            bases?: {
+                [key: string]: components["schemas"]["ItemBase"];
+            };
             /**
              * Format: int64
              * @description Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is less than `monthly_wage`: in a month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280). Not sent otherwise.
@@ -10434,6 +10575,10 @@ export interface components {
              * @description The part of the hourly basic wage paid on top for overtime, from his overtime policy (T-0237); 5000 = 50 %, also for payslips calculated before policies existed.
              */
             overtime_premium_bp?: number;
+            /** @description ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or MISSING_PUNCH → taken or not, where payroll states it over the policy of the attendance sheet (T-0280). Not sent when it states nothing. */
+            switches?: {
+                [key: string]: boolean;
+            };
             /** Format: int64 */
             weekly_hours: number;
             /** Format: int64 */
@@ -15678,6 +15823,12 @@ export interface components {
             role_codes: string[];
             state: components["schemas"]["InviteState"];
         };
+        /** @description What one person's day or hour of an item is priced from. */
+        ItemBase: {
+            /** @description The base for a full month, in riyals and exact: a whole number, or a fraction such as `10000/3`. */
+            monthly: string;
+            rule: components["schemas"]["LineFormula"];
+        };
         /** @description A formula with its rule in words. */
         ItemFormula: {
             parts: components["schemas"]["FormulaPart"][];
@@ -17118,6 +17269,12 @@ export interface components {
         };
         /** @description How a line came about: the rule and the values used. */
         LineFormula: {
+            /**
+             * Format: int64
+             * @description Halalas. Only with a deduction, when the formula gives more than the law allows for the same days or minutes (those at
+             *     the full wage): what the law allows, which is the amount of the line. Not sent otherwise.
+             */
+            lowered_to?: number | null;
             /**
              * Format: int64
              * @description Halalas. Only with housing, when the formula gives less than the contract does for the days of this month: what the
@@ -19745,7 +19902,7 @@ export interface components {
              *     JOINER_DIFFERENCE_ALLOWANCE (the days before joining, one line for the basic salary and one for each
              *     allowance, `of_code` says which; only in a run whose `day_rules.joiner_difference` is OWN_LINES, T-0278 S7),
              *     OVERTIME, ABSENCE,
-             *     UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, ATTENDANCE_DIFFERENCE_yyyy_mm (a day of
+             *     UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, MISSING_PUNCH, ATTENDANCE_DIFFERENCE_yyyy_mm (a day of
              *     that month changed after its sheet was confirmed; its name carries the month, T-0149), GOSI_EMPLOYEE,
              *     GOSI_EMPLOYER, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED,
              *     CORRECTION_DEDUCTED (the difference of a corrected earlier payslip, one line per correction, T-0203),
@@ -24914,6 +25071,8 @@ export interface components {
             /** @description The late, early-leave and short minutes are not deducted. */
             minutes_waived: boolean;
             missing_punch: boolean;
+            /** @description PRESENT with a missing punch: somebody settled that he did not work that day (T-0280). It costs the day only where a missing punch is deducted. Always sent. */
+            missing_punch_not_worked?: boolean;
             /** Format: int64 */
             overtime_accepted_minutes: number;
             /** Format: int64 */
@@ -24948,10 +25107,10 @@ export interface components {
             reason: string | null;
         };
         /**
-         * @description ABSENCE and LEAVE_PENDING rows take CONFIRMED or EXCUSED; MISSING_PUNCH takes KEPT; OVERTIME takes ACCEPTED or REFUSED; NO_PATTERN takes NOT_A_WORK_DAY; POLICY takes WAIVED. CORRECTION_PENDING is decided in its approval request.
+         * @description ABSENCE and LEAVE_PENDING rows take CONFIRMED or EXCUSED; MISSING_PUNCH takes KEPT or NOT_WORKED (he did not work that day, T-0280; a reason is required; NOT_APPLICABLE unless the day is PRESENT without a leave); OVERTIME takes ACCEPTED or REFUSED; NO_PATTERN takes NOT_A_WORK_DAY; POLICY takes WAIVED. CORRECTION_PENDING is decided in its approval request.
          * @enum {string}
          */
-        SheetDecisionCode: "CONFIRMED" | "EXCUSED" | "KEPT" | "ACCEPTED" | "REFUSED" | "NOT_A_WORK_DAY" | "WAIVED";
+        SheetDecisionCode: "CONFIRMED" | "EXCUSED" | "KEPT" | "NOT_WORKED" | "ACCEPTED" | "REFUSED" | "NOT_A_WORK_DAY" | "WAIVED";
         /** @description One decision. */
         SheetDecisionInput: {
             /**
@@ -25002,10 +25161,10 @@ export interface components {
             saved: number;
         };
         /**
-         * @description UNSET = the company has not chosen (deducts nothing); NONE = no deduction; MINUTE_RATE = the wage of the minutes.
+         * @description UNSET = the company has not chosen (deducts nothing); NONE = no deduction; MINUTE_RATE = the wage of the minutes; DAY_RATE = missing punch only, the wage of a day that was settled as not worked (T-0280).
          * @enum {string}
          */
-        SheetDeductionRule: "UNSET" | "NONE" | "MINUTE_RATE";
+        SheetDeductionRule: "UNSET" | "NONE" | "MINUTE_RATE" | "DAY_RATE";
         /** @description A day that changed after its sheet was confirmed. */
         SheetDifference: {
             /** @description ADDED only (`YYYY-MM`). */
@@ -25363,7 +25522,7 @@ export interface components {
              * @description Late minutes of a day are rounded down to this step; 0 = not rounded.
              */
             late_rounding_minutes: number;
-            /** @description UNSET or NONE. */
+            /** @description UNSET, NONE or DAY_RATE. */
             missing_punch_deduction: components["schemas"]["SheetDeductionRule"];
             open_exceptions: components["schemas"]["SheetOpenExceptionsRule"];
             short_hours_deduction: components["schemas"]["SheetDeductionRule"];
@@ -27144,11 +27303,12 @@ export interface components {
          * @description Why days of the month are not paid, or not paid in full: JOINED = days before the employee joined in
          *     this month; LEFT = days after he left in this month; NOT_EMPLOYED = days outside the employment of a
          *     payslip calculated before T-0198d, which did not keep whether he joined or left; NO_CONTRACT = no
-         *     contract covers the month, the payslip pays nothing; ABSENCE; UNPAID_LEAVE; SICK_LEAVE = sick days
+         *     contract covers the month, the payslip pays nothing; ABSENCE; MISSING_PUNCH = days with a missing punch
+         *     that were settled as not worked (T-0280); UNPAID_LEAVE; SICK_LEAVE = sick days
          *     below full pay (Art. 117), one entry per tier.
          * @enum {string}
          */
-        UnpaidReason: "JOINED" | "LEFT" | "NOT_EMPLOYED" | "NO_CONTRACT" | "ABSENCE" | "UNPAID_LEAVE" | "SICK_LEAVE";
+        UnpaidReason: "JOINED" | "LEFT" | "NOT_EMPLOYED" | "NO_CONTRACT" | "ABSENCE" | "MISSING_PUNCH" | "UNPAID_LEAVE" | "SICK_LEAVE";
         /**
          * @description Something attendance counted that changed no pay.
          * @enum {string}
@@ -37051,6 +37211,113 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayslipFilePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listAttendanceItems: {
+        parameters: {
+            query?: {
+                /** @description What is set for this pay group. Left out: for the company. */
+                pay_group_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What is in force there, and which of it is inherited. Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttendanceItemList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setAttendanceItem: {
+        parameters: {
+            query?: {
+                /** @description What is set for this pay group. Left out: for the company. */
+                pay_group_id?: string;
+            };
+            header?: never;
+            path: {
+                /** @description `code` of the item. */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttendanceItemInput"];
+            };
+        };
+        responses: {
+            /** @description What is in force now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttendanceItem"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    checkAttendanceItemBase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `code` of the item. */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttendanceItemCheckInput"];
+            };
+        };
+        responses: {
+            /** @description Every problem of the base, each placed in `base`, and the whole formula in words. Nothing is saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormulaCheck"];
                 };
             };
             /** @description Any error, in the standard error format. */

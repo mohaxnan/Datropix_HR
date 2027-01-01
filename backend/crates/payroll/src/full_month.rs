@@ -104,6 +104,7 @@ pub async fn full_month_pay(
             other: contract.other_allowances,
             recurring: entered.remove(&employee.id).unwrap_or_default(),
             by_formula: BTreeMap::new(),
+            bases: BTreeMap::new(),
             days_wage: None,
             weekly_hours: i64::from(contract.weekly_hours),
             work_days_per_week: work_days
@@ -111,6 +112,7 @@ pub async fn full_month_pay(
                 .copied()
                 .unwrap_or(company_work_days),
             absent_days: 0,
+            not_worked_days: 0,
             late_minutes: 0,
             unpaid_leave_days: 0,
             days_x100: None,
