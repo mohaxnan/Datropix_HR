@@ -29,3 +29,5 @@ Answers the issue `2027-01-01_eos-wage-leaves-out-company-allowances.md` (on the
 - Traps: the formulas in force when it is calculated count, there is no history of them; `payroll::full_month` is the one place.
 - Open questions: rows s4a-1 to s4a-6 in the card.
 - S4b (`task/T-0280-s4b-eos-rows`): rows q1006-3, -4, -8, -9 and s3w-12; the open rows are in card T-0280 under S4b.
+- S4c (2027-01-02, `task/T-0280-s4c-loan-policy-entity`, PR #1019, migration 0137 signed): loan policy and types of loan per legal entity. The review rows are in; next is the re-check of the
+  difference and the web part (row s4c-1). First open `backend/crates/loans/src/entity_policy.rs` and `types.rs`.

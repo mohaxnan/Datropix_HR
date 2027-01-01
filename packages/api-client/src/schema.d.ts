@@ -2994,6 +2994,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/loan-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The part of the loan policy that a legal entity can have of its own (T-0280): the largest loan as a number of wages, the
+         *     wage that number counts, one open loan or several. With `legal_entity_id` the values its employees are checked with and
+         *     which of them follow the company; without it the company's, which are changed as the settings `loans.max_wage_multiple`,
+         *     `loans.wage_basis` and `loans.one_active`. Every other rule of the policy is the company's. Needs
+         *     `loans.loan.manage` (for the company, or for this legal entity), `platform.settings.read` or `platform.settings.update`.
+         *     404 unknown entity.
+         */
+        get: operations["getLoanPolicy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loan-policy/legal-entities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The legal entities whose loan settings the caller may read, for the picker (T-0280): all of them for who may read the
+         *     company's, else those he holds `loans.loan.manage` for. `may_change` says which he may change. 403 when there is none.
+         */
+        get: operations["listLoanPolicyEntities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loan-policy/legal-entities/{legal_entity_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description What one legal entity states of the loan policy (T-0280); what is null or left out follows the company. New requests of
+         *     its employees read it from the next moment on; a loan that was asked for keeps its terms, also when the employee moves to
+         *     another entity. Needs `loans.loan.manage`, for the company or for this legal entity, or `platform.settings.update`. 404
+         *     unknown entity; 400 `max_wage_multiple` OUT_OF_RANGE (1 to 25; "no limit" is only the company's); 409 `expected_version`
+         *     STALE_VERSION. Audited.
+         */
+        put: operations["setLegalEntityLoanPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/loan-types": {
         parameters: {
             query?: never;
@@ -3007,6 +3074,14 @@ export interface paths {
          *     `loans.loan.request_on_behalf`), see one (`loans.loan.read`) or read the loan settings; 403 for others.
          *     `may_change` says whether the caller may change them, as the loan policy: `loans.loan.manage` or
          *     `platform.settings.update`. Offer for a new request only what is `offered`.
+         *     Per legal entity (T-0280), `of_entity` says what it states itself, and `may_change` is about that. Send one of two, both
+         *     together are 400 `employee_id` NOT_ALLOWED:
+         *     `employee_id`, for the request of that employee: the types as his legal entity has them. Needs
+         *     `loans.loan.request_on_behalf` on him, for oneself `loans.loan.request`; 404 unknown employee.
+         *     `legal_entity_id`, for the settings of an entity: for who may read its loan settings, whose grant of `loans.loan.read` or
+         *     `loans.loan.request_on_behalf` covers the whole entity, and who works in it; 403 for others, also who has only a team in
+         *     it; 404 unknown entity.
+         *     Without both: the company's list, or that of his own legal entity for who may not read the company's loan settings.
          */
         get: operations["listLoanTypes"];
         put?: never;
@@ -3049,6 +3124,31 @@ export interface paths {
          *     404 unknown type; 400 and 409 as createLoanType; 409 `expected_version` STALE_VERSION. Audited.
          */
         patch: operations["updateLoanType"];
+        trace?: never;
+    };
+    "/v1/loan-types/{loan_type_id}/legal-entities/{legal_entity_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description What one legal entity states of a type of loan (T-0280): on or off, and the ways of payout. What it states wins over the
+         *     company's type; what is null or left out follows it. All null: as if it was never edited. `stopped: false` keeps the
+         *     type in use in this entity also when the company's is off; an ADVANCE stays held back while `loans.advance_enabled` is
+         *     off. New requests of employees of the entity read it; no loan that was asked for changes. Needs `loans.loan.manage`, for
+         *     the company or for this legal entity, or `platform.settings.update`. 404 unknown type or entity; 400 `payout_ways`
+         *     REQUIRED (an empty list), `default_payout` NOT_ALLOWED (not one of the ways, or sent without them); 409
+         *     `expected_version` STALE_VERSION (`of_entity.version`, 0 when never edited). Audited.
+         */
+        put: operations["setLegalEntityLoanType"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/loans": {
@@ -5608,6 +5708,70 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["createTrialPayrollRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/trip-cities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTripCities"];
+        put?: never;
+        post: operations["createTripCity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/trip-policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTripPolicies"];
+        put?: never;
+        post: operations["createTripPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/trip-policies/{policy_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getTripPolicy"];
+        put: operations["replaceTripPolicy"];
+        post?: never;
+        delete: operations["deleteTripPolicy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/trip-policies/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTripPolicyCandidates"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -17535,6 +17699,21 @@ export interface components {
             recorded_at: components["schemas"]["Timestamp"];
             reference: string | null;
         };
+        /** @description What the legal entity states from now on, all of it: a value that is null or left out follows the company. */
+        LoanEntityPolicyInput: {
+            /**
+             * Format: int32
+             * @description The `version` that was read.
+             */
+            expected_version: number;
+            /**
+             * Format: int32
+             * @description 1 to 25.
+             */
+            max_wage_multiple?: number | null;
+            one_active?: boolean | null;
+            wage_basis?: components["schemas"]["LoanWageBasis"] | null;
+        };
         /** @enum {string} */
         LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "DISBURSEMENT_CORRECTED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED" | "CHANGE_CLOSED" | "MONTH_SKIPPED" | "SKIP_UNDONE" | "AMOUNT_CHANGED" | "PAYOUT_SET_IN_RUN" | "PAYOUT_SET_OUTSIDE" | "PAYOUT_UNDONE";
         /** @description A new loan or advance request. */
@@ -17667,6 +17846,22 @@ export interface components {
             /** @description One of the loan's `payout_ways`. */
             payout_way: components["schemas"]["LoanPayoutWay"];
         };
+        /** @description A legal entity whose loan settings the caller may read. */
+        LoanPolicyEntity: {
+            /** @description It states something of its own, of the policy or of a type of loan. */
+            edited: boolean;
+            /** Format: uuid */
+            id: string;
+            may_change: boolean;
+            name_ar: string;
+            name_en: string;
+        };
+        LoanPolicyEntityList: {
+            /** @description By English name. */
+            items: components["schemas"]["LoanPolicyEntity"][];
+            /** @description The caller may read the company's own values too. */
+            reads_company: boolean;
+        };
         /** @description What a loan request would be, without writing anything. */
         LoanPreview: {
             checks: components["schemas"]["EligibilityCheck"][];
@@ -17702,6 +17897,32 @@ export interface components {
             principal: components["schemas"]["Money"];
             /** @description Deducted by payroll or settled. */
             repaid: components["schemas"]["Money"];
+        };
+        /** @description The loan policy as a request of this legal entity reads it, or the company's (T-0280). */
+        LoanScopePolicy: {
+            /**
+             * Format: uuid
+             * @description Null: the company.
+             */
+            legal_entity_id: string | null;
+            /**
+             * Format: int64
+             * @description The largest loan as a number of monthly wages, 1 to 25; 0 = no limit (only when the company has none).
+             */
+            max_wage_multiple: number;
+            /** @description The entity does not state it: it follows the company. False for the company. */
+            max_wage_multiple_inherited: boolean;
+            may_change: boolean;
+            /** @description No new loan while one is open. False: several at a time. */
+            one_active: boolean;
+            one_active_inherited: boolean;
+            /**
+             * Format: int32
+             * @description Sent back as `expected_version`; 0 = nobody edited this entity yet. Null for the company.
+             */
+            version: number | null;
+            wage_basis: components["schemas"]["LoanWageBasis"];
+            wage_basis_inherited: boolean;
         };
         /** @description A month of the schedule that takes 0 (T-0279): the payroll officer or the company skipped it, or it was postponed. */
         LoanSkippedMonth: {
@@ -17806,11 +18027,12 @@ export interface components {
             kind: components["schemas"]["LoanKind"];
             /**
              * Format: int64
-             * @description The loans of this type, in every state: with one, it cannot be deleted. Null for a reader who may not read the loan settings.
+             * @description The loans of this type in the whole company, in every state: with one, it cannot be deleted. Null for who may not read the company's loan settings.
              */
             loan_count: number | null;
             name_ar: string;
             name_en: string;
+            of_entity?: components["schemas"]["LoanTypeOfEntity"] | null;
             /** @description A request with it is taken: it is not off, and not an ADVANCE while `loans.advance_enabled` is off. */
             offered: boolean;
             /** @description The allowed ways, at least one: IN_RUN before OUTSIDE. */
@@ -17823,6 +18045,18 @@ export interface components {
              * @description Sent back as `expected_version`.
              */
             version: number;
+        };
+        /** @description What the legal entity states of the type from now on, all of it: what is null or left out follows the company's type. */
+        LoanTypeEntityInput: {
+            default_payout?: components["schemas"]["LoanPayoutWay"] | null;
+            /**
+             * Format: int32
+             * @description The `of_entity.version` that was read.
+             */
+            expected_version: number;
+            payout_ways?: components["schemas"]["LoanPayoutWay"][] | null;
+            /** @description true: off in this entity; false: in use in it, also when the company's type is off. */
+            stopped?: boolean | null;
         };
         /** @description A new type of loan. */
         LoanTypeInput: {
@@ -17841,8 +18075,22 @@ export interface components {
         LoanTypeList: {
             /** @description The ready ones (LOAN, ADVANCE), then the company's, oldest first. */
             items: components["schemas"]["LoanType"][];
-            /** @description The caller may add, change and delete. */
+            /** @description The caller may add, change and delete; in the list of a legal entity: change what this entity states. */
             may_change: boolean;
+        };
+        /** @description What a legal entity states of a type of loan (T-0280). */
+        LoanTypeOfEntity: {
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `payout_ways` and `default_payout` follow the company's type. */
+            payout_inherited: boolean;
+            /** @description `stopped_at` follows the company's type. */
+            switch_inherited: boolean;
+            /**
+             * Format: int32
+             * @description Sent back as `expected_version` of a change for this entity; 0 = never edited.
+             */
+            version: number;
         };
         /** @description What changes; a field that is not sent stays as it is. */
         LoanTypePatch: {
@@ -17870,6 +18118,12 @@ export interface components {
             name_ar: string;
             name_en: string;
         };
+        /**
+         * @description The wage the largest loan is a number of. FULL_WAGE = basic + housing + other allowances of the contract; BASIC_WAGE =
+         *     the basic wage.
+         * @enum {string}
+         */
+        LoanWageBasis: "FULL_WAGE" | "BASIC_WAGE";
         /**
          * @description Inside or outside a fence; NOT_CHECKED for HR entry and imports.
          * @enum {string}
@@ -23606,7 +23860,8 @@ export interface components {
             gross: components["schemas"]["Money"];
             /**
              * @description Installments of loans and advances taken back (LOAN_INSTALLMENT, ADVANCE_RECOVERY), part of `deductions`; they do not
-             *     lower the cost. Always sent.
+             *     lower the cost. An advance that HR gave as an ordinary addition is not known as a loan: it counts as cost when it is
+             *     given, and its ADVANCE_RECOVERY does not take it out again. Always sent.
              */
             loan_installments?: components["schemas"]["Money"];
             /** @description Loans paid out with the salary (LOAN_PAYOUT), part of `additions` and no cost. Always sent. */
@@ -27240,6 +27495,166 @@ export interface components {
          * @enum {string}
          */
         TransportState: "UNTESTED" | "OK" | "AUTH_FAILED" | "UNREACHABLE";
+        /** @description Somebody who can be chosen for a trip policy, or who has another one. */
+        TripCandidate: {
+            /** @description false: he left, and is listed because the policy has him. */
+            active: boolean;
+            employee: components["schemas"]["EmployeeRef"];
+            job_title_ar: string | null;
+            job_title_en: string | null;
+            other_policy: components["schemas"]["TripPolicyRef"] | null;
+        };
+        /** @description What the whole list, without any filter, can be filtered by; each only when somebody has it. */
+        TripCandidateOptions: {
+            /** @description Null = the caller may not filter by it: the grades are for readers with `people.employee.read`. */
+            grades: components["schemas"]["TripFilterOption"][] | null;
+            legal_entities: components["schemas"]["TripFilterOption"][];
+            org_units: components["schemas"]["TripFilterOption"][];
+            positions: components["schemas"]["TripFilterOption"][];
+            /** @description Null = the caller may not filter by it: who works where is for readers with `people.employee.read`. */
+            work_locations: components["schemas"]["TripFilterOption"][] | null;
+        };
+        TripCandidatePage: {
+            /** @description By employee number. */
+            items: components["schemas"]["TripCandidate"][];
+            options: components["schemas"]["TripCandidateOptions"];
+            page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description How many match, on all pages.
+             */
+            total: number;
+        };
+        /** @description A city a trip policy can name. */
+        TripCity: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        TripCityInput: {
+            /** @description 1 to 100 characters; once per company, in any spelling. */
+            name: string;
+        };
+        TripCityList: {
+            /** @description By name. */
+            items: components["schemas"]["TripCity"][];
+        };
+        /** @description What a policy pays for a trip to one city. */
+        TripDestination: {
+            accommodation: components["schemas"]["Money"];
+            /** Format: uuid */
+            city_id: string;
+            city_name: string;
+            food: components["schemas"]["Money"];
+            /** @description The three amounts added; not multiplied by days. */
+            total: components["schemas"]["Money"];
+            transport: components["schemas"]["Money"];
+            /** Format: int32 */
+            travel_days: number;
+        };
+        TripDestinationInput: {
+            /** @description Each amount: 0 to 10,000,000 SAR. */
+            accommodation: components["schemas"]["Money"];
+            /**
+             * Format: uuid
+             * @description A city of the company, once per policy.
+             */
+            city_id: string;
+            food: components["schemas"]["Money"];
+            transport: components["schemas"]["Money"];
+            /**
+             * Format: int32
+             * @description 0 to 365.
+             */
+            travel_days: number;
+        };
+        /** @description Something the list can be filtered by. */
+        TripFilterOption: {
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+        };
+        /** @description A business trip policy (T-0283). Stored only: nothing pays from it yet. */
+        TripPolicy: {
+            /** @description In the order they were saved. */
+            destinations: components["schemas"]["TripDestination"][];
+            /** @description By employee number. */
+            employees: components["schemas"]["TripPolicyEmployee"][];
+            /** Format: uuid */
+            id: string;
+            name: string;
+            stay_basis: components["schemas"]["TripStayBasis"];
+            /**
+             * Format: int32
+             * @description Of the policy with its destinations and employees; sent back as `expected_version`.
+             */
+            version: number;
+        };
+        /** @description An employee of a trip policy. */
+        TripPolicyEmployee: {
+            /** @description false: he left the company. He stays here until he is taken out. */
+            active: boolean;
+            employee: components["schemas"]["EmployeeRef"];
+        };
+        /** @description A whole trip policy, as it is to be from now on. */
+        TripPolicyInput: {
+            /** @description At most 200; may be empty. */
+            destinations: components["schemas"]["TripDestinationInput"][];
+            /** @description Everybody who has this policy, at most 10,000; may be empty. Nobody who has another trip policy. */
+            employee_ids: string[];
+            /** @description 1 to 100 characters; once per company, in any spelling. */
+            name: string;
+            stay_basis: components["schemas"]["TripStayBasis"];
+        };
+        TripPolicyList: {
+            /** @description Oldest first. */
+            items: components["schemas"]["TripPolicySummary"][];
+            /** @description The caller may add, change and delete them, and add cities. */
+            may_change: boolean;
+        };
+        /** @description The name of a trip policy. */
+        TripPolicyRef: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        /** @description A trip policy in the list: how many employees it has, without their names (`GET` of the policy has them). */
+        TripPolicySummary: {
+            /** @description In the order they were saved. */
+            destinations: components["schemas"]["TripDestination"][];
+            /** Format: int64 */
+            employee_count: number;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            stay_basis: components["schemas"]["TripStayBasis"];
+            /**
+             * Format: int32
+             * @description Of the policy with its destinations and employees; sent back as `expected_version`.
+             */
+            version: number;
+        };
+        /** @description A whole trip policy in place of the one that was read. */
+        TripPolicyUpdate: {
+            /** @description At most 200; may be empty. Whatever is not in the list is removed. */
+            destinations: components["schemas"]["TripDestinationInput"][];
+            /** @description Everybody who has this policy, at most 10,000; may be empty. Nobody who has another trip policy. */
+            employee_ids: string[];
+            /**
+             * Format: int32
+             * @description The `version` the caller read.
+             */
+            expected_version: number;
+            /** @description 1 to 100 characters; once per company, in any spelling. */
+            name: string;
+            stay_basis: components["schemas"]["TripStayBasis"];
+        };
+        /**
+         * @description How the days of stay of a trip are counted. PER_DAY: as many as the trip has. PER_NIGHT: one less.
+         * @enum {string}
+         */
+        TripStayBasis: "PER_DAY" | "PER_NIGHT";
         /**
          * @description DRAFT (admins only) → PUBLISHED. A stopped type is `enabled = false`.
          * @enum {string}
@@ -35125,9 +35540,110 @@ export interface operations {
             };
         };
     };
-    listLoanTypes: {
+    getLoanPolicy: {
+        parameters: {
+            query?: {
+                /** @description The legal entity. Left out: the company. */
+                legal_entity_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The policy of the legal entity, or of the company. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanScopePolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLoanPolicyEntities: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The legal entities whose loan settings the caller may read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanPolicyEntityList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setLegalEntityLoanPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                legal_entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanEntityPolicyInput"];
+            };
+        };
+        responses: {
+            /** @description The policy of the legal entity after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanScopePolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLoanTypes: {
+        parameters: {
+            query?: {
+                /** @description For a request: as the legal entity of this employee has them. */
+                employee_id?: string;
+                /** @description For the settings: as this legal entity has them. Left out: the company. */
+                legal_entity_id?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -35235,6 +35751,42 @@ export interface operations {
         };
         responses: {
             /** @description The type after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setLegalEntityLoanType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                legal_entity_id: string;
+                loan_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanTypeEntityInput"];
+            };
+        };
+        responses: {
+            /** @description The type as the legal entity has it after the change. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -41135,6 +41687,274 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTripCities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cities a trip policy can name, by name. Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripCityList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createTripCity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripCityInput"];
+            };
+        };
+        responses: {
+            /** @description The new city; it stays for every policy of the company. 400 `name` REQUIRED, TOO_LONG, INVALID_VALUE; 409 `name` NAME_TAKEN, in any spelling. Needs payroll.component.manage. Audited. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripCity"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTripPolicies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The business trip policies of the company with their destinations and the number of their employees; getTripPolicy has their names (T-0283). Stored only: nothing pays from them yet. Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripPolicyList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createTripPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripPolicyInput"];
+            };
+        };
+        responses: {
+            /** @description The new policy. An employee has one trip policy at most. 400 `name` REQUIRED, TOO_LONG, INVALID_VALUE; `destinations`, `employee_ids` TOO_MANY; `destinations[n].city_id` DUPLICATE, NOT_FOUND; `destinations[n].travel_days`, `.accommodation`, `.transport`, `.food` OUT_OF_RANGE; `employee_ids[n]` DUPLICATE, NOT_FOUND (no active employee of the company). 409 `name` NAME_TAKEN; `employee_ids[n]` IN_OTHER_POLICY (the candidates say which). Needs payroll.component.manage. Audited. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripPolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTripPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                policy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One trip policy. 404 unknown policy. Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripPolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    replaceTripPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                policy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripPolicyUpdate"];
+            };
+        };
+        responses: {
+            /** @description The policy after the change; the whole policy is replaced, its destinations and employees included. Somebody who left the company and has the policy may stay in it. 404 unknown policy; 409 `expected_version` STALE_VERSION; else as createTripPolicy. Needs payroll.component.manage. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripPolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteTripPolicy: {
+        parameters: {
+            query: {
+                /** @description The `version` that was read. */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                policy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. Its employees are free for another policy; the cities stay. 404 unknown policy; 409 `expected_version` STALE_VERSION. Needs payroll.component.manage. Audited. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTripPolicyCandidates: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Needs people.employee.read. */
+                grade_id?: string;
+                legal_entity_id?: string;
+                /** @description Items per page (1-200, default 50). */
+                limit?: number;
+                /** @description Exactly this unit, without the units below it. */
+                org_unit_id?: string;
+                /** @description The policy that is being changed: its own employees can be chosen, also those who left. Left out: a new policy. */
+                policy_id?: string;
+                position_id?: string;
+                /** @description Part of the name or the employee number, at most 100 characters. */
+                q?: string;
+                /** @description Needs people.employee.read. */
+                work_location_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Who can be chosen for a trip policy: the active employees by name, number and job title, and what the list can be filtered by. Whoever has another trip policy is listed with its name and cannot be chosen. 404 unknown `policy_id`; 400 `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). Needs payroll.component.manage; `work_location_id` and `grade_id` also need people.employee.read, and their options are null without it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripCandidatePage"];
                 };
             };
             /** @description Any error, in the standard error format. */

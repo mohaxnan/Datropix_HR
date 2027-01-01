@@ -55,7 +55,9 @@ const overtime = (minutes: number, accepted_by_pattern = false) => ({ minutes, a
 describe('the actions of a row (spec §5)', () => {
   it('puts the main action first', () => {
     expect(actionsOf(row('ABSENCE'), ALL)).toEqual(['CONFIRM_ABSENCE', 'COMPLETE_TIME', 'RECORD_LEAVE', 'EXCUSE']);
-    expect(actionsOf(row('MISSING_PUNCH'), ALL)).toEqual(['COMPLETE_TIME', 'KEEP']);
+    // A day with a leave, or one that does not count as attended, cannot be settled as not worked.
+    expect(actionsOf(row('MISSING_PUNCH', { day_status: 'PRESENT' }), ALL)).toEqual(['COMPLETE_TIME', 'KEEP', 'NOT_WORKED']);
+    expect(actionsOf(row('MISSING_PUNCH', { day_status: 'ABSENT' }), ALL)).toEqual(['COMPLETE_TIME', 'KEEP']);
     expect(actionsOf(row('OVERTIME', { overtime: overtime(120) }), ALL)).toEqual(['ACCEPT', 'ACCEPT_PART', 'REFUSE']);
     expect(actionsOf(row('NO_PATTERN'), ALL)).toEqual(['SET_PATTERN', 'NOT_A_WORK_DAY']);
     expect(actionsOf(row('POLICY'), ALL)).toEqual(['WAIVE']);
@@ -69,7 +71,7 @@ describe('the actions of a row (spec §5)', () => {
 
   it('leaves out what another permission is needed for', () => {
     expect(actionsOf(row('ABSENCE'), NONE)).toEqual(['CONFIRM_ABSENCE', 'EXCUSE']);
-    expect(actionsOf(row('MISSING_PUNCH'), NONE)).toEqual(['KEEP']);
+    expect(actionsOf(row('MISSING_PUNCH', { day_status: 'PRESENT' }), NONE)).toEqual(['KEEP', 'NOT_WORKED']);
     expect(actionsOf(row('NO_PATTERN'), NONE)).toEqual(['NOT_A_WORK_DAY']);
   });
 

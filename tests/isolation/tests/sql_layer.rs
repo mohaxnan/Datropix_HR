@@ -414,6 +414,8 @@ fn probe_value(tenant: &Tenant, target: FkTarget) -> String {
         FkTarget::SalaryHold => tenant.salary_hold.to_string(),
         FkTarget::AsyncOperation => tenant.async_operation.to_string(),
         FkTarget::PayGroup => tenant.pay_group.to_string(),
+        FkTarget::TripPolicy => tenant.trip_policy.to_string(),
+        FkTarget::TripCity => tenant.trip_city.to_string(),
         FkTarget::ApprovalChain => tenant.approval_chain.to_string(),
         FkTarget::LetterKindCode => tenant.letter_kind_code.clone(),
         FkTarget::LetterTemplateVersion => tenant.letter_template_version.to_string(),
@@ -457,8 +459,19 @@ async fn sql7_a_real_b_parent_and_a_random_id_give_the_same_fk_error() {
                 errors.push(failure(&error));
             }
             let (with_real, with_random) = (&errors[0], &errors[1]);
+            // A role that may not write the table is refused before the FK is looked at, for both values.
+            let table = fk.constraint.rsplit_once('.').expect("schema.table").0;
+            let writes: bool = sqlx::query_scalar(
+                "SELECT has_any_column_privilege($1, $2::regclass, 'INSERT, UPDATE')",
+            )
+            .bind(*role)
+            .bind(table)
+            .fetch_one(&world.admin)
+            .await
+            .unwrap();
+            let expected = if writes { "23503" } else { "42501" };
             assert_eq!(
-                with_real.code, "23503",
+                with_real.code, expected,
                 "{role} {}: {with_real:?}",
                 fk.constraint
             );
