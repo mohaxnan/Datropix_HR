@@ -80,6 +80,8 @@ pub struct Tenant {
     pub loan_change_request: Uuid,
     pub loan_payment: Uuid,
     pub loan_skipped_month: Uuid,
+    /// T-0279 S4: the type of this tenant's loan (kind LOAN).
+    pub loan_type: Uuid,
     /// T-0111: an uploaded file's metadata row (file link FK probe).
     pub file: Uuid,
     /// T-0149: the confirmed February sheet of this tenant and its version (attendance month FK probes).
@@ -614,6 +616,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         loan_change_request: Uuid::nil(),
         loan_payment: Uuid::nil(),
         loan_skipped_month: Uuid::nil(),
+        loan_type: Uuid::nil(),
         file: Uuid::nil(),
         time_sheet: Uuid::nil(),
         time_sheet_version: Uuid::nil(),
@@ -807,6 +810,13 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("loan payment");
+    // T-0279 S4: the ready type the trigger of 0130 gave the loan.
+    tenant.loan_type = sqlx::query_scalar("SELECT loan_type_id FROM loans WHERE tenant_id = $1 AND id = $2")
+        .bind(id)
+        .bind(tenant.loan)
+        .fetch_one(&mut *tx)
+        .await
+        .expect("loan type");
     // T-0279: a skipped month of this tenant's loan.
     tenant.loan_skipped_month = sqlx::query_scalar(
         "INSERT INTO loan_skipped_months (tenant_id, loan_id, month, amount, counted, skipped_by_membership_id) \

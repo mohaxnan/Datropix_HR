@@ -15937,6 +15937,126 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/loan-types:
+    get:
+      tags:
+        - loans
+      operationId: listLoanTypes
+      description: |-
+        The types of loan of the company (T-0279 S4): the two ready ones every company has, then its own, oldest first;
+        the ones that are off too. For everybody who may ask for a loan (`loans.loan.request`,
+        `loans.loan.request_on_behalf`), see one (`loans.loan.read`) or read the loan settings; 403 for others.
+        `may_change` says whether the caller may change them, as the loan policy: `loans.loan.manage` or
+        `platform.settings.update`. Offer for a new request only what is `offered`.
+      responses:
+        "200":
+          description: The types of loan of the company, the ones that are off too.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanTypeList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - loans
+      operationId: createLoanType
+      description: |-
+        Adds a type, in use at once. Needs `loans.loan.manage` or `platform.settings.update`. 400 `name_ar` / `name_en`
+        REQUIRED, INVALID_VALUE, TOO_LONG; `description` INVALID_VALUE, TOO_LONG; `payout_ways` REQUIRED (an empty list);
+        `default_payout` NOT_ALLOWED (not one of the ways). 409 `name_ar` / `name_en` NAME_TAKEN: another type of the
+        company has it in this language, maybe one that is off. Audited.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoanTypeInput"
+        required: true
+      responses:
+        "201":
+          description: The new type, in use.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanType"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loan-types/{loan_type_id}:
+    delete:
+      tags:
+        - loans
+      operationId: deleteLoanType
+      description: |-
+        Deletes a type no loan ever had, a refused or cancelled one included. Needs `loans.loan.manage` or
+        `platform.settings.update`. 404 unknown type; 409 `loan_type_id` TYPE_USED (switch it off instead) or READY_TYPE;
+        409 `expected_version` STALE_VERSION. Audited.
+      parameters:
+        - name: loan_type_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: expected_version
+          in: query
+          description: The `version` that was read.
+          required: true
+          schema:
+            type: integer
+            format: int32
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      tags:
+        - loans
+      operationId: updateLoanType
+      description: |-
+        Changes the names, the description or the ways of payout of a type, ready ones too, and switches it off or on.
+        Needs `loans.loan.manage` or `platform.settings.update`. No loan changes: every loan of the type shows its new
+        name, and keeps its amount, its schedule and the payslip line of its `kind`. Off (`stopped: true`): a new
+        request with it is refused (409 `loan_type_id` TYPE_STOPPED); requests already sent and running loans go on.
+        404 unknown type; 400 and 409 as createLoanType; 409 `expected_version` STALE_VERSION. Audited.
+      parameters:
+        - name: loan_type_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoanTypePatch"
+        required: true
+      responses:
+        "200":
+          description: The type after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanType"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/loans:
     get:
       tags:
@@ -15981,6 +16101,13 @@ paths:
             enum:
               - LOAN
               - ADVANCE
+        - name: loan_type_id
+          in: query
+          description: Loans of this type (`/v1/loan-types`).
+          required: false
+          schema:
+            type: string
+            format: uuid
         - name: legal_entity_id
           in: query
           description: Loans of employees of this legal entity.
@@ -16033,6 +16160,12 @@ paths:
       tags:
         - loans
       operationId: requestLoan
+      description: |-
+        For oneself `loans.loan.request`, for somebody else `loans.loan.request_on_behalf` on him. The type: 400
+        `loan_type_id` NOT_FOUND, `kind` OTHER_KIND (not the kind of the type); 409 `loan_type_id` TYPE_STOPPED. The
+        company's loan policy: 400 `principal` BELOW_MIN / ABOVE_MAX, `installment_count` ABOVE_MAX; 409 `eligibility`
+        with one code for each rule that is not met (an ADVANCE while `loans.advance_enabled` is off: ADVANCE_DISABLED).
+        Audited.
       requestBody:
         content:
           application/json:
@@ -16122,7 +16255,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "Eligibility lines (company loan policy, T-0154) and the schedule the request would get, with the employee's other open loans. Nothing is written. Same permissions as a request."
+          description: "Eligibility lines (company loan policy, T-0154) and the schedule the request would get, with the employee's other open loans. No loan is written. Same permissions as a request, and the same refusals of its type (`loan_type_id`, `kind`)."
           content:
             application/json:
               schema:
@@ -16184,6 +16317,13 @@ paths:
             enum:
               - LOAN
               - ADVANCE
+        - name: loan_type_id
+          in: query
+          description: Loans of this type (`/v1/loan-types`).
+          required: false
+          schema:
+            type: string
+            format: uuid
         - name: legal_entity_id
           in: query
           description: Loans of employees of this legal entity.
@@ -46848,6 +46988,185 @@ components:
         - DEDUCTED
         - SETTLED
         - CANCELLED
+    LoanPayoutWay:
+      type: string
+      description: |-
+        How the money of a loan reaches the employee. IN_RUN: added to his next payroll run. OUTSIDE: by hand outside the
+        system, and recorded here. NO EFFECT YET (T-0279 S5): the ways of a type are stored and shown, and every loan, also
+        one of an IN_RUN type, is still paid by hand and waits for its recorded payment (disburseLoan).
+      enum:
+        - IN_RUN
+        - OUTSIDE
+    LoanTypeRef:
+      type: object
+      description: The type of a loan.
+      required:
+        - id
+        - name_ar
+        - name_en
+      properties:
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+    LoanType:
+      type: object
+      description: A type of loan of the company (T-0279 S4).
+      required:
+        - id
+        - kind
+        - ready
+        - name_ar
+        - name_en
+        - description
+        - stopped_at
+        - offered
+        - payout_ways
+        - default_payout
+        - version
+        - loan_count
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/LoanKind"
+          description: "The rule it follows; never changes. Sent as `kind` of a request. ADVANCE: held back while `loans.advance_enabled` is off, and its installments have their own payslip line."
+        ready:
+          type: boolean
+          description: "Every company has it: it can be renamed and switched off, not deleted."
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        description:
+          type:
+            - string
+            - "null"
+          description: "Null: none."
+        stopped_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+              description: "Since when it is off. Null: in use."
+            - type: "null"
+        offered:
+          type: boolean
+          description: "A request with it is taken: it is not off, and not an ADVANCE while `loans.advance_enabled` is off."
+        payout_ways:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanPayoutWay"
+          description: "The allowed ways, at least one: IN_RUN before OUTSIDE. Stored only, no effect yet."
+        default_payout:
+          $ref: "#/components/schemas/LoanPayoutWay"
+          description: One of `payout_ways`. Stored only, no effect yet.
+        version:
+          type: integer
+          format: int32
+          description: Sent back as `expected_version`.
+        loan_count:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: "The loans of this type, in every state: with one, it cannot be deleted. Null for a reader who may not read the loan settings."
+    LoanTypeList:
+      type: object
+      description: The types of loan of the company.
+      required:
+        - items
+        - may_change
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanType"
+          description: The ready ones (LOAN, ADVANCE), then the company's, oldest first.
+        may_change:
+          type: boolean
+          description: The caller may add, change and delete.
+    LoanTypeInput:
+      type: object
+      description: A new type of loan.
+      required:
+        - name_ar
+        - name_en
+      properties:
+        kind:
+          oneOf:
+            - $ref: "#/components/schemas/LoanKind"
+              description: "The rule it follows, for good. Left out: LOAN."
+            - type: "null"
+        name_ar:
+          type: string
+          description: 1–100 characters.
+        name_en:
+          type: string
+          description: 1–100 characters.
+        description:
+          type:
+            - string
+            - "null"
+          description: Up to 500 characters.
+        payout_ways:
+          type:
+            - array
+            - "null"
+          items:
+            $ref: "#/components/schemas/LoanPayoutWay"
+          description: "Left out: IN_RUN only. Stored only, no effect yet."
+        default_payout:
+          oneOf:
+            - $ref: "#/components/schemas/LoanPayoutWay"
+              description: "Left out: the only way, or IN_RUN when both are allowed. Stored only, no effect yet."
+            - type: "null"
+      additionalProperties: false
+    LoanTypePatch:
+      type: object
+      description: What changes; a field that is not sent stays as it is.
+      required:
+        - expected_version
+      properties:
+        expected_version:
+          type: integer
+          format: int32
+          description: The `version` that was read.
+        name_ar:
+          type:
+            - string
+            - "null"
+          description: 1–100 characters.
+        name_en:
+          type:
+            - string
+            - "null"
+          description: 1–100 characters.
+        description:
+          type:
+            - string
+            - "null"
+          description: An empty text removes it.
+        stopped:
+          type:
+            - boolean
+            - "null"
+          description: "true: switch it off; false: use it again."
+        payout_ways:
+          type:
+            - array
+            - "null"
+          items:
+            $ref: "#/components/schemas/LoanPayoutWay"
+          description: All the allowed ways, not only the new one. Stored only, no effect yet.
+        default_payout:
+          oneOf:
+            - $ref: "#/components/schemas/LoanPayoutWay"
+              description: Needed when the default of today is no longer in `payout_ways`. Stored only, no effect yet.
+            - type: "null"
+      additionalProperties: false
     Loan:
       type: object
       description: A loan or salary advance with its schedule and balance.
@@ -46876,6 +47195,11 @@ components:
         - ends_after_exit
         - consent_at
       properties:
+        loan_type:
+          oneOf:
+            - $ref: "#/components/schemas/LoanTypeRef"
+              description: The company's type, by the names it has today. Always sent.
+            - type: "null"
         awaiting_payout_amount:
           oneOf:
             - type: "null"
@@ -47057,6 +47381,11 @@ components:
           format: uuid
         kind:
           $ref: "#/components/schemas/LoanKind"
+        loan_type:
+          oneOf:
+            - $ref: "#/components/schemas/LoanTypeRef"
+              description: The company's type, by the names it had when this was read. An answer from before the company had types has none.
+            - type: "null"
         amount:
           $ref: "#/components/schemas/Money"
     LoanConsentFigures:
@@ -47196,6 +47525,11 @@ components:
           $ref: "#/components/schemas/EmployeeRef"
         kind:
           $ref: "#/components/schemas/LoanKind"
+        loan_type:
+          oneOf:
+            - $ref: "#/components/schemas/LoanTypeRef"
+              description: The company's type, by the names it has today. Always sent.
+            - type: "null"
         stage:
           $ref: "#/components/schemas/LoanStage"
           description: AWAITING_PAYOUT (its payout is refused) or REPAYING (it goes on as it is).
@@ -47246,6 +47580,13 @@ components:
           minimum: 1
         kind:
           $ref: "#/components/schemas/LoanKind"
+          description: The `kind` of the chosen type.
+        loan_type_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "A type of `/v1/loan-types` that is `offered`. Left out: the ready type of `kind`."
         note:
           type:
             - string
@@ -47982,6 +48323,11 @@ components:
           format: uuid
         kind:
           $ref: "#/components/schemas/LoanKind"
+        loan_type:
+          oneOf:
+            - $ref: "#/components/schemas/LoanTypeRef"
+              description: The company's type, by the names it has today. Always sent.
+            - type: "null"
         monthly_amount:
           $ref: "#/components/schemas/Money"
           description: The next open installment.
@@ -52574,6 +52920,11 @@ components:
         - open_installments
         - next_due_month
       properties:
+        loan_type:
+          oneOf:
+            - $ref: "#/components/schemas/LoanTypeRef"
+              description: The company's type, by the names it has today. Always sent.
+            - type: "null"
         awaiting_payout:
           oneOf:
             - type: "null"

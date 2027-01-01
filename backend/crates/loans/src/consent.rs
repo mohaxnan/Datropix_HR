@@ -185,6 +185,9 @@ pub struct LoanMissingConsent {
     pub loan_id: Uuid,
     pub employee: EmployeeRef,
     pub kind: LoanKind,
+    /// The company's type, by the names it has today. Always sent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loan_type: Option<LoanTypeRef>,
     /// AWAITING_PAYOUT (its payout is refused) or REPAYING (it goes on as it is).
     pub stage: LoanStage,
     /// The installments not deducted yet.
@@ -204,6 +207,7 @@ pub struct LoanMissingConsentList {
 struct OpenLoan {
     id: Uuid,
     kind: LoanKind,
+    loan_type: Option<LoanTypeRef>,
     stage: LoanStage,
     active: bool,
     created_at: DateTime<Utc>,
@@ -298,6 +302,7 @@ pub(crate) async fn read(
     .await
     .map_err(query_failed("read loans for the consent"))?;
     let ids: Vec<Uuid> = rows.iter().map(|row| row.0).collect();
+    let mut types = crate::types::of_loans(tx, &ids).await?;
     // Approved a moment ago, and the job that makes it ACTIVE has not run yet: it counts as running.
     let mut approved = HashSet::new();
     for row in rows.iter().filter(|row| !row.4) {
@@ -375,6 +380,7 @@ pub(crate) async fn read(
         loans.entry(employee).or_default().push(OpenLoan {
             id,
             kind: LoanKind::from_db(&kind).ok_or_else(AppError::internal)?,
+            loan_type: types.remove(&id),
             stage: stage_from(&stage).ok_or_else(AppError::internal)?,
             active: active || approved.contains(&id),
             created_at,
@@ -457,6 +463,7 @@ impl OpenLoans {
                 Some(LoanConsentPart {
                     loan_id: one.id,
                     kind: one.kind,
+                    loan_type: one.loan_type.clone(),
                     amount: Money::from_halalas(*one.due.get(&month)?),
                 })
             })
@@ -700,6 +707,7 @@ pub async fn missing(
                 .cloned()
                 .ok_or_else(AppError::internal)?,
             kind: loan.kind,
+            loan_type: loan.loan_type.clone(),
             stage: loan.stage,
             open_amount: Money::from_halalas(loan.due.values().sum()),
             check,
@@ -765,6 +773,7 @@ mod tests {
         OpenLoan {
             id: Uuid::from_u128(u128::from(id)),
             kind: LoanKind::Loan,
+            loan_type: None,
             stage: LoanStage::Repaying,
             active: true,
             created_at: DateTime::from_timestamp(i64::from(id), 0).unwrap(),

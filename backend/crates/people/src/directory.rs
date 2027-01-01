@@ -158,6 +158,27 @@ pub async fn contract_terms_on(
     Ok(row)
 }
 
+/// The basic wage alone of the contract [`contract_terms_on`] reads; `None` without a contract that day (T-0279 S4).
+pub async fn basic_wage_on(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    on: NaiveDate,
+) -> Result<Option<i64>, AppError> {
+    sqlx::query_scalar(concat!(
+        "SELECT COALESCE(pay.basic_salary, c.basic_salary) FROM contracts c ",
+        join_pay_on!("c.tenant_id", "c.id", "$3", "pay"),
+        " WHERE c.tenant_id = $1 AND c.employee_id = $2 AND c.start_date <= $3 \
+           AND (c.end_date IS NULL OR c.end_date >= $3) \
+         ORDER BY c.start_date DESC, c.created_at DESC LIMIT 1"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .bind(on)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read basic wage"))
+}
+
 /// The monthly contract wage (basic + housing + other) of many employees on `on`, as [`contract_terms_on`]
 /// reads it for one; an employee without a contract that day is missing (T-0228).
 pub async fn monthly_wages_on(

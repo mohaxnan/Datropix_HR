@@ -4,7 +4,8 @@
 //! here: [`crate::consent`] refuses the approval and the payout without the employee's consent (T-0228).
 //!
 //! Money in halalas; the wage is the contract's monthly basic + housing + other allowances on the
-//! request day (people). Shares are basis points (1 % = 100).
+//! request day (people); the cap as a multiple counts the basic wage alone when the company says so
+//! (`loans.wage_basis`, T-0279 S4). Shares are basis points (1 % = 100).
 
 use approvals::money::ShareBand;
 use chrono::{Datelike, NaiveDate};
@@ -12,12 +13,13 @@ use db::TenantTx;
 use kernel::{AppError, Money};
 use people::directory::EmployeeFacts;
 use serde::Serialize;
-use tenancy::settings::LoanPolicy;
+use tenancy::settings::{LoanPolicy, LoanWageBasis};
 use uuid::Uuid;
 
 use crate::loans::{LoanInput, LoanKind, LoanStage, format_month};
 use crate::query_failed;
 use crate::schedule::{Planned, month_start, plan};
+use crate::types::LoanTypeRef;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -41,7 +43,7 @@ pub enum EligibilityCode {
     OneActive,
     MinAmount,
     MaxAmount,
-    /// Halalas; limit = multiple × monthly wage.
+    /// Halalas; limit = multiple × monthly wage, the full or the basic one (`loans.wage_basis`).
     MaxWageMultiple,
     MaxInstallments,
     /// Basis points of the monthly wage, all open loans of the employee together in the heaviest month
@@ -171,6 +173,9 @@ pub fn with_balances(planned: &[Planned]) -> Vec<PlannedInstallment> {
 pub struct OtherActiveLoan {
     pub id: Uuid,
     pub kind: LoanKind,
+    /// The company's type, by the names it has today. Always sent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loan_type: Option<LoanTypeRef>,
     pub stage: LoanStage,
     pub outstanding: Money,
     /// The next open installment.
@@ -224,6 +229,8 @@ pub struct Facts {
     pub end_date: Option<NaiveDate>,
     /// Monthly contract wage (halalas); `None` without a contract.
     pub wage: Option<i64>,
+    /// The wage MAX_WAGE_MULTIPLE counts (halalas): `wage`, or the basic wage alone.
+    pub cap_wage: i64,
     pub probation_end: Option<NaiveDate>,
     /// Loans awaiting approval / payout or repaying.
     pub open_loans: i64,
@@ -301,7 +308,7 @@ pub fn check(
     match facts.wage {
         Some(wage) if wage > 0 => {
             if policy.max_wage_multiple > 0 {
-                let limit = wage.saturating_mul(policy.max_wage_multiple);
+                let limit = facts.cap_wage.saturating_mul(policy.max_wage_multiple);
                 lines.push(EligibilityCheck::new(
                     C::MaxWageMultiple,
                     principal > limit,
@@ -352,11 +359,18 @@ pub(crate) async fn evaluate(
     let together = crate::consent::read(tx, &[employee.id], today)
         .await?
         .with_new(employee.id, &planned);
+    let cap_wage = match (terms, policy.wage_basis) {
+        (Some(_), LoanWageBasis::Basic) => {
+            people::directory::basic_wage_on(tx, employee.id, today).await?
+        }
+        (terms, _) => terms.map(|(wage, _)| wage),
+    };
     let facts = Facts {
         today,
         hire_date: employee.hire_date,
         end_date: employee.end_date,
         wage: terms.map(|(wage, _)| wage),
+        cap_wage: cap_wage.unwrap_or(0),
         probation_end: terms.and_then(|(_, end)| end),
         open_loans: i64::try_from(other_active.len()).unwrap_or(i64::MAX),
     };
@@ -405,11 +419,14 @@ pub(crate) async fn open_loans_of(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list open loans"))?;
+    let ids: Vec<Uuid> = rows.iter().map(|row| row.0).collect();
+    let mut types = crate::types::of_loans(tx, &ids).await?;
     rows.into_iter()
         .map(|(id, kind, stage, outstanding, next)| {
             Ok(OtherActiveLoan {
                 id,
                 kind: LoanKind::from_db(&kind).ok_or_else(AppError::internal)?,
+                loan_type: types.remove(&id),
                 stage: stage_from(&stage).ok_or_else(AppError::internal)?,
                 outstanding: Money::from_halalas(outstanding),
                 monthly_amount: Money::from_halalas(next.unwrap_or(0)),
@@ -445,6 +462,7 @@ mod tests {
             hire_date: d(2025, 3, 20),
             end_date: None,
             wage: Some(1_000_000),
+            cap_wage: 1_000_000,
             probation_end: None,
             open_loans: 1,
         }
@@ -511,6 +529,34 @@ mod tests {
             .find(|l| l.code == EligibilityCode::ServiceMonths)
             .unwrap();
         assert_eq!((service.actual, service.limit), (Some(20), Some(24)));
+    }
+
+    #[test]
+    fn the_cap_counts_the_basic_wage_and_the_share_the_full_one() {
+        let policy = LoanPolicy {
+            max_wage_multiple: 2,
+            ..LoanPolicy::default()
+        };
+        let mut f = facts();
+        for (cap_wage, principal, expected) in [
+            (1_000_000, 2_000_000, CheckOutcome::Pass),
+            (600_000, 1_200_000, CheckOutcome::Pass),
+            (600_000, 1_200_001, CheckOutcome::Fail),
+        ] {
+            f.cap_wage = cap_wage;
+            let lines = check(&policy, &f, LoanKind::Loan, principal, 12, None, 100_000);
+            let line = lines
+                .iter()
+                .find(|l| l.code == EligibilityCode::MaxWageMultiple)
+                .unwrap();
+            assert_eq!((line.outcome, line.limit), (expected, Some(2 * cap_wage)));
+            // 10 % of the full wage, as Art. 92 counts it.
+            let share = lines
+                .iter()
+                .find(|l| l.code == EligibilityCode::InstallmentShare)
+                .unwrap();
+            assert_eq!(share.actual, Some(1_000));
+        }
     }
 
     #[test]

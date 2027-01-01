@@ -340,6 +340,11 @@ pub const LOANS_AMOUNT_RANGE: (i64, i64) = (100, 1_000_000_000);
 /// Largest loan as a multiple of the monthly contract wage; 0 = off (default).
 pub const LOANS_MAX_WAGE_MULTIPLE: &str = "loans.max_wage_multiple";
 pub const LOANS_MAX_WAGE_MULTIPLE_RANGE: (i64, i64) = (0, 24);
+/// The wage [`LOANS_MAX_WAGE_MULTIPLE`] counts: FULL_WAGE (basic + housing + other allowances, default) or BASIC_WAGE. The
+/// consent ([`LOANS_MAX_INSTALLMENT_PCT`]) always counts the full wage (T-0279 S4).
+pub const LOANS_WAGE_BASIS: &str = "loans.wage_basis";
+const BASIC_WAGE: &str = "BASIC_WAGE";
+const FULL_WAGE: &str = "FULL_WAGE";
 /// Most monthly instalments (default 120).
 pub const LOANS_MAX_INSTALLMENTS: &str = "loans.max_installments";
 pub const LOANS_MAX_INSTALLMENTS_RANGE: (i64, i64) = (1, 120);
@@ -1002,6 +1007,13 @@ pub const SETTINGS: &[SettingDef] = &[
         },
     },
     SettingDef {
+        key: LOANS_WAGE_BASIS,
+        group: SettingGroup::Loans,
+        value_type: ValueType::String,
+        default: || json!(FULL_WAGE),
+        check: |v| one_of(v, &[FULL_WAGE, BASIC_WAGE]),
+    },
+    SettingDef {
         key: LOANS_MAX_INSTALLMENTS,
         group: SettingGroup::Loans,
         value_type: ValueType::Integer,
@@ -1310,6 +1322,14 @@ pub struct CompanySettings {
     pub tasks_repeat_lead_days: u16,
 }
 
+/// The wage the largest loan is a multiple of ([`LOANS_WAGE_BASIS`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoanWageBasis {
+    /// Basic + housing + other allowances.
+    Full,
+    Basic,
+}
+
 /// The company loan policy (card T-0154, spec 13 §9), defaults filled in. Money in halalas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoanPolicy {
@@ -1317,6 +1337,7 @@ pub struct LoanPolicy {
     pub max_amount: i64,
     /// 0 = off.
     pub max_wage_multiple: i64,
+    pub wage_basis: LoanWageBasis,
     pub max_installments: i32,
     pub min_service_months: i32,
     pub one_active: bool,
@@ -1334,6 +1355,7 @@ impl Default for LoanPolicy {
             min_amount: 100,
             max_amount: 1_000_000_000,
             max_wage_multiple: 0,
+            wage_basis: LoanWageBasis::Full,
             max_installments: 120,
             min_service_months: 0,
             one_active: false,
@@ -1355,6 +1377,11 @@ pub async fn loan_policy(tx: &mut TenantTx) -> Result<LoanPolicy, AppError> {
         min_amount: int(LOANS_MIN_AMOUNT),
         max_amount: int(LOANS_MAX_AMOUNT),
         max_wage_multiple: int(LOANS_MAX_WAGE_MULTIPLE),
+        wage_basis: if effective(&stored, LOANS_WAGE_BASIS).as_str() == Some(BASIC_WAGE) {
+            LoanWageBasis::Basic
+        } else {
+            LoanWageBasis::Full
+        },
         max_installments: small(LOANS_MAX_INSTALLMENTS),
         min_service_months: small(LOANS_MIN_SERVICE_MONTHS),
         one_active: flag(LOANS_ONE_ACTIVE),

@@ -99,10 +99,14 @@ pub fn layout_inputs(
     } else {
         pick(language, "كشف السلفة", "Loan statement")
     };
+    // The company's own name of it; the kind only without one.
     let kind = match loan.kind {
         LoanKind::Loan => pick(language, "سلفة (أقساط)", "Loan (instalments)"),
         LoanKind::Advance => pick(language, "سلفة على الراتب", "Salary advance"),
     };
+    let kind = loan.loan_type.as_ref().map_or(kind, |one| {
+        pick(language, one.name_ar.as_str(), one.name_en.as_str())
+    });
     let currency = pick(language, "ر.س", "SAR");
     let mut facts = vec![
         json!([pick(language, "الموظف", "Employee"), employee_name]),
