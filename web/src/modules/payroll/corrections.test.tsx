@@ -70,6 +70,19 @@ const SAVE = 'احفظ التصحيح';
 const typeReason = (user: ReturnType<typeof renderScreen>['user']) => user.type(screen.getByLabelText(/سبب التصحيح/), REASON);
 
 describe('correcting a locked payslip (T-0203)', () => {
+  it('offers to start from the payslip when a formula cannot be worked out with the data of today', async () => {
+    const api = setup();
+    api.repair();
+    api.db.payItems.settings.set('PHONE_LINE', new Map([['', { version: 1, calculation: 'FORMULA', formula: [{ type: 'NUMBER', value: '1' }, { type: 'OPERATOR', name: 'MINUS' }, { type: 'VARIABLE', key: 'BASIC_SALARY' }] }]]));
+    const { user } = api.form();
+    const said = await screen.findByRole('alert');
+    expect(said).toHaveTextContent(/لا يمكن حساب معادلة أحد بدلاته لذلك الشهر/);
+    await user.click(within(said).getByRole('button', { name: 'ابدأ من القسيمة واكتب الصحيح بنفسك' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(screen.getByRole('radio', { name: /ابدأ من القسيمة/ })).toBeChecked();
+  });
+
+
   it('calculates the month again, shows paid, right and difference, and the next run pays it', async () => {
     const api = setup();
     api.repair();

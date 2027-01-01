@@ -1285,6 +1285,7 @@
       "NOT_LOCKED": "The run isn't locked yet. Change its items and calculate it again instead.",
       "NOT_IN_RUN": "The employee no longer belongs to the legal entity of this run in that month, so the month can't be calculated again. Start from the payslip.",
       "NO_CONTRACT": "No contract covers that month today. Correct the contract, or start from the payslip.",
+      "FORMULA_STOPPED": "The formula of one of his allowances cannot be worked out for that month with the data of today. Correct his data, or start from the payslip.",
       "WAGE_UNKNOWN": "The full wage of this month isn't recorded here, so the value of a day is unknown. Calculate the month again.",
       "USE_SHEET": "This line comes from the confirmed attendance sheet: correct the day itself in attendance.",
       "NO_DIFFERENCE": "The payslip is right, so there is nothing to save.",
@@ -2021,6 +2022,7 @@
     "who": "Somebody who may change the amounts in the run table repairs these.",
     "entryGone": "This entry was changed or deleted a moment ago. Read the list again.",
     "formula": "The formula of these allowances cannot be worked out for him, so they are not paid. Correct the formula or his data, then calculate again.",
+    "formulaReopened": "The formula of these allowances cannot be worked out for him, so they are not paid. This run was opened again and keeps the formula it was approved with, so changing the formula does not help. Correct the data of the employee, then calculate again.",
     "openFormula": "Open the allowances and their formulas"
   },
   "move": {

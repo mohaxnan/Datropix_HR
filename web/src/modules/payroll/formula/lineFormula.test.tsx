@@ -143,4 +143,15 @@ describe('a formula that could not be worked out', () => {
     expect(panel.getAllByRole('link', { name: 'Open the allowances and their formulas' })[0]).toHaveAttribute('href', '/admin/settings/pay-components?tab=allowances');
     expect(panel.queryByText(/take back what he was overpaid/)).toBeNull();
   });
+
+  it('in a reopened run only his data help, so there is no way to the formula', async () => {
+    const { run, client } = await setup(BELOW);
+    run.reopen_count = 1;
+    const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: ALL, locale: 'en' });
+    await screen.findByText('The run cannot be sent for approval yet.', {}, { timeout: 10_000 });
+    await user.click(screen.getByRole('button', { name: 'Show employees' }));
+    const panel = within(await screen.findByRole('dialog', { name: 'Who stops the run from being sent' }));
+    expect(panel.getAllByText(/keeps the formula it was approved with/).length).toBeGreaterThan(0);
+    expect(panel.queryByRole('link', { name: 'Open the allowances and their formulas' })).toBeNull();
+  });
 });
