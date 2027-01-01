@@ -488,7 +488,8 @@ pub struct Loan {
     /// How it is paid out (T-0279 S5); changed with `changeLoanPayoutWay` until it is paid. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub payout_way: LoanPayoutWay,
-    /// The ways its type allows now, and its own. Always sent.
+    /// The ways its type allows now, and its own. OUTSIDE also for an employee who is known to leave, read by who may change
+    /// the way. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub payout_ways: Vec<LoanPayoutWay>,
     /// Only with `payout_way` IN_RUN: the payroll run whose payslip pays it out. Without `disbursement` that salary is not

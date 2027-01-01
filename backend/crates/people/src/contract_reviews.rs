@@ -851,6 +851,23 @@ pub async fn end_terms(
     Ok(terms)
 }
 
+/// The exit cases opened for a recorded END / NOT_RENEW on `employees`. Such a decision is final and the api always opens the
+/// case with it, so without a case here nobody is known to leave. For the modules above; the caller checked the rights.
+pub async fn exit_cases_of_ends(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+) -> Result<Vec<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "SELECT exit_case_id FROM contract_reviews WHERE tenant_id = $1 AND employee_id = ANY($2) \
+           AND decision IN ('END', 'NOT_RENEW') AND exit_case_id IS NOT NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the exit cases of decided contract ends"))
+}
+
 /// Needs `people.employee.write`, not on one's own record. Sets the end terms of a contract: the
 /// probation periods it names (only while no probation decision was recorded on it, 409 DECIDED)
 /// and its renewal clause. Audited when something changes.

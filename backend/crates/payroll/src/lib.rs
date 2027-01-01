@@ -130,6 +130,7 @@ use attendance::{AbsenceCalendar, Attendance};
 use chrono::NaiveDate;
 use db::{Database, DbError, TenantTx};
 use kernel::{AppError, Clock, FieldError};
+pub use loans::Leavers;
 use secrets::Keyring;
 
 /// View payroll runs, payslips, comparisons, pay components and GOSI rates.
@@ -237,17 +238,6 @@ pub struct Payroll {
     pub keyring: Option<Arc<Keyring>>,
     /// Who is known to leave. Without it no run pays a loan out.
     pub leavers: Option<Arc<dyn Leavers>>,
-}
-
-/// What payroll needs to know of the end of service (eos depends on payroll, so it comes in through this port;
-/// `eos::leavers::KnownLeavers` implements it, T-0279 S5).
-pub trait Leavers: Send + Sync {
-    /// Those of `employees` with a confirmed exit case or a settlement that was sent or confirmed, whatever their last day.
-    fn among<'a>(
-        &'a self,
-        tx: &'a mut db::TenantTx,
-        employees: &'a [uuid::Uuid],
-    ) -> loans::MonthsFuture<'a, std::collections::HashSet<uuid::Uuid>>;
 }
 
 impl Payroll {

@@ -16878,7 +16878,10 @@ export interface components {
             payout_run_id?: string | null;
             /** @description How it is paid out (T-0279 S5); changed with `changeLoanPayoutWay` until it is paid. Always sent. */
             payout_way?: components["schemas"]["LoanPayoutWay"];
-            /** @description The ways its type allows now, and its own. Always sent. */
+            /**
+             * @description The ways its type allows now, and its own. OUTSIDE also for an employee who is known to leave, read by who may change
+             *     the way. Always sent.
+             */
             payout_ways?: components["schemas"]["LoanPayoutWay"][];
             principal: components["schemas"]["Money"];
             /** @description Deducted by payroll or settled. */
@@ -20209,7 +20212,7 @@ export interface components {
              *     CUSTODY_CHARGE_WAITS (a charge for a custody item is not taken: the employee was not told of it, or may still
              *     object until the day in `facts.carried_forward`; nothing is deducted before, T-0154),
              *     LOAN_PAYOUT_WAITS (an approved loan that is to be paid with a payroll run is not on this payslip: he leaves (also an
-             *     exit case that is confirmed or a settlement that was sent), has no contract, his consent is missing or the salary is below zero. The next run tries again, T-0279 S5).
+             *     exit case that is confirmed, a resignation that was approved, a decided end of his contract or a settlement that was sent), has no contract, his consent is missing or the salary is below zero. The next run tries again, T-0279 S5).
              */
             warnings: string[];
             /**
@@ -35096,7 +35099,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The loan with the way it is paid out (T-0279): IN_RUN = with the employee's next payroll run, as an addition on that payslip; OUTSIDE = by hand, recorded with disburseLoan. Until it is paid. Needs `loans.loan.disburse` or `loans.loan.manage` on the employee; never one's own loan. The way it has already changes nothing. A run that is only calculated lets the loan go and asks for a new calculation. 400 `payout_way` NOT_ALLOWED (the type does not allow it); 409 `status` NOT_AWAITING_PAYOUT / IN_PAYROLL (a run that was sent, approved or locked pays it) / BANK_FILE_EXPORTED (that run was reopened after its bank file was exported, so the bank may have paid it), `month` PAYROLL_BUSY (try again). Confirming an exit case of the employee or sending his settlement sets the way to OUTSIDE; while he leaves, no run pays a loan out. Audited. */
+            /** @description The loan with the way it is paid out (T-0279): IN_RUN = with the employee's next payroll run, as an addition on that payslip; OUTSIDE = by hand, recorded with disburseLoan. Until it is paid. Needs `loans.loan.disburse` or `loans.loan.manage` on the employee; never one's own loan. The way it has already changes nothing. A run that is only calculated lets the loan go and asks for a new calculation. 400 `payout_way` NOT_ALLOWED (the type does not allow it; OUTSIDE is always allowed for an employee who is known to leave); 409 `status` NOT_AWAITING_PAYOUT / IN_PAYROLL (a run that was sent, approved or locked pays it) / BANK_FILE_EXPORTED (that run was reopened after its bank file was exported, so the bank may have paid it), `month` PAYROLL_BUSY (try again). Confirming an exit case of the employee or sending his settlement sets the way to OUTSIDE; while he leaves, no run pays a loan out. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;

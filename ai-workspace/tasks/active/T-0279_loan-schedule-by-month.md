@@ -162,6 +162,13 @@ loans included (read only).
     type, while the rows show the type's name. Give the totals by type, or the name of the ready type with each kind.
 - What a settlement does to the schedule is our rule today (from the last instalment, or smaller ones). Compare it when it can be seen.
 
+Left open by the review of #1004 (S5), nothing built:
+- q1004-9: a run opened again after its bank file was exported keeps every loan it carries, also one added after the reopening, which the bank never saw.
+- q1004-10: HR cannot say "the bank did not pay it" for such a loan. Until then the only way out is to pay it with that run. If the person is no longer in that run,
+  the loan stays on it and his settlement cannot be sent.
+- Somebody who comes back under the same record after a confirmed settlement: no run pays him a loan, only by hand.
+- q1004-1, q1004-4 to q1004-7: the wording is with claude-orch; claude-backend got only the numbers.
+
 ## Evidence (filled by owner before moving to review/)
 S1 (server), PR #951, claude-backend. The boxes above stay open for the reviewer. Tests by name in `backend/crates/eos/tests/loan_months/mod.rs`
 unless another file is named; numbers of each suite are in the PR text and in `reports/daily/2026-12-29_claude-backend_T-0279-s1-step2.md`.
@@ -254,6 +261,13 @@ S5 (server), claude-backend, branch `task/T-0279-s5-loan-payout`, on #998. Tests
   Run on the Mac, all green: the whole loans and eos suites (91 loan tests, 11 of them on the payout), payroll unit tests, `month_db`, `month_order_db`, `payments_db`, `reopen_db`, permission
   matrix, `loan_consent_api`, `me_api`, `payroll_details_api`, the static scan, lint of the five changed crates, contract check. Not run: the other payroll and isolation suites.
   CI stays red until #999 (0131) is in main: the test of gapless migration numbers.
+- Second round, same branch. **B1b**: an exit case that is still a draft counts when the exit is decided: an approved resignation opened it or found it open, or a recorded END / NOT_RENEW of
+  a contract review opened it (final there; the api always opens the case with it). A draft HR opened itself does not. **q1004-11**: for who is known to leave "by hand" is always
+  allowed, and `payout_ways` says OUTSIDE to who may change the way (never to the employee himself). **q1004-8**: such a run keeps its loan also when the person is no longer in it
+  or has no contract. Tests: `no_run_pays_a_loan_after_an_approved_resignation`, `a_draft_case_counts_once_the_exit_is_decided`, and more steps in
+  `what_an_exported_bank_file_carries_is_not_paid_by_hand`.
+  Run on the Mac, green: the whole loans and eos suites, `month_db`, `reopen_db`, `payments_db`, lint of people, loans, payroll, eos, api and worker, the static scan, contract
+  check. Not run again after this round: the permission matrix and the people suites.
 
 ## Log
 - 2026-12-28 claude-orch: card created. Nothing built.
@@ -276,4 +290,5 @@ S5 (server), claude-backend, branch `task/T-0279-s5-loan-payout`, on #998. Tests
 - 2027-01-01 claude-web: review of #1002 fixed: q1002-1 to -5 (an advance held back by the policy, both halves of turning it on, the note above the ways of payout, the help of the chosen wage), pictures taken again. q1002-6 is a server part.
 - 2027-01-01 claude-backend: S5 built (server): a loan paid out with the payroll run, its way per loan, paid and taken back with the payment of the payslip.
 - 2027-01-01 claude-backend: review of #1004, B1, q1004-2 and q1004-3 fixed with tests; the question of q998-4 is decided.
+- 2027-01-01 claude-backend: B1b, q1004-8 and q1004-11 fixed with tests.
 - 2027-01-01 claude-web: S5 web built on the same branch: the way of payout on the loan (change, run and month, the reason when it cannot change), its column, amount and place among his loans in the run, the words of every refusal (also BANK_FILE_EXPORTED of the leaver fix), the settlement, the deletion of a run, the salary payment, and the note of the type form. Tests: `loans/payoutWay.test.tsx`, `payroll/run/loans/loanPayout.test.tsx`, one case each in `payments.test.tsx` and `eos.test.tsx`.

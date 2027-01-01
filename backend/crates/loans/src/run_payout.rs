@@ -16,7 +16,7 @@
 //! settlement sent) his loans come off an open run and are to be paid by hand ([`leaves`]), where HR pays or cancels them.
 //! A run that was sent or locked, or whose bank file was exported, keeps the one it carries: the money may be on its way.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use access::Caller;
 use alerts::{NotificationKind, NotificationParams};
@@ -72,7 +72,7 @@ pub(crate) async fn start_way(tx: &mut TenantTx, loan_type: Uuid) -> Result<Stri
 }
 
 /// Changes how a loan that is not paid out yet reaches the employee. Needs `loans.loan.disburse` or `loans.loan.manage` on the
-/// employee; never one's own loan. 400 `payout_way` NOT_ALLOWED (the type does not allow it); 409 `status` NOT_AWAITING_PAYOUT
+/// employee; never one's own loan. 400 `payout_way` NOT_ALLOWED (the type does not allow it; by hand is always allowed for who is known to leave); 409 `status` NOT_AWAITING_PAYOUT
 /// (paid, closed or needs no payment), IN_PAYROLL (a run that was sent, approved or locked carries the loan),
 /// BANK_FILE_EXPORTED (it was reopened after its bank file was exported), `month`
 /// PAYROLL_BUSY. A run that is only calculated lets the loan go and asks for a new calculation. The way of today again changes
@@ -121,7 +121,13 @@ pub async fn set_way(
     if way == loan.payout_way {
         return answer(module, &mut tx, caller, id).await;
     }
-    if !loan.payout_ways.contains(&way) {
+    // No run pays a leaver, so by hand is open to him whatever the type allows (q1004-11).
+    if !loan.payout_ways.contains(&way)
+        && !(way == LoanPayoutWay::Outside
+            && leaving(module, &mut tx, &[loan.employee_id])
+                .await?
+                .contains(&loan.employee_id))
+    {
         return Err(invalid("payout_way", "NOT_ALLOWED"));
     }
     let left = let_go(&mut tx, module.payroll_months.as_ref(), &loan).await?;
@@ -147,6 +153,59 @@ pub async fn set_way(
     let after = answer(module, &mut tx, caller, id).await?;
     tx.commit().await?;
     Ok(after)
+}
+
+/// Those of `employees` who are known to leave; nobody without the port.
+async fn leaving(
+    module: &Loans,
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+) -> Result<HashSet<Uuid>, AppError> {
+    match &module.leavers {
+        Some(leavers) if !employees.is_empty() => leavers.among(tx, employees).await,
+        _ => Ok(HashSet::new()),
+    }
+}
+
+/// Adds "by hand" to the ways of an unpaid loan of a leaver, as [`set_way`] takes it. Only for who may change the way
+/// somewhere and never on his own loan: nobody else learns from it that a colleague, or he himself, leaves.
+pub(crate) async fn fill_leaver_ways(
+    module: &Loans,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    loans: &mut [Loan],
+) -> Result<(), AppError> {
+    let mut open: Vec<&mut Loan> = loans
+        .iter_mut()
+        .filter(|loan| {
+            matches!(
+                loan.stage,
+                LoanStage::AwaitingApproval | LoanStage::AwaitingPayout
+            ) && !loan.payout_ways.contains(&LoanPayoutWay::Outside)
+        })
+        .collect();
+    if open.is_empty() {
+        return Ok(());
+    }
+    let mut may_change = false;
+    for right in [LOAN_DISBURSE, LOAN_MANAGE] {
+        let held = caller.access.grants(tx, &caller.principal, right).await?;
+        may_change |= !held.is_empty();
+    }
+    if !may_change {
+        return Ok(());
+    }
+    let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
+    open.retain(|loan| own != Some(loan.employee_id));
+    let employees: BTreeSet<Uuid> = open.iter().map(|loan| loan.employee_id).collect();
+    let employees: Vec<Uuid> = employees.into_iter().collect();
+    let leaving = leaving(module, tx, &employees).await?;
+    for loan in open {
+        if leaving.contains(&loan.employee_id) {
+            loan.payout_ways.push(LoanPayoutWay::Outside);
+        }
+    }
+    Ok(())
 }
 
 fn way_event(way: LoanPayoutWay, actor: Option<Uuid>) -> Event<'static> {
@@ -310,15 +369,23 @@ pub async fn for_run(
 }
 
 /// `run_id` carries exactly the loans `carried`, each one that [`for_run`] gave it; what it carried before is free again.
-pub async fn hold(tx: &mut TenantTx, run_id: Uuid, carried: &[Uuid]) -> Result<(), AppError> {
+/// `exported`: not when its bank file was exported before it was reopened. The bank may have paid such a loan, so it stays on
+/// this run also when the person is no longer in it or has no contract, and no other run pays it again (q1004-8).
+pub async fn hold(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    carried: &[Uuid],
+    exported: bool,
+) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE loans SET payout_run_id = CASE WHEN id = ANY($3) THEN $2::uuid END \
          WHERE tenant_id = $1 AND disbursed_on IS NULL \
-           AND ((payout_run_id = $2 AND NOT id = ANY($3)) OR (payout_run_id IS NULL AND id = ANY($3)))",
+           AND ((payout_run_id = $2 AND NOT id = ANY($3) AND NOT $4) OR (payout_run_id IS NULL AND id = ANY($3)))",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
     .bind(carried)
+    .bind(exported)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("put loans on a run"))?;

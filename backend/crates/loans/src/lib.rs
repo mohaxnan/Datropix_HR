@@ -251,6 +251,18 @@ pub trait PayrollMonths: Send + Sync {
     ) -> MonthsFuture<'a, ()>;
 }
 
+/// Who is known to leave (eos depends on loans and payroll, so it comes in through this port;
+/// `eos::leavers::KnownLeavers` implements it, T-0279 S5).
+pub trait Leavers: Send + Sync {
+    /// Those of `employees` whose exit is decided: a confirmed exit case, one still a draft that an approved resignation or a
+    /// decision on the end of the contract opened, or a settlement that was sent or confirmed. Whatever their last day.
+    fn among<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employees: &'a [uuid::Uuid],
+    ) -> MonthsFuture<'a, std::collections::HashSet<uuid::Uuid>>;
+}
+
 /// No payroll lock is known (unit tests): every month counts as open. Production wires
 /// `payroll::time_locks::LockedMonths` in the api and the worker.
 #[derive(Debug, Clone, Copy, Default)]
@@ -301,6 +313,8 @@ pub struct Loans {
     pub database: Database,
     pub approvals: Approvals,
     pub payroll_months: Arc<dyn PayrollMonths>,
+    /// Who is known to leave. Without it a loan has only the ways of payout its type allows.
+    pub leavers: Option<Arc<dyn Leavers>>,
 }
 
 impl Loans {
@@ -309,12 +323,19 @@ impl Loans {
             approvals: Approvals::new(database.clone(), Arc::new(PeopleDirectory), clock),
             database,
             payroll_months: Arc::new(NoPayrollMonths),
+            leavers: None,
         }
     }
 
     /// With the payroll module's locked months (composition root).
     pub fn with_payroll_months(mut self, months: Arc<dyn PayrollMonths>) -> Self {
         self.payroll_months = months;
+        self
+    }
+
+    /// With the port of the end of service (composition root).
+    pub fn with_leavers(mut self, leavers: Arc<dyn Leavers>) -> Self {
+        self.leavers = Some(leavers);
         self
     }
 

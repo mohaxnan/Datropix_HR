@@ -2529,7 +2529,7 @@ pub(crate) async fn calculate_up_to(
         .map_err(query_failed("insert payslip"))?;
     }
     if !run.is_trial {
-        loans::run_payout::hold(tx, run_id, &paid_out).await?;
+        loans::run_payout::hold(tx, run_id, &paid_out, run.wps_exported_at.is_some()).await?;
     }
     crate::exclusions::store(tx, &run).await?;
     sqlx::query(

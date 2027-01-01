@@ -998,7 +998,189 @@ async fn what_an_exported_bank_file_carries_is_not_paid_by_hand() {
     );
     calculate(&w, december).await;
     is(&w, loan, waits, Some(december)).await;
+    // q1004-8: nor a calculation in which he has no contract, or is not in the run at all.
+    for statement in [
+        "UPDATE contracts SET start_date = DATE '2027-01-01' WHERE employee_id = $1",
+        "UPDATE employees SET hire_date = DATE '2027-01-01' WHERE id = $1",
+    ] {
+        sql(&w, statement).await.unwrap();
+        calculate(&w, december).await;
+        let kept = loans::loans::get(&w.loans, &caller(&w.hr), loan)
+            .await
+            .unwrap();
+        assert_eq!((kept.stage, kept.payout_run_id), (waits, Some(december)));
+    }
+    // Back with a contract, the run shows it again.
+    sql(
+        &w,
+        "UPDATE employees SET hire_date = DATE '2020-01-01' WHERE id = $1",
+    )
+    .await
+    .unwrap();
+    sql(
+        &w,
+        "UPDATE contracts SET start_date = DATE '2020-01-01' WHERE employee_id = $1",
+    )
+    .await
+    .unwrap();
+    calculate(&w, december).await;
+    is(&w, loan, waits, Some(december)).await;
     w.db.drop_database().await;
+}
+
+/// The senior asks to resign. Returns the approval request.
+async fn asks_to_resign(w: &World) -> Uuid {
+    let (eos, hr) = (eos_of(w), caller(&w.hr));
+    let kind = eos::resignations::settings(&eos, &hr)
+        .await
+        .unwrap()
+        .request_type_id;
+    let chain = approvals::config::ChainInput {
+        name: "Company chain".into(),
+        priority: 0,
+        condition: None,
+        steps: eos::approval_type().default_steps,
+        active: true,
+    };
+    approvals::config::create_chain(&eos.approvals, &hr, &meta(), kind, &chain)
+        .await
+        .unwrap();
+    // Nobody may switch the kind on through the api yet (s938-1).
+    sql(
+        w,
+        "UPDATE approval_request_types SET enabled = true WHERE code = 'resignation' AND $1::uuid IS NOT NULL",
+    )
+    .await
+    .unwrap();
+    let input = eos::resignations::ResignationRequestInput {
+        last_working_day: civil(2027, 1, 31),
+        reason_code: eos::resignations::ResignationReason::Other,
+        reason_note: Some("Synthetic words".into()),
+    };
+    let asked = eos::resignations::create(&eos, &caller(&w.staff), &meta(), &input)
+        .await
+        .unwrap();
+    asked.approval_request_id.unwrap()
+}
+
+/// His company approves, and the worker applies it: with a new draft case, or the one that is open.
+async fn resigns(w: &World, request: Uuid) {
+    decide_all(&eos_of(w).approvals, w, request, &[&w.owner]).await;
+    let mut registry = JobRegistry::new();
+    let job = eos::resignation_decision::DECISION_JOB;
+    let handler = eos::resignation_decision::DecisionHandler;
+    registry
+        .register_job(job.clone(), handler, jobs::JobOptions::default())
+        .unwrap();
+    registry
+        .subscribe(approvals::REQUEST_APPROVED, job, Retry::UpTo(3))
+        .unwrap();
+    let config = WorkerConfig::new("loan-payout-resignation");
+    let worker = Worker::new(w.db.app_worker().clone(), registry, config).unwrap();
+    while worker.run_once().await.unwrap() > 0 {}
+}
+
+/// B1b: the resignation is approved, and HR has not confirmed the draft case it opened. The type allows only the run, and
+/// still HR can pay him by hand (q1004-11): the loan offers it to who may change it, in every read and answer.
+#[tokio::test]
+async fn no_run_pays_a_loan_after_an_approved_resignation() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let waits = LoanStage::AwaitingPayout;
+    let by_hand = LoanPayoutWay::Outside;
+    let car = car_type(&w, &[LoanPayoutWay::InRun]).await;
+    let loan = approved(&w, &w.staff, &of(&car, 100_000, 1, "2027-01"))
+        .await
+        .id;
+    let december = calculated_run(&w, "2026-12").await;
+    is(&w, loan, waits, Some(december)).await;
+    let seen = loans::loans::get(&w.loans, &hr, loan).await.unwrap();
+    assert!(!seen.payout_ways.contains(&by_hand));
+    refused(
+        way(&w, &w.hr, loan, by_hand).await,
+        "payout_way",
+        "NOT_ALLOWED",
+    );
+
+    let request = asks_to_resign(&w).await;
+    resigns(&w, request).await;
+    let case = eos::exit_cases::open_of_employee(&eos_of(&w), &hr, w.senior)
+        .await
+        .unwrap();
+    assert_eq!(case.status, eos::exit_cases::ExitCaseStatus::Draft);
+    // The run that was calculated before is not sent as it is.
+    let sent = payroll::runs::review(&w.payroll, &hr, &meta(), december).await;
+    let text = format!("{:?}", sent.unwrap_err().details);
+    assert!(text.contains("INPUTS_CHANGED"), "{text}");
+    calculate(&w, december).await;
+    is(&w, loan, waits, None).await;
+    assert_eq!(payslip_line(&w, december, w.senior, LINE).await, None);
+    assert!(waits_on(&w, december).await);
+
+    let seen = loans::loans::get(&w.loans, &hr, loan).await.unwrap();
+    assert!(seen.payout_ways.contains(&by_hand));
+    let filter = loans::loans::LoanFilter {
+        employee_id: Some(w.senior),
+        ..Default::default()
+    };
+    let page = PageRequest {
+        cursor: None,
+        limit: 50,
+    };
+    let listed = loans::loans::list(&w.loans, &hr, filter, &page)
+        .await
+        .unwrap();
+    assert!(listed.items[0].payout_ways.contains(&by_hand));
+    // The way of today again changes nothing, and its answer says the same.
+    let same = way(&w, &w.hr, loan, LoanPayoutWay::InRun).await.unwrap();
+    assert!(same.payout_ways.contains(&by_hand));
+    // He himself does not learn it from his loan.
+    let own = loans::loans::get(&w.loans, &caller(&w.staff), loan)
+        .await
+        .unwrap();
+    assert!(!own.payout_ways.contains(&by_hand));
+    let now = way(&w, &w.hr, loan, by_hand).await.unwrap();
+    assert_eq!(now.payout_way, by_hand);
+    calculate(&w, december).await;
+    assert!(!waits_on(&w, december).await);
+    w.db.drop_database().await;
+}
+
+/// A draft case HR opened itself says nothing, until the exit is decided elsewhere: an approved resignation that found it
+/// open, or the recorded end of his contract.
+#[tokio::test]
+async fn a_draft_case_counts_once_the_exit_is_decided() {
+    for by_review in [false, true] {
+        let w = world().await;
+        let waits = LoanStage::AwaitingPayout;
+        let car = car_type(&w, &BOTH).await;
+        let loan = approved(&w, &w.staff, &of(&car, 100_000, 1, "2027-01"))
+            .await
+            .id;
+        let request = asks_to_resign(&w).await;
+        exit_draft(&w).await;
+        let december = calculated_run(&w, "2026-12").await;
+        is(&w, loan, waits, Some(december)).await;
+        if by_review {
+            sql(
+                &w,
+                "INSERT INTO contract_reviews (tenant_id, employee_id, contract_id, subject, stage, due_date, decision, \
+                 reason, decided_on, decided_at, last_working_day, exit_case_id) \
+                 SELECT c.tenant_id, c.employee_id, c.id, 'CONTRACT_END', 0, DATE '2026-12-31', 'NOT_RENEW', 'Synthetic', \
+                        DATE '2026-12-11', now(), DATE '2026-12-31', e.id \
+                 FROM contracts c JOIN exit_cases e ON e.employee_id = c.employee_id WHERE c.employee_id = $1",
+            )
+            .await
+            .unwrap();
+        } else {
+            resigns(&w, request).await;
+        }
+        calculate(&w, december).await;
+        is(&w, loan, waits, None).await;
+        assert_eq!(payslip_line(&w, december, w.senior, LINE).await, None);
+        assert!(waits_on(&w, december).await);
+        w.db.drop_database().await;
+    }
 }
 
 /// A calculation and the exit at the same moment: the loan is never left on the run of somebody who leaves.
