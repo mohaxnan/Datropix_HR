@@ -1537,6 +1537,7 @@
       "NOT_EMPLOYED": "Outside the employment",
       "NO_CONTRACT": "No contract covers the month",
       "ABSENCE": "Absence",
+      "MISSING_PUNCH": "Missing punch (not worked)",
       "UNPAID_LEAVE": "Unpaid leave",
       "SICK_LEAVE": "Sick leave",
       "MISSING_PUNCH": "Missing punch, day not worked"

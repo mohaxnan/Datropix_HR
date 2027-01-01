@@ -1641,6 +1641,7 @@
       "NOT_EMPLOYED": "خارج فترة العمل",
       "NO_CONTRACT": "لا عقد يغطي الشهر",
       "ABSENCE": "غياب",
+      "MISSING_PUNCH": "بصمة ناقصة (لم يعمل)",
       "UNPAID_LEAVE": "إجازة بدون راتب",
       "SICK_LEAVE": "إجازة مرضية",
       "MISSING_PUNCH": "يوم ببصمة ناقصة لم يُعمل فيه"

@@ -10501,6 +10501,11 @@ export interface components {
              *     setting: `setting_key`.
              */
             may_switch: boolean;
+            /**
+             * @description `enabled: true` can be sent here as well. False with `may_switch`: a pay group can only send false, or null to follow the
+             *     company. So it is for LATE, EARLY_LEAVE and SHORT_HOURS: the attendance sheet counts minutes by the company's switch.
+             */
+            may_switch_on: boolean;
             name_ar: string;
             name_en: string;
             /**
@@ -10529,7 +10534,7 @@ export interface components {
         AttendanceItemInput: {
             /** @description At most 60 parts. Null or left out: not stated here, so the base of the company, or the full wage, is in force. */
             base?: components["schemas"]["FormulaPart"][] | null;
-            /** @description Null or left out: not stated here. NOT_OFFERED where `may_switch` is false. */
+            /** @description Null or left out: not stated here. NOT_OFFERED where `may_switch` is false, and true where `may_switch_on` is. */
             enabled?: boolean | null;
             /**
              * Format: int32
