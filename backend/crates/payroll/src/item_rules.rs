@@ -766,6 +766,7 @@ mod tests {
             weekly_hours: 48,
             work_days_per_week: 6,
             absent_days: 2,
+            not_worked_days: 0,
             late_minutes: 35,
             unpaid_leave_days: 1,
             days_x100: None,
@@ -1231,6 +1232,7 @@ mod tests {
     fn month_with_everything(days: i64, before: i64) -> EmployeeMonth {
         EmployeeMonth {
             absent_days: 1,
+            not_worked_days: 1,
             days_x100: DaysX100::when_not_whole(150, 50),
             sick_reduced: vec![
                 SickReduction {
@@ -1319,6 +1321,7 @@ mod tests {
             ("LATE", vec![1_528]),
             (EARLY_LEAVE, vec![866]),
             (SHORT_HOURS, vec![2_190]),
+            (item_base::MISSING_PUNCH, vec![24_445]),
         ] {
             let lines: Vec<_> = amounts.into_iter().map(|amount| (amount, None)).collect();
             assert_eq!(taken(&found, code), lines, "{code}");

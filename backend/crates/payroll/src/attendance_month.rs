@@ -125,10 +125,10 @@ pub struct AttendanceRates {
     #[serde(default = "legal_overtime_premium")]
     pub overtime_premium_bp: i32,
     /// What a day or an hour of an item is priced from when it is not `days_wage` or `monthly_wage`, by the code of its line:
-    /// ABSENCE, UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS (T-0280). Not sent when there is none.
+    /// ABSENCE, UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, MISSING_PUNCH (T-0280). Not sent when there is none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub bases: BTreeMap<String, ItemBase>,
-    /// ABSENCE, LATE, EARLY_LEAVE or SHORT_HOURS → taken or not, where payroll states it over the policy of the attendance sheet
+    /// ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or MISSING_PUNCH → taken or not, where payroll states it over the policy of the attendance sheet
     /// (T-0280). Not sent when it states nothing.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub switches: BTreeMap<String, bool>,
@@ -223,6 +223,8 @@ pub(crate) struct Attended {
     pub early_leave_minutes: i64,
     pub short_minutes: i64,
     pub missing_punch_days: i64,
+    /// Those of them that somebody settled as not worked and that are deducted (T-0280).
+    pub not_worked_days: i64,
     pub overtime_minutes: i64,
     pub late_rule: LateRule,
     deducted: Vec<DayMinutes>,
@@ -256,10 +258,11 @@ pub(crate) fn within_the_day(
     (late, AttendanceMinutes { early_leave, short })
 }
 
-/// The minutes of `day` that `policy` deducts and nobody waived.
+/// The minutes of `day` that `policy` deducts and nobody waived. None of a day that is taken whole.
 pub(crate) fn deducted_minutes(policy: &SheetPolicy, day: &SheetDayValue) -> DayMinutes {
+    let free = day.minutes_waived || day.takes_the_day(policy);
     let counted = |rule: SheetDeductionRule, minutes: i64| {
-        if rule == SheetDeductionRule::MinuteRate && !day.minutes_waived {
+        if rule == SheetDeductionRule::MinuteRate && !free {
             minutes
         } else {
             0
@@ -315,6 +318,7 @@ impl Attended {
                 short += day.short_minutes;
             }
             missing += i64::from(day.missing_punch);
+            self.not_worked_days += i64::from(day.takes_the_day(policy));
             self.excused_minutes += day.excused_minutes;
             self.overtime_minutes += day.overtime_accepted_minutes;
             self.waiting += day.overtime_waiting_minutes;
@@ -1194,6 +1198,7 @@ pub(crate) mod tests {
             check_in: None,
             check_out: None,
             missing_punch: false,
+            missing_punch_not_worked: false,
             absence_excused: false,
             minutes_waived: false,
             late_minutes: 0,
@@ -1267,6 +1272,29 @@ pub(crate) mod tests {
             assert_eq!(found.to_deduct(40, 5).1, minutes, "{rule:?}");
             assert_eq!(found.not_priced.len(), unpriced, "{rule:?}");
             assert_eq!((found.early_leave_minutes, found.short_minutes), (30, 60));
+        }
+    }
+
+    /// An open case costs nothing; one settled as not worked costs the day where the policy takes it, and then not its minutes.
+    #[test]
+    fn a_missing_punch_costs_a_day_only_when_settled_as_not_worked() {
+        let mut open = day(DayStatus::Present);
+        (open.missing_punch, open.late_minutes) = (true, 40);
+        let mut settled = open.clone();
+        settled.missing_punch_not_worked = true;
+        for (rule, days, late) in [
+            (SheetDeductionRule::Unset, 0, 80),
+            (SheetDeductionRule::None, 0, 80),
+            (SheetDeductionRule::DayRate, 1, 40),
+        ] {
+            let policy = SheetPolicy {
+                missing_punch_deduction: rule,
+                ..policy(SheetDeductionRule::MinuteRate)
+            };
+            let taken = [&open, &settled].map(|day| i64::from(day.takes_the_day(&policy)));
+            assert_eq!(taken, [0, days], "{rule:?}");
+            let minutes = [&open, &settled].map(|day| deducted_minutes(&policy, day)[0]);
+            assert_eq!(minutes.iter().sum::<i64>(), late, "{rule:?}");
         }
     }
 

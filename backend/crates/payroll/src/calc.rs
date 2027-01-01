@@ -35,7 +35,7 @@ use tenancy::settings::OvertimeDayRule;
 use uuid::Uuid;
 
 use crate::formula::Exact;
-use crate::item_base::{self, ItemBase, at_its_base};
+use crate::item_base::{self, ItemBase, MISSING_PUNCH, at_its_base};
 
 /// The longest day the default overtime rule divides by (the ministry's guide, T-0218).
 const EIGHT_HOURS: i128 = 8 * 60;
@@ -434,6 +434,9 @@ pub struct EmployeeMonth {
     pub work_days_per_week: i64,
     /// Whole days; see `days_x100`.
     pub absent_days: i64,
+    /// Whole days with a missing punch that somebody settled as not worked, where the company or the pay group takes them
+    /// (T-0280); never also in `absent_days`, and their minutes are in no other field.
+    pub not_worked_days: i64,
     pub late_minutes: i64,
     /// Whole days; see `days_x100`.
     pub unpaid_leave_days: i64,
@@ -546,13 +549,14 @@ impl Calculated {
 /// Lines that are pay not earned (no work, no pay) rather than deductions from the wage due. Sick
 /// days belong here: Art. 117 itself sets the wage of the day at 75 % or zero, so the rest was never
 /// due and is not an Art. 92 deduction from a wage (T-0169).
-const NOT_EARNED: [&str; 6] = [
+const NOT_EARNED: [&str; 7] = [
     "ABSENCE",
     "UNPAID_LEAVE",
     SICK_LEAVE_REDUCED,
     "LATE",
     EARLY_LEAVE,
     SHORT_HOURS,
+    MISSING_PUNCH,
 ];
 
 /// The line codes of minutes the attendance sheet deducts (T-0149).
@@ -918,7 +922,9 @@ impl EmployeeMonth {
             .map(|s| s.days)
             .sum();
         // In hundredths: half a day of leave or absence counts as it is (T-0253 S2).
-        let not_paid = self.absent_x100() + self.unpaid_leave_x100() + unpaid_sick * DAY_X100;
+        let not_paid = self.absent_x100()
+            + self.unpaid_leave_x100()
+            + (unpaid_sick + self.not_worked_days) * DAY_X100;
         let repeat = self.days_deducted > 0 && not_paid > 0;
         let over = not_paid + self.days_deducted * DAY_X100 > self.employed_days * DAY_X100;
         [
@@ -1148,6 +1154,7 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
                 ..absence
             }),
     );
+    lines.extend(input.unpaid_days_line(MISSING_PUNCH, input.not_worked_days * DAY_X100));
     lines.extend(input.unpaid_days_line("UNPAID_LEAVE", input.unpaid_leave_x100()));
     for sick in &input.sick_reduced {
         if sick.days <= 0 || sick.deducted_bp <= 0 {
@@ -1287,6 +1294,7 @@ pub(crate) fn joiner_lines(joiner_difference: JoinerDifference) -> Vec<PayLine> 
         weekly_hours: 48,
         work_days_per_week: 6,
         absent_days: 0,
+        not_worked_days: 0,
         late_minutes: 0,
         unpaid_leave_days: 0,
         days_x100: None,
@@ -1329,6 +1337,7 @@ mod tests {
             weekly_hours: 48,
             work_days_per_week: 6,
             absent_days: 0,
+            not_worked_days: 0,
             late_minutes: 0,
             unpaid_leave_days: 0,
             days_x100: None,

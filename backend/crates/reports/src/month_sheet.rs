@@ -201,6 +201,7 @@ const fn decision_ar(code: SheetDecisionCode) -> &'static str {
         SheetDecisionCode::Confirmed => "تأكيد الغياب",
         SheetDecisionCode::Excused => "غياب بعذر بلا حسم",
         SheetDecisionCode::Kept => "اعتماد اليوم كما هو",
+        SheetDecisionCode::NotWorked => "لم يعمل هذا اليوم",
         SheetDecisionCode::Accepted => "قبول الساعات",
         SheetDecisionCode::Refused => "رفض الساعات",
         SheetDecisionCode::NotAWorkDay => "ليس يوم عمل",
@@ -256,6 +257,9 @@ fn value_ar(value: Option<&SheetDayValue>) -> String {
     }];
     if day.missing_punch {
         parts.push("بصمة ناقصة".to_owned());
+    }
+    if day.missing_punch_not_worked {
+        parts.push("لم يعمل هذا اليوم".to_owned());
     }
     for (label, minutes) in [
         ("تأخير", day.late_minutes),
@@ -625,6 +629,7 @@ mod tests {
             check_in: None,
             check_out: None,
             missing_punch: false,
+            missing_punch_not_worked: false,
             absence_excused: false,
             minutes_waived: false,
             late_minutes: late,

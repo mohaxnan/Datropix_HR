@@ -275,6 +275,8 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
     // Minutes the attendance sheet deducts, when the company chose it (T-0149).
     ("EARLY_LEAVE", "خصم الخروج المبكر", "Early leave"),
     ("SHORT_HOURS", "خصم نقص الساعات", "Short hours"),
+    // A day with a missing punch, settled as not worked (T-0280).
+    ("MISSING_PUNCH", "خصم البصمة الناقصة", "Missing punch"),
     (
         "GOSI_EMPLOYEE",
         "التأمينات الاجتماعية (حصة الموظف)",
