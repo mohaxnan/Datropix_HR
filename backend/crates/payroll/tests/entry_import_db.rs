@@ -632,6 +632,85 @@ async fn an_addition_in_a_file_takes_the_way_of_its_item() {
     w.db.drop_database().await;
 }
 
+/// q1017-1 and q1017-4: an addition of the company from before the ready one of its English name. The English name in a file is
+/// the company's item, with its way and its switch; a file that was saved before is known again; its row shows the way it was
+/// saved with.
+#[tokio::test]
+async fn the_english_name_of_an_own_addition_comes_before_the_ready_one() {
+    use payroll::entry_ways::EntryPaymentWay::{InRun, OutsideRun};
+    use payroll::item_settings::{self, PayItemSettingInput, PaymentWay};
+    use payroll::pay_items::PayItemKind;
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let own: String = sqlx::query_scalar(
+        "INSERT INTO payroll_entry_names (tenant_id, kind, name_ar, name_en, match_key, match_key_en) \
+         VALUES ($1, 'ADDITION', 'عيدية', 'Eid bonus', $2, $3) RETURNING code",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(payroll::entry_names::match_key("عيدية"))
+    .bind(payroll::entry_names::match_key("Eid bonus"))
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    // As the release before saved the first row of the file below.
+    sqlx::query(
+        "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, name_ar, name_en, amount, note) \
+         VALUES ($1, $2, $3, 'ADDITION', $4, 'عيدية', 'Eid bonus', 15000, $5)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.run)
+    .bind(w.people[0])
+    .bind(&own)
+    .bind(NOTE)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let way = PayItemSettingInput {
+        expected_version: 0,
+        enabled: Some(true),
+        payment_way: Some(PaymentWay::OutsideRun),
+        ..Default::default()
+    };
+    let item = (PayItemKind::Addition, own.as_str());
+    item_settings::set(&w.module, &caller(&w.hr), &meta(), item, None, &way)
+        .await
+        .unwrap();
+
+    let upload = file(&[
+        ["E001", "إضافة", "Eid bonus", "150", "", NOTE],
+        ["E002", "إضافة", "EID  bonus", "20", "", NOTE],
+    ]);
+    let shown = check(&w, &upload).await;
+    assert_eq!(statuses(&shown), [AlreadySaved, Ready]);
+    let seen: Vec<_> = shown
+        .rows
+        .iter()
+        .map(|row| (row.name_ar.as_str(), row.payment_way))
+        .collect();
+    assert_eq!(seen, [("عيدية", InRun), ("عيدية", OutsideRun)]);
+    save(&w, &upload, &shown.check.unwrap()).await.unwrap();
+    let saved: Vec<_> = entries(&w)
+        .await
+        .into_iter()
+        .map(|entry| (entry.code, entry.payment_way))
+        .collect();
+    assert_eq!(saved, [(own.clone(), InRun), (own.clone(), OutsideRun)]);
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE payroll_entry_names SET stopped_at = now() WHERE code = $1")
+        .bind(&own)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let again = file(&[["0003", "إضافة", "Eid bonus", "30", "", NOTE]]);
+    let shown = check(&w, &again).await;
+    assert_eq!(statuses(&shown), [Refused]);
+    assert_eq!(shown.rows[0].problems[0].code, "NAME_STOPPED");
+    w.db.drop_database().await;
+}
+
 /// Between the check and the confirmation something changed: nothing is saved, and it says so.
 #[tokio::test]
 async fn only_what_was_shown_is_saved() {

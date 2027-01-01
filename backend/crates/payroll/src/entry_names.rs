@@ -664,16 +664,52 @@ pub(crate) async fn stopped_types(
     Ok(rows.into_iter().collect())
 }
 
-/// The ready additions of S3f whose name an addition of the company already has, in any spelling, also one that is off or joined:
-/// the company has its own item instead, and is not offered the ready one beside it.
+/// The ready additions of S3f whose name an addition of the company already has, in Arabic or English and in any spelling, also
+/// one that is off or joined: the company has its own item instead, and is not offered the ready one beside it.
 pub(crate) async fn own_instead(tx: &mut TenantTx) -> Result<HashSet<&'static str>, AppError> {
     Ok(all_remembered(tx)
         .await?
         .into_iter()
         .filter(|known| known.kind == EntryKind::Addition)
-        .filter_map(|known| listed_named(known.kind, &known.name.1))
-        .filter(|code| ready_addition(code).is_some())
+        .flat_map(|known| {
+            [Some(known.name.1), known.name.2]
+                .into_iter()
+                .flatten()
+                .filter_map(|name| ready_named(known.kind, &name))
+                .collect::<Vec<_>>()
+        })
         .collect())
+}
+
+/// The ready addition of S3f with this name, in either language. Such a name can be older than the ready type: then the item of
+/// the company that has it, also as its English name, comes first. The older listed types were always found before that.
+pub(crate) fn ready_named(kind: EntryKind, name: &str) -> Option<&'static str> {
+    listed_named(kind, name).filter(|code| ready_addition(code).is_some())
+}
+
+/// The company's own addition whose English name is typed, when a ready one of S3f has that name too ([`ready_named`]); a joined
+/// one gives the one it was joined into, a living one comes first.
+pub(crate) async fn own_by_english(
+    tx: &mut TenantTx,
+    kind: EntryKind,
+    name: Option<&str>,
+) -> Result<Option<String>, AppError> {
+    let Some(name) = name.filter(|name| ready_named(kind, name).is_some()) else {
+        return Ok(None);
+    };
+    sqlx::query_scalar(
+        "SELECT COALESCE(joined_into, code) FROM payroll_entry_names \
+         WHERE tenant_id = $1 AND kind = $2 AND match_key_en = $3 \
+         ORDER BY joined_into IS NOT NULL, created_at, id LIMIT 1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(kind.db_value())
+    .bind(match_key(name))
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed(
+        "find the company's own addition by its English name",
+    ))
 }
 
 /// 400 `code` NAME_STOPPED when `code` is a ready type the company switched off. The caller holds the lock of the run.

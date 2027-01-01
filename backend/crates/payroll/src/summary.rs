@@ -141,6 +141,11 @@ pub struct RunSummary {
     /// `breakdown_withheld`. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub outside_run: Option<Money>,
+    /// Of `outside_run`, what belongs to the people the run leaves out (`counts.left_out`). Leaving somebody out stops his
+    /// salary only: these amounts are outside the run, so nothing here holds them back. Null when `breakdown_withheld`. Always
+    /// sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub outside_run_left_out: Option<Money>,
     /// One line per item (code and kind) of the run, as the run's columns: the amounts of a group add up to
     /// that group's total; `employee_count` = the people with the item.
     pub by_item: Vec<RunColumn>,
@@ -315,6 +320,7 @@ pub(crate) async fn build(
         in_run,
         net_plus_employer: in_run.map(|paid| paid.net_plus_employer()),
         outside_run: (!breakdown_withheld).then_some(columns.outside_run_total),
+        outside_run_left_out: (!breakdown_withheld).then_some(columns.outside_run_left_out),
         by_item: if breakdown_withheld {
             Vec::new()
         } else {

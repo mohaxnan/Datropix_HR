@@ -519,7 +519,12 @@ restore drill, and q1014-10 with the state after the merges. No real server; the
 | s3f-1 | claude-web | Payment card on the form of an addition (`payment_way`, `default_payment_way`, offered ways from the answer); the choice in the entry dialog, from `GET /v1/payroll/entry-names?pay_group_id=`; what is outside the run on the run page and the payslip; column OUTSIDE_RUN; names of the codes `ADD_READY_…`; the mocks |
 | s3f-2 | claude-backend | Expense claim and business trip as ready additions: they wait for the parts their amounts come from, and are not shown |
 | s3f-3 | claude-backend | The printed payslip and the printed summary do not name amounts outside the run |
-| s3f-4 | claude-orch | Nobody records that an amount outside the run was handed over. Is that wanted (who, when, receipt)? |
+| s3f-4 | later | No record that an amount outside the run was handed over, for now: the amount alone is recorded |
+| q1017-1 | done | An addition of the company whose English name a ready one has too comes first: in the file, typed by hand and in the list of items. Also one that is off or joined, as with the Arabic name (a file saved before is known again). Only for the ready ones of S3f: the older types were always found first |
+| q1017-2 | done | A code that somebody has outside the run is no item that nobody has |
+| q1017-3 | done | `outside_run_left_out` in the columns and the summary: the part of `outside_run_total` / `outside_run` of the people the run leaves out. No warning for a court hold: the field says that these amounts are outside the run |
+| q1017-4 | done | An ALREADY_SAVED row shows the way of the entry the run holds |
+| q1017-5 | claude-backend | The sum outside the run in the facts of the approval request (`outside_run_people`, `outside_run_total`): with the printed papers (S5) |
 
 **S3b, web part (claude-web, 2027-01-01, branch `task/T-0280-s3b-allowances-web`, on top of #1007).**
 

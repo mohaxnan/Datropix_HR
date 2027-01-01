@@ -165,7 +165,7 @@ pub struct RunColumns {
     /// own lines first, the others in payslip order.
     pub columns: Vec<RunColumn>,
     /// The other pay items of the company in use (T-0278 S10), as in listPayItems without those that are off: nobody in this
-    /// calculation has them, so `amount` and `employee_count` are 0. Allowances, additions, deductions. Empty before the
+    /// calculation has them, also not outside the run, so `amount` and `employee_count` are 0. Allowances, additions, deductions. Empty before the
     /// first calculation. The Excel file of the table refuses them (NOT_IN_RUN). Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub items_nobody_has: Vec<RunColumn>,
@@ -187,6 +187,10 @@ pub struct RunColumns {
     /// The sum of `outside_run`. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub outside_run_total: Money,
+    /// Of `outside_run_total`, what belongs to the people the run leaves out (the `rows` with `left_out`). Leaving somebody out
+    /// stops his salary only: these amounts are outside the run, so nothing here holds them back. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub outside_run_left_out: Money,
 }
 
 /// Needs `payroll.run.read`. 404 unknown run; no columns before the first calculation.
@@ -207,23 +211,29 @@ pub async fn run_columns(
         row.note_count = notes.get(&row.employee_id).copied().unwrap_or(0);
     }
     if columns.calculated_at.is_some() {
-        columns.items_nobody_has = items_nobody_has(module, &mut tx, &columns.columns).await?;
+        columns.items_nobody_has = items_nobody_has(module, &mut tx, &columns).await?;
     }
     tx.commit().await?;
     Ok(columns)
 }
 
-/// The pay items in use that are not among `columns`, each code and kind once: an allowance and an addition may share a code.
+/// The pay items in use that are not among the columns or outside the run, each code and kind once: an allowance and an addition
+/// may share a code.
 /// Names only: nothing about a person, a basis or its note.
 async fn items_nobody_has(
     module: &Payroll,
     tx: &mut TenantTx,
-    columns: &[RunColumn],
+    columns: &RunColumns,
 ) -> Result<Vec<RunColumn>, AppError> {
-    Ok(others_than(
-        columns,
-        crate::pay_items::in_use(module, tx).await?,
-    ))
+    let outside: HashSet<&str> = columns
+        .outside_run
+        .iter()
+        .map(|one| one.code.as_str())
+        .collect();
+    let mut in_use = crate::pay_items::in_use(module, tx).await?;
+    in_use
+        .retain(|item| item.kind != PayItemKind::Addition || !outside.contains(item.code.as_str()));
+    Ok(others_than(&columns.columns, in_use))
 }
 
 fn others_than(columns: &[RunColumn], in_use: Vec<PayItem>) -> Vec<RunColumn> {
@@ -296,6 +306,12 @@ pub(crate) async fn columns_with(
         totals_in_run: sum_of_rows(rows.iter().filter(|row| calculation.pays(row))),
         outside_run: outside_items(payslips),
         outside_run_total: Money::from_halalas(payslips.iter().map(outside_run_of).sum()),
+        outside_run_left_out: Money::from_halalas(
+            rows.iter()
+                .filter(|row| !calculation.pays(row))
+                .map(|row| row.outside_run.halalas())
+                .sum(),
+        ),
         rows,
     })
 }

@@ -122,7 +122,7 @@ pub struct EntryFileRow {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub note: Option<String>,
     /// The way the entry takes: the default of the addition in the run's pay group (T-0280); the file has no column for it.
-    /// Always sent.
+    /// ALREADY_SAVED: the way of the entry the run holds. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub payment_way: EntryPaymentWay,
     /// The run already holds an entry of this employee with this name, with another amount or note: show
@@ -446,7 +446,8 @@ impl Staff {
 struct Names {
     /// (kind, key of the Arabic or English name) → the name, and whether the company stopped using it.
     remembered: HashMap<(&'static str, String), (Remembered, bool)>,
-    /// (kind, key of the Arabic name) of every name of the company: it comes before a listed type, as for a name typed by hand.
+    /// (kind, key) of every Arabic name of the company, and of an English one that is also the name of a ready addition of S3f: it
+    /// comes before a listed type, as for a name typed by hand.
     own: HashSet<(&'static str, String)>,
     /// The ready types the company switched off (T-0280 S2): (kind, code).
     stopped_types: HashSet<(String, String)>,
@@ -484,7 +485,16 @@ impl Names {
             remembered: by_typed_name(&all),
             own: all
                 .iter()
-                .map(|known| (known.kind.db_value(), match_key(&known.name.1)))
+                .flat_map(|known| {
+                    let kind = known.kind;
+                    let english = known.name.2.as_deref();
+                    let english =
+                        english.filter(|name| entry_names::ready_named(kind, name).is_some());
+                    [Some(known.name.1.as_str()), english]
+                        .into_iter()
+                        .flatten()
+                        .map(move |name| (kind.db_value(), match_key(name)))
+                })
                 .collect(),
             stopped_types,
             ways: Ways::read(tx, pay_group_id).await?,
@@ -567,14 +577,15 @@ fn typed_item(name_ar: &str) -> String {
 
 /// The entries the run holds, by code and by the name saved with them.
 struct Stored {
-    meanings: HashSet<Meaning>,
+    /// With the way of the first entry that says so.
+    meanings: HashMap<Meaning, EntryPaymentWay>,
     named: HashSet<(Uuid, &'static str, String)>,
 }
 
 impl Stored {
     fn new(entries: &[RunEntry]) -> Stored {
         let mut stored = Stored {
-            meanings: HashSet::new(),
+            meanings: HashMap::new(),
             named: HashSet::new(),
         };
         for entry in entries {
@@ -593,13 +604,14 @@ impl Stored {
                 stored
                     .named
                     .insert((entry.employee_id, entry.kind.db_value(), item.clone()));
-                stored.meanings.insert(Meaning::new(
+                let meaning = Meaning::new(
                     entry.employee_id,
                     entry.kind,
                     item,
                     value,
                     entry.note.as_deref(),
-                ));
+                );
+                stored.meanings.entry(meaning).or_insert(entry.payment_way);
             }
         }
         stored
@@ -683,7 +695,8 @@ fn judge_rows(staff: &Staff, names: &Names, stored: &Stored, rows: Vec<SheetRow>
                     shown.status = EntryRowStatus::Refused;
                     shown.problems = vec![field_error("row", "REPEATED_IN_FILE")];
                     ready = None;
-                } else if stored.meanings.contains(&entry.meaning) {
+                } else if let Some(way) = stored.meanings.get(&entry.meaning) {
+                    shown.payment_way = *way;
                     shown.status = EntryRowStatus::AlreadySaved;
                     shown.same_name_in_run = false;
                     ready = None;
