@@ -11,6 +11,8 @@ import type {
   FormulaCheckInput,
   PayComponent,
   PayComponentInput,
+  AttendanceItem,
+  AttendanceItemInput,
   PayItemInput,
   PayItemKind,
   PayItemPatch,
@@ -233,6 +235,13 @@ export const payrollApi = {
   /** What is wrong with a formula, without saving it. */
   checkFormula: (client: ApiClient, kind: PayItemKind, code: string, body: FormulaCheckInput) =>
     client.POST('/v1/payroll/pay-items/{kind}/{code}/formula-check', { params: { path: { kind, code } }, body }),
+  /** The deductions attendance and leave work out, as they are for the company or one pay group (T-0280 S3d). Needs `payroll.run.read`. */
+  attendanceItems: (client: ApiClient, payGroupId: string | null) => client.GET('/v1/payroll/attendance-items', { params: { query: { pay_group_id: payGroupId ?? undefined } } }),
+  /** Replaces what the company, or the pay group, states about one of them. */
+  setAttendanceItem: (client: ApiClient, code: string, payGroupId: string | null, body: AttendanceItemInput) =>
+    client.PUT('/v1/payroll/attendance-items/{code}', { params: { path: { code }, query: { pay_group_id: payGroupId ?? undefined } }, body }),
+  checkAttendanceBase: (client: ApiClient, code: string, base: AttendanceItem['base']) =>
+    client.POST('/v1/payroll/attendance-items/{code}/base-check', { params: { path: { code } }, body: { base } }),
   /** The annual ticket policy with the cost per nationality (T-0282). */
   ticketPolicy: (client: ApiClient) => client.GET('/v1/payroll/ticket-policy'),
   setTicketPolicy: (client: ApiClient, body: TicketPolicyInput) => client.PUT('/v1/payroll/ticket-policy', { body }),

@@ -19,12 +19,14 @@ const LIST = '/admin/settings/pay-components?tab=allowances';
 function setup(extra: RequestHandler[] = []) {
   const db = createPayrollDb({ people: createPeopleDb({ count: 8 }) });
   const writes: Array<{ method: string; path: string; body: unknown }> = [];
+  const reads: string[] = [];
   const spy = http.all('*', async ({ request }) => {
     const text = await request.clone().text();
+    if (request.method === 'GET') reads.push(new URL(request.url).pathname);
     if (request.method !== 'GET' && !request.url.endsWith('formula-check')) writes.push({ method: request.method, path: new URL(request.url).pathname, body: text ? JSON.parse(text) : undefined });
     return undefined;
   });
-  return { db, writes, client: createMockApiClient([spy, ...extra, ...createPayrollHandlers(db)]) };
+  return { db, writes, reads, client: createMockApiClient([spy, ...extra, ...createPayrollHandlers(db)]) };
 }
 
 function open(item: string | null, api = setup(), { codes = ['payroll.run.read', 'payroll.component.manage'], locale }: { codes?: string[]; locale?: 'en' } = {}) {
@@ -201,6 +203,13 @@ describe.each([
     expect(api.writes.map(({ body }) => body)).toEqual([{ description: 'وصف', expected_version: 0 }]);
   });
 
+  it('reads nothing of the way an allowance is worked out (q1011-4)', async () => {
+    const { api } = at(ready);
+    await description();
+    await act(() => new Promise((done) => setTimeout(done, 100)));
+    expect(api.reads.filter((path) => /\/(setting|formula-variables)$/.test(path))).toEqual([]);
+  });
+
   it('says so when there is none at the address', async () => {
     at('NOT_THERE');
     expect(await screen.findByText(words.none)).toBeInTheDocument();
@@ -211,6 +220,22 @@ describe.each([
     expect(await screen.findByRole('region', { name: words.en[1] })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: words.en[0] })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: words.en[2] })).toBeInTheDocument();
+  });
+});
+
+describe('an address that is not written in full (q1011-1)', () => {
+  it.each([
+    ['?item=TRANSPORT', 'tab=allowances'],
+    ['?tab=insurance&item=TRAFFIC_FINE', 'tab=deductions'],
+  ])('%s: the form closes after the save', async (query, tab) => {
+    const api = setup();
+    window.history.replaceState(null, '', `/admin/settings/pay-components${query}`);
+    const { user } = renderScreen(<SettingsRoutePage />, { client: api.client, permissions: grantedPermissions(['payroll.run.read', 'payroll.component.manage']) });
+    await user.type(await description(), 'وصف');
+    await user.click(screen.getByRole('button', { name: 'حفظ التغييرات' }));
+    await screen.findByText(/^حُفظ «/);
+    expect(address()).toBe(`/admin/settings/pay-components?${tab}`);
+    expect(screen.queryByRole('form')).toBeNull();
   });
 });
 
@@ -313,6 +338,33 @@ describe('while and after saving', () => {
     const said = await screen.findByText(/^حُفظ جزء مما غيّرته في «بدل الاتصال الجديد»/);
     const calculated = api.db.runs.some(({ status }) => status === 'CALCULATED');
     expect(/أعد حساب المسير قبل إرساله/.test(said.textContent!)).toBe(calculated);
+  });
+
+  it('no answer at all: "cancel" says that nobody knows whether it was saved, never that it was not (q1008-8)', async () => {
+    let sent = false;
+    const api = setup([
+      http.put(SETTING, () => ((sent = true), broken())),
+      // Nor can it be read again afterwards.
+      http.get(SETTING, () => (sent ? broken() : undefined)),
+    ]);
+    const { user } = open('TRANSPORT', api);
+    await writeFormula(user);
+    await user.click(screen.getByRole('button', { name: 'حفظ التغييرات' }));
+    await screen.findByText(/فلا نعرف هل حُفظت طريقة الحساب/);
+    await user.click(screen.getByRole('button', { name: 'إلغاء' }));
+    expect(await screen.findByText(/فلا نعرف هل حُفظت طريقة حساب «بدل مواصلات»\. افتحه وراجعها/)).toBeInTheDocument();
+    expect(address()).toBe(LIST);
+  });
+
+  it('the same for a new one, which is in the list for certain (q1008-8)', async () => {
+    let sent = false;
+    const api = setup([http.put(SETTING, () => ((sent = true), broken())), http.get(SETTING, () => (sent ? broken() : undefined))]);
+    const { user } = open('new', api);
+    await fillNew(user);
+    await screen.findByText(/فلا نعرف هل حُفظت طريقة الحساب/);
+    await user.click(screen.getByRole('button', { name: 'إلغاء' }));
+    expect(await screen.findByText(/«بدل لباس» في القائمة الآن، لكن لم يصل رد الخادم، فلا نعرف هل حُفظت معادلته/)).toBeInTheDocument();
+    expect(screen.queryByText(/ولم تُحفظ معادلته/)).toBeNull();
   });
 
   it('a new one that somebody deleted before its formula was saved: said, and added again with what is typed (q1008-3)', async () => {

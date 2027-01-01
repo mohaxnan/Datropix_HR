@@ -14,6 +14,7 @@ use crate::calc::{
     DAY_X100, DAYS_PER_MONTH_BASIS, DaysOfThirty, LineKind, LineUnit, PayLine, SICK_LEAVE_REDUCED,
     WHOLE_DAY_BP, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED, is_joiner_difference, mul_div,
 };
+use crate::item_base::MISSING_PUNCH;
 
 /// The employment inside the month and the full wage, as the calculation used them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +58,8 @@ pub enum UnpaidReason {
     /// No contract covers the month: the payslip pays nothing.
     NoContract,
     Absence,
+    /// Days with a missing punch that were settled as not worked (T-0280).
+    MissingPunch,
     UnpaidLeave,
     /// Sick days below full pay (Art. 117), one entry per tier.
     SickLeave,
@@ -235,6 +238,7 @@ fn outside(
 fn of_line(line: &PayLine) -> Option<UnpaidDays> {
     let (reason, unpaid_bp) = match line.code.as_str() {
         "ABSENCE" => (UnpaidReason::Absence, WHOLE_DAY_BP),
+        MISSING_PUNCH => (UnpaidReason::MissingPunch, WHOLE_DAY_BP),
         "UNPAID_LEAVE" => (UnpaidReason::UnpaidLeave, WHOLE_DAY_BP),
         SICK_LEAVE_REDUCED => (
             UnpaidReason::SickLeave,
@@ -281,10 +285,12 @@ mod tests {
             other: 50_000,
             recurring: vec![],
             by_formula: Default::default(),
+            bases: Default::default(),
             days_wage: None,
             weekly_hours: 48,
             work_days_per_week: 6,
             absent_days: 0,
+            not_worked_days: 0,
             late_minutes: 0,
             unpaid_leave_days: 0,
             days_x100: None,

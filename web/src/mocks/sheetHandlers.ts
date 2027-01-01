@@ -970,6 +970,7 @@ const ITEM_OF: Record<SheetDecisionCode, DecidableType> = {
   CONFIRMED: 'ABSENCE',
   EXCUSED: 'ABSENCE',
   KEPT: 'MISSING_PUNCH',
+  NOT_WORKED: 'MISSING_PUNCH',
   ACCEPTED: 'OVERTIME',
   REFUSED: 'OVERTIME',
   NOT_A_WORK_DAY: 'NO_PATTERN',
@@ -995,7 +996,7 @@ export function check(db: SheetDb, scope: Scope, input: SheetDecisionInput, seen
   if (input.decision === 'ACCEPTED' ? minutes === null || minutes < 1 || minutes > day.overtime : minutes !== null) return 'INVALID_MINUTES';
   // Accepting other minutes than the offer needs a reason (T-0207): fewer, or more than an approved request.
   const needs =
-    ['EXCUSED', 'REFUSED', 'NOT_A_WORK_DAY', 'WAIVED'].includes(input.decision) || (input.decision === 'ACCEPTED' && minutes !== offerOfDay(day));
+    ['EXCUSED', 'NOT_WORKED', 'REFUSED', 'NOT_A_WORK_DAY', 'WAIVED'].includes(input.decision) || (input.decision === 'ACCEPTED' && minutes !== offerOfDay(day));
   if (needs && reason === '') return 'REASON_REQUIRED';
   return reason !== '' && (reason.length < 3 || reason.length > 300) ? 'INVALID_REASON' : null;
 }

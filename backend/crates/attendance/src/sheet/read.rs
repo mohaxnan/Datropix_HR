@@ -707,7 +707,8 @@ pub(super) fn item_wire(
         late_minutes: day.late_minutes,
         early_leave_minutes: day.early_leave_minutes,
         short_minutes: day.short_minutes,
-        deducted_minutes: if waived {
+        // A day settled as not worked is taken whole, its minutes not again (T-0280).
+        deducted_minutes: if waived || records.value(employee, day).takes_the_day(&scope.policy) {
             0
         } else {
             day.deducted_minutes(&scope.policy)

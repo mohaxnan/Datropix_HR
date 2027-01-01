@@ -154,6 +154,7 @@
     "RECORD_LEAVE": "Record leave for this person",
     "EXCUSE": "Excuse the absence",
     "KEEP": "Keep the day as it is",
+    "NOT_WORKED": "Did not work this day",
     "ACCEPT": "Accept the hours",
     "ACCEPT_OFFER": "Accept {{value}}",
     "ACCEPT_PART": "Accept part",
@@ -174,6 +175,7 @@
     "CONFIRMED": "Absence confirmed",
     "EXCUSED": "Excused absence",
     "KEPT": "Day kept as it is",
+    "NOT_WORKED": "Day not worked",
     "ACCEPTED": "Accepted {{minutes}}",
     "REFUSED": "Hours refused",
     "NOT_A_WORK_DAY": "Not a work day",
@@ -233,6 +235,7 @@
   "form": {
     "reasonRequired": "Write the reason.",
     "reasonLength": "Write 3 to 300 characters.",
+    "notWorkedNote": "If a missing punch is deducted in the company or in the pay group of the employee, the wage of this day is deducted. Check with the employee before you save.",
     "minutes": "Accepted minutes",
     "minutesHint": "From 1 to {{n}} minutes",
     "minutesHintOffer": "From 1 to {{n}} minutes. {{offer}} minutes are offered; any other number needs a reason.",

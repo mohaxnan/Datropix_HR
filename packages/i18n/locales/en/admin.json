@@ -268,7 +268,7 @@
       },
       "payroll_missing_punch_deduction": {
         "label": "Missing punch deduction",
-        "desc": "A day with a missing punch counts as present and nothing is deducted for it. Choosing \"No deduction\" ends the reminder."
+        "desc": "A day with a missing punch counts as present. With \"The wage of the day\" it is deducted once you settle on the attendance sheet that the employee did not work it. Choosing \"No deduction\" ends the reminder."
       },
       "payroll_attendance_difference_recovery": {
         "label": "Is an attendance difference recovered from a later salary?",
@@ -535,7 +535,8 @@
       "deduction": {
         "UNSET": "Not set",
         "NONE": "No deduction",
-        "MINUTE_RATE": "The wage of the minutes"
+        "MINUTE_RATE": "The wage of the minutes",
+        "DAY_RATE": "The wage of the day"
       },
       "overtime_day": {
         "EIGHT_OR_CONTRACT": "8 hours, or the contract's day when it is shorter",
@@ -1209,7 +1210,7 @@
       "component": {
         "BASIC": "Basic",
         "HOUSING": "Housing",
-        "OTHER": "Other allowances"
+        "OTHER": "Other allowances of the contract"
       },
       "reason": {
         "CONTRACT_END": "Contract end",
@@ -1229,7 +1230,8 @@
       "empty": "No end-of-service rules yet.",
       "edit_later": "Adding a new rules version from this screen comes in a later update.",
       "leave_title": "Wage of leave that is paid out",
-      "leave_intro": "The wage a leave balance is paid out at. A new version applies to settlements from its date."
+      "leave_intro": "The wage a leave balance is paid out at. A new version applies to settlements from its date.",
+      "wage_of": "{{list}}, and every monthly allowance of the employee; an amount with a formula counts its full-month result."
     }
   }
 }

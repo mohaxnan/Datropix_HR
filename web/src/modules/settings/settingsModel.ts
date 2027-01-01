@@ -155,7 +155,7 @@ export const CHOICES: Readonly<Record<string, Choice>> = {
   'payroll.attendance_source': { i18n: 'attendance_source', values: ['CONFIRMED_SHEET', 'LIVE', 'NONE'] },
   'payroll.early_leave_deduction': { i18n: 'deduction', values: ['UNSET', 'NONE', 'MINUTE_RATE'] },
   'payroll.short_hours_deduction': { i18n: 'deduction', values: ['UNSET', 'NONE', 'MINUTE_RATE'] },
-  'payroll.missing_punch_deduction': { i18n: 'deduction', values: ['UNSET', 'NONE'] },
+  'payroll.missing_punch_deduction': { i18n: 'deduction', values: ['UNSET', 'NONE', 'DAY_RATE'] },
   'payroll.attendance_difference_recovery': { i18n: 'difference_recovery', values: ['ONE_BY_ONE', 'OFF'] },
   // The wage the largest loan is a multiple of (T-0279 S4).
   'loans.wage_basis': { i18n: 'wage_basis', values: ['FULL_WAGE', 'BASIC_WAGE'] },
@@ -258,12 +258,14 @@ export const MONEY_KEYS: ReadonlySet<string> = new Set(['loans.min_amount', 'loa
 /** A day as `YYYY-MM-DD`, or empty (T-0229): shown with a date field. */
 export const DATE_KEYS: ReadonlySet<string> = new Set(['payroll.cash_exemption_date']);
 
-/** Deductions from pay: choosing MINUTE_RATE asks to check the legal basis first (spec ux/15 §8). */
+/** Deductions from pay: choosing a value of `DEDUCTING` asks to check the legal basis first (spec ux/15 §8). */
 export const DEDUCTION_KEYS: ReadonlySet<string> = new Set([
   'payroll.late_deduction',
   'payroll.early_leave_deduction',
   'payroll.short_hours_deduction',
+  'payroll.missing_punch_deduction',
 ]);
+export const DEDUCTING: ReadonlySet<unknown> = new Set(['MINUTE_RATE', 'DAY_RATE']);
 
 /** Number limits per integer key (client hint only; the server is the authority). */
 export const RANGES: Readonly<Record<string, { min: number; max: number }>> = {

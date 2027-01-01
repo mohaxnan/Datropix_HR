@@ -408,6 +408,30 @@ describe('Payslip', () => {
     expect(await names({ words: 1, component_names: [{ code: 'TRANSPORT', name_ar: 'بدل سيارة', name_en: 'Car allowance' }] })).toContain('Car allowance');
   });
 
+  it('names the days before joining as its PDF: the allowance by the name it has on this payslip (q1009-8)', async () => {
+    const { client, db, people } = mockApi();
+    const run = db.runs.find(({ status }) => status === 'LOCKED')!;
+    const employee = people.employees[0]!;
+    const slip = db.payslips.get(run.id)!.find(({ employee_id }) => employee_id === employee.id)!;
+    const basic = slip.lines.find(({ code }) => code === 'BASIC')!;
+    const before = (code: string, of_code?: string) => ({ ...basic, code, of_code, amount: -100, quantity: 3, unit: 'DAYS' as const });
+    slip.lines.push(before('JOINER_DIFFERENCE_BASIC', 'BASIC'), before('JOINER_DIFFERENCE_ALLOWANCE', 'HOUSING'), before('JOINER_DIFFERENCE_ALLOWANCE', 'TRANSPORT'), before('JOINER_DIFFERENCE_ALLOWANCE'));
+    const names = async (facts: object, locale: 'ar' | 'en') => {
+      Object.assign(slip.facts, { words: undefined, component_names: undefined }, facts);
+      const view = renderScreen(<PayslipPage runId={run.id} employeeId={employee.id} />, { client, locale });
+      const table = await screen.findByRole('table', { name: locale === 'ar' ? 'الاستحقاقات' : 'Earnings' });
+      const heads = within(table).getAllByRole('rowheader').map(({ textContent }) => textContent).filter((text) => /^(فرق الأيام|Days before|JOINER)/.test(text ?? ''));
+      view.unmount();
+      return heads;
+    };
+    const ar = 'فرق الأيام قبل المباشرة: ';
+    expect(await names({ words: 2 }, 'ar')).toEqual(['الراتب الأساسي', 'بدل سكن', 'بدل مواصلات', 'البدلات'].map((name) => ar + name));
+    expect(await names({ words: 1 }, 'ar')).toEqual(['الراتب الأساسي', 'بدل السكن', 'بدل النقل', 'البدلات'].map((name) => ar + name));
+    const en = 'Days before joining: ';
+    expect(await names({ words: 2 }, 'en')).toEqual(['basic salary', 'Housing', 'Transportation', 'allowances'].map((name) => en + name));
+    expect(await names({ words: 1, component_names: [{ code: 'TRANSPORT', name_ar: 'بدل سيارة', name_en: 'Car allowance' }] }, 'en')).toEqual(['basic salary', 'Housing allowance', 'Car allowance', 'allowances'].map((name) => en + name));
+  });
+
   it('shows the lines in Arabic and prints', async () => {
     const { client, db, people } = mockApi();
     const previous = db.runs.find((run) => run.status === 'LOCKED')!;

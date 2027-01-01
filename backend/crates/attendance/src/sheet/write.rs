@@ -320,7 +320,9 @@ pub(super) fn check_decision<'a>(
     if day.facts(item).key() != input.facts_key {
         return Err(SheetRefusalCode::DayChanged);
     }
-    if !day.has(item) {
+    if !day.has(item)
+        || (input.decision == SheetDecisionCode::NotWorked && !day.may_be_not_worked())
+    {
         return Err(SheetRefusalCode::NotApplicable);
     }
     if records.decision(input.employee_id, day, item).is_some() {
@@ -752,7 +754,9 @@ mod tests {
 
     #[test]
     fn reasons_and_minutes_follow_the_decision() {
-        use SheetDecisionCode::{Accepted, Confirmed, Excused, Kept, NotAWorkDay, Refused, Waived};
+        use SheetDecisionCode::{
+            Accepted, Confirmed, Excused, Kept, NotAWorkDay, NotWorked, Refused, Waived,
+        };
         use SheetRefusalCode::{InvalidMinutes, InvalidReason, ReasonRequired};
         let check = |code, minutes, reason| {
             check_fields(&input(code, minutes, reason), 120, 120)
@@ -760,7 +764,7 @@ mod tests {
         };
         assert_eq!(check(Confirmed, None, None), Ok(None));
         assert_eq!(check(Kept, None, Some("  ")), Ok(None));
-        for code in [Excused, Refused, NotAWorkDay, Waived] {
+        for code in [Excused, NotWorked, Refused, NotAWorkDay, Waived] {
             assert_eq!(check(code, None, None), Err(ReasonRequired), "{code:?}");
             assert_eq!(check(code, None, Some("سبب")), Ok(None), "{code:?}");
         }
