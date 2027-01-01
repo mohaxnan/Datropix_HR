@@ -44,6 +44,8 @@ const TABS = ['overview', 'personal', 'job', 'attendance', 'leave', 'fields', 'q
 
 // The pay / custody / discipline tabs are other modules' screens: their own chunks, loaded when the tab opens.
 const PayTab = lazy(() => import('@/modules/payroll/PayTab').then((module) => ({ default: module.PayTab })));
+// His loans (T-0279 S3): the list of the loans module and the drawer of the run, their own chunk.
+const EmployeeLoans = lazy(() => import('@/modules/loans/file/EmployeeLoans').then((module) => ({ default: module.EmployeeLoans })));
 // Where his salary goes and his GOSI facts (T-0244 S8): read when the Pay tab opens, its own chunk.
 const PayrollDetailsSection = lazy(() =>
   import('./payrollDetails/PayrollDetailsSection').then((module) => ({ default: module.PayrollDetailsSection })),
@@ -252,6 +254,7 @@ export function EmployeeProfilePage({ id }: { id: string }) {
             <div className="flex flex-col gap-6">
               <PayrollDetailsSection employeeId={employee.id} />
               <PayTab employee={{ id: employee.id, legal_entity_id: employee.legal_entity_id, name, code: employee.employee_code }} />
+              <EmployeeLoans key={employee.id} person={{ id: employee.id, full_name_ar: employee.full_name_ar, full_name_en: employee.full_name_en, employee_code: employee.employee_code, active: employee.status === 'ACTIVE' }} />
             </div>
           </Suspense>
         </Tabs.Content>

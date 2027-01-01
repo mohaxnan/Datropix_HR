@@ -51,6 +51,7 @@ type Row =
 export function LoanSchedule({
   loan,
   run,
+  holder = () => null,
   plan,
   changes,
   editable,
@@ -64,7 +65,10 @@ export function LoanSchedule({
   onClear,
 }: {
   loan: Loan;
-  run: PayrollRun;
+  /** null = in the employee's file, where no run stands before the reader. */
+  run: PayrollRun | null;
+  /** In the file: what became of the run that holds an installment; null = this reader cannot know. */
+  holder?: (runId: string) => 'open' | 'sent' | null;
   /** With the unsaved changes. */
   plan: Plan;
   changes: readonly LoanChange[];
@@ -81,6 +85,7 @@ export function LoanSchedule({
   onClear: () => void;
 }) {
   const { t } = usePayrollTranslation();
+  const { t: tLoans } = useLoansTranslation();
   const monthLabel = useMonthLabel();
   const monthName = useMonthName();
   const changeText = useChangeText();
@@ -90,7 +95,7 @@ export function LoanSchedule({
   /** What stands there now: this very installment, else the one of the same month. */
   const before = (row: OpenRow) => stored.open.find((one) => one.key === row.key && one.month === row.month) ?? stored.open.find((one) => one.month === row.month);
   /** Months before the run whose own payroll is closed: the server changes nothing in them. */
-  const closedMonths = useClosedMonths(run, editable ? stored.open.filter((row) => row.month < run.month && row.runId === run.id).map((row) => row.month) : []);
+  const closedMonths = useClosedMonths(run, run && editable ? stored.open.filter((row) => row.month < run.month && row.runId === run.id).map((row) => row.month) : []);
   const closed = loan.installments.filter((item) => item.status === 'DEDUCTED' || item.status === 'SETTLED');
   const isNew = (id: string) => changes.some((change) => change.id === id);
   const rows: Row[] = [
@@ -104,15 +109,23 @@ export function LoanSchedule({
   const last = plan.open.at(-1);
   /** This month and the coming ones, and what this very run takes too; never what another run holds. */
   const mayChange = (row: OpenRow) => {
-    const holder = stored.open.find((one) => one.key === row.key)?.runId ?? null;
-    if (!editable || (holder !== null && holder !== run.id)) return false;
-    return row.month >= run.month || (holder === run.id && closedMonths !== null && !closedMonths.includes(row.month));
+    const held = stored.open.find((one) => one.key === row.key)?.runId ?? null;
+    if (!editable) return false;
+    // In the file every month that no sent run holds: of a month whose payroll is closed the server says so.
+    if (!run) return held === null || holder(held) !== 'sent';
+    if (held !== null && held !== run.id) return false;
+    return row.month >= run.month || (held === run.id && closedMonths !== null && !closedMonths.includes(row.month));
   };
   const statusOf = (row: Row): { text: string; note: string | null; unsaved: boolean } => {
     if (row.kind === 'closed') return { text: t(`runLoans.state.${row.state === 'DEDUCTED' ? 'deducted' : row.state === 'SETTLED_EOS' ? 'settledEos' : 'settled'}`), note: null, unsaved: false };
     if (row.kind === 'skipped') return { text: t('runLoans.state.skipped'), note: row.fresh ? t('runLoans.note.unsaved') : null, unsaved: row.fresh };
     const { open, was, added } = row;
-    const note = added ? t('runLoans.note.added') : was !== null ? t('runLoans.note.was', { amount: formatSar(was) }) : open.runId === run.id ? t(closedMonths?.includes(open.month) ? 'runLoans.note.monthClosed' : 'runLoans.note.inRun') : open.runId !== null ? t('runLoans.note.otherRun') : open.state === 'CARRIED' ? t('runLoans.note.carried') : open.skip !== null ? t('runLoans.note.forSkip') : null;
+    const inRun = (id: string) => {
+      if (!run) return tLoans(`inFile.held.${holder(id) ?? 'unknown'}`);
+      if (id !== run.id) return t('runLoans.note.otherRun');
+      return t(closedMonths?.includes(open.month) ? 'runLoans.note.monthClosed' : 'runLoans.note.inRun');
+    };
+    const note = added ? t('runLoans.note.added') : was !== null ? t('runLoans.note.was', { amount: formatSar(was) }) : open.runId !== null ? inRun(open.runId) : open.state === 'CARRIED' ? t('runLoans.note.carried') : open.skip !== null ? t('runLoans.note.forSkip') : null;
     return { text: t('runLoans.state.waiting'), note, unsaved: added || was !== null };
   };
   return (

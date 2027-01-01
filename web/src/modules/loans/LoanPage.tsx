@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { mayListRoute } from '@/app/routePermissions';
 import { Link, usePathname } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
+import type { Problem } from '@/components/attachments/fileRules';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
@@ -12,7 +13,6 @@ import { useTellMenuPlace } from '@/lib/menuPlace';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { Notice } from '@/modules/approvals/approvalsUi';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
-import { formatSar } from '@/modules/payroll/payrollModel';
 import { useEmployeeDirectory, useMyEmployee } from '@/modules/time/timeUi';
 import { CancelLoanDialog, PostponeDialog, RescheduleDialog } from './ChangeDialogs';
 import { ChangeRequestDialog } from './ChangeRequestDialog';
@@ -26,13 +26,14 @@ import { loansApi } from './loansApi';
 import { LoanPapers, mayOpenPapers } from './LoanPapers';
 import { LoanFacts, PayoutFacts, Schedule, StageNote } from './LoanSections';
 import { LoanTimeline } from './LoanTimeline';
-import { freeInstallments, loanActions, payoutWayChange, recordActions } from './loansModel';
+import { loanActions, payoutWayChange, recordActions } from './loansModel';
 import { useMonthLabel } from './loansUi';
 import type { EarlySettlement, Loan, LoanChangeRequest } from './loanTypes';
 import { LOANS_PATHS, readConsentPath, readLoanPath } from './paths';
 import { PayoutDialog } from './PayoutDialog';
 import { PayoutWayDialog } from './PayoutWay';
 import { SettleDialog } from './SettleDialog';
+import { useDoneText } from './useDoneText';
 import { useLoanTypeName } from './useLoanTypeName';
 import { useLoansTranslation } from './useLoansTranslation';
 import { usePayoutRun } from './usePayoutRun';
@@ -87,6 +88,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
   const [correcting, setCorrecting] = useState(false);
   const [changingWay, setChangingWay] = useState(false);
   const payoutRun = usePayoutRun(loan, revision);
+  const doneText = useDoneText();
   /** The approved early payment that is being closed or withdrawn. */
   const [ending, setEnding] = useState<LoanChangeRequest | null>(null);
 
@@ -137,25 +139,9 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
     setRevision((current) => current + 1);
   }
 
-  function settled({ loan: next, settled_amount }: EarlySettlement) {
-    const inRun = formatSar(next.in_payroll);
-    if (next.stage === 'REPAID') saved(next, t('settle.done'));
-    else if (next.in_payroll === next.outstanding) saved(next, t('settle.donePartial', { remaining: inRun }));
-    else saved(next, t('settle.donePart', { amount: formatSar(settled_amount), remaining: formatSar(next.outstanding) }));
-  }
-
-  function paidOut(next: Loan) {
-    const before = freeInstallments(loan)[0]?.due_month;
-    const first = freeInstallments(next)[0]?.due_month;
-    const moved = before && first && before !== first;
-    saved(next, moved ? t('payout.doneMoved', { from: monthLabel(before), to: monthLabel(first) }) : t('payout.done'));
-  }
-
-  function wayChanged(next: Loan) {
-    const left = loan.payout_run_id && !next.payout_run_id && next.payout_way === 'OUTSIDE';
-    if (next.stage === 'AWAITING_APPROVAL' && next.payout_way) return saved(next, t(`payout.way.doneOnApproval.${next.payout_way}`));
-    saved(next, t(left ? 'payout.way.doneLeft' : `payout.way.done${next.payout_way}`));
-  }
+  const settled = (result: EarlySettlement, problem: Problem | null) => saved(result.loan, doneText.settled(result, problem));
+  const paidOut = (next: Loan) => saved(next, doneText.paidOut(loan, next));
+  const wayChanged = (next: Loan) => saved(next, doneText.wayChanged(loan, next));
 
   /** The months the server moved them to. */
   function postponed(next: Loan, seqs: readonly number[]) {

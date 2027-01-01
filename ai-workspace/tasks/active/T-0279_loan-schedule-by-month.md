@@ -324,7 +324,5 @@ S5 (server), claude-backend, branch `task/T-0279-s5-loan-payout`, on #998. Tests
 - 2027-01-02 claude-backend: S3 server started: contract and client first, for the web part.
 - 2027-01-02 claude-web: S3 web claimed, branch `task/T-0279-s3-loans-in-file-web` on #1026. State of the steps, kept up to date here:
   - q1026-10 (T-0280): done, exemptions are ended oldest first, and "only some ended" is said; two tests.
-  - W1, the list of his loans and the payouts in the pay tab of his file, and the drawer of the run working without a run (information, schedule, who and when): in progress.
-  - W2, the settlements tab with the call that exists, another plan, the payout and its way, by right: not started.
-  - W3, guarantors in the request and the details, notes and file of a settlement, who did it: waits for the contract of `task/T-0279-s3-loans-in-file-server`.
-  - W4, tests, pictures ar/en 1440/390 beside the reference: not started.
+  - W1 to W3: first version written on the contract of the server branch (list and payouts in the pay tab, the drawer without a run, settlements with notes and file, guarantors in the request and added later, every action by its right). Next: its tests, then look at the screens.
+  - W4, tests, pictures ar/en 1440/390 beside the reference: in progress.

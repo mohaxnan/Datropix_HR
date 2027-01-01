@@ -35,6 +35,7 @@ const SERVER_FIELD: Record<string, keyof LoanFormValues> = {
   installment_count: 'installments',
   first_month: 'first_month',
   note: 'note',
+  guarantor_names: 'guarantors',
 };
 
 const SERVER_CODE: Record<string, string> = {
@@ -68,7 +69,7 @@ export function RequestLoanDialog({
   /** The reader himself, when he asks for his own loan. */
   ownId?: string;
   /** Chosen before the dialog opened: the request is for him, shown by name and not changed here. */
-  employee?: DirectoryEmployee;
+  employee?: Pick<DirectoryEmployee, 'id' | 'full_name_ar' | 'full_name_en' | 'employee_code'>;
   onClose: () => void;
   onCreated: (loan: Loan) => void;
 }) {
@@ -279,6 +280,9 @@ export function RequestLoanDialog({
       </Field>
       <Field label={t('request.note')} hint={t('request.noteHint', { max: NOTE_MAX })} error={err('note')}>
         {(control) => <Input {...control} name="note" maxLength={NOTE_MAX} value={values.note} onChange={(event) => set('note', event.target.value)} />}
+      </Field>
+      <Field label={t('words.guarantors')} hint={t('words.guarantorsHint')} error={err('guarantors')}>
+        {(control) => <Input {...control} name="guarantors" maxLength={NOTE_MAX} value={values.guarantors} onChange={(event) => set('guarantors', event.target.value)} />}
       </Field>
       <div aria-live="polite" className="rounded-card bg-muted p-3 text-sm">
         {first && last ? (

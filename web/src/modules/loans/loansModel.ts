@@ -35,9 +35,11 @@ export interface LoanFormValues {
   installments: string;
   first_month: string;
   note: string;
+  /** Names separated by commas, as written. */
+  guarantors: string;
 }
 
-export const EMPTY_LOAN_FORM: LoanFormValues = { employee_id: '', loan_type_id: '', kind: 'LOAN', amount: '', installments: '', first_month: '', note: '' };
+export const EMPTY_LOAN_FORM: LoanFormValues = { employee_id: '', loan_type_id: '', kind: 'LOAN', amount: '', installments: '', first_month: '', note: '', guarantors: '' };
 export const NOTE_MAX = 500;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -74,6 +76,7 @@ export function validateLoan(
   else if (!MONTH.test(values.first_month)) errors.first_month = 'request.error.month';
   else if (values.first_month < currentMonth) errors.first_month = 'request.error.pastMonth';
   if (values.note.length > NOTE_MAX) errors.note = 'form.tooLong';
+  if (values.guarantors.length > NOTE_MAX) errors.guarantors = 'form.tooLong';
   if (Object.keys(errors).length > 0 || amount === null || count === null) return { errors };
   const body: LoanInput = {
     kind: values.kind,
@@ -82,6 +85,7 @@ export function validateLoan(
     installment_count: count,
     first_month: values.first_month,
     note: values.note.trim() || null,
+    ...(values.guarantors.trim() ? { guarantor_names: values.guarantors.trim() } : {}),
   };
   if (onBehalf) body.employee_id = values.employee_id;
   return { errors, body };
@@ -392,6 +396,9 @@ export const REFUSALS: readonly string[] = [
   'ALREADY_UNDONE',
   'UNDO_LATER_FIRST',
   'UNDO_TOO_LATE',
+  // An addition to the guarantors or the description.
+  'LOAN_CLOSED',
+  'ALREADY_ADDED',
 ];
 
 /** The same code means something else on these fields: the request or the payout record, not the schedule. */
@@ -402,6 +409,7 @@ export const ABOUT: Readonly<Record<string, string>> = {
   // The run that pays the loan out, not one that deducts an installment.
   'status IN_PAYROLL': 'refused.PAYOUT_IN_PAYROLL',
   'payout_way NOT_ALLOWED': 'refused.WAY_NOT_ALLOWED',
+  'loan_id TOO_MANY': 'refused.TOO_MANY_ADDITIONS',
   'corrections_seen STALE': 'refused.CORRECTED_MEANWHILE',
   'corrections_seen TOO_MANY': 'refused.TOO_MANY_CORRECTIONS',
   // One month of the plan, not several chosen installments: the run that holds it was sent.

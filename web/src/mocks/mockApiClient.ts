@@ -31,7 +31,7 @@ import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
 import { createLettersDb, createLettersHandlers } from './lettersHandlers';
 import { seedLoanEntities } from './loanEntityHandlers';
 import { seedLoanTypes } from './loanTypeHandlers';
-import { createLoansDb, createLoansHandlers, linkLoanPapers, loanGuard, seedConsents, seedRunLoans, seedRunPayouts } from './loansHandlers';
+import { createLoansDb, createLoansHandlers, linkLoanPapers, linkSettlementFiles, loanGuard, seedConsents, seedRunLoans, seedRunPayouts } from './loansHandlers';
 import { createMeDb, createMeHandlers } from './meHandlers';
 import { createMePunchDb, createMePunchHandlers } from './mePunchHandlers';
 import { consentNotifications, createNotificationsDb, createNotificationsHandlers, sampleNotifications } from './notificationsHandlers';
@@ -111,6 +111,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   });
   const loans = createLoansDb({ people });
   linkLoanPapers(loans, files);
+  linkSettlementFiles(loans, files);
   const consents = seedConsents(loans);
   // The run deducts the installments that are due (T-0279 S2).
   const runLoans = seedRunLoans(loans);

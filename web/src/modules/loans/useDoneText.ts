@@ -1,0 +1,33 @@
+import type { Problem } from '@/components/attachments/fileRules';
+import { useAttachmentsTranslation } from '@/components/attachments/useAttachmentsTranslation';
+import { formatSar } from '@/modules/payroll/payrollModel';
+import { freeInstallments } from './loansModel';
+import { useMonthLabel } from './loansUi';
+import type { EarlySettlement, Loan } from './loanTypes';
+import { useLoansTranslation } from './useLoansTranslation';
+
+/** What a saved change did, in words, from the loan before and after: on its own page and in the employee's file. */
+export function useDoneText() {
+  const { t } = useLoansTranslation();
+  const { t: tFiles } = useAttachmentsTranslation();
+  const monthLabel = useMonthLabel();
+  return {
+    /** `problem`: the payment is recorded, and its file did not get there. */
+    settled({ loan: next, settled_amount }: EarlySettlement, problem: Problem | null): string {
+      if (problem) return t('inFile.settlements.fileFailed', { why: tFiles(`problem.${problem}`, { n: 10 }) });
+      if (next.stage === 'REPAID') return t('settle.done');
+      if (next.in_payroll === next.outstanding) return t('settle.donePartial', { remaining: formatSar(next.in_payroll) });
+      return t('settle.donePart', { amount: formatSar(settled_amount), remaining: formatSar(next.outstanding) });
+    },
+    paidOut(loan: Loan, next: Loan): string {
+      const before = freeInstallments(loan)[0]?.due_month;
+      const first = freeInstallments(next)[0]?.due_month;
+      return before && first && before !== first ? t('payout.doneMoved', { from: monthLabel(before), to: monthLabel(first) }) : t('payout.done');
+    },
+    wayChanged(loan: Loan, next: Loan): string {
+      if (next.stage === 'AWAITING_APPROVAL' && next.payout_way) return t(`payout.way.doneOnApproval.${next.payout_way}`);
+      const left = loan.payout_run_id && !next.payout_run_id && next.payout_way === 'OUTSIDE';
+      return t(left ? 'payout.way.doneLeft' : `payout.way.done${next.payout_way}`);
+    },
+  };
+}

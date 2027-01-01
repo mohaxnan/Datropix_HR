@@ -85,7 +85,7 @@ function Papers({ loan, own }: { loan: Loan; own: boolean }) {
   const { can } = usePermissions();
   const count = loan.file_count ?? 0;
   if (count + (loan.unusable_file_count ?? 0) === 0) return <p className="text-muted-foreground">{t('runLoans.files.none')}</p>;
-  if (own || mayOpenPapers(can)) return <PaperList loanId={loan.id} />;
+  if (own || mayOpenPapers(can)) return <FileNames ownerType={LOAN_PAPER_OWNER_TYPE} ownerId={loan.id} count={count} />;
   return (
     <p className="text-muted-foreground">
       {t('runLoans.files.count', { count })} {tLoans('paper.noAccess')}
@@ -93,19 +93,20 @@ function Papers({ loan, own }: { loan: Loan; own: boolean }) {
   );
 }
 
-function PaperList({ loanId }: { loanId: string }) {
+/** The files of a record, each opened from its name. `count`: read again when there are more or fewer. */
+export function FileNames({ ownerType, ownerId, count }: { ownerType: string; ownerId: string; count: number }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const [opening, setOpening] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const { state, reload } = useApiLoad(() => client.GET('/v1/files', { params: { query: { owner_type: LOAN_PAPER_OWNER_TYPE, owner_id: loanId } } }), [client, loanId]);
+  const { state, reload } = useApiLoad(() => client.GET('/v1/files', { params: { query: { owner_type: ownerType, owner_id: ownerId } } }), [client, ownerType, ownerId, count]);
   if (state.status === 'loading') return <LoadingState lines={1} label={t('runLoans.files.loading')} />;
   if (state.status === 'failed') return <Again text={t('runLoans.files.failed')} onRetry={reload} />;
   const files = state.data.items.filter((file) => file.status !== 'REMOVED' && file.status !== 'AWAITING_UPLOAD');
   async function open(file: FileRecord) {
     setOpening(file.id);
     setFailed(null);
-    const outcome = await createFilesApi(client, LOAN_PAPER_OWNER_TYPE).open(file.id);
+    const outcome = await createFilesApi(client, ownerType).open(file.id);
     setOpening(null);
     if (outcome.ok) saveBlob(outcome.data, file.file_name);
     else setFailed(file.file_name);

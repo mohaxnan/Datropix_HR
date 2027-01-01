@@ -36,6 +36,8 @@ export interface LoansDb {
   changes: Schemas['LoanChangeRequest'][];
   /** What happened to each loan, oldest first. */
   events: Map<string, Schemas['LoanTimelineEntry'][]>;
+  /** The recorded early payments of each loan, oldest first (T-0279 S3). */
+  settlements: Map<string, Schemas['LoanSettlement'][]>;
   /** Months whose payroll is approved or locked: nothing can be planned in them. */
   lockedMonths: Set<string>;
   /** The largest installment the employee agreed to with his own request, by loan (T-0228). */
@@ -85,6 +87,8 @@ function build(db: LoansDb, employeeId: string, input: Omit<LoanInput, 'employee
     repaid: 0,
     outstanding: 0,
     note: input.note ?? null,
+    guarantor_names: input.guarantor_names ?? null,
+    additions: [],
     installments: plan.map((item): LoanInstallment => ({
       ...item,
       status: 'SCHEDULED',
@@ -134,6 +138,7 @@ export function createLoansDb({
     advanceEnabled: true,
     changes: [],
     events: new Map(),
+    settlements: new Map(),
     lockedMonths: new Set(),
     consents: new Map(),
     answers: new Map(),
@@ -234,6 +239,16 @@ export function linkLoanPapers(db: LoansDb, files: FilesDb): void {
   };
 }
 
+/** Who adds and removes the file of an early payment (T-0279 S3): whoever manages loans, also of a closed one, never of his own. */
+export function linkSettlementFiles(db: LoansDb, files: FilesDb): void {
+  db.files = files;
+  files.modules.loan_settlement = (id, action) => {
+    const loan = db.loans.find((one) => db.settlements.get(one.id)?.some((settlement) => settlement.id === id));
+    if (!loan) return { status: 404 };
+    return action !== 'open' && action !== 'check' && loan.employee_id === db.meEmployeeId ? { status: 403 } : null;
+  };
+}
+
 /** The approvals decision (approved): the loan waits for its payment. */
 export function approveLoan(db: LoansDb, loanId: string): void {
   const loan = db.loans.find((candidate) => candidate.id === loanId);
@@ -287,6 +302,8 @@ const ON_ONE_LOAN = [
   ['post', '/skipped-months', 200],
   ['post', '/skipped-months/:skipId/undo', 200],
   ['post', '/change-amount', 200],
+  ['post', '/additions', 200],
+  ['get', '/settlements', 200],
   ['get', '/timeline', 200],
 ] as const;
 
@@ -312,6 +329,7 @@ function problemsOf(db: LoansDb, input: LoanInput): Array<{ field: string; code:
   if (!/^\d{4}-\d{2}$/.test(input.first_month ?? '')) problems.push({ field: 'first_month', code: 'INVALID_FORMAT' });
   else if (input.first_month < monthOf(db.today)) problems.push({ field: 'first_month', code: 'IN_THE_PAST' });
   if ((input.note ?? '').length > NOTE_MAX) problems.push({ field: 'note', code: 'TOO_LONG' });
+  if ((input.guarantor_names ?? '').length > NOTE_MAX) problems.push({ field: 'guarantor_names', code: 'TOO_LONG' });
   return problems;
 }
 
