@@ -3166,8 +3166,13 @@
       "cost": "Total cost to the company",
       "costShort": "Cost to the company",
       "switch": "What the summary shows",
-      "costOf_one": "This is the cost of the 1 employee paid in this run. The employee share of social insurance is one of the deductions, so it isn't included.",
-      "costOf_other": "This is the cost of the {{count}} employees paid in this run. The employee share of social insurance is one of the deductions, so it isn't included.",
+      "costOf_one": "This is the cost of the 1 employee paid in this run. The employee share of social insurance is one of the deductions, so it isn't included. Loans paid out and installments taken back aren't part of the cost either.",
+      "costOf_other": "This is the cost of the {{count}} employees paid in this run. The employee share of social insurance is one of the deductions, so it isn't included. Loans paid out and installments taken back aren't part of the cost either.",
+      "loans": {
+        "title": "Not part of the cost:",
+        "paidOut": "Loans paid out",
+        "takenBack": "Loan installments taken back"
+      },
       "wholeRunOnly": "The items of this part are known for the whole run, with the left-out employees, and not for those who are paid only.",
       "against": "Compared with the {{month}} run",
       "plus": "plus",
@@ -4257,8 +4262,8 @@
       "about": {
         "FIXED": "A permanent part of the wage protection system. The insurance wage is the basic salary with the housing allowance only.",
         "REMAINING": "By role or policy. They are part of the wage protection system and not of social insurance.",
-        "ADDITION": "Amounts written in the run for one employee or more, such as a bonus or a commission.",
-        "DEDUCTION": "Amounts written in the run for one employee or more, such as a bill or a traffic fine."
+        "ADDITION": "Based on performance, sales or special occasions.",
+        "DEDUCTION": "Individual or custom deductions, entered by hand."
       },
       "col": {
         "name": "Name",
@@ -4279,8 +4284,8 @@
       "editSetting": "Change the setting of “{{name}}”",
       "openPeople": "Open employees",
       "fromAttendance": "Based on attendance",
-      "fromAttendanceAdds": "What attendance adds to the wage.",
-      "fromAttendanceTakes": "What attendance, leave and violations take from the wage.",
+      "fromAttendanceAdds": "Linked to the attendance of the employee or the hours worked.",
+      "fromAttendanceTakes": "Automatic deductions, by attendance.",
       "missingPunch": "Missing punch",
       "basis": {
         "OVERTIME": "Hourly wage plus a share of the basic hourly wage: from the employee's overtime policy, 50% at least",
@@ -4369,8 +4374,8 @@
       "form": {
         "add": {
           "ALLOWANCE": "Add new allowance",
-          "ADDITION": "Add a variable addition",
-          "DEDUCTION": "Add a variable deduction"
+          "ADDITION": "Variable additions",
+          "DEDUCTION": "Deductions"
         },
         "edit": "Edit “{{name}}”",
         "save": "Save",
@@ -4397,23 +4402,56 @@
           "DEDUCTION": "Adding it deducts from nobody. The name is offered when you add a deduction in a run."
         },
         "differs": "“{{name}}” is in the list now, but not as you wrote it here: {{fields}}. Press “Save” to save what you wrote.",
-        "details": "Allowance details",
-        "sendAllowance": "Submit",
-        "saveAllowance": "Save changes",
-        "exampleAr": "مثال: الزي أو الإنترنت",
-        "exampleEn": "e.g. Uniform, Internet",
         "nameAr": "Name (Arabic)",
         "nameEn": "Name (English)",
-        "editAllowance": "Edit allowance",
         "editNamed": "Edit {{name}}",
-        "back": "Back to the allowances",
         "cancel": "Cancel",
         "saving": "Saving…",
-        "leave": "If you leave now, what you changed in this allowance is lost.",
-        "notHere": "There is no allowance at this address that can be changed. It may have been deleted or joined into another one.",
         "summary": "Check the marked fields before saving.",
-        "stillSaving": "Wait until the save is done. Then the list of allowances opens; if it fails, what you typed is still here.",
-        "addAgain": "What you typed is still here: press “Submit” to add it again."
+        "addAgain": "What you typed is still here: press “Submit” to add it again.",
+        "details": {
+          "ALLOWANCE": "Allowance details",
+          "ADDITION": "Variable addition details",
+          "DEDUCTION": "Deduction details"
+        },
+        "editOne": {
+          "ALLOWANCE": "Edit allowance",
+          "ADDITION": "Edit variable addition",
+          "DEDUCTION": "Edit deduction"
+        },
+        "back": {
+          "ALLOWANCE": "Back to the allowances",
+          "ADDITION": "Back to variable pay",
+          "DEDUCTION": "Back to the deductions"
+        },
+        "leave": {
+          "ALLOWANCE": "If you leave now, what you changed in this allowance is lost.",
+          "ADDITION": "If you leave now, what you changed in this addition is lost.",
+          "DEDUCTION": "If you leave now, what you changed in this deduction is lost."
+        },
+        "notHere": {
+          "ALLOWANCE": "There is no allowance at this address that can be changed. It may have been deleted or joined into another one.",
+          "ADDITION": "There is no addition at this address that can be changed. It may have been deleted or joined into another one.",
+          "DEDUCTION": "There is no deduction at this address that can be changed. It may have been deleted or joined into another one."
+        },
+        "stillSaving": {
+          "ALLOWANCE": "Wait until the save is done. Then the list of allowances opens; if it fails, what you typed is still here.",
+          "ADDITION": "Wait until the save is done. Then the list opens; if it fails, what you typed is still here.",
+          "DEDUCTION": "Wait until the save is done. Then the list opens; if it fails, what you typed is still here."
+        },
+        "exampleAr": {
+          "ALLOWANCE": "مثال: الزي أو الإنترنت",
+          "ADDITION": "Enter the name in Arabic",
+          "DEDUCTION": "Asset damage"
+        },
+        "exampleEn": {
+          "ALLOWANCE": "e.g. Uniform, Internet",
+          "ADDITION": "Enter the name in English",
+          "DEDUCTION": "Asset damage"
+        },
+        "send": "Submit",
+        "saveChanges": "Save changes",
+        "differsForm": "“{{name}}” is in the list now, but not as you wrote it here: {{fields}}. Press “Save changes” to save what you wrote."
       },
       "switch": {
         "offAllowance": "It is no longer offered, and not accepted for one more employee.",
@@ -4501,7 +4539,9 @@
         "unknown": "No answer came from the server, so we do not know whether the way of working out was saved. Try again: saving twice does no harm.",
         "companySaved": "This is what is saved for the company now. What you changed for the whole company is not saved yet.",
         "writeOwn": "Remove it and write another"
-      }
+      },
+      "useLocked": "Use “{{name}}”, cannot be turned off",
+      "openPolicy": "Overtime policy"
     },
     "loans": {
       "policy": "General loan policy",
@@ -4742,7 +4782,8 @@
       "beforeJoining": "One thirtieth of the monthly amount for each day before the start date; at least one day stays paid."
     },
     "cost": {
-      "sum": "Salary, allowances and additions, less every deduction, plus the company’s share of social insurance.",
+      "sum": "Salary, allowances and additions, less deductions, plus the company’s share of social insurance.",
+      "loans": "Loans paid out and loan installments taken back are not in this figure.",
       "employee": "The employee’s share of social insurance is one of the deductions, so it is not in this figure although the company pays it over."
     },
     "insurable": {

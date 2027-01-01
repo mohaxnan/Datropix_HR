@@ -42,7 +42,7 @@ export function columnRule(id: ColumnId, rules: DayRules): string[] {
       return ['net.sum', 'net.employer', 'net.carried'];
     // `RunGroupTotals.cost` in columns.rs.
     case 'cost':
-      return ['cost.sum', 'cost.employee'];
+      return ['cost.sum', 'cost.loans', 'cost.employee'];
     // `GosiShares` in calc.rs.
     case 'insurableWage':
       return ['insurable.wage'];

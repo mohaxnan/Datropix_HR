@@ -45655,8 +45655,18 @@ components:
         cost:
           $ref: "#/components/schemas/Money"
           description: |-
-            Earnings + additions − deductions + the employer's share, which is `net` + `employer` (T-0278 S10). The employee's own
-            social insurance share is among the deductions, so it is not in it although the company pays it over too. Always sent.
+            What the month costs the company (T-0278 S10, T-0280): earnings + additions without `loan_payouts` − deductions without
+            `loan_installments` + the employer's share. Money lent and money that comes back are no cost, so
+            `cost` = `net` + `employer` − `loan_payouts` + `loan_installments`. The employee's own social insurance share is among
+            the deductions, so it is not in it although the company pays it over too. Always sent.
+        loan_installments:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            Installments of loans and advances taken back (LOAN_INSTALLMENT, ADVANCE_RECOVERY), part of `deductions`; they do not
+            lower the cost. Always sent.
+        loan_payouts:
+          $ref: "#/components/schemas/Money"
+          description: Loans paid out with the salary (LOAN_PAYOUT), part of `additions` and no cost. Always sent.
         additions:
           $ref: "#/components/schemas/Money"
           description: "The items of group ADDITION: the total additions."
@@ -45763,8 +45773,8 @@ components:
             - $ref: "#/components/schemas/Money"
             - type: "null"
           description: |-
-            The cost of the people the run pays (T-0278), of `in_run`: `fixed_pay` + `additions` − `deductions` + `employer`,
-            that is `net` + `employer`. The employee's own share of the social insurance is one of the deductions, so it is
+            The cost of the people the run pays (T-0278), of `in_run`: its `cost`, without the loans paid out and not lowered by
+            the installments taken back (T-0280). The employee's own share of the social insurance is one of the deductions, so it is
             not in this figure although the company pays it to the insurance. Null when `breakdown_withheld`. Always sent.
         month:
           type: string
@@ -53864,6 +53874,13 @@ components:
         - items
         - missing_wage_count
       properties:
+        formula_stopped_count:
+          type: integer
+          format: int64
+          description: "Rows with FORMULA_STOPPED: in the totals with the amount entered. Always sent."
+        formulas_of_today:
+          type: boolean
+          description: "`as_of` is in the past and the company has formulas of pay: they keep no dates, so those of today are used. Always sent."
         missing_wage_count:
           type: integer
           format: int64
