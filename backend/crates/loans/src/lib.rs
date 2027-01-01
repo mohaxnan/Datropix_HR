@@ -20,6 +20,7 @@
 //! - [`changes`] — the employee's change requests through the approvals type `loan_change`;
 //! - [`consent`] — the consent above a tenth of the wage: needed, there, refused without it (T-0228);
 //! - [`consent_answer`] — the employee's own yes or no in the app, with the figures he saw (T-0228);
+//! - [`types`] — the company's own types of loan and their ways of payout (T-0279 S4);
 //! - [`timeline`] / [`statement`] — the loan's history and its PDF statement.
 //!
 //! Rules that hold everywhere (T-0154): no installment is deducted before the loan's payment is
@@ -49,6 +50,7 @@ pub mod schedule;
 pub mod settlement;
 pub mod statement;
 pub mod timeline;
+pub mod types;
 
 pub use payroll::{MonthPostponed, postpone_month};
 

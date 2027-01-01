@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { useIsWide } from '@/lib/useIsWide';
 import { TableRegion, usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { CellEntriesDialog } from './CellEntriesDialog';
@@ -49,12 +50,13 @@ import type { Chosen } from './RunSelection';
 import { useRunSummary } from './RunSummary';
 import { UncalculatedBar } from './RunTableEntries';
 import { useTableView } from './RunTableView';
+import { showsIdentity } from './tableView';
 import { HalfMoves, HalfMovesLine, useHalfMoves } from './sending/HalfMoves';
 import { SendingStops, SendingStopsLine, useSendingStops } from './sending/SendingStops';
 import { isTrial } from './trial/trialModel';
 import { UnreadMessages } from './unread';
 import { usePayrollTranslation } from './usePayrollTranslation';
-import { useRunRights, WhileInView } from './groupRights';
+import { useRecordRights, useRunRights, WhileInView } from './groupRights';
 import { RunPeopleContext, useRunDirectory } from './run/runDirectory';
 
 /** Only for a reopened run, and only with its right (T-0244 S2): its own chunk. */
@@ -136,13 +138,15 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const attendance = useRunAttendance(run);
   const stops = useSendingStops(run);
   // One answer for the figures and the table (T-0278 S2): they always belong to the same calculation.
-  const data = useRunData(run);
+  const tableView = useTableView();
+  const readsPeople = useRecordRights().can(PERMISSION.employeeRead);
+  const wide = useIsWide();
+  const data = useRunData(run, wide && readsPeople && showsIdentity(tableView.view));
   const { exclusions } = data;
   const people = data.payslips.status === 'ready' ? data.payslips.data.people : undefined;
   const notes = payNotesOf(data.payslips);
   const summary = useRunSummary(run);
   const summaryState = useKept(summary.state);
-  const tableView = useTableView();
   const { design } = tableView.view;
   const [panel, setPanel] = useState<Panel | null>(null);
   // An open panel says itself what was done in it; a message over it would also take its Escape key.

@@ -88,6 +88,8 @@ pub struct LoanQuery {
     pub stage: Option<LoanStage>,
     #[param(inline)]
     pub kind: Option<LoanKind>,
+    /// Loans of this type (`/v1/loan-types`).
+    pub loan_type_id: Option<Uuid>,
     /// Loans of employees of this legal entity.
     pub legal_entity_id: Option<Uuid>,
     /// Loans of employees of this organisation unit.
@@ -111,6 +113,8 @@ pub struct LoanSummaryQuery {
     pub stage: Option<LoanStage>,
     #[param(inline)]
     pub kind: Option<LoanKind>,
+    /// Loans of this type (`/v1/loan-types`).
+    pub loan_type_id: Option<Uuid>,
     /// Loans of employees of this legal entity.
     pub legal_entity_id: Option<Uuid>,
     /// Loans of employees of this organisation unit.
@@ -163,6 +167,7 @@ pub async fn list_loans(
         status: query.status,
         stage: query.stage,
         kind: query.kind,
+        loan_type_id: query.loan_type_id,
         legal_entity_id: query.legal_entity_id,
         org_unit_id: query.org_unit_id,
         first_month: first_month(query.first_month.as_deref())?,
@@ -194,6 +199,7 @@ pub async fn get_loan_summary(
         status: None,
         stage: query.stage,
         kind: query.kind,
+        loan_type_id: query.loan_type_id,
         legal_entity_id: query.legal_entity_id,
         org_unit_id: query.org_unit_id,
         first_month: first_month(query.first_month.as_deref())?,

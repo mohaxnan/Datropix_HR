@@ -1,5 +1,5 @@
 import type { ApiClient } from '@datropix/api-client';
-import type { CancelLoanInput, ChangeLoanMonthAmountInput, CorrectDisbursementInput, DisburseInput, LoanChangeInput, LoanConsentInput, LoanInput, LoanStage, PlanInput, PostponeInput, RescheduleInput, SettleInput, SkipLoanMonthInput, UndoLoanSkipInput } from './loanTypes';
+import type { CancelLoanInput, ChangeLoanMonthAmountInput, CorrectDisbursementInput, DisburseInput, LoanChangeInput, LoanConsentInput, LoanInput, LoanStage, LoanTypeInput, LoanTypePatch, PlanInput, PostponeInput, RescheduleInput, SettleInput, SkipLoanMonthInput, UndoLoanSkipInput } from './loanTypes';
 
 const one = (id: string) => ({ path: { loan_id: id } });
 const oneRequest = (id: string, requestId: string) => ({ path: { loan_id: id, request_id: requestId } });
@@ -22,6 +22,12 @@ export const loansApi = {
     client.GET('/v1/loans', { params: { query: compact({ limit: LOANS_PAGE_SIZE, ...query }) } }),
   /** Totals over every loan that matches, not over one page. */
   summary: (client: ApiClient, query: LoanFilter = {}) => client.GET('/v1/loans/summary', { params: { query: compact({ ...query }) } }),
+  /** The company's types of loan, those that are off too: a request is for one that is `offered`. */
+  types: (client: ApiClient) => client.GET('/v1/loan-types'),
+  addType: (client: ApiClient, body: LoanTypeInput) => client.POST('/v1/loan-types', { body }),
+  changeType: (client: ApiClient, id: string, body: LoanTypePatch) => client.PATCH('/v1/loan-types/{loan_type_id}', { params: { path: { loan_type_id: id } }, body }),
+  removeType: (client: ApiClient, id: string, version: number) =>
+    client.DELETE('/v1/loan-types/{loan_type_id}', { params: { path: { loan_type_id: id }, query: { expected_version: version } } }),
   /** PENDING at once; the approvals request is opened in the same step. */
   request: (client: ApiClient, body: LoanInput) => client.POST('/v1/loans', { body }),
   /** What the request would take from the wage, and whether the employee's consent is needed. Writes nothing. */

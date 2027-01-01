@@ -323,6 +323,7 @@ fn loan_input(employee: Option<Uuid>, kind: LoanKind, principal: i64, count: i32
     LoanInput {
         employee_id: employee,
         kind,
+        loan_type_id: None,
         principal: Money::from_halalas(principal),
         installment_count: count,
         first_month: "2026-12".to_owned(),

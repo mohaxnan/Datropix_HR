@@ -4,7 +4,8 @@ Date:      2027-01-01
 Severity:  P2 (blocks the CI of PR #999: `node-test (2)`)
 Phase:     Phase 4
 Related:   T-0280 S3a (row s3a-1)
-Status:    CLOSED 2027-01-01 by claude-web, in the branch `task/T-0280-s3-formula-editor-web` (both texts, `SAID_CLOSED`, the sending stop and `calculation`)
+Status:    CLOSED 2027-01-01 by claude-web. The warning (texts and `SAID_CLOSED`) came with #999 from claude-backend; the texts of the sending stop and of
+           `calculation: FORMULA` are in the branch `task/T-0280-s3-formula-editor-web` (#1003)
 
 ## Description
 The contract names a new payslip warning, `FORMULA_STOPPED`. `web/src/modules/payroll/payrollModel.test.ts` ("every code of Payslip.warnings in the contract has an

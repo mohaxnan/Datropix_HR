@@ -388,6 +388,13 @@ const PAY_ITEMS_ELSEWHERE: [(&str, &str); 2] = [
     ("DELETE", "/v1/payroll/pay-items/{kind}/{code}"),
 ];
 
+/// T-0279 S4: a name exists once, and a deleted type is gone, so one request fits one caller only. Who may (owner, hr_admin;
+/// hr_officer, employee 403) and another company (404) are in crates/eos tests/loan_types.
+const LOAN_TYPES_ELSEWHERE: [(&str, &str); 2] = [
+    ("POST", "/v1/loan-types"),
+    ("DELETE", "/v1/loan-types/{loan_type_id}"),
+];
+
 /// T-0262 S2: the two calls that carry a roster Excel file (raw bytes, not JSON): every default role, another
 /// company and a member without a role are in tests/roster_import_api.rs.
 const ROSTER_FILE_OWNED: [(&str, &str); 2] = [
@@ -844,6 +851,8 @@ struct EosIds {
     /// T-0279: a paid-out loan (2032-02, 2032-03; January is skipped) of an employee of its own, and that skip:
     /// amount, undo, skip.
     loan_months: (Uuid, Uuid),
+    /// T-0279 S4: the ready type of `loan`, never changed here.
+    loan_type: Uuid,
     /// DRAFT of the fixture employee: read, recalculate, submit.
     draft: Uuid,
     /// DRAFT of another employee: cancel.
@@ -3180,6 +3189,7 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
         awaiting_payout,
         loan_to_cancel,
         loan_months: (months_loan, months_skip),
+        loan_type,
         draft,
         to_cancel,
         to_pay,
@@ -3238,6 +3248,21 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/loans/summary".into(),
             None,
             HR,
+        ),
+        case(
+            "GET",
+            "/v1/loan-types",
+            "/v1/loan-types".into(),
+            None,
+            EVERYONE,
+        ),
+        // Nothing differs, so it answers 200 for everybody who may.
+        case(
+            "PATCH",
+            "/v1/loan-types/{loan_type_id}",
+            format!("/v1/loan-types/{loan_type}"),
+            Some(json!({"expected_version": 1, "stopped": false})),
+            ADMINS,
         ),
         case(
             "GET",
@@ -3987,6 +4012,11 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         .unwrap();
         cases.push(id);
     }
+    let loan_type: Uuid = sqlx::query_scalar("SELECT loan_type_id FROM loans WHERE id = $1")
+        .bind(loan)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     EosIds {
         loan,
@@ -3994,6 +4024,7 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         awaiting_payout: awaiting[0],
         loan_to_cancel: awaiting[1],
         loan_months: loan_months(db, tenant, entity).await,
+        loan_type,
         draft: drafts[0],
         to_cancel: drafts[1],
         to_pay: confirmed[0],
@@ -6815,6 +6846,7 @@ fn the_matrix_lists_every_documented_operation() {
             awaiting_payout: Uuid::nil(),
             loan_to_cancel: Uuid::nil(),
             loan_months: (Uuid::nil(), Uuid::nil()),
+            loan_type: Uuid::nil(),
             draft: Uuid::nil(),
             to_cancel: Uuid::nil(),
             to_pay: Uuid::nil(),
@@ -6870,6 +6902,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(MONTH_ORDER_ELSEWHERE.iter())
         .chain(SALARY_CHANGE_ELSEWHERE.iter())
         .chain(PAY_ITEMS_ELSEWHERE.iter())
+        .chain(LOAN_TYPES_ELSEWHERE.iter())
         .chain(ROSTER_FILE_OWNED.iter())
         .chain(FILE_UPDATE_OWNED.iter())
         .chain(DRAFT_OWNED.iter())

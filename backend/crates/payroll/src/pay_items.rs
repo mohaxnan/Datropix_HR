@@ -320,7 +320,7 @@ pub async fn create(
             let items = items_of(module, &mut tx, PayItemKind::Allowance).await?;
             refuse_taken(&items, None, &name_ar)?;
             let known: Vec<Known> = components::known_allowances(&mut tx).await?;
-            let code = fresh_code(&name_ar, &known);
+            let code = fresh_code(&name_ar, &known)?;
             sqlx::query(
                 "INSERT INTO payroll_allowances (tenant_id, code, name_ar, name_en, description, \
                  created_by_membership_id) VALUES ($1, $2, $3, $4, $5, $6)",
@@ -337,8 +337,9 @@ pub async fn create(
             code
         }
         Some(kind) => {
-            let name = item_of(kind, None, Some(&input.name_ar), input.name_en.as_deref())
-                .map_err(AppError::validation)?;
+            let (ar, en) = (Some(input.name_ar.as_str()), input.name_en.as_deref());
+            let own = entry_names::has_own(&mut tx, kind, ar).await?;
+            let name = item_of(kind, None, ar, en, own).map_err(AppError::validation)?;
             let EntryItem::Name { name_ar, name_en } = name else {
                 return Err(conflict(
                     "This is the name of a type every company has.",
@@ -907,6 +908,12 @@ pub(crate) async fn items_of(
         }
     }
     Ok(items)
+}
+
+/// An item of the ready list, named like its code.
+#[cfg(test)]
+pub(crate) fn ready_for_tests(kind: PayItemKind, code: &str) -> PayItem {
+    blank(kind, PayItemSource::Ready, code, code)
 }
 
 fn blank(kind: PayItemKind, source: PayItemSource, code: &str, name_ar: &str) -> PayItem {

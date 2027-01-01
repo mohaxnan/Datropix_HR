@@ -39,7 +39,6 @@ async function setup(extra: RequestHandler[] = []) {
     /** An allowance of 300 is added to his pay: 300 more, without a new GOSI share. */
     raise: () =>
       payrollApi.addComponent(client, person.id, {
-        code: 'LATE_RAISE',
         name_ar: 'بدل تجريبي',
         name_en: 'Test allowance',
         amount: 30_000,

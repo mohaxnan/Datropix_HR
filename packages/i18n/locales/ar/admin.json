@@ -437,7 +437,11 @@
       },
       "loans_max_wage_multiple": {
         "label": "أقصى عدد رواتب شهرية للسلفة",
-        "desc": "لا تزيد السلفة على هذا العدد من أجر الموظف الشهري في عقده. 0 يعني بلا حد (0–24)."
+        "desc": "لا تزيد السلفة على هذا العدد من أجر الموظف الشهري في عقده، والأجر المحسوب يحدده «الأجر الذي يُحسب عليه حد السلفة». 0 يعني بلا حد (0–24)."
+      },
+      "loans_wage_basis": {
+        "label": "الأجر الذي يُحسب عليه حد السلفة",
+        "desc": "كامل الراتب: الأساسي والسكن والبدلات الأخرى في العقد. يخص هذا الحد وحده، أما موافقة الموظف على الخصم فتُحسب دائمًا على كامل الراتب."
       },
       "loans_one_active": {
         "label": "منع سلفة جديدة ما دامت للموظف سلفة مفتوحة",
@@ -637,6 +641,10 @@
         "salaries_few": "{{count}} رواتب شهرية",
         "salaries_many": "{{count}} راتبًا شهريًا",
         "salaries_other": "{{count}} راتب شهري"
+      },
+      "wage_basis": {
+        "BASIC_WAGE": "الراتب الأساسي",
+        "FULL_WAGE": "كامل الراتب"
       }
     },
     "weekday": {
@@ -1082,6 +1090,7 @@
       "privacy_contact": "الخصوصية، إشعار الخصوصية، جهة التواصل، privacy, contact",
       "privacy_dpo_contact": "مسؤول حماية البيانات، الخصوصية، dpo, data protection officer",
       "loans_max_wage_multiple": "حد السلفة، عدد الرواتب، loan limit, salaries",
+      "loans_wage_basis": "أساس السلفة، الراتب الأساسي، كامل الراتب، basic wage, full wage",
       "loans_one_active": "أكثر من سلفة، سلفة واحدة، one loan, several loans",
       "loans_min_amount": "أقل سلفة، smallest loan",
       "loans_max_amount": "أكبر سلفة، حد السلفة، largest loan",

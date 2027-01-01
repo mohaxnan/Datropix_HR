@@ -24,7 +24,7 @@ const HEADERS: Array<{ field: string; names: string[]; needed: boolean }> = [
 ];
 const KINDS: Array<[EntryKind, string[]]> = [
   ['ADDITION', ['إضافة', 'addition']],
-  ['DEDUCTION', ['حسم', 'خصم', 'deduction']],
+  ['DEDUCTION', ['خصم', 'حسم', 'deduction']],
   ['OVERTIME', ['وقت إضافي', 'عمل إضافي', 'overtime']],
 ];
 export const MOCK_FILE_HEADER = HEADERS.map(({ names }) => names[0]).join(',');

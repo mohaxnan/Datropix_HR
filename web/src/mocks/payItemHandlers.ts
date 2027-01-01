@@ -1,7 +1,7 @@
 import { http, HttpResponse } from 'msw';
 import { allowanceKey } from '@/modules/payroll/entryName';
 import { ENTRY_TYPES } from '@/modules/payroll/payrollModel';
-import type { PayItem, PayItemInput, PayItemKind, PayItemPatch } from '@/modules/payroll/payrollTypes';
+import type { PayItem, PayItemInput, PayItemKind, PayItemPatch, RunColumn } from '@/modules/payroll/payrollTypes';
 import type { MockEntryName } from './companyNameHandlers';
 import { type ItemSettingsMock, bumpSetting, calculationOf, formulaHandlers, usersOf } from './formulaMock';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
@@ -46,6 +46,7 @@ function storedAllowances(db: PayrollDb): Map<string, MockAllowance> {
 
 export const allowanceStopped = (db: PayrollDb, code: string) => Boolean(db.payItems.allowances.get(code)?.stopped_at);
 export const readyStopped = (db: PayrollDb, code: string) => Boolean(db.payItems.ready.get(code)?.stopped_at);
+export const hasAllowanceCode = (db: PayrollDb, code: string) => storedAllowances(db).has(code) || code in READY_ALLOWANCES;
 /** The allowance the company calls so, before or after somebody has it. */
 export const allowanceNamed = (db: PayrollDb, name: string) => [...storedAllowances(db).values()].find((one) => allowanceKey(one.name_ar) === allowanceKey(name));
 
@@ -117,6 +118,19 @@ function variable(db: PayrollDb, kind: 'ADDITION' | 'DEDUCTION'): PayItem[] {
         }),
       ),
   ];
+}
+
+/** `payroll::columns::items_nobody_has`: every item in use that is not a column of the run yet, each code and kind once. */
+export function itemsNobodyHas(db: PayrollDb, columns: ReadonlyArray<Pick<RunColumn, 'code' | 'kind'>>): RunColumn[] {
+  const known = new Set(columns.map(({ kind, code }) => `${kind}:${code}`));
+  return (['ALLOWANCE', 'ADDITION', 'DEDUCTION'] as const).flatMap((kind) =>
+    itemsOf(db, kind).flatMap(({ code, name_ar, name_en, stopped_at, joined_into }): RunColumn[] => {
+      const line = kind === 'DEDUCTION' ? 'DEDUCTION' : 'EARNING';
+      if (stopped_at || joined_into || known.has(`${line}:${code}`)) return [];
+      known.add(`${line}:${code}`);
+      return [{ code, kind: line, name_ar, name_en: name_en ?? name_ar, amount: 0, employee_count: 0, group: kind === 'ALLOWANCE' ? 'FIXED_PAY' : kind }];
+    }),
+  );
 }
 
 const itemsOf = (db: PayrollDb, kind: PayItemKind) => (kind === 'ALLOWANCE' ? allowances(db) : variable(db, kind));

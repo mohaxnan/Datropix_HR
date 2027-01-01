@@ -221,7 +221,7 @@ function ComponentDialog({
       onSaved(outcome.data);
       return false;
     }
-    // The server makes the code from the name, so a refused code is said there.
+    // The server gives the code, so a refused code is said at the name.
     const { code, ...fields } = serverErrors(outcome.failure.details);
     if (code) fields.name_ar ??= code;
     if (Object.keys(fields).length > 0) {

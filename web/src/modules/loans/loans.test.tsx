@@ -86,7 +86,7 @@ describe('My loans', () => {
     const { user } = renderScreen(<MyLoansPage />, { client, permissions: ALL });
     await user.click(await screen.findByRole('button', { name: 'طلب سلفة' }));
     const dialog = await screen.findByRole('dialog', { name: 'طلب سلفة' });
-    await user.selectOptions(within(dialog).getByLabelText(/^النوع/), 'ADVANCE');
+    await user.selectOptions(within(dialog).getByLabelText(/^النوع/), await within(dialog).findByRole('option', { name: 'سلفة على الراتب' }));
     await user.type(within(dialog).getByLabelText(/المبلغ بالريال/), '١٥٠٠');
     await within(dialog).findByRole('checkbox');
     await user.click(within(dialog).getByRole('button', { name: 'أرسل الطلب' }));

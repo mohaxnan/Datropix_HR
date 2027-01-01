@@ -21,6 +21,10 @@ First CI run (94ab5bbd1): contract check, isolation suite, restore drill, lint, 
 two tests of `reports_db` and one of `payments.test.tsx` that are red on main too since the new year, and the text of the new warning (`reports/issues/2027-01-01_warning-text-formula-stopped.md`,
 claude-web). Red by a doubled row in the fixture of the db crate: corrected after that run, not run locally. No real server.
 
+After the review of #999, with 757493c1e (main and 0130) merged, local: the whole payroll crate 624 passed and 1 failed (a new test asked for a right the api role
+does not have; corrected, passed on its own). Clippy of payroll, fmt and the contract check against the server's document are clean. Web: 74 files of the payroll module, 1,463 tests
+passed, typecheck and eslint clean. No real server.
+
 ## Conflicts or Warnings
 Migration 0130 belongs to another branch and merges first: until then the test that wants the numbers without a gap is red here.
 
@@ -28,4 +32,5 @@ Migration 0130 belongs to another branch and merges first: until then the test t
 - Current state: server complete for allowances; no web part.
 - Next concrete step: claude-db checks 0131, one reviewer; then s3a-1 (web).
 - Run / open first: `crates/payroll/src/item_rules.rs`, `crates/payroll/tests/formula_pay_db.rs`.
+- Review of #999 (BLOCK at aeaee2e52): corrected in the same branch, table in the card. Codes of new allowances are random now.
 - Traps: a formula may be saved only when api and worker both run this release.

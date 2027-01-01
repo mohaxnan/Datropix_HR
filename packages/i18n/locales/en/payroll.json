@@ -60,7 +60,9 @@
     "value": "Value",
     "note": "Note",
     "actions": "Actions",
-    "files": "Files"
+    "files": "Files",
+    "insurableWage": "Insurable wage",
+    "insuranceTotal": "Total social insurance"
   },
   "run": {
     "title": "Payroll {{month}}",
@@ -204,7 +206,7 @@
       "deductions": "Of deductions:"
     },
     "namesFailed": "The item names couldn't be loaded, so a code may show instead of a name. The amounts are correct.",
-    "columnsFailed": "The columns of this run couldn't be loaded. Columns without an amount, some groups, and totals such as total allowances and company cost are missing, and a code may show instead of a name. The amounts shown are correct.",
+    "columnsFailed": "The columns of this run couldn't be loaded. Columns without an amount, some groups, and totals such as total allowances and cost are missing, and a code may show instead of a name. The amounts shown are correct.",
     "namesRetry": "Load the names again",
     "notCalculatedTitle": "The run isn't calculated yet",
     "notCalculated": "After calculating, each employee's pay and its items appear here.",
@@ -432,6 +434,7 @@
     "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "The deductions entered by hand in this run alone are more than half the wage, and the system does not lower them by itself. The run cannot be sent for approval before they are split or moved to a later month, unless a court decision is recorded.",
     "DEDUCTED_DAYS_MAY_REPEAT": "Days were deducted by hand for this employee, who also has absence or unpaid leave this month. Check that the same day is not deducted twice.",
     "CUSTODY_CHARGE_WAITS": "A charge for a damaged or lost custody item is not deducted in this run: the employee was not told of it yet, or may still object. The reason stands with the carried amounts, with the last day to object once his time has started.",
+    "FORMULA_STOPPED": "The formula of an allowance could not be worked out for this employee, so it is not paid. Correct the formula or his data, then calculate again. A run that was opened again keeps the formula it was approved with: there only a correction of his data helps.",
     "UNPAID_DAYS_OVER_EMPLOYMENT": "The days deducted by hand, absence and unpaid leave add up to more than the days this person was employed this month. Review the days deducted by hand.",
     "ATTENDANCE_NOT_PRICED": "Some attendance changed no pay. {{items}}. Review it before approval.",
     "NO_ATTENDANCE_RECORDED": "Nobody in this run has a punch this month, so attendance was not used and nothing was deducted for it. If you have an attendance file, import it and calculate again.",
@@ -444,8 +447,7 @@
     "ATTENDANCE_DIFFERENCE_NOT_PAID": "An attendance difference was added to this salary, but its month was not paid from the attendance sheet, so nothing was paid or taken for it. Settle it by hand.",
     "ATTENDANCE_DIFFERENCE_NEEDS_CONSENT": "An attendance difference against this employee is not taken: the date of his written consent is not recorded. It waits and is not lost. Record the date, then calculate again.",
     "NET_NEGATIVE": "Deductions are larger than the salary, so the net is below zero. Review the deductions before approval.",
-    "SALARY_HOLD_LIMITED": "The court hold asks for more than fits this month, so only what fits was held: with the other deductions it never goes past half of the wage due (Art. 93), and never past the limit of the debt kind (half for maintenance, a third for another debt). To hold more than half, record the court decision that allows it.",
-    "FORMULA_STOPPED": "The formula of an allowance could not be worked out for this employee, so it is not paid. Correct the formula or his data, then calculate again."
+    "SALARY_HOLD_LIMITED": "The court hold asks for more than fits this month, so only what fits was held: with the other deductions it never goes past half of the wage due (Art. 93), and never past the limit of the debt kind (half for maintenance, a third for another debt). To hold more than half, record the court decision that allows it."
   },
   "warningClosed": {
     "ATTENDANCE_NOT_PRICED": "Some attendance changed no pay. {{items}}.",
@@ -1046,7 +1048,7 @@
         "other": "The employee number can't be read."
       },
       "kind": {
-        "other": "Enter the type as in the template: إضافة (addition), حسم (deduction) or عمل إضافي (overtime)."
+        "other": "Enter the type as in the template: إضافة (addition), خصم (deduction) or عمل إضافي (overtime)."
       },
       "name": {
         "REQUIRED": "Enter the item name.",
@@ -1618,7 +1620,31 @@
     "code": "Employee number",
     "location": "Location or branch",
     "hireDate": "Joining date",
-    "employmentKind": "Employment type"
+    "employmentKind": "Employment type",
+    "idNumber": "National ID or iqama",
+    "businessUnit": "Business unit",
+    "bank": "Bank",
+    "account": "Bank account",
+    "establishment": "Insurance establishment",
+    "registrationNo": "Registration no.",
+    "numbersFailed": "ID numbers and accounts couldn't be loaded. The amounts shown are correct.",
+    "none": {
+      "reading": "Loading",
+      "failed": "Couldn't load",
+      "notSent": "Not available",
+      "unreadable": "Couldn't be read",
+      "idNumber": "Not recorded",
+      "cash": "Paid in cash",
+      "account": "No account on file",
+      "bank": "Bank name not recorded",
+      "bankUnknown": "Bank not known from the IBAN",
+      "businessUnit": "No unit",
+      "registrationNo": "Registration no. not recorded",
+      "insurableWage": "Not kept by an earlier calculation",
+      "insurance": "No social insurance",
+      "nobodyInsured": "Nobody has social insurance",
+      "someWages": "Not kept for some"
+    }
   },
   "view": {
     "filter": "Filter",
@@ -3188,9 +3214,10 @@
       "gross": "Gross pay",
       "net": "Net pay",
       "netOld": "Net pay",
-      "cost": "Company cost",
+      "cost": "Cost",
       "payslip": "Payslips",
-      "phone": "Phone allowance"
+      "phone": "Phone allowance",
+      "loan": "Loan"
     },
     "payslipOpen": "View",
     "foot": {
@@ -3662,16 +3689,27 @@
       "nationality": "Nationality",
       "department": "Department",
       "place": "Location",
-      "entity": "Legal entity",
-      "kind": "Employment type"
+      "kind": "Employment type",
+      "unit": "Business unit",
+      "idNumber": "National ID or iqama",
+      "bank": "Bank",
+      "account": "Bank account",
+      "payment": "Payment method"
     },
     "kind": {
       "FULL_TIME": "Full time",
       "PART_TIME": "Part time"
+    },
+    "insurance": {
+      "wage": "Insurable wage",
+      "employee": "Employee’s share",
+      "employer": "Company’s share",
+      "total": "Total social insurance",
+      "establishment": "Insurance establishment",
+      "none": "No social insurance in this run."
     }
   },
   "tools": {
-    "columnsFailed": "The names of the company's own items couldn't be loaded, so columns of items without an amount in this run may be missing. The amounts shown are correct.",
     "cancel": "Cancel",
     "more": "More table options",
     "moreColumns": "More details",
@@ -3687,7 +3725,6 @@
       "payTotals": "The amount of a hidden item stays in the totals and the net.",
       "hideEmpty": "Hide empty columns",
       "hideEmptyHint": "An item nobody has an amount of in this run gets no column.",
-      "incomplete": "The company may have more items without an amount in this run. Your access does not show them.",
       "summary": "Salary summary",
       "reset": "Reset the table",
       "save": "Save changes"
@@ -4429,10 +4466,52 @@
       "order": "The smallest amount cannot be more than the largest.",
       "readOnly": "These limits are changed by those who may manage loans or the company settings.",
       "denied": "The loan policy is not shown to you. Those who may manage loans or the company settings see it.",
-      "kindsAbout": "Two fixed kinds, requested by the employee or by HR for them. The general policy applies to both.",
-      "kind": {
-        "LOAN": "Loan in installments",
-        "ADVANCE": "Salary advance"
+      "kindsAbout": "Financial support the employee asks for, or HR asks for them, paid back from the wage. The general policy applies to every type.",
+      "wageBasis": "Worked out from",
+      "types": {
+        "add": "Add a loan type",
+        "formAdd": "Add a loan type",
+        "nameHint": {
+          "ar": "مثال: سلفة شخصية، سلفة عاجلة",
+          "en": "e.g. Personal loan, Urgent loan"
+        },
+        "payout": {
+          "title": "How it is paid out",
+          "question": "How does the money of this loan reach the employee?",
+          "way": {
+            "IN_RUN": "In the payroll run",
+            "OUTSIDE": "By hand, outside the system"
+          },
+          "about": {
+            "IN_RUN": "The amount is added to the monthly payroll run or to the final settlement.",
+            "OUTSIDE": "The company pays it itself, and the payout is then recorded here."
+          },
+          "isDefault": "Default",
+          "setDefault": "Set as default",
+          "setDefaultOf": "Set as default: {{way}}",
+          "note": "Your choice is saved now but not used yet: every loan is still paid by hand, and its payout is then recorded.",
+          "missing": "Choose at least one way.",
+          "notAllowed": "The default has to be one of the chosen ways."
+        },
+        "taken": "Your company already has a loan type with this name; it may not be active. Write another name.",
+        "renameEffect": "The new name shows on every loan of this type, earlier ones too, and changes no amount.",
+        "next": "Once added, this type is offered in a new loan request.",
+        "count": "Loans: {{n}}",
+        "none": "No loan of this type",
+        "refused": {
+          "used": "This type is not deleted, because at least one loan has it. Turn it off instead.",
+          "ready": "Every company has this type, so it is not deleted. Turn it off instead.",
+          "stale": "Nothing was saved, because someone else changed this type before you. Check it, then try again if you still want the change."
+        },
+        "deleteAbout": "This type leaves the list and cannot be brought back. No loan was ever asked for with it.",
+        "lastOne": "This is the last type on offer. Once it is off, nobody can ask for a loan.",
+        "alsoOn": "These are offered again with it: {{names}}.",
+        "policyToo": "A company setting changes with it: “Salary advance” is allowed again.",
+        "policyOff": "“{{name}}” is on, but the company setting “Salary advance” is off, so this type cannot be asked for yet. Press “Turn on” again to turn the setting on too.",
+        "half": {
+          "notSaved": "“{{name}}” was turned on, but the company setting “Salary advance” was not saved. This type cannot be asked for until the setting is on. Try again.",
+          "unknown": "“{{name}}” was turned on, but no answer came for the company setting “Salary advance”, so we do not know whether it was saved. Try again: saving twice does no harm."
+        }
       },
       "what": {
         "LOAN": "An amount paid back from the wage in monthly installments.",
@@ -4442,7 +4521,6 @@
       "turnOn": "New requests of this kind are accepted.",
       "keeps": "Loans that are running and their installments stay as they are.",
       "limits": "Other limits",
-      "basis": "Worked out from the full monthly wage in the employee's contract.",
       "savedPolicy": "The loan policy is saved.",
       "savedRest": "The rest of what you changed holds for new requests only.",
       "savedReach": {
@@ -4455,6 +4533,10 @@
         "text": "If you leave now, what you typed in the loan policy is lost.",
         "stay": "Stay on the page",
         "go": "Leave without saving"
+      },
+      "wageAbout": {
+        "FULL_WAGE": "Full wage: the basic wage, housing and the other allowances of the contract. It concerns this limit only; the employee's consent to the deduction always counts the full wage.",
+        "BASIC_WAGE": "The basic wage alone, without housing and the other allowances. It concerns this limit only; the employee's consent to the deduction always counts the full wage."
       }
     },
     "policies": {
@@ -4566,6 +4648,13 @@
       "calendar": "The monthly amount × the days before the start date ÷ the days of the month.",
       "thirty": "The amount shown in its own column, less the monthly amount × the days employed in the month ÷ 30.",
       "beforeJoining": "One thirtieth of the monthly amount for each day before the start date; at least one day stays paid."
+    },
+    "cost": {
+      "sum": "Salary, allowances and additions, less every deduction, plus the company’s share of social insurance.",
+      "employee": "The employee’s share of social insurance is one of the deductions, so it is not in this figure although the company pays it over."
+    },
+    "insurable": {
+      "wage": "The basic salary and the housing allowance, between the lowest and the highest wage of social insurance. For part of a month, by the days employed in it."
     }
   },
   "formula": {

@@ -414,6 +414,10 @@ pub struct EmployeeMonth {
     pub recurring: Vec<(String, i64)>,
     /// The components of `recurring` that a formula works out (T-0280): what each pays this month.
     pub by_formula: BTreeMap<String, ByFormula>,
+    /// The monthly wage a day or a minute of this month is priced from; None = `monthly_wage()`. Less than that only in a
+    /// month worked in part whose formulas pay less for a day than in a full month: an absent day then costs no more than
+    /// a paid one gives (T-0280). Overtime keeps the full wage.
+    pub days_wage: Option<i64>,
     pub weekly_hours: i64,
     pub work_days_per_week: i64,
     /// Whole days; see `days_x100`.
@@ -797,7 +801,7 @@ impl EmployeeMonth {
         if days <= 0 {
             return 0;
         }
-        let (wage, divisor) = (i128::from(self.monthly_wage()), self.day_divisor());
+        let (wage, divisor) = (i128::from(self.wage_of_days()), self.day_divisor());
         let halves = mul_div(
             wage,
             i128::from(days * HALF_X100),
@@ -813,7 +817,7 @@ impl EmployeeMonth {
         if days_x100 <= 0 {
             return None;
         }
-        let wage = i128::from(self.monthly_wage());
+        let wage = i128::from(self.wage_of_days());
         let whole_days = days_x100 / DAY_X100;
         if days_x100 % DAY_X100 == 0 {
             let amount = mul_div(wage, i128::from(whole_days), self.day_divisor());
@@ -850,6 +854,11 @@ impl EmployeeMonth {
             + self.recurring.iter().map(|(_, amount)| amount).sum::<i64>()
     }
 
+    /// The monthly wage that days and minutes are priced from: `days_wage`, else the full one.
+    pub(crate) fn wage_of_days(&self) -> i64 {
+        self.days_wage.unwrap_or_else(|| self.monthly_wage())
+    }
+
     /// Days the wage of a day divides the monthly wage by: 30, or the days of the month when the run says so.
     fn day_divisor(&self) -> i128 {
         i128::from(self.rules.day_divisor(self.days_in_period))
@@ -857,7 +866,7 @@ impl EmployeeMonth {
 
     /// `days` at the daily wage.
     fn days_at_daily_wage(&self, days: i64) -> i64 {
-        days_of_wage(self.monthly_wage(), days, self.day_divisor())
+        days_of_wage(self.wage_of_days(), days, self.day_divisor())
     }
 
     /// Days taken off by hand have no date, so one can be a day that absence or leave already took
@@ -1069,7 +1078,8 @@ impl EmployeeMonth {
 
 /// Calculates one employee's month.
 pub fn calculate(input: &EmployeeMonth) -> Calculated {
-    let wage = i128::from(input.monthly_wage());
+    // What days and minutes are priced from; overtime reads the full wage itself.
+    let wage = i128::from(input.wage_of_days());
 
     // Earnings: fixed components (pro rata), overtime, one-off additions.
     let mut lines = input.fixed_lines();
@@ -1221,6 +1231,7 @@ pub(crate) fn joiner_lines(joiner_difference: JoinerDifference) -> Vec<PayLine> 
         other: 0,
         recurring: vec![("TRANSPORT".to_owned(), 60_000)],
         by_formula: Default::default(),
+        days_wage: None,
         weekly_hours: 48,
         work_days_per_week: 6,
         absent_days: 0,
@@ -1261,6 +1272,7 @@ mod tests {
             other: 50_000,
             recurring: vec![],
             by_formula: Default::default(),
+            days_wage: None,
             weekly_hours: 48,
             work_days_per_week: 6,
             absent_days: 0,

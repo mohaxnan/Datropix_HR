@@ -535,13 +535,16 @@ async fn a_sent_code_with_the_name_of_another_allowance_is_refused() {
     // Also a ready allowance that nobody has yet.
     other(send("COMMISSION_ALLOWANCE", "بدل طعام").await);
     assert_eq!(read(&w, Allowance, &mobile.code).await.use_count, 1);
-    // Its own name, in any spelling, is fine; so is a new code.
+    // Its own name, in any spelling, is fine. A code the company has no allowance for is given to nothing.
     let made = send(&mobile.code, "بدل جوال").await.unwrap();
     assert_eq!(
         (made.code, made.name_ar),
         (mobile.code, "بدل الجوال".into())
     );
-    assert_eq!(send("FOOD", "بدل طعام").await.unwrap().name_ar, "بدل طعام");
+    for code in ["FOOD", "PAY_0123456789ABCDEF"] {
+        let answer = send(code, "بدل طعام").await;
+        refused(answer, ErrorCode::ValidationFailed, "code", "UNKNOWN_CODE");
+    }
     w.db.drop_database().await;
 }
 

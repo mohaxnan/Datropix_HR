@@ -8,7 +8,6 @@ import { cn } from '@/lib/utils';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { BasisFields, type BasisValues, MAX_BASIS_NOTE } from '../../NameBasis';
-import { isolated } from '../../formula/formulaModel';
 import { MAX_ENTRY_NAME, nameProblem } from '../../entryName';
 import { PAYROLL_PATHS } from '../../paths';
 import type { PayItem, PayItemInput, PayItemKind } from '../../payrollTypes';
@@ -16,6 +15,7 @@ import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { ItemValueFields, useSettableGroups } from './ItemValueFields';
 import { type ItemOutcome, type ReadItems, addItem, changeItem, cleanName, removeItem } from './itemChanges';
 import { useItemName } from './itemName';
+import { Alert, useTrouble } from './itemTrouble';
 import { type ItemValue, useItemValue } from './itemValue';
 
 // The questions and forms of a pay item (T-0280 S2): add, edit, on / off, delete.
@@ -32,10 +32,6 @@ const REFUSED: Record<string, string> = {
   CONTRACT_ITEM: 'paySettings.items.refused.contract',
   STALE_VERSION: 'paySettings.items.refused.stale',
 };
-/** The items whose formula names this one, by the refusal IN_FORMULA. */
-const inFormulaOf = (failure: ApiFailure | null) =>
-  failure?.details.some(({ code }) => code === 'IN_FORMULA') ? [...new Set(failure.details.flatMap(({ field }) => (field.startsWith('formula_of:') ? [field.slice('formula_of:'.length)] : [])))] : null;
-const refusedKey = (failure: ApiFailure | null) => failure?.details.map(({ code }) => REFUSED[code]).find(Boolean) ?? null;
 
 interface DialogProps {
   item: PayItem;
@@ -46,50 +42,6 @@ interface DialogProps {
   onGone: (joined: boolean) => void;
   /** The items on the screen, to name those a refusal is about. */
   items: readonly PayItem[];
-}
-
-function Alert({ children, tone = 'warning' }: { children: ReactNode; tone?: 'warning' | 'danger' }) {
-  return (
-    <InlineMessage tone={tone} role="alert">
-      {children}
-    </InlineMessage>
-  );
-}
-
-/** What is not one of the two good ends of a change: said in the open dialog. */
-function useTrouble(items: readonly PayItem[]) {
-  const { t } = usePayrollTranslation();
-  const nameOf = useItemName();
-  const [failure, setFailure] = useState<ApiFailure | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const users = inFormulaOf(failure);
-  const named = items.filter(({ code }) => users?.includes(code)).map((item) => `«${isolated(nameOf(item))}»`);
-  const refusal = refusedKey(failure);
-  const own = users
-    ? named.length > 0
-      ? t('paySettings.items.refused.inFormula', { names: named.join(t('paySettings.items.form.and')) })
-      : t('paySettings.items.refused.inSomeFormula')
-    : refusal
-      ? t(refusal)
-      : null;
-  return {
-    /** For the dialog: a refusal that has no sentence of its own here. */
-    failure: own ? null : failure,
-    message: (
-      <>
-        {notice ? <Alert>{notice}</Alert> : null}
-        {own ? <Alert tone="danger">{own}</Alert> : null}
-      </>
-    ),
-    clear() {
-      setFailure(null);
-      setNotice(null);
-    },
-    setFailure,
-    setNotice,
-    /** No answer came. `twice`: trying again is safe, the server knows the item. */
-    lost: (outcome: 'notSaved' | 'unknown') => setNotice(t(`paySettings.items.lost.${outcome}`)),
-  };
 }
 
 type Values = { name_ar: string; name_en: string; description: string } & BasisValues;
@@ -160,7 +112,7 @@ function ItemForm({
   const [taken, setTaken] = useState(false);
   /** An earlier try of this form saved a part: whether a run has to be calculated again for it. */
   const [before, setBefore] = useState<{ recalculate: boolean } | null>(null);
-  const trouble = useTrouble(items);
+  const trouble = useTrouble(REFUSED, items);
 
   const most = kind === 'ALLOWANCE' ? MAX_ALLOWANCE_NAME : MAX_ENTRY_NAME;
   // A ready item keeps its name, also one the company changed before that was so.
@@ -384,7 +336,7 @@ export function ItemSwitchDialog({ item: opened, items, stop, read, onClose, onS
   const [saving, setSaving] = useState(false);
   /** The months a refusal named, when the list could not be read after it. */
   const [months, setMonths] = useState<readonly string[]>([]);
-  const trouble = useTrouble(items);
+  const trouble = useTrouble(REFUSED, items);
   const allowance = item.kind === 'ALLOWANCE';
   const blocked = stop && (item.open_runs.length > 0 || months.length > 0);
   const name = nameOf(item);
@@ -485,7 +437,7 @@ export function ItemDeleteDialog({ item: opened, items, read, onClose, onSaved, 
   const nameOf = useItemName();
   const [item, setItem] = useState(opened);
   const [saving, setSaving] = useState(false);
-  const trouble = useTrouble(items);
+  const trouble = useTrouble(REFUSED, items);
   const used = item.use_count > 0;
 
   async function submit() {

@@ -71,7 +71,7 @@ impl Variable {
     pub const fn names(self) -> (&'static str, &'static str) {
         match self {
             Variable::DaysInMonth => ("أيام الشهر", "Days of the month"),
-            Variable::WorkingDays => ("الأيام المدفوعة من الشهر", "Paid days of the month"),
+            Variable::WorkingDays => ("أيام الخدمة في الشهر", "Days in service this month"),
             Variable::VacationDays => ("أيام الإجازة", "Leave days"),
             Variable::DaysType => ("نوع الأيام", "Kind of days"),
             Variable::HoursInDay => ("ساعات اليوم", "Hours of a day"),
@@ -173,6 +173,7 @@ impl Operator {
 pub enum Function {
     /// IF(condition, then, otherwise): only the branch it takes is worked out.
     If,
+    /// AND and OR are worked out from the left, and no further than the answer is known.
     And,
     Or,
     Not,

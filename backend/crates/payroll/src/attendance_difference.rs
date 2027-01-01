@@ -313,6 +313,7 @@ impl Taken {
             other: rates.monthly_wage - rates.monthly_basic,
             recurring: Vec::new(),
             by_formula: BTreeMap::new(),
+            days_wage: rates.days_wage,
             weekly_hours: rates.weekly_hours,
             work_days_per_week: rates.work_days_per_week,
             absent_days: self.absent,
@@ -624,6 +625,7 @@ mod tests {
     /// 5 000 basic + 1 000 housing, 40 hours over 5 days: a day = 200.00, an hour = 25.00.
     const RATES: AttendanceRates = AttendanceRates {
         monthly_wage: 600_000,
+        days_wage: None,
         monthly_basic: 500_000,
         weekly_hours: 40,
         work_days_per_week: 5,

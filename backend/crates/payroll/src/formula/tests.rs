@@ -108,11 +108,11 @@ fn a_salary_by_the_kind_of_days() {
     let words = sentence(&parts(rule), "MEAL", &BTreeMap::new());
     assert_eq!(
         words.en,
-        "(Amount entered for the employee ÷ Days of the month) × IF(Kind of days = Leave days, Leave days, Paid days of the month)"
+        "(Amount entered for the employee ÷ Days of the month) × IF(Kind of days = Leave days, Leave days, Days in service this month)"
     );
     assert_eq!(
         words.ar,
-        "(المبلغ المحدد للموظف ÷ أيام الشهر) × إذا(نوع الأيام = أيام إجازة، أيام الإجازة، الأيام المدفوعة من الشهر)"
+        "(المبلغ المحدد للموظف ÷ أيام الشهر) × إذا(نوع الأيام = أيام إجازة، أيام الإجازة، أيام الخدمة في الشهر)"
     );
 }
 
@@ -220,6 +220,23 @@ fn rounded_once_and_only_the_branch_it_takes() {
         pays("IF( days > 0 , 5 , fixed_amount / days )", &with),
         Err(LineProblem::DividedByZero)
     );
+    // AND and OR stop where the answer is known, so they can guard a division as IF does.
+    for (rule, answer) in [
+        ("IF( AND( days > 0 , 1 / days > 2 ) , 5 , 7 )", Ok(700)),
+        ("IF( OR( days = 0 , 1 / days > 2 ) , 5 , 7 )", Ok(500)),
+        (
+            "IF( AND( days = 0 , 1 / days > 2 ) , 5 , 7 )",
+            Err(LineProblem::DividedByZero),
+        ),
+        (
+            "IF( OR( 1 / days > 2 , days = 0 ) , 5 , 7 )",
+            Err(LineProblem::DividedByZero),
+        ),
+        ("IF( AND( days = 0 , NOT( days > 0 ) ) , 5 , 7 )", Ok(500)),
+        ("IF( OR( days > 0 , days > 1 ) , 5 , 7 )", Ok(700)),
+    ] {
+        assert_eq!(pays(rule, &with), answer, "{rule}");
+    }
     assert_eq!(pays("- 5 + 2 * 4", &with), Ok(300));
     assert_eq!(pays("10 - 4 - 3", &with), Ok(300));
     assert_eq!(pays("2 + 3 * 4", &with), Ok(1_400));

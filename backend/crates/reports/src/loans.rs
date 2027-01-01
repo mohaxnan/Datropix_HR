@@ -8,6 +8,7 @@ use audit::RequestMeta;
 use chrono::Datelike;
 use kernel::{AppError, CivilDate, Money};
 use loans::loans::LoanKind;
+use loans::types::LoanTypeRef;
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -22,6 +23,9 @@ pub struct LoanRow {
     pub employee: ReportEmployee,
     pub loan_id: Uuid,
     pub kind: LoanKind,
+    /// The company's type, by the names it has today. Always sent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loan_type: Option<LoanTypeRef>,
     pub principal: Money,
     pub installment_count: i32,
     /// Deducted by payroll or settled.
@@ -115,6 +119,7 @@ async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<LoansReport
                 employee: employee.clone(),
                 loan_id: p.loan_id,
                 kind: p.kind,
+                loan_type: p.loan_type,
                 principal: Money::from_halalas(p.principal),
                 installment_count: p.installment_count,
                 repaid: Money::from_halalas(p.repaid),
@@ -179,7 +184,10 @@ fn sheets(report: &LoansReport) -> Vec<Sheet> {
         .map(|item| {
             let mut row = item.employee.cells().to_vec();
             row.extend([
-                Cell::text(kind_label(item.kind)),
+                match &item.loan_type {
+                    Some(own) => Cell::text(own.name_ar.as_str()),
+                    None => Cell::text(kind_label(item.kind)),
+                },
                 Cell::Money(item.principal.halalas()),
                 Cell::Int(i64::from(item.installment_count)),
                 Cell::Money(item.repaid.halalas()),

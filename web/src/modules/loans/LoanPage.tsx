@@ -32,6 +32,7 @@ import type { EarlySettlement, Loan, LoanChangeRequest } from './loanTypes';
 import { LOANS_PATHS, readConsentPath, readLoanPath } from './paths';
 import { PayoutDialog } from './PayoutDialog';
 import { SettleDialog } from './SettleDialog';
+import { useLoanTypeName } from './useLoanTypeName';
 import { useLoansTranslation } from './useLoansTranslation';
 
 /** `/loans/<id>` and `/loans/<id>/consent`: the id comes from the path. */
@@ -66,6 +67,7 @@ const ACTIONS: ReadonlyArray<{ action: Action; label: string; icon: LucideIcon }
 
 function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => void }) {
   const { t } = useLoansTranslation();
+  const typeName = useLoanTypeName();
   const client = useApiClient();
   const permissions = usePermissions();
   const monthLabel = useMonthLabel();
@@ -160,7 +162,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
   return (
     <>
       <PageHeader
-        title={t('detail.title', { kind: t(`kind.${loan.kind}`), name })}
+        title={t('detail.title', { kind: typeName(loan), name })}
         subtitle={
           <Link href={staffList ? LOANS_PATHS.manage : LOANS_PATHS.mine} className="text-primary underline-offset-4 hover:underline">
             {staffList ? t('detail.back') : t('detail.backMine')}

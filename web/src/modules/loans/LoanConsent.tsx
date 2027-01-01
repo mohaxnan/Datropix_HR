@@ -7,6 +7,7 @@ import { percentOf } from './loansModel';
 import { useMonthLabel } from './loansUi';
 import type { LoanConsentCheck, LoanPreview, LoanStage } from './loanTypes';
 import { LOAN_PAPERS_ID } from './paths';
+import { useLoanTypeName } from './useLoanTypeName';
 import { useLoansTranslation } from './useLoansTranslation';
 
 /** On the page of the loan: to the section with the signed papers, also from a dialog that closes first. */
@@ -100,6 +101,7 @@ export function ConsentQuestion({
   onAgree: (agreed: boolean) => void;
 }) {
   const { t } = useLoansTranslation();
+  const typeName = useLoanTypeName();
   const monthLabel = useMonthLabel();
   const { schedule, other_active: others } = preview;
   const share = preview.checks.find((check) => check.code === 'INSTALLMENT_SHARE');
@@ -121,7 +123,7 @@ export function ConsentQuestion({
           </li>
         ) : null}
         {others.map((other) => (
-          <li key={other.id}>{t('consent.ask.other', { kind: t(`kind.${other.kind}`), amount: formatSar(other.monthly_amount) })}</li>
+          <li key={other.id}>{t('consent.ask.other', { kind: typeName(other), amount: formatSar(other.monthly_amount) })}</li>
         ))}
         {share?.actual != null && share.limit != null ? (
           <li>{t(`consent.ask.share.${who}`, { share: percentOf(share.actual), limit: percentOf(share.limit) })}</li>

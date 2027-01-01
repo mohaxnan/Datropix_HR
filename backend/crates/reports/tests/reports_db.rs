@@ -13,7 +13,7 @@ use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
 use audit::RequestMeta;
 use chrono::{Days, NaiveDate};
 use db::testing::TestDb;
-use kernel::{CivilDate, ErrorCode, SystemClock, TenantContext};
+use kernel::{CivilDate, ErrorCode, FakeClock, SystemClock, TenantContext};
 use payroll::Payroll;
 use payroll::runs::PayrollRunInput;
 use reports::handover::{HandoverInput, HandoverLayout};
@@ -107,6 +107,11 @@ struct Company {
 /// left 2026-11-15), NEWBIE (no department, hired 2026-12-01). A payroll run for 2026-11, an ACTIVE
 /// loan and a PENDING violation of STAFF, an iqama of STAFF expiring in 20 days.
 async fn company(db: &TestDb) -> Company {
+    company_on(db, reports_module(db).today()).await
+}
+
+/// [`company`] as it stands on `today`: the iqama ends 20 days later, the violation was two days before.
+async fn company_on(db: &TestDb, today: NaiveDate) -> Company {
     let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
     let hr = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrAdmin).await;
     let manager = member(
@@ -123,7 +128,6 @@ async fn company(db: &TestDb) -> Company {
         &[("employee", DataScope::OwnSelf)],
     )
     .await;
-    let today = reports_module(db).today();
     let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
     let t = *tenant.tenant_id.as_uuid();
     let entity: Uuid = sqlx::query_scalar(
@@ -285,21 +289,7 @@ async fn company(db: &TestDb) -> Company {
         .await
         .unwrap();
 
-    let discipline = discipline::Discipline::new(db.app_user().clone(), Arc::new(SystemClock));
-    discipline::violations::record(
-        &discipline,
-        &as_hr,
-        &meta(),
-        &discipline::violations::ViolationInput {
-            employee_id: staff,
-            violation_code: "late_15_no_impact".into(),
-            occurred_on: CivilDate::from_naive(today - chrono::Duration::days(2)),
-            discovered_on: None,
-            investigation_notes: "Synthetic investigation".into(),
-        },
-    )
-    .await
-    .unwrap();
+    record_violation(db, &hr, staff, today - chrono::Duration::days(2), today).await;
 
     Company {
         tenant,
@@ -310,6 +300,46 @@ async fn company(db: &TestDb) -> Company {
         sales,
         staff,
         run: run.id,
+    }
+}
+
+/// A clock that stands at noon of `day` in Saudi Arabia.
+fn clock_on(day: NaiveDate) -> Arc<FakeClock> {
+    Arc::new(FakeClock::new(day.and_hms_opt(9, 0, 0).unwrap().and_utc()))
+}
+
+/// A lateness of `employee` on `occurred_on`, recorded by `hr` on `today`.
+async fn record_violation(
+    db: &TestDb,
+    hr: &Principal,
+    employee: Uuid,
+    occurred_on: NaiveDate,
+    today: NaiveDate,
+) {
+    discipline::violations::record(
+        &discipline::Discipline::new(db.app_user().clone(), clock_on(today)),
+        &caller(hr),
+        &meta(),
+        &discipline::violations::ViolationInput {
+            employee_id: employee,
+            violation_code: "late_15_no_impact".into(),
+            occurred_on: CivilDate::from_naive(occurred_on),
+            discovered_on: None,
+            investigation_notes: "Synthetic investigation".into(),
+        },
+    )
+    .await
+    .unwrap();
+}
+
+/// The days around the violation of [`company`]. Without a period the discipline report starts on 1 January, which
+/// leaves that violation out on the first two days of a year.
+fn last_days(module: &Reports) -> ReportFilter {
+    ReportFilter {
+        from: Some(CivilDate::from_naive(
+            module.today() - chrono::Duration::days(3),
+        )),
+        ..ReportFilter::default()
     }
 }
 
@@ -673,7 +703,7 @@ async fn hr_gets_every_report_and_every_export_is_audited() {
             .sum::<i64>()
     );
 
-    let discipline = reports::discipline::get(&module, &hr, &ReportFilter::default())
+    let discipline = reports::discipline::get(&module, &hr, &last_days(&module))
         .await
         .unwrap();
     assert_eq!(discipline.total, 1);
@@ -732,6 +762,57 @@ async fn hr_gets_every_report_and_every_export_is_audited() {
     assert_eq!(after["format"], "XLSX");
 }
 
+/// Without a period the discipline report is the year so far, by the date in Saudi Arabia. On 1 January it starts again
+/// and the last days of December are still there for who asks for them.
+#[tokio::test]
+async fn the_discipline_report_starts_again_on_the_first_of_january() {
+    let db = TestDb::create().await;
+    let day = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+    let new_year = day(2027, 1, 1);
+    // One violation on 29 December (the company's own), then one on each of these days.
+    let c = company_on(&db, day(2026, 12, 31)).await;
+    for on in [day(2026, 12, 31), new_year, day(2027, 1, 2)] {
+        record_violation(&db, &c.hr, c.staff, on, on).await;
+    }
+    let hr = caller(&c.hr);
+    let at = |clock| Reports::new(db.app_user().clone(), clock);
+    // 31 December 23:59 and 1 January 00:00 in Riyadh: 20:59 and 21:00 UTC of the same day.
+    let utc = |h, m| {
+        let time = day(2026, 12, 31).and_hms_opt(h, m, 0).unwrap();
+        Arc::new(FakeClock::new(time.and_utc()))
+    };
+    for (clock, from, to, total) in [
+        (
+            clock_on(day(2026, 12, 31)),
+            day(2026, 1, 1),
+            day(2026, 12, 31),
+            2,
+        ),
+        (utc(20, 59), day(2026, 1, 1), day(2026, 12, 31), 2),
+        (utc(21, 0), new_year, new_year, 1),
+        (clock_on(new_year), new_year, new_year, 1),
+        (clock_on(day(2027, 1, 2)), new_year, day(2027, 1, 2), 2),
+    ] {
+        let report = reports::discipline::get(&at(clock), &hr, &ReportFilter::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            (report.from.as_naive(), report.to.as_naive(), report.total),
+            (from, to, total)
+        );
+        assert_eq!(report.items.len(), 1);
+        assert_eq!(report.items[0].violations, total);
+    }
+    let over_the_year = ReportFilter {
+        from: Some(date(2026, 12, 29)),
+        ..ReportFilter::default()
+    };
+    let report = reports::discipline::get(&at(clock_on(day(2027, 1, 2))), &hr, &over_the_year)
+        .await
+        .unwrap();
+    assert_eq!(report.total, 4, "nothing is lost between the two years");
+}
+
 #[tokio::test]
 async fn managers_see_their_team_and_never_payroll_eos_or_loans() {
     let db = TestDb::create().await;
@@ -759,7 +840,7 @@ async fn managers_see_their_team_and_never_payroll_eos_or_loans() {
         .await
         .unwrap();
     assert_eq!(documents.documents.len(), 1);
-    let discipline = reports::discipline::get(&module, &manager, &ReportFilter::default())
+    let discipline = reports::discipline::get(&module, &manager, &last_days(&module))
         .await
         .unwrap();
     assert_eq!(discipline.items.len(), 1);

@@ -12,7 +12,7 @@ use payroll::corrections::{self, PayslipCorrectionDraft, PayslipCorrectionStart}
 use payroll::formula::Part;
 use payroll::item_settings::{self, PayItemSettingInput};
 use payroll::pay_groups::PayGroupMemberInput;
-use payroll::pay_items::{PayItemCalculation, PayItemKind};
+use payroll::pay_items::{self, PayItemCalculation, PayItemInput, PayItemKind, PayItemPatch};
 use payroll::payslips::Payslip;
 use payroll::runs::{EntryKind, RunEntryInput};
 use payroll::sending::PayrollSendingStopCode;
@@ -368,5 +368,92 @@ async fn formulas_build_on_each_other_and_the_full_wage_follows_them() {
     assert_eq!(amount(&now, COMMISSION), Some(20_000));
     // Basic 6 000, transport 600, commission 200: the hour is 6 800 / 30 / 8, and half an hour of basic on top.
     assert_eq!(amount(&now, "OVERTIME"), Some(2_833 + 1_250));
+    w.db.drop_database().await;
+}
+
+/// The code of an item never comes back (row s3a-7): a correction of a closed run that was paid by a formula with a deleted item
+/// reads nothing of a new item of the same name.
+#[tokio::test]
+async fn a_closed_run_never_reads_a_new_item_under_the_code_of_a_deleted_one() {
+    let w = paid_world().await;
+    let who = caller(&w.hr);
+    let a = || PayItemInput {
+        kind: PayItemKind::Allowance,
+        name_ar: "بدل ألف".into(),
+        name_en: Some("Allowance A".into()),
+        description: None,
+        legal_basis: None,
+        legal_basis_note: None,
+    };
+    let made = async || {
+        pay_items::create(&w.module, &who, &meta(), &a())
+            .await
+            .unwrap()
+    };
+    let old = made().await;
+    // Transport and ten times A, which nobody has.
+    let rule_with_a = format!("fixed_amount + 10 * {}", old.code);
+    rule(&w, TRANSPORT, None, Some(&rule_with_a)).await;
+    let default = w.default_group().await;
+    let run = w.open(default, "2027-01").await;
+    locked(&w, run).await;
+    let approved = slip(&w, run, 0).await;
+    assert_eq!(amount(&approved, TRANSPORT), Some(60_000));
+
+    // The formula goes, A becomes B, B is deleted.
+    rule(&w, TRANSPORT, None, None).await;
+    let patch = PayItemPatch {
+        expected_version: old.version,
+        name_ar: Some("بدل باء".into()),
+        ..Default::default()
+    };
+    let b = pay_items::update(&w.module, &who, &meta(), a().kind, &old.code, &patch)
+        .await
+        .unwrap();
+    assert_eq!(b.code, old.code);
+    pay_items::delete(&w.module, &who, &meta(), a().kind, &b.code, b.version)
+        .await
+        .unwrap();
+
+    // A new A is another item, and nobody can ask for the old code.
+    let new = made().await;
+    assert_ne!(new.code, old.code);
+    let input = |code: Option<&String>| PayComponentInput {
+        code: code.cloned(),
+        name_ar: "بدل ألف".into(),
+        name_en: None,
+        amount: Money::from_halalas(7_000),
+        effective_from: CivilDate::from_ymd(2027, 1, 1).unwrap(),
+        effective_to: None,
+    };
+    let asked = async |code: Option<&String>| {
+        payroll::components::create(&w.module, &who, &meta(), w.people[0], &input(code)).await
+    };
+    let invalid = ErrorCode::ValidationFailed;
+    refused(
+        asked(Some(&old.code)).await,
+        invalid,
+        "code",
+        "UNKNOWN_CODE",
+    );
+    assert_eq!(asked(None).await.unwrap().code, new.code);
+
+    // He has the new A in January now. The correction adds it as itself; the transport of the closed run stays.
+    let draft = PayslipCorrectionDraft {
+        start_from: Some(PayslipCorrectionStart::Data),
+        ..Default::default()
+    };
+    let shown = corrections::preview(&w.module, &who, run, w.people[0], &draft)
+        .await
+        .unwrap();
+    for line in &shown.figures.lines {
+        let adds = if line.code == new.code { 7_000 } else { 0 };
+        assert_eq!(line.difference.halalas(), adds, "{}", line.code);
+        for name in [&line.name_ar, &line.name_en] {
+            assert!(!name.contains("PAY_"), "a name, never a code");
+        }
+    }
+    assert_eq!(shown.figures.net_difference.halalas(), 7_000);
+    assert_eq!(whole(&slip(&w, run, 0).await), whole(&approved));
     w.db.drop_database().await;
 }
