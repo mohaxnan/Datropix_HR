@@ -14,8 +14,9 @@
 //! the list resolved at submit, the settlement goes back to DRAFT with [`CUSTODY_CHANGED`]. On
 //! confirmation those items are closed, charged or waived (T-0154), so the employee can be cleared.
 //!
-//! And for the wage (T-0280 S4a): another wage of the last working day than at submit sends it back to DRAFT with
-//! [`settlements::WAGE_CHANGED`], so nobody is settled with a wage that left out an allowance.
+//! And for the wage (T-0280 S4a): another amount entered for the last working day than at submit sends it back to DRAFT with
+//! [`settlements::WAGE_CHANGED`], so nobody is settled with a wage that left out an allowance. A formula changed
+//! since does not: a settlement keeps its rules once sent (ADR-0018, point 7).
 //!
 //! Idempotent: a settlement that is no longer PENDING_APPROVAL with that request is left alone (the
 //! row is locked while the job decides). Events of other modules are ignored.

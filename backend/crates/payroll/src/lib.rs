@@ -81,7 +81,7 @@ pub mod entry_import;
 pub mod entry_names;
 pub mod exclusions;
 pub mod formula;
-pub mod full_wage;
+pub mod full_month;
 pub mod gosi;
 pub mod group_rights;
 pub mod history;

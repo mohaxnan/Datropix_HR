@@ -1106,10 +1106,20 @@ async fn approval_rechecks_the_last_wage() {
     let pending = eos::settlements::submit(&w.eos, &hr, &meta(), draft.id)
         .await
         .unwrap();
+    // A formula changed after the sending does not reach it (ADR-0018, point 7).
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE payroll_item_settings SET formula = jsonb_set(formula, '{2,value}', '\"3\"') WHERE item_code = 'HOUSING'",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     approve(pending.approval_request_id).await;
     let done = eos::settlements::get(&w.eos, &hr, draft.id).await.unwrap();
     assert_eq!(done.status, SettlementStatus::Confirmed);
     assert_eq!(done.net_amount, again.net_amount);
+    assert_eq!(done.wage_parts, again.wage_parts);
 }
 
 /// The statuses the decision job wrote to the audit log for `action` on a record, oldest first (T-0223).

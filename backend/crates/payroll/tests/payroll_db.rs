@@ -2103,9 +2103,9 @@ async fn an_allowance_needs_no_code_and_no_english_name() {
     };
     let tools = add(w.saudi, "بدل عدة", None).await;
     assert_eq!(tools.name_en, "بدل عدة");
-    let phone = add(w.saudi, "بدل الهاتف", Some("Phone allowance")).await;
+    let phone = add(w.saudi, "بدل الجوال", Some("Phone allowance")).await;
     assert_ne!(phone.code, tools.code);
-    let same = add(w.expat, "بدل  الهاتف", Some("  ")).await;
+    let same = add(w.expat, "بدل  الجوال", Some("  ")).await;
     assert_eq!(
         (same.code.as_str(), same.name_en.as_str()),
         (phone.code.as_str(), "Phone allowance")

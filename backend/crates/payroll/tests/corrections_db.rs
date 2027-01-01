@@ -462,7 +462,7 @@ async fn an_allowance_added_by_a_correction_has_the_name_of_the_list() {
             .await
             .unwrap()
     };
-    let old = give("بدل الهاتف", 2019, CivilDate::from_ymd(2019, 12, 31)).await;
+    let old = give("بدل الجوال", 2019, CivilDate::from_ymd(2019, 12, 31)).await;
     let october = locked(&w, "2026-10").await;
     let kind = payroll::pay_items::PayItemKind::Allowance;
     let patch = payroll::pay_items::PayItemPatch {

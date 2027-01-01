@@ -270,14 +270,6 @@ async fn an_amount_with_a_formula_counts_what_a_full_month_gives() {
     assert_eq!(settlement.award_amount.halalas(), wage);
     let leave = line(&settlement, "LEAVE_ENCASHMENT").unwrap();
     assert_eq!(leave.wage_base, Some(wage));
-    let by_formula: Vec<bool> = settlement
-        .wage_parts
-        .as_ref()
-        .unwrap()
-        .iter()
-        .map(|p| p.by_formula)
-        .collect();
-    assert_eq!(by_formula, [false, true, true]);
     let dismissed = new("W2").await;
     let two_months = settle(&w, dismissed, TerminationType::Art77Unlawful).await;
     assert_eq!(two_months.compensation.halalas(), 2 * 1_300_000);
@@ -354,5 +346,64 @@ async fn a_stopped_formula_stops_the_settlement() {
         .unwrap();
     assert_eq!(sent.wage_base.halalas(), 1_370_000);
     assert!(!warned(&sent, code));
+    w.db.drop_database().await;
+}
+
+/// A formula changed after the sending moves nothing: the settlement keeps the amounts it was sent with, waiting and
+/// confirmed (ADR-0018, point 7).
+#[tokio::test]
+async fn a_sent_settlement_keeps_its_formulas() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let worker = two_years(&w, "W1").await;
+    allowance(&w, worker, ("TRANSPORT", 60_000), date(2024, 12, 11), None).await;
+    rule(&w, None, "TRANSPORT", "FIXED_AMOUNT * 2").await;
+    let draft = settle(&w, worker, TerminationType::ContractEnd).await;
+    let sent = settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap();
+    assert_eq!(sent.wage_base.halalas(), 1_370_000);
+    let part = sent.wage_parts.as_ref().unwrap().last().unwrap();
+    assert_eq!(part.entered.halalas(), 60_000);
+    assert_eq!(part.amount.halalas(), 120_000);
+
+    let same = async || {
+        let read = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+        assert_eq!(read.wage_parts, sent.wage_parts);
+        assert_eq!(read.wage_base, sent.wage_base);
+        assert_eq!(read.lines, sent.lines);
+        assert_eq!(read.net_amount, sent.net_amount);
+        assert!(!warned(&read, settlements::WAGE_CHANGED));
+    };
+    rule(&w, None, "TRANSPORT", "FIXED_AMOUNT * 5").await;
+    rule(&w, None, "HOUSING", "FIXED_AMOUNT * 2").await;
+    same().await;
+    // One that stops now does not reach back either.
+    rule(&w, None, "TRANSPORT", "FIXED_AMOUNT / :OTHER").await;
+    same().await;
+    confirm_row(&w, draft.id).await;
+    same().await;
+    w.db.drop_database().await;
+}
+
+/// No contract on the last working day is not a wage of 0: the draft says so and is not sent.
+#[tokio::test]
+async fn without_a_contract_nothing_is_sent() {
+    let w = world().await;
+    let worker = two_years(&w, "W1").await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("DELETE FROM contracts WHERE employee_id = $1")
+        .bind(worker)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let draft = settle(&w, worker, TerminationType::ContractEnd).await;
+    let code = settlements::NO_CONTRACT;
+    assert!(warned(&draft, code));
+    let error = settlements::submit(&w.eos, &caller(&w.hr), &meta(), draft.id)
+        .await
+        .unwrap_err();
+    refused(&error, ErrorCode::Conflict, "wage", code);
     w.db.drop_database().await;
 }

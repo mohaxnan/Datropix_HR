@@ -324,6 +324,19 @@ async fn read(
     Ok(answer(pay_group_id, own, company))
 }
 
+/// The day rules a run of this pay group opened now would take.
+pub(crate) async fn day_rules(
+    tx: &mut TenantTx,
+    pay_group_id: Option<Uuid>,
+) -> Result<DayRules, AppError> {
+    let settings = read(tx, pay_group_id).await?;
+    Ok(DayRules {
+        day_basis: settings.day_basis,
+        proration: settings.proration,
+        joiner_difference: settings.joiner_difference,
+    })
+}
+
 /// 400 [`NOT_OFFERED`] for a value outside the offered ones.
 fn offered(input: &CalculationSettingsInput) -> Result<(), AppError> {
     if input

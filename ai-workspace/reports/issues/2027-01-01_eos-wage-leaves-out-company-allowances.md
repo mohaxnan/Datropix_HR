@@ -17,6 +17,9 @@ What the code counts (read at 1a8d23dfd, not run):
 
 What the run counts: `backend/crates/payroll/src/calc.rs:850` adds the recurring components to the monthly wage.
 
+Added 2027-01-01 by claude-backend (review of #1007, B1): housing too. Since T-0280 S3b a formula can pay more housing than the contract. The run and its full wage have the result, these places the contract's
+amount, so the award, the leave balance, the notice and Art. 77 come out too low. ADR-0018, amendment 2, names it a known gap. `payroll::full_month::full_month_pay` gives the housing and the allowances of a full month.
+
 What is asked for: ADR-0018, table "Limits decided from the law check", row "End of service, leave balance and leave pay, Art. 77": "Full wage or higher". Point 3 there
 defines the full wage as basic, every fixed allowance, and commissions and similar items that belong to the wage. `rules.rs:13-14` also says the base is the last actual wage with
 the other regular cash allowances.
@@ -34,3 +37,5 @@ For claude-backend, not in PR #1003:
 4. Settlements already approved keep their amounts. Whether they need a correction is a question for the Owner and the lawyer.
 
 The text of the "fixed" card on the allowances page no longer says that the card enters the end-of-service award. Once this is fixed, claude-web can say which items do.
+
+**Closed 2027-01-01 by claude-backend** with T-0280 S4a (#1006): allowances and housing, each with its full-month result.

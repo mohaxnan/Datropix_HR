@@ -14806,6 +14806,9 @@ export interface components {
         FormulaTextValue: "WORKING" | "VACATION";
         /** @description A variable a formula may use. */
         FormulaVariable: {
+            /** @description What its name does not say, to show with it. Null: the name says it all. In both languages or in none. */
+            description_ar: string | null;
+            description_en: string | null;
             /** @description `key` of a part VARIABLE. */
             key: components["schemas"]["FormulaVariableKey"];
             name_ar: string;
@@ -14818,7 +14821,7 @@ export interface components {
          *     is in riyals. `DAYS_IN_MONTH` and `WORKING_DAYS` are what every fixed allowance of the month is divided by and
          *     multiplied with, so `FIXED_AMOUNT / DAYS_IN_MONTH * WORKING_DAYS` pays what the allowance pays without a formula.
          *     `WORKING_DAYS` are the days of the month in service, absent and leave days too. `VACATION_DAYS` and `DAYS_TYPE` are
-         *     offered to no item yet: a formula that names one is refused (VARIABLE_NOT_ALLOWED).
+         *     about a leave whose salary is paid ahead: 0 and WORKING in an ordinary run, which every run is today.
          * @enum {string}
          */
         FormulaVariableKey: "DAYS_IN_MONTH" | "WORKING_DAYS" | "VACATION_DAYS" | "DAYS_TYPE" | "HOURS_IN_DAY" | "HOURS" | "DAYS" | "VALUE" | "MULTIPLIER" | "RATE" | "FIXED_AMOUNT" | "FULL_PACKAGE" | "BASIC_SALARY";
@@ -19655,9 +19658,9 @@ export interface components {
             stopped?: boolean | null;
         };
         /**
-         * @description Where the item stands on the page; it says nothing about insurance or the end of service. FIXED: the salary and
-         *     the allowances every company has (BASIC, HOUSING and the ready allowances). REMAINING: the other allowances
-         *     (OTHER of the contract and the company's own). VARIABLE: additions and deductions of one month.
+         * @description Where the item stands on the page; it says nothing about insurance or the end of service. FIXED: BASIC,
+         *     HOUSING, TRANSPORT and COMMISSION_ALLOWANCE. REMAINING: the other allowances (OTHER of the contract, the other
+         *     ready ones and the company's own). VARIABLE: additions and deductions of one month.
          * @enum {string}
          */
         PayItemSection: "FIXED" | "REMAINING" | "VARIABLE";
@@ -24451,7 +24454,7 @@ export interface components {
             wage_parts?: components["schemas"]["SettlementWagePart"][] | null;
             /**
              * @description LOAN_PAYOUT_IN_PAYROLL (a salary that is not paid yet pays him a loan; blocks sending, T-0279 S5),
-             *     NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
+             *     NO_CONTRACT (blocks sending), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
              *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
              *     ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: see `GET /v1/payroll/open-differences?employee_id=`;
              *     they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),
@@ -24460,7 +24463,8 @@ export interface components {
              *     HR confirmed it), PAID_BEFORE_LAST_DAY (the recorded payment is dated before the last working day),
              *     FORMULA_STOPPED (a formula of his wage cannot be worked out for him: the amount entered stands in for it, blocks sending),
              *     WAGE_CHANGED (not confirmed yet, and the wage of the last working day is not the one it was calculated with:
-             *     recalculate; its approval sends it back to DRAFT; said by the settlement and its document, not in the list).
+             *     recalculate. Once sent only an amount entered in the contract or the allowances counts, not a formula changed since;
+             *     its approval then sends it back to DRAFT; said by the settlement and its document, not in the list).
              */
             warnings: string[];
         };
@@ -24638,10 +24642,10 @@ export interface components {
         SettlementWagePart: {
             /** @description A month. Of an item with a formula what it gives for a full month; of housing never less than the contract. */
             amount: components["schemas"]["Money"];
-            /** @description A formula gives the amount. */
-            by_formula?: boolean;
             /** @description BASIC, HOUSING or OTHER of the contract, else the code of an allowance of the company's list. */
             code: string;
+            /** @description What the contract or the allowance says, before its formula. */
+            entered: components["schemas"]["Money"];
             /** @description The formula could not be worked out for him: the amount is only what was entered, and the settlement is not sent. */
             formula_stopped?: boolean;
             /** @description It counts in `wage_base`, the wage of the award. */
@@ -32886,7 +32890,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT. */
+            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT. */
             200: {
                 headers: {
                     [name: string]: unknown;

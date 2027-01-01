@@ -75,6 +75,8 @@ pub const CONFIRMATION_OUTDATED: &str = "CONFIRMATION_OUTDATED";
 pub const WAGE_CHANGED: &str = "WAGE_CHANGED";
 /// Warning, and 409 `wage` at the sending: a formula of his wage cannot be worked out for him, so nobody is settled on a guess.
 pub const FORMULA_STOPPED: &str = "FORMULA_STOPPED";
+/// No contract covers the last working day: the wage is not known, and the settlement is not sent.
+pub const NO_CONTRACT: &str = "NO_CONTRACT";
 
 macro_rules! settlement_columns {
     () => {
@@ -297,7 +299,7 @@ pub struct Settlement {
     /// The rules version used.
     pub rules_effective_from: CivilDate,
     /// LOAN_PAYOUT_IN_PAYROLL (a salary that is not paid yet pays him a loan; blocks sending, T-0279 S5),
-    /// NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
+    /// NO_CONTRACT (blocks sending), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
     /// CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
     /// ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: `GET /v1/payroll/open-differences`;
     /// they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's
@@ -306,7 +308,8 @@ pub struct Settlement {
     /// NOTICE_AND_COMPENSATION_BOTH (blocks sending until HR confirmed it), PAID_BEFORE_LAST_DAY (the
     /// recorded payment is dated before the last working day), FORMULA_STOPPED (a formula of his wage cannot be worked out
     /// for him: the amount entered stands in for it, blocks sending), WAGE_CHANGED (not confirmed yet, and the wage of
-    /// the last working day is not the one it was calculated with: recalculate; its approval sends it back to DRAFT).
+    /// the last working day is not the one it was calculated with: recalculate. Once sent only an amount entered in the contract or the
+    /// allowances counts, not a formula changed since; its approval then sends it back to DRAFT).
     pub warnings: Vec<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub approval_request_id: Option<Uuid>,
@@ -621,7 +624,7 @@ async fn compute(
         .await?
         .remove(&employee_id);
     if last.is_none() {
-        warnings.push("NO_CONTRACT");
+        warnings.push(NO_CONTRACT);
     }
     let last = last.unwrap_or_default();
     if last.stopped() {
@@ -811,6 +814,9 @@ async fn compute(
 
 /// Is the wage of the last working day another one than this settlement was calculated with (T-0280 S4a)? So a settlement
 /// from before the allowances beyond the contract counted is never confirmed with the lower wage.
+///
+/// Once sent it keeps the formulas it was calculated with (ADR-0018, point 7): only another amount entered in the contract or
+/// the allowances counts then.
 pub(crate) async fn wage_changed(tx: &mut TenantTx, s: &Settlement) -> Result<bool, AppError> {
     let facts = people::directory::employee_facts(tx, s.employee_id)
         .await?
@@ -818,10 +824,21 @@ pub(crate) async fn wage_changed(tx: &mut TenantTx, s: &Settlement) -> Result<bo
     let last_day = s.last_working_day.as_naive();
     let last = last_wages(tx, facts.legal_entity_id, last_day, Some(s.employee_id))
         .await?
-        .remove(&s.employee_id)
-        .unwrap_or_default();
+        .remove(&s.employee_id);
+    let sent = s.status != SettlementStatus::Draft;
+    // No contract covers the day: not a wage of 0.
+    let Some(last) = last else {
+        return Ok(sent || s.wage_base.halalas() > 0);
+    };
     let (_, rules, _) = rules_on(tx, last_day).await?;
     Ok(match &s.wage_parts {
+        Some(then) if sent => {
+            let entered = |parts: &[SettlementWagePart]| -> Vec<(String, Money)> {
+                let parts = parts.iter().filter(|p| p.entered.halalas() > 0);
+                parts.map(|p| (p.code.clone(), p.entered)).collect()
+            };
+            entered(then) != entered(&last.parts(&rules))
+        }
         Some(then) => {
             let amounts = |parts: &[SettlementWagePart]| -> Vec<(String, Money, bool)> {
                 let parts = parts.iter();
@@ -1295,6 +1312,13 @@ pub async fn submit(
             "The employee has un-returned custody: charge each item to the settlement or record an override reason.",
             "custody",
             CUSTODY_OUTSTANDING,
+        ));
+    }
+    if fresh.warnings.iter().any(|w| w == NO_CONTRACT) {
+        return Err(conflict(
+            "No contract covers his last working day, so his last wage is not known: enter the contract, then recalculate.",
+            "wage",
+            NO_CONTRACT,
         ));
     }
     if fresh.warnings.iter().any(|w| w == FORMULA_STOPPED) {

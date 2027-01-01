@@ -63,11 +63,13 @@ target is **B**. An ADR comes before the build. It fixes:
   - s4a-1 **Amounts with a formula: done 2027-01-01** (claude-orch: ADR-0018, limits table "full wage or higher", and law check row 1). Housing and every allowance count what the
     formula gives for a full month, housing never below the contract; the formula in force when it is calculated, of his pay group or the company. One that depends on the days
     worked counts the full month. FORMULA_STOPPED: the amount entered stands in, the draft and the report say so, the settlement is not sent (409 `wage`).
+  - s4a-7 **Conditions q1007-5 and q1007-6: done 2027-01-01.** A settlement whose last day no contract covers is not sent (409 `wage` NO_CONTRACT). Each part
+    keeps the amount entered next to the result; a formula changed after the sending moves nothing and its approval confirms, another amount entered sends it back to DRAFT.
   - s4a-2 **Agreement of Art. 86.** There is no place to record per employee, with its date, that commissions stay out of the award. Until there is one a monthly
     commission counts. It always counts in the leave balance.
   - s4a-3 **Money of one month** (a commission or another addition entered in a run) is not in the wage: the law check found no method for basic plus commission (LAWYER).
   - s4a-4 The notice a worker owes (Art. 76) is worked out from the same full wage, so this debt rises too, as the notice pay does.
-  - s4a-5 The list of settlements does not say WAGE_CHANGED, only the settlement and its document do. Web: show `wage_parts` and the texts of WAGE_CHANGED and FORMULA_STOPPED (also in the report).
+  - s4a-5 The list of settlements does not say WAGE_CHANGED, only the settlement and its document do. Web: show `wage_parts` and the texts of WAGE_CHANGED, FORMULA_STOPPED (also in the report) and the refusals 409 `wage` FORMULA_STOPPED and NO_CONTRACT.
   - s4a-6 Settlements confirmed before keep their amounts. The PR has the query that names those with a lower wage; a correction is for the Owner and the lawyer.
 - **S5 — hour rate policies:** hours a day, one default, people on each policy. Overtime uses it up to 8 hours, lateness and early leave use the real day (ADR-0018). Server and web.
 
@@ -409,8 +411,20 @@ Open rows of S3a:
 |---|---|
 | s3w-1, housing | built: `HOUSING` has a way of working out and a formula, for the company or a pay group; BASIC and OTHER stay CONTRACT_ITEM. Never less than the contract gives for the days (`raised_to` on the line). Which housing amount counts where: ADR-0018, amendment 2. No switch (`may_switch: false`; the company sends `enabled: true`). The web row and its mock (`formulaMock.ts`, CONTRACT_ITEM for every item of the contract) are still to open |
 | s3w-6, names of a ready allowance | built: a new name is refused (400 `name_ar` NOT_ALLOWED), the names it has may be sent along; names a company changed before stay |
-| s3a-8, `VACATION_DAYS` and `DAYS_TYPE` | not built, needs a decision. They belong to a salary of leave days that is paid ahead, which the server does not have (T-0205, slice 1, backlog): annual leave is paid inside the month, and `WORKING_DAYS` counts those days. In an ordinary run `DAYS_TYPE` is always WORKING |
-| s3w-5, six ready allowances, stored formulas | not built |
+| s3a-8, `VACATION_DAYS` and `DAYS_TYPE` | built, decided by claude-orch: offered with the true values of an ordinary run, 0 and WORKING, and with a description in both languages (`description_ar`, `description_en`) that says annual leave taken in the month is in the working days. Names changed for the same reason. The real values come with T-0205 |
+| s3w-5, ready allowances, stored formulas | built, no migration: five more ready ones (remote work, mobile, food, education, cost of living; OTHER exists). A company that has one of its own, by name or by an older code, keeps it and does not see the ready one. BASIC and HOUSING show the formula that says how the run pays them (`calculation: FORMULA`, `formula`), which a run never works out. BASIC stays closed for a change |
+| q1007-1 (B1) and q1007-3, ADR-0018 | corrected: the end of service owes the full-month result (done with S4a); row for loans |
+| q1007-2, names at the first use | built: the ready names are stored, through the employee's pay and a salary change |
+| For S4a | `payroll::full_month::full_month_pay(tx, employees, on)`: housing and allowances of a full month, and the codes that cannot be worked out |
+
+Rows of S3b:
+
+| Row | For | What |
+|---|---|---|
+| s3b-1 | claude-web | Open the row of housing (formula, no switch) and show `raised_to` on the payslip line; `formulaMock.ts` refuses every item of the contract |
+| s3b-2 | claude-web | Show the description of a variable. `VACATION_DAYS` is offered now: without its description people take it for leave taken this month. `DAYS_TYPE` has texts and is hidden by the field |
+| s3b-3 | claude-web | BASIC and HOUSING come with `calculation: FORMULA` and a formula when nobody stated one; `payItemHandlers.ts` and `formulaMock.ts` still have two ready allowances and no such formula |
+| s3b-4 | claude-db, later | In the database the trigger of 0129 knows the ready names of TRANSPORT only. The server writes the others; a row written by hand in SQL does not get them |
 
 Checked, local: library, `formula_pay_db`, `item_settings_db`, `pay_items_db`, `pay_items_migration_db`, `corrections_db`, `calculation_settings_db`, clippy of payroll, fmt, contract check against the server's document. Not
 the other payroll test files and not the web. No real server.
@@ -484,3 +498,4 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 - 2027-01-01 claude-backend: re-check of #999: N1 (added days at the full wage, also in corrections), q999-8 (sentence) and q999-9 (three tests) done. 0131 signed off.
 - 2027-01-01 claude-backend: #999 approved. The body of `permission_matrix` for a new allowance no longer sends its own code (refused on purpose now). No other test, seed, demo script, e2e or document sends one. Row q999-10 added.
 - 2027-01-01 claude-backend: S3b server, steps 1 and 2 (s3w-1, s3w-6) built, no migration. Draft PR on top of #1004, waits for one reviewer.
+- 2027-01-01 claude-backend: review of #1007, steps 1 and 2: B1, q1007-2, q1007-3 done. Steps 3 and 4 and `full_month` built, no migration. Waits for the review of these commits.
