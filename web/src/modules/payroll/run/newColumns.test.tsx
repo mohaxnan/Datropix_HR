@@ -175,6 +175,18 @@ describe('what is not known', () => {
     expect(cellOf(slips[1]!, 'insurableWage')).toHaveTextContent('— لا تأمينات له');
     expect(cellOf(slips[2]!, 'insurableWage')).toHaveTextContent('— لم يُحفظ في حساب سابق');
     expect(footOf('insurableWage')).toHaveTextContent('— غير محفوظ لبعضهم');
+    expect(cellOf(slips[1]!, 'establishment')).toHaveTextContent(/^— لا تأمينات له$/);
+    expect(cellOf(slips[2]!, 'establishment')).toHaveTextContent('900000001');
+  });
+
+  it('the total of the insurable wages is a dash when nobody shown is insured', async () => {
+    const { slips, employeeOf, show } = setup((all) => (all[1]!.social_insurance = null));
+    const { user } = show();
+    await table();
+    expect(footOf('insurableWage')).not.toHaveTextContent('—');
+    await user.type(screen.getByRole('searchbox'), employeeOf(slips[1]!).full_name_ar);
+    await waitFor(() => expect(rowOf(slips[0]!)).toBeNull());
+    expect(footOf('insurableWage')).toHaveTextContent(/^— لا أحد منهم له تأمينات$/);
   });
 
   it('the numbers could not be read at all: the pay stands, it is said, and a second try brings them', async () => {
@@ -275,6 +287,49 @@ describe('the drawer of one person', () => {
     expect(section.getByText('الأجر الخاضع للتأمينات').nextSibling).toHaveTextContent(formatSar(slips[0]!.social_insurance!.insurable_wage!));
     expect(section.getByText('إجمالي التأمينات').nextSibling).toHaveTextContent(formatSar(slips[0]!.social_insurance!.total));
     expect(section.getByText('منشأة التأمينات').nextSibling).toHaveTextContent('900000001');
+  });
+
+  it('the old look reads them only when the folded part is opened, and once', async () => {
+    wide = false;
+    saveView('member-1', { ...DEFAULT_VIEW, design: 'old' });
+    const { asked, slips, employeeOf, show } = setup();
+    const { user } = show();
+    await table();
+    const person = employeeOf(slips[0]!);
+    const drawer = await open(user, person.full_name_ar);
+    const readings = () => asked.filter((query) => query.has('with_identity')).length;
+    await new Promise((done) => setTimeout(done, 50));
+    expect(readings()).toBe(0);
+    const more = drawer.getByText('المزيد عن راتبه هذا الشهر');
+    await user.click(more);
+    expect(await drawer.findByText(`******${person.national_id!.slice(-4)}`)).toBeVisible();
+    await user.click(more);
+    await user.click(more);
+    await new Promise((done) => setTimeout(done, 50));
+    expect(readings()).toBe(1);
+  });
+
+  it('waits for the table while that reads them, and does not read them again', async () => {
+    saveView('member-1', { ...DEFAULT_VIEW, extra: [] });
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    const { asked, slips, employeeOf, show } = setup(undefined, [
+      http.get('*/v1/payroll/runs/:runId/payslips', async ({ request }) => {
+        if (new URL(request.url).searchParams.has('with_identity')) await held;
+        return undefined;
+      }),
+    ]);
+    const { user } = show();
+    await table();
+    await toggleColumns(user, 'الحساب البنكي');
+    const person = employeeOf(slips[0]!);
+    const drawer = await open(user, person.full_name_ar);
+    await new Promise((done) => setTimeout(done, 50));
+    release();
+    expect(await drawer.findByText(`******${person.national_id!.slice(-4)}`)).toBeInTheDocument();
+    const readings = asked.filter((query) => query.has('with_identity'));
+    expect(readings).toHaveLength(1);
+    expect(readings[0]!.has('employee_id')).toBe(false);
   });
 
   it('on a phone and in the old look too; without the right nothing is said about the numbers', async () => {

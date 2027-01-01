@@ -232,10 +232,13 @@ export function EmployeesTable({
   /** The masked numbers only for who sees them in the employee file too: another reader has no such column (T-0278 S11). */
   const sendsIdentity = readsPeople && people.size > 0 && (masked !== 'READ' || [...people.values()].some((person) => person.identity || person.identity_unreadable));
   const numbersState = masked === 'READ' ? 'read' : masked === 'FAILED' ? 'failed' : 'reading';
+  /** The same for a drawer: null = no column shows the numbers, so the table does not read them. */
+  const tableNumbers = masked === 'NO' && !data.asksNumbers ? null : numbersState;
   /** One fact, or why there is none. */
   const factCell = (payslip: Payslip, fact: RowFact): ReactNode => {
     const id = payslip.employee_id;
     if (fact === 'workDays') return dayCount(payslip) ?? '—';
+    if (fact === 'establishment' && !payslip.social_insurance) return <NoValue why={t('facts.none.insurance')} />;
     if (fact === 'establishment' && establishment) return <Establishment establishment={establishment} mayReadNumber={readsCompany} />;
     const text = factOf(id, fact);
     if (isIdentityFact(fact)) return text === null ? <NoValue why={t(`facts.none.${identityGap(people.get(id), fact, numbersState)}`)} /> : fact === 'bank' ? text : <bdi dir="ltr">{text}</bdi>;
@@ -354,6 +357,7 @@ export function EmployeesTable({
   const valueOf = (by: SortBy) => ({ payslip, columns, amounts, sums, diff, name }: (typeof matching)[number]) => {
     if (by === 'employee') return name;
     if (by === 'workDays') return payslip.work_days?.days_paid ?? null;
+    if (by === 'establishment' && !payslip.social_insurance) return null;
     if (isFactColumn(by)) return factOf(payslip.employee_id, by);
     if (by === 'diff') return diff && diff.change !== 'NEW' ? diff.net_difference : null;
     if (by === 'payslip') return null;
@@ -475,6 +479,7 @@ export function EmployeesTable({
     if (amount === undefined) return '—';
     return withLine.has(key) ? amountOf(null, key, label, amount) : <Sar halalas={amount} />;
   };
+  const anyInsured = summed.some(({ payslip }) => payslip.social_insurance);
   const netTotal = !partial && runSums ? runSums.net : sum((c) => c.net);
   /**
    * A total of the last row: the whole run is the server's own sum; for a part of it, the server's amounts of the rows
@@ -482,6 +487,8 @@ export function EmployeesTable({
    */
   const shownTotal = (id: TotalColumn): number | undefined => {
     if (!partial && runSums && !isOfPayslip(id)) return groupTotal(id, runSums, printed);
+    // Nobody here is insured: there is no wage to add up, which is not a sum of 0.
+    if (id === 'insurableWage' && !anyInsured) return undefined;
     let total = 0;
     for (const row of summed) {
       if (id === 'insurableWage' && !row.payslip.social_insurance) continue;
@@ -556,7 +563,7 @@ export function EmployeesTable({
   const totalText = (id: TotalColumn, amount: number | undefined, payslip: Payslip | null, open: (halalas: number) => ReactNode): ReactNode => {
     if (amount !== undefined) return id === 'cost' || isOfPayslip(id) ? <Sar halalas={amount} /> : open(amount);
     if (id !== 'insurableWage') return '—';
-    return <NoValue why={t(`facts.none.${!payslip ? 'someWages' : payslip.social_insurance ? 'insurableWage' : 'insurance'}`)} />;
+    return <NoValue why={t(`facts.none.${!payslip ? (anyInsured ? 'someWages' : 'nobodyInsured') : payslip.social_insurance ? 'insurableWage' : 'insurance'}`)} />;
   };
   /** The last row: exact sums, in halalas, of the rows on screen. */
   const totalCells = (id: ColumnId) => {
@@ -1123,6 +1130,7 @@ export function EmployeesTable({
           person={drawerPerson(panel.id)}
           payslip={inPanel}
           facts={people.get(panel.id)}
+          tableNumbers={tableNumbers}
           establishment={establishment}
           sums={rowSums.get(panel.id)}
           groups={itemGroups}

@@ -215,7 +215,9 @@ export function createPayrollDb({
   const previous = newRun(db, entity, shiftMonth(monthOf(today), -1));
   db.runs.push(previous);
   calculate(db, previous);
-  Object.assign(previous, { status: 'LOCKED', reviewed_at: T0, approved_at: T0, locked_at: T0, approval_request_id: uuid('92000000', 1) });
+  // Locked on the last day of its own month, whatever today is: a fixed day is wrong as soon as the month changes.
+  const lockedAt = `${previous.period_end}T07:00:00Z`;
+  Object.assign(previous, { status: 'LOCKED', reviewed_at: lockedAt, approved_at: lockedAt, locked_at: lockedAt, approval_request_id: uuid('92000000', 1) });
   // This month: one raise (the 2nd employee) so the comparison has a change to show.
   const second = people.employees[1];
   if (second) {
@@ -911,7 +913,8 @@ function rowFacts(db: PayrollDb, slip: Payslip, withIdentity = false): PayslipEm
     employment_kind: contractOf(db, slip.employee_id)?.employment_kind ?? 'FULL_TIME',
     business_unit_name_ar: business?.name_ar ?? null,
     business_unit_name_en: business?.name_en ?? null,
-    end_date: employee?.end_date ?? null,
+    // Only the payslip list fills it in.
+    end_date: null,
     ...(!withIdentity || db.hidesIdentity
       ? {}
       : db.damagedIdentity?.has(slip.employee_id)
@@ -1194,7 +1197,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       const { id, name_ar, name_en } = MOCK_LEGAL_ENTITIES.find((entity) => entity.id === run.legal_entity_id)!;
       return HttpResponse.json({
         ...page,
-        employees: page.items.map((slip) => rowFacts(db, slip, url.searchParams.get('with_identity') === 'true')),
+        employees: page.items.map((slip) => ({ ...rowFacts(db, slip, url.searchParams.get('with_identity') === 'true'), end_date: db.people.employees.find(({ id }) => id === slip.employee_id)?.end_date ?? null })),
         establishment: { legal_entity_id: id, name_ar, name_en, gosi_registration_no: '900000001' },
       });
     }),

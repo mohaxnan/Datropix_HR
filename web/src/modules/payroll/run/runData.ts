@@ -55,6 +55,8 @@ export function useRunData(run: PayrollRun, masked: boolean) {
     complete: settled || refreshing,
     refreshing,
     exclusions,
+    /** The masked numbers are read with the payslips, now or already. */
+    asksNumbers: masked,
     reloadPayslips: payslips.reload,
     reloadColumns: read.reload,
   };

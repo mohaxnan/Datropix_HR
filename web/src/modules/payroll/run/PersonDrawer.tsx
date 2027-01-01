@@ -28,6 +28,8 @@ import { Establishment, NoValue } from './NoValue';
 import { PersonHead, SideDrawer } from './SideDrawer';
 import { useRecordRights } from '../groupRights';
 
+type TableNumbers = 'reading' | 'read' | 'failed' | null;
+
 /** An amount of one group; undefined = the server did not say how the earnings are split. */
 interface Sums {
   pay: number | undefined;
@@ -43,6 +45,7 @@ export function PersonDrawer({
   person,
   payslip,
   facts,
+  tableNumbers,
   establishment,
   sums,
   groups,
@@ -61,6 +64,8 @@ export function PersonDrawer({
   payslip: Payslip;
   /** His data as recorded today; undefined from a server that does not send it. */
   facts: PayslipEmployee | undefined;
+  /** Where the table is with the masked numbers; null = it does not read them. */
+  tableNumbers: TableNumbers;
   establishment: RunEstablishment | undefined;
   sums: RunGroupTotals | undefined;
   groups: ItemGroups;
@@ -80,12 +85,14 @@ export function PersonDrawer({
   const { t } = usePayrollTranslation();
   const { run } = month;
   const old = design === 'old';
+  /** Whose folded part was opened: in the old look his numbers stand there, and each reading of them is recorded. */
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
   const pay = { ...panelMonth(month), employeeId: person.id, name: person.name, payslip, changes, onAdd };
   const split: Sums = { pay: sums?.fixed_pay, additions: sums?.additions };
   const code = <bdi dir="ltr">{person.code}</bdi>;
   const data = (
     <>
-      <EmployeeData key={person.id} runId={run.id} employeeId={person.id} facts={facts} code={person.code} />
+      <EmployeeData key={person.id} runId={run.id} employeeId={person.id} facts={facts} code={person.code} table={tableNumbers} seen={!old || openedFor === person.id} />
       <Insurance payslip={payslip} establishment={establishment} />
     </>
   );
@@ -124,7 +131,7 @@ export function PersonDrawer({
         </>
       )}
       <PayWarnings payslip={payslip} open={isOpenRun(run)} />
-      <More>
+      <More key={person.id} onOpen={() => setOpenedFor(person.id)}>
         <Link href={PAYROLL_PATHS.payslip(run.id, person.id)} className="w-fit text-sm text-primary underline-offset-4 hover:underline max-md:py-3">
           {t('panel.payslip')}
         </Link>
@@ -189,30 +196,32 @@ function Total({ payslip, split, paid }: { payslip: Payslip; split: Sums; paid: 
 }
 
 /**
- * His masked numbers, read for him alone when the table did not read them (T-0278 S11). Null for who may not see them:
- * then nothing is said about them.
+ * His masked numbers, read for him alone when the table did not read them (T-0278 S11). Each reading is recorded, so not
+ * before they are `seen`, and not beside the table's own. Null for who may not see them: then nothing is said about them.
  */
-function useNumbers(runId: string, employeeId: string, facts: PayslipEmployee | undefined) {
+function useNumbers(runId: string, employeeId: string, facts: PayslipEmployee | undefined, table: TableNumbers, seen: boolean) {
   const client = useApiClient();
   const may = useRecordRights().can(PERMISSION.employeeRead);
   const known = facts?.identity || facts?.identity_unreadable ? facts : null;
-  const ask = may && !known;
+  const waits = !seen || table === 'reading';
+  const ask = may && !known && !waits && table !== 'read';
   const { state } = useApiLoad<PayslipPage | null>(
     async () => (ask ? payrollApi.listPayslips(client, runId, { employee_id: employeeId, with_identity: true, limit: 1 }) : { data: null, response: new Response() }),
     [client, runId, employeeId, ask],
   );
   if (!may) return null;
+  if (!known && (waits || (ask && state.status === 'ready' && !state.data))) return { person: undefined, asked: 'reading' } as const;
   const person = known ?? (state.status === 'ready' ? state.data?.employees?.find((one) => one.employee_id === employeeId) : undefined);
   const asked = known || state.status === 'ready' ? 'read' : state.status === 'failed' ? 'failed' : 'reading';
   return asked === 'read' && !person?.identity && !person?.identity_unreadable ? null : ({ person, asked } as const);
 }
 
 /** Who he is and where his salary goes, as recorded today; what nobody recorded with a line. His numbers only masked. */
-function EmployeeData({ runId, employeeId, facts, code }: { runId: string; employeeId: string; facts: PayslipEmployee | undefined; code: string }) {
+function EmployeeData({ runId, employeeId, facts, code, table, seen }: { runId: string; employeeId: string; facts: PayslipEmployee | undefined; code: string; table: TableNumbers; seen: boolean }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const dates = useDateFormatters();
-  const numbers = useNumbers(runId, employeeId, facts);
+  const numbers = useNumbers(runId, employeeId, facts, table, seen);
   const heading = useId();
   if (!facts) return null;
   const place = pick(facts.work_location_name_ar ?? '', facts.work_location_name_en ?? '');
@@ -382,10 +391,10 @@ function ItemList({ title, lines, lineLabel, onItem }: { title: string; lines: r
 }
 
 /** Folded, so that the drawer opens as it was agreed: his entries with their files, days, attendance, how he is paid. */
-function More({ children }: { children: ReactNode }) {
+function More({ onOpen, children }: { onOpen: () => void; children: ReactNode }) {
   const { t } = usePayrollTranslation();
   return (
-    <details className="group/more rounded-card border border-border">
+    <details className="group/more rounded-card border border-border" onToggle={({ currentTarget }) => (currentTarget.open ? onOpen() : undefined)}>
       <summary className={cn('flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-card px-4 py-2 text-sm font-medium hover:bg-accent [&::-webkit-details-marker]:hidden', focusRingClasses)}>
         <span className="flex items-center gap-2">
           <InfoIcon className="size-4 text-muted-foreground" aria-hidden="true" />

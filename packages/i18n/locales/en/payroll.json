@@ -1639,6 +1639,7 @@
       "registrationNo": "Registration no. not recorded",
       "insurableWage": "Not kept by an earlier calculation",
       "insurance": "No social insurance",
+      "nobodyInsured": "Nobody has social insurance",
       "someWages": "Not kept for some"
     }
   },

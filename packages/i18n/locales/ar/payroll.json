@@ -1791,6 +1791,7 @@
       "registrationNo": "رقم الاشتراك غير مسجل",
       "insurableWage": "لم يُحفظ في حساب سابق",
       "insurance": "لا تأمينات له",
+      "nobodyInsured": "لا أحد منهم له تأمينات",
       "someWages": "غير محفوظ لبعضهم"
     }
   },
