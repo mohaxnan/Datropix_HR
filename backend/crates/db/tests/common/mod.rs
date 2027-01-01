@@ -1740,12 +1740,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO payroll_calculation_settings (tenant_id, day_basis) VALUES ($1, 'DAYS_30')",
         // T-0282: the ticket policy and one cost.
         "INSERT INTO payroll_ticket_policies (tenant_id, pays, version) VALUES ($1, 'YEARLY', 1)",
-        // T-0280 S4c: a legal entity states the largest loan and its way of payout.
+        // T-0280 S4c: a legal entity states the largest loan.
         "INSERT INTO loan_entity_policies (tenant_id, legal_entity_id, max_wage_multiple) \
          SELECT $1, id, 3 FROM legal_entities WHERE tenant_id = $1 LIMIT 1",
-        "INSERT INTO loan_types (tenant_id, kind, name_ar, name_en) VALUES ($1, 'LOAN', 'سلفة فرع', 'Branch loan')",
-        "INSERT INTO loan_type_entities (tenant_id, loan_type_id, legal_entity_id, stopped) \
-         SELECT $1, t.id, l.id, false FROM loan_types t, legal_entities l WHERE t.tenant_id = $1 AND l.tenant_id = $1 LIMIT 1",
         "INSERT INTO payroll_ticket_costs (tenant_id, nationality, amount) VALUES ($1, 'EGY', 90000)",
         // T-0244 S5 safeguards: a penalty the skipped month gave back.
         "INSERT INTO payroll_skip_items (tenant_id, run_id, skipped_at, kind, item_id, employee_id, amount) \
@@ -1757,6 +1754,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         // T-0122 loans + end of service: a loan with its installment held by the run, the rules, a draft.
         "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, \
          requested_by_membership_id) SELECT $1, id, 'LOAN', 120000, 1, DATE '2026-03-01', $3 FROM employees WHERE tenant_id = $1",
+        // T-0280 S4c: a legal entity states the type this loan was given (0130 makes it with the first loan).
+        "INSERT INTO loan_type_entities (tenant_id, loan_type_id, legal_entity_id, stopped) \
+         SELECT $1, t.id, l.id, false FROM loan_types t, legal_entities l WHERE t.tenant_id = $1 AND l.tenant_id = $1 LIMIT 1",
         "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) \
          SELECT $1, id, 1, DATE '2026-03-01', 120000 FROM loans WHERE tenant_id = $1",
         "UPDATE loan_installments SET payroll_run_id = (SELECT id FROM payroll_runs WHERE tenant_id = $1 LIMIT 1) \
