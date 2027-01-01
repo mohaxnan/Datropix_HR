@@ -62,7 +62,8 @@
     "actions": "Actions",
     "files": "Files",
     "insurableWage": "Insurable wage",
-    "insuranceTotal": "Total social insurance"
+    "insuranceTotal": "Total social insurance",
+    "outsideRun": "Paid by hand outside the run"
   },
   "run": {
     "title": "Payroll {{month}}",
@@ -274,7 +275,18 @@
       "nameSymbols": "Write a name with a letter or a digit, not only symbols.",
       "nameStopped": "Your company stopped this name. Write another name, or turn it on again in “Pay components” in the settings.",
       "nameReserved": "This is the name of an item the system calculates itself, like absence, lateness, loan installments and insurance. Write another name.",
-      "nameGone": "This name is no longer saved. Save again to store it as a new name."
+      "nameGone": "This name is no longer saved. Save again to store it as a new name.",
+      "way": "This item can no longer be paid this way. Check the way shown here, then save."
+    },
+    "way": {
+      "label": "Payment way",
+      "standard": "default",
+      "onlyOutside": "This addition is paid by hand outside the run. The amount is recorded here and is not part of the net pay, and nothing records that it was paid.",
+      "about": {
+        "IN_RUN": "The amount is added to the employee's salary.",
+        "OUTSIDE_RUN": "The amount is recorded in the run and is not part of the net pay. The company pays it itself."
+      },
+      "outside": "Outside the run"
     }
   },
   "form": {
@@ -963,7 +975,9 @@
       "DEDUCTION": "The wage of {{days}} will be deducted from the {{month}} salary. The system prices it when the run is calculated, and it appears on the payslip as “Work days deducted”."
     },
     "overtime": "Overtime ({{hours}}) will be added to the {{month}} salary. The system prices it when the run is calculated.",
-    "dup": "This month already has an item with the same type and amount. Save only if this is another one."
+    "dup": "This month already has an item with the same type and amount. Save only if this is another one.",
+    "outside": "{{amount}} SAR will be recorded in the {{month}} run as “{{type}}”, to be paid by hand outside the run. It is not part of the net pay or the bank file.",
+    "additionUnknown": "{{amount}} SAR will be recorded in the {{month}} run as “{{type}}”, paid in the default way of this item. That way could not be read just now."
   },
   "err": {
     "closed": "The run's status changed before saving, and the item wasn't saved. Choose the month again; what you typed is still here.",
@@ -985,7 +999,9 @@
     "edited": "Change saved.",
     "deleted": "Item deleted.",
     "many_one": "Item saved for 1 employee.",
-    "many_other": "Item saved for {{count}} employees."
+    "many_other": "Item saved for {{count}} employees.",
+    "outside": "Item saved. It is paid by hand outside the run and isn't in the net.",
+    "nowOutside": "Change saved. The item is paid by hand outside the run and isn't in the net."
   },
   "recalc": {
     "need": "Something that affects pay changed after the {{month}} run was calculated. Recalculate to include it; the run can't be sent for approval before that.",
@@ -1118,7 +1134,8 @@
     "saved_one": "1 item saved in the run.",
     "saved_other": "{{count}} items saved in the run.",
     "left_one": "1 refused row isn't saved.",
-    "left_other": "{{count}} refused rows aren't saved."
+    "left_other": "{{count}} refused rows aren't saved.",
+    "outside": "Of these, paid by hand outside the run"
   },
   "list": {
     "title": "Additions and deductions entered by hand",
@@ -1129,7 +1146,9 @@
   "del": {
     "title": "Delete “{{type}}” from the {{month}} salary?",
     "text": "It won't count in the salary. The deletion stays in the audit log.",
-    "files": "Its files are removed with it."
+    "files": "Its files are removed with it.",
+    "titleOutside": "Delete “{{type}}” from the {{month}} run?",
+    "textOutside": "This item is paid by hand outside the run, so the net doesn't change. The deletion stays in the audit log."
   },
   "drop": {
     "title": "Delete the {{month}} run?",
@@ -3197,7 +3216,8 @@
       "withLeftOut_one": "These amounts are for the whole run and include 1 left-out employee who isn't paid.",
       "withLeftOut_other": "These amounts are for the whole run and include {{count}} left-out employees who aren't paid.",
       "newer": "The run was calculated again since you opened this page. Refresh to see all the new figures.",
-      "refresh": "Refresh the figures"
+      "refresh": "Refresh the figures",
+      "outside": "Paid by hand outside the run, not part of these figures:"
     },
     "table": {
       "title": "Salary details of all employees",
@@ -3676,7 +3696,9 @@
     "renamed": "The name changed from “{{before}}” to “{{after}}”",
     "consent": "The date of the written consent changed",
     "note": "The note changed",
-    "calculated": "Calculated as {{value}}"
+    "calculated": "Calculated as {{value}}",
+    "way": "The payment way is now: {{way}}",
+    "withWay": "{{text}} ({{way}})"
   },
   "record": {
     "open": {
@@ -4885,6 +4907,10 @@
     },
     "insurable": {
       "wage": "The basic salary and the housing allowance, between the lowest and the highest wage of social insurance. For part of a month, by the days employed in it."
+    },
+    "outsideRun": {
+      "what": "Additions recorded in the run that the company pays by hand. They are not in the net, in any total or in the bank file.",
+      "handed": "Nothing records here whether they were paid."
     }
   },
   "formula": {
@@ -5008,5 +5034,11 @@
     "BASIC": "Basic salary",
     "HOUSING": "Housing allowance",
     "TRANSPORT": "Transport allowance"
+  },
+  "outsideRun": {
+    "title": "Paid by hand outside the run",
+    "note": "Recorded for information and not part of the net. Nothing records here whether it was paid.",
+    "total": "Total",
+    "also": "With the same name {{amount}} SAR is paid to this employee by hand outside the run and is not in this amount. It is in the list of what was entered."
   }
 }

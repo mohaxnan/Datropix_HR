@@ -13,7 +13,9 @@ import { sameName } from './entryName';
 import { EntryFilesField, hasFiles } from './EntryFiles';
 import { EntryNameField } from './EntryNameField';
 import { EntryNamesLink } from './EntryNamesLink';
+import { EntryWayField, isOutside, useEntryWays } from './EntryWayField';
 import { type EntryRefusal, entryRefusalOf, findSameEntry, newEntryKey } from './entryMonth';
+import { ALL_WAYS } from './paySettings/items/additionWays';
 import { UnpaidSalaryHint } from './payments/UnpaidSalaryHint';
 import { callDelete, payrollApi } from './payrollApi';
 import {
@@ -93,10 +95,13 @@ function changesOf(entry: RunEntry, next: RunEntryInput, valueOnly: boolean): Om
     if (next.overtime_minutes !== entry.overtime_minutes) out.overtime_minutes = next.overtime_minutes;
   } else if (next.days) {
     if (next.days !== entry.days) out.days = next.days;
+    // Work days are priced by the calculation, so they are in the run.
+    if (isOutside(entry)) out.payment_way = 'IN_RUN';
   } else {
     if (next.amount !== entry.amount) out.amount = next.amount;
     if (!valueOnly && !next.code) Object.assign(out, { name_ar: next.name_ar, name_en: next.name_en });
     else if (!valueOnly && next.code !== entry.code) out.code = next.code;
+    if (next.payment_way && next.payment_way !== (entry.payment_way ?? 'IN_RUN')) out.payment_way = next.payment_way;
   }
   // The stored date belongs to the stored amount: with another one it is sent again.
   if (next.consent_on && (next.consent_on !== entry.consent_on || 'amount' in out || 'code' in out)) out.consent_on = next.consent_on;
@@ -231,7 +236,7 @@ export function EntryDialog({
   const notInRun = refusal?.reason === 'notInRun' && refusal.runId === run?.id;
 
   // A picked name is in the field already, so the list offers everything again.
-  const names = useEntryNames(values.kind, values.code ? '' : values.name, lineLabel);
+  const names = useEntryNames(values.kind, values.code ? '' : values.name, lineLabel, run?.pay_group_id);
   const labelOf = (item: EntryName) => (item.listed ? lineLabel(item.code) : lineLabel(item));
   /** The offered name in the field: picked, or typed in full. Otherwise the text is a new name. */
   const known = values.code ? null : sameName(names.items, values.name);
@@ -241,6 +246,13 @@ export function EntryDialog({
   /** What the attendance sheet pays by itself (T-0149): an entry for the same hours would be paid on top. */
   const fromSheet = useSheetOvertime(overtime ? (run?.id ?? null) : null);
   const isNew = !overtime && !inDays && !code && names.settled && values.name.trim() !== '';
+  // How an addition is paid (T-0280 S3f): the ways of the item in this pay group, and the one this entry has already.
+  const asksWay = values.kind === 'ADDITION' && !inDays;
+  const { ways, failed: waysFailed } = useEntryWays({ asks: asksWay, code, name: values.name, isNew, names, group: run?.pay_group_id });
+  const had = editing && !editing.days && asksWay ? (editing.payment_way ?? 'IN_RUN') : null;
+  const kept = had && code === editing?.code ? had : null;
+  const wayOptions = ways ? ALL_WAYS.filter((one) => ways.ways.includes(one) || one === kept) : [];
+  const way = !ways ? kept : ([values.way, had].find((one) => one && wayOptions.includes(one)) ?? ways.default);
   // The English name is only useful beside a new Arabic one; a hidden field is never sent.
   const asksEnglish = !overtime && !inDays && !code && /\p{Script=Arabic}/u.test(values.name);
 
@@ -300,6 +312,7 @@ export function EntryDialog({
     const shown = entryServerErrors(details);
     if (Object.keys(shown).length > 0) {
       setErrors(shown);
+      if (shown.way) names.again();
       if (shown.name && !item) set('code', '');
       return true;
     }
@@ -371,6 +384,7 @@ export function EntryDialog({
       onRefused?.(refused);
     } else if (Object.keys(shown).length > 0) {
       setErrors(shown);
+      if (shown.way) names.again();
       if (shown.name) set('code', '');
       return true;
     } else {
@@ -388,7 +402,7 @@ export function EntryDialog({
     const reason = values.reason.trim();
     // Of a named item only the reason is asked; where the entry must also say what it is, the reason says it.
     const says = item && !values.note.trim() ? { note: reasonIsNote ? reason : '' } : {};
-    return validateEntry({ ...values, ...says, code, name_en: asksEnglish ? values.name_en : '' });
+    return validateEntry({ ...values, ...says, code, name_en: asksEnglish ? values.name_en : '', way: asksWay && (editing || wayOptions.length > 1 || way === 'OUTSIDE_RUN') ? way : null });
   }
   // The server keeps no reason of a change that changes nothing: then there is nothing to save (q966-6).
   const wouldBe = editing ? check().body : undefined;
@@ -460,6 +474,7 @@ export function EntryDialog({
     const shown = entryServerErrors(outcome.failure.details);
     if (Object.keys(shown).length > 0) {
       setErrors(shown);
+      if (shown.way) names.again();
       // The picked name is gone: what stands in the field is then a typed name.
       if (shown.name && !item) set('code', '');
       return true;
@@ -480,7 +495,9 @@ export function EntryDialog({
   if (run && overtime && minutes !== null) preview = t('pre.overtime', { hours: formatHours(minutes), month });
   else if (run && days !== null) preview = t(`pre.days.${values.kind}`, { days: t('payslip.days', { count: days }), month });
   else if (run && !overtime && shownName && amount !== null) {
-    preview = t(values.kind === 'DEDUCTION' ? 'pre.deduction' : 'pre.addition', { amount: formatSar(amount), month, type: asTyped(shownName) });
+    // Until the server says how the item is paid nothing is promised of the salary.
+    const sentence = values.kind === 'DEDUCTION' ? 'pre.deduction' : way === 'OUTSIDE_RUN' ? 'pre.outside' : way ? 'pre.addition' : waysFailed ? 'pre.additionUnknown' : null;
+    if (sentence) preview = t(sentence, { amount: formatSar(amount), month, type: asTyped(shownName) });
   }
   const sameFor = (employee_id: string) =>
     findSameEntry(
@@ -578,7 +595,7 @@ export function EntryDialog({
           ) : null}
           {editing && meanwhile ? (
             <InlineMessage tone="warning" role="alert">
-              {meanwhile === 'gone' ? t('edit.gone') : <RiyalText>{t('edit.changed', { item: [asTyped(lineLabel(editing)), entryText(editing, t), editing.note && asTyped(editing.note)].filter(Boolean).join(t('common.comma')) })}</RiyalText>}
+              {meanwhile === 'gone' ? t('edit.gone') : <RiyalText>{t('edit.changed', { item: [asTyped(lineLabel(editing)), entryText(editing, t), isOutside(editing) && t('entries.way.outside'), editing.note && asTyped(editing.note)].filter(Boolean).join(t('common.comma')) })}</RiyalText>}
             </InlineMessage>
           ) : null}
           {refusal?.reason === 'closed' ? (
@@ -690,6 +707,7 @@ export function EntryDialog({
               {understood === null ? null : <RiyalText>{t('drawer.understood', { amount: understood })}</RiyalText>}
             </p>
           ) : null}
+          {asksWay ? <EntryWayField options={wayOptions} standard={ways?.default ?? null} value={way} error={errors.way ? t(errors.way) : undefined} onChange={(next) => set('way', next)} /> : null}
           {/*
             Beside the hours, before saving (walk 10, fault 5): at the end of the dialog it stood below the files and
             the preview, out of sight. Always mounted, so a screen reader announces it when the answer comes.
@@ -929,8 +947,8 @@ export function DeleteEntryDialog({
 
   return (
     <FormDialog
-      title={t('del.title', { type: lineLabel(entry), month: monthLabel(month) })}
-      description={hasFiles(entry) ? `${t('del.text')} ${t('del.files')}` : t('del.text')}
+      title={t(isOutside(entry) ? 'del.titleOutside' : 'del.title', { type: lineLabel(entry), month: monthLabel(month) })}
+      description={[t(isOutside(entry) ? 'del.textOutside' : 'del.text'), hasFiles(entry) && t('del.files')].filter(Boolean).join(' ')}
       saving={saving}
       failure={closed || changed || trial ? null : failure}
       denied={t('amountsRight.denied')}

@@ -26,6 +26,7 @@ const valuesOf = (entry: RunEntry) => ({
   overtime_minutes: entry.overtime_minutes,
   days: entry.days ?? null,
   consent_on: entry.consent_on ?? null,
+  payment_way: entry.payment_way ?? ('IN_RUN' as const),
 });
 
 /** The signed-in person, by his employee record. */

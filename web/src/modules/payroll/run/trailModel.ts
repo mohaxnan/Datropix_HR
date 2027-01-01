@@ -9,8 +9,8 @@ export interface TrailLine {
   who: PayrollEntryEvent['by'];
   /** Not done by a person of the company. */
   bySystem: boolean;
-  /** What changed most: the value, else the name, else the consent, else only the note. */
-  what: 'added' | 'deleted' | 'value' | 'name' | 'consent' | 'note';
+  /** What changed most: the value, else the name, else the payment way, else the consent, else only the note. */
+  what: 'added' | 'deleted' | 'value' | 'name' | 'way' | 'consent' | 'note';
   kind: EntryKind;
   before: EntryValuesThen | null;
   after: EntryValuesThen | null;
@@ -21,11 +21,15 @@ export interface TrailLine {
 
 const sameValue = (a: EntryValuesThen, b: EntryValuesThen) => a.amount === b.amount && a.overtime_minutes === b.overtime_minutes && a.days === b.days;
 
+/** Paid another way than before (T-0280 S3f). */
+export const isMoved = (a: EntryValuesThen, b: EntryValuesThen) => (a.payment_way ?? 'IN_RUN') !== (b.payment_way ?? 'IN_RUN');
+
 function whatOf({ action, before, after }: PayrollEntryEvent): TrailLine['what'] {
   if (action === 'ADDED' || !before) return 'added';
   if (action === 'DELETED' || !after) return 'deleted';
   if (!sameValue(before, after)) return 'value';
   if (before.code !== after.code) return 'name';
+  if (isMoved(before, after)) return 'way';
   return before.consent_on === after.consent_on ? 'note' : 'consent';
 }
 

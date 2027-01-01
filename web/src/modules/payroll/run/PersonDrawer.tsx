@@ -6,6 +6,7 @@ import { InlineMessage, focusRingClasses } from '@/components/ui/field';
 import { useDateFormatters } from '@/lib/date';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
+import { OutsideRunSection } from '../OutsideRun';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { usePick } from '@/modules/approvals/approvalsUi';
@@ -121,11 +122,13 @@ export function PersonDrawer({
         <>
           <Figures payslip={payslip} split={split} paid={leftOut === null} />
           <ItemLists payslip={payslip} groups={groups} split={split} lineLabel={lineLabel} onItem={onItem} />
+          <OutsideRunSection facts={payslip.facts} />
         </>
       ) : (
         <>
           <Total payslip={payslip} split={split} paid={leftOut === null} />
           {listItems ? <ItemLists payslip={payslip} groups={groups} split={split} lineLabel={lineLabel} onItem={onItem} /> : null}
+          <OutsideRunSection facts={payslip.facts} />
           {data}
           <FileButton employeeId={person.id} />
         </>

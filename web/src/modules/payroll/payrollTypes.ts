@@ -104,6 +104,8 @@ export interface RunEntry {
   overtime_minutes: number | null;
   /** ADDITION / DEDUCTION in work days instead of an amount (T-0198d): the calculation prices them. */
   days?: number | null;
+  /** OUTSIDE_RUN: recorded here and paid by hand, in no amount of the payslip (T-0280 S3f). Missing = in the run. */
+  payment_way?: EntryPaymentWay;
   /** Grows with every change (T-0198 item 3). An entry without it cannot be edited. */
   version?: number;
   note: string | null;
@@ -140,6 +142,8 @@ export interface RunEntryInput {
   /** 1–31 work days instead of amount, code and name; the note is then required (T-0198d, PR #447). */
   days?: number | null;
   note?: string | null;
+  /** An addition with an amount only; left out = the default of the item (of an edit: the way it has). */
+  payment_way?: EntryPaymentWay;
   /** Only with PRIOR_OVERPAYMENT: the date on the paper he signed (T-0229). */
   consent_on?: string | null;
   /** One per opened form, sent again with every retry: the server stores the entry once (q406-1). */
@@ -181,6 +185,7 @@ export type PayItemPatch = Schemas['PayItemPatch'];
 /** A deduction attendance or leave works out (T-0280 S3d). */
 export type AttendanceItem = Schemas['AttendanceItem'];
 export type AttendanceItemInput = Schemas['AttendanceItemInput'];
+export type EntryPaymentWay = Schemas['EntryPaymentWay'];
 export type PayItemSetting = Schemas['PayItemSetting'];
 export type PayItemSettingInput = Schemas['PayItemSettingInput'];
 export type FormulaCheckInput = Schemas['FormulaCheckInput'];

@@ -15,6 +15,7 @@ import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { OvertimeRow } from './OvertimeExplanation';
 import { LineFormulaRow, WarningDetail } from './formula/LineFormula';
 import { useRunOwner } from './payGroups/PayGroupUi';
+import { OutsideRunSection } from './OutsideRun';
 import { PAYROLL_PATHS } from './paths';
 import { PaymentBlock } from './payments/PaymentBlock';
 import { EarlierSalaries } from './payments/paymentsUi';
@@ -249,6 +250,9 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
             <Sar halalas={slip.held_amount} unit />
           </p>
         ) : null}
+
+        {/* Not part of the net either, and not on the printed payslip (T-0280 S3f). */}
+        <OutsideRunSection facts={slip.facts} heading="h2" className="print:hidden" />
 
         {/* Under the net and not part of it: unpaid salaries of earlier months that are handed over with this one. */}
         <EarlierSalaries net={slip.net_amount} earlier={slip.payment?.earlier} />

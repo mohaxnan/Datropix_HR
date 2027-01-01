@@ -42,9 +42,9 @@ const ENTERED: ReadonlySet<string> = new Set([
 
 type Line = Pick<PayLine, 'code' | 'kind' | 'name_ar'> & Partial<Pick<PayLine, 'formula'>>;
 
-/** The employee's entries behind a line. `entries` = those that were in the calculation. */
+/** The employee's entries behind a line. `entries` = those that were in the calculation. What is paid outside the run is in no line. */
 export function entriesOfLine(line: Pick<PayLine, 'code' | 'kind'>, entries: readonly RunEntry[]): RunEntry[] {
-  return entries.filter((entry) => entry.code === line.code && (entry.kind === 'DEDUCTION' ? 'DEDUCTION' : 'EARNING') === line.kind);
+  return entries.filter((entry) => entry.code === line.code && entry.payment_way !== 'OUTSIDE_RUN' && (entry.kind === 'DEDUCTION' ? 'DEDUCTION' : 'EARNING') === line.kind);
 }
 
 export function lineSource(line: Line, entries: readonly RunEntry[], facts?: Payslip['facts']): LineSource {

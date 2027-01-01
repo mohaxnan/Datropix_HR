@@ -45,6 +45,8 @@ import { RunToast, type Said } from './run/RunToast';
 import { SideDrawer } from './run/SideDrawer';
 import { RunAttendanceDetails, SheetOvertime } from './RunAttendanceBlock';
 import { useRunAttendance } from './runAttendance';
+import { isOutside } from './EntryWayField';
+import { OutsideMark } from './OutsideRun';
 import { type ChangedEntry, uncalculatedChanges, withDeleted, withEdited } from './runEntries';
 import type { Chosen } from './RunSelection';
 import { useRunSummary } from './RunSummary';
@@ -223,7 +225,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
 
   function saved(entry: RunEntry, now: PayrollRun) {
     showEntries([...items, entry]);
-    void reread(t(now.status === 'DRAFT' ? 'saved.draft' : 'saved.calculated'));
+    void reread(t(isOutside(entry) ? 'saved.outside' : now.status === 'DRAFT' ? 'saved.draft' : 'saved.calculated'));
   }
 
   function savedMany(added: RunEntry[]) {
@@ -277,7 +279,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   function edited(before: RunEntry, after: RunEntry) {
     showEntries(items.map((item) => (item.id === after.id ? after : item)));
     setChangedEntries((prev) => withEdited(prev, before, after, run.calculated_at));
-    void reread(t('saved.edited'));
+    void reread(t(isOutside(after) && !isOutside(before) ? 'saved.nowOutside' : 'saved.edited'));
   }
 
   const month: RunMonth = {
@@ -829,7 +831,7 @@ function EntriesPanel({ month, onUpload }: { month: RunMonth; onUpload: () => vo
                   <th scope="row" className={thClasses}>{nameOf(entry.employee_id)}</th>
                   <td className={tdClasses}>{t(`kind.${entry.kind}`)}</td>
                   <td className={tdClasses}>
-                    {lineLabel(entry)}
+                    {lineLabel(entry)} <OutsideMark entry={entry} />
                     {isNew(entry) ? null : <CorrectedNote entry={entry} stale={run.needs_recalculation} />}
                     <LegalHint entry={entry} />
                   </td>
