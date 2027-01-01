@@ -5,8 +5,8 @@
 | Phase | Phase 4 — Core HR (parity slices) · `phases/ROADMAP_CORE_HR.md`, Payroll and loans |
 | Deliverable | Skip a month, undo it, change one month's amount and see the whole loan, where the payroll officer works |
 | Role | claude-backend (claude-db for the migration) → claude-web |
-| Owner | claude-backend (S1, S4 server, S5 server); claude-web (S2, S3 web, S4 web, S5 web); claude-backend (S3 server); S4b unclaimed |
-| Status | ACTIVE — S1 merged 2026-12-29 (#951, migration 0124); the small loan fix (T-0116 qa29-1, qa29-2, l951-1) is merged (#972); S2 (web, in the run) built 2026-12-29, waits for review; S4 server built 2027-01-01 (migration 0130, #998), its web part built the same day, waits for review; S5 server built 2027-01-01 (migration 0132, #1004), its web part built the same day on the same branch, waits for review; S3, S4b not started |
+| Owner | claude-backend (S1, S4 server, S5 server, S3 server); claude-web (S2, S4 web, S5 web, S3 web); S4b unclaimed |
+| Status | ACTIVE — S1 merged 2026-12-29 (#951, migration 0124); the small loan fix (T-0116 qa29-1, qa29-2, l951-1) is merged (#972); S2 (web, in the run) built 2026-12-29, waits for review; S4 server built 2027-01-01 (migration 0130, #998), its web part built the same day, waits for review; S5 server built 2027-01-01 (migration 0132, #1004), its web part built the same day on the same branch, waits for review; S3 server started 2027-01-02 (migration 0142, `task/T-0279-s3-loans-in-file-server`), see "S3 server" below; S4b not started |
 | Priority | P0 (S1, S2) · P1 (S3–S5) |
 | Size | L (5 slices) |
 | Depends on | T-0154 (loan lifecycle, done), T-0228 (consent, done); S2 needs T-0278 S2 |
@@ -178,6 +178,25 @@ Left open by the review of #1004 (S5), nothing built:
 - q1004-12: `fill_leaver_ways` (`loans/src/run_payout.rs`) asks for the right anywhere, not on that employee: who may pay loans in one branch and only read in another can tell from the extra way that somebody leaves. Ask for the right on the employee, as `set_way` does.
 - q1004-13 (with q1004-10): the person drops out of a run that was reopened after its bank file, and the bank did pay: nothing can record it. Needs a recorded "the bank paid it / did not pay it".
 
+## S3 server: what it is, what is done, what is next
+Branch `task/T-0279-s3-loans-in-file-server`, on main and #1017. Migration number 0142.
+
+Decided:
+- Guarantors are names in one text, separated by commas, not linked to employees. They and the description are written with the request and never
+  change. What comes later is a row of its own (`addToLoan`), with who and when, and never changes either.
+- A settlement has its own files (`/v1/files`, owner type `loan_settlement`), its notes, and who recorded it (`listLoanSettlements`). HR adds the file
+  also after the settlement closed the loan. Opened by who opens the loan's papers.
+- The history names the person of every step on the loan itself. The employee's own view names nobody, as before.
+- A new plan and a settlement keep what a month took before and after, so an agreed amount never changes without a trace.
+- The list: what a month takes, first and last deduction month, on `Loan`. Totals of one employee: `getLoanSummary` with `employee_id`.
+
+State:
+- [x] `contracts/openapi.yaml` and the generated client (web can start).
+- [ ] Migration 0142, code, tests, registry and seed of the new table, permission matrix.
+- [ ] Build and suites (no build slot yet).
+- [ ] Afterwards, in this order: the monthly amount instead of the number of months in the request; the due date of a payout by hand; the
+      employee's money movements as one list (loan payouts, settlements, salaries, one-off entries) with its export.
+
 ## Evidence (filled by owner before moving to review/)
 S1 (server), PR #951, claude-backend. The boxes above stay open for the reviewer. Tests by name in `backend/crates/eos/tests/loan_months/mod.rs`
 unless another file is named; numbers of each suite are in the PR text and in `reports/daily/2026-12-29_claude-backend_T-0279-s1-step2.md`.
@@ -302,6 +321,7 @@ S5 (server), claude-backend, branch `task/T-0279-s5-loan-payout`, on #998. Tests
 - 2027-01-01 claude-backend: B1b, q1004-8 and q1004-11 fixed with tests.
 - 2027-01-01 claude-web: S5 web built on the same branch: the way of payout on the loan (change, run and month, the reason when it cannot change), its column, amount and place among his loans in the run, the words of every refusal (also BANK_FILE_EXPORTED of the leaver fix), the settlement, the deletion of a run, the salary payment, and the note of the type form. Tests: `loans/payoutWay.test.tsx`, `payroll/run/loans/loanPayout.test.tsx`, one case each in `payments.test.tsx` and `eos.test.tsx`.
 - 2027-01-01 claude-web: web review of #1004 answered: B1 (the month the deduction starts) and w-1, -2, -3, -5 to -9; w-4 and w-10 are rows above. `reports/reviews/PR-1004_T-0279-s5-web_review.md`.
+- 2027-01-02 claude-backend: S3 server started: contract and client first, for the web part.
 - 2027-01-02 claude-web: S3 web claimed, branch `task/T-0279-s3-loans-in-file-web` on #1026. State of the steps, kept up to date here:
   - q1026-10 (T-0280): done, exemptions are ended oldest first, and "only some ended" is said; two tests.
   - W1, the list of his loans and the payouts in the pay tab of his file, and the drawer of the run working without a run (information, schedule, who and when): in progress.

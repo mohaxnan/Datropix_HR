@@ -2907,6 +2907,7 @@ async fn payroll_ids(
             idempotency_key: None,
             consent_on: None,
             reason: None,
+            payment_way: None,
         };
         let entry = payroll::runs::add_entry(&module, &as_owner, &meta, draft.id, &input)
             .await

@@ -3190,6 +3190,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/loans/{loan_id}/additions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["addToLoan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/loans/{loan_id}/cancel": {
         parameters: {
             query?: never;
@@ -3408,6 +3424,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["settleLoanEarly"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/{loan_id}/settlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLoanSettlements"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -13991,6 +14023,8 @@ export interface components {
             ready_additions: components["schemas"]["Money"];
             /** @description Sum of the READY deductions. */
             ready_deductions: components["schemas"]["Money"];
+            /** @description Of `ready_additions`, what is paid by hand outside the run (T-0280). Always sent. */
+            ready_outside_run?: components["schemas"]["Money"];
             /**
              * Format: int64
              * @description Sum of the minutes of the READY overtime rows. Always sent.
@@ -14025,6 +14059,11 @@ export interface components {
              * @description From the hours column (`2:30` = 150) or the minutes column, whichever is filled.
              */
             overtime_minutes: number | null;
+            /**
+             * @description The way the entry takes: the default of the addition in the run's pay group (T-0280); the file has no column
+             *     for it. ALREADY_SAVED: the way of the entry the run holds. Always sent.
+             */
+            payment_way?: components["schemas"]["EntryPaymentWay"];
             /** @description Empty unless REFUSED. `field`: employee_code, kind, name, amount, overtime_hours, overtime_minutes, note or row. */
             problems: components["schemas"]["FieldError"][];
             /**
@@ -14070,12 +14109,19 @@ export interface components {
         EntryName: {
             /** @description Send it as `code` of the entry. */
             code: string;
+            /** @description The way it takes when none is sent. Always sent. */
+            default_payment_way?: components["schemas"]["EntryPaymentWay"];
             kind: components["schemas"]["EntryKind"];
             /** @description true: a type every company has; false: a name this company remembers. */
             listed: boolean;
             name_ar: string;
             /** @description Null: no English name, show the Arabic one. */
             name_en: string | null;
+            /**
+             * @description The ways the entry can take (T-0280), in the pay group that was asked for, else as the company states them.
+             *     Anything but an addition: IN_RUN. Always sent.
+             */
+            payment_way?: components["schemas"]["PaymentWay"];
         };
         EntryNameJoinInput: {
             /** @description `check` of the preview that was shown. */
@@ -14153,6 +14199,12 @@ export interface components {
             runs_to_calculate: number;
         };
         /**
+         * @description The way one entry takes (T-0280). IN_RUN: with the salary, in the payroll run. OUTSIDE_RUN: by hand, outside the run:
+         *     recorded, in no total.
+         * @enum {string}
+         */
+        EntryPaymentWay: "IN_RUN" | "OUTSIDE_RUN";
+        /**
          * @description What happens to a row of the file. READY: it becomes an entry when the file is saved. REFUSED: it is not
          *     saved, `problems` says why. ALREADY_SAVED: the run already holds this entry, it is not saved again.
          * @enum {string}
@@ -14176,6 +14228,8 @@ export interface components {
             name_en: string | null;
             /** Format: int32 */
             overtime_minutes: number | null;
+            /** @description OUTSIDE_RUN: paid by hand (T-0280). Always sent. */
+            payment_way?: components["schemas"]["EntryPaymentWay"];
         };
         EosLiabilityReport: {
             as_of: components["schemas"]["CivilDate"];
@@ -17468,6 +17522,8 @@ export interface components {
         LineUnit: "DAYS" | "MINUTES";
         /** @description A loan or salary advance with its schedule and balance. */
         Loan: {
+            /** @description What was added to the guarantors and the description after the request was sent, oldest first. Always sent. */
+            additions?: components["schemas"]["LoanAddition"][];
             /**
              * Format: uuid
              * @description `/v1/approvals/requests/{id}`.
@@ -17494,8 +17550,12 @@ export interface components {
              * @description Signed papers that can be opened or are still being checked (`/v1/files`, owner type `loan_paper`). Opened by the employee and by whoever may request, pay out or change loans for him; 403 for others who see the loan. Added while the loan is PENDING or ACTIVE (409 `loan_id` LOAN_CLOSED afterwards); removed with `loans.loan.manage` only, never on one's own loan.
              */
             file_count?: number;
+            /** @description `YYYY-MM` of the first installment in the schedule as it is now (`first_month` is the one requested). An early payment is no month. Null without a schedule. Always sent. */
+            first_deduction_month?: string | null;
             /** @description `YYYY-MM` of the first installment. */
             first_month: string;
+            /** @description The names of the guarantors given with the request (T-0279 S3). They never change afterwards; what is added later is in `additions`. Always sent. */
+            guarantor_names?: string | null;
             /** Format: uuid */
             id: string;
             /** @description Open installments a calculated payroll run already holds (part of `outstanding`). */
@@ -17504,9 +17564,14 @@ export interface components {
             installment_count: number;
             installments: components["schemas"]["LoanInstallment"][];
             kind: components["schemas"]["LoanKind"];
+            /** @description `YYYY-MM` of the last one. Null without a schedule. Always sent. */
+            last_deduction_month?: string | null;
             last_month_change?: null | components["schemas"]["LoanMonthChange"];
             loan_type?: components["schemas"]["LoanTypeRef"] | null;
+            /** @description What a month takes, for a list: the amount most open installments have, of two equally frequent ones the larger; of a loan with no open installment, the same over the ones it had. Null without a schedule. Always sent. */
+            monthly_amount?: null | components["schemas"]["Money"];
             next_installment: components["schemas"]["LoanNextInstallment"] | null;
+            /** @description The description given with the request. It never changes afterwards; what is added later is in `additions`. */
             note: string | null;
             /** @description Still to be repaid: paid-out ACTIVE loans only, 0 otherwise (T-0193). */
             outstanding: components["schemas"]["Money"];
@@ -17539,6 +17604,25 @@ export interface components {
              * @description Papers nobody can open: harmful, or the check could not be done.
              */
             unusable_file_count?: number;
+        };
+        /** @description One text added to a loan after the request was sent. It is never changed or taken away. */
+        LoanAddition: {
+            added_at: components["schemas"]["Timestamp"];
+            /** @description Left out in the employee's view of his own loan, and for a user without an employee record. */
+            added_by?: null | components["schemas"]["EmployeeRef"];
+            field: components["schemas"]["LoanAdditionField"];
+            /** Format: uuid */
+            id: string;
+            text: string;
+        };
+        /** @enum {string} */
+        LoanAdditionField: "GUARANTORS" | "DESCRIPTION";
+        /** @description At least one of the two. Blank text counts as left out. */
+        LoanAdditionInput: {
+            /** @description More names, separated by commas, up to 500 characters. */
+            guarantor_names?: string | null;
+            /** @description More description, up to 500 characters. */
+            note?: string | null;
         };
         /** @description An employee's request to change his repaying loan. POSTPONE: `installment_seqs`; RESCHEDULE: `installment_count` or `monthly_amount` + `from_month`; SETTLE: `amount` (omit = the whole free balance), `effect`, `intended_on`. */
         LoanChangeInput: {
@@ -17715,7 +17799,7 @@ export interface components {
             wage_basis?: components["schemas"]["LoanWageBasis"] | null;
         };
         /** @enum {string} */
-        LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "DISBURSEMENT_CORRECTED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED" | "CHANGE_CLOSED" | "MONTH_SKIPPED" | "SKIP_UNDONE" | "AMOUNT_CHANGED" | "PAYOUT_SET_IN_RUN" | "PAYOUT_SET_OUTSIDE" | "PAYOUT_UNDONE";
+        LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "DISBURSEMENT_CORRECTED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED" | "CHANGE_CLOSED" | "MONTH_SKIPPED" | "SKIP_UNDONE" | "AMOUNT_CHANGED" | "PAYOUT_SET_IN_RUN" | "PAYOUT_SET_OUTSIDE" | "PAYOUT_UNDONE" | "GUARANTORS_ADDED" | "DESCRIPTION_ADDED";
         /** @description A new loan or advance request. */
         LoanInput: {
             /** @description The employee agrees that his loans take more of his wage than the limit (stored with the time). Counts only when he sends the request himself: for somebody else it is not stored (T-0228). */
@@ -17727,6 +17811,8 @@ export interface components {
             employee_id?: string | null;
             /** @description `YYYY-MM` of the first installment: this month or later. */
             first_month: string;
+            /** @description The names of the guarantors, separated by commas, up to 500 characters (T-0279 S3). Plain text, not linked to employees. Never changed after the request is sent: `addToLoan`. */
+            guarantor_names?: string | null;
             /**
              * Format: int32
              * @description 1–120 monthly installments.
@@ -17739,7 +17825,7 @@ export interface components {
              * @description A type of `/v1/loan-types` that is `offered`. Left out: the ready type of `kind`.
              */
             loan_type_id?: string | null;
-            /** @description Up to 500 characters. */
+            /** @description The description, up to 500 characters. Never changed after the request is sent: `addToLoan`. */
             note?: string | null;
             /** @description Halalas, 100 … 1 000 000 000. */
             principal: components["schemas"]["Money"];
@@ -17924,6 +18010,39 @@ export interface components {
             wage_basis: components["schemas"]["LoanWageBasis"];
             wage_basis_inherited: boolean;
         };
+        /** @description One early payment as it was recorded (`settleLoanEarly` with a body). Its files: `/v1/files` with `owner_type` `loan_settlement` and `owner_id` this id. */
+        LoanSettlement: {
+            amount: components["schemas"]["Money"];
+            /** @description How a part of the balance was spread; null when everything open was paid. */
+            effect: components["schemas"]["SettleEffect"] | null;
+            /**
+             * Format: int64
+             * @description Files that can be opened or are still being checked. Opened by the employee and by whoever may request, pay out or change loans for him. Added and removed with `loans.loan.manage`, never on one's own loan; also after the settlement closed the loan.
+             */
+            file_count: number;
+            /**
+             * Format: uuid
+             * @description The `payment_id` of the answer to `settleLoanEarly`.
+             */
+            id: string;
+            method: components["schemas"]["PayoutMethod"];
+            /** @description The notes of the settlement, as written. */
+            note: string | null;
+            paid_on: components["schemas"]["CivilDate"];
+            recorded_at: components["schemas"]["Timestamp"];
+            /** @description Left out in the employee's view of his own loan, and for a user without an employee record. */
+            recorded_by?: null | components["schemas"]["EmployeeRef"];
+            reference: string | null;
+            /**
+             * Format: int64
+             * @description Files nobody can open: harmful, or the check could not be done.
+             */
+            unusable_file_count: number;
+        };
+        LoanSettlements: {
+            /** @description Oldest first. */
+            items: components["schemas"]["LoanSettlement"][];
+        };
         /** @description A month of the schedule that takes 0 (T-0279): the payroll officer or the company skipped it, or it was postponed. */
         LoanSkippedMonth: {
             /** @description The undo would be saved now, for this reader: he may change the loan, the added month can go, and neither the month's run nor a run that holds a moved installment was sent, approved, locked or skipped. The consent rule counts only for a reader who may see the employee's pay; for others the undo can still answer CONSENT_REQUIRED. */
@@ -17996,7 +18115,7 @@ export interface components {
         };
         /** @description One thing that happened to a loan. */
         LoanTimelineEntry: {
-            /** @description Who skipped the month, took the skip back or changed the amount (those three kinds only). Left out in the employee's view of his own loan, and for a user without an employee record. */
+            /** @description Who did it: every step somebody takes on the loan itself (payout and its correction, way of payout, postpone, reschedule, skipped month and its undo, changed amount, settlement, cancel, additions). Not for the request, its decision and the change requests: their people are in the approval. Left out in the employee's view of his own loan, and for a user without an employee record. */
             actor?: null | components["schemas"]["EmployeeRef"];
             amount: components["schemas"]["Money"] | null;
             amount_before?: null | components["schemas"]["Money"];
@@ -18008,10 +18127,16 @@ export interface components {
              * @description SHIFTED: months; POSTPONED: installments; RESCHEDULED: new installment count.
              */
             count: number | null;
+            /** @description The same after it. Left out when no open installment is left. */
+            installment_after?: null | components["schemas"]["Money"];
+            /** @description RESCHEDULED and SETTLED_EARLY: what a month took before (`monthly_amount` of the loan). Left out for an event from before T-0279 S3. */
+            installment_before?: null | components["schemas"]["Money"];
             kind: components["schemas"]["LoanEventKind"];
             /** @description `YYYY-MM` the event is about (the installment month, the old first month). */
             month: string | null;
             reason: string | null;
+            /** @description GUARANTORS_ADDED and DESCRIPTION_ADDED: what was added. */
+            text?: string | null;
             /** @description `YYYY-MM` it moved to (POSTPONED, SHIFTED, RESCHEDULED, MONTH_SKIPPED); SKIP_UNDONE: the added month that went; AMOUNT_CHANGED: the month that took the difference. */
             to_month: string | null;
         };
@@ -19142,6 +19267,23 @@ export interface components {
          */
         OutsidePunchState: "OPEN" | "ACCEPTED";
         /**
+         * @description An addition that was recorded in the run and is paid outside it (T-0280). Not part of the payslip: in no line and no
+         *     total.
+         */
+        OutsideRunAmount: {
+            /**
+             * Format: int64
+             * @description Halalas, > 0.
+             */
+            amount: number;
+            /** @description The code of the addition. */
+            code: string;
+            /** @description Its name when the run was calculated. */
+            name_ar: string;
+            /** @description The Arabic name when there is no English one. */
+            name_en: string;
+        };
+        /**
          * @description How the amount of an OVERTIME line was calculated (T-0218). All money in halalas:
          *     `hourly_wage = monthly_wage / month_days / day hours`, `hourly_basic` the same from the basic wage,
          *     `hour_amount = hourly_wage + hourly_basic × premium_bp / 10000`, and the line = hours (the line's
@@ -19998,7 +20140,7 @@ export interface components {
             name_en: string | null;
             /** @description The runs that are not sent yet and have an amount of it, by month: while there is one, it cannot be switched off. */
             open_runs: components["schemas"]["PayItemOpenRun"][];
-            /** @description What a ready allowance or housing is for, in our words: shown while `description` is null. Not sent for other items. */
+            /** @description What a ready allowance, housing or a ready addition is for, in our words: shown while `description` is null. Not sent for other items. */
             ready_description_ar?: string | null;
             ready_description_en?: string | null;
             section: components["schemas"]["PayItemSection"];
@@ -20092,6 +20234,8 @@ export interface components {
             /** @description Of `calculation` and `formula`. */
             calculation_inherited: boolean;
             code: string;
+            /** @description The way a new entry takes when none is chosen: with BOTH the one that was set, else the only one. Always sent. */
+            default_payment_way?: components["schemas"]["EntryPaymentWay"];
             /** @description The item is in use. */
             enabled: boolean;
             /** @description Not stated here: a pay group follows the company, the company the built-in value. So for the next two. */
@@ -20113,6 +20257,7 @@ export interface components {
              */
             pay_group_id: string | null;
             payment_way: components["schemas"]["PaymentWay"];
+            /** @description Of `default_payment_way` too. */
             payment_way_inherited: boolean;
             /**
              * Format: int32
@@ -20126,6 +20271,8 @@ export interface components {
          */
         PayItemSettingInput: {
             calculation?: components["schemas"]["PayItemCalculation"] | null;
+            /** @description Goes with `payment_way` and is one of its ways (else NOT_ALLOWED). Left out with BOTH: in the run. */
+            default_payment_way?: components["schemas"]["EntryPaymentWay"] | null;
             /** @description The company always says it (REQUIRED); a pay group cannot yet (NOT_OFFERED). */
             enabled?: boolean | null;
             /**
@@ -20135,6 +20282,7 @@ export interface components {
             expected_version: number;
             /** @description Needed with FORMULA (REQUIRED), NOT_ALLOWED without it. At most 400 parts. */
             formula?: components["schemas"]["FormulaPart"][] | null;
+            /** @description For an addition also OUTSIDE_RUN or BOTH. Entries that exist keep their way. */
             payment_way?: components["schemas"]["PaymentWay"] | null;
         };
         /**
@@ -20220,7 +20368,8 @@ export interface components {
         PaymentMethod: "BANK_TRANSFER" | "NO_BANK_ACCOUNT";
         /**
          * @description How an addition, an allowance or a deduction reaches the employee. IN_RUN: with the salary, in the payroll run.
-         *     OUTSIDE_RUN: by hand, outside the run. BOTH: the one or the other, chosen each time. Today only IN_RUN can be chosen.
+         *     OUTSIDE_RUN: by hand, outside the run. BOTH: the one or the other, chosen each time. The last two only for an
+         *     addition.
          * @enum {string}
          */
         PaymentWay: "IN_RUN" | "OUTSIDE_RUN" | "BOTH";
@@ -21400,6 +21549,12 @@ export interface components {
              *     payslips calculated before.
              */
             missing_punch_days?: number;
+            /**
+             * @description Additions recorded in the run and paid by hand outside it (T-0280), one per entry: for information only. They are
+             *     in no line and no total of this payslip, are not printed on it, and nothing says that they were handed over. Not
+             *     sent when there are none, and for payslips calculated before.
+             */
+            outside_run?: components["schemas"]["OutsideRunAmount"][];
             /**
              * Format: int64
              * @description Overtime minutes entered on the run. Those of the attendance sheet are in `attendance`.
@@ -23586,10 +23741,22 @@ export interface components {
             columns: components["schemas"]["RunColumn"][];
             /**
              * @description The other pay items of the company in use (T-0278 S10), as in listPayItems without those that are off: nobody in this
-             *     calculation has them, so `amount` and `employee_count` are 0. Allowances, additions, deductions. Empty before the
+             *     calculation has them, also not outside the run, so `amount` and `employee_count` are 0. Allowances, additions, deductions. Empty before the
              *     first calculation. The Excel file of the table refuses them (NOT_IN_RUN). Always sent.
              */
             items_nobody_has?: components["schemas"]["RunColumn"][];
+            /**
+             * @description What was recorded in the run and is paid by hand outside it (T-0280), by code: shown beside the run, in none of its
+             *     figures. Nothing says that it was handed over. Empty when there is none. Always sent.
+             */
+            outside_run?: components["schemas"]["RunOutsideItem"][];
+            /**
+             * @description Of `outside_run_total`, what belongs to the people the run leaves out (the `rows` with `left_out`). Leaving
+             *     somebody out stops his salary only: these amounts are outside the run, so nothing here holds them back. Always sent.
+             */
+            outside_run_left_out?: components["schemas"]["Money"];
+            /** @description The sum of `outside_run`. Always sent. */
+            outside_run_total?: components["schemas"]["Money"];
             /**
              * @description The sums of the groups of each payslip, by employee code (T-0235); match them to a payslip by
              *     `employee_id`. Always sent.
@@ -23659,6 +23826,8 @@ export interface components {
              * @description OVERTIME: 1–20000 minutes for each employee.
              */
             overtime_minutes?: number | null;
+            /** @description As in RunEntryInput, for every entry. */
+            payment_way?: components["schemas"]["EntryPaymentWay"] | null;
             /** @description As in RunEntryInput; kept with each entry. */
             reason?: string | null;
         };
@@ -23695,6 +23864,8 @@ export interface components {
              * @description OVERTIME: the minutes; otherwise null.
              */
             overtime_minutes: number | null;
+            /** @description OUTSIDE_RUN: recorded here and paid by hand (T-0280); in no payslip amount, total or bank file. Always sent. */
+            payment_way?: components["schemas"]["EntryPaymentWay"];
             /** Format: uuid */
             run_id: string;
             /**
@@ -23774,6 +23945,12 @@ export interface components {
              */
             overtime_minutes?: number | null;
             /**
+             * @description An ADDITION with an amount: in the run or outside it (T-0280), one of the ways the item has in the run's pay group
+             *     (else 409 `payment_way` PAYMENT_WAY_NOT_ALLOWED). Without it the entry takes the default of the item. OUTSIDE_RUN
+             *     for anything else: NOT_ALLOWED.
+             */
+            payment_way?: components["schemas"]["EntryPaymentWay"] | null;
+            /**
              * @description Why it is added, 3–300 characters after trimming (else 400 `reason` LENGTH). For HR only: kept in the audit row and shown
              *     in the history of the entry (T-0278). Optional here; the page asks for it.
              */
@@ -23823,6 +24000,12 @@ export interface components {
              */
             overtime_minutes?: number | null;
             /**
+             * @description An ADDITION with an amount: the other way, as in RunEntryInput. Without it the entry keeps its way, also when the
+             *     item lost it since; with another item or in `days` the way has to fit (409 PAYMENT_WAY_NOT_ALLOWED, 400
+             *     NOT_ALLOWED).
+             */
+            payment_way?: components["schemas"]["EntryPaymentWay"] | null;
+            /**
              * @description Why it changes, 3–300 characters after trimming (else 400 `reason` LENGTH). For HR only: kept in the audit row and shown
              *     in the history of the entry (T-0278). Optional here; the page asks for it.
              */
@@ -23868,6 +24051,22 @@ export interface components {
             loan_payouts?: components["schemas"]["Money"];
             /** @description The payslip's `net_amount` (may be negative). */
             net: components["schemas"]["Money"];
+        };
+        /**
+         * @description An addition recorded in the run and paid by hand outside it (T-0280), over all its payslips. It is no column of the run:
+         *     no total, cost or net has it.
+         */
+        RunOutsideItem: {
+            amount: components["schemas"]["Money"];
+            code: string;
+            /**
+             * Format: int64
+             * @description The people who have it.
+             */
+            employee_count: number;
+            name_ar: string;
+            /** @description The Arabic name when there is no English one. */
+            name_en: string;
         };
         /** @description The group a run belongs to, as shown on the run. */
         RunPayGroup: {
@@ -23976,6 +24175,8 @@ export interface components {
             employee_id: string;
             /** @description Why the run does not pay him (T-0278), as in listPayrollRunExclusions; null for somebody it pays. Always sent. */
             left_out?: components["schemas"]["PayrollExclusionReason"] | null;
+            /** @description His additions paid by hand outside the run (T-0280): in none of `totals`. Always sent. */
+            outside_run?: components["schemas"]["Money"];
             totals: components["schemas"]["RunGroupTotals"];
         };
         /** @enum {string} */
@@ -24021,6 +24222,17 @@ export interface components {
              *     not in this figure although the company pays it to the insurance. Null when `breakdown_withheld`. Always sent.
              */
             net_plus_employer?: components["schemas"]["Money"] | null;
+            /**
+             * @description Additions recorded in the run and paid by hand outside it (T-0280): in no other figure of this answer. Null when
+             *     `breakdown_withheld`. Always sent.
+             */
+            outside_run?: components["schemas"]["Money"] | null;
+            /**
+             * @description Of `outside_run`, what belongs to the people the run leaves out (`counts.left_out`). Leaving somebody out stops his
+             *     salary only: these amounts are outside the run, so nothing here holds them back. Null when `breakdown_withheld`.
+             *     Always sent.
+             */
+            outside_run_left_out?: components["schemas"]["Money"] | null;
             previous: components["schemas"]["RunSummaryPrevious"] | null;
             /** Format: uuid */
             run_id: string;
@@ -24130,10 +24342,12 @@ export interface components {
          *     deduction but the GOSI share; GOSI = the employee's GOSI share; DIFFERENCE = net of this month less the
          *     net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`;
          *     FIXED_PAY_TOTAL / ADDITIONS_TOTAL = the earnings of group FIXED_PAY / ADDITION (T-0235); GROSS = every
-         *     earning; DEDUCTIONS_TOTAL = every deduction. Above the header the file has a row of the groups.
+         *     earning; DEDUCTIONS_TOTAL = every deduction; OUTSIDE_RUN = the additions paid by hand outside the run (T-0280), in no
+         *     other column (a note above the table names their sum also without this column). Above the header the file has a row of the
+         *     groups.
          * @enum {string}
          */
-        RunTableColumnName: "DEPARTMENT" | "JOB_TITLE" | "NATIONALITY" | "PAYMENT_METHOD" | "WORK_DAYS" | "BASIC" | "ALLOWANCES" | "OVERTIME" | "DEDUCTIONS" | "GOSI" | "NET" | "DIFFERENCE" | "ITEM" | "FIXED_PAY_TOTAL" | "ADDITIONS_TOTAL" | "GROSS" | "DEDUCTIONS_TOTAL";
+        RunTableColumnName: "DEPARTMENT" | "JOB_TITLE" | "NATIONALITY" | "PAYMENT_METHOD" | "WORK_DAYS" | "BASIC" | "ALLOWANCES" | "OVERTIME" | "DEDUCTIONS" | "GOSI" | "NET" | "DIFFERENCE" | "ITEM" | "FIXED_PAY_TOTAL" | "ADDITIONS_TOTAL" | "GROSS" | "DEDUCTIONS_TOTAL" | "OUTSIDE_RUN";
         /**
          * @description The table to download (card T-0201). Nothing is written when anything is refused: 409 `calculated_at` STALE
          *     (the run was calculated again since the table was read); 400 `employee_ids` OUT_OF_RANGE, `employee_ids[n]`
@@ -35917,6 +36131,41 @@ export interface operations {
             };
         };
     };
+    addToLoan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanAdditionInput"];
+            };
+        };
+        responses: {
+            /** @description The loan with what was added to its guarantors or its description (T-0279 S3). What was sent with the request stays as it is; an addition is never changed or taken away, and it says who added it and when. Needs `loans.loan.manage` on the employee; never one's own loan. 400 `guarantor_names` / `note` TOO_LONG, `guarantor_names` REQUIRED when both are left out; 409 `loan_id` LOAN_CLOSED (repaid, refused or cancelled), ALREADY_ADDED (the same text is there), TOO_MANY (50). Audited without the text. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Loan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     cancelLoan: {
         parameters: {
             query?: never;
@@ -36454,6 +36703,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EarlySettlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLoanSettlements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The early payments recorded for the loan, with their notes, their files and who recorded them (T-0279 S3). Needs `loans.loan.read` on the employee. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanSettlements"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -38489,6 +38769,8 @@ export interface operations {
             query: {
                 /** @description ADDITION or DEDUCTION; OVERTIME has no names (`kind` NOT_ALLOWED). */
                 kind: "ADDITION" | "DEDUCTION" | "OVERTIME";
+                /** @description The pay group of the run: `payment_way` of each name is then the one of this group. Omit for the company's. */
+                pay_group_id?: string;
                 /** @description The letters typed so far (at most 60 characters); spelling variants find the same names. Omit for all. */
                 q?: string;
             };
