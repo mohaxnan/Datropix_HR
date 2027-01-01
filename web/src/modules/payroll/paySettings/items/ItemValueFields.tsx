@@ -10,7 +10,7 @@ import { type PayGroup, hasOwnGroups } from '../../payGroups/payGroupsModel';
 import type { PayItem, PayItemSetting } from '../../payrollTypes';
 import { useLegalEntities } from '../../payrollUi';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
-import { type ItemValue, type Way, WHOLE_COMPANY } from './itemValue';
+import { type ItemValue, type Way, WHOLE_COMPANY, isHousing } from './itemValue';
 
 // The part "value" of the form of an allowance (T-0280 S3): for whom it is set, the way of working it out, and the formula.
 
@@ -47,6 +47,7 @@ function StoredFormula({ title, formula }: { title?: string; formula: NonNullabl
 export function ItemValueFields({ item, value, groups, disabled }: { item: PayItem | null; value: ItemValue; groups: SettableGroups; /** While it is being saved. */ disabled: boolean }) {
   const { t } = usePayrollTranslation();
   const titleId = useId();
+  const housing = item !== null && isHousing(item);
   const { now, scope, known } = value;
   const { way, parts } = now.choice;
   const forGroup = scope !== WHOLE_COMPANY;
@@ -65,7 +66,7 @@ export function ItemValueFields({ item, value, groups, disabled }: { item: PayIt
       <h3 id={titleId} className="text-base font-semibold">
         {t('paySettings.items.value.title')}
       </h3>
-      <p className="-mt-3 text-sm text-muted-foreground">{t('paySettings.items.value.about')}</p>
+      <p className="-mt-3 text-sm text-muted-foreground">{t(housing ? 'paySettings.items.value.housing.about' : 'paySettings.items.value.about')}</p>
       {item && groups.failed ? (
         <InlineMessage tone="warning">
           <p>{t('paySettings.items.value.groupsFailed')}</p>
@@ -109,8 +110,8 @@ export function ItemValueFields({ item, value, groups, disabled }: { item: PayIt
               </Select>
             )}
           </Field>
-          {way === 'FIXED_AMOUNT' ? <p className="text-sm text-muted-foreground">{t('paySettings.items.value.fixedAbout')}</p> : null}
-          {following?.calculation === 'FIXED_AMOUNT' ? <p className="text-sm text-muted-foreground">{t('paySettings.items.value.companyFixed')}</p> : null}
+          {way === 'FIXED_AMOUNT' ? <p className="text-sm text-muted-foreground">{t(housing ? 'paySettings.items.value.housing.fixed' : 'paySettings.items.value.fixedAbout')}</p> : null}
+          {following?.calculation === 'FIXED_AMOUNT' ? <p className="text-sm text-muted-foreground">{t(housing ? 'paySettings.items.value.housing.companyFixed' : 'paySettings.items.value.companyFixed')}</p> : null}
           {following?.formula ? <StoredFormula title={t('paySettings.items.value.companyFormula')} formula={following.formula} /> : null}
           {following && value.changedScopes.includes(WHOLE_COMPANY) ? <p className="text-sm text-muted-foreground">{t('paySettings.items.value.companySaved')}</p> : null}
           {way === 'FORMULA' && stored ? (
@@ -136,9 +137,15 @@ export function ItemValueFields({ item, value, groups, disabled }: { item: PayIt
                   disabled={disabled}
                   onChange={(next) => value.choose({ parts: next })}
                 />
-                <p className="text-sm text-muted-foreground">{t('paySettings.items.value.formulaAbout')}</p>
+                {housing ? null : <p className="text-sm text-muted-foreground">{t('paySettings.items.value.formulaAbout')}</p>}
               </>
             )
+          ) : null}
+          {housing && (way === 'FORMULA' || following?.calculation === 'FORMULA') ? (
+            <InlineMessage>
+              <p>{t('paySettings.items.value.housing.least')}</p>
+              <p className="mt-1">{t('paySettings.items.value.housing.insurance')}</p>
+            </InlineMessage>
           ) : null}
         </>
       )}

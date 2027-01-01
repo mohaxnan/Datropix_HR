@@ -15,6 +15,7 @@ import { ItemDeleteDialog, ItemFormDialog, ItemSwitchDialog } from './ItemDialog
 import { type ItemRow, ItemsTable, RowSwitch } from './itemsUi';
 import { usePayItems } from './itemChanges';
 import { useItemName } from './itemName';
+import { isHousing } from './itemValue';
 
 /** With more items of the company than this the card has a search. */
 const FEW_ITEMS = 8;
@@ -83,9 +84,12 @@ export function usePayItemTasks(kind: PayItemKind) {
         onSaved={(after, recalculate) => {
           const months = recalculate ? [...new Set(after.open_runs.filter(({ status }) => status === 'CALCULATED').map(({ month }) => monthLabel(month)))] : [];
           finish(
-            months.length > 0
-              ? t('paySettings.items.done.recalculate', { name: nameOf(after), months: months.join(t('paySettings.items.form.and')) })
-              : t(item ? 'paySettings.items.done.saved' : 'paySettings.items.done.added', { name: nameOf(after) }),
+            recalculate && isHousing(after)
+              ? // The list does not say which runs pay housing.
+                t('paySettings.items.done.recalculateHousing', { name: nameOf(after) })
+              : months.length > 0
+                ? t('paySettings.items.done.recalculate', { name: nameOf(after), months: months.join(t('paySettings.items.form.and')) })
+                : t(item ? 'paySettings.items.done.saved' : 'paySettings.items.done.added', { name: nameOf(after) }),
             put(after),
           );
         }}
@@ -189,16 +193,16 @@ export function ItemsCard({ tasks, kind, section, add = false, children }: { tas
       name_en: item.name_en,
       state: item.stopped_at ? 'off' : 'on',
       stateText: item.joined_into ? t('paySettings.items.state.joined') : undefined,
-      basis: itemKind !== 'ALLOWANCE' ? undefined : t(`paySettings.items.basis.${contract ? 'CONTRACT' : item.calculation}`),
+      basis: itemKind !== 'ALLOWANCE' ? undefined : t(`paySettings.items.basis.${contract && item.calculation === 'FIXED_AMOUNT' ? 'CONTRACT' : item.calculation}`),
       about: (
         <>
           {about ? <bdi className="block wrap-anywhere whitespace-pre-line">{about}</bdi> : <span className="block max-lg:hidden">-</span>}
           {[line, basis].map((text) => (text ? <span key={text} className="block text-muted-foreground">{text}</span> : null))}
         </>
       ),
-      // Of the contract it is changed there; joined for good, there is nothing left to do with it.
+      // Of the contract it is changed there, but for how housing is worked out; joined for good, there is nothing left to do with it.
       actions:
-        contract || item.joined_into || !(mayChange || mayJoin(item)) ? undefined : (
+        isHousing(item) && mayChange ? button('edit', <PencilIcon aria-hidden="true" />) : contract || item.joined_into || !(mayChange || mayJoin(item)) ? undefined : (
           <>
             {mayJoin(item) ? button('join', <MergeIcon aria-hidden="true" />) : null}
             {mayChange ? (

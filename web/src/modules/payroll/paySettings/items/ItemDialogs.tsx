@@ -16,7 +16,7 @@ import { ItemValueFields, useSettableGroups } from './ItemValueFields';
 import { type ItemOutcome, type ReadItems, addItem, changeItem, cleanName, removeItem } from './itemChanges';
 import { useItemName } from './itemName';
 import { Alert, useTrouble } from './itemTrouble';
-import { type ItemValue, useItemValue } from './itemValue';
+import { type ItemValue, isHousing, useItemValue } from './itemValue';
 
 // The questions and forms of a pay item (T-0280 S2): add, edit, on / off, delete.
 
@@ -117,6 +117,8 @@ function ItemForm({
   const most = kind === 'ALLOWANCE' ? MAX_ALLOWANCE_NAME : MAX_ENTRY_NAME;
   // A ready item keeps its name, also one the company changed before that was so.
   const named = !item || item.source === 'COMPANY';
+  /** Nothing but its value is changed here. */
+  const ofContract = item !== null && isHousing(item);
   const withBasis = kind === 'DEDUCTION' && named;
   /** A new allowance is named in both languages, and one that has both keeps both. */
   const englishNeeded = named && kind === 'ALLOWANCE' && (!item || item.name_en !== null);
@@ -314,10 +316,12 @@ function ItemForm({
       ) : (
         <p className="text-sm text-muted-foreground">{t('paySettings.items.form.readyName')}</p>
       )}
-      {!named && kind === 'ALLOWANCE' ? <p className="-mt-2 text-sm text-muted-foreground">{t('paySettings.items.form.readyName')}</p> : null}
-      <Field label={t('paySettings.items.form.description')} error={error('description')}>
-        {(control) => <textarea {...control} rows={3} dir="auto" className={cn(controlClasses, 'h-auto py-2')} value={values.description} onChange={({ target }) => change({ description: target.value })} />}
-      </Field>
+      {!named && kind === 'ALLOWANCE' ? <p className="-mt-2 text-sm text-muted-foreground">{t(ofContract ? 'paySettings.items.form.contractName' : 'paySettings.items.form.readyName')}</p> : null}
+      {ofContract ? null : (
+        <Field label={t('paySettings.items.form.description')} error={error('description')}>
+          {(control) => <textarea {...control} rows={3} dir="auto" className={cn(controlClasses, 'h-auto py-2')} value={values.description} onChange={({ target }) => change({ description: target.value })} />}
+        </Field>
+      )}
       {withBasis ? <BasisFields required={basisNeeded} values={values} basisError={error('basis')} error={error('note')} onChange={({ basis, note }) => change({ basis, note })} /> : null}
       {item && named ? <p className="text-sm text-muted-foreground">{t('paySettings.items.form.renameEffect')}</p> : null}
       {fields?.(saving)}

@@ -454,6 +454,37 @@ describe('the form', () => {
     expect(within(row('TRANSPORT')!).getAllByText('معادلة مخصصة').length).toBeGreaterThan(0);
   });
 
+  it('opens housing of the contract for its value alone, and says what the contract keeps', async () => {
+    const api = setup();
+    const { user } = await open(api);
+    for (const code of ['BASIC', 'OTHER']) expect(within(row(code)!).queryByRole('button')).toBeNull();
+    expect(within(row('HOUSING')!).queryByRole('switch')).toBeNull();
+    expect(row('HOUSING')).toHaveTextContent('مبلغ ثابت من العقد');
+    const form = await edit(user, 'HOUSING');
+    expect(form.getByRole('textbox', { name: /الاسم بالعربية/ })).toBeDisabled();
+    expect(form.getByRole('textbox', { name: /الاسم بالإنجليزية/ })).toBeDisabled();
+    expect(form.queryByRole('textbox', { name: /الوصف/ })).toBeNull();
+    expect(form.queryByText(/لا يقل ما يُصرف عن بدل السكن في العقد/)).toBeNull();
+    await user.selectOptions(way(form), 'معادلة مخصصة');
+    expect(form.getByText(/لا يقل ما يُصرف عن بدل السكن في العقد/)).toBeInTheDocument();
+    expect(form.getByText(/التأمينات الاجتماعية تُحسب على المبلغ المكتوب في العقد/)).toBeInTheDocument();
+    expect(form.queryByText(/نهاية الخدمة/)).toBeNull();
+    await user.type(await box(form), '2000');
+    await user.click(form.getByRole('button', { name: 'حفظ التغييرات' }));
+    expect(await screen.findByText(/المسيرات المحسوبة التي يشملها التغيير ولم تُرسل بعد تحتاج إعادة حساب/)).toBeInTheDocument();
+    expect(api.writes()).toEqual([expect.objectContaining({ method: 'PUT', path: '/ALLOWANCE/HOUSING/setting', body: { expected_version: 0, enabled: true, payment_way: null, calculation: 'FORMULA', formula: [number('2000')] } })]);
+    await waitFor(() => expect(row('HOUSING')).toHaveTextContent('معادلة مخصصة'));
+  });
+
+  it('closes housing without sending anything when nothing was changed', async () => {
+    const api = setup();
+    const { user } = await open(api);
+    const form = await edit(user, 'HOUSING');
+    await user.click(form.getByRole('button', { name: 'حفظ التغييرات' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.writes()).toEqual([]);
+  });
+
   it('names the formulas that use an item, when it is to be turned off', async () => {
     const api = setup();
     await set(api, 'TRANSPORT', [{ type: 'ITEM', code: 'COMMISSION_ALLOWANCE' }]);

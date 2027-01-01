@@ -16,6 +16,9 @@ export interface Choice {
   parts: readonly FormulaPart[];
 }
 
+/** The one item of the contract that can have a formula. Its amount, its names and that it is paid at all stay with the contract. */
+export const isHousing = ({ source, code }: Pick<PayItem, 'source' | 'code'>) => source === 'CONTRACT' && code === 'HOUSING';
+
 /** The scope of the whole company; any other is the id of a pay group. */
 export const WHOLE_COMPANY = '';
 

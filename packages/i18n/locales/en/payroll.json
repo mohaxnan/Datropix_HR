@@ -4384,6 +4384,7 @@
         "descriptionLong": "The description is too long. Write 500 characters at most.",
         "basisMissing": "Choose what allows this deduction. The Labor Law allows no deduction from a wage without a basis.",
         "readyName": "This is a ready name for every company, so it is not changed. You can change its description.",
+        "contractName": "This item belongs to the contract of the employee, so its name is not changed here and it is not turned off.",
         "takenOff": "The other item with this name is not active. If you mean that one, turn it on in the list.",
         "takenJoined": "This name was joined into another one before, so it is not used again.",
         "renameEffect": "A new name changes no amount. It shows in runs that are not sent yet; a calculated one has to be calculated again. Runs that were sent or locked, and their payslips, keep the old name.",
@@ -4440,6 +4441,7 @@
         "added": "“{{name}}” was added.",
         "saved": "“{{name}}” was saved.",
         "recalculate": "“{{name}}” was saved. Calculate the run again before you send it: {{months}}.",
+        "recalculateHousing": "“{{name}}” was saved. Calculated runs that the change reaches and that are not sent yet have to be calculated again.",
         "deleted": "“{{name}}” was deleted.",
         "gone": "Nothing was saved: someone else deleted “{{name}}” before you.",
         "joined": "Nothing was saved: “{{name}}” was joined into another name."
@@ -4465,6 +4467,13 @@
         "onlyShown": "This formula has functions or conditions, so it is shown here and not changed. You can choose “Fixed amount” in place of it.",
         "companyFormula": "The formula of the company",
         "formulaAbout": "The formula is used for every employee who has this allowance in his pay details. Nobody else is paid anything by it.",
+        "housing": {
+          "about": "The amount of the housing allowance is written in the contract of each employee. Choose here how what is paid of it each month is worked out.",
+          "fixed": "The amount written in the contract of each employee is paid.",
+          "companyFixed": "The company pays the amount written in the contract of each employee.",
+          "least": "Never less than the housing allowance of the contract is paid: when the formula gives less, the amount of the contract is paid. Who has no housing allowance in his contract is paid nothing by it.",
+          "insurance": "Social insurance is worked out on the amount written in the contract, not on the result of the formula."
+        },
         "itemAdded": "“{{name}}” was added.",
         "namesSaved": "The name and description of “{{name}}” were saved.",
         "formulaRefused": "The formula was not saved. Correct it, then save.",
