@@ -30,7 +30,7 @@ import { createEntitlementDb, createEntitlementHandlers } from './leaveEntitleme
 import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
 import { createLettersDb, createLettersHandlers } from './lettersHandlers';
 import { seedLoanTypes } from './loanTypeHandlers';
-import { createLoansDb, createLoansHandlers, linkLoanPapers, loanGuard, seedConsents, seedRunLoans } from './loansHandlers';
+import { createLoansDb, createLoansHandlers, linkLoanPapers, loanGuard, seedConsents, seedRunLoans, seedRunPayouts } from './loansHandlers';
 import { createMeDb, createMeHandlers } from './meHandlers';
 import { createMePunchDb, createMePunchHandlers } from './mePunchHandlers';
 import { consentNotifications, createNotificationsDb, createNotificationsHandlers, sampleNotifications } from './notificationsHandlers';
@@ -38,7 +38,7 @@ import { MOCK_LEGAL_ENTITIES, createPeopleDb } from './peopleData';
 import { type GroupManagerMock, asGroupManager } from './groupRoleMock';
 import { defaultGroupOf, payGroupsOf, teamOf } from './payGroupsMock';
 import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals } from './payrollHandlers';
-import { linkRunLoans } from './runLoans';
+import { linkRunLoans, seedPaidPayout } from './runLoans';
 import { createPrehireDb, joinSpace, openSpace, submitSpace } from './prehireHandlers';
 import { employeeAnswers, paidByColleague, trackRun } from './paymentsMock';
 import { createPeopleHandlers, linkDecisionPapers } from './peopleHandlers';
@@ -108,6 +108,15 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
       { membership_id: MOCK_HR, role: 'PAYMENT_OFFICER' },
     ],
   });
+  const loans = createLoansDb({ people });
+  linkLoanPapers(loans, files);
+  const consents = seedConsents(loans);
+  // The run deducts the installments that are due (T-0279 S2).
+  const runLoans = seedRunLoans(loans);
+  seedLoanTypes(loans, runLoans.carried);
+  seedRunPayouts(loans);
+  linkRunLoans(payroll, loans);
+  const paidWith = seedPaidPayout(payroll, loans);
   // Last month is locked: four people are paid, the others are still due.
   for (const run of payroll.runs.filter((one) => one.status === 'LOCKED')) {
     trackRun(payroll, run);
@@ -117,13 +126,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     if (slips[1]) employeeAnswers(payroll, run, slips[1], 'NOT_RECEIVED', 'راجعت البنك اليوم ولم يصل شيء.');
     if (slips[2]) employeeAnswers(payroll, run, slips[2], 'RECEIVED');
   }
-  const loans = createLoansDb({ people });
-  linkLoanPapers(loans, files);
-  const consents = seedConsents(loans);
-  // The run deducts the installments that are due (T-0279 S2).
-  const runLoans = seedRunLoans(loans);
-  seedLoanTypes(loans, runLoans.carried);
-  linkRunLoans(payroll, loans);
+  paidWith?.();
   seedFile(files, 'loan_paper', runLoans.long.id, { name: 'loan-agreement-signed.pdf' });
   approvals.lastApproval = loanGuard(loans);
   linkDecisionPapers(people, files);
@@ -191,7 +194,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const exitPlans = createExitPlansDb({ people });
   const leaver = people.employees[5]!;
   const leaverSettlement = addMockSettlement(eos, { employee_id: leaver.id, termination_type: 'RESIGNATION', last_working_day: people.today });
-  confirmMockExit(exitPlans, taskRules, tasks, leaver.id, leaverSettlement.id);
+  confirmMockExit(exitPlans, taskRules, tasks, leaver.id, leaverSettlement.id, loans);
   // Its exit lines (T-0152 S2): he left 20 days before the end of his notice. A second case carries both the notice
   // pay and the Art. 77 compensation, which HR must confirm before sending.
   giveMockExit(eos, leaverSettlement, { initiated_by: 'EMPLOYEE', notice_owed_by: 'EMPLOYEE', required: 30, given: 10 });

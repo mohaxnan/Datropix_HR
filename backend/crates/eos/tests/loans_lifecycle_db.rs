@@ -43,6 +43,7 @@ use payroll::runs::{PayrollRunInput, RunStatus};
 use uuid::Uuid;
 
 mod loan_months;
+mod loan_payout;
 mod loan_types;
 
 /// T-0244 S5: `payroll::runs::create`, also behind an earlier month that is still open (409 PREVIOUS_UNCLOSED) or
@@ -201,13 +202,15 @@ async fn world() -> World {
     ));
     World {
         loans: Loans::new(db.app_user().clone(), clock.clone())
-            .with_payroll_months(Arc::new(payroll::time_locks::LockedMonths)),
+            .with_payroll_months(Arc::new(payroll::time_locks::LockedMonths))
+            .with_leavers(Arc::new(eos::leavers::KnownLeavers)),
         payroll: Payroll::new(
             db.app_user().clone(),
             clock,
             Arc::new(leave::calendar::LeaveCalendar),
             None,
-        ),
+        )
+        .with_leavers(Arc::new(eos::leavers::KnownLeavers)),
         db,
         tenant,
         owner,

@@ -20,6 +20,14 @@ fn new_type(name_ar: &str, name_en: &str) -> LoanTypeInput {
     }
 }
 
+/// A type whose loans are paid by hand, like those of the ready types.
+fn by_hand(name_ar: &str, name_en: &str) -> LoanTypeInput {
+    LoanTypeInput {
+        payout_ways: Some(vec![LoanPayoutWay::Outside]),
+        ..new_type(name_ar, name_en)
+    }
+}
+
 async fn create(w: &World, input: &LoanTypeInput) -> Result<LoanType, AppError> {
     types::create(&w.loans, &caller(&w.hr), &meta(), input).await
 }
@@ -224,10 +232,10 @@ async fn a_type_keeps_its_rule_and_its_loans_through_a_rename() {
     let w = world().await;
     let advance = LoanTypeInput {
         kind: Some(LoanKind::Advance),
-        ..new_type("سلفة عاجلة", "Urgent advance")
+        ..by_hand("سلفة عاجلة", "Urgent advance")
     };
     let urgent = create(&w, &advance).await.unwrap();
-    let car = create(&w, &new_type("سلفة سيارة", "Car loan"))
+    let car = create(&w, &by_hand("سلفة سيارة", "Car loan"))
         .await
         .unwrap();
 
@@ -345,7 +353,7 @@ async fn a_type_keeps_its_rule_and_its_loans_through_a_rename() {
 #[tokio::test]
 async fn a_used_type_is_switched_off_and_not_deleted() {
     let w = world().await;
-    let car = create(&w, &new_type("سلفة سيارة", "Car loan"))
+    let car = create(&w, &by_hand("سلفة سيارة", "Car loan"))
         .await
         .unwrap();
     let running = approved(&w, &w.staff, &of_type(&car, 30_000, 1, "2026-12")).await;
@@ -412,7 +420,7 @@ fn sqlstate(error: &sqlx::Error) -> String {
 #[tokio::test]
 async fn who_reads_and_who_changes() {
     let w = world().await;
-    let car = create(&w, &new_type("سلفة سيارة", "Car loan"))
+    let car = create(&w, &by_hand("سلفة سيارة", "Car loan"))
         .await
         .unwrap();
     // Everybody who can ask reads the list, without the number of loans.
@@ -503,11 +511,56 @@ async fn the_cap_counts_the_full_wage_until_the_company_says_the_basic_one() {
     w.db.drop_database().await;
 }
 
-/// Every loan and installment as text, without the new column.
+/// q998-3: a request that has chosen its type and is not saved yet keeps the type: whoever deletes it or switches it off at that
+/// moment waits for it. The request is stopped half way by a lock on the installments, which it reads after the type.
+#[tokio::test]
+async fn a_type_taken_by_a_request_at_the_same_moment_is_not_deleted() {
+    let w = world().await;
+    let car = create(&w, &by_hand("سلفة سيارة", "Car loan"))
+        .await
+        .unwrap();
+    for deletes in [true, false] {
+        let mut gate = w.db.migrator().begin().await.unwrap();
+        sqlx::query("LOCK TABLE loan_installments IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *gate)
+            .await
+            .unwrap();
+        let wanted = of_type(&car, 20_000, 1, "2027-02");
+        let change = async {
+            // The request stands at the gate by now, with its type chosen.
+            tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+            let other = async {
+                if deletes {
+                    delete(&w, &car).await
+                } else {
+                    change(&w, &car, off(true)).await.map(|_| ())
+                }
+            };
+            tokio::pin!(other);
+            let early = tokio::time::timeout(std::time::Duration::from_millis(700), &mut other);
+            assert!(early.await.is_err(), "it did not wait for the request");
+            gate.commit().await.unwrap();
+            other.await
+        };
+        let (asked, changed) = tokio::join!(ask(&w, &wanted), change);
+        let loan = asked.unwrap();
+        assert_eq!(loan.loan_type.unwrap().id, car.id);
+        if deletes {
+            refused(changed, ErrorCode::Conflict, "loan_type_id", "TYPE_USED");
+        } else {
+            changed.unwrap();
+            let again = ask(&w, &wanted).await;
+            refused(again, ErrorCode::Conflict, "loan_type_id", "TYPE_STOPPED");
+        }
+    }
+    w.db.drop_database().await;
+}
+
+/// Every loan and installment as text, without the columns of 0130 and 0132.
 async fn fingerprint(db: &TestDb, tenant: &TenantContext) -> Vec<String> {
     let mut tx = db.app_user().begin_tenant(tenant).await.unwrap();
     sqlx::query_scalar(
-        "SELECT (to_jsonb(l) - 'loan_type_id')::text FROM loans l \
+        "SELECT (to_jsonb(l) - '{loan_type_id,payout_way,payout_run_id}'::text[])::text FROM loans l \
          UNION ALL SELECT to_jsonb(i)::text FROM loan_installments i ORDER BY 1",
     )
     .fetch_all(&mut *tx)
@@ -515,7 +568,8 @@ async fn fingerprint(db: &TestDb, tenant: &TenantContext) -> Vec<String> {
     .unwrap()
 }
 
-/// A company with a running loan, a refused advance and a waiting advance, as the release before 0130 wrote them.
+/// A company with a loan in every state, as the release before 0130 wrote them: running and not paid out yet, running and paid
+/// out, repaid, cancelled, refused and waiting (q998-7).
 async fn company_before(db: &TestDb) -> (TenantContext, Uuid) {
     let t = Uuid::now_v7();
     sqlx::query("INSERT INTO tenants (id, name_ar, name_en) VALUES ($1, 'شركة', 'Synthetic Co')")
@@ -542,6 +596,9 @@ async fn company_before(db: &TestDb) -> (TenantContext, Uuid) {
         ("LOAN", 1_000_001_i64, "ACTIVE"),
         ("ADVANCE", 250_050, "REJECTED"),
         ("ADVANCE", 70_000, "PENDING"),
+        ("LOAN", 810_000, "ACTIVE"),
+        ("ADVANCE", 90_900, "COMPLETED"),
+        ("LOAN", 33_333, "CANCELLED"),
     ] {
         sqlx::query(
             "WITH l AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
@@ -556,13 +613,27 @@ async fn company_before(db: &TestDb) -> (TenantContext, Uuid) {
         .execute(&mut *tx)
         .await
         .unwrap();
+        let mut steps: Vec<&'static str> = Vec::new();
         if status != "PENDING" {
-            sqlx::query("UPDATE loans SET status = $2, decided_at = now() WHERE principal = $1")
-                .bind(principal)
-                .bind(status)
-                .execute(&mut *tx)
-                .await
-                .unwrap();
+            steps.push("UPDATE loans SET decided_at = now(), status = CASE WHEN $2 = 'COMPLETED' THEN 'ACTIVE' ELSE $2 END \
+                        WHERE principal = $1");
+        }
+        if principal == 810_000 || status == "COMPLETED" {
+            steps.push(
+                "UPDATE loans SET disbursed_on = DATE '2026-11-20', disbursement_method = 'CASH', \
+                        disbursement_recorded_at = now() WHERE principal = $1 AND $2 <> ''",
+            );
+        }
+        if status == "COMPLETED" {
+            steps.push("UPDATE loan_installments SET status = 'SETTLED', closed_at = now() WHERE amount = $1 AND $2 <> ''");
+            steps.push("UPDATE loans SET status = $2, completed_at = now(), completed_via = 'EARLY_SETTLEMENT' WHERE principal = $1");
+        }
+        if status == "CANCELLED" || status == "REJECTED" {
+            steps.push("UPDATE loan_installments SET status = 'CANCELLED', closed_at = now() WHERE amount = $1 AND $2 <> ''");
+        }
+        for step in steps {
+            let done = sqlx::query(step).bind(principal).bind(status);
+            done.execute(&mut *tx).await.unwrap();
         }
     }
     tx.commit().await.unwrap();
@@ -586,12 +657,22 @@ async fn the_migration_gives_every_loan_its_type_and_changes_nothing_else() {
     db::migrations::MIGRATOR.run(db.migrator()).await.unwrap();
 
     for ((tenant, employee), before) in companies.iter().zip(before) {
-        assert_eq!(before.len(), 6);
+        assert_eq!(before.len(), 12);
         // `updated_at` too: not one loan was touched.
         assert_eq!(fingerprint(&db, tenant).await, before);
         let t = *tenant.tenant_id.as_uuid();
         let wrong = "SELECT count(*) FROM loans l LEFT JOIN loan_types t ON t.tenant_id = l.tenant_id \
                      AND t.id = l.loan_type_id AND t.kind = l.kind AND t.is_ready WHERE t.id IS NULL";
+        // Each one is paid by hand, as before, and stands on no run (0132, q998-4).
+        let mut tx = db.app_user().begin_tenant(tenant).await.unwrap();
+        let moved: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM loans WHERE payout_way <> 'OUTSIDE' OR payout_run_id IS NOT NULL",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        assert_eq!(moved, 0);
+        drop(tx);
         // The release before knows no types and writes on, as the api and as the worker.
         for database in [db.app_user(), db.app_worker()] {
             let mut tx = database.begin_tenant(tenant).await.unwrap();

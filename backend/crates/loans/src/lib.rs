@@ -21,6 +21,7 @@
 //! - [`consent`] — the consent above a tenth of the wage: needed, there, refused without it (T-0228);
 //! - [`consent_answer`] — the employee's own yes or no in the app, with the figures he saw (T-0228);
 //! - [`types`] — the company's own types of loan and their ways of payout (T-0279 S4);
+//! - [`run_payout`] — a loan paid out with the employee's payroll run (T-0279 S5);
 //! - [`timeline`] / [`statement`] — the loan's history and its PDF statement.
 //!
 //! Rules that hold everywhere (T-0154): no installment is deducted before the loan's payment is
@@ -46,6 +47,7 @@ pub mod paper;
 pub mod payroll;
 pub mod policy;
 pub mod reporting;
+pub mod run_payout;
 pub mod schedule;
 pub mod settlement;
 pub mod statement;
@@ -208,6 +210,8 @@ pub struct PayRun {
     pub sent: bool,
     /// A trial run is never sent or paid: it closes no month.
     pub trial: bool,
+    /// A bank file of it was exported, also when it was reopened since: the bank may have paid what it carries.
+    pub bank_file: bool,
 }
 
 /// What loans needs to know of payroll (payroll depends on loans, so it comes in through this
@@ -245,6 +249,18 @@ pub trait PayrollMonths: Send + Sync {
         from: NaiveDate,
         runs: &'a [PayRun],
     ) -> MonthsFuture<'a, ()>;
+}
+
+/// Who is known to leave (eos depends on loans and payroll, so it comes in through this port;
+/// `eos::leavers::KnownLeavers` implements it, T-0279 S5).
+pub trait Leavers: Send + Sync {
+    /// Those of `employees` whose exit is decided: a confirmed exit case, one still a draft that an approved resignation or a
+    /// decision on the end of the contract opened, or a settlement that was sent or confirmed. Whatever their last day.
+    fn among<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employees: &'a [uuid::Uuid],
+    ) -> MonthsFuture<'a, std::collections::HashSet<uuid::Uuid>>;
 }
 
 /// No payroll lock is known (unit tests): every month counts as open. Production wires
@@ -297,6 +313,8 @@ pub struct Loans {
     pub database: Database,
     pub approvals: Approvals,
     pub payroll_months: Arc<dyn PayrollMonths>,
+    /// Who is known to leave. Without it a loan has only the ways of payout its type allows.
+    pub leavers: Option<Arc<dyn Leavers>>,
 }
 
 impl Loans {
@@ -305,12 +323,19 @@ impl Loans {
             approvals: Approvals::new(database.clone(), Arc::new(PeopleDirectory), clock),
             database,
             payroll_months: Arc::new(NoPayrollMonths),
+            leavers: None,
         }
     }
 
     /// With the payroll module's locked months (composition root).
     pub fn with_payroll_months(mut self, months: Arc<dyn PayrollMonths>) -> Self {
         self.payroll_months = months;
+        self
+    }
+
+    /// With the port of the end of service (composition root).
+    pub fn with_leavers(mut self, leavers: Arc<dyn Leavers>) -> Self {
+        self.leavers = Some(leavers);
         self
     }
 

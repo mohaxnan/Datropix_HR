@@ -76,6 +76,9 @@ deleted one, with its events oldest first: time, who (his employee record; null 
   the card); the note still is not. A deletion sends it in the body, never in the address (access logs). A change of nothing writes no event and keeps no reason.
 - **Automatic amounts are no entries**: they are payslip lines without an entry id, and their codes are refused by hand (`RESERVED_CODE`). So nothing
   that comes from an approved request or a confirmed sheet can be changed or deleted in the run.
+- **A loan paid out with the run** (T-0279 S5): line `LOAN_PAYOUT`, one per loan, named after its type. Added last in `runs::calculate_up_to`,
+  after every limit, share, correction and court hold; `calc::wage_due_of` leaves it out. So it is in gross and net, and in no base. It
+  waits (warning `LOAN_PAYOUT_WAITS`) without a contract, with a last day, without the needed consent, or when the net is below zero.
 - **`facts.sources[]`** names the record behind them (violation, loan, custody charge, leave request) with its part of the line. Written by the calculation
   because a penalty deducted in part no longer names its run after the lock. Not compared by `inputs`: a run calculated before is not out of date.
   Leave: on a confirmed day the request the sheet has, else the one approved now (`RunMonth::leaves_behind`, the rules of `leave_as_confirmed`);

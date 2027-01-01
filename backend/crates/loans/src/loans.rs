@@ -27,7 +27,7 @@ use crate::consent::{self, LoanConsentCheck, LoanConsentState};
 use crate::month_changes::{fill_for_reader, fill_skipped};
 use crate::policy::{self, CheckOutcome, EligibilityCode, LoanPreview};
 use crate::schedule::{month_start, plan};
-use crate::types::{self, LoanTypeRef};
+use crate::types::{self, LoanPayoutWay, LoanTypeRef};
 use crate::{
     APPROVAL_TYPE_CODE, LOAN_MANAGE, LOAN_READ, LOAN_REQUEST, LOAN_REQUEST_ON_BEHALF, Loans,
     conflict, ensure_setup, field_error, invalid, query_failed, require_on_employee,
@@ -71,6 +71,7 @@ macro_rules! loan_columns {
         "id, employee_id, kind, principal, installment_count, first_month, status, completed_via, \
          approval_request_id, note, decided_at, completed_at, created_at, payout_required, disbursed_on, \
          disbursement_method, disbursement_ref, disbursement_note, disbursement_recorded_at, schedule_version, \
+         payout_way, payout_run_id, \
          consent_at, date_trunc('month', now() AT TIME ZONE 'Asia/Riyadh')::date AS current_month"
     };
 }
@@ -484,6 +485,17 @@ pub struct Loan {
     /// The recorded payment; null while not paid out (and for loans from before T-0154).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub disbursement: Option<LoanDisbursement>,
+    /// How it is paid out (T-0279 S5); changed with `changeLoanPayoutWay` until it is paid. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub payout_way: LoanPayoutWay,
+    /// The ways its type allows now, and its own. OUTSIDE also for an employee who is known to leave, read by who may change
+    /// the way. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub payout_ways: Vec<LoanPayoutWay>,
+    /// Only with `payout_way` IN_RUN: the payroll run whose payslip pays it out. Without `disbursement` that salary is not
+    /// paid yet. Null while no calculated run has it. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub payout_run_id: Option<Uuid>,
     /// Revision of the schedule; sent back by postpone / reschedule / settle.
     pub schedule_version: i32,
     /// Open installments a calculated payroll run already holds (part of `outstanding`).
@@ -660,6 +672,7 @@ pub async fn request(
     // other requests of this employee committed.
     lock_employee(&mut tx, employee.id).await?;
     let loan_type = types::chosen(&mut tx, input).await?;
+    let payout_way = crate::run_payout::start_way(&mut tx, loan_type).await?;
     let preview = policy::evaluate(&mut tx, &employee, input, first_month, module.today()).await?;
     refuse_ineligible(&preview)?;
     ensure_setup(&mut tx).await?;
@@ -673,8 +686,8 @@ pub async fn request(
             .then(|| module.now());
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, \
-         requested_by_membership_id, note, consent_at, loan_type_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id",
+         requested_by_membership_id, note, consent_at, loan_type_id, payout_way) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee.id)
@@ -686,6 +699,7 @@ pub async fn request(
     .bind(note)
     .bind(consent_at)
     .bind(loan_type)
+    .bind(&payout_way)
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("insert loan"))?;
@@ -755,7 +769,7 @@ pub async fn request(
             after: Some(json!({
                 "employee_id": employee.id, "kind": input.kind, "loan_type_id": loan_type, "principal": principal,
                 "installment_count": input.installment_count, "first_month": input.first_month,
-                "approval_request_id": approval.id, "consent": consent_at.is_some(),
+                "approval_request_id": approval.id, "consent": consent_at.is_some(), "payout_way": payout_way,
             })),
         },
     )
@@ -1345,6 +1359,7 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
     };
     let created: DateTime<Utc> = row.try_get("created_at")?;
     let payout_required: bool = row.try_get("payout_required")?;
+    let way: String = row.try_get("payout_way")?;
     let disbursed_on: Option<NaiveDate> = row.try_get("disbursed_on")?;
     let stage = LoanStage::of(status, payout_required, disbursed_on.is_some());
     let disbursement = match disbursed_on {
@@ -1433,6 +1448,10 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
         disbursement,
         skipped_months: Vec::new(),
         last_month_change: None,
+        payout_way: LoanPayoutWay::from_db(&way)
+            .ok_or_else(|| sqlx::Error::Decode("unknown payout way".into()))?,
+        payout_ways: Vec::new(),
+        payout_run_id: row.try_get("payout_run_id")?,
         schedule_version: row.try_get("schedule_version")?,
         in_payroll: Money::from_halalas(in_payroll),
         next_installment,

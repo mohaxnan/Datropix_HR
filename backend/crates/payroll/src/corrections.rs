@@ -659,6 +659,7 @@ fn never_calculated_again(code: &str, from_sheet: bool) -> bool {
             CORRECTION_ADDED,
             CORRECTION_DEDUCTED,
             crate::holds::LINE_CODE,
+            loans::run_payout::LINE_CODE,
         ]
         .contains(&code)
         || (code == LATE && !from_sheet)

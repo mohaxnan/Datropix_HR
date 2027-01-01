@@ -24,6 +24,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::decision::LOAN_PAYOUT_IN_PAYROLL;
 use crate::exit_lines::{self, CompensationBasis, CompensationTerm, SettlementExit};
 use crate::rules::{
     ContractWage, EosInput, EosLine, EosLineKind, EosRules, QuantityUnit, TerminationType,
@@ -280,6 +281,7 @@ pub struct Settlement {
     pub lines: Vec<EosLine>,
     /// The rules version used.
     pub rules_effective_from: CivilDate,
+    /// LOAN_PAYOUT_IN_PAYROLL (a salary that is not paid yet pays him a loan; blocks sending, T-0279 S5),
     /// NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
     /// CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
     /// ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: `GET /v1/payroll/open-differences`;
@@ -625,6 +627,9 @@ async fn compute(
     let owed = loans::settlement::outstanding_of(tx, employee_id).await?;
     if owed.in_payroll > 0 {
         warnings.push("LOANS_IN_PAYROLL");
+    }
+    if loans::run_payout::on_unpaid_payslip(tx, employee_id).await? {
+        warnings.push(LOAN_PAYOUT_IN_PAYROLL);
     }
     // He may never be in a run again, so whoever settles with him hears of it here (T-0231).
     if payroll::open_differences::waits_for_somebody(tx, employee_id).await? {
@@ -1222,6 +1227,14 @@ pub async fn submit(
         .await?;
     caller.require(&mut tx, SETTLEMENT_MANAGE).await?;
     let before = lock_draft(&mut tx, id).await?;
+    // No run pays him a loan from now on (T-0279 S5); one that a sent or locked run carries stops the sending below.
+    loans::run_payout::leaves(
+        &mut tx,
+        &payroll::time_locks::LockedMonths,
+        (&Actor::from_principal(&caller.principal), meta),
+        before.employee_id,
+    )
+    .await?;
     let fresh = recalculate_in(
         &mut tx,
         &before,
@@ -1234,6 +1247,13 @@ pub async fn submit(
             "The employee has un-returned custody: charge each item to the settlement or record an override reason.",
             "custody",
             CUSTODY_OUTSTANDING,
+        ));
+    }
+    if fresh.warnings.iter().any(|w| w == LOAN_PAYOUT_IN_PAYROLL) {
+        return Err(conflict(
+            "A payroll run pays a loan to the employee and that salary is not paid yet: record its payment, or calculate the run again without the loan, first.",
+            "loans",
+            LOAN_PAYOUT_IN_PAYROLL,
         ));
     }
     // What HR confirmed holds for the amounts HR saw. When the recalculation above took a confirmation back,

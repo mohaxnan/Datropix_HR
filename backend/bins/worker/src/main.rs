@@ -206,7 +206,8 @@ fn registry(
             Arc::new(kernel::SystemClock),
             Arc::new(leave::calendar::LeaveCalendar),
             None,
-        ),
+        )
+        .with_leavers(Arc::new(eos::leavers::KnownLeavers)),
         access: Arc::new(access::RoleAccess),
     };
     let run_action_options = JobOptions {

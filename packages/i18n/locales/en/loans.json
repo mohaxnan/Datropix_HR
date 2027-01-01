@@ -214,13 +214,58 @@
     "section": "Payout",
     "recordedAt": "Recorded at",
     "noRecord": "There is no payout record for this loan.",
-    "askHim": "If the employee has an account, close this window, ask them on the page of the loan, and record the payout once they agree."
+    "askHim": "If the employee has an account, close this window, ask them on the page of the loan, and record the payout once they agree.",
+    "way": {
+      "label": "How it is paid out",
+      "IN_RUN": "With the payroll run",
+      "OUTSIDE": "By hand, outside the system",
+      "about": {
+        "IN_RUN": "It is added to the salary in the next payroll run.",
+        "OUTSIDE": "The company pays it itself, and the payout is then recorded here."
+      },
+      "run": "Payroll run",
+      "runNext": "Waits for the next run",
+      "runWaits": "Waits for the payment of the {{month}} salary",
+      "runPaid": "Paid with the salary of {{month}}",
+      "runUnknown": "In a payroll run",
+      "runPaidUnknown": "Paid with the salary",
+      "change": "Change how it is paid out",
+      "title": "Change how the loan is paid out",
+      "hint": "It can change until the loan is paid out. Neither the amount nor the installments change.",
+      "leaves": "The loan is in the payroll run of {{month}}. If it is paid by hand it leaves that run, and the run must be calculated again.",
+      "leavesUnknown": "The loan is in a payroll run. If it is paid by hand it leaves that run, and the run must be calculated again.",
+      "save": "Save",
+      "doneIN_RUN": "Saved: the next payroll run pays this loan out. If the employee leaves, no run pays it: change it to \"by hand\".",
+      "doneOUTSIDE": "Saved: the loan is paid by hand, and the payout is then recorded here.",
+      "doneLeft": "Saved: the loan is paid by hand, and the payout is then recorded here. It left the run it was in, so calculate that run again.",
+      "inRun": "With the payroll run",
+      "why": {
+        "sent": "How it is paid out cannot change now, and the loan cannot be cancelled: the run of {{month}} that pays it was sent for approval, approved or locked.",
+        "one": "The type of this loan allows only this way. Another one is allowed in the settings of the loan types.",
+        "own": "This is your own loan, so someone else with permission changes how it is paid out.",
+        "noRight": "Someone with permission to pay out or manage loans changes it.",
+        "paid": "The loan was paid with the salary. To correct the payout, undo the payment record of that salary, then record it again."
+      },
+      "doneOnApproval": {
+        "IN_RUN": "Saved: once the loan is approved, the next payroll run pays it out. If the employee leaves, no run pays it: change it to \"by hand\".",
+        "OUTSIDE": "Saved: once the loan is approved, it is paid by hand, and the payout is then recorded here."
+      },
+      "startsAfter": "Installments start only after the month of the payroll run that pays this loan. If the first month shown is not after that month, the months move later.",
+      "startsAfterMonth": "Installments start only after {{month}}, the month of the payroll run that pays this loan. The months shown are those requested, and they move later when the payout is recorded."
+    }
   },
   "awaitingPayout": {
     "staff": "The loan is approved but its payout is not recorded yet. Pay the employee outside the system, then record the payout here. No installment is deducted from salary before that.",
     "reader": "The loan is approved but its payout is not recorded yet. No installment is deducted until someone with permission to record loan payouts does so.",
     "own": "Your loan is approved but its payout is not recorded yet. Nothing is deducted from your salary before the payout is recorded.",
-    "ownStaff": "Your loan is approved but its payout is not recorded yet. Because it is your own loan, someone else with permission must record its payout or cancel it."
+    "ownStaff": "Your loan is approved but its payout is not recorded yet. Because it is your own loan, someone else with permission must record its payout or cancel it.",
+    "inRun": {
+      "next": "The loan is approved and is paid out with the next payroll run: it is added to the salary when the run is calculated. Do not pay it outside the system. No installment is deducted before it is paid out. If the employee leaves, no run pays it: change it to \"by hand\".",
+      "open": "The loan is in the payroll run of {{month}}, added to the salary. It counts as paid out once the payment of that salary is recorded. No installment is deducted before that.",
+      "sent": "The loan is in the payroll run of {{month}}, which was sent for approval, approved or locked. It counts as paid out once the payment of that salary is recorded. No installment is deducted before that.",
+      "unknown": "The loan is in a payroll run, added to the salary. It counts as paid out once the payment of that salary is recorded. No installment is deducted before that.",
+      "own": "Your loan is approved and will be paid to you with your salary. Nothing is deducted from your salary before it is paid out."
+    }
   },
   "repaying": {
     "ownStaff": "This is your own loan, so you cannot change it or record its settlement yourself. Someone else with permission does that.",
@@ -279,7 +324,13 @@
     "SAME_AMOUNT": "This is already the amount of the month.",
     "ALREADY_UNDONE": "The skip of this month was undone before.",
     "UNDO_LATER_FIRST": "A later month is skipped too. Undo the skip of the later month first.",
-    "UNDO_TOO_LATE": "This skip cannot be undone: the month added for it is no longer waiting to be deducted."
+    "UNDO_TOO_LATE": "This skip cannot be undone: the month added for it is no longer waiting to be deducted.",
+    "PAID_IN_RUN": "This loan is paid out with the payroll run, so no payout by hand was recorded. To pay it by hand, change how it is paid out first.",
+    "PAYOUT_IN_PAYROLL": "The payroll run that pays this loan was sent for approval, approved or locked, so this change was not saved. It is possible once the run is sent back.",
+    "WAY_NOT_AWAITING": "This loan is paid out or closed, so how it is paid out did not change.",
+    "WAY_NOT_ALLOWED": "The type of this loan no longer allows this way, so the change was not saved. Choose from the ways shown now.",
+    "BANK_FILE_EXPORTED": "The bank file of the payroll run that pays this loan was exported, so the bank may have paid it and this change was not saved. Record the payment of that salary if the employee received it.",
+    "CORRECT_PAID_IN_RUN": "This loan was paid with a salary, so its payout is not corrected here. Undo the payment record of that salary, then record it again."
   },
   "cancel": {
     "open": "Cancel the loan",
@@ -287,7 +338,9 @@
     "hint": "The loan and all its installments are cancelled before payout. This cannot be undone; the employee needs a new request if they still want the loan later.",
     "confirm": "Cancel this loan for good",
     "done": "The loan is cancelled. No installment will be deducted.",
-    "keep": "Keep the loan"
+    "keep": "Keep the loan",
+    "leaves": "The loan is in the payroll run of {{month}}. If it is cancelled it leaves that run, and the run must be calculated again.",
+    "leavesUnknown": "The loan is in a payroll run. If it is cancelled it leaves that run, and the run must be calculated again."
   },
   "change": {
     "reason": "Reason",
@@ -422,6 +475,9 @@
     "MONTH_SKIPPED": "{{month}} was skipped: its {{amount}} SAR moved to {{to}}.",
     "SKIP_UNDONE": "The skip of {{month}} was undone: its {{amount}} SAR came back, and {{to}} was removed from the end of the schedule.",
     "AMOUNT_CHANGED": "The {{month}} installment changed from {{before}} to {{amount}} SAR. {{to}} takes the difference.",
+    "PAYOUT_SET_IN_RUN": "How it is paid out changed: with the payroll run.",
+    "PAYOUT_SET_OUTSIDE": "How it is paid out changed: by hand, outside the system.",
+    "PAYOUT_UNDONE": "The payment record of the {{month}} salary, which paid this loan ({{amount}} SAR), was undone. The loan waits for its payout again.",
     "OTHER": "Another change to the loan was recorded."
   },
   "correct": {
@@ -502,7 +558,7 @@
         "own": "Without your consent the loan gets no final approval and is not paid out. It is your decision."
       },
       "AWAITING_PAYOUT": {
-        "staff": "Without it the payout cannot be recorded. The employee answers from their own account. Without an account, attach a paper they signed to agree to this deduction.",
+        "staff": "Without it the loan is not paid out, by hand or with a payroll run. The employee answers from their own account. Without an account, attach a paper they signed to agree to this deduction.",
         "own": "Without your consent the loan is not paid out. It is your decision."
       },
       "REPAYING": {
@@ -546,7 +602,7 @@
         "own": "The loan is not approved or paid out with these amounts. If you still need it, a new request with a smaller installment is needed."
       },
       "AWAITING_PAYOUT": {
-        "staff": "The payout cannot be recorded with these amounts, and a paper attached now does not change that. The loan is cancelled, then a new request with a smaller installment is sent.",
+        "staff": "The loan is not paid out with these amounts, by hand or with a payroll run, and a paper attached now does not change that. The loan is cancelled, then a new request with a smaller installment is sent.",
         "own": "The loan is not paid out with these amounts. If you still need it, a new request with a smaller installment is needed."
       },
       "REPAYING": {
@@ -677,7 +733,7 @@
     "emptyTitle": "No consent is missing",
     "empty": "Every approved loan is inside the limit or has the employee's consent.",
     "open": "Left to repay on this loan: SAR {{amount}}",
-    "payoutStopped": "Its payout cannot be recorded before the consent.",
+    "payoutStopped": "The loan is not paid out before the consent.",
     "noAnswer": "No answer yet",
     "saidNo": "Said no",
     "openLoan": "Open the loan"

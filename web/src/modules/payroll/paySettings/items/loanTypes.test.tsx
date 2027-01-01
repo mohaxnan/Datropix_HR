@@ -77,8 +77,8 @@ describe('a new type', () => {
     expect(way(form, /داخل مسير الرواتب/)).toBeDisabled();
     expect(way(form, /صرف يدوي/)).not.toBeChecked();
     // Before the two ways, so that a phone shows it above "Add".
-    expect(form.getByText(/لا يُطبَّق بعد/).compareDocumentPosition(way(form, /داخل مسير/))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(form.getByText(/لا يُطبَّق بعد: كل السلف ما زالت تُصرف يدويًا/)).toBeInTheDocument();
+    expect(form.getByText(/يسري اختيارك على السلف التي تُطلب بعد حفظه/).compareDocumentPosition(way(form, /داخل مسير/))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(form.getByText(/يسري اختيارك على السلف التي تُطلب بعد حفظه/)).toBeInTheDocument();
     await user.click(form.getByRole('button', { name: 'إضافة' }));
     expect(form.getAllByText('هذا الحقل مطلوب.')).toHaveLength(2);
     await waitFor(() => expect(form.getByRole('textbox', { name: /الاسم بالإنجليزية/ })).toHaveFocus());
@@ -322,7 +322,7 @@ describe('the wage of the cap', () => {
     expect(await screen.findByRole('combobox', { name: 'Worked out from' })).toHaveDisplayValue('Full wage');
     await user.click(await screen.findByRole('button', { name: 'Add a loan type' }));
     const form = await dialog('Add a loan type');
-    expect(form.getByText(/not used yet: every loan is still paid by hand/)).toBeInTheDocument();
+    expect(form.getByText(/Your choice holds for loans asked for after it is saved/)).toBeInTheDocument();
     expect(form.getByRole('button', { name: 'Set as default: By hand, outside the system' })).toBeInTheDocument();
   });
 });

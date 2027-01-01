@@ -114,7 +114,7 @@ export function usePaymentSave({ items, onSaved, onReread, onClose }: Pick<Payme
   };
 }
 
-const NAMED: ReadonlySet<string> = new Set(['OWN_SALARY', 'NOTHING_TO_PAY', 'NOT_IN_RUN', 'DUPLICATE', 'RECEIPT_RECORDED', 'ALREADY_RECEIVED', 'SHEET_BEFORE_DENIAL', 'LEAVES_BEFORE']);
+const NAMED: ReadonlySet<string> = new Set(['OWN_SALARY', 'NOTHING_TO_PAY', 'NOT_IN_RUN', 'DUPLICATE', 'RECEIPT_RECORDED', 'LOAN_REPAID', 'ALREADY_RECEIVED', 'SHEET_BEFORE_DENIAL', 'LEAVES_BEFORE']);
 
 /** Why nothing was saved: person by person, with what is true now. */
 export function Refusals({ save, nameOf }: { save: ReturnType<typeof usePaymentSave>; nameOf: NameOf }) {

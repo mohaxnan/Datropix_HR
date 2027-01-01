@@ -61,6 +61,7 @@ pub(crate) fn module(state: &AppState) -> Payroll {
         Arc::new(leave::calendar::LeaveCalendar),
         state.keyring.clone(),
     )
+    .with_leavers(Arc::new(eos::leavers::KnownLeavers))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

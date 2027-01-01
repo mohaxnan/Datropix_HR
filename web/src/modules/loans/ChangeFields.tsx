@@ -16,18 +16,26 @@ export function Choice<K extends string>({
 }: {
   label: string;
   name: string;
-  options: ReadonlyArray<{ key: K; label: string }>;
+  options: ReadonlyArray<{ key: K; label: string; /** What it means, under it. */ about?: string }>;
   value: K;
   onChange: (key: K) => void;
 }) {
+  const id = useId();
   return (
     <fieldset className="flex flex-col gap-1">
       <legend className="mb-1 text-sm font-medium">{label}</legend>
       {options.map((option) => (
-        <label key={option.key} className="flex min-h-(--control-height) items-center gap-2 text-sm">
-          <input type="radio" name={name} className="size-4 accent-primary" checked={value === option.key} onChange={() => onChange(option.key)} />
-          {option.label}
-        </label>
+        <div key={option.key}>
+          <label className="flex min-h-(--control-height) items-center gap-2 text-sm max-md:min-h-11">
+            <input type="radio" name={name} className="size-4 accent-primary" aria-describedby={option.about ? `${id}-${option.key}` : undefined} checked={value === option.key} onChange={() => onChange(option.key)} />
+            {option.label}
+          </label>
+          {option.about ? (
+            <p id={`${id}-${option.key}`} className="ps-6 text-sm text-muted-foreground">
+              {option.about}
+            </p>
+          ) : null}
+        </div>
       ))}
     </fieldset>
   );

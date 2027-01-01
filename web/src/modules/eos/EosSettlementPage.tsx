@@ -17,7 +17,7 @@ import { eosApi } from './eosApi';
 import {
   type CalculatorErrors,
   exitLinesOf,
-  isBothLinesUnconfirmed,
+  isBothLinesUnconfirmed, isLoanPayoutInPayroll,
   isConfirmationOutdated,
   isCustodyOutstanding,
   settlementActions,
@@ -66,6 +66,7 @@ function SettlementView({
   const [dialog, setDialog] = useState<'terms' | 'cancel' | null>(null);
   const [custodyBlocked, setCustodyBlocked] = useState(false);
   const [confirmationOutdated, setConfirmationOutdated] = useState(false);
+  const [loanBlocked, setLoanBlocked] = useState(false);
   const custodyHeading = useRef<HTMLHeadingElement | null>(null);
   // The exit lines (T-0152 S2): why sending stopped, a change not saved yet, and what the last save changed.
   const [exitBlocked, setExitBlocked] = useState<'unsaved' | 'bothRefused' | null>(null);
@@ -114,6 +115,7 @@ function SettlementView({
     setFailure(null);
     setCustodyBlocked(false);
     setConfirmationOutdated(false);
+    setLoanBlocked(false);
     const outcome = await callApi(() => eosApi.submit(client, s.id));
     if (outcome.ok) {
       setBusy(false);
@@ -133,6 +135,10 @@ function SettlementView({
     setBusy(false);
     if (isConfirmationOutdated(outcome.failure)) {
       setConfirmationOutdated(true);
+      return;
+    }
+    if (isLoanPayoutInPayroll(outcome.failure)) {
+      setLoanBlocked(true);
       return;
     }
     if (isBothLinesUnconfirmed(outcome.failure)) {
@@ -190,6 +196,11 @@ function SettlementView({
         {confirmationOutdated ? (
           <InlineMessage tone="danger" role="alert">
             {t('detail.confirmationOutdated')}
+          </InlineMessage>
+        ) : null}
+        {loanBlocked ? (
+          <InlineMessage tone="danger" role="alert">
+            {t('warning.LOAN_PAYOUT_IN_PAYROLL')}
           </InlineMessage>
         ) : null}
         {exitBlocked ? (

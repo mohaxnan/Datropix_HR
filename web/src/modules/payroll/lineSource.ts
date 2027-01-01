@@ -17,6 +17,7 @@ const BY_CODE: Readonly<Record<string, LineSource>> = {
   LOAN_INSTALLMENT: 'loan',
   SALARY_ADVANCE: 'loan',
   ADVANCE_RECOVERY: 'loan',
+  LOAN_PAYOUT: 'loan',
   DISCIPLINARY_DEDUCTION: 'penalty',
   SUSPENSION_UNPAID: 'penalty',
   DISCIPLINARY_REFUND: 'penalty',
@@ -50,6 +51,8 @@ export function lineSource(line: Line, entries: readonly RunEntry[], facts?: Pay
   // One line per earlier month, with the month in its code and its name (P7 of the card).
   if (line.code.startsWith('ATTENDANCE_DIFFERENCE')) return 'difference';
   if (line.code === 'CORRECTION_ADDED' || line.code === 'CORRECTION_DEDUCTED') return 'correction';
+  // It has the name of the type of loan, and nobody typed it.
+  if (line.code === 'LOAN_PAYOUT') return 'loan';
   // First: an advance taken back by hand has the code of the loans module.
   if (entriesOfLine(line, entries).length > 0 || ENTERED.has(line.code) || line.name_ar) return 'entered';
   return BY_CODE[line.code] ?? 'component';

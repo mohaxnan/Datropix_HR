@@ -39,6 +39,12 @@ pub enum LoanEventKind {
     SkipUndone,
     /// The amount of one month; the last installment took the difference.
     AmountChanged,
+    /// From now on it is paid with his next payroll run (T-0279 S5).
+    PayoutSetInRun,
+    /// From now on it is paid by hand.
+    PayoutSetOutside,
+    /// The payment of the salary it was paid with was taken back: it waits again.
+    PayoutUndone,
 }
 
 impl LoanEventKind {
@@ -57,6 +63,9 @@ impl LoanEventKind {
             "MONTH_SKIPPED" => Some(LoanEventKind::MonthSkipped),
             "SKIP_UNDONE" => Some(LoanEventKind::SkipUndone),
             "AMOUNT_CHANGED" => Some(LoanEventKind::AmountChanged),
+            "PAYOUT_SET_IN_RUN" => Some(LoanEventKind::PayoutSetInRun),
+            "PAYOUT_SET_OUTSIDE" => Some(LoanEventKind::PayoutSetOutside),
+            "PAYOUT_UNDONE" => Some(LoanEventKind::PayoutUndone),
             _ => None,
         }
     }

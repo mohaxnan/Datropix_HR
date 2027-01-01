@@ -9,8 +9,8 @@
 //!
 //! **Off.** Nobody can ask for it any more (409 [`TYPE_STOPPED`]). A request that was sent and a running loan go on.
 //!
-//! **Payout.** The ways are stored and nothing reads them yet: every loan waits for its recorded payment
-//! ([`crate::lifecycle::disburse`]) until T-0279 S5.
+//! **Payout.** A new loan starts with the default way of its type and can change to another allowed one until it is paid
+//! ([`crate::run_payout`]). A change of the type changes no loan that was asked for before.
 //!
 //! Rights: change as the loan policy (`loans.loan.manage` or `platform.settings.update`). Everybody who may ask for a loan or see
 //! one reads the list. Every change is audited.
@@ -48,21 +48,21 @@ const MAX_DESCRIPTION: usize = 500;
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum LoanPayoutWay {
-    /// Added to his next payroll run.
+    /// With his next payroll run: an addition on the payslip, paid when the salary is (T-0279 S5).
     InRun,
     /// By hand outside the system, and recorded here.
     Outside,
 }
 
 impl LoanPayoutWay {
-    const fn db_value(self) -> &'static str {
+    pub(crate) const fn db_value(self) -> &'static str {
         match self {
             LoanPayoutWay::InRun => "IN_RUN",
             LoanPayoutWay::Outside => "OUTSIDE",
         }
     }
 
-    fn from_db(value: &str) -> Option<Self> {
+    pub(crate) fn from_db(value: &str) -> Option<Self> {
         [LoanPayoutWay::InRun, LoanPayoutWay::Outside]
             .into_iter()
             .find(|way| way.db_value() == value)
@@ -95,9 +95,9 @@ pub struct LoanType {
     pub stopped_at: Option<Timestamp>,
     /// A request with it is taken: it is not off, and not an ADVANCE while `loans.advance_enabled` is off.
     pub offered: bool,
-    /// The allowed ways, at least one: IN_RUN before OUTSIDE. Stored only, no effect yet.
+    /// The allowed ways, at least one: IN_RUN before OUTSIDE.
     pub payout_ways: Vec<LoanPayoutWay>,
-    /// One of `payout_ways`. Stored only, no effect yet.
+    /// One of `payout_ways`: how a new loan of this type is paid out, until somebody changes it on the loan.
     pub default_payout: LoanPayoutWay,
     /// Sent back as `expected_version`.
     pub version: i32,
@@ -208,8 +208,8 @@ pub(crate) async fn chosen(tx: &mut TenantTx, input: &LoanInput) -> Result<Uuid,
     Ok(id)
 }
 
-/// The type of each of `loans`.
-pub(crate) async fn of_loans(
+/// The type of each of `loans`, by the names it has now.
+pub async fn of_loans(
     tx: &mut TenantTx,
     loans: &[Uuid],
 ) -> Result<HashMap<Uuid, LoanTypeRef>, AppError> {
@@ -241,12 +241,32 @@ pub(crate) async fn of_loans(
         .collect())
 }
 
-/// Puts the type on `loans`.
+/// Puts the type on `loans`, and the ways it allows.
 pub(crate) async fn fill(tx: &mut TenantTx, loans: &mut [Loan]) -> Result<(), AppError> {
     let ids: Vec<Uuid> = loans.iter().map(|loan| loan.id).collect();
     let mut types = of_loans(tx, &ids).await?;
+    let used: Vec<Uuid> = types.values().map(|one| one.id).collect();
+    let ways: Vec<(Uuid, bool, bool)> = sqlx::query_as(
+        "SELECT id, pays_in_run, pays_outside FROM loan_types WHERE tenant_id = $1 AND id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&used)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the payout ways of types"))?;
     for loan in loans {
         loan.loan_type = types.remove(&loan.id);
+        let of_type = loan.loan_type.as_ref().map(|one| one.id);
+        let allowed = ways.iter().find(|(id, ..)| Some(*id) == of_type);
+        let (in_run, outside) = allowed.map_or((false, false), |way| (way.1, way.2));
+        let allows = |way| match way {
+            LoanPayoutWay::InRun => in_run,
+            LoanPayoutWay::Outside => outside,
+        };
+        loan.payout_ways = [LoanPayoutWay::InRun, LoanPayoutWay::Outside]
+            .into_iter()
+            .filter(|way| allows(*way) || *way == loan.payout_way)
+            .collect();
     }
     Ok(())
 }

@@ -46,6 +46,7 @@ fn payroll_module(state: &AppState) -> Payroll {
         Arc::new(leave::calendar::LeaveCalendar),
         None,
     )
+    .with_leavers(Arc::new(eos::leavers::KnownLeavers))
 }
 
 /// A payslip PDF as an attachment, never cached.

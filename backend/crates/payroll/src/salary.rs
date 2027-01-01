@@ -403,6 +403,8 @@ pub async fn change(
             open: true,
             sent: false,
             trial: false,
+            // Only its month counts here.
+            bank_file: false,
         })
         .collect();
     LockedMonths

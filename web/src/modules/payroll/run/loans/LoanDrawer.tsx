@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { InlineMessage, focusRingClasses } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
+import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import type { Loan } from '@/modules/loans/loanTypes';
@@ -22,7 +23,7 @@ import { type FirstChange, LoanDetails } from './LoanDetails';
 import { OriginalRequest } from './OriginalRequest';
 import { loanTotal } from './loanItems';
 import { keyOf } from './loanPlan';
-import { isOver, isRunning, loanInRun, putOff, readLoans } from './runLoans';
+import { inTrial, isOver, isRunning, loanInRun, paysOut, putOff, readLoans } from './runLoans';
 import { useLoanTitle } from './useLoanTitle';
 
 /** How one loan is opened: its first tab, and a change of this month that was asked for on its card. */
@@ -68,6 +69,7 @@ export function LoanDrawer({
   const loans = state.status === 'ready' ? state.data.filter((loan) => loan.employee_id === person.id) : [];
   const running = loans.filter((loan) => isRunning(loan, run));
   const over = loans.filter((loan) => isOver(loan) && !running.includes(loan));
+  const payouts = loans.filter((loan) => paysOut(loan, run, payslip));
   const total = loanTotal(payslip);
   const titleOf = useLoanTitle(running);
   // Until it is known whose loan it is, nothing is offered: nobody changes his own.
@@ -91,7 +93,7 @@ export function LoanDrawer({
       {month.loansOpen && run.needs_recalculation ? <InlineMessage tone="warning">{t('runLoans.outdated')}</InlineMessage> : null}
       {state.status === 'loading' ? <LoadingState lines={6} /> : null}
       {state.status === 'failed' ? <ApiFailureState failure={state.failure} onRetry={reload} /> : null}
-      {state.status === 'ready' && running.length + over.length === 0 ? <EmptyState icon={WalletIcon} title={t('runLoans.none')} description={t('runLoans.noneHint')} /> : null}
+      {state.status === 'ready' && running.length + over.length + payouts.length === 0 ? <EmptyState icon={WalletIcon} title={t('runLoans.none')} description={t('runLoans.noneHint')} /> : null}
       {me.state.status === 'failed' && month.loansOpen && can(PERMISSION.loansManage) && running.length > 0 ? (
         <InlineMessage tone="warning">
           <p>{t('runLoans.meFailed')}</p>
@@ -102,6 +104,7 @@ export function LoanDrawer({
       ) : null}
       {own && month.loansOpen && can(PERMISSION.loansManage) && running.length > 0 ? <InlineMessage>{tLoans('refused.OWN_LOAN')}</InlineMessage> : null}
       {month.loansOpen && !can(PERMISSION.loansManage) && running.length > 0 ? <InlineMessage>{t('runLoans.noRight')}</InlineMessage> : null}
+      {payouts.length > 0 ? <Payouts loans={payouts} run={run} payslip={payslip} onOpen={(id) => setOpened({ id, tab: 'info', first: null })} /> : null}
       {running.map((loan) => (
         <LoanCard key={loan.id} loan={loan} title={titleOf(loan)} putOff={putOff(loan, run, payslip)} month={month} own={own} editable={editable && loan.stage === 'REPAYING'} onOpen={(tab, first) => setOpened({ id: loan.id, tab, first: first ?? null })} />
       ))}
@@ -152,6 +155,45 @@ export function LoanDrawer({
         />
       ) : null}
     </SideDrawer>
+  );
+}
+
+/** Loans this run pays to the employee, and those that wait for a run: money for him, never a part of what is taken. */
+function Payouts({ loans, run, payslip, onOpen }: { loans: readonly Loan[]; run: RunMonth['run']; payslip: Payslip; onOpen: (id: string) => void }) {
+  const { t } = usePayrollTranslation();
+  const typeName = useLoanTypeName();
+  const dates = useDateFormatters();
+  const heading = useId();
+  return (
+    <section aria-labelledby={heading} className="rounded-card border border-border px-4 py-3.5 text-sm">
+      <h3 id={heading} className="text-base font-semibold">
+        {t('runLoans.payout.title')}
+      </h3>
+      <ul className="divide-y divide-border">
+        {loans.map((loan) => (
+          <li key={loan.id} data-payout={loan.id} className="py-2.5 last:pb-0">
+            <div className="flex items-center justify-between gap-3">
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                aria-label={t('runLoans.detailsOf', { name: typeName(loan) })}
+                className={cn('inline-flex min-h-8 cursor-pointer items-center gap-2 rounded-input text-start hover:bg-accent max-md:min-h-11', focusRingClasses)}
+                onClick={() => onOpen(loan.id)}
+              >
+                <InfoIcon className="size-5 shrink-0" aria-hidden="true" />
+                {typeName(loan)}
+              </button>
+              <span className="font-semibold">
+                <Sar halalas={loan.principal} unit />
+              </span>
+            </div>
+            <p className="mt-1 text-muted-foreground">
+              {inTrial(loan, run, payslip) ? t('runLoans.payout.trial') : loan.disbursement ? t('runLoans.payout.paid', { date: dates.civil(loan.disbursement.paid_on) }) : t(loan.payout_run_id === run.id ? 'runLoans.payout.inRun' : 'runLoans.payout.waits')}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

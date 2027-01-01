@@ -125,6 +125,10 @@ export function itemColumns(
   };
 }
 
+/** One item over several lines: with their name when all of them have the same, otherwise with the name of its code. */
+export const withName = <L extends NamedLine>(item: L, line: NamedLine): L => (item.name_ar === line.name_ar ? item : { ...item, name_ar: null, name_en: null });
+type NamedLine = Pick<PayLine, 'name_ar' | 'name_en'>;
+
 /** Every item that occurs in the payslips, each once, in the order of the run's `columns` (the others after them). */
 export function runItems(
   payslips: ReadonlyArray<Pick<Payslip, 'lines'>>,
@@ -132,7 +136,8 @@ export function runItems(
 ): RunItem[] {
   const items = new Map<string, RunItem>();
   for (const line of payslips.flatMap((payslip) => payslip.lines)) {
-    if (!items.has(itemKey(line))) items.set(itemKey(line), line);
+    const item = items.get(itemKey(line));
+    items.set(itemKey(line), item ? withName(item, line) : line);
   }
   const place = new Map(order.map((column, index) => [itemKey(column), index]));
   return [...items.entries()]
@@ -200,6 +205,7 @@ const MODULE_LINE_CODES = [
   'LOAN_INSTALLMENT',
   'SALARY_ADVANCE',
   'ADVANCE_RECOVERY',
+  'LOAN_PAYOUT',
   'DISCIPLINARY_DEDUCTION',
   'SUSPENSION_UNPAID',
   'DISCIPLINARY_REFUND',
@@ -301,6 +307,7 @@ const SAID_CLOSED: ReadonlySet<string> = new Set([
   'NET_NEGATIVE',
   'MANUAL_DEDUCTIONS_OVER_HALF_WAGE',
   'ATTENDANCE_DIFFERENCE_NEEDS_CONSENT',
+  'LOAN_PAYOUT_WAITS',
   'FORMULA_STOPPED',
 ]);
 export const warningKey = (code: string, open: boolean): string => `${!open && SAID_CLOSED.has(code) ? 'warningClosed' : 'warning'}.${code}`;
