@@ -464,13 +464,13 @@ INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, ove
 SELECT e.tenant_id, r.id, e.id, 'OVERTIME', 'OVERTIME', 60
 FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
 WHERE e.tenant_id = :'tenant'::uuid;
+INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount, payment_way)
+SELECT e.tenant_id, r.id, e.id, 'ADDITION', 'BONUS', 1000, 'OUTSIDE_RUN'
+FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
+WHERE e.tenant_id = :'tenant'::uuid;
 -- T-0280 S5 (migration 0141): a note of the payroll team on each of them.
 INSERT INTO payroll_run_notes (tenant_id, run_id, employee_id, body, created_by_membership_id)
 SELECT r.tenant_id, r.id, e.id, 'Synthetic note', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = r.tenant_id ORDER BY m.id LIMIT 1)
-FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
-WHERE e.tenant_id = :'tenant'::uuid;
-INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount, payment_way)
-SELECT e.tenant_id, r.id, e.id, 'ADDITION', 'BONUS', 1000, 'OUTSIDE_RUN'
 FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
 WHERE e.tenant_id = :'tenant'::uuid;
 INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, gosi_regime, days_in_period, employed_days,
