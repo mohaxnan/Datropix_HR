@@ -5551,6 +5551,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/trip-cities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTripCities"];
+        put?: never;
+        post: operations["createTripCity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/trip-policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTripPolicies"];
+        put?: never;
+        post: operations["createTripPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/trip-policies/{policy_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getTripPolicy"];
+        put: operations["replaceTripPolicy"];
+        post?: never;
+        delete: operations["deleteTripPolicy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/trip-policies/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTripPolicyCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/underpaid-sick-leave": {
         parameters: {
             query?: never;
@@ -27026,6 +27090,148 @@ export interface components {
          * @enum {string}
          */
         TransportState: "UNTESTED" | "OK" | "AUTH_FAILED" | "UNREACHABLE";
+        /** @description Somebody who can be chosen for a trip policy, or who has another one. */
+        TripCandidate: {
+            /** @description false: he left, and is listed because the policy has him. */
+            active: boolean;
+            employee: components["schemas"]["EmployeeRef"];
+            job_title_ar: string | null;
+            job_title_en: string | null;
+            other_policy: components["schemas"]["TripPolicyRef"] | null;
+        };
+        /** @description What the whole list, without any filter, can be filtered by; each only when somebody has it. */
+        TripCandidateOptions: {
+            grades: components["schemas"]["TripFilterOption"][];
+            legal_entities: components["schemas"]["TripFilterOption"][];
+            org_units: components["schemas"]["TripFilterOption"][];
+            positions: components["schemas"]["TripFilterOption"][];
+            work_locations: components["schemas"]["TripFilterOption"][];
+        };
+        TripCandidatePage: {
+            /** @description By employee number. */
+            items: components["schemas"]["TripCandidate"][];
+            options: components["schemas"]["TripCandidateOptions"];
+            page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description How many match, on all pages.
+             */
+            total: number;
+        };
+        /** @description A city a trip policy can name. */
+        TripCity: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        TripCityInput: {
+            /** @description 1 to 100 characters; once per company, in any spelling. */
+            name: string;
+        };
+        TripCityList: {
+            /** @description By name. */
+            items: components["schemas"]["TripCity"][];
+        };
+        /** @description What a policy pays for a trip to one city. */
+        TripDestination: {
+            accommodation: components["schemas"]["Money"];
+            /** Format: uuid */
+            city_id: string;
+            city_name: string;
+            food: components["schemas"]["Money"];
+            /** @description The three amounts added; not multiplied by days. */
+            total: components["schemas"]["Money"];
+            transport: components["schemas"]["Money"];
+            /** Format: int32 */
+            travel_days: number;
+        };
+        TripDestinationInput: {
+            /** @description Each amount: 0 to 10,000,000 SAR. */
+            accommodation: components["schemas"]["Money"];
+            /**
+             * Format: uuid
+             * @description A city of the company, once per policy.
+             */
+            city_id: string;
+            food: components["schemas"]["Money"];
+            transport: components["schemas"]["Money"];
+            /**
+             * Format: int32
+             * @description 0 to 365.
+             */
+            travel_days: number;
+        };
+        /** @description Something the list can be filtered by. */
+        TripFilterOption: {
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+        };
+        /** @description A business trip policy (T-0283). Stored only: nothing pays from it yet. */
+        TripPolicy: {
+            /** @description In the order they were saved. */
+            destinations: components["schemas"]["TripDestination"][];
+            /** @description By employee number. */
+            employees: components["schemas"]["TripPolicyEmployee"][];
+            /** Format: uuid */
+            id: string;
+            name: string;
+            stay_basis: components["schemas"]["TripStayBasis"];
+            /**
+             * Format: int32
+             * @description Of the policy with its destinations and employees; sent back as `expected_version`.
+             */
+            version: number;
+        };
+        /** @description An employee of a trip policy. */
+        TripPolicyEmployee: {
+            /** @description false: he left the company. He stays here until he is taken out. */
+            active: boolean;
+            employee: components["schemas"]["EmployeeRef"];
+        };
+        /** @description A whole trip policy, as it is to be from now on. */
+        TripPolicyInput: {
+            /** @description At most 200; may be empty. */
+            destinations: components["schemas"]["TripDestinationInput"][];
+            /** @description Everybody who has this policy, at most 10,000; may be empty. Nobody who has another trip policy. */
+            employee_ids: string[];
+            /** @description 1 to 100 characters; once per company, in any spelling. */
+            name: string;
+            stay_basis: components["schemas"]["TripStayBasis"];
+        };
+        TripPolicyList: {
+            /** @description Oldest first. */
+            items: components["schemas"]["TripPolicy"][];
+            /** @description The caller may add, change and delete them, and add cities. */
+            may_change: boolean;
+        };
+        /** @description The name of a trip policy. */
+        TripPolicyRef: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        /** @description A whole trip policy in place of the one that was read. */
+        TripPolicyUpdate: {
+            /** @description At most 200; may be empty. Whatever is not in the list is removed. */
+            destinations: components["schemas"]["TripDestinationInput"][];
+            /** @description Everybody who has this policy, at most 10,000; may be empty. Nobody who has another trip policy. */
+            employee_ids: string[];
+            /**
+             * Format: int32
+             * @description The `version` the caller read.
+             */
+            expected_version: number;
+            /** @description 1 to 100 characters; once per company, in any spelling. */
+            name: string;
+            stay_basis: components["schemas"]["TripStayBasis"];
+        };
+        /**
+         * @description How the days of stay of a trip are counted. PER_DAY: as many as the trip has. PER_NIGHT: one less.
+         * @enum {string}
+         */
+        TripStayBasis: "PER_DAY" | "PER_NIGHT";
         /**
          * @description DRAFT (admins only) → PUBLISHED. A stopped type is `enabled = false`.
          * @enum {string}
@@ -40813,6 +41019,272 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTripCities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cities a trip policy can name, by name. Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripCityList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createTripCity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripCityInput"];
+            };
+        };
+        responses: {
+            /** @description The new city; it stays for every policy of the company. 400 `name` REQUIRED, TOO_LONG, INVALID_VALUE; 409 `name` NAME_TAKEN, in any spelling. Needs payroll.component.manage. Audited. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripCity"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTripPolicies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The business trip policies of the company with their destinations and employees (T-0283). Stored only: nothing pays from them yet. Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripPolicyList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createTripPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripPolicyInput"];
+            };
+        };
+        responses: {
+            /** @description The new policy. An employee has one trip policy at most. 400 `name` REQUIRED, TOO_LONG, INVALID_VALUE; `destinations`, `employee_ids` TOO_MANY; `destinations[n].city_id` DUPLICATE, NOT_FOUND; `destinations[n].travel_days`, `.accommodation`, `.transport`, `.food` OUT_OF_RANGE; `employee_ids[n]` DUPLICATE, NOT_FOUND (no active employee of the company). 409 `name` NAME_TAKEN; `employee_ids[n]` IN_OTHER_POLICY (the list of policies says which). Needs payroll.component.manage. Audited. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripPolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTripPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                policy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One trip policy. 404 unknown policy. Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripPolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    replaceTripPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                policy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripPolicyUpdate"];
+            };
+        };
+        responses: {
+            /** @description The policy after the change; the whole policy is replaced, its destinations and employees included. Somebody who left the company and has the policy may stay in it. 404 unknown policy; 409 `expected_version` STALE_VERSION; else as createTripPolicy. Needs payroll.component.manage. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripPolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteTripPolicy: {
+        parameters: {
+            query: {
+                /** @description The `version` that was read. */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                policy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. Its employees are free for another policy; the cities stay. 404 unknown policy; 409 `expected_version` STALE_VERSION. Needs payroll.component.manage. Audited. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTripPolicyCandidates: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                grade_id?: string;
+                legal_entity_id?: string;
+                /** @description Items per page (1-200, default 50). */
+                limit?: number;
+                /** @description Exactly this unit, without the units below it. */
+                org_unit_id?: string;
+                /** @description The policy that is being changed: its own employees can be chosen, also those who left. Left out: a new policy. */
+                policy_id?: string;
+                position_id?: string;
+                /** @description Part of the name or the employee number, at most 100 characters. */
+                q?: string;
+                work_location_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Who can be chosen for a trip policy: the active employees by name, number and job title, and what the list can be filtered by. Whoever has another trip policy is listed with its name and cannot be chosen. 404 unknown `policy_id`; 400 `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). Needs payroll.component.manage. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripCandidatePage"];
                 };
             };
             /** @description Any error, in the standard error format. */
