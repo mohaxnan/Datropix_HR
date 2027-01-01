@@ -2272,6 +2272,16 @@ pub(crate) async fn calculate_up_to(
         trial: run.is_trial,
     };
     let mut payouts = loans::run_payout::for_run(tx, paying, &ids, module.today()).await?;
+    // Read after the loans are locked, so an exit that is confirmed at this moment is either seen here or takes the loan off.
+    let with_loan: Vec<Uuid> = payouts.keys().copied().collect();
+    let leaving = match &module.leavers {
+        _ if with_loan.is_empty() => HashSet::new(),
+        Some(leavers) => leavers.among(tx, &with_loan).await?,
+        None => {
+            tracing::error!("payroll does not know who leaves: no loan is paid out with this run");
+            with_loan.into_iter().collect()
+        }
+    };
     let mut paid_out: Vec<Uuid> = Vec::new();
 
     // Loan / advance installments due in (or before) this month, within the budget: held by this
@@ -2445,10 +2455,15 @@ pub(crate) async fn calculate_up_to(
                     warnings.extend(crate::holds::withhold(*order, own, &mut result, decision));
                 }
                 // Last: every limit, share and hold above is counted without the loan. It waits while he leaves, while his
-                // consent is missing, and while it would only fill a salary below zero.
+                // consent is missing, and while it would only fill a salary below zero. What a sent run carries stays on it
+                // when it is known since that he leaves; what the exported bank file had stays in any case.
                 let gets_it = result.net >= 0 && employee.end_date.is_none();
+                let known_to_leave = leaving.contains(&employee.id);
+                let exported = run.wps_exported_at.is_some();
                 for payout in payouts {
-                    if !gets_it || payout.needs_consent {
+                    let may_be_paid = payout.carried && exported;
+                    let leaver = known_to_leave && !(payout.carried && basis.sent_at.is_some());
+                    if !may_be_paid && (!gets_it || leaver || payout.needs_consent) {
                         if !warnings.contains(&LOAN_PAYOUT_WAITS) {
                             warnings.push(LOAN_PAYOUT_WAITS);
                         }
@@ -2514,7 +2529,7 @@ pub(crate) async fn calculate_up_to(
         .map_err(query_failed("insert payslip"))?;
     }
     if !run.is_trial {
-        loans::run_payout::hold(tx, run_id, &paid_out).await?;
+        loans::run_payout::hold(tx, run_id, &paid_out, run.wps_exported_at.is_some()).await?;
     }
     crate::exclusions::store(tx, &run).await?;
     sqlx::query(

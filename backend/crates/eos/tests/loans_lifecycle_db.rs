@@ -202,13 +202,15 @@ async fn world() -> World {
     ));
     World {
         loans: Loans::new(db.app_user().clone(), clock.clone())
-            .with_payroll_months(Arc::new(payroll::time_locks::LockedMonths)),
+            .with_payroll_months(Arc::new(payroll::time_locks::LockedMonths))
+            .with_leavers(Arc::new(eos::leavers::KnownLeavers)),
         payroll: Payroll::new(
             db.app_user().clone(),
             clock,
             Arc::new(leave::calendar::LeaveCalendar),
             None,
-        ),
+        )
+        .with_leavers(Arc::new(eos::leavers::KnownLeavers)),
         db,
         tenant,
         owner,

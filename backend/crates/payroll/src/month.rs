@@ -37,7 +37,7 @@ use crate::payslips::{Payslip, payslips_of};
 use crate::runs::{PayrollRun, RunStatus, calculate_in, insert_run, lock_status, run_of_month};
 use crate::sending::{PayrollSendingStopCode, SAUDI, Stop, stops_of};
 use crate::wps::{SkipReason, skip_reasons};
-use crate::{Payroll, RUN_LOCK, RUN_MANAGE, RUN_READ, invalid};
+use crate::{Payroll, RUN_LOCK, RUN_MANAGE, RUN_READ, invalid, query_failed};
 use people::payroll_details::SalaryDestination;
 
 /// The calculation's warning for deductions above the pay; here it is also why nothing is paid.
@@ -191,7 +191,14 @@ pub async fn check(
             .or_default()
             .push(request.reason);
     }
-    for (employee, loan) in loans::payroll::due_not_paid_out(&mut tx, &ids, from).await? {
+    let unpaid = loans::payroll::due_not_paid_out(&mut tx, &ids, from).await?;
+    let carriers: Vec<Uuid> = unpaid.iter().filter_map(|row| row.2).collect();
+    let locked = locked_before(&mut tx, &carriers, from).await?;
+    for (employee, loan, run) in unpaid {
+        // A run that is not locked yet, or the run of this month, still pays it out.
+        if run.is_some_and(|run| !locked.contains(&run)) {
+            continue;
+        }
         let mut reason = changes("LOAN_NOT_PAID_OUT", PayrollCheckPlace::Loan);
         reason.record_id = Some(loan);
         found.entry(employee).or_default().push(reason);
@@ -779,6 +786,26 @@ pub(crate) fn steps_of(
             }
         })
         .collect()
+}
+
+/// Those of `runs` that are locked and stand in a month before `from`: what they carry is only missing its payment.
+async fn locked_before(
+    tx: &mut TenantTx,
+    runs: &[Uuid],
+    from: NaiveDate,
+) -> Result<Vec<Uuid>, AppError> {
+    if runs.is_empty() {
+        return Ok(Vec::new());
+    }
+    sqlx::query_scalar(
+        "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND id = ANY($2) AND status = 'LOCKED' AND period_start < $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(runs)
+    .bind(from)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the locked runs that pay loans out"))
 }
 
 #[cfg(test)]

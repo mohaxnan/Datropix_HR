@@ -2219,3 +2219,5 @@
   elsewhere sends it back. (4) Undoing a payment must ask the loans first: repaid = refused. (5) Approval facts are frozen, so a value that may change while a
   request waits does not belong in them. (6) A run that was ever sent cannot be skipped, and nobody is moved to another group in a month with a run, a trial one
   included: order a test accordingly. NEXT: the web part (way control, line, warning, three events, refusals).
+  Review of #1004: "he leaves" is known long before `employees.end_date` (set only by the deactivation): an exit case or a settlement says it first. A fact of an upper module reaches a
+  lower one through a port that fails closed (`payroll::Leavers`: without it no loan is paid out with a run).

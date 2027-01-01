@@ -282,7 +282,8 @@ pub struct ExitCase {
     pub cancel_note: Option<String>,
     /// NO_CONTRACT, MONTHLY_PAY_ASSUMED, JOB_SEARCH_DAY, NOTICE_PAY_OWED, NOTICE_OWED_BY_EMPLOYEE,
     /// RELEASED_BY_CONSENT, NOTICE_AND_COMPENSATION_BOTH, OBJECTION_DATE_MISSING,
-    /// CONSENT_DATE_MISSING, ART87_CASE_MISSING, PAYMENT_OVERDUE, ONLY_ADMIN (more may come: show
+    /// CONSENT_DATE_MISSING, ART87_CASE_MISSING, PAYMENT_OVERDUE, ONLY_ADMIN, LOAN_PAYOUT_IN_PAYROLL (a sent or
+    /// locked run, or one whose bank file was exported, pays him a loan) (more may come: show
     /// an unknown code as it is).
     pub warnings: Vec<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -639,6 +640,11 @@ async fn view(
         && access::roles::is_only_active_owner(tx, membership).await?
     {
         warnings.push("ONLY_ADMIN".to_owned());
+    }
+    if stored.status == ExitCaseStatus::InProgress
+        && loans::run_payout::carried_for(tx, stored.employee_id).await?
+    {
+        warnings.push(crate::decision::LOAN_PAYOUT_IN_PAYROLL.to_owned());
     }
     let settlement = settlements::of_exit_case(tx, stored.id).await?;
     let (resignation_request_id, resignation_accepted_on) =
@@ -1469,6 +1475,15 @@ pub async fn confirm(
             ));
         }
     }
+    // No run pays him a loan from now on (T-0279 S5). The settlement is locked before his loans, as where it is decided.
+    settlements::lock_open_of(&mut tx, stored.employee_id).await?;
+    loans::run_payout::leaves(
+        &mut tx,
+        &payroll::time_locks::LockedMonths,
+        (&Actor::from_principal(&caller.principal), meta),
+        stored.employee_id,
+    )
+    .await?;
     let settlement_id = ensure_settlement(&mut tx, caller, meta, &stored).await?;
     sqlx::query(
         "UPDATE exit_cases SET status = 'IN_PROGRESS', confirmed_at = now(), version = version + 1 \

@@ -81,8 +81,8 @@
 
   From the review of #998 (q998-4): every new type starts with "in the run" as its default, stored while it had no effect. S5 must not switch
   these on silently: the company is asked, type by type or once, before the run pays anything. The note of the form goes with S5.
-  **Open, for claude-orch:** the build brief of S5 says instead that such a type works for new loans from this release on, and that is what is built: no loan of
-  before is switched, and nobody is asked. Asking the company first would be a small gate on `start_way`.
+  **Decided by claude-orch, 2027-01-01:** such a type works for new loans from this release on, without asking the company: no customer has stored types yet. No loan of
+  before is switched.
 
 The Owner approved the loan design on 2026-12-29. The private list holds it (rows K1–K8). The schedule shows the whole history of the loan, closed
 loans included (read only).
@@ -164,6 +164,13 @@ loans included (read only).
   - q1002-6 (review of the web part): the totals of the loans report are by kind and carry the word of the kind, also when the company renamed its
     type, while the rows show the type's name. Give the totals by type, or the name of the ready type with each kind.
 - What a settlement does to the schedule is our rule today (from the last instalment, or smaller ones). Compare it when it can be seen.
+
+Left open by the review of #1004 (S5), nothing built:
+- q1004-9: a run opened again after its bank file was exported keeps every loan it carries, also one added after the reopening, which the bank never saw.
+- q1004-10: HR cannot say "the bank did not pay it" for such a loan. Until then the only way out is to pay it with that run. If the person is no longer in that run,
+  the loan stays on it and his settlement cannot be sent.
+- Somebody who comes back under the same record after a confirmed settlement: no run pays him a loan, only by hand.
+- q1004-1, q1004-4 to q1004-7: the wording is with claude-orch; claude-backend got only the numbers.
 
 ## Evidence (filled by owner before moving to review/)
 S1 (server), PR #951, claude-backend. The boxes above stay open for the reviewer. Tests by name in `backend/crates/eos/tests/loan_months/mod.rs`
@@ -249,6 +256,21 @@ S5 (server), claude-backend, branch `task/T-0279-s5-loan-payout`, on #998. Tests
   `payroll_db`, `payslip_files_db`; contract check. Before that merge: the other tests of `loans_lifecycle_db`, the payroll suites from `attendance_reminder_db` to
   `pay_group_settings_db`, lint of the changed crates. The rest (`reopen_db` and later suites, permission matrix, isolation) only in CI (#1004): the disk was full.
 - Red in CI until the web has the texts of LOAN_PAYOUT and LOAN_PAYOUT_WAITS: two tests of `payrollModel.test.ts`; see `reports/issues/2027-01-01_loan-payout-web-texts.md`.
+- Review of #1004, server fixes (branch `task/T-0279-s5-leaver-fix`): **B1** no run pays a loan to who is known to leave (a confirmed exit case, a settlement that was sent or confirmed): payroll
+  asks through the port `payroll::Leavers` (`eos::leavers`), and the confirmation or the sending takes his unpaid loans off the open runs and sets them to "by hand". A sent or locked run keeps
+  its loan; the case and the settlement say LOAN_PAYOUT_IN_PAYROLL. **q1004-3** a run reopened after its bank file was exported keeps its loan (409 BANK_FILE_EXPORTED). **q1004-2** the month check
+  says LOAN_NOT_PAID_OUT for a loan on an earlier, locked run. Tests: `no_run_pays_a_loan_to_who_is_known_to_leave`, `no_run_pays_a_loan_once_the_settlement_is_sent`,
+  `a_sent_run_keeps_the_loan_of_a_leaver_and_hr_is_told`, `what_an_exported_bank_file_carries_is_not_paid_by_hand`, `an_exit_and_a_calculation_at_the_same_moment_leave_no_loan_on_the_run`.
+  Run on the Mac, all green: the whole loans and eos suites (91 loan tests, 11 of them on the payout), payroll unit tests, `month_db`, `month_order_db`, `payments_db`, `reopen_db`, permission
+  matrix, `loan_consent_api`, `me_api`, `payroll_details_api`, the static scan, lint of the five changed crates, contract check. Not run: the other payroll and isolation suites.
+  CI stays red until #999 (0131) is in main: the test of gapless migration numbers.
+- Second round, same branch. **B1b**: an exit case that is still a draft counts when the exit is decided: an approved resignation opened it or found it open, or a recorded END / NOT_RENEW of
+  a contract review opened it (final there; the api always opens the case with it). A draft HR opened itself does not. **q1004-11**: for who is known to leave "by hand" is always
+  allowed, and `payout_ways` says OUTSIDE to who may change the way (never to the employee himself). **q1004-8**: such a run keeps its loan also when the person is no longer in it
+  or has no contract. Tests: `no_run_pays_a_loan_after_an_approved_resignation`, `a_draft_case_counts_once_the_exit_is_decided`, and more steps in
+  `what_an_exported_bank_file_carries_is_not_paid_by_hand`.
+  Run on the Mac, green: the whole loans and eos suites, `month_db`, `reopen_db`, `payments_db`, lint of people, loans, payroll, eos, api and worker, the static scan, contract
+  check. Not run again after this round: the permission matrix and the people suites.
 
 ## Log
 - 2026-12-28 claude-orch: card created. Nothing built.
@@ -270,5 +292,7 @@ S5 (server), claude-backend, branch `task/T-0279-s5-loan-payout`, on #998. Tests
 - 2027-01-01 claude-web: S4 web built on #998: types of loan on the pay items page, the wage of the cap, the type in requests and on every loan; q998-2, -4, -6. Rows q998-1, -3, -5, -7 written down for claude-backend.
 - 2027-01-01 claude-web: review of #1002 fixed: q1002-1 to -5 (an advance held back by the policy, both halves of turning it on, the note above the ways of payout, the help of the chosen wage), pictures taken again. q1002-6 is a server part.
 - 2027-01-01 claude-backend: S5 built (server): a loan paid out with the payroll run, its way per loan, paid and taken back with the payment of the payslip.
+- 2027-01-01 claude-backend: review of #1004, B1, q1004-2 and q1004-3 fixed with tests; the question of q998-4 is decided.
+- 2027-01-01 claude-backend: B1b, q1004-8 and q1004-11 fixed with tests.
 - 2027-01-01 claude-web: S5 web built on the same branch: the way of payout on the loan (change, run and month, the reason when it cannot change), its column, amount and place among his loans in the run, the words of every refusal (also BANK_FILE_EXPORTED of the leaver fix), the settlement, the deletion of a run, the salary payment, and the note of the type form. Tests: `loans/payoutWay.test.tsx`, `payroll/run/loans/loanPayout.test.tsx`, one case each in `payments.test.tsx` and `eos.test.tsx`.
 - 2027-01-01 claude-web: web review of #1004 answered: B1 (the month the deduction starts) and w-1, -2, -3, -5 to -9; w-4 and w-10 are rows above. `reports/reviews/PR-1004_T-0279-s5-web_review.md`.

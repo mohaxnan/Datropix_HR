@@ -130,6 +130,7 @@ use attendance::{AbsenceCalendar, Attendance};
 use chrono::NaiveDate;
 use db::{Database, DbError, TenantTx};
 use kernel::{AppError, Clock, FieldError};
+pub use loans::Leavers;
 use secrets::Keyring;
 
 /// View payroll runs, payslips, comparisons, pay components and GOSI rates.
@@ -235,6 +236,8 @@ pub fn approval_type() -> BuiltinType {
 pub struct Payroll {
     pub attendance: Attendance,
     pub keyring: Option<Arc<Keyring>>,
+    /// Who is known to leave. Without it no run pays a loan out.
+    pub leavers: Option<Arc<dyn Leavers>>,
 }
 
 impl Payroll {
@@ -247,7 +250,14 @@ impl Payroll {
         Payroll {
             attendance: Attendance::new(database, clock, calendar),
             keyring,
+            leavers: None,
         }
+    }
+
+    /// With the port of the end of service: needed wherever a run is calculated.
+    pub fn with_leavers(mut self, leavers: Arc<dyn Leavers>) -> Self {
+        self.leavers = Some(leavers);
+        self
     }
 
     pub fn database(&self) -> &Database {
