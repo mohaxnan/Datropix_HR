@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
+use crate::entry_ways::EntryPaymentWay;
 use crate::runs::{
     ENTRY_CREATED, ENTRY_DELETED, ENTRY_UPDATED, EntryKind, EntrySource, RunEntry, entries_of,
     load, use_current_names,
@@ -106,10 +107,21 @@ pub struct EntryValues {
     #[serde(default)]
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub consent_on: Option<CivilDate>,
+    /// OUTSIDE_RUN: paid by hand (T-0280). Always sent.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub payment_way: EntryPaymentWay,
 }
 
 /// The fields of an audit row that [`EntryValues`] shows.
-const SHOWN: [&str; 5] = ["code", "amount", "overtime_minutes", "days", "consent_on"];
+const SHOWN: [&str; 6] = [
+    "code",
+    "amount",
+    "overtime_minutes",
+    "days",
+    "consent_on",
+    "payment_way",
+];
 
 /// Needs `payroll.run.read`, as the run's list of entries. 404 unknown run or employee, also of another company.
 pub async fn of_person(
@@ -204,7 +216,7 @@ fn last_state(
     if let Some(entry) = live {
         let state = json!({
             "code": entry.code, "amount": entry.amount, "overtime_minutes": entry.overtime_minutes,
-            "days": entry.days, "consent_on": entry.consent_on,
+            "days": entry.days, "consent_on": entry.consent_on, "payment_way": entry.payment_way,
         });
         return Some((entry.kind, state.as_object()?.clone()));
     }

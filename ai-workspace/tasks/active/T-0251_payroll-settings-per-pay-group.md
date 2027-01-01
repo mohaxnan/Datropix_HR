@@ -195,3 +195,4 @@ the law value shown.
   read, no button is offered. Gap (3) is decided: the next small payroll slice makes `place` refuse a month before the
   new group's latest run (q919-4); creating the older month stays refused. q919-1 comes before a second value is offered.
 - 2027-01-02 claude-backend: S2 server built as T-0280 S3d, without overtime. Details and open rows there.
+- 2027-01-02 claude-backend: overtime and penalties follow in T-0280 S3h.

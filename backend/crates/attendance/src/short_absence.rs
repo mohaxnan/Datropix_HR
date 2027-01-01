@@ -48,8 +48,8 @@ use crate::roster_requests::{OpenRequest, RosterRequestKind};
 use crate::sheet::{FactDays, SheetDifferenceCause, SheetShortAbsence, fact_changed};
 use crate::zones::{LocationZones, may_be_on_work_date};
 use crate::{
-    ATTENDANCE_READ, AbsenceCalendar, Attendance, CORRECTION_SUBMIT, MODULE, SHEET_MANAGE,
-    ensure_setup, field_error, invalid, query_failed, require_on_employee,
+    ATTENDANCE_READ, AbsenceCalendar, Attendance, CORRECTION_SUBMIT, MODULE, PayrollLocks,
+    SHEET_MANAGE, ensure_setup, field_error, invalid, query_failed, require_on_employee,
 };
 
 /// The approvals request type of short absences.
@@ -713,11 +713,16 @@ fn figures(day: &ComputedDay, policy: &tenancy::settings::SheetPolicy) -> ShortA
     }
 }
 
+/// What [`effect_of`] asks leave and payroll.
+fn ports(module: &Attendance) -> (&dyn AbsenceCalendar, &dyn PayrollLocks) {
+    (module.calendar.as_ref(), module.payroll_locks.as_ref())
+}
+
 /// What approving `hours` on `date` changes, at `now`: the day as it is counted and as it would be, and the
 /// month so far. `except` = the request itself, left out of the month's other excuses. With `hours` = None the
 /// day is read as it stands (an absence that is already approved).
 async fn effect_of(
-    calendar: &dyn AbsenceCalendar,
+    (calendar, payroll): (&dyn AbsenceCalendar, &dyn PayrollLocks),
     tx: &mut TenantTx,
     employee: &EmployeeFacts,
     (date, hours): (NaiveDate, Option<Away>),
@@ -733,7 +738,9 @@ async fn effect_of(
     let today = approvals::saudi_date(now);
     let last = today.pred_opt().unwrap_or(today).min(month_end);
     let people = std::slice::from_ref(employee);
-    let rules = tenancy::settings::sheet_policy(tx).await?;
+    // The minutes his pay group takes, as his sheet counts them.
+    let (entity, _) = crate::sheet::sheet_of_day(tx, employee, date).await?;
+    let rules = crate::sheet::policy_at(payroll, tx, (employee.id, entity), date, now).await?;
     let as_it_is = compute_days_as_if(calendar, tx, people, (month, last), Some(now), None).await?;
     let as_it_is = as_it_is.get(&employee.id).map_or(&[][..], Vec::as_slice);
     let of_day = |days: &[ComputedDay]| {
@@ -877,8 +884,8 @@ pub async fn preview(
     let day_effect = match hours.filter(|_| checked.minutes.is_some()) {
         Some(hours) => {
             let asked = (date, Some(hours));
-            let (calendar, now) = (module.calendar.as_ref(), module.now());
-            Some(Box::pin(effect_of(calendar, &mut tx, &employee, asked, None, now)).await?)
+            let (ports, now) = (ports(module), module.now());
+            Some(Box::pin(effect_of(ports, &mut tx, &employee, asked, None, now)).await?)
         }
         None => None,
     };
@@ -969,8 +976,16 @@ pub async fn submit(
     let policy_id = checked.policy.as_ref().and_then(|policy| policy.policy_id);
     // What an approval would change, as the approver is shown it.
     let asked = (date, Some(hours));
-    let (calendar, now) = (module.calendar.as_ref(), module.now());
-    let effect = Box::pin(effect_of(calendar, &mut tx, &employee, asked, None, now)).await?;
+    let now = module.now();
+    let effect = Box::pin(effect_of(
+        ports(module),
+        &mut tx,
+        &employee,
+        asked,
+        None,
+        now,
+    ))
+    .await?;
     let effect = serde_json::to_value(effect).map_err(|_| AppError::internal())?;
     let month_minutes = checked.month_minutes + minutes;
     let small = |value: i64| i32::try_from(value).map_err(|_| AppError::internal());
@@ -1062,9 +1077,9 @@ pub async fn get(
             to: absence.ends_at.as_datetime(),
         };
         let asked = (absence.work_date.as_naive(), Some(hours));
-        let (calendar, now) = (module.calendar.as_ref(), module.now());
+        let now = module.now();
         let live = Box::pin(effect_of(
-            calendar,
+            ports(module),
             &mut tx,
             &employee,
             asked,
@@ -1265,7 +1280,7 @@ async fn reach_the_sheet(
 /// Applies the decision of `request` (job [`crate::decision`]). False: no waiting absence of this
 /// request, so an event that comes twice does nothing.
 pub(crate) async fn decide(
-    calendar: &dyn AbsenceCalendar,
+    (calendar, payroll): (&dyn AbsenceCalendar, &dyn PayrollLocks),
     tx: &mut TenantTx,
     (id, request): (Uuid, Uuid),
     status: ShortAbsenceStatus,
@@ -1293,7 +1308,15 @@ pub(crate) async fn decide(
             .await?
             .unwrap_or_else(Utc::now);
         let asked = (date, Some(Away { from, to }));
-        let counted = Box::pin(effect_of(calendar, tx, &employee, asked, Some(id), now)).await?;
+        let counted = Box::pin(effect_of(
+            (calendar, payroll),
+            tx,
+            &employee,
+            asked,
+            Some(id),
+            now,
+        ))
+        .await?;
         effect = Some(serde_json::to_value(counted).map_err(|_| AppError::internal())?);
     }
     let moved: Option<Uuid> = sqlx::query_scalar(

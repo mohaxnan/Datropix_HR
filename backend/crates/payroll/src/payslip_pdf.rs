@@ -187,6 +187,14 @@ pub struct PayslipPdf {
 pub fn line_label(code: &str, language: PayslipLanguage) -> String {
     pick_label(SYSTEM_LABELS, code, language)
         .or_else(|| pick_label(ENTRY_LABELS, code, language))
+        .or_else(|| {
+            let ready = crate::entry_names::ready_addition(code)?;
+            let name = match language {
+                PayslipLanguage::Ar => ready.name_ar,
+                PayslipLanguage::En => ready.name_en,
+            };
+            Some(name.to_owned())
+        })
         .unwrap_or_else(|| code.replace('_', " "))
 }
 
@@ -368,7 +376,11 @@ fn explained(basis: &OvertimeBasis, line: &PayLine, ar: bool) -> Value {
     let mut steps = vec![
         format!(
             "{}: {} ÷ {days} ÷ {day} = {wage}",
-            pick("أجر الساعة من الأجر الكامل", "Hour of the full wage"),
+            if line.formula.is_some() {
+                pick("أجر الساعة من أساس الحساب", "Hour of the chosen base")
+            } else {
+                pick("أجر الساعة من الأجر الكامل", "Hour of the full wage")
+            },
             sar(basis.monthly_wage)
         ),
         format!(
@@ -382,7 +394,14 @@ fn explained(basis: &OvertimeBasis, line: &PayLine, ar: bool) -> Value {
             pick("من", "of")
         ),
     ];
-    if let Some(minutes) = line.quantity {
+    let raised = line.formula.as_ref().and_then(|rule| rule.raised_to);
+    if let Some(amount) = raised {
+        steps.push(format!(
+            "{} = {}",
+            pick("رُفع إلى الحد الأدنى النظامي", "Raised to the legal minimum"),
+            sar(amount)
+        ));
+    } else if let Some(minutes) = line.quantity {
         steps.push(format!(
             "{} {} × {hour} = {}",
             pick("الساعات", "Hours"),
@@ -1099,6 +1118,7 @@ mod tests {
                 component_names: Vec::new(),
                 formula_stops: Vec::new(),
                 insurable_wage: None,
+                outside_run: Vec::new(),
                 words: 1,
             },
             warnings: vec![],

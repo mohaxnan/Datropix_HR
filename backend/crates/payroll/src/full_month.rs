@@ -11,7 +11,10 @@ use people::payroll::PayrollEmployee;
 use uuid::Uuid;
 
 use crate::calc::{AttendanceMinutes, EmployeeMonth, LEGAL_OVERTIME_PREMIUM_BP, LateRule};
-use crate::item_rules::{self, RunRules};
+use crate::formula::{Part, Variable};
+use crate::item_base::{PENALTY, base_in};
+use crate::item_rules::{self, FormulaStop, RunRules, StatedFormulas};
+use crate::pay_groups::employee_group_at;
 
 /// The housing and the allowances of one employee for a full month, in halalas.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +63,28 @@ pub async fn full_month_pay(
             .collect());
     }
 
+    Ok(full_months(tx, employees, on, &stated, entered)
+        .await?
+        .into_iter()
+        .map(|(employee, (month, stops))| {
+            let pay = FullMonthPay {
+                housing: month.housing_of_a_full_month(),
+                allowances: month.recurring,
+                stopped: stops.into_iter().map(|stop| stop.code).collect(),
+            };
+            (employee, pay)
+        })
+        .collect())
+}
+
+/// The month of `on` of each employee as if he was in service for all of it, with the formulas `stated` worked out.
+async fn full_months(
+    tx: &mut TenantTx,
+    employees: &[PayrollEmployee],
+    on: NaiveDate,
+    stated: &StatedFormulas,
+    mut entered: HashMap<Uuid, Vec<(String, i64)>>,
+) -> Result<HashMap<Uuid, (EmployeeMonth, Vec<FormulaStop>)>, AppError> {
     let first = on.with_day(1).unwrap_or(on);
     let days = (first + Months::new(1) - first).num_days();
     let settings = tenancy::current_settings(tx).await?;
@@ -92,7 +117,7 @@ pub async fn full_month_pay(
             std::collections::hash_map::Entry::Occupied(known) => known.into_mut(),
             std::collections::hash_map::Entry::Vacant(new) => new.insert((
                 crate::calculation_settings::day_rules(tx, group).await?,
-                RunRules::of(item_rules::in_force(&stated, group))?,
+                RunRules::of(item_rules::in_force(stated, group))?,
             )),
         };
         let mut month = EmployeeMonth {
@@ -131,12 +156,63 @@ pub async fn full_month_pay(
         };
         // Nobody reads the words here.
         let stops = rules.in_words(BTreeMap::new()).apply(&mut month);
-        let pay = FullMonthPay {
-            housing: month.housing_of_a_full_month(),
-            allowances: month.recurring,
-            stopped: stops.into_iter().map(|stop| stop.code).collect(),
-        };
-        out.insert(employee.id, pay);
+        out.insert(employee.id, (month, stops));
     }
     Ok(out)
+}
+
+/// What a day of a disciplinary penalty is priced from, for the discipline module (T-0280 S3h): the base of the company or of the
+/// employee's pay group, in force now, with his amounts on the day of the violation.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PenaltyWages;
+
+impl discipline::PenaltyWage for PenaltyWages {
+    fn monthly<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employee: &'a PayrollEmployee,
+        on: NaiveDate,
+    ) -> discipline::PenaltyWageFuture<'a> {
+        Box::pin(async move {
+            let mut stated = item_rules::stated_bases(tx).await?;
+            stated.retain(|(_, code), formula| code == PENALTY && formula.is_some());
+            if stated.is_empty() {
+                return Ok(discipline::MonthlyWage::Basic);
+            }
+            stated.extend(item_rules::stated(tx).await?);
+            let people = std::slice::from_ref(employee);
+            let days = crate::components::last_paid_days(people, on);
+            let entered = crate::components::recurring_on(tx, &days).await?;
+            let mut months = full_months(tx, people, on, &stated, entered).await?;
+            let Some((month, stops)) = months.remove(&employee.id) else {
+                return Ok(discipline::MonthlyWage::Basic);
+            };
+            // Nobody in his group states one, or the one that is built in.
+            let Some(base) = month.bases.get(PENALTY) else {
+                return Ok(discipline::MonthlyWage::Basic);
+            };
+            // A stopped allowance stands in the full wage with the amount entered for him, which is not what he is paid; a penalty is
+            // fixed for good, so the full wage is not known then.
+            let unknown = if stops.is_empty() {
+                false
+            } else {
+                let first = on.with_day(1).unwrap_or(on);
+                let entity = employee.legal_entity_id;
+                let group = employee_group_at(tx, employee.id, entity, first).await?;
+                let whole = item_rules::in_force(&stated, Some(group)).remove(PENALTY);
+                let full = Variable::FullPackage.key();
+                let names_it = |part: &Part| matches!(part, Part::Variable { key } if key == full);
+                stops.iter().any(|stop| stop.code == PENALTY)
+                    || whole.is_some_and(|whole| {
+                        base_in(PENALTY, &whole).is_some_and(|base| base.iter().any(names_it))
+                    })
+            };
+            if unknown {
+                return Ok(discipline::MonthlyWage::NotWorkedOut);
+            }
+            // A day never costs more than a day of the full wage.
+            let wage = base.monthly.to_halalas().ok_or_else(AppError::internal)?;
+            Ok(discipline::MonthlyWage::Of(wage.min(month.monthly_wage())))
+        })
+    }
 }

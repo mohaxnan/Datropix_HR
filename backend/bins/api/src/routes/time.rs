@@ -606,7 +606,7 @@ pub async fn submit_short_absence(
 ) -> Result<(StatusCode, ApiJson<ShortAbsence>), ApiError> {
     let caller = caller(&state, principal);
     let created =
-        attendance::short_absence::submit(&module(&state), &caller, &meta, &input).await?;
+        attendance::short_absence::submit(&time_module(&state), &caller, &meta, &input).await?;
     Ok((StatusCode::CREATED, ApiJson(created)))
 }
 
@@ -672,7 +672,8 @@ pub async fn get_short_absence(
 ) -> Result<ApiJson<ShortAbsence>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        attendance::short_absence::get(&module(&state), &caller, path.short_absence_id).await?,
+        attendance::short_absence::get(&time_module(&state), &caller, path.short_absence_id)
+            .await?,
     ))
 }
 

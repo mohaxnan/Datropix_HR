@@ -40,6 +40,7 @@ fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
 
 pub(crate) fn module(state: &AppState) -> Discipline {
     Discipline::new(state.database.clone(), Arc::new(SystemClock))
+        .with_penalty_wage(Arc::new(payroll::full_month::PenaltyWages))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

@@ -332,9 +332,8 @@ fn issue_wire(
     let decision = records.decision(person.facts.id, day, item);
     let waived = item == Decidable::Policy && decision.is_some();
     // Settled as not worked: the day is taken whole, its minutes not again (T-0280).
-    let whole_day = records
-        .value(person.facts.id, day)
-        .takes_the_day(&scope.policy);
+    let policy = records.policy(scope, person.facts.id);
+    let whole_day = records.value(person.facts.id, day).takes_the_day(&policy);
     SheetBoardIssue {
         kind: issue.kind,
         state: issue.state,
@@ -352,7 +351,7 @@ fn issue_wire(
         deducted_minutes: if waived || item != Decidable::Policy || whole_day {
             0
         } else {
-            day.deducted_minutes(&scope.policy)
+            day.deducted_minutes(&policy)
         },
         decision: decision.map(|d| SheetDecision {
             id: d.id,
