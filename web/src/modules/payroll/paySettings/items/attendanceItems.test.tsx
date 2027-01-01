@@ -10,6 +10,7 @@ import { SettingsRoutePage } from '@/modules/settings/SettingsRoutePage';
 import { setting } from '@/test/adminFixtures';
 import { renderScreen } from '@/test/fakeApi';
 import type { FormulaPart } from '../../formula/formulaModel';
+import { type SwitchChange, switchEffects } from './attendanceEffects';
 
 // What a day or an hour taken off is priced from, and its switch, for the company and a pay group (T-0280 S3d), against the
 // mock of `attendance_items.rs`.
@@ -370,7 +371,10 @@ describe('what a change does, before it is saved', () => {
     expect(effects()).toContain('تحتاج إعادة حساب');
     await user.selectOptions(take, 'موقوف');
     expect(effects()).not.toContain('سنده النظامي');
-    expect(effects()).toContain('هو لا يُخصم الآن');
+    // A month confirmed while the company deducted it does change.
+    expect(effects()).not.toContain('هو لا يُخصم الآن');
+    expect(effects()).toContain('يتوقف الخصم عنه');
+    expect(effects()).toContain('يسري أيضًا على شهر أُكد كشفه');
     await user.selectOptions(take, 'مثل الشركة');
     expect(document.querySelector('[data-effects]')).toBeNull();
   });
@@ -389,6 +393,42 @@ describe('what a change does, before it is saved', () => {
     await user.selectOptions(await screen.findByRole('combobox', { name: 'الخصم' }), 'مثل الشركة');
     expect(effects()).toContain('تتبع مجموعة الرواتب «الفروع» إعداد الشركة، وهو الآن مفعّل');
     expect(effects()).toContain('سنده النظامي');
+  });
+
+  describe('a month confirmed under another rule of the company than that of today', () => {
+    const t = (key: string) => key.replace('paySettings.items.', '');
+    const said = (change: Partial<SwitchChange>) => switchEffects(t as Parameters<typeof switchEffects>[0], { code: 'LATE', was: false, on: false, group: 'Shops', source: 'CONFIRMED_SHEET', ...change });
+
+    it('the group off, the company off since: following the company takes it again there, and is not called a change for nobody', () => {
+      for (const source of ['CONFIRMED_SHEET', undefined]) {
+        expect(said({ asCompany: true, source })).toEqual(['turn.asCompanyOff', 'turn.asCompanySheet', 'turn.reach.runs']);
+      }
+    });
+
+    it('the group follows, the company off since: turning it off stops a deduction there', () => {
+      expect(said({})).toEqual(['turn.offEffect.stays', 'turn.onlyGroup', 'turn.onlyGroupSheet', 'turn.reach.runs']);
+    });
+
+    it('the company on now, off at the confirmation: following it leaves that month without', () => {
+      expect(said({ on: true, asCompany: true })).toEqual(['turn.LATE', 'turn.asCompanyOn', 'turn.asCompanySheet', 'turn.reach.runs']);
+    });
+
+    it('nobody\'s pay changes only where nothing is taken from attendance for it, and for absence', () => {
+      expect(said({ source: 'NONE' })[0]).toBe('turn.offEffect.nothing');
+      expect(said({ code: 'EARLY_LEAVE', source: 'LIVE', asCompany: true })).toEqual(['turn.offEffect.nothing', 'waits.sheet', 'turn.asCompanyOff', 'turn.reach.runs']);
+      expect(said({ code: 'ABSENCE' })[0]).toBe('turn.offEffect.nothing');
+      // Live attendance has no confirmed sheet.
+      expect(said({ source: 'LIVE', asCompany: true })).toEqual(['turn.asCompanyOff', 'turn.reach.runs']);
+    });
+
+    it('is said in the form of the group', async () => {
+      const api = setup();
+      await put(api, 'MISSING_PUNCH', { expected_version: 0, enabled: false }, api.shops.id);
+      const { user } = open(api, `&group=${api.shops.id}&item=MISSING_PUNCH`);
+      await user.selectOptions(await screen.findByRole('combobox', { name: 'الخصم' }), 'مثل الشركة');
+      expect(effects()).toContain('الشهر الذي أُكد كشفه يأخذ القاعدة التي أُكد بها، وقد تختلف عن إعداد الشركة اليوم');
+      expect(effects()).not.toContain('هو لا يُخصم الآن');
+    });
   });
 
   it('a changed base: which runs are calculated again', async () => {

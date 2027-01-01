@@ -4354,6 +4354,7 @@
         "ABSENCE": "Days of absence are deducted.",
         "onlyGroup": "It holds for the pay group “{{group}}” alone, and no longer changes when the setting of the company does.",
         "onlyGroupSheet": "It also holds for a month whose sheet is confirmed.",
+        "asCompanySheet": "A month whose sheet is confirmed takes the rule it was confirmed with, which may differ from the setting of the company today.",
         "asCompanyOn": "The pay group “{{group}}” follows the setting of the company, which is on now, and changes with it.",
         "asCompanyOff": "The pay group “{{group}}” follows the setting of the company, which is off now, and changes with it.",
         "asCompanyUnknown": "The pay group “{{group}}” follows the setting of the company and changes with it. That setting cannot be read right now, so it may be on or off."
