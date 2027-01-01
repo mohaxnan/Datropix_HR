@@ -110,7 +110,7 @@ pub struct PayslipSheet {
 pub struct AttendanceRates {
     /// Halalas.
     pub monthly_wage: i64,
-    /// Halalas: the monthly wage a day or a minute of this month is priced from. Only in a month worked in part in which the
+    /// Halalas: the monthly wage a day or a minute taken off this month is priced from. Only in a month worked in part in which the
     /// formula of an allowance pays less for a day than in a full month (T-0280); otherwise it is `monthly_wage`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub days_wage: Option<i64>,

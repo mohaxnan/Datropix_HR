@@ -25,6 +25,9 @@ After the review of #999, with 757493c1e (main and 0130) merged, local: the whol
 does not have; corrected, passed on its own). Clippy of payroll, fmt and the contract check against the server's document are clean. Web: 74 files of the payroll module, 1,463 tests
 passed, typecheck and eslint clean. No real server.
 
+After the re-check (N1, q999-8, q999-9), on 7c62b3d61: 313 tests of the payroll library and of the five touched or related files passed (corrections, sheet pay, formula pay, half days, item
+settings), clippy, fmt and the contract check clean. The whole crate was not run again.
+
 ## Conflicts or Warnings
 Migration 0130 belongs to another branch and merges first: until then the test that wants the numbers without a gap is red here.
 

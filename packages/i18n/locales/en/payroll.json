@@ -1280,7 +1280,7 @@
       "NOT_LOCKED": "The run isn't locked yet. Change its items and calculate it again instead.",
       "NOT_IN_RUN": "The employee no longer belongs to the legal entity of this run in that month, so the month can't be calculated again. Start from the payslip.",
       "NO_CONTRACT": "No contract covers that month today. Correct the contract, or start from the payslip.",
-      "WAGE_UNKNOWN": "This older payslip doesn't say the full wage, so the value of a day is unknown. Calculate the month again.",
+      "WAGE_UNKNOWN": "The full wage of this month isn't recorded here, so the value of a day is unknown. Calculate the month again.",
       "USE_SHEET": "This line comes from the confirmed attendance sheet: correct the day itself in attendance.",
       "NO_DIFFERENCE": "The payslip is right, so there is nothing to save.",
       "TOO_MANY": "This payslip has been corrected too often and takes no further correction.",

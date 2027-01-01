@@ -10362,7 +10362,7 @@ export interface components {
         AttendanceRates: {
             /**
              * Format: int64
-             * @description Halalas: the monthly wage a day or a minute of this month is priced from, when it is less than `monthly_wage`: in a month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280). Not sent otherwise.
+             * @description Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is less than `monthly_wage`: in a month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280). Not sent otherwise.
              */
             days_wage?: number | null;
             /**
@@ -13413,7 +13413,7 @@ export interface components {
             days_of_thirty?: components["schemas"]["DaysOfThirty"] | null;
             /**
              * Format: int64
-             * @description Halalas: the monthly wage a day or a minute of this month is priced from, when it is less than `monthly_wage`: in a month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280). Not sent otherwise.
+             * @description Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is less than `monthly_wage`: in a month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280). Not sent otherwise.
              */
             days_wage?: number | null;
             /** @description First day of the month inside the employment. */

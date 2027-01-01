@@ -414,9 +414,10 @@ pub struct EmployeeMonth {
     pub recurring: Vec<(String, i64)>,
     /// The components of `recurring` that a formula works out (T-0280): what each pays this month.
     pub by_formula: BTreeMap<String, ByFormula>,
-    /// The monthly wage a day or a minute of this month is priced from; None = `monthly_wage()`. Less than that only in a
-    /// month worked in part whose formulas pay less for a day than in a full month: an absent day then costs no more than
-    /// a paid one gives (T-0280). Overtime keeps the full wage.
+    /// The monthly wage a day or a minute that is TAKEN OFF this month is priced from; None = `monthly_wage()`. Less than that
+    /// only in a month worked in part whose formulas pay less for a day than in a full month: an absent day then costs no
+    /// more of an allowance than a paid one gives (T-0280). Overtime and days added by hand keep the full wage: a deducted
+    /// day is never more than it, a paid day never less (ADR-0018, amendment 1, row 7).
     pub days_wage: Option<i64>,
     pub weekly_hours: i64,
     pub work_days_per_week: i64,
@@ -562,7 +563,7 @@ pub const CORRECTION_DEDUCTED: &str = "CORRECTION_DEDUCTED";
 /// What the run's own deduction entries take, the days taken off by hand included.
 pub fn manual_deductions(month: &EmployeeMonth) -> i64 {
     let entered: i64 = month.deductions.iter().map(|(_, amount)| amount).sum();
-    entered + month.days_at_daily_wage(month.days_deducted)
+    entered + month.days_taken_off(month.days_deducted)
 }
 
 /// The line code of the unpaid share of sick days.
@@ -854,7 +855,7 @@ impl EmployeeMonth {
             + self.recurring.iter().map(|(_, amount)| amount).sum::<i64>()
     }
 
-    /// The monthly wage that days and minutes are priced from: `days_wage`, else the full one.
+    /// The monthly wage that days and minutes taken off are priced from: `days_wage`, else the full one.
     pub(crate) fn wage_of_days(&self) -> i64 {
         self.days_wage.unwrap_or_else(|| self.monthly_wage())
     }
@@ -864,8 +865,8 @@ impl EmployeeMonth {
         i128::from(self.rules.day_divisor(self.days_in_period))
     }
 
-    /// `days` at the daily wage.
-    fn days_at_daily_wage(&self, days: i64) -> i64 {
+    /// `days` taken off by hand.
+    fn days_taken_off(&self, days: i64) -> i64 {
         days_of_wage(self.wage_of_days(), days, self.day_divisor())
     }
 
@@ -1078,7 +1079,7 @@ impl EmployeeMonth {
 
 /// Calculates one employee's month.
 pub fn calculate(input: &EmployeeMonth) -> Calculated {
-    // What days and minutes are priced from; overtime reads the full wage itself.
+    // What days and minutes taken off are priced from; overtime and added days read the full wage.
     let wage = i128::from(input.wage_of_days());
 
     // Earnings: fixed components (pro rata), overtime, one-off additions.
@@ -1090,7 +1091,7 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
         lines.push(counted(
             WORK_DAYS_ADDED,
             LineKind::Earning,
-            input.days_at_daily_wage(input.days_added),
+            days_of_wage(input.monthly_wage(), input.days_added, input.day_divisor()),
             input.days_added,
             LineUnit::Days,
         ));
@@ -1160,7 +1161,7 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
         lines.push(counted(
             WORK_DAYS_DEDUCTED,
             LineKind::Deduction,
-            input.days_at_daily_wage(input.days_deducted),
+            input.days_taken_off(input.days_deducted),
             input.days_deducted,
             LineUnit::Days,
         ));

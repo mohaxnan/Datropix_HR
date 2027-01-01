@@ -43280,7 +43280,7 @@ components:
           type: [integer, "null"]
           format: int64
           description: >-
-            Halalas: the monthly wage a day or a minute of this month is priced from, when it is less than `monthly_wage`: in a
+            Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is less than `monthly_wage`: in a
             month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280).
             Not sent otherwise.
     DaysOfThirty:
@@ -44301,7 +44301,7 @@ components:
           type: [integer, "null"]
           format: int64
           description: >-
-            Halalas: the monthly wage a day or a minute of this month is priced from, when it is less than `monthly_wage`: in a
+            Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is less than `monthly_wage`: in a
             month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280).
             Not sent otherwise.
         monthly_basic:

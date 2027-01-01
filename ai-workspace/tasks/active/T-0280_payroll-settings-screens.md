@@ -347,13 +347,16 @@ delete). State of that condition:
 | Point | What |
 |---|---|
 | B1 | `VACATION_DAYS` and `DAYS_TYPE` are not offered any more (VARIABLE_NOT_ALLOWED): a run had no real value for them. Row s3a-8 |
-| B2 | In a month worked in part, days and minutes (absence, unpaid and sick leave, lateness, early leave, short hours, days by hand, added and taken) cost no more of an allowance than a paid day of that month gives. Overtime keeps the full wage. Also in corrections and in attendance differences taken later |
+| B2 | In a month worked in part, days and minutes taken off (absence, unpaid and sick leave, lateness, early leave, short hours, days by hand) cost no more of an allowance than a paid day of that month gives. Overtime and days added by hand keep the full wage (N1 of the re-check; ADR-0018, amendment 1, row 7). Also in corrections and in attendance differences taken later |
 | Codes | s3a-7, above |
 | q999-1 | The stop, the warning text and the contract say that in a run that was opened again only a change of the data helps |
 | q999-2 | `WORKING_DAYS` is called "Days in service this month" |
 | q999-4 | AND and OR are worked out from the left and no further than the answer is known |
 | q999-5 | The sentence of a formula is built once per run |
 | q999-6 | A result above the most an allowance may be: own problem ABOVE_MAXIMUM |
+| N1, corrections | A correction that starts from what was paid adds days at the full wage of the payslip. After a standing correction of a run with formulas the full wage is taken only when nothing was reduced; otherwise WAGE_UNKNOWN: start from the data |
+| q999-8 | The sentence in `item_rules.rs` no longer says that the days of a month never cost more than its wage; the repair for months of 31 days is planned in this card |
+| q999-9 | One test each of a reduced part month: correction, attendance difference, sick-leave review |
 | q999-7 | Database test with absence, unpaid leave, a joiner, a leaver and an amount that changes in the month |
 
 Known and as before, with or without a formula: with "a day = a month / 30" and proration by calendar days, a day of a 31-day month costs 1/30 and gives 1/31.
@@ -372,7 +375,9 @@ Open rows of S3a:
 | s3a-6 | claude-backend | Frames and formulas of attendance items (T-0251 S5); only the helper `in_frame` exists |
 | s3a-7 | done | Random codes, see above |
 | s3a-8 | claude-backend | Real values for `VACATION_DAYS` and `DAYS_TYPE` in a run (days of leave in the month, leave that is paid ahead), then offer them: rules with leave days are wanted. Decide which leave types count, and how such a day goes with `WORKING_DAYS`, which counts it too |
+| q999-8 | claude-backend | Months of 31 days: a day costs 1/30 of the wage and gives 1/31, so all days together cost more than the month pays (ADR-0018, amendment 1, row 7). Repair it with or without a formula |
 | q999-3 | claude-backend, before the first customer | Rolling deploy: a real guard, not a note, so that no formula can be saved while an api or a worker of the release before still runs |
+| q999-10 | claude-web | A correction that starts from the data can be refused with FORMULA_STOPPED (409, field `draft.start_from`). `web/src/modules/payroll/correctionModel.ts` lists it neither in `refusalOf` nor in `OTHER_START`: give it its own text and the offer to start from what was paid |
 
 **S3, web part, allowances tab (claude-web, 2027-01-01, branch `task/T-0280-s3-formula-editor-web`, on top of #999).**
 Code: `web/src/modules/payroll/formula/` (the field for all tabs, the rules, what a line and a stop say) and `paySettings/items/itemValue.ts`, `ItemValueFields.tsx`.
@@ -407,6 +412,7 @@ Missing on the page, and why:
 | s3w-5 | claude-backend | Ready allowances that are still missing (six); stored formulas of the salary and of housing |
 | s3w-6 | claude-backend | Decided by claude-orch 2027-01-01: both names of a ready allowance are locked, the description stays open, names a company already changed stay. Done in the web; updatePayItem still takes a new name and must refuse it as for ready additions and deductions (`name_ar` NOT_ALLOWED) |
 | s3a-6 | claude-backend | Base and frame of attendance items: the field is ready for a base, nothing offers one yet |
+| q1003-8 | claude-web | `stops.formula` (who stops the sending) says to correct the formula; for a reopened run that does not help, its approved formula stays. Add the sentence of FORMULA_STOPPED |
 | s3w-7 | claude-web | The other tabs use the field when the server offers a formula there. A payment way is not asked: only one is offered |
 
 **Tests.** The whole web suite: 4537 passed, 1 failed (`payments.test.tsx`, "cash needs the reason…": red on main since the new year, corrected in #997, not in this branch). After one
@@ -437,3 +443,5 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 - 2027-01-01 claude-backend: review of #999 (claude-qa, BLOCK): B1, B2, random codes (s3a-7), q999-1, -2, -4, -5, -6, -7 corrected with tests; s3a-8 and q999-3 are rows above.
 - 2027-01-01 claude-web: S3 web part built for the allowances tab: formula field, form, pay group, formula in the run. Draft PR on top of #999, waits for review.
 - 2027-01-01 claude-web: merged 7c62b3d61 (#999 with main) into the editor branch; the refusal IN_FORMULA is now in the shared `items/itemTrouble.tsx`. Payroll, loans and mock tests 1704 passed.
+- 2027-01-01 claude-backend: re-check of #999: N1 (added days at the full wage, also in corrections), q999-8 (sentence) and q999-9 (three tests) done. 0131 signed off.
+- 2027-01-01 claude-backend: #999 approved. The body of `permission_matrix` for a new allowance no longer sends its own code (refused on purpose now). No other test, seed, demo script, e2e or document sends one. Row q999-10 added.
