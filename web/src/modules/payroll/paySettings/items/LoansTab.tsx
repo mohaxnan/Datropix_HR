@@ -342,12 +342,12 @@ function LoansCard({ entities, onEntity, settings, onSettings, typed, onTyped }:
         )}
       </section>
       {entity ? (
-        <EntityLoanTypes key={entity.id} entity={entity} mayAdd={settings.some(({ group, can_change }) => group === 'LOANS' && can_change)} onSaved={onEntity} />
+        <EntityLoanTypes key={`types ${entity.id}`} entity={entity} mayAdd={settings.some(({ group, can_change }) => group === 'LOANS' && can_change)} onSaved={onEntity} />
       ) : (
         <LoanTypes settings={settings} onSettings={onSettings} />
       )}
       {entity ? (
-        <SettingsHistory key={entity.id} open={history} onOpenChange={setHistory} keys={MAIN} source={entityHistory(entity.id, t('paySettings.loans.entity.unset'))} />
+        <SettingsHistory key={`history ${entity.id}`} open={history} onOpenChange={setHistory} keys={MAIN} source={entityHistory(entity.id, t('paySettings.loans.entity.unset'))} />
       ) : (
         <SettingsHistory open={history} onOpenChange={setHistory} keys={HISTORY_KEYS} />
       )}

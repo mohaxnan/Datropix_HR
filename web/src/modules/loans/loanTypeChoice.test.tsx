@@ -1,6 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { seedLoanEntities } from '@/mocks/loanEntityHandlers';
+import { MOCK_LEGAL_ENTITIES } from '@/mocks/peopleData';
 import { seedLoanTypes } from '@/mocks/loanTypeHandlers';
 import { renderScreen } from '@/test/fakeApi';
 import { LoanPage } from './LoanPage';
@@ -50,6 +52,18 @@ describe('the type of a request', () => {
     await send();
     await waitFor(() => expect(sent.length).toBeGreaterThan(0));
     expect(sent[0]).toMatchObject({ kind: 'LOAN', loan_type_id: db.types[2]!.names.id });
+  });
+
+  it('for an employee: the types his legal entity has', async () => {
+    const asked: Array<string | null> = [];
+    const spy = http.get('*/v1/loan-types', ({ request }) => void asked.push(new URL(request.url).searchParams.get('legal_entity_id')));
+    const { db, people, form, names, user } = await ask({ staff: true, extra: [spy], prepare: seedLoanEntities });
+    const his = people.employees.find((one) => one.status === 'ACTIVE' && one.legal_entity_id === MOCK_LEGAL_ENTITIES[1]!.id)!;
+    await waitFor(() => expect(names()).toContain('سلفة السيارة'));
+    await user.selectOptions(await form.findByRole('combobox', { name: /^الموظف/ }), his.id);
+    await waitFor(() => expect(names()).toEqual(['سلفة', 'سلفة على الراتب']));
+    expect(asked).toEqual([null, his.legal_entity_id]);
+    expect(db.types[2]!.stopped_at).toBeNull();
   });
 
   it('an advance that the policy holds back is not offered', async () => {
