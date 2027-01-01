@@ -43,6 +43,7 @@ use payroll::runs::{PayrollRunInput, RunStatus};
 use uuid::Uuid;
 
 mod loan_months;
+mod loan_payout;
 mod loan_types;
 
 /// T-0244 S5: `payroll::runs::create`, also behind an earlier month that is still open (409 PREVIOUS_UNCLOSED) or

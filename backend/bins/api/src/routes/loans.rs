@@ -31,6 +31,7 @@ use loans::month_changes::{
     self, ChangeLoanMonthAmountInput, SkipLoanMonthInput, UndoLoanSkipInput,
 };
 use loans::policy::LoanPreview;
+use loans::run_payout::{self, LoanPayoutWayInput};
 use loans::statement::StatementLanguage;
 use loans::timeline::LoanTimeline;
 use serde::Deserialize;
@@ -336,7 +337,7 @@ pub async fn settle_loan_early(
     params(LoanPath),
     request_body = DisburseInput,
     responses(
-        (status = 200, description = "Records that the approved loan was paid to the employee OUTSIDE the system (no money moves). Needs `loans.loan.disburse` on the employee; never on one's own loan. Once only (409 ALREADY_DISBURSED). 409 `consent` CONSENT_REQUIRED while the loan needs the employee's consent and has none (`consent_check`). Installments whose month passed shift by whole months; payroll deducts only paid-out loans. Audited, event `loan.disbursed`, notice LOAN_DISBURSED.", body = Loan),
+        (status = 200, description = "Records that the approved loan was paid to the employee OUTSIDE the system (no money moves). Needs `loans.loan.disburse` on the employee; never on one's own loan. Once only (409 ALREADY_DISBURSED). 409 `status` PAID_IN_RUN when the loan is paid with the payroll run (`payout_way` IN_RUN). 409 `consent` CONSENT_REQUIRED while the loan needs the employee's consent and has none (`consent_check`). Installments whose month passed shift by whole months; payroll deducts only paid-out loans. Audited, event `loan.disbursed`, notice LOAN_DISBURSED.", body = Loan),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -361,7 +362,7 @@ pub async fn disburse_loan(
     params(LoanPath),
     request_body = CorrectDisbursementInput,
     responses(
-        (status = 200, description = "Corrects the date, method or reference of a recorded payout, with a reason. Needs `loans.loan.disburse` on the employee; never on one's own loan. The first entry stays in `disbursement.first_entry`; neither the amount nor the schedule changes. 409 NOT_DISBURSED / STALE; 400 as for the payout, or NOTHING_CHANGED. Audited; the employee is not notified.", body = Loan),
+        (status = 200, description = "Corrects the date, method or reference of a recorded payout, with a reason. Needs `loans.loan.disburse` on the employee; never on one's own loan. The first entry stays in `disbursement.first_entry`; neither the amount nor the schedule changes. 409 NOT_DISBURSED / STALE / PAID_IN_RUN (paid with the salary: undo that payment instead); 400 as for the payout, or NOTHING_CHANGED. Audited; the employee is not notified.", body = Loan),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -378,6 +379,31 @@ pub async fn correct_loan_disbursement(
         loans::lifecycle::correct_disbursement(&module, &caller, &meta, path.loan_id, &input)
             .await?;
     Ok(ApiJson(corrected))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/loans/{loan_id}/payout-way",
+    tag = "loans",
+    operation_id = "changeLoanPayoutWay",
+    params(LoanPath),
+    request_body = LoanPayoutWayInput,
+    responses(
+        (status = 200, description = "The loan with the way it is paid out (T-0279): IN_RUN = with the employee's next payroll run, as an addition on that payslip; OUTSIDE = by hand, recorded with disburseLoan. Until it is paid. Needs `loans.loan.disburse` or `loans.loan.manage` on the employee; never one's own loan. The way it has already changes nothing. A run that is only calculated lets the loan go and asks for a new calculation. 400 `payout_way` NOT_ALLOWED (the type does not allow it); 409 `status` NOT_AWAITING_PAYOUT / IN_PAYROLL (a run that was sent, approved or locked pays it), `month` PAYROLL_BUSY (try again). Audited.", body = Loan),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn change_loan_payout_way(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LoanPath>,
+    ApiJson(input): ApiJson<LoanPayoutWayInput>,
+) -> Result<ApiJson<Loan>, ApiError> {
+    let (caller, module) = (caller(&state, principal), module(&state));
+    Ok(ApiJson(
+        run_payout::set_way(&module, &caller, &meta, path.loan_id, input).await?,
+    ))
 }
 
 #[utoipa::path(

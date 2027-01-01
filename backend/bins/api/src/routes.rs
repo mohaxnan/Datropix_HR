@@ -775,6 +775,7 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(loans::list_loans_missing_consent))
         .routes(routes!(loans::disburse_loan))
         .routes(routes!(loans::correct_loan_disbursement))
+        .routes(routes!(loans::change_loan_payout_way))
         .routes(routes!(loans::postpone_loan_installments))
         .routes(routes!(loans::skip_loan_month))
         .routes(routes!(loans::undo_skipped_loan_month))

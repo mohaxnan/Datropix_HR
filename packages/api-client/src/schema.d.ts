@@ -3234,6 +3234,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/loans/{loan_id}/payout-way": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["changeLoanPayoutWay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/loans/{loan_id}/postpone": {
         parameters: {
             query?: never;
@@ -16855,6 +16871,15 @@ export interface components {
             note: string | null;
             /** @description Still to be repaid: paid-out ACTIVE loans only, 0 otherwise (T-0193). */
             outstanding: components["schemas"]["Money"];
+            /**
+             * Format: uuid
+             * @description Only with `payout_way` IN_RUN: the payroll run whose payslip pays it out. Without `disbursement` that salary is not paid yet. Null while no calculated run has it. Always sent.
+             */
+            payout_run_id?: string | null;
+            /** @description How it is paid out (T-0279 S5); changed with `changeLoanPayoutWay` until it is paid. Always sent. */
+            payout_way?: components["schemas"]["LoanPayoutWay"];
+            /** @description The ways its type allows now, and its own. Always sent. */
+            payout_ways?: components["schemas"]["LoanPayoutWay"][];
             principal: components["schemas"]["Money"];
             /** @description Deducted by payroll or settled. */
             repaid: components["schemas"]["Money"];
@@ -17033,7 +17058,7 @@ export interface components {
             reference: string | null;
         };
         /** @enum {string} */
-        LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "DISBURSEMENT_CORRECTED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED" | "CHANGE_CLOSED" | "MONTH_SKIPPED" | "SKIP_UNDONE" | "AMOUNT_CHANGED";
+        LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "DISBURSEMENT_CORRECTED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED" | "CHANGE_CLOSED" | "MONTH_SKIPPED" | "SKIP_UNDONE" | "AMOUNT_CHANGED" | "PAYOUT_SET_IN_RUN" | "PAYOUT_SET_OUTSIDE" | "PAYOUT_UNDONE";
         /** @description A new loan or advance request. */
         LoanInput: {
             /** @description The employee agrees that his loans take more of his wage than the limit (stored with the time). Counts only when he sends the request himself: for somebody else it is not stored (T-0228). */
@@ -17152,12 +17177,18 @@ export interface components {
             reference: string | null;
         };
         /**
-         * @description How the money of a loan reaches the employee. IN_RUN: added to his next payroll run. OUTSIDE: by hand outside the
-         *     system, and recorded here. NO EFFECT YET (T-0279 S5): the ways of a type are stored and shown, and every loan, also
-         *     one of an IN_RUN type, is still paid by hand and waits for its recorded payment (disburseLoan).
+         * @description How the money of a loan reaches the employee. IN_RUN: with his next payroll run, as the addition LOAN_PAYOUT on that
+         *     payslip; it is no wage, and the loan is paid out when the payment of that salary is recorded (recordRunPayments).
+         *     OUTSIDE: by hand outside the system, and recorded with disburseLoan. Loans from before T-0279 S5 are OUTSIDE, whatever
+         *     their type says.
          * @enum {string}
          */
         LoanPayoutWay: "IN_RUN" | "OUTSIDE";
+        /** @description How the loan is paid out. */
+        LoanPayoutWayInput: {
+            /** @description One of the loan's `payout_ways`. */
+            payout_way: components["schemas"]["LoanPayoutWay"];
+        };
         /** @description What a loan request would be, without writing anything. */
         LoanPreview: {
             checks: components["schemas"]["EligibilityCheck"][];
@@ -17287,7 +17318,7 @@ export interface components {
         };
         /** @description A type of loan of the company (T-0279 S4). */
         LoanType: {
-            /** @description One of `payout_ways`. Stored only, no effect yet. */
+            /** @description One of `payout_ways`: how a new loan of this type is paid out, until somebody changes it on the loan. */
             default_payout: components["schemas"]["LoanPayoutWay"];
             /** @description Null: none. */
             description: string | null;
@@ -17304,7 +17335,7 @@ export interface components {
             name_en: string;
             /** @description A request with it is taken: it is not off, and not an ADVANCE while `loans.advance_enabled` is off. */
             offered: boolean;
-            /** @description The allowed ways, at least one: IN_RUN before OUTSIDE. Stored only, no effect yet. */
+            /** @description The allowed ways, at least one: IN_RUN before OUTSIDE. */
             payout_ways: components["schemas"]["LoanPayoutWay"][];
             /** @description Every company has it: it can be renamed and switched off, not deleted. */
             ready: boolean;
@@ -17325,7 +17356,7 @@ export interface components {
             name_ar: string;
             /** @description 1–100 characters. */
             name_en: string;
-            /** @description Left out: IN_RUN only. Stored only, no effect yet. */
+            /** @description Left out: IN_RUN only. */
             payout_ways?: components["schemas"]["LoanPayoutWay"][] | null;
         };
         /** @description The types of loan of the company. */
@@ -17349,7 +17380,7 @@ export interface components {
             name_ar?: string | null;
             /** @description 1–100 characters. */
             name_en?: string | null;
-            /** @description All the allowed ways, not only the new one. Stored only, no effect yet. */
+            /** @description All the allowed ways, not only the new one. No loan that was asked for before changes. */
             payout_ways?: components["schemas"]["LoanPayoutWay"][] | null;
             /** @description true: switch it off; false: use it again. */
             stopped?: boolean | null;
@@ -19339,8 +19370,8 @@ export interface components {
              *     that month changed after its sheet was confirmed; its name carries the month, T-0149), GOSI_EMPLOYEE,
              *     GOSI_EMPLOYER, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED,
              *     CORRECTION_DEDUCTED (the difference of a corrected earlier payslip, one line per correction, T-0203),
-             *     SALARY_HELD (what a court hold keeps back, T-0244), or the
-             *     code of a one-off
+             *     SALARY_HELD (what a court hold keeps back, T-0244), LOAN_PAYOUT (a loan paid out with the run, one line per loan
+             *     with the name of its type; no wage, T-0279 S5), or the code of a one-off
              *     entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
              */
             code: string;
@@ -19896,6 +19927,11 @@ export interface components {
              * @description Loan and advance installments that are free for the next run.
              */
             loan_installments: number;
+            /**
+             * Format: int64
+             * @description Loans this run was to pay out; the next one does (T-0279 S5). Always sent.
+             */
+            loan_payouts?: number;
             /** @description `YYYY-MM` */
             month: string;
             /**
@@ -20171,7 +20207,9 @@ export interface components {
              *     ATTENDANCE_DIFFERENCE_NOT_PAID (a difference was added to this salary, but its month was not paid from
              *     the sheet, so nothing was paid or taken for it: settle it by hand),
              *     CUSTODY_CHARGE_WAITS (a charge for a custody item is not taken: the employee was not told of it, or may still
-             *     object until the day in `facts.carried_forward`; nothing is deducted before, T-0154).
+             *     object until the day in `facts.carried_forward`; nothing is deducted before, T-0154),
+             *     LOAN_PAYOUT_WAITS (an approved loan that is to be paid with a payroll run is not on this payslip: he leaves, has no
+             *     contract, his consent is missing or the salary is below zero. The next run tries again, T-0279 S5).
              */
             warnings: string[];
             /**
@@ -20686,10 +20724,13 @@ export interface components {
             amount: number | null;
             /**
              * @description The code of the line: DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID, DISCIPLINARY_REFUND, LOAN_INSTALLMENT,
-             *     SALARY_ADVANCE, CUSTODY_DAMAGE, UNPAID_LEAVE, SICK_LEAVE_REDUCED.
+             *     ADVANCE_RECOVERY, LOAN_PAYOUT, CUSTODY_DAMAGE, UNPAID_LEAVE, SICK_LEAVE_REDUCED.
              */
             code: string;
-            /** @description Only with LOAN: which type of loan (T-0278 S10). Read from the line code, so also for payslips calculated before. */
+            /**
+             * @description Only with LOAN: the rule its type follows and the name the type had when the payslip was calculated (T-0279 S5); a
+             *     later rename never changes it. Payslips calculated before have the name of the rule, read from the line code.
+             */
             loan_type?: components["schemas"]["PayslipLoanType"] | null;
             /** Format: uuid */
             record_id: string;
@@ -23633,7 +23674,7 @@ export interface components {
              */
             payslip_id: string;
         };
-        /** @description Takes recorded payments back: the amounts are due again where they were and the history keeps both steps. It brings no money back. Refusals as in SalaryPaymentInput; 409 STALE also when nothing is recorded any more, 409 RECEIVED_BY_EMPLOYEE when he confirmed it himself, RECEIPT_RECORDED when a signed sheet must be taken back first. */
+        /** @description Takes recorded payments back: the amounts are due again where they were and the history keeps both steps. It brings no money back. Refusals as in SalaryPaymentInput; 409 STALE also when nothing is recorded any more, 409 RECEIVED_BY_EMPLOYEE when he confirmed it himself, RECEIPT_RECORDED when a signed sheet must be taken back first, LOAN_REPAID when a loan paid out with this salary is repaid already or a run that was sent or locked deducts from it. Any other loan on it waits for its payment again. */
         SalaryPaymentUndoInput: {
             /**
              * Format: uuid
@@ -23993,7 +24034,8 @@ export interface components {
             /** @description Monthly wage the award is based on (the rules' `wage_components` of the last contract). */
             wage_base: components["schemas"]["Money"];
             /**
-             * @description NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
+             * @description LOAN_PAYOUT_IN_PAYROLL (a salary that is not paid yet pays him a loan; blocks sending, T-0279 S5),
+             *     NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
              *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
              *     ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: see `GET /v1/payroll/open-differences?employee_id=`;
              *     they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),
@@ -34962,7 +35004,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Records that the approved loan was paid to the employee OUTSIDE the system (no money moves). Needs `loans.loan.disburse` on the employee; never on one's own loan. Once only (409 ALREADY_DISBURSED). 409 `consent` CONSENT_REQUIRED while the loan needs the employee's consent and has none (`consent_check`). Installments whose month passed shift by whole months; payroll deducts only paid-out loans. Audited, event `loan.disbursed`, notice LOAN_DISBURSED. */
+            /** @description Records that the approved loan was paid to the employee OUTSIDE the system (no money moves). Needs `loans.loan.disburse` on the employee; never on one's own loan. Once only (409 ALREADY_DISBURSED). 409 `status` PAID_IN_RUN when the loan is paid with the payroll run (`payout_way` IN_RUN). 409 `consent` CONSENT_REQUIRED while the loan needs the employee's consent and has none (`consent_check`). Installments whose month passed shift by whole months; payroll deducts only paid-out loans. Audited, event `loan.disbursed`, notice LOAN_DISBURSED. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -34997,7 +35039,42 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Corrects the date, method or reference of a recorded payout, with a reason. Needs `loans.loan.disburse` on the employee; never on one's own loan. The first entry stays in `disbursement.first_entry`; neither the amount nor the schedule changes. 409 NOT_DISBURSED / STALE; 400 as for the payout, or NOTHING_CHANGED. Audited; the employee is not notified. */
+            /** @description Corrects the date, method or reference of a recorded payout, with a reason. Needs `loans.loan.disburse` on the employee; never on one's own loan. The first entry stays in `disbursement.first_entry`; neither the amount nor the schedule changes. 409 NOT_DISBURSED / STALE / PAID_IN_RUN (paid with the salary: undo that payment instead); 400 as for the payout, or NOTHING_CHANGED. Audited; the employee is not notified. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Loan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    changeLoanPayoutWay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanPayoutWayInput"];
+            };
+        };
+        responses: {
+            /** @description The loan with the way it is paid out (T-0279): IN_RUN = with the employee's next payroll run, as an addition on that payslip; OUTSIDE = by hand, recorded with disburseLoan. Until it is paid. Needs `loans.loan.disburse` or `loans.loan.manage` on the employee; never one's own loan. The way it has already changes nothing. A run that is only calculated lets the loan go and asks for a new calculation. 400 `payout_way` NOT_ALLOWED (the type does not allow it); 409 `status` NOT_AWAITING_PAYOUT / IN_PAYROLL (a run that was sent, approved or locked pays it), `month` PAYROLL_BUSY (try again). Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
