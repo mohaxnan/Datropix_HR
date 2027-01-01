@@ -1,4 +1,4 @@
-import { MergeIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
+import { MergeIcon, PencilIcon, PlusIcon, Trash2Icon, Undo2Icon } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Link } from '@/app/router';
@@ -10,9 +10,11 @@ import { useMonthLabel } from '@/modules/time/timeUi';
 import { EntryNamesLink } from '../../EntryNamesLink';
 import { JoinNamesDialog } from '../../JoinNamesDialog';
 import { allowanceKey, nameContains, nameKey } from '../../entryName';
-import type { PayItem, PayItemKind } from '../../payrollTypes';
+import type { PayItem, PayItemKind, PayItemSetting } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { SettingsCard } from '../SettingsHead';
+import { GroupSwitchDialog } from './GroupSwitchDialog';
+import { type GroupSwitch, useGroupSettings } from './groupSwitch';
 import { ItemDeleteDialog, ItemSwitchDialog } from './ItemDialogs';
 import { type ItemRow, ItemsTable, RowSwitch } from './itemsUi';
 import { usePayItems } from './itemChanges';
@@ -158,13 +160,13 @@ export function usePayItemTasks(kind: PayItemKind) {
     );
   }
 
-  return { state, reload, items, mayChange, mayJoin, open, formOf, message, hasMessage: said !== null, clearMessage, dialog };
+  return { state, reload, items, mayChange, mayJoin, open, finish, formOf, message, hasMessage: said !== null, clearMessage, dialog };
 }
 
 export type ItemTasks = ReturnType<typeof usePayItemTasks>;
 
 /** One card of the page: the items of a section, with what this reader may do to each. */
-export function ItemsCard({ tasks, kind, section, add = false, children }: { tasks: ItemTasks; kind: PayItemKind; section: Section; /** With the button that adds one. */ add?: boolean; children?: ReactNode }) {
+export function ItemsCard({ tasks, kind, section, add = false, group, onGroupGone, children }: { tasks: ItemTasks; kind: PayItemKind; section: Section; /** With the button that adds one. */ add?: boolean; /** The switches are those of this pay group. */ group?: { id: string; name: string }; onGroupGone?: () => void; children?: ReactNode }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const nameOf = useItemName();
@@ -173,6 +175,8 @@ export function ItemsCard({ tasks, kind, section, add = false, children }: { tas
   const { state, reload, items, mayChange, mayJoin, open } = tasks;
   const [search, setSearch] = useState('');
   const mine = items.filter((item) => item.section === section);
+  const ofGroup = useGroupSettings(group ? mine : [], group?.id ?? '');
+  const [asked, setAsked] = useState<{ item: PayItem; setting: PayItemSetting; to: GroupSwitch } | null>(null);
   const searched = mine.filter(({ source }) => source === 'COMPANY').length > FEW_ITEMS;
   // Joined for good stands last; of the amounts entered by hand the ready ones first; else the order of the server.
   const found = (searched ? mine.filter((item) => nameContains(item, nameKey(search))) : mine).toSorted((a, b) => Number(a.joined_into !== null) - Number(b.joined_into !== null) || (kind === 'ALLOWANCE' ? 0 : Number(a.source === 'COMPANY') - Number(b.source === 'COMPANY')));
@@ -210,23 +214,42 @@ export function ItemsCard({ tasks, kind, section, add = false, children }: { tas
     );
     const about = aboutItem.of(item) ?? (contract ? t(`paySettings.items.what.${code as 'BASIC' | 'HOUSING' | 'OTHER'}`) : null);
     const line = use(item);
+    const setting = group ? ofGroup.settings.get(code) : undefined;
+    const own = setting !== undefined && !setting.enabled_inherited;
+    /** In a pay group what stands for every group is not changed from here: names are joined and deleted for the company. */
+    const groupActions = !setting || !mayChange ? null : (
+      <>
+        {own ? (
+          <Button type="button" variant="ghost" size="icon" className="max-md:size-11" title={t('paySettings.items.groupSwitch.follow')} onClick={() => setAsked({ item, setting, to: null })}>
+            <Undo2Icon aria-hidden="true" />
+            <span className="sr-only">
+              {t('paySettings.items.groupSwitch.follow')}: {name}
+            </span>
+          </Button>
+        ) : null}
+        {edit}
+        <RowSwitch on={setting.enabled} label={t('paySettings.items.use', { name })} onPress={setting.may_switch ? () => setAsked({ item, setting, to: !setting.enabled }) : undefined} />
+      </>
+    );
     const basis = itemKind === 'DEDUCTION' && source === 'COMPANY' && !item.joined_into ? (item.legal_basis ? t('basis.is', { basis: t(`basis.name.${item.legal_basis}`) }) : t('basis.missing')) : null;
     return {
       key: code,
       name_ar: item.name_ar,
       name_en: item.name_en,
-      state: item.stopped_at ? 'off' : 'on',
-      stateText: item.joined_into ? t('paySettings.items.state.joined') : undefined,
+      state: !group || item.joined_into ? (item.stopped_at ? 'off' : 'on') : !setting ? 'unknown' : setting.enabled ? 'on' : 'off',
+      stateText: item.joined_into ? t('paySettings.items.state.joined') : group && !setting ? t('paySettings.items.groupSwitch.unread') : undefined,
       basis: itemKind !== 'ALLOWANCE' ? undefined : t(`paySettings.items.basis.${item.calculation}`),
       about: (
         <>
           {about ? <bdi className="block wrap-anywhere whitespace-pre-line">{about}</bdi> : <span className="block max-lg:hidden">-</span>}
           {[line, basis].map((text) => (text ? <span key={text} className="block text-muted-foreground">{text}</span> : null))}
+          {setting && !item.joined_into ? <span className={cn('mt-1 block', own && 'font-medium')}>{t(own ? 'paySettings.items.amount.ownSwitch' : 'paySettings.items.amount.asCompany')}</span> : null}
         </>
       ),
       // Of the contract it is changed there, but for how housing is worked out; joined for good, there is nothing left to do with it.
-      actions:
-        isHousing(item) && mayChange ? (
+      actions: group
+        ? item.joined_into ? undefined : groupActions
+        : isHousing(item) && mayChange ? (
           <>
             {edit}
             {/* In place of the switch, so that the pencils stand in one line. */}
@@ -263,7 +286,7 @@ export function ItemsCard({ tasks, kind, section, add = false, children }: { tas
     >
       {children}
       {kind !== 'ALLOWANCE' && state.status === 'ready' && !mayChange && can(PERMISSION.payrollRunManage) ? <EntryNamesLink /> : null}
-      {state.status === 'loading' ? (
+      {state.status === 'loading' || (state.status === 'ready' && ofGroup.loading) ? (
         <LoadingState lines={4} />
       ) : state.status === 'failed' ? (
         <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={3} />
@@ -272,10 +295,37 @@ export function ItemsCard({ tasks, kind, section, add = false, children }: { tas
           {searched ? (
             <Input type="search" className="max-w-sm max-md:h-11" aria-label={t('names.search')} placeholder={t('names.search')} value={search} onChange={(event) => setSearch(event.target.value)} />
           ) : null}
+          {ofGroup.failed ? (
+            <InlineMessage tone="warning">
+              <p>{t('paySettings.items.groupSwitch.failed')}</p>
+              <Button type="button" size="sm" variant="outline" className="mt-2 max-md:h-11" onClick={ofGroup.reload}>
+                {t('landing.retry')}
+              </Button>
+            </InlineMessage>
+          ) : null}
           {rows.length > 0 ? <ItemsTable label={title} rows={rows} basis={kind === 'ALLOWANCE'} /> : <p role="status" className="text-sm text-muted-foreground">{t('paySettings.items.noneFound')}</p>}
           {kind === 'DEDUCTION' ? <p className="max-w-prose text-sm text-muted-foreground">{t('names.basis')}</p> : null}
         </>
       )}
+      {asked && group ? (
+        <GroupSwitchDialog
+          {...asked}
+          name={nameOf(asked.item)}
+          group={group.name}
+          onClose={() => setAsked(null)}
+          onGone={() => {
+            setAsked(null);
+            tasks.finish(t('paySettings.items.groupSwitch.gone'), undefined, 'warning');
+            onGroupGone?.();
+          }}
+          onSaved={(setting) => {
+            ofGroup.keep(setting);
+            setAsked(null);
+            const name = nameOf(asked.item);
+            tasks.finish(setting.enabled_inherited ? t('paySettings.items.groupSwitch.followDone', { name, group: group.name }) : t(setting.enabled ? 'paySettings.items.groupSwitch.onDone' : 'paySettings.items.groupSwitch.offDone', { name, group: group.name }));
+          }}
+        />
+      ) : null}
     </SettingsCard>
   );
 }

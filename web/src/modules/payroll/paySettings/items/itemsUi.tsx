@@ -61,7 +61,7 @@ export function ItemsTable({ label, rows, basis = false }: { label: string; rows
               </th>
               <td className={cell}>
                 {row.state === 'unknown' ? (
-                  <span className="text-muted-foreground">{t('paySettings.items.state.unknown')}</span>
+                  <span className="text-muted-foreground">{row.stateText ?? t('paySettings.items.state.unknown')}</span>
                 ) : (
                   <Badge tone={row.state === 'on' ? 'muted' : 'danger'}>{row.stateText ?? t(`paySettings.items.state.${row.state}`)}</Badge>
                 )}

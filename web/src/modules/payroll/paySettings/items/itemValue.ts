@@ -91,6 +91,9 @@ function inputOf(setting: PayItemSetting, { way, parts, paid }: Choice): PayItem
   };
 }
 
+/** Everything that is stated now, as it would be sent again. */
+export const settingAsStated = (setting: PayItemSetting): PayItemSettingInput => inputOf(setting, choiceOf(setting));
+
 /** The refusal of a formula as its problems; empty when it is about something else. */
 function refusedFormula({ details }: ApiFailure, groupName: (id: string) => string | undefined): FormulaProblem[] {
   const after = (prefix: string) => details.flatMap(({ field }) => (field.startsWith(prefix) ? [field.slice(prefix.length)] : []));

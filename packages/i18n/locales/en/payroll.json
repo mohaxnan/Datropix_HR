@@ -4634,7 +4634,6 @@
           "ON": "On",
           "OFF": "Off"
         },
-        "listOfCompany": "This list is the same for every pay group.",
         "failed": {
           "DEDUCTION": "How these deductions are worked out could not be read.",
           "ADDITION": "How overtime is worked out could not be read."
@@ -4695,6 +4694,21 @@
             "none": "No answer came from the server, so we do not know whether the payment way of “{{name}}” was saved. Open it and check."
           }
         }
+      },
+      "groupSwitch": {
+        "list": "The list is the same for every pay group. Turning an item on or off here is for this group alone.",
+        "on": "It is offered when you add an entry for somebody in this group, and accepted in an Excel file.",
+        "off": "It is no longer offered when you add an entry for somebody in this group, and not accepted in an Excel file.",
+        "keeps": "The entries recorded with it so far keep their amounts.",
+        "follow": "Follow the company",
+        "followTitle": "Let “{{name}}” follow the company?",
+        "free": "Delete its entries in these runs or send the runs for approval, then check again. If nothing of it is left in them, the change is saved.",
+        "failed": "The state of some items in this group could not be read.",
+        "unread": "Could not be read",
+        "gone": "The item or the pay group is not there any more, so nothing was saved.",
+        "onDone": "“{{name}}” is on for the pay group “{{group}}”.",
+        "offDone": "“{{name}}” is off for the pay group “{{group}}”.",
+        "followDone": "“{{name}}” follows the company now in the pay group “{{group}}”."
       }
     },
     "loans": {

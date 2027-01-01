@@ -22,6 +22,8 @@ export function ItemSwitchDialog({ item: opened, items, stop, read, onClose, onS
   const [saving, setSaving] = useState(false);
   /** The months a refusal named, when the list could not be read after it. */
   const [months, setMonths] = useState<readonly string[]>([]);
+  /** The runs the last refusal named. Those of a pay group with a switch of its own do not stand in the way of the company. */
+  const [inWay, setInWay] = useState<readonly string[]>([]);
   const trouble = useTrouble(REFUSED, items);
   const allowance = item.kind === 'ALLOWANCE';
   const blocked = stop && (item.open_runs.length > 0 || months.length > 0);
@@ -36,21 +38,28 @@ export function ItemSwitchDialog({ item: opened, items, stop, read, onClose, onS
       setItem(found);
       if (found.open_runs.length === 0) trouble.setNotice(t('paySettings.items.switch.free'));
     }
-    return now !== null;
+    return now && { found };
   }
 
   async function submit() {
     trouble.clear();
     setSaving(true);
+    let sent = item;
     if (blocked) {
-      if (!(await look())) trouble.setNotice(t('paySettings.items.lost.noList'));
-      setSaving(false);
-      return false;
+      const seen = await look();
+      if (!seen) trouble.setNotice(t('paySettings.items.lost.noList'));
+      // The list does not say of which pay group a run is, so the server is asked whether those that are left stand in the way.
+      if (!seen?.found || seen.found.joined_into || allowance || seen.found.open_runs.length === 0) {
+        setSaving(false);
+        return false;
+      }
+      sent = seen.found;
     }
-    const outcome = await changeItem(client, item, { stopped: stop }, read);
+    const outcome = await changeItem(client, sent, { stopped: stop }, read);
     if (outcome.kind === 'refused' && outcome.failure.details.some(({ code }) => code === 'IN_OPEN_RUN')) {
       const named = [...new Set(outcome.failure.details.filter(({ field }) => field.startsWith('open_run:')).map(({ code }) => code))];
       setMonths(named);
+      setInWay(outcome.failure.details.flatMap(({ field }) => (field.startsWith('open_run:') ? [field.slice('open_run:'.length)] : [])));
       const seen = await look();
       setSaving(false);
       if (!seen && named.length === 0) trouble.setFailure(outcome.failure);
@@ -93,7 +102,7 @@ export function ItemSwitchDialog({ item: opened, items, stop, read, onClose, onS
           <p>{t('paySettings.items.refused.inOpenRun')}</p>
           <ul className="my-1.5 flex list-disc flex-col gap-1 ps-5">
             {item.open_runs.length > 0
-              ? item.open_runs.map((run) => (
+              ? item.open_runs.filter(({ run_id }) => inWay.length === 0 || inWay.includes(run_id)).map((run) => (
                   <li key={run.run_id}>
                     <Link href={PAYROLL_PATHS.run(run.run_id)} className="underline underline-offset-4 hover:no-underline">
                       {monthLabel(run.month)}

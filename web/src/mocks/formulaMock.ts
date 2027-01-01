@@ -302,6 +302,11 @@ export function formulaHandlers(db: PayrollDb, itemsOf: (kind: PayItemKind) => P
       }
       const before = settingOf(db, item.code, group);
       if ((before?.version ?? 0) !== input.expected_version) return refused(409, { field: 'expected_version', code: 'STALE_VERSION' });
+      // Turned off for a group: no run of it that was not sent may have an amount of the item (`item_settings::set`).
+      if (group && view(item, group).enabled && !(input.enabled ?? !item.stopped_at)) {
+        const held = item.open_runs.filter(({ run_id }) => db.runs.find(({ id }) => id === run_id)?.pay_group_id === group);
+        if (held.length > 0) return refused(409, { field: 'stopped', code: 'IN_OPEN_RUN' }, ...held.map((run) => ({ field: `open_run:${run.run_id}`, code: run.month })));
+      }
       const scopes = db.payItems.settings.get(item.code) ?? new Map<string, MockSetting>();
       scopes.set(group, { ...before, version: input.expected_version + 1, calculation: input.calculation ?? null, formula: (input.formula as FormulaPart[] | null | undefined) ?? null, ways, enabled: group ? (input.enabled ?? null) : null });
       db.payItems.settings.set(item.code, scopes);

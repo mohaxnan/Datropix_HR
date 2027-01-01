@@ -89,7 +89,8 @@ export function AttendanceTab({ kind, head, first, last }: { kind: AttendanceKin
       kind={kind}
       head={head}
       scope={scope}
-      oneList={group !== ''}
+      group={group ? { id: group, name: groups.nameOf(group) ?? '' } : undefined}
+      onGroupGone={groups.reload}
       before={
         <>
           {first}
