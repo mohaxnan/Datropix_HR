@@ -512,6 +512,8 @@ export function EmployeesTable({
   const sortable = (by: SortBy, label: ReactNode) => (wide ? <SortButton by={by} sort={sort} onSort={onSort} quiet={grouped}>{label}</SortButton> : label);
   /** Why a column holds what it holds; on a phone the heads are off the screen. */
   const monthly = new Set<string>((split?.fixedPay ?? []).filter(isAllowance).map((item) => itemKey(item)));
+  /** Amounts are entered in it by hand. */
+  const isOwn = (id: ColumnId) => !old && isItemColumn(id) && byHand.has(id);
   const ruleOf = (id: ColumnId) => (wide ? columnRule(id, run.day_rules, monthly.has(id)) : []);
   /** The sign is no part of the name that is read with every cell of the column. */
   const headName = (id: ColumnId) => (ruleOf(id).length > 0 ? labelOf(id) : undefined);
@@ -846,12 +848,13 @@ export function EmployeesTable({
                       <th
                         key={id}
                         data-column={id}
+                        aria-describedby={isOwn(id) ? ownWordId(id) : undefined}
                         scope="col"
                         aria-label={headName(id)}
                         aria-sort={ariaSort(sort, id)}
                         className={cn(gridHead, headSize, 'border-s border-b', isFactColumn(id) && 'text-start', summaryPin(id, summary), headTint(bandOf.get(id)))}
                       >
-                        {id === 'payslip' ? labelOf(id) : isItemColumn(id) ? explained(id, <WholeName label={labelOf(id)}>{sortable(id, <CutName label={labelOf(id)} own={!old && byHand.has(id) ? t('runPage.table.own') : undefined} />)}</WholeName>) : explained(id, sortable(id, labelOf(id)))}
+                        {id === 'payslip' ? labelOf(id) : isItemColumn(id) ? explained(id, <WholeName label={labelOf(id)}>{sortable(id, <CutName label={labelOf(id)} own={isOwn(id) ? t('runPage.table.own') : undefined} ownId={ownWordId(id)} />)}</WholeName>) : explained(id, sortable(id, labelOf(id)))}
                         {id === 'deductionTotal' && bandOf.has('allowanceTotal') ? <span className="block text-xs font-normal text-muted-foreground"> {t('runPage.col.deductionHolds')}</span> : null}
                       </th>
                     ))}
@@ -1229,6 +1232,8 @@ function useComparison(run: PayrollRun) {
   return useApiLoad<RunComparison>(() => payrollApi.comparison(client, run.id), [client, run.id, run.calculated_at]);
 }
 
+/** The word "entered by hand" in the head of this column. */
+const ownWordId = (id: ColumnId) => `run-column-own-${id}`;
 /** The run's table is on the page once: the employee id makes the ids of his name and number unique. */
 const rowNameId = (employeeId: string) => `run-row-name-${employeeId}`;
 const rowCodeId = (employeeId: string) => `run-row-code-${employeeId}`;

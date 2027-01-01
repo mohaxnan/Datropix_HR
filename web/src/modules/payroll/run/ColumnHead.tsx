@@ -25,7 +25,7 @@ export function ColumnInfo({ label, rule }: { label: string; rule: readonly stri
  * A long name ends in dots. What stands in brackets after it has a line of its own, small; the number that tells two
  * items of one name apart is never cut off. `own`: amounts are entered in this column by hand.
  */
-export function CutName({ label, own }: { label: string; /** The word for it. */ own?: string }) {
+export function CutName({ label, own, ownId }: { label: string; /** The word for it: it describes the column (`ownId`) and is no part of its name. */ own?: string; ownId?: string }) {
   const [, whole = label, number = ''] = /^(.*?)( \(\d+\))?$/s.exec(label) ?? [];
   const [, name = whole, more = ''] = /^(.*\S)( \([^()]+\))$/s.exec(whole) ?? [];
   return (
@@ -38,7 +38,7 @@ export function CutName({ label, own }: { label: string; /** The word for it. */
         {own ? <PencilIcon className="ms-1.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" /> : null}
       </span>
       {more ? <span data-cut-name="" className="max-w-44 truncate text-xs font-normal text-muted-foreground">{more}</span> : null}
-      {own ? <span data-own="" className="text-xs font-normal text-muted-foreground"> {own}</span> : null}
+      {own ? <span id={ownId} data-own="" aria-hidden="true" className="text-xs font-normal text-muted-foreground"> {own}</span> : null}
     </span>
   );
 }

@@ -21,7 +21,7 @@ import { formatSar } from './payrollModel';
 import { type PayLine, RUN_STATUSES, type RunStatus } from './payrollTypes';
 import { requestPhase } from './ReturnedRun';
 import { TOTAL_COLUMNS, viewKey } from './tableView';
-import { customise, openNotes, saveView, showNet, toggleColumns } from './run/runPageTestKit';
+import { customise, headText, openNotes, saveView, showNet, toggleColumns } from './run/runPageTestKit';
 
 const line = (code: string, kind: PayLine['kind']) => ({ code, kind, amount: 1 }) as PayLine;
 
@@ -85,7 +85,7 @@ describe('the grouped table (wide screen, the default)', () => {
     bands.forEach((cell) => expect(cell).toHaveAttribute('scope', 'colgroup'));
     // The employee has a band and a head of his own; every other head is under exactly one band.
     expect(within(bandRow!).getAllByRole('columnheader')[0]).toHaveTextContent('بيانات الموظف');
-    const [employee, ...heads] = within(columnRow!).getAllByRole('columnheader').map((cell) => cell.textContent);
+    const [employee, ...heads] = within(columnRow!).getAllByRole('columnheader').map(headText);
     expect(employee).toBe('اسم الموظف');
     const spans = bands.map((cell) => Number(cell.getAttribute('colspan')));
     expect(spans.reduce((sum, span) => sum + span, 0)).toBe(heads.length);

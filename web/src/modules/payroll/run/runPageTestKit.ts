@@ -14,7 +14,7 @@ const UPLOAD = /^(رفع إضافات وخصومات|Upload additions and deduct
 const NOTES = /^(ملاحظات المسير|Run notes)$/;
 const ENTRIES = /^(الإضافات والخصومات والعمل الإضافي|Additions, deductions and overtime)$/;
 const PICK = /^(اختيار موظفين|Select employees)$/;
-const CUSTOMISE = { name: /^(تخصيص العرض|Customise view)$/ };
+const CUSTOMISE = { name: /^(تخصيص العرض|Customise view)( .*)?$/ };
 const MORE = /^(خيارات أخرى للجدول|More table options)$/;
 const FILTER = { name: /^(تصفية|Filter)/ };
 
@@ -35,6 +35,9 @@ export async function runActions(user: UserEvent): Promise<string[]> {
   await waitFor(() => { if (screen.queryByRole('menu')) throw new Error('the menu is still open'); });
   return names;
 }
+
+/** The name in the head of a column, without the word for entered amounts under it. */
+export const headText = (head: Element) => head.textContent!.replace(head.querySelector('[data-own]')?.textContent ?? '', '');
 
 /** The equation of the new view leads to the net instead of the cost. */
 export const showNet = async (user: UserEvent) => user.click(await screen.findByRole('button', { name: /^(صافي الرواتب|Net pay)$/, pressed: false }));

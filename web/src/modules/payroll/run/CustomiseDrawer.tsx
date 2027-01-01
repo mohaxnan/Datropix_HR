@@ -101,13 +101,13 @@ export function CustomiseDrawer({
         <>
           <DrawerSection title={t('runPage.band.employee')} count={counted(1, facts)}>
             <CheckRow name="column-employee" label={t('runPage.table.name')} checked fixed />
-            {facts.length > 0 ? <ColumnSearch name="search-facts" value={query.facts} onValue={(next) => setQuery({ ...query, facts: next })} /> : null}
+            {facts.length > 0 ? <ColumnSearch name="search-facts" of={t('runPage.band.employee')} value={query.facts} onValue={(next) => setQuery({ ...query, facts: next })} /> : null}
             {facing.map(extraRow)}
             {facts.length > 0 && facing.length === 0 ? <NoColumn /> : null}
           </DrawerSection>
           <DrawerSection title={t('tools.customise.pay')} hint={t('tools.customise.payHint')} count={counted(items.filter((id) => !draft.hidden.includes(id)).length, amongItems, items.length)}>
             <CheckRow name="hide-empty" label={t('tools.customise.hideEmpty')} hint={t('tools.customise.hideEmptyHint')} checked={draft.hideEmpty} onChange={(hideEmpty) => change({ hideEmpty })} />
-            <ColumnSearch name="search-pay" value={query.pay} onValue={(next) => setQuery({ ...query, pay: next })} />
+            <ColumnSearch name="search-pay" of={t('tools.customise.pay')} value={query.pay} onValue={(next) => setQuery({ ...query, pay: next })} />
             {payBands.map(({ band, before, items: inBand, after }) => (
               <fieldset key={band} className="mt-3">
                 <legend className="font-semibold">{t(`runPage.band.${band}`)}</legend>
@@ -156,12 +156,12 @@ export function CustomiseDrawer({
 /** The label without the small letters' case and the spaces around what was typed. */
 const matches = (query: string, label: string) => label.toLowerCase().includes(query.trim().toLowerCase());
 
-function ColumnSearch({ name, value, onValue }: { name: string; value: string; onValue: (next: string) => void }) {
+function ColumnSearch({ name, of, value, onValue }: { name: string; /** The part of the drawer it searches in. */ of: string; value: string; onValue: (next: string) => void }) {
   const { t } = usePayrollTranslation();
   return (
     <div className="relative my-2">
       <SearchIcon className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4" aria-hidden="true" />
-      <Input type="search" name={name} className="ps-9 max-md:h-11" aria-label={t('tools.customise.search')} placeholder={t('tools.customise.search')} value={value} onChange={(event) => onValue(event.target.value)} />
+      <Input type="search" name={name} className="ps-9 max-md:h-11" aria-label={`${t('tools.customise.search')}: ${of}`} placeholder={t('tools.customise.search')} value={value} onChange={(event) => onValue(event.target.value)} />
     </div>
   );
 }

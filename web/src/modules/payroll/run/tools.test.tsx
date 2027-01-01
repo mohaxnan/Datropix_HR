@@ -90,7 +90,7 @@ describe('customise the view', () => {
     await user.click(drawer.getByRole('checkbox', { name: 'صفوف متقاربة' }));
     await saveView(user);
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.getByRole('button', { name: 'تخصيص العرض' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'تخصيص العرض تغييران' })).toHaveFocus();
     expect(heads()).toEqual(standard.filter((head) => head !== 'بدل السكن'));
     expect(screen.getByText(/^أخفيت بندًا واحدًا من الجدول، ومبلغه باقٍ/)).toBeInTheDocument();
     const slip = api.slips()[0]!;

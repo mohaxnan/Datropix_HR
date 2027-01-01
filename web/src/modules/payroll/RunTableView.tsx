@@ -185,11 +185,11 @@ export function TableTools({
         ) : wide ? (
           <Button type="button" variant="outline" aria-haspopup="dialog" onClick={onCustomise}>
             <SlidersHorizontalIcon aria-hidden="true" />
-            {t('runPage.table.customise')}
+            {t('runPage.table.customise')}{' '}
             {changed > 0 ? (
               <span className="tabular-nums">
                 <span aria-hidden="true">{`(${changed})`}</span>
-                <span className="sr-only"> {t('tools.customise.changes', { count: changed })}</span>
+                <span className="sr-only">{t('tools.customise.changes', { count: changed })}</span>
               </span>
             ) : null}
           </Button>
