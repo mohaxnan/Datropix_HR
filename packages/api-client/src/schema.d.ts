@@ -19986,6 +19986,8 @@ export interface components {
             payment?: null | components["schemas"]["PayslipPayment"];
             /** Format: uuid */
             run_id: string;
+            /** @description The insurable wage and both shares (T-0278 S10). Left out when the payslip has no social insurance. */
+            social_insurance?: components["schemas"]["PayslipSocialInsurance"] | null;
             /**
              * @description NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL, PENALTIES_OVER_MONTHLY_CAP (Art. 70),
              *     DEDUCTIONS_OVER_HALF_WAGE (Art. 93: loans / penalties carried forward),
@@ -20281,11 +20283,16 @@ export interface components {
          *     by `employee_id`.
          */
         PayslipEmployee: {
+            /** @description His business unit (T-0278 S10); null when none is set. */
+            business_unit_name_ar?: string | null;
+            business_unit_name_en?: string | null;
             /** @description The employee number today. */
             employee_code: string;
             /** Format: uuid */
             employee_id: string;
             employment_kind?: components["schemas"]["EmploymentKind"] | null;
+            /** @description The last day of his employment, when it is recorded (T-0278 S10); null without one. */
+            end_date?: components["schemas"]["CivilDate"] | null;
             /** @description His name: the list of employees is read in pages, so a larger run must not depend on it. */
             full_name_ar?: string;
             full_name_en?: string;
@@ -20294,6 +20301,11 @@ export interface components {
              *     older mocks).
              */
             hire_date?: components["schemas"]["CivilDate"];
+            /**
+             * @description Only in the payslips of a run, and only for a reader with company-wide `people.employee.read`, who sees the same in
+             *     the employee file (T-0278 S10); left out for everybody else, managers of a pay group included.
+             */
+            identity?: components["schemas"]["PayslipEmployeeIdentity"] | null;
             /** @description The job title; null when none is set. */
             job_title_ar: string | null;
             job_title_en: string | null;
@@ -20308,6 +20320,15 @@ export interface components {
             /** @description His work location; null when none is set. */
             work_location_name_ar?: string | null;
             work_location_name_en?: string | null;
+        };
+        /** @description Where a salary goes and the identity number, masked: `*` for every character but the last 4. Never a whole number. */
+        PayslipEmployeeIdentity: {
+            /** @description The IBAN, payroll card or foreign account of `salary_destination`; null for CASH or when it is missing. */
+            account_masked: string | null;
+            /** @description The name (else the BIC) of the bank of a foreign account; null for the others, whose bank is not recorded. */
+            bank_name: string | null;
+            /** @description The national ID, else the iqama number; null when none is recorded. */
+            id_number_masked: string | null;
         };
         /** @description What a payslip was calculated from. */
         PayslipFacts: {
@@ -20338,6 +20359,12 @@ export interface components {
              */
             early_leave_minutes?: number;
             employment?: components["schemas"]["Employment"] | null;
+            /**
+             * Format: int64
+             * @description The wage the social insurance shares were counted on, in halalas (T-0278 S10). Read `social_insurance` of the payslip
+             *     instead. Not sent for payslips calculated before, and without GOSI terms.
+             */
+            insurable_wage?: number | null;
             /**
              * Format: int64
              * @description Late minutes of the month (attendance).
@@ -20372,6 +20399,12 @@ export interface components {
              * @description Approved unpaid leave days in the month (leave).
              */
             unpaid_leave_days: number;
+            /**
+             * Format: int32
+             * @description Which words of ours the payslip is printed with: 0 (not sent) = «حسم», as payslips calculated before T-0278 S10 were
+             *     printed and stay; 1 = «خصم».
+             */
+            words?: number;
         };
         /** @description One file of an operation that made the payslip PDFs of a run (T-0244 S4). */
         PayslipFile: {
@@ -20401,6 +20434,12 @@ export interface components {
          * @enum {string}
          */
         PayslipLanguage: "AR" | "EN";
+        /** @description The type of a loan and what it is called. */
+        PayslipLoanType: {
+            kind: components["schemas"]["LoanKind"];
+            name_ar: string;
+            name_en: string;
+        };
         PayslipPage: {
             /**
              * @description When the payslips were calculated (T-0278), as in getPayrollRunColumns; null before the first calculation. The page
@@ -20410,6 +20449,8 @@ export interface components {
             calculated_at?: components["schemas"]["Timestamp"] | null;
             /** @description The people of `items`, by employee code: what the payroll table shows next to the amounts. */
             employees?: components["schemas"]["PayslipEmployee"][];
+            /** @description The establishment the people of this run are registered under (T-0278 S10): the legal entity of the run. Always sent. */
+            establishment?: components["schemas"]["RunEstablishment"];
             /** @description By employee code. */
             items: components["schemas"]["Payslip"][];
             page: components["schemas"]["PageInfo"];
@@ -20463,6 +20504,20 @@ export interface components {
             /** Format: int32 */
             version_no: number | null;
         };
+        /** @description The social insurance of one payslip (T-0278 S10), from what its calculation kept. */
+        PayslipSocialInsurance: {
+            /** @description The line GOSI_EMPLOYEE; 0 without one. */
+            employee_share: components["schemas"]["Money"];
+            /** @description The line GOSI_EMPLOYER; 0 without one. */
+            employer_share: components["schemas"]["Money"];
+            /**
+             * @description The wage both shares are counted on: basic + housing within the bounds, for the days employed. Null when a payslip
+             *     calculated before T-0278 S10 does not show it (a part month, or a wage outside the bounds).
+             */
+            insurable_wage: components["schemas"]["Money"] | null;
+            /** @description Both shares together. */
+            total: components["schemas"]["Money"];
+        };
         /** @description One record behind a line of a payslip (T-0278). */
         PayslipSource: {
             /**
@@ -20476,6 +20531,8 @@ export interface components {
              *     SALARY_ADVANCE, CUSTODY_DAMAGE, UNPAID_LEAVE, SICK_LEAVE_REDUCED.
              */
             code: string;
+            /** @description Only with LOAN: which type of loan (T-0278 S10). Read from the line code, so also for payslips calculated before. */
+            loan_type?: components["schemas"]["PayslipLoanType"] | null;
             /** Format: uuid */
             record_id: string;
             record_kind: components["schemas"]["PayslipSourceKind"];
@@ -22500,6 +22557,12 @@ export interface components {
              */
             columns: components["schemas"]["RunColumn"][];
             /**
+             * @description The other pay items of the company in use (T-0278 S10), as in listPayItems without those that are off: nobody in this
+             *     calculation has them, so `amount` and `employee_count` are 0. Allowances, additions, deductions. Empty before the
+             *     first calculation. The Excel file of the table refuses them (NOT_IN_RUN). Always sent.
+             */
+            items_nobody_has?: components["schemas"]["RunColumn"][];
+            /**
              * @description The sums of the groups of each payslip, by employee code (T-0235); match them to a payslip by
              *     `employee_id`. Always sent.
              */
@@ -22737,10 +22800,23 @@ export interface components {
              */
             reason?: string | null;
         };
+        /** @description The legal entity of a run, as recorded today. */
+        RunEstablishment: {
+            /** @description Its registration number at GOSI. Left out when none is recorded, and for a reader without `platform.company.read`. */
+            gosi_registration_no?: string | null;
+            /** Format: uuid */
+            legal_entity_id: string;
+            name_ar: string;
+            name_en: string;
+        };
         /** @description The sums of the groups (T-0235). `fixed_pay` + `additions` = `gross`; `gross` − `deductions` = `net`. */
         RunGroupTotals: {
             /** @description The items of group ADDITION: the total additions. */
             additions: components["schemas"]["Money"];
+            /** @description `fixed_pay` without the basic wage (BASIC, JOINER_DIFFERENCE_BASIC): the total allowances (T-0278 S10). Always sent. */
+            allowances?: components["schemas"]["Money"];
+            /** @description What it costs the company: `net` + `employer` (T-0278 S10). Always sent. */
+            cost?: components["schemas"]["Money"];
             /** @description Every deduction: the payslip's `deduction_amount`. */
             deductions: components["schemas"]["Money"];
             /** @description The employer's share: the payslip's `employer_contribution`. */

@@ -530,11 +530,14 @@ mod tests {
                 deduction_limit: None,
                 sources: Vec::new(),
                 component_names: Vec::new(),
+                insurable_wage: None,
+                words: 1,
             },
             warnings: vec![],
             component_names: vec![],
             payment: None,
             held_amount: None,
+            social_insurance: None,
         }
     }
 

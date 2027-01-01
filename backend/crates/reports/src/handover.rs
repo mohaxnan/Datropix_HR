@@ -521,7 +521,7 @@ fn layout_inputs(data: &Handover, language: PayslipLanguage, layout: HandoverLay
         pick("الاسم", "Name"),
         pick("القسم", "Department"),
         pick("الإجمالي", "Gross"),
-        pick("الحسميات", "Deductions"),
+        pick("الخصومات", "Deductions"),
         pick("الصافي", "Net"),
     ];
     if sign {
@@ -672,7 +672,7 @@ fn printed_sheet(data: &Handover) -> PrintedSheet {
         column("الاسم", 34.0),
         column("القسم", 22.0),
         column("الإجمالي", 14.0),
-        column("الحسميات", 14.0),
+        column("الخصومات", 14.0),
         column("الصافي", 14.0),
     ];
     if sign {

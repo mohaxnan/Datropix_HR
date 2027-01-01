@@ -201,6 +201,22 @@ pub async fn names(tx: &mut TenantTx) -> Result<Vec<(Uuid, String, String)>, App
     .map_err(query_failed("list legal entity names"))
 }
 
+/// (Arabic name, English name, GOSI registration number) of one legal entity; `None` for an unknown one. No permission
+/// check: the names are for every reader of a run, the number only for a holder of [`COMPANY_READ`], as in [`list`].
+pub async fn gosi_registration(
+    tx: &mut TenantTx,
+    id: Uuid,
+) -> Result<Option<(String, String, Option<String>)>, AppError> {
+    sqlx::query_as(
+        "SELECT name_ar, name_en, gosi_registration_no FROM legal_entities WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read the GOSI registration of a legal entity"))
+}
+
 /// id, name_en, MHRSD establishment number, SARIE id of the payroll bank, establishment id at that bank.
 type HeaderRow = (Uuid, String, Option<String>, Option<String>, Option<String>);
 

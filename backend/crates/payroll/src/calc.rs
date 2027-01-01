@@ -479,6 +479,8 @@ pub struct Calculated {
     pub deductions: i64,
     pub net: i64,
     pub employer: i64,
+    /// The wage both GOSI shares are counted on, within its bounds and for the days employed; `None` without GOSI terms.
+    pub insurable_wage: Option<i64>,
     /// NET_NEGATIVE when the deductions exceed the gross pay, then those of `day_warnings`.
     pub warnings: Vec<&'static str>,
 }
@@ -1116,10 +1118,13 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
     for (code, amount) in &input.deductions {
         lines.push(line(code, LineKind::Deduction, *amount));
     }
+    let mut insurable_wage = None;
     if let Some(gosi) = input.gosi {
         let base =
             (input.basic + input.housing).clamp(gosi.min_wage, gosi.max_wage.max(gosi.min_wage));
-        let base = i128::from(input.prorate_by_calendar(base));
+        let base = input.prorate_by_calendar(base);
+        insurable_wage = Some(base);
+        let base = i128::from(base);
         let employee = mul_div(base, i128::from(gosi.employee_rate_bp), 10_000);
         let employer = mul_div(base, i128::from(gosi.employer_rate_bp), 10_000);
         if employee > 0 {
@@ -1158,6 +1163,7 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
         deductions,
         net,
         employer,
+        insurable_wage,
         warnings,
     }
 }

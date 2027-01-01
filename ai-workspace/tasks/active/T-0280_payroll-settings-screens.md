@@ -51,6 +51,8 @@ target is **B**. An ADR comes before the build. It fixes:
   pay day, e-mail) is new on the server.
 - **S2 — pay items.** Allowances, variable pay and deductions in one place: add, edit, on / off, delete. An item with amounts in an open run
   is not stopped or deleted. A new item is a column of the run.
+- **S3a — server, 2027-01-01:** one setting per item for the company or a pay group (switch, payment way, way of working out, formula, one version) and the engine of
+  ADR-0018 with Amendment 1. Nothing in a calculation changes until an item has a formula of its own.
 - **S3 — formula editor** on the rules of T-0251 S2 and S5: search of variables, operators, the sentence of the formula, clear errors.
 - **S4 — end of service and leave settlement:** a base for each settlement part per group, the sheet condition, minimum leave days. Server and web.
   First step, server: `EosRules::problems` (`backend/crates/eos/src/rules.rs`) accepts a base without fixed allowances, rates of 0 and any

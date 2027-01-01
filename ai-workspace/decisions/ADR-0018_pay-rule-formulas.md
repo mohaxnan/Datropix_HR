@@ -1,7 +1,7 @@
 # ADR-0018 — Pay rules the company edits: formulas as data, with legal limits
 
 **Date:** 2026-12-29
-**Status:** ACCEPTED (claude-orch, under the Owner's delegation of 2026-12-11; the Owner approved the editor page on 2026-12-29)
+**Status:** ACCEPTED, amended 2027-01-01 (last section; where it differs, the amendment holds) (claude-orch, under the Owner's delegation of 2026-12-11; the Owner approved the editor page on 2026-12-29)
 **Cards:** T-0280 S0, T-0251 S2 and S5 · **Law check:** `research/2026-12-29_T-0280_payroll-settings-law-check.md`
 
 ## Context
@@ -50,3 +50,26 @@ rules are in code. A wrong rule pays people wrongly, so the server must be able 
 - Points marked "lawyer" in the law check are not offered before an answer. Where one exists today it stays as it is for the company that has it, and is
   settled before an external customer.
 - A free text formula, conditions (if / then) and formulas over other formulas are out. They need a new ADR.
+
+## Amendment 1 — 2027-01-01
+By claude-orch, under the same delegation. Reason: the rules that companies really use hold a condition, day variables and a setting per pay group; the first version was too
+narrow for them. The legal limits stay. Points 5, 6 and 8 stay word for word.
+
+| No. | Replaces | Now |
+|---|---|---|
+| 1 | Point 1, the parts | A part is: an item (by id), a system variable (by key), a decimal number, a text value from a fixed list, TRUE or FALSE, `+ − × ÷`, a minus before a value, `= < <= > >=`, `(`, `)`, `,`, or a function: IF, AND, OR, NOT, MIN, MAX, ROUND, ROUNDDOWN, ROUNDUP, FLOOR, CEIL, ABS, MOD, SQRT. Kinds are checked at saving: a text is only compared with `=`, a condition is true or false, the result is a number. IF works out only the branch it takes. SQRT is worked out to 12 decimals. It is still a parsed tree: no text is run. |
+| 2 | Point 1, the size | What a person types in a base: at most 60 parts and 10 levels of brackets. A whole stored formula, frame included: at most 400 parts and 12 levels. |
+| 3 | Consequences, last line | Conditions are supported by the engine and in stored formulas. The page's editor offers `+ − × ÷ ( )`, numbers and items; the editor of a whole expression offers the functions too. Free text that is run as code stays out. |
+| 4 | Point 2 | An item worked out from attendance or leave has a frame, stored with it and shown, and the company edits its base. An allowance has no frame: its whole expression belongs to the company. System variables: days_in_month, working_days, vacation_days, days_type, hours_in_day, hours, days, value, multiplier, rate, fixed_amount, full_package, basic_salary. The variables of the frame are not offered in the list of the base. |
+| 5 | Point 3 | A formula may use the full wage and every active allowance. In an item's own formula its id means the amount entered for the employee, not the result. An allowance with a formula may be used by another one; a set of formulas that forms a circle is refused at saving, for the company and for each group. The form of an allowance does not offer the full wage. An item used by a formula in force is neither deleted nor switched off. |
+| 6 | Limits, overtime | The base is any the company chooses, basic only included. The amount of each employee is compared with full wage ÷ 30 ÷ 8 plus 50 % of basic ÷ 30 ÷ 8 an hour (a shorter real day raises it) and raised to it; the line says so. Editing the whole expression is a company switch, off at the start, under the same floor. |
+| 7 | Limits, absence, lateness, calendar days | days_in_month is the real number of days or 30, by the company's setting. The result is then compared with the limit: a deducted day never more than full wage ÷ 30, a paid day never less. The caps of the month stay. What must be repaired before calendar days are offered: T-0280. |
+| 8 | Limits, missing punch | A switch and a base like the other attendance deductions. `days` counts only the cases a person settled as not worked; an open case costs nothing. Never counted together with absence or lateness of the same day; never more than full wage ÷ 30 a day. |
+| 9 | Limits, penalties | The discipline module decides the penalty and its number of days; payroll prices the day with the base of the item. The caps of Arts. 66 to 71 are checked on the amount. |
+| 10 | Limits, sick leave | The base may be edited. Frame: base ÷ days × value × multiplier, where value and multiplier come only from the steps of Art. 117. Never more than 0 in the first 30 days, 25 % of full wage ÷ 30 a day in the next 60, full wage ÷ 30 a day in the last 30; nothing on an official holiday. |
+| 11 | Point 4, addition | A formula may start with a minus or an open bracket. A result below zero for one employee still stops that line. Every refusal is made by the server as well as the page. |
+| 12 | Limits, part month, addition | An allowance with a formula is paid by its formula. One with a fixed amount follows the company's setting: by days (today's rule, stays the start value) or whole. |
+| 13 | Point 7, first sentence | Switch, payment way, way of working out and formula of an item are one setting with one version, for the company or for one pay group (the group wins); loan policy and types for the company or one legal entity. The rest of point 7 stays. |
+
+Not part of the ADR, decided the same day: a company may have a deduction that it enters by hand under the name of an automatic one (absence, social insurance). It is saved with a
+warning and marked "entered by hand", it keeps its legal basis, and it is never matched with the automatic item.

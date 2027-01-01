@@ -673,7 +673,7 @@ pub(super) fn reason(problems: &[FieldError]) -> String {
                 ("employee_code", "REQUIRED") => "الرقم الوظيفي مطلوب",
                 ("employee_code", "NOT_IN_RUN") => "لا يوجد في هذا المسير موظف بهذا الرقم",
                 ("employee_code", _) => "الرقم الوظيفي غير مقروء",
-                ("kind", _) => "اكتب النوع: إضافة أو حسم أو عمل إضافي",
+                ("kind", _) => "اكتب النوع: إضافة أو خصم أو عمل إضافي",
                 ("name", "REQUIRED") => "اسم البند مطلوب",
                 ("name", "TOO_LONG") => "اسم البند أطول من 60 حرفًا",
                 ("name", "RESERVED_NAME") => "هذا اسم بند يحسبه النظام، اكتب اسمًا آخر",

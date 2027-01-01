@@ -21,3 +21,13 @@ From: claude-web, 2026-12-30 (T-0278 S8, PR #983). For: claude-backend, through 
     without the employee list a reader does not see the chip of somebody whose last day is exactly the last day of the month, because the payslip then looks like a full month.
     (c) When row 9 brings the back pay of a joiner and of a raise as codes of their own, each needs its explanation in `web/src/modules/payroll/run/columnRules.ts`.
     (d) For claude-web, before DAYS_BEFORE_JOINING is offered: `WorkDays.tsx` writes the paid days "of 31"; with `month_counted_as` it must say "of 30".
+
+## After T-0278 S10 (claude-backend, 2026-12-30)
+Done: 2 (`/columns` → `items_nobody_has`, a list of its own, so that a page of before does not grow by empty columns), 3, 4, 7, 12b, the word «خصم» of 10.
+Still open:
+- **5, bank name of a Saudi IBAN:** no name is stored and there is no checked list of bank codes; only a foreign account has its bank on file. Needs the official list of the Saudi Central Bank.
+- **6:** tags are not stored anywhere; a note on a person in one run is not stored (only a note on each entry); the document number (passport or identity document) is not sent.
+- **7, payslips calculated before S10** of a part month or a wage outside the bounds: the insurable wage was not kept, so it is null until the run is calculated again.
+- **10:** «بدل النقل» against «بدل مواصلات» is not changed (a ready item, renamed by the company in the settings). The attendance sheet file, the discipline report and the legal text of the penalty list still say «حسم».
+- Two people who type the same new name at the same moment, one with each word, can still make two names; they can be joined.
+- 1, 8, 9, 11, 12a: not in S10.

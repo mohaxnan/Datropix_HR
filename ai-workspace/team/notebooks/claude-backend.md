@@ -2206,3 +2206,7 @@
   then the role. A new payroll service that knows its run uses them; plain `caller.require` stays closed to group managers. (3) The isolation FK probes
   run as both runtime roles: a new tenant table needs the same INSERT columns for both. (4) `PAYMENT_RECORD` is `RUN_MANAGE`: to split them
   for a role, ask for a `GroupRight`, not for a permission code. NEXT: the web page; group managers in the "who can" lists of access.
+- 2026-12-30 T-0278 S10 run table columns (branch `task/T-0278-s10-run-columns-server`, no migration). Lessons: (1) A masked number is shown by the rule of the employee file:
+  company-wide `people.employee.read` (`group_rights::holds`), in one nested object that is absent without the right. (2) A new word of ours never reaches a payslip of before:
+  `PayslipFacts::words` says which words it is printed with. (3) Names are compared with `same_item_key` or `spellings`, never by changing `match_key`: its values are stored.
+  (4) In tests a default role is linked by `role_code`, not `role_id`. (5) `cat > file` without input in a script waits for ever.
