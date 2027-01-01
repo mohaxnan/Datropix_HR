@@ -311,6 +311,11 @@ function ItemForm({
   const joinTo = twin && !twin.stopped_at && item?.source === 'COMPANY' && kind !== 'ALLOWANCE' && onJoin ? twin : undefined;
   const error = (field: keyof Values) => (errors[field] ? t(errors[field]) : undefined);
 
+  const arabicName = (
+    <Field label={t('paySettings.items.form.field.name_ar')} required hint={kind === 'ALLOWANCE' ? t('paySettings.items.form.exampleAr') : undefined} error={error('name_ar')}>
+      {(control) => <Input {...control} lang="ar" dir="rtl" value={values.name_ar} onChange={({ target }) => change({ name_ar: target.value })} />}
+    </Field>
+  );
   const englishName = (
     <Field label={t(englishNeeded ? 'paySettings.items.form.field.name_en' : 'names.nameEnLabel')} required={englishNeeded} hint={t(kind === 'ALLOWANCE' ? 'paySettings.items.form.exampleEn' : 'entries.nameEnHint')} error={error('name_en')}>
       {(control) => <Input {...control} lang="en" dir="ltr" value={values.name_en} onChange={({ target }) => change({ name_en: target.value })} />}
@@ -327,19 +332,20 @@ function ItemForm({
       onSubmit={submit}
       submitLabel={t(`paySettings.items.form.${kind === 'ALLOWANCE' ? (item ? 'saveAllowance' : 'sendAllowance') : item ? 'save' : 'addAction'}`)}
       stickyActions
+      wide={kind === 'ALLOWANCE'}
     >
       {trouble.message}
-      {kind === 'ALLOWANCE' ? (
-        <>
-          <h3 className="text-base font-semibold">{t('paySettings.items.form.details')}</h3>
-          {englishName}
-        </>
-      ) : null}
+      {kind === 'ALLOWANCE' ? <h3 className="text-base font-semibold">{t('paySettings.items.form.details')}</h3> : null}
       {named ? (
         <>
-          <Field label={t('paySettings.items.form.field.name_ar')} required hint={kind === 'ALLOWANCE' ? t('paySettings.items.form.exampleAr') : undefined} error={error('name_ar')}>
-            {(control) => <Input {...control} lang="ar" dir="rtl" value={values.name_ar} onChange={({ target }) => change({ name_ar: target.value })} />}
-          </Field>
+          {kind === 'ALLOWANCE' ? (
+            <div className="grid items-start gap-4 sm:grid-cols-2">
+              {englishName}
+              {arabicName}
+            </div>
+          ) : (
+            arabicName
+          )}
           {joinTo && item ? (
             <InlineMessage role="status">
               <p>{t('names.takenHelp')}</p>

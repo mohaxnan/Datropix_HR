@@ -194,7 +194,7 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
           aria-required="true"
           aria-invalid={errors.length > 0 || undefined}
           aria-describedby={[`${id}-hint`, sentence ? `${id}-sentence` : null, errors.length > 0 ? `${id}-error` : null].filter(Boolean).join(' ')}
-          className={cn('h-7 min-w-3 bg-transparent px-0.5 text-sm outline-none placeholder:text-muted-foreground', blank ? 'w-full' : 'field-sizing-content max-w-full')}
+          className={cn('h-7 min-w-3 scroll-my-44 bg-transparent px-0.5 text-sm outline-none placeholder:text-muted-foreground', blank ? 'w-full' : 'field-sizing-content max-w-full')}
           onChange={({ target }) => onText(target.value)}
           onKeyDown={onKeyDown}
         />

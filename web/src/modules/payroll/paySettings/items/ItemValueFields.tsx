@@ -59,7 +59,7 @@ export function ItemValueFields({ item, value, groups }: { item: PayItem | null;
   return (
     <fieldset className="flex flex-col gap-4 border-t border-border pt-4">
       <legend className="float-start mb-1 text-base font-semibold">{t('paySettings.items.value.title')}</legend>
-      <p className="clear-both text-sm text-muted-foreground">{t('paySettings.items.value.about')}</p>
+      <p className="clear-both -mt-3 text-sm text-muted-foreground">{t('paySettings.items.value.about')}</p>
       {item && groups.failed ? (
         <InlineMessage tone="warning">
           <p>{t('paySettings.items.value.groupsFailed')}</p>

@@ -54,8 +54,9 @@ describe('a line that a formula worked out', () => {
     await user.click(row.querySelector<HTMLElement>('th button')!);
     const drawer = await screen.findByRole('dialog');
     await user.click(within(drawer).getByRole('button', { name: /Transport/ }));
-    expect(await screen.findByText('Worked out by the formula')).toBeInTheDocument();
-    expect(screen.getByText('Amount entered for the employee × 2')).toBeInTheDocument();
+    const amount = within(await screen.findByRole('dialog', { name: /Transport/ }));
+    expect(amount.getByText('Worked out by the formula')).toBeInTheDocument();
+    expect(amount.getByText('Amount entered for the employee × 2')).toBeInTheDocument();
   });
 });
 
