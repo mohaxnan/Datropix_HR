@@ -478,3 +478,33 @@ async fn a_sent_one_without_parts_compares_every_wage() {
     assert_eq!(read.wage_base.halalas(), 1_250_000);
     w.db.drop_database().await;
 }
+
+/// q1010-5: the parts of a settlement are compared by code, so another order is no other wage.
+#[tokio::test]
+async fn the_order_of_the_parts_says_nothing() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let worker = two_years(&w, "W1").await;
+    let start = date(2024, 12, 11);
+    allowance(&w, worker, ("TRANSPORT", 60_000), start, None).await;
+    allowance(&w, worker, ("FOOD", 30_000), start, None).await;
+    let draft = settle(&w, worker, TerminationType::ContractEnd).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE eos_settlements SET calculation = jsonb_set(calculation, '{wage_parts}', (SELECT jsonb_agg(p ORDER BY n DESC) \
+         FROM jsonb_array_elements(calculation -> 'wage_parts') WITH ORDINALITY AS one (p, n))) WHERE id = $1",
+    )
+    .bind(draft.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let code = settlements::WAGE_CHANGED;
+    let read = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_ne!(read.wage_parts, draft.wage_parts);
+    assert!(!warned(&read, code));
+    status(&w, draft.id, "PENDING_APPROVAL").await;
+    let read = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert!(!warned(&read, code));
+    w.db.drop_database().await;
+}

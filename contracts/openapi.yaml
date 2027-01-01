@@ -45663,7 +45663,8 @@ components:
           $ref: "#/components/schemas/Money"
           description: |-
             Installments of loans and advances taken back (LOAN_INSTALLMENT, ADVANCE_RECOVERY), part of `deductions`; they do not
-            lower the cost. Always sent.
+            lower the cost. An advance that HR gave as an ordinary addition is not known as a loan: it counts as cost when it is
+            given, and its ADVANCE_RECOVERY does not take it out again. Always sent.
         loan_payouts:
           $ref: "#/components/schemas/Money"
           description: Loans paid out with the salary (LOAN_PAYOUT), part of `additions` and no cost. Always sent.
