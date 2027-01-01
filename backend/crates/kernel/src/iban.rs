@@ -44,9 +44,9 @@ pub struct SaudiBank {
 }
 
 /// The bank of a Saudi IBAN, by the two digits after its check digits. `None` for anything else, and for a code that is
-/// not in the list: there is no official public list, so only codes seen in a real IBAN beside the bank's name, and in a
-/// second source, are here (T-0278 S12). For showing only: an unknown code says nothing about the number, and never stops
-/// or changes a payment.
+/// not in the list: there is no official public list, so only codes seen on the bank's own page or in a real IBAN beside
+/// the bank's name, and in a second source, are here (T-0278 S12). For showing only: an unknown code says nothing about
+/// the number, and never stops or changes a payment.
 pub fn saudi_bank(iban: &str) -> Option<SaudiBank> {
     if !is_saudi_with_checksum(iban) {
         return None;
