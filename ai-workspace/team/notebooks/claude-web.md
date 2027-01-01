@@ -2244,3 +2244,11 @@
 - The page is in `payroll/paySettings/items`, not in `settings`. `itemChanges.ts` decides what became of a save; the dialogs only say it. The mock is `mocks/payItemHandlers.ts`.
 - An allowance somebody has is in nearly every open run, so switching it off is mostly refused: the question shows the months and "check again" in place of "turn off".
 - Text for screen readers beside a label inside one button loses its space in the name: use `aria-label`.
+
+## 2027-01-01 — T-0280 S3: formula field (branch `task/T-0280-s3-formula-editor-web`)
+- `payroll/formula/formulaModel.ts` mirrors `formula/read.rs`; its test is the table of `formula/tests.rs`. A new refusal on the server needs a case there and a text in `formula.problem`.
+- The box for typing stays one DOM node between two lists of chips, so moving the cursor never loses the focus. Chips are no buttons: the keyboard works in the box, the place is announced.
+- Brackets follow the direction of the page, names and numbers are isolated. A sentence of the server gets its Latin names isolated (`withLatinApart`).
+- A list inside a dialog stays out of a portal, or the wheel does not scroll it.
+- `float-start` becomes a physical property in the built CSS and fails `check-built-css`.
+- A fresh worktree needs `npm run tokens` once before `vite`.
