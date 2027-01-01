@@ -573,17 +573,24 @@ impl Loan {
 /// The installments that say what the schedule is: the open ones, else the ones it was repaid with, else (never paid out) all it
 /// had. Never the money of an early payment.
 fn schedule_rows(installments: &[LoanInstallment], open: bool) -> Vec<&LoanInstallment> {
-    let rows = |keep: &dyn Fn(InstallmentStatus) -> bool| -> Vec<&LoanInstallment> {
+    fn rows(
+        installments: &[LoanInstallment],
+        keep: impl Fn(InstallmentStatus) -> bool,
+    ) -> Vec<&LoanInstallment> {
         let rows = installments.iter().filter(|i| !i.early_payment);
         rows.filter(|i| keep(i.status)).collect()
-    };
-    let scheduled = rows(&|status| status == InstallmentStatus::Scheduled);
+    }
+    let scheduled = rows(installments, |status| {
+        status == InstallmentStatus::Scheduled
+    });
     if open && !scheduled.is_empty() {
         return scheduled;
     }
-    let standing = rows(&|status| status != InstallmentStatus::Cancelled);
+    let standing = rows(installments, |status| {
+        status != InstallmentStatus::Cancelled
+    });
     if standing.is_empty() {
-        rows(&|_| true)
+        rows(installments, |_| true)
     } else {
         standing
     }
