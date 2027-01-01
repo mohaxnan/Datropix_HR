@@ -2000,6 +2000,7 @@ mod tests {
             open,
             sent,
             trial: false,
+            bank_file: false,
         };
         let (locked, sent) = (
             |month| run(month, false, false),

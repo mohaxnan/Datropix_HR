@@ -617,8 +617,6 @@ async fn a_loan_waits_while_it_cannot_be_paid_and_a_leaver_is_settled_without_it
     let code = "LOAN_PAYOUT_IN_PAYROLL";
     assert!(draft.warnings.contains(&code.to_owned()));
     assert_eq!(draft.loan_deduction.halalas(), 0);
-    let sent = eos::settlements::submit(&eos, &hr, &meta(), draft.id).await;
-    refused(sent, "loans", code);
 
     // His last day is known: the run leaves it out, and the settlement turns it to the payment by hand.
     sql(
@@ -649,9 +647,9 @@ async fn a_loan_waits_while_it_cannot_be_paid_and_a_leaver_is_settled_without_it
     w.db.drop_database().await;
 }
 
-/// The settlement was sent before a run took the loan: it goes back to a draft, and nothing is settled.
+/// The settlement is sent before a run took the loan: the loan is to be paid by hand, no run takes it, and he is settled.
 #[tokio::test]
-async fn a_settlement_is_not_confirmed_while_a_run_pays_him_a_loan() {
+async fn no_run_pays_a_loan_once_the_settlement_is_sent() {
     let w = world().await;
     let car = car_type(&w, &BOTH).await;
     let clock = Arc::new(FakeClock::new(
@@ -675,7 +673,13 @@ async fn a_settlement_is_not_confirmed_while_a_run_pays_him_a_loan() {
         .await
         .unwrap();
     let december = calculated_run(&w, "2026-12").await;
-    is(&w, loan, LoanStage::AwaitingPayout, Some(december)).await;
+    let now = is(&w, loan, LoanStage::AwaitingPayout, None).await;
+    assert_eq!(now.payout_way, LoanPayoutWay::Outside);
+    // Chosen for the run again, it waits all the same.
+    way(&w, &w.hr, loan, LoanPayoutWay::InRun).await.unwrap();
+    calculate(&w, december).await;
+    is(&w, loan, LoanStage::AwaitingPayout, None).await;
+    assert!(waits_on(&w, december).await);
     let request = sent.approval_request_id.unwrap();
     decide_all(&eos.approvals, &w, request, &[&w.owner]).await;
 
@@ -695,9 +699,8 @@ async fn a_settlement_is_not_confirmed_while_a_run_pays_him_a_loan() {
     let worker = Worker::new(w.db.app_worker().clone(), registry, config).unwrap();
     while worker.run_once().await.unwrap() > 0 {}
     let back = eos::settlements::get(&eos, &hr, draft.id).await.unwrap();
-    assert_eq!(back.status, eos::settlements::SettlementStatus::Draft);
-    assert!(back.warnings.contains(&"LOAN_PAYOUT_IN_PAYROLL".to_owned()));
-    is(&w, loan, LoanStage::AwaitingPayout, Some(december)).await;
+    assert_eq!(back.status, eos::settlements::SettlementStatus::Confirmed);
+    is(&w, loan, LoanStage::AwaitingPayout, None).await;
     w.db.drop_database().await;
 }
 
@@ -796,5 +799,235 @@ async fn the_database_keeps_a_loan_on_its_run() {
         loan,
     )
     .await;
+    w.db.drop_database().await;
+}
+
+async fn waits_on(w: &World, run: Uuid) -> bool {
+    let slip = slip(w, run, w.senior).await;
+    slip.warnings.contains(&"LOAN_PAYOUT_WAITS".to_owned())
+}
+
+fn eos_of(w: &World) -> eos::Eos {
+    let now = Utc.with_ymd_and_hms(2026, 12, 11, 9, 0, 0).unwrap();
+    eos::Eos::new(w.db.app_user().clone(), Arc::new(FakeClock::new(now)))
+}
+
+/// A draft exit case of the senior: the company ends it on 2026-12-01 for 2026-12-31.
+async fn exit_draft(w: &World) -> Uuid {
+    let input = eos::exit_cases::ExitCaseInput {
+        employee_id: w.senior,
+        initiated_by: eos::exit_rules::ExitInitiatedBy::Employer,
+        legal_reason: eos::exit_rules::ExitLegalReason::EmployerWithNotice,
+        notice_date: civil(2026, 12, 1),
+        last_working_day: civil(2026, 12, 31),
+        internal_reason: None,
+        rehire_eligible: None,
+        resignation_submitted_on: None,
+        deferred_until: None,
+        deferral_reason: None,
+        objection_heard_on: None,
+        consent_on: None,
+        art87_case: None,
+        art87_date: None,
+        notice_days: None,
+        takeover_employee_id: None,
+        access_ends: None,
+    };
+    eos::exit_cases::create(&eos_of(w), &caller(&w.hr), &meta(), &input)
+        .await
+        .unwrap()
+        .id
+}
+
+async fn confirm_exit(w: &World, case: Uuid) -> Result<eos::exit_cases::ExitCase, AppError> {
+    let version = eos::exit_cases::ExitConfirmInput { version: 1 };
+    eos::exit_cases::confirm(&eos_of(w), &caller(&w.hr), &meta(), case, &version).await
+}
+
+/// Review of #1004, B1: his last day is in no employee record yet, but the company knows that he leaves.
+#[tokio::test]
+async fn no_run_pays_a_loan_to_who_is_known_to_leave() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let car = car_type(&w, &BOTH).await;
+    let waits = LoanStage::AwaitingPayout;
+    let wanted = |first| of(&car, 100_000, 1, first);
+    let loan = approved(&w, &w.staff, &wanted("2027-01")).await.id;
+    let december = calculated_run(&w, "2026-12").await;
+    is(&w, loan, waits, Some(december)).await;
+
+    // A draft case says nothing yet. Confirmed: the loan comes off the calculated run, to be paid by hand.
+    let case = exit_draft(&w).await;
+    calculate(&w, december).await;
+    is(&w, loan, waits, Some(december)).await;
+    let confirmed = confirm_exit(&w, case).await.unwrap();
+    let code = "LOAN_PAYOUT_IN_PAYROLL".to_owned();
+    assert!(!confirmed.warnings.contains(&code));
+    assert!(stale(&w, december).await);
+    let now = is(&w, loan, waits, None).await;
+    assert_eq!(now.payout_way, LoanPayoutWay::Outside);
+    calculate(&w, december).await;
+    assert_eq!(payslip_line(&w, december, w.senior, LINE).await, None);
+    is(&w, loan, waits, None).await;
+    let settlement = confirmed.settlement_id.unwrap();
+    let draft = eos::settlements::get(&eos_of(&w), &hr, settlement)
+        .await
+        .unwrap();
+    assert!(!draft.warnings.contains(&code));
+    assert_eq!(draft.loan_deduction.halalas(), 0);
+
+    // One that is approved after the exit, with the way of its type: the run says that it waits.
+    let later = approved(&w, &w.staff, &wanted("2027-02")).await;
+    assert_eq!(later.payout_way, LoanPayoutWay::InRun);
+    calculate(&w, december).await;
+    is(&w, later.id, waits, None).await;
+    assert_eq!(payslip_line(&w, december, w.senior, LINE).await, None);
+    assert!(waits_on(&w, december).await);
+    // He may still get the money by hand.
+    way(&w, &w.hr, later.id, LoanPayoutWay::Outside)
+        .await
+        .unwrap();
+
+    // He stays after all: the way is chosen again, and the run pays.
+    let cancel = eos::exit_cases::ExitCancelInput {
+        version: confirmed.version,
+        reason: eos::exit_cases::ExitCancelReason::DecidedOtherwise,
+        note: None,
+    };
+    eos::exit_cases::cancel(&eos_of(&w), &hr, &meta(), case, &cancel)
+        .await
+        .unwrap();
+    way(&w, &w.hr, loan, LoanPayoutWay::InRun).await.unwrap();
+    calculate(&w, december).await;
+    is(&w, loan, waits, Some(december)).await;
+    assert_eq!(
+        payslip_line(&w, december, w.senior, LINE).await,
+        Some(100_000)
+    );
+    w.db.drop_database().await;
+}
+
+/// The run was sent before: it keeps the loan, HR reads it on the case and the settlement, and the debt is settled once paid.
+#[tokio::test]
+async fn a_sent_run_keeps_the_loan_of_a_leaver_and_hr_is_told() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let car = car_type(&w, &BOTH).await;
+    let loan = approved(&w, &w.staff, &of(&car, 100_000, 1, "2027-01"))
+        .await
+        .id;
+    let december = calculated_run(&w, "2026-12").await;
+    approve_run(&w, december).await;
+    let case = exit_draft(&w).await;
+    let confirmed = confirm_exit(&w, case).await.unwrap();
+    let code = "LOAN_PAYOUT_IN_PAYROLL";
+    assert!(confirmed.warnings.contains(&code.to_owned()));
+    let now = is(&w, loan, LoanStage::AwaitingPayout, Some(december)).await;
+    assert_eq!(now.payout_way, LoanPayoutWay::InRun);
+    let eos = eos_of(&w);
+    let settlement = confirmed.settlement_id.unwrap();
+    let draft = eos::settlements::get(&eos, &hr, settlement).await.unwrap();
+    assert!(draft.warnings.contains(&code.to_owned()));
+    let sent = eos::settlements::submit(&eos, &hr, &meta(), settlement).await;
+    refused(sent, "loans", code);
+
+    // January's check speaks of it only when December is locked and its payment is missing (q1004-2).
+    let january = |text: &str| text.contains("LOAN_NOT_PAID_OUT");
+    assert!(!january(&check_of(&w, "2027-01").await));
+    assert_eq!(lock(&w, december).await.unwrap(), RunStatus::Locked);
+    assert!(january(&check_of(&w, "2027-01").await));
+    assert!(!january(&check_of(&w, "2026-12").await));
+    pay_salary(&w, december).await.unwrap();
+    assert!(!january(&check_of(&w, "2027-01").await));
+    is(&w, loan, LoanStage::Repaying, Some(december)).await;
+    let sent = eos::settlements::submit(&eos, &hr, &meta(), settlement)
+        .await
+        .unwrap();
+    assert_eq!(sent.loan_deduction.halalas(), 100_000);
+    w.db.drop_database().await;
+}
+
+/// What the month check says, as text.
+async fn check_of(w: &World, month: &str) -> String {
+    let check = payroll::month::check(&w.payroll, &caller(&w.hr), w.entity, month)
+        .await
+        .unwrap();
+    serde_json::to_string(&check).unwrap()
+}
+
+/// q1004-3: the run was reopened after its bank file was exported, so the bank may have paid the loan.
+#[tokio::test]
+async fn what_an_exported_bank_file_carries_is_not_paid_by_hand() {
+    let w = world().await;
+    let car = car_type(&w, &BOTH).await;
+    let loan = approved(&w, &w.staff, &of(&car, 100_000, 1, "2027-01"))
+        .await
+        .id;
+    let waits = LoanStage::AwaitingPayout;
+    let december = calculated_run(&w, "2026-12").await;
+    approve_run(&w, december).await;
+    assert_eq!(lock(&w, december).await.unwrap(), RunStatus::Locked);
+    sql(
+        &w,
+        "UPDATE payroll_runs SET wps_exported_at = now() WHERE $1::uuid IS NOT NULL",
+    )
+    .await
+    .unwrap();
+    let input = PayrollRunReopenInput {
+        reason: "Synthetic reopen reason".into(),
+        expected_reopen_count: 0,
+        acknowledge_bank_file: true,
+    };
+    payroll::reopen::reopen(&w.payroll, &caller(&w.owner), &meta(), december, &input)
+        .await
+        .unwrap();
+    let code = "BANK_FILE_EXPORTED";
+    let by_hand = way(&w, &w.hr, loan, LoanPayoutWay::Outside).await;
+    refused(by_hand, "status", code);
+    let why = CancelLoanInput {
+        reason: "Synthetic cancel reason".into(),
+    };
+    let cancelled = loans::lifecycle::cancel(&w.loans, &caller(&w.hr), &meta(), loan, &why).await;
+    refused(cancelled, "status", code);
+    // Not even his exit takes it off: the payslip keeps saying what the bank was told.
+    let confirmed = confirm_exit(&w, exit_draft(&w).await).await.unwrap();
+    assert!(
+        confirmed
+            .warnings
+            .contains(&"LOAN_PAYOUT_IN_PAYROLL".to_owned())
+    );
+    calculate(&w, december).await;
+    is(&w, loan, waits, Some(december)).await;
+    w.db.drop_database().await;
+}
+
+/// A calculation and the exit at the same moment: the loan is never left on the run of somebody who leaves.
+#[tokio::test]
+async fn an_exit_and_a_calculation_at_the_same_moment_leave_no_loan_on_the_run() {
+    let w = world().await;
+    let car = car_type(&w, &BOTH).await;
+    let loan = approved(&w, &w.staff, &of(&car, 100_000, 1, "2027-01"))
+        .await
+        .id;
+    let december = calculated_run(&w, "2026-12").await;
+    let case = exit_draft(&w).await;
+    let (hr, m) = (caller(&w.hr), meta());
+    let (calculated, confirmed) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        tokio::join!(
+            payroll::runs::calculate_run(&w.payroll, &hr, &m, december),
+            confirm_exit(&w, case)
+        )
+    })
+    .await
+    .unwrap();
+    calculated.unwrap();
+    if let Err(error) = confirmed {
+        assert_eq!(code(&error), "PAYROLL_BUSY");
+        confirm_exit(&w, case).await.unwrap();
+    }
+    let now = is(&w, loan, LoanStage::AwaitingPayout, None).await;
+    assert_eq!(now.payout_way, LoanPayoutWay::Outside);
+    calculate(&w, december).await;
+    assert_eq!(payslip_line(&w, december, w.senior, LINE).await, None);
     w.db.drop_database().await;
 }

@@ -12,8 +12,9 @@
 //! **Paid** is a loan only when the payment of that payslip is recorded ([`paid`]): then it runs, from the month after the run
 //! on. The payment taken back ([`unpaid`]) makes it wait again, still on the same payslip, so that payslip pays it.
 //!
-//! Who leaves gets none: a run leaves the loan out, and the final settlement turns it to the payment by hand
-//! ([`by_hand_for_leaver`]), where HR pays or cancels it.
+//! Who leaves gets none: a run leaves the loan out, and once the company knows that he leaves (an exit case confirmed, a
+//! settlement sent) his loans come off an open run and are to be paid by hand ([`leaves`]), where HR pays or cancels them.
+//! A run that was sent or locked, or whose bank file was exported, keeps the one it carries: the money may be on its way.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -46,6 +47,8 @@ pub const LOAN_PAYOUT_UNDONE: Action = Action::new("loans.loan.undo_payout");
 pub const LINE_CODE: &str = "LOAN_PAYOUT";
 /// 409 `status`: the loan is paid with the payroll run, never by hand.
 pub const PAID_IN_RUN: &str = "PAID_IN_RUN";
+/// 409 `status`: the run that carries the loan was reopened after its bank file was exported.
+pub const BANK_FILE_EXPORTED: &str = "BANK_FILE_EXPORTED";
 
 // --- the way ------------------------------------------------------------------------------------
 
@@ -70,7 +73,8 @@ pub(crate) async fn start_way(tx: &mut TenantTx, loan_type: Uuid) -> Result<Stri
 
 /// Changes how a loan that is not paid out yet reaches the employee. Needs `loans.loan.disburse` or `loans.loan.manage` on the
 /// employee; never one's own loan. 400 `payout_way` NOT_ALLOWED (the type does not allow it); 409 `status` NOT_AWAITING_PAYOUT
-/// (paid, closed or needs no payment), IN_PAYROLL (a run that was sent, approved or locked carries the loan), `month`
+/// (paid, closed or needs no payment), IN_PAYROLL (a run that was sent, approved or locked carries the loan),
+/// BANK_FILE_EXPORTED (it was reopened after its bank file was exported), `month`
 /// PAYROLL_BUSY. A run that is only calculated lets the loan go and asks for a new calculation. The way of today again changes
 /// nothing. Audited.
 pub async fn set_way(
@@ -157,14 +161,31 @@ fn way_event(way: LoanPayoutWay, actor: Option<Uuid>) -> Event<'static> {
 }
 
 /// Takes the locked, unpaid `loan` off the run that carries it, which asks for a new calculation. 409 `status` IN_PAYROLL when
-/// that run was sent, approved or locked. Returns the run.
+/// that run was sent, approved or locked, BANK_FILE_EXPORTED when it was reopened after its bank file was exported. Returns
+/// the run.
 pub(crate) async fn let_go(
     tx: &mut TenantTx,
     months: &dyn PayrollMonths,
     loan: &Loan,
 ) -> Result<Option<Uuid>, AppError> {
+    off_its_run(tx, months, loan).await?.map_err(|code| {
+        let message = if code == BANK_FILE_EXPORTED {
+            "The bank file of the payroll run that pays this loan out was exported, so the bank may have paid it."
+        } else {
+            "A payroll run that was sent for approval pays this loan out."
+        };
+        conflict(message, "status", code)
+    })
+}
+
+/// The run `loan` was taken off, or the code why it stays on it.
+async fn off_its_run(
+    tx: &mut TenantTx,
+    months: &dyn PayrollMonths,
+    loan: &Loan,
+) -> Result<Result<Option<Uuid>, &'static str>, AppError> {
     let Some(run_id) = loan.payout_run_id else {
-        return Ok(None);
+        return Ok(Ok(None));
     };
     // No run stands so late: only the one that carries the loan is held.
     let never = NaiveDate::from_ymd_opt(9999, 12, 1).ok_or_else(AppError::internal)?;
@@ -173,12 +194,11 @@ pub(crate) async fn let_go(
         .await?;
     let run = runs.iter().find(|run| run.id == run_id);
     let Some(run) = run.filter(|run| run.open) else {
-        return Err(conflict(
-            "A payroll run that was sent for approval pays this loan out.",
-            "status",
-            crate::month_plan::IN_PAYROLL,
-        ));
+        return Ok(Err(crate::month_plan::IN_PAYROLL));
     };
+    if run.bank_file {
+        return Ok(Err(BANK_FILE_EXPORTED));
+    }
     sqlx::query("UPDATE loans SET payout_run_id = NULL WHERE tenant_id = $1 AND id = $2")
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(loan.id)
@@ -188,7 +208,7 @@ pub(crate) async fn let_go(
     months
         .recalculate(tx, loan.employee_id, run.month, std::slice::from_ref(run))
         .await?;
-    Ok(Some(run_id))
+    Ok(Ok(Some(run_id)))
 }
 
 // --- the run ------------------------------------------------------------------------------------
@@ -205,6 +225,8 @@ pub struct Payout {
     pub name_en: String,
     /// His loans would take more than the limit without his consent, or he said no: it waits.
     pub needs_consent: bool,
+    /// The run carries it already, from its last calculation.
+    pub carried: bool,
 }
 
 /// The run that asks for its loans.
@@ -221,7 +243,8 @@ pub struct PayingRun {
 
 macro_rules! waiting {
     () => {
-        "SELECT l.id, l.employee_id, l.kind, l.principal, t.name_ar, t.name_en, l.created_at FROM loans l \
+        "SELECT l.id, l.employee_id, l.kind, l.principal, t.name_ar, t.name_en, l.created_at, \
+                l.payout_run_id IS NOT NULL FROM loans l \
          JOIN loan_types t ON t.tenant_id = l.tenant_id AND t.id = l.loan_type_id \
          WHERE l.tenant_id = $1 AND l.employee_id = ANY($2) AND l.status = 'ACTIVE' AND l.payout_way = 'IN_RUN' \
            AND l.payout_required AND l.disbursed_on IS NULL \
@@ -248,6 +271,7 @@ pub async fn for_run(
         String,
         String,
         chrono::DateTime<chrono::Utc>,
+        bool,
     );
     let read = if run.trial {
         sqlx::query_as(WAITING)
@@ -271,7 +295,7 @@ pub async fn for_run(
     let people: Vec<Uuid> = people.into_iter().collect();
     let mut consents = consent::read(tx, &people, today).await?;
     let after = add_months(run.month, 1);
-    for (loan_id, employee, kind, amount, name_ar, name_en, _) in rows {
+    for (loan_id, employee, kind, amount, name_ar, name_en, _, carried) in rows {
         out.entry(employee).or_default().push(Payout {
             loan_id,
             kind: LoanKind::from_db(&kind).ok_or_else(AppError::internal)?,
@@ -279,6 +303,7 @@ pub async fn for_run(
             name_ar,
             name_en,
             needs_consent: consents.stops_from(employee, loan_id, after),
+            carried,
         });
     }
     Ok(out)
@@ -529,6 +554,64 @@ pub async fn on_unpaid_payslip(tx: &mut TenantTx, employee_id: Uuid) -> Result<b
     .await
     .map_err(query_failed("read loans on unpaid payslips"))?;
     Ok(runs.iter().any(Option::is_some))
+}
+
+/// Is a loan of his on a payslip that is not paid yet? Only read.
+pub async fn carried_for(tx: &mut TenantTx, employee_id: Uuid) -> Result<bool, AppError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM loans WHERE tenant_id = $1 AND employee_id = $2 AND status = 'ACTIVE' \
+         AND payout_run_id IS NOT NULL AND disbursed_on IS NULL)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read whether a payslip carries a loan"))
+}
+
+/// The company knows that he leaves: his unpaid loans come off the open runs, which ask for a new calculation, and are to be
+/// paid by hand. One that a sent or locked run carries, or a run whose bank file was exported, stays as it is
+/// ([`on_unpaid_payslip`] then says so). Later loans are kept out of the runs by payroll. 409 `month` PAYROLL_BUSY. Audited per
+/// loan. If he stays after all, the way can be chosen again ([`set_way`]).
+pub async fn leaves(
+    tx: &mut TenantTx,
+    months: &dyn PayrollMonths,
+    (actor, meta): (&Actor, &RequestMeta),
+    employee_id: Uuid,
+) -> Result<(), AppError> {
+    let waiting: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM loans WHERE tenant_id = $1 AND employee_id = $2 AND status IN ('PENDING', 'ACTIVE') \
+         AND payout_way = 'IN_RUN' AND disbursed_on IS NULL ORDER BY id FOR UPDATE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the unpaid loans of a leaver"))?;
+    for id in waiting {
+        let loan = lock_with_schedule(tx, id).await?;
+        let Ok(left) = off_its_run(tx, months, &loan).await? else {
+            continue;
+        };
+        sqlx::query("UPDATE loans SET payout_way = 'OUTSIDE' WHERE tenant_id = $1 AND id = $2")
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(id)
+            .execute(&mut **tx)
+            .await
+            .map_err(query_failed("pay a loan of a leaver by hand"))?;
+        record_event(tx, id, way_event(LoanPayoutWay::Outside, None)).await?;
+        audit_change(
+            tx,
+            actor,
+            meta,
+            LOAN_PAYOUT_WAY_CHANGED,
+            id,
+            json!({ "payout_way": loan.payout_way, "payroll_run_id": left }),
+            json!({ "payout_way": LoanPayoutWay::Outside, "reason": "LEAVES" }),
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 /// He is settled: no run pays him a loan any more. Those that wait for one are to be paid by hand, or cancelled.

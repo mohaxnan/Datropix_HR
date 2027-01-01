@@ -235,6 +235,19 @@ pub fn approval_type() -> BuiltinType {
 pub struct Payroll {
     pub attendance: Attendance,
     pub keyring: Option<Arc<Keyring>>,
+    /// Who is known to leave. Without it no run pays a loan out.
+    pub leavers: Option<Arc<dyn Leavers>>,
+}
+
+/// What payroll needs to know of the end of service (eos depends on payroll, so it comes in through this port;
+/// `eos::leavers::KnownLeavers` implements it, T-0279 S5).
+pub trait Leavers: Send + Sync {
+    /// Those of `employees` with a confirmed exit case or a settlement that was sent or confirmed, whatever their last day.
+    fn among<'a>(
+        &'a self,
+        tx: &'a mut db::TenantTx,
+        employees: &'a [uuid::Uuid],
+    ) -> loans::MonthsFuture<'a, std::collections::HashSet<uuid::Uuid>>;
 }
 
 impl Payroll {
@@ -247,7 +260,14 @@ impl Payroll {
         Payroll {
             attendance: Attendance::new(database, clock, calendar),
             keyring,
+            leavers: None,
         }
+    }
+
+    /// With the port of the end of service: needed wherever a run is calculated.
+    pub fn with_leavers(mut self, leavers: Arc<dyn Leavers>) -> Self {
+        self.leavers = Some(leavers);
+        self
     }
 
     pub fn database(&self) -> &Database {

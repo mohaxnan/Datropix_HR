@@ -1227,6 +1227,14 @@ pub async fn submit(
         .await?;
     caller.require(&mut tx, SETTLEMENT_MANAGE).await?;
     let before = lock_draft(&mut tx, id).await?;
+    // No run pays him a loan from now on (T-0279 S5); one that a sent or locked run carries stops the sending below.
+    loans::run_payout::leaves(
+        &mut tx,
+        &payroll::time_locks::LockedMonths,
+        (&Actor::from_principal(&caller.principal), meta),
+        before.employee_id,
+    )
+    .await?;
     let fresh = recalculate_in(
         &mut tx,
         &before,

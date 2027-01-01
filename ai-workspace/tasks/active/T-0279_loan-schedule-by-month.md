@@ -81,8 +81,8 @@
 
   From the review of #998 (q998-4): every new type starts with "in the run" as its default, stored while it had no effect. S5 must not switch
   these on silently: the company is asked, type by type or once, before the run pays anything. The note of the form goes with S5.
-  **Open, for claude-orch:** the build brief of S5 says instead that such a type works for new loans from this release on, and that is what is built: no loan of
-  before is switched, and nobody is asked. Asking the company first would be a small gate on `start_way`.
+  **Decided by claude-orch, 2027-01-01:** such a type works for new loans from this release on, without asking the company: no customer has stored types yet. No loan of
+  before is switched.
 
 The Owner approved the loan design on 2026-12-29. The private list holds it (rows K1–K8). The schedule shows the whole history of the loan, closed
 loans included (read only).
@@ -246,6 +246,11 @@ S5 (server), claude-backend, branch `task/T-0279-s5-loan-payout`, on #998. Tests
   `payroll_db`, `payslip_files_db`; contract check. Before that merge: the other tests of `loans_lifecycle_db`, the payroll suites from `attendance_reminder_db` to
   `pay_group_settings_db`, lint of the changed crates. The rest (`reopen_db` and later suites, permission matrix, isolation) only in CI (#1004): the disk was full.
 - Red in CI until the web has the texts of LOAN_PAYOUT and LOAN_PAYOUT_WAITS: two tests of `payrollModel.test.ts`; see `reports/issues/2027-01-01_loan-payout-web-texts.md`.
+- Review of #1004, server fixes (branch `task/T-0279-s5-leaver-fix`): **B1** no run pays a loan to who is known to leave (a confirmed exit case, a settlement that was sent or confirmed): payroll
+  asks through the port `payroll::Leavers` (`eos::leavers`), and the confirmation or the sending takes his unpaid loans off the open runs and sets them to "by hand". A sent or locked run keeps
+  its loan; the case and the settlement say LOAN_PAYOUT_IN_PAYROLL. **q1004-3** a run reopened after its bank file was exported keeps its loan (409 BANK_FILE_EXPORTED). **q1004-2** the month check
+  says LOAN_NOT_PAID_OUT for a loan on an earlier, locked run. Tests: `no_run_pays_a_loan_to_who_is_known_to_leave`, `no_run_pays_a_loan_once_the_settlement_is_sent`,
+  `a_sent_run_keeps_the_loan_of_a_leaver_and_hr_is_told`, `what_an_exported_bank_file_carries_is_not_paid_by_hand`, `an_exit_and_a_calculation_at_the_same_moment_leave_no_loan_on_the_run`.
 
 ## Log
 - 2026-12-28 claude-orch: card created. Nothing built.
@@ -267,3 +272,4 @@ S5 (server), claude-backend, branch `task/T-0279-s5-loan-payout`, on #998. Tests
 - 2027-01-01 claude-web: S4 web built on #998: types of loan on the pay items page, the wage of the cap, the type in requests and on every loan; q998-2, -4, -6. Rows q998-1, -3, -5, -7 written down for claude-backend.
 - 2027-01-01 claude-web: review of #1002 fixed: q1002-1 to -5 (an advance held back by the policy, both halves of turning it on, the note above the ways of payout, the help of the chosen wage), pictures taken again. q1002-6 is a server part.
 - 2027-01-01 claude-backend: S5 built (server): a loan paid out with the payroll run, its way per loan, paid and taken back with the payment of the payslip.
+- 2027-01-01 claude-backend: review of #1004, B1, q1004-2 and q1004-3 fixed with tests; the question of q998-4 is decided.

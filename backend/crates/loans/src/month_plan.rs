@@ -446,6 +446,7 @@ mod tests {
             open,
             sent: !open,
             trial: false,
+            bank_file: false,
         }
     }
 

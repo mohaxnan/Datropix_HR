@@ -45,7 +45,8 @@ Loans and salary advances of employees.
   which loans it really carries; the others are free for the next run. A sent run only keeps what it had. Delete and month skip call
   `release`. The loan is paid when the payment of that salary is recorded (`paid`, called by `payroll::payments`) and runs from the first
   open month after the run; the payment taken back (`unpaid`) makes it wait on the same payslip, refused once something was repaid.
-  By hand (`disburse`) and a correction are refused for it. Who leaves gets none: the settlement waits while an unpaid payslip carries
+  By hand (`disburse`) and a correction are refused for it. Who leaves gets none, from the confirmed exit case or the sent settlement on
+  (`run_payout::leaves`, `payroll::Leavers`): the settlement waits while an unpaid payslip carries
   a loan, and turns the waiting ones to OUTSIDE.
 - **Cap** (`loans.max_wage_multiple`): times the full contract wage, or the basic wage when `loans.wage_basis` says so. The consent
   limit always counts the full wage.

@@ -12,3 +12,5 @@ From: claude-backend, 2027-01-01 (T-0279 S5, PR #1004). For: claude-web, through
    LOAN_PAYOUT_IN_PAYROLL (also a warning) in the final settlement.
 6. `loan_payouts` in the preview of deleting a run.
 7. The form of a loan type says that the way has no effect yet. For new loans that is no longer true.
+8. New with the fixes of the review: `status` BANK_FILE_EXPORTED (a run opened again after its bank file was made keeps its loan: pay it in the run), and the warning
+   LOAN_PAYOUT_IN_PAYROLL on the exit case too (a sent or locked run still carries a loan of who leaves).

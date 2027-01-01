@@ -208,7 +208,8 @@ async fn world() -> World {
             clock,
             Arc::new(leave::calendar::LeaveCalendar),
             None,
-        ),
+        )
+        .with_leavers(Arc::new(eos::leavers::KnownLeavers)),
         db,
         tenant,
         owner,

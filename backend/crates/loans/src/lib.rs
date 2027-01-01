@@ -210,6 +210,8 @@ pub struct PayRun {
     pub sent: bool,
     /// A trial run is never sent or paid: it closes no month.
     pub trial: bool,
+    /// A bank file of it was exported, also when it was reopened since: the bank may have paid what it carries.
+    pub bank_file: bool,
 }
 
 /// What loans needs to know of payroll (payroll depends on loans, so it comes in through this
