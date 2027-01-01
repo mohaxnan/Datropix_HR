@@ -219,6 +219,19 @@ pub struct PayingRun {
     pub trial: bool,
 }
 
+macro_rules! waiting {
+    () => {
+        "SELECT l.id, l.employee_id, l.kind, l.principal, t.name_ar, t.name_en, l.created_at FROM loans l \
+         JOIN loan_types t ON t.tenant_id = l.tenant_id AND t.id = l.loan_type_id \
+         WHERE l.tenant_id = $1 AND l.employee_id = ANY($2) AND l.status = 'ACTIVE' AND l.payout_way = 'IN_RUN' \
+           AND l.payout_required AND l.disbursed_on IS NULL \
+           AND (l.payout_run_id = $3 OR (l.payout_run_id IS NULL AND NOT $4)) ORDER BY l.id"
+    };
+}
+/// $1 tenant, $2 employees, $3 the run, $4 it was sent.
+const WAITING: &str = waiting!();
+const WAITING_FOR_UPDATE: &str = concat!(waiting!(), " FOR UPDATE OF l");
+
 /// The approved loans of `employees` that are to be paid with a run and that no other run carries, oldest first. They stay
 /// locked until the transaction ends; [`hold`] says at the end which of them the run carries.
 pub async fn for_run(
@@ -236,19 +249,10 @@ pub async fn for_run(
         String,
         chrono::DateTime<chrono::Utc>,
     );
-    macro_rules! waiting {
-        () => {
-            "SELECT l.id, l.employee_id, l.kind, l.principal, t.name_ar, t.name_en, l.created_at FROM loans l \
-             JOIN loan_types t ON t.tenant_id = l.tenant_id AND t.id = l.loan_type_id \
-             WHERE l.tenant_id = $1 AND l.employee_id = ANY($2) AND l.status = 'ACTIVE' AND l.payout_way = 'IN_RUN' \
-               AND l.payout_required AND l.disbursed_on IS NULL \
-               AND (l.payout_run_id = $3 OR (l.payout_run_id IS NULL AND NOT $4)) ORDER BY l.id"
-        };
-    }
     let read = if run.trial {
-        sqlx::query_as(waiting!())
+        sqlx::query_as(WAITING)
     } else {
-        sqlx::query_as(concat!(waiting!(), " FOR UPDATE OF l"))
+        sqlx::query_as(WAITING_FOR_UPDATE)
     };
     let mut rows: Vec<Row> = read
         .bind(tx.tenant().tenant_id.as_uuid())
