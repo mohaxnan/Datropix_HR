@@ -8578,7 +8578,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Needs `time.exemption.manage` on the employee. Only the days that change are checked (T-0289). When only the end moves, they are those between the old and the new end. A change of the reason alone checks none. 403 `from` PAST_DATE when one is before today without `time.roster.change_past`; 409 `from` PAYROLL_LOCKED when a payroll month from the first of them to yesterday is locked, SHEET_CONFIRMED when the attendance sheet of one is confirmed (T-0149). Audited. */
+        /** @description Needs `time.exemption.manage` on the employee. Only the days that change are checked (T-0289). When only the end moves, they are those between the old and the new end. A change of the reason alone checks none. 403 `from` PAST_DATE when one is before today without `time.roster.change_past`; 409 `from` PAYROLL_LOCKED when a payroll month from the first of them to yesterday is locked and, for a rule that began before today, also when a later one of them is in a locked month; SHEET_CONFIRMED when the attendance sheet of one is confirmed (T-0149). Audited. */
         put: operations["updateEmployeeRule"];
         post?: never;
         /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). Audited. */

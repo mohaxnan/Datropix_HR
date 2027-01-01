@@ -121,10 +121,10 @@ impl PayrollLocks for AllLocked {
     }
 }
 
-/// November 2026 is locked.
-struct NovemberLocked;
+/// This month of 2026 is locked: its first and its last day.
+struct MonthLocked(NaiveDate, NaiveDate);
 
-impl PayrollLocks for NovemberLocked {
+impl PayrollLocks for MonthLocked {
     fn locked<'a>(
         &'a self,
         _tx: &'a mut TenantTx,
@@ -132,7 +132,7 @@ impl PayrollLocks for NovemberLocked {
         from: NaiveDate,
         to: NaiveDate,
     ) -> CalendarFuture<'a, bool> {
-        Box::pin(async move { Ok(from <= ymd(2026, 11, 30) && to >= ymd(2026, 11, 1)) })
+        Box::pin(async move { Ok(from <= self.1 && to >= self.0) })
     }
 }
 
@@ -1231,7 +1231,7 @@ async fn a_rule_from_before_a_locked_month_ends_from_today_on() {
     let module = w
         .module
         .clone()
-        .with_payroll_locks(Arc::new(NovemberLocked));
+        .with_payroll_locks(Arc::new(MonthLocked(ymd(2026, 11, 1), ymd(2026, 11, 30))));
     let meta = RequestMeta::default();
     let details = |from: CivilDate, to: Option<CivilDate>| EmployeeRuleDetails {
         punch_exempt: true,
@@ -1315,5 +1315,67 @@ async fn a_rule_from_before_a_locked_month_ends_from_today_on() {
     let gone = attendance::rules::delete(&module, &caller(&hr), &meta, rule.id).await;
     let gone = gone.unwrap_err();
     assert_eq!((gone.code, gone.details[0].code.clone()), past);
+    w.db.drop_database().await;
+}
+
+/// q1027-1: December is locked before it is over. Its last days stay judged as they were paid, but a new case may begin in it.
+#[tokio::test]
+async fn the_rest_of_a_locked_month_keeps_a_rule_that_began_before_today() {
+    let w = world().await;
+    let module = w
+        .module
+        .clone()
+        .with_payroll_locks(Arc::new(MonthLocked(ymd(2026, 12, 1), ymd(2026, 12, 31))));
+    let (owner, meta) = (caller(&w.owner), RequestMeta::default());
+    let input = |employee: Uuid, from: CivilDate| EmployeeRuleInput {
+        employee_id: employee,
+        punch_exempt: true,
+        ramadan_reduced: false,
+        effective_from: from,
+        effective_to: None,
+        reason_code: RuleReason::Field,
+        reason_text: None,
+    };
+    let until = |from: CivilDate, to: CivilDate| EmployeeRuleDetails {
+        punch_exempt: true,
+        ramadan_reduced: false,
+        effective_from: from,
+        effective_to: Some(to),
+        reason_code: RuleReason::Field,
+        reason_text: None,
+    };
+    let begun = civil(2026, 1, 5);
+    let old = attendance::rules::create(&w.module, &owner, &meta, &input(w.staff_employee, begun))
+        .await
+        .unwrap();
+    for last in [civil(2026, 12, 10), civil(2026, 12, 20)] {
+        let error = attendance::rules::update(&module, &owner, &meta, old.id, &until(begun, last))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            (error.code, error.details[0].code.as_str()),
+            (ErrorCode::Conflict, "PAYROLL_LOCKED"),
+            "{last:?}"
+        );
+    }
+    // It ends with the month.
+    let ended = until(begun, civil(2026, 12, 31));
+    let ended = attendance::rules::update(&module, &owner, &meta, old.id, &ended)
+        .await
+        .unwrap();
+    assert_eq!(ended.effective_to, Some(civil(2026, 12, 31)));
+
+    // A new one from today on, changed and taken back on the same day, as before.
+    let today = civil(2026, 12, 11);
+    let new = attendance::rules::create(&module, &owner, &meta, &input(w.other_employee, today))
+        .await
+        .unwrap();
+    let shorter = until(today, civil(2026, 12, 20));
+    attendance::rules::update(&module, &owner, &meta, new.id, &shorter)
+        .await
+        .unwrap();
+    attendance::rules::delete(&module, &owner, &meta, new.id)
+        .await
+        .unwrap();
     w.db.drop_database().await;
 }

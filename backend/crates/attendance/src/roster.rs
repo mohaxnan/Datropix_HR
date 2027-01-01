@@ -455,18 +455,25 @@ pub(crate) async fn guard_past(
             return Err(forbidden_past());
         }
     }
+    let last_past = today.pred_opt().ok_or_else(AppError::internal)?;
+    refuse_locked_days(module, tx, employees, first_day, last_past).await
+}
+
+/// 409 `from` PAYROLL_LOCKED when a locked payroll month of one of `employees` covers a day of `from..=to`.
+pub(crate) async fn refuse_locked_days(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    employees: &[EmployeeFacts],
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<(), AppError> {
     let entities: Vec<Uuid> = employees
         .iter()
         .map(|e| e.legal_entity_id)
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    let last_past = today.pred_opt().ok_or_else(AppError::internal)?;
-    if module
-        .payroll_locks
-        .locked(tx, &entities, first_day, last_past)
-        .await?
-    {
+    if module.payroll_locks.locked(tx, &entities, from, to).await? {
         return Err(conflict(
             "from",
             "PAYROLL_LOCKED",

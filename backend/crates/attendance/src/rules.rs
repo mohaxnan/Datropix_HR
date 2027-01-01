@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::roster::guard_past;
+use crate::roster::{guard_past, refuse_locked_days};
 use crate::sheet::{Affected, refuse_confirmed_days};
 use crate::{
     ATTENDANCE_READ, Attendance, EXEMPTION_MANAGE, employee_target, field_error, query_failed,
@@ -276,6 +276,10 @@ fn changed_days(
 }
 
 /// The days that change may change: the right and the locked months of past days ([`guard_past`]), then the confirmed sheets.
+///
+/// A rule that began before today is also asked about the locked months from today on (q1027-1): a month is locked before it is
+/// over, and then its last days stay judged as they were paid. A new rule, and one that begins today or later, is not: an
+/// exemption from today on is ordinary in such a month, and so is taking it back.
 async fn guard_changed(
     module: &Attendance,
     tx: &mut TenantTx,
@@ -289,6 +293,15 @@ async fn guard_changed(
     };
     let him = std::slice::from_ref(facts);
     guard_past(module, tx, caller, him, from).await?;
+    let today = module.today();
+    if old.is_some_and(|rule| rule.effective_from.as_naive() < today) {
+        // Open ends: no month is locked after this day.
+        let last = to.or_else(|| NaiveDate::from_ymd_opt(9999, 12, 31));
+        let last = last.ok_or_else(AppError::internal)?;
+        if last >= today {
+            refuse_locked_days(module, tx, him, from.max(today), last).await?;
+        }
+    }
     refuse_confirmed_days(tx, Affected::Employees(him), from, to).await
 }
 

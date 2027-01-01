@@ -652,6 +652,7 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 | s5-3 | known | The filters read the record of today, as the table does: in an old month somebody counts in the department he is in now |
 | q1022-1 | done | Nobody reads, writes, changes or deletes the notes on himself (403 `employee_id` OWN_PAYSLIP); his own row in the table says 0 notes |
 | q1022-2 | done | The audit row of a deleted run says how many notes went with it |
+| q1027-1 (T-0289) | done | December is locked on the 25th: a case that began before today is not ended inside the rest of it (409 PAYROLL_LOCKED), only with its last day or later. Kept as it was, on purpose: a NEW case from today on in a locked month is accepted, and so is changing or deleting one that begins today or later; the run already paid does not see it |
 | q1019-4 | claude-backend, later | "Not in your scope" and "unknown" as one answer: `require_on_employee` stands in about seven crates with over 80 callers and documents its order, so it is a slice of its own |
 
 
