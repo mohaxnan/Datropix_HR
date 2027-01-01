@@ -262,6 +262,7 @@ async fn add(w: &World, employee_id: Uuid, name: &str, amount: i64, note: &str) 
         idempotency_key: None,
         consent_on: None,
         reason: None,
+        payment_way: None,
     };
     payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), w.run, &input)
         .await
@@ -584,6 +585,129 @@ async fn the_own_name_in_a_file_comes_before_the_ready_type() {
     let stored = entries(&w).await;
     assert_eq!(stored.len(), 3);
     assert_eq!(stored.iter().filter(|e| e.code == code).count(), 1);
+    w.db.drop_database().await;
+}
+
+/// T-0280 S3f: the file has no column for the way, so each addition takes the default of its item, and the check shows it. A
+/// default that changed since is a change of what was shown.
+#[tokio::test]
+async fn an_addition_in_a_file_takes_the_way_of_its_item() {
+    use payroll::entry_ways::EntryPaymentWay::{InRun, OutsideRun};
+    use payroll::item_settings::{self, PayItemSettingInput, PaymentWay};
+    use payroll::pay_items::PayItemKind;
+    let w = world().await;
+    let set = async |version: i32, way: PaymentWay| {
+        let input = PayItemSettingInput {
+            expected_version: version,
+            enabled: Some(true),
+            payment_way: Some(way),
+            ..Default::default()
+        };
+        let item = (PayItemKind::Addition, "BONUS");
+        item_settings::set(&w.module, &caller(&w.hr), &meta(), item, None, &input)
+            .await
+            .unwrap()
+    };
+    let upload = file(&[
+        ["E001", "إضافة", "مكافأة", "150", "", NOTE],
+        ["E002", "إضافة", "عمولة", "20", "", NOTE],
+    ]);
+    let old = check(&w, &upload).await;
+    assert_eq!(old.ready_outside_run.halalas(), 0);
+    set(0, PaymentWay::OutsideRun).await;
+    assert!(save(&w, &upload, &old.check.unwrap()).await.is_err());
+    let shown = check(&w, &upload).await;
+    let ways: Vec<_> = shown.rows.iter().map(|row| row.payment_way).collect();
+    assert_eq!(ways, [OutsideRun, InRun]);
+    assert_eq!(
+        (
+            shown.ready_additions.halalas(),
+            shown.ready_outside_run.halalas()
+        ),
+        (17_000, 15_000)
+    );
+    save(&w, &upload, &shown.check.unwrap()).await.unwrap();
+    let saved: Vec<_> = entries(&w).await.iter().map(|e| e.payment_way).collect();
+    assert_eq!(saved, [OutsideRun, InRun]);
+    w.db.drop_database().await;
+}
+
+/// q1017-1 and q1017-4: an addition of the company from before the ready one of its English name. The English name in a file is
+/// the company's item, with its way and its switch; a file that was saved before is known again; its row shows the way it was
+/// saved with.
+#[tokio::test]
+async fn the_english_name_of_an_own_addition_comes_before_the_ready_one() {
+    use payroll::entry_ways::EntryPaymentWay::{InRun, OutsideRun};
+    use payroll::item_settings::{self, PayItemSettingInput, PaymentWay};
+    use payroll::pay_items::PayItemKind;
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let own: String = sqlx::query_scalar(
+        "INSERT INTO payroll_entry_names (tenant_id, kind, name_ar, name_en, match_key, match_key_en) \
+         VALUES ($1, 'ADDITION', 'عيدية', 'Eid bonus', $2, $3) RETURNING code",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(payroll::entry_names::match_key("عيدية"))
+    .bind(payroll::entry_names::match_key("Eid bonus"))
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    // As the release before saved the first row of the file below.
+    sqlx::query(
+        "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, name_ar, name_en, amount, note) \
+         VALUES ($1, $2, $3, 'ADDITION', $4, 'عيدية', 'Eid bonus', 15000, $5)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.run)
+    .bind(w.people[0])
+    .bind(&own)
+    .bind(NOTE)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let way = PayItemSettingInput {
+        expected_version: 0,
+        enabled: Some(true),
+        payment_way: Some(PaymentWay::OutsideRun),
+        ..Default::default()
+    };
+    let item = (PayItemKind::Addition, own.as_str());
+    item_settings::set(&w.module, &caller(&w.hr), &meta(), item, None, &way)
+        .await
+        .unwrap();
+
+    let upload = file(&[
+        ["E001", "إضافة", "Eid bonus", "150", "", NOTE],
+        ["E002", "إضافة", "EID  bonus", "20", "", NOTE],
+    ]);
+    let shown = check(&w, &upload).await;
+    assert_eq!(statuses(&shown), [AlreadySaved, Ready]);
+    let seen: Vec<_> = shown
+        .rows
+        .iter()
+        .map(|row| (row.name_ar.as_str(), row.payment_way))
+        .collect();
+    assert_eq!(seen, [("عيدية", InRun), ("عيدية", OutsideRun)]);
+    save(&w, &upload, &shown.check.unwrap()).await.unwrap();
+    let saved: Vec<_> = entries(&w)
+        .await
+        .into_iter()
+        .map(|entry| (entry.code, entry.payment_way))
+        .collect();
+    assert_eq!(saved, [(own.clone(), InRun), (own.clone(), OutsideRun)]);
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE payroll_entry_names SET stopped_at = now() WHERE code = $1")
+        .bind(&own)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let again = file(&[["0003", "إضافة", "Eid bonus", "30", "", NOTE]]);
+    let shown = check(&w, &again).await;
+    assert_eq!(statuses(&shown), [Refused]);
+    assert_eq!(shown.rows[0].problems[0].code, "NAME_STOPPED");
     w.db.drop_database().await;
 }
 

@@ -180,7 +180,7 @@ async fn fingerprint(w: &World) -> Vec<(String, String)> {
         ),
         (
             "entries",
-            "SELECT COALESCE(string_agg(t::text, '|' ORDER BY id), '') FROM payroll_run_entries t",
+            "SELECT COALESCE(string_agg((to_jsonb(t) - 'payment_way')::text, '|' ORDER BY id), '') FROM payroll_run_entries t",
         ),
         (
             "allowances of employees",

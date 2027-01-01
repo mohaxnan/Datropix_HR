@@ -113,6 +113,7 @@ async fn enter(
         idempotency_key: None,
         consent_on: None,
         reason: None,
+        payment_way: None,
     };
     payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), run, &input).await
 }
@@ -154,7 +155,7 @@ async fn a_new_company_finds_the_contract_and_the_ready_items() {
             ("PAY_READY_COST_OF_LIVING".to_owned(), ready, remaining, 0),
         ]
     );
-    for (kind, count) in [(Addition, 5), (Deduction, 6)] {
+    for (kind, count) in [(Addition, 13), (Deduction, 6)] {
         let found = items(&w, kind).await;
         assert_eq!(found.len(), count);
         assert!(
@@ -508,9 +509,7 @@ async fn an_item_with_an_amount_in_an_open_run_is_not_switched_off() {
     let w = world().await;
     let group = w.default_group().await;
     let run = w.open(group, "2027-01").await;
-    let own = create(&w, &new_item(Addition, "حافز المبيعات"))
-        .await
-        .unwrap();
+    let own = create(&w, &new_item(Addition, "حافز الفرع")).await.unwrap();
     enter(&w, run, EntryKind::Addition, Some(&own.code), None)
         .await
         .unwrap();
@@ -578,7 +577,7 @@ async fn an_item_with_an_amount_in_an_open_run_is_not_switched_off() {
         "NAME_STOPPED",
     );
     let offered =
-        payroll::entry_names::suggest(&w.module, &caller(&w.hr), EntryKind::Addition, None)
+        payroll::entry_names::suggest(&w.module, &caller(&w.hr), EntryKind::Addition, None, None)
             .await
             .unwrap();
     assert!(

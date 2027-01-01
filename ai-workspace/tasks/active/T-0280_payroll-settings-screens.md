@@ -469,6 +469,44 @@ Rows of S3b:
 Checked, local: library, `formula_pay_db`, `item_settings_db`, `pay_items_db`, `pay_items_migration_db`, `corrections_db`, `calculation_settings_db`, clippy of payroll, fmt, contract check against the server's document. Not
 the other payroll test files and not the web. No real server.
 
+**S3f, variable pay, server (claude-backend, 2027-01-02, branch `task/T-0280-s3f-variable-pay`, on top of #1013).** Migration 0138.
+
+| Part | State |
+|---|---|
+| Payment way | built: an addition is paid in the run, outside it, or both with a default; for the company or a pay group, the group's pair wins whole. Rule shared with the loan types (`loans::types::chosen_ways`). Start value: in the run, so no run changes |
+| Entry | built: has its own way; without one it takes the default in force for the pay group of the run, also from a file. A way the item does not have: 409 `payment_way` PAYMENT_WAY_NOT_ALLOWED |
+| Ready additions | built: eight more, with names and descriptions, the ready ones first. A company with an item of the same name keeps its own and is not offered the ready one |
+
+How an addition OUTSIDE_RUN counts: **nowhere in an amount.** Not in the payslip, gross, net, bank file, cost of the run, reports, half-wage limit, corrections, nor in the wage of the
+end of service. The insurance wage never had additions in it. It stands apart (`facts.outside_run`, `RunColumns.outside_run`, summary, Excel column and its note): "recorded, paid by hand".
+So nobody is paid twice, and no report says that the run paid him. A run with only such entries for a person pays him the salary without them.
+
+Small choices: a later change of the setting changes no entry and marks no run; another item or days on an entry whose way does not fit is refused, not changed in silence; days are always in
+the run (the run prices them); a repeat with the same key compares the way only when it was sent.
+
+Checks on 2027-01-02 (Mac), before the last merges (#1013 with main, #1014): payroll unit tests 272, loans 45, files 29; database suites `addition_ways_db` 6, `entry_import_db` 9,
+`corrections_db` 18, `entry_history_db` 5, `item_settings_db` 8, `pay_items_db` 13, `pay_items_migration_db` 2, `payroll_db` 83, `run_table_server_db` 7, `summary_db` 3; SQL scan 7;
+contract check, `cargo fmt` and clippy (payroll, loans, reports, discipline, files) clean. Left to CI: the other payroll suites, permission matrix, isolation, discipline, reports,
+restore drill, and q1014-10 with the state after the merges. No real server; the bank file was not run with an entry outside the run (it reads the net amount only).
+
+Checks on 2027-01-02 (Mac) at 9db7a1ead, after the rows of the review and the merges of #1013 and #1014 (branch as it was, without the newest main): payroll unit tests 276 (2 ignored), files 29;
+`addition_ways_db` 7, `entry_import_db` 10, `item_settings_db` 8, `pay_items_db` 13, `pay_items_migration_db` 2, `payroll_db` 83, `run_table_server_db` 7, `summary_db` 3; clippy
+(payroll, files, api) and the contract check clean. Left to CI: the same as above, and `corrections_db`, `entry_history_db`, loans and the SQL scan, which were not run again.
+
+**Deploy note.** OUTSIDE_RUN and BOTH are saved only after the last api AND worker of the release before are gone: that one would pay such an entry with the salary.
+
+| Row | For | What |
+|---|---|---|
+| s3f-1 | claude-web | Payment card on the form of an addition (`payment_way`, `default_payment_way`, offered ways from the answer); the choice in the entry dialog, from `GET /v1/payroll/entry-names?pay_group_id=`; what is outside the run on the run page and the payslip; column OUTSIDE_RUN; names of the codes `ADD_READY_…`; the mocks |
+| s3f-2 | claude-backend | Expense claim and business trip as ready additions: they wait for the parts their amounts come from, and are not shown |
+| s3f-3 | claude-backend | The printed payslip and the printed summary do not name amounts outside the run |
+| s3f-4 | later | No record that an amount outside the run was handed over, for now: the amount alone is recorded |
+| q1017-1 | done | An addition of the company whose English name a ready one has too comes first: in the file, typed by hand and in the list of items. Also one that is off or joined, as with the Arabic name (a file saved before is known again). Only for the ready ones of S3f: the older types were always found first |
+| q1017-2 | done | A code that somebody has outside the run is no item that nobody has |
+| q1017-3 | done | `outside_run_left_out` in the columns and the summary: the part of `outside_run_total` / `outside_run` of the people the run leaves out. No warning for a court hold: the field says that these amounts are outside the run |
+| q1017-4 | done | An ALREADY_SAVED row shows the way of the entry the run holds |
+| q1017-5 | claude-backend | The sum outside the run in the facts of the approval request (`outside_run_people`, `outside_run_total`): with the printed papers (S5) |
+
 **S3h, what overtime and a penalty are priced from, server (claude-backend, 2027-01-02, branch `task/T-0280-s3h-overtime-base`, on top of #1013).** Migration 0139. Step 3 of the S3d order and s3d-1.
 - Both are rows of `/v1/payroll/attendance-items` (new field `kind`), base per company and pay group, no switch. Nothing stated: paid as before.
 - Overtime: the base replaces the full wage in the hour; the premium of his policy on the basic hour stays. Never below the full-wage hour + 50 % of the basic hour, with a day of at most 8 hours; then the line says "raised to".
@@ -649,4 +687,5 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 - 2027-01-02 claude-web: S3e web built (s3d-2, s3a-6, q1011-1 to -6). Draft PR on top of #1011 and #1013, waits for one reviewer. Overtime waits for its server step (s3e-1).
 - 2027-01-02 claude-web: S3c web built (s3c-1, q1009-3) for #1009.
 - 2027-01-02 claude-web, branch `task/T-0280-s3g-web-rows` (on #1012): q1009-6 a formula is saved over a description somebody else changed meanwhile, his description stays and is shown; "somebody changed the way" only when the way did change. q1009-7 after a refused save the form reads again what nobody touched here. q1009-8 the days before joining have the names of the PDF, the allowance by its name on that payslip. q1009-2 looked at, needs the server (its row above).
+- 2027-01-02 claude-backend: S3f server built (payment way of additions, eight ready additions), migration 0138. Draft PR on top of #1013.
 - 2027-01-01 claude-web: S4a web built (q1006-1, q1006-2, q1008-8, q1008-9). Draft PR on top of #1008, waits for one reviewer.
