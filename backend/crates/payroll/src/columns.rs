@@ -128,12 +128,12 @@ pub struct RunRowTotals {
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub left_out: Option<PayrollExclusionReason>,
     pub totals: RunGroupTotals,
-    /// The notes of the payroll team on him in this run (T-0280 S5); 0 on the caller's own row. Always sent.
-    #[cfg_attr(feature = "openapi", schema(required = false))]
-    pub note_count: i64,
     /// His additions paid by hand outside the run (T-0280): in none of `totals`. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub outside_run: Money,
+    /// The notes of the payroll team on him in this run (T-0280 S5); 0 on the caller's own row. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub note_count: i64,
 }
 
 /// An addition recorded in the run and paid by hand outside it (T-0280), over all its payslips. It is no column of the run: no
@@ -338,8 +338,8 @@ fn rows_of(calculation: &Calculation, groups: &Groups) -> Vec<RunRowTotals> {
             employee_id: slip.employee_id,
             left_out: calculation.left_out.get(&slip.employee_id).copied(),
             totals: groups.totals_of(slip),
-            note_count: 0,
             outside_run: Money::from_halalas(outside_run_of(slip)),
+            note_count: 0,
         })
         .collect()
 }
@@ -768,8 +768,8 @@ mod tests {
                 employee_id: slip.employee_id,
                 left_out: None,
                 totals: groups.totals_of(slip),
-                note_count: 0,
                 outside_run: Money::from_halalas(0),
+                note_count: 0,
             })
             .collect();
         let first = rows[0].totals;
