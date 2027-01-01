@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PayrollRun, RunColumn, RunColumns, RunGroupTotals } from '../payrollTypes';
-import { costOf, differsFromRun, inPayOrder, inTab, pageCount, pageNumbers, pageOfRow, pageRows, percentChange, segmentsOf, sheetLookOf, stagesOf } from './runPageModel';
+import { costItems, costOf, costTotals, differsFromRun, inPayOrder, inTab, pageCount, pageNumbers, pageOfRow, pageRows, percentChange, segmentsOf, sheetLookOf, stagesOf } from './runPageModel';
 
 const TOTALS: RunGroupTotals = { fixed_pay: 900, additions: 100, gross: 1_000, deductions: 250, net: 750, employer: 80 };
 
@@ -52,9 +52,25 @@ describe('the figures', () => {
 
   it('the cost is the server\'s, never added here: null without it, and with the employer\'s share among its parts', () => {
     const summary = { in_run: TOTALS, net_plus_employer: 1, counts: { included: 5, left_out: 2 }, previous: null } as Parameters<typeof costOf>[0];
-    expect(costOf(summary)).toEqual({ totals: TOTALS, amount: 1, people: 3, before: null });
+    expect(costOf(summary)).toEqual({ totals: TOTALS, amount: 1, people: 3, loans: { paidOut: 0, takenBack: 0 }, before: null });
     expect([costOf(null), costOf({ ...summary!, in_run: null }), costOf({ ...summary!, net_plus_employer: undefined })]).toEqual([null, null, null]);
     expect(segmentsOf('cost', { columns: [] }, { ...TOTALS, employer: 70 }).map(({ key, amount }) => [key, amount])).toEqual([['earnings', 900], ['additions', 100], ['deductions', 250], ['employer', 70]]);
+  });
+
+  it('the parts of the cost are without the loans, now and before, so that they add up to it (T-0280)', () => {
+    const now: RunGroupTotals = { fixed_pay: 10_000, additions: 3_000, gross: 13_000, deductions: 800, net: 12_200, employer: 1_175, loan_payouts: 3_000, loan_installments: 700 };
+    const then: RunGroupTotals = { ...now, additions: 500, loan_payouts: 400, loan_installments: 0 };
+    const summary = { in_run: now, net_plus_employer: 11_075, counts: { included: 1, left_out: 0 }, previous: { in_run: then, net_plus_employer: 10_475 } } as Parameters<typeof costOf>[0];
+    const cost = costOf(summary)!;
+    const sum = ({ fixed_pay, additions, deductions, employer }: RunGroupTotals) => fixed_pay + additions - deductions + employer;
+    expect([sum(cost.totals), sum(cost.before!.totals)]).toEqual([cost.amount, cost.before!.amount]);
+    expect(cost.loans).toEqual({ paidOut: 3_000, takenBack: 700 });
+    expect(segmentsOf('cost', { columns: [] }, cost.totals).map(({ key, amount }) => [key, amount])).toEqual([['earnings', 10_000], ['deductions', 100], ['employer', 1_175]]);
+    const items = [['EARNING', 'BASIC'], ['EARNING', 'LOAN_PAYOUT'], ['DEDUCTION', 'LOAN_INSTALLMENT'], ['DEDUCTION', 'ADVANCE_RECOVERY'], ['DEDUCTION', 'LATE']].map(([kind, code]) => ({ kind, code })) as RunColumns['columns'];
+    expect(costItems(items, now).map(({ code }) => code)).toEqual(['BASIC', 'LATE']);
+    // A server without the two sums has them in its cost: nothing is taken out.
+    expect(costTotals(TOTALS)).toEqual(TOTALS);
+    expect(costItems(items, TOTALS)).toEqual(items);
   });
 
   it('what a part is made of is the server\'s groups and sums; the net is made of the other three', () => {

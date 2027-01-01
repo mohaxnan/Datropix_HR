@@ -348,18 +348,17 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     const earn = (code: string, amount: number, quantity: number | null = null, unit: PayLine['unit'] = null, name = {}) =>
       amount > 0 && lines.push({ code, kind: 'EARNING', ...name, amount, quantity, unit, rate_bp: null });
     earn('BASIC', contract.basic_salary);
-    earn('HOUSING', contract.housing_allowance);
-    earn('OTHER', contract.other_allowances);
     const entered = new Map<string, number>();
     for (const { code, amount } of componentsIn(db, employee.id, run.period_end, run.period_end)) entered.set(code, (entered.get(code) ?? 0) + amount);
     const { paid, stops } = paidAllowances(db, { period_end: run.period_end, pay_group_id: groupIdOfRun(db, run) }, contract, entered, (code) => {
       const named = db.components.find((one) => one.code === code) ?? printedName(code);
       return { name_ar: named.name_ar, name_en: named.name_en ?? named.name_ar };
     });
-    for (const { code, halalas, formula } of paid) {
-      if (formula) lines.push({ code, kind: 'EARNING', amount: halalas, quantity: null, unit: null, rate_bp: null, formula });
-      else earn(code, halalas);
-    }
+    const pay = ({ code, halalas, formula }: (typeof paid)[number]) =>
+      formula ? lines.push({ code, kind: 'EARNING', amount: halalas, quantity: null, unit: null, rate_bp: null, formula }) : earn(code, halalas);
+    for (const one of paid) if (one.code === 'HOUSING') pay(one);
+    earn('OTHER', contract.other_allowances);
+    for (const one of paid) if (one.code !== 'HOUSING') pay(one);
     const entries = db.entries.filter((entry) => entry.run_id === run.id && entry.employee_id === employee.id);
     let overtimeMinutes = 0;
     const monthly =
@@ -631,10 +630,16 @@ function groupTotals(db: PayrollDb, slip: Payslip): Required<RunGroupTotals> {
     .filter((line) => line.kind === 'EARNING' && groupOf(db, line) === 'FIXED_PAY')
     .reduce((sum, line) => sum + line.amount, 0);
   const basic = slip.lines.filter((line) => line.kind === 'EARNING' && !isAllowance(line)).reduce((sum, line) => sum + line.amount, 0);
+  // Money lent and money that comes back are no cost (`RunGroupTotals::net_plus_employer`).
+  const loans = (kind: PayLine['kind'], codes: readonly string[]) => slip.lines.filter((line) => line.kind === kind && codes.includes(line.code)).reduce((sum, line) => sum + line.amount, 0);
+  const loan_payouts = loans('EARNING', ['LOAN_PAYOUT']);
+  const loan_installments = loans('DEDUCTION', ['LOAN_INSTALLMENT', 'ADVANCE_RECOVERY']);
   return {
     fixed_pay: fixed,
     allowances: fixed - basic,
-    cost: slip.net_amount + slip.employer_contribution,
+    cost: slip.net_amount + slip.employer_contribution - loan_payouts + loan_installments,
+    loan_payouts,
+    loan_installments,
     additions: slip.gross_amount - fixed,
     gross: slip.gross_amount,
     deductions: slip.deduction_amount,
@@ -651,13 +656,15 @@ export function runColumnsOf(db: PayrollDb, runId: string, slips: readonly Paysl
       fixed_pay: sum.fixed_pay + row.fixed_pay,
       allowances: sum.allowances + row.allowances,
       cost: sum.cost + row.cost,
+      loan_payouts: sum.loan_payouts + row.loan_payouts,
+      loan_installments: sum.loan_installments + row.loan_installments,
       additions: sum.additions + row.additions,
       gross: sum.gross + row.gross,
       deductions: sum.deductions + row.deductions,
       net: sum.net + row.net,
       employer: sum.employer + row.employer,
     }),
-    { fixed_pay: 0, allowances: 0, cost: 0, additions: 0, gross: 0, deductions: 0, net: 0, employer: 0 },
+    { fixed_pay: 0, allowances: 0, cost: 0, loan_payouts: 0, loan_installments: 0, additions: 0, gross: 0, deductions: 0, net: 0, employer: 0 },
   );
   const columns = runColumns(db, slips);
   return { run_id: runId, columns, items_nobody_has: itemsNobodyHas(db, columns), totals, rows };
@@ -685,7 +692,7 @@ export function runSummaryOf(db: PayrollDb, run: PayrollRun, slips: readonly Pay
   const paidOf = (one: PayrollRun, all: readonly Payslip[]) => {
     const out = new Set(exclusionsOf(db, one, (slip) => rowFacts(db, slip)).groups.flatMap(({ people }) => people.map(({ employee }) => employee.employee_id)));
     const in_run = runColumnsOf(db, one.id, all.filter((slip) => !out.has(slip.employee_id))).totals;
-    return { in_run, net_plus_employer: in_run.net + in_run.employer };
+    return { in_run, net_plus_employer: in_run.cost };
   };
   const base = { run_id: run.id, month: run.month, status: run.status, breakdown_withheld: false, totals, by_item: columns, by_payment_method, calculated_at: run.calculated_at, ...paidOf(run, slips) };
   if (!previousRun) return { ...base, counts, previous: null, change: null };

@@ -16,6 +16,9 @@ export interface Choice {
   parts: readonly FormulaPart[];
 }
 
+/** The one item of the contract that can have a formula. Its amount, its names and that it is paid at all stay with the contract. */
+export const isHousing = ({ source, code }: Pick<PayItem, 'source' | 'code'>) => source === 'CONTRACT' && code === 'HOUSING';
+
 /** The scope of the whole company; any other is the id of a pay group. */
 export const WHOLE_COMPANY = '';
 
@@ -35,11 +38,15 @@ interface Answer {
 }
 
 export type ValueOutcome =
-  | { kind: 'saved'; item: PayItem; changed: boolean }
+  | { kind: 'saved'; item: PayItem }
   /** The problem stands at the field. */
   | { kind: 'atField' }
   | { kind: 'stale' | 'notSaved' | 'unknown' }
+  /** 404: the item, or the pay group, is not there any more. */
+  | { kind: 'missing'; failure: ApiFailure }
   | { kind: 'refused'; failure: ApiFailure };
+/** `changed`: a part was saved, also when the whole was not. */
+export type SavedValue = ValueOutcome & { changed: boolean };
 
 const CHECK_AFTER_MS = 600;
 
@@ -166,9 +173,11 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
   }
 
   /** Saves what was changed, the company first. `saved` = the item as it is now, which may be a new one. */
-  async function save(saved: PayItem, groupName: (id: string) => string | undefined): Promise<ValueOutcome> {
+  async function save(saved: PayItem, groupName: (id: string) => string | undefined): Promise<SavedValue> {
     let after = saved;
     let changed = false;
+    const ended = (outcome: ValueOutcome): SavedValue => ({ ...outcome, changed });
+    const missing = (failure: ApiFailure) => failure.code === 'NOT_FOUND';
     const keep = (one: string, setting: PayItemSetting, isNew: boolean) => {
       changed ||= isNew;
       change(one, { setting, choice: choiceOf(setting) });
@@ -185,7 +194,7 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
       let setting = unclear ? null : kept;
       if (!setting) {
         const read = await readSetting(client, saved.code, one);
-        if (!read.ok) return { kind: unclear ? 'unknown' : 'notSaved' };
+        if (!read.ok) return ended(missing(read.failure) ? { kind: 'missing', failure: read.failure } : { kind: unclear ? 'unknown' : 'notSaved' });
         setting = read.data;
         setDoubt(null);
         if (!differs(choice, choiceOf(setting))) {
@@ -195,7 +204,7 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
         change(one, onNewer(setting, choice));
         if (kept && setting.version !== kept.version) {
           setScope(one);
-          return { kind: 'stale' };
+          return ended({ kind: 'stale' });
         }
       }
       const input = inputOf(setting, choice);
@@ -207,27 +216,36 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
         setScope(one);
         if (problems.length > 0) {
           setAnswer({ key: keyOf(one, choice.parts), problems });
-          return { kind: 'atField' };
+          return ended({ kind: 'atField' });
         }
+        if (missing(failure)) return ended({ kind: 'missing', failure });
         const stale = failure.details.some((detail) => detail.code === 'STALE_VERSION');
         const unsure = ['NETWORK', 'INTERNAL', 'SERVICE_UNAVAILABLE'].includes(failure.code);
-        if (!stale && !unsure) return { kind: 'refused', failure };
+        if (!stale && !unsure) return ended({ kind: 'refused', failure });
         const read = await readSetting(client, saved.code, one);
         setDoubt(read.ok ? null : one);
-        if (!read.ok) return { kind: stale ? 'stale' : 'unknown' };
+        if (!read.ok) return ended(missing(read.failure) ? { kind: 'missing', failure: read.failure } : { kind: stale ? 'stale' : 'unknown' });
         if (differs(choice, choiceOf(read.data))) {
           // What was chosen here stays; the next try starts from the state of now.
           change(one, onNewer(read.data, choice));
-          return { kind: read.data.version === setting.version ? 'notSaved' : 'stale' };
+          return ended({ kind: read.data.version === setting.version ? 'notSaved' : 'stale' });
         }
         result = read.data;
       }
       if (result) keep(one, result, true);
     }
-    return { kind: 'saved', item: after, changed };
+    return ended({ kind: 'saved', item: after });
+  }
+
+  /** The item is gone: what was chosen for the company is for a new one. A pay group can only be set for an item that is there. */
+  function startAnew() {
+    setScope(WHOLE_COMPANY);
+    setDoubt(null);
+    setScopes(({ [WHOLE_COMPANY]: company }) => ({ [WHOLE_COMPANY]: { status: 'ready', setting: null, choice: company?.choice ?? { way: '', parts: [] } } }));
   }
 
   return {
+    startAnew,
     scope,
     setScope,
     now,
@@ -241,6 +259,8 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
     unchecked: said?.failed === true,
     asked,
     isBad: asked && !(now.setting && !differs(now.choice, choiceOf(now.setting))) && (now.choice.way === '' || local.length > 0 || (said?.problems.length ?? 0) > 0),
+    /** Something is chosen here that is not saved, for the company or a pay group. */
+    unsaved: Object.values(scopes).some(({ setting, choice }) => (setting ? differs(choice, choiceOf(setting)) : choice.way !== '')),
     changedScopes: Object.entries(scopes).flatMap(([one, { setting, choice }]) => (setting && differs(choice, choiceOf(setting)) ? [one] : [])),
     check,
     save,
