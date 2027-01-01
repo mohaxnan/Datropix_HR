@@ -20490,8 +20490,19 @@ export interface components {
         PayslipEmployeeIdentity: {
             /** @description The IBAN, payroll card or foreign account of `salary_destination`; null for CASH or when it is missing. */
             account_masked: string | null;
-            /** @description The name (else the BIC) of the bank of a foreign account; null for the others, whose bank is not recorded. */
+            /**
+             * @description The name (else the BIC) of the bank of a foreign account, as it was typed; null for the others, whose bank is not
+             *     recorded.
+             */
             bank_name: string | null;
+            /**
+             * @description The bank of a Saudi IBAN, read from the number (T-0278 S12); null for every other account, when the bank is not known
+             *     from the number, and when only its English name is confirmed. Always sent (not required in the contract, for older
+             *     mocks).
+             */
+            bank_name_ar?: string | null;
+            /** @description As `bank_name_ar`; null only when the bank is not known from the number, or for another kind of account. */
+            bank_name_en?: string | null;
             /** @description The national ID, else the iqama number; null when none is recorded. */
             id_number_masked: string | null;
         };

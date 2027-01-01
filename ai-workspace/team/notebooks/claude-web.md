@@ -2251,3 +2251,4 @@
 - No value: `NoValue` with a reason under `facts.none`. An amount of each payslip that is no group sum: `isOfPayslip`.
 - Nobody's items come from `/columns` (`items_nobody_has`); the page no longer reads the company's names.
 - Database tests without Docker: `initdb` and `pg_ctl` of Homebrew `postgresql@17` on a free port, `TEST_DATABASE_ADMIN_URL`.
+- Bank of a Saudi IBAN (S12): the server reads it, the page never does (it has only the masked number). Typed name first, then the one of the page's language, then the English one.

@@ -651,9 +651,16 @@ pub struct PayslipEmployeeIdentity {
     /// The IBAN, payroll card or foreign account of `salary_destination`; null for CASH or when it is missing.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub account_masked: Option<String>,
-    /// The name (else the BIC) of the bank of a foreign account; null for the others, whose bank is not recorded.
+    /// The name (else the BIC) of the bank of a foreign account, as it was typed; null for the others, whose bank is not
+    /// recorded.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub bank_name: Option<String>,
+    /// The bank of a Saudi IBAN, read from the number (T-0278 S12); null for every other account, when the bank is not known
+    /// from the number, and when only its English name is confirmed. Always sent (not required in the contract, for older
+    /// mocks).
+    pub bank_name_ar: Option<String>,
+    /// As `bank_name_ar`; null only when the bank is not known from the number, or for another kind of account.
+    pub bank_name_en: Option<String>,
     /// The national ID, else the iqama number; null when none is recorded.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub id_number_masked: Option<String>,
@@ -682,6 +689,11 @@ async fn add_identity(
         person.identity = details.map(|details| PayslipEmployeeIdentity {
             account_masked: details.account,
             bank_name: details.bank_name,
+            bank_name_ar: details
+                .saudi_bank
+                .and_then(|bank| bank.name_ar)
+                .map(str::to_owned),
+            bank_name_en: details.saudi_bank.map(|bank| bank.name_en.to_owned()),
             id_number_masked: details.id_number,
         });
     }

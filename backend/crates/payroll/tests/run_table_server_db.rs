@@ -226,7 +226,15 @@ async fn masked_numbers_only_for_who_reads_the_employee_file() {
         Some("********************7519")
     );
     assert_eq!(identity.id_number_masked.as_deref(), Some("******0001"));
+    // Nothing was typed; the bank is read from the number.
     assert_eq!(identity.bank_name, None);
+    assert_eq!(
+        (
+            identity.bank_name_ar.as_deref(),
+            identity.bank_name_en.as_deref()
+        ),
+        (Some("مصرف الراجحي"), Some("Al Rajhi Bank"))
+    );
     let second = page.employees[1].identity.as_ref().unwrap();
     assert_eq!(second.id_number_masked.as_deref(), Some("******0002"));
     let none = page.employees[2].identity.as_ref().unwrap();
