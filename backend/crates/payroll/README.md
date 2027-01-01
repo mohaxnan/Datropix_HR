@@ -356,7 +356,8 @@ Only for an open run, all with `payroll.run.edit_amounts`. No table and no file 
 `/v1/payroll/pay-items` (read `payroll.run.read`, change `payroll.component.manage`): allowances, additions and deductions in one list; add, change,
 switch off and on, delete. One store per kind, no second catalogue: ALLOWANCE = `payroll_allowances` (new; the amounts stay on the employees' rows,
 which point to it by code), ADDITION / DEDUCTION = the company's names of the next section, and the ready types of `entry_names.rs` with what the
-company changed about them (`payroll_ready_entry_types`). BASIC, HOUSING and OTHER of the contract are shown and are changed in the contract.
+company changed about them (`payroll_ready_entry_types`). BASIC, HOUSING and OTHER of the contract are shown and are changed in the contract; only the
+way HOUSING is worked out is set here (next section).
 - **Off** is refused while an open run has an amount of the item (409 `stopped: IN_OPEN_RUN` + one detail `open_run:<run id>` per run, code = its month).
   Afterwards: offered nowhere, `NAME_STOPPED` for a new entry (typed, bulk, file) and for one more employee. Who has the allowance keeps it and is paid.
 - **Names.** The calculation writes the allowance names of the day into `PayslipFacts::component_names`; a later rename marks calculated open runs
@@ -378,7 +379,7 @@ company changed about them (`payroll_ready_entry_types`). BASIC, HOUSING and OTH
 - **One setting, two levels.** `payroll_item_settings`: one row per item and scope (company = `pay_group_id` NULL, or a pay group, which wins, value by
   value) with switch, payment way, way of working out and formula, under one `version`. No row = built in: on, IN_RUN, FIXED_AMOUNT, so a company that
   exists is paid as before. The company's switch is `stopped_at` of the item (one truth); a trigger raises the version of this row with it.
-- **Only what has an effect can be chosen** (`offered_…`, 400 NOT_OFFERED): FORMULA for an allowance of the list. Not yet: a switch per pay group, another
+- **Only what has an effect can be chosen** (`offered_…`, 400 NOT_OFFERED): FORMULA for an allowance of the list and for HOUSING of the contract. Not yet: a switch per pay group, another
   payment way, formulas of additions, deductions and attendance items.
 - **The engine** (`formula`) knows no database: parts → tree (`read`, every problem with its place) → exact fractions (`exact`, `work`) → one rounding at the
   end (`work_out_line`). Only the branch an IF takes is worked out; AND and OR stop where the answer is known. At most 400 parts and depth 12 (`Limits`). `sentence` reads it out in both languages.
@@ -392,6 +393,9 @@ company changed about them (`payroll_ready_entry_types`). BASIC, HOUSING and OTH
   counts there with no more than its paid days give. Overtime and days added by hand keep the full wage (ADR-0018, amendment 1, row 7). A correction stores only
   the lower wage, so a second one that starts from what was paid adds no days to such a month (WAGE_UNKNOWN: start from the data). The payslip
   keeps that wage (`facts.employment`, `facts.attendance.rates`) for corrections and later differences. Without a formula nothing is touched (`tests/formula_pay_db.rs` compares whole payslips).
+- **Housing** (ADR-0018, amendment 2): the amount stays in the contract (`EmployeeMonth::housing`), the formula says what a month pays, and never less than the
+  contract's amount for the days paid: `LineFormula::raised_to`. The full wage has the result for a full month; social insurance (`calc.rs`) and the end of
+  service (`eos`) count the contract's amount. No switch (`may_switch: false`): the contract owes it.
 - **It cannot be worked out, or is below zero:** no line, `facts.formula_stops`, warning FORMULA_STOPPED, and the run cannot be sent (`sending.rs`).
 - **Versions.** `payroll_runs.item_rules` keeps the formulas of the last calculation. A run that was sent, or was ever locked (`reopen_count > 0`), is read
   with them, also by a correction later; every other run takes those in force. A change marks the calculated runs it reaches.

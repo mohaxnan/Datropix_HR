@@ -321,12 +321,16 @@ async fn what_has_no_effect_is_refused() {
         let words = item_settings::words(&w.module, &caller(&w.hr), kind, code).await;
         refused(words, ErrorCode::Conflict, "code", "NO_FORMULA");
     }
-    refused(
-        set(&w, (Allowance, "HOUSING"), Some(a), &fixed()).await,
-        ErrorCode::Conflict,
-        "code",
-        "CONTRACT_ITEM",
-    );
+    for code in ["BASIC", "OTHER"] {
+        refused(
+            set(&w, (Allowance, code), Some(a), &fixed()).await,
+            ErrorCode::Conflict,
+            "code",
+            "CONTRACT_ITEM",
+        );
+        let words = item_settings::words(&w.module, &caller(&w.hr), Allowance, code).await;
+        refused(words, ErrorCode::Conflict, "code", "CONTRACT_ITEM");
+    }
     for answer in [
         set(&w, (Allowance, "NOBODY"), Some(a), &fixed()).await,
         set(
@@ -339,6 +343,55 @@ async fn what_has_no_effect_is_refused() {
     ] {
         assert_eq!(answer.unwrap_err().code, ErrorCode::NotFound);
     }
+    w.db.drop_database().await;
+}
+
+/// Housing of the contract: a formula for the company and for a group, no switch, and it is part of the circles.
+#[tokio::test]
+async fn housing_has_a_formula_and_no_switch() {
+    let w = world().await;
+    let a = group(&w, "مجموعة أ").await;
+    let now = get(&w, "HOUSING", None).await;
+    assert!(now.enabled && !now.may_switch && now.version == 0);
+    assert_eq!(
+        now.offered_calculations,
+        [PayItemCalculation::FixedAmount, PayItemCalculation::Formula]
+    );
+    let words = item_settings::words(&w.module, &caller(&w.hr), Allowance, "HOUSING")
+        .await
+        .unwrap();
+    assert!(words.items.iter().all(|item| item.code != "HOUSING"));
+
+    let by_days = vec![var("fixed_amount"), op("TIMES"), number("1.1")];
+    let saved = save(&w, "HOUSING", None, formula(by_days)).await.unwrap();
+    assert_eq!((saved.version, saved.calculation_inherited), (1, false));
+    assert_eq!(
+        listed(&w, "HOUSING").await.calculation,
+        PayItemCalculation::Formula
+    );
+    let theirs = get(&w, "HOUSING", Some(a)).await;
+    assert!(theirs.calculation_inherited && theirs.formula == saved.formula);
+    let own = save(&w, "HOUSING", Some(a), formula(of(TRANSPORT)))
+        .await
+        .unwrap();
+    assert!(!own.calculation_inherited);
+
+    let off = PayItemSettingInput {
+        enabled: Some(false),
+        ..fixed()
+    };
+    refused(
+        save(&w, "HOUSING", None, off).await,
+        ErrorCode::Conflict,
+        "code",
+        "CONTRACT_ITEM",
+    );
+    assert_eq!(get(&w, "HOUSING", None).await.formula, saved.formula);
+    // Its formula names transport in the group: a circle there, and transport stays on.
+    let circle = save(&w, TRANSPORT, None, formula(of("HOUSING"))).await;
+    assert!(details(&circle.unwrap_err()).contains(&("circle:HOUSING", "CIRCLE")));
+    let kept = switch(&w, TRANSPORT, true).await.unwrap_err();
+    assert_eq!(details(&kept)[0], ("stopped", "IN_FORMULA"));
     w.db.drop_database().await;
 }
 

@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 const TRANSPORT: &str = "TRANSPORT";
+const HOUSING: &str = "HOUSING";
 const COMMISSION: &str = "COMMISSION_ALLOWANCE";
 
 /// "a + 1" with blanks between the parts: a name with a capital is an item, one without a variable.
@@ -205,6 +206,65 @@ async fn the_formula_of_today_pays_what_is_paid_today_and_nobody_elses_payslip_m
     for (who, before) in before.iter().enumerate() {
         assert_eq!(whole(&slip(&w, run, who).await), whole(before));
     }
+    w.db.drop_database().await;
+}
+
+/// Housing of the contract by a formula: that of today moves no figure of any payslip, a lower one pays the contract, a group
+/// pays its own, and social insurance stays with the contract.
+#[tokio::test]
+async fn housing_by_a_formula_never_pays_less_than_the_contract() {
+    let w = paid_world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for (who, housing) in [(0, 150_001i64), (2, 112_500)] {
+        sqlx::query("UPDATE contracts SET housing_allowance = $2 WHERE employee_id = $1")
+            .bind(w.people[who])
+            .bind(housing)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let default = w.default_group().await;
+    let run = w.open(default, "2027-01").await;
+    for who in 0..3 {
+        overtime(&w, run, who, 90).await;
+    }
+    w.calculate(run).await;
+    let mut before = Vec::new();
+    for who in 0..3 {
+        before.push(slip(&w, run, who).await);
+    }
+    for (formula, raised) in [(AS_TODAY, false), ("fixed_amount * 0", true)] {
+        rule(&w, HOUSING, None, Some(formula)).await;
+        assert!(w.run(run).await.needs_recalculation);
+        w.calculate(run).await;
+        for (who, before) in before.iter().enumerate() {
+            let now = slip(&w, run, who).await;
+            assert_eq!(figures(&now), figures(before), "employee {who}");
+            let said = line(&now, HOUSING).map(|l| l.formula.clone().unwrap().raised_to);
+            let owed = amount(before, HOUSING);
+            assert_eq!(said, owed.map(|owed| raised.then_some(owed)));
+        }
+    }
+    // The second has no housing in his contract.
+    assert_eq!(amount(&before[1], HOUSING), None);
+
+    rule(&w, HOUSING, Some(default), Some("fixed_amount + 100")).await;
+    w.calculate(run).await;
+    let now = slip(&w, run, 0).await;
+    assert_eq!(amount(&now, HOUSING), Some(160_001));
+    for code in ["GOSI_EMPLOYEE", "GOSI_EMPLOYER"] {
+        assert_eq!(amount(&now, code), amount(&before[0], code));
+    }
+    assert_eq!(
+        now.facts.employment.as_ref().unwrap().monthly_wage,
+        before[0].facts.employment.as_ref().unwrap().monthly_wage + 10_000
+    );
+    locked(&w, run).await;
+    let approved = slip(&w, run, 0).await;
+    assert_eq!(approved.lines, now.lines);
+    rule(&w, HOUSING, Some(default), None).await;
+    assert_eq!(whole(&slip(&w, run, 0).await), whole(&approved));
     w.db.drop_database().await;
 }
 

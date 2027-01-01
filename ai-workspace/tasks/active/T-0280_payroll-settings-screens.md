@@ -379,6 +379,12 @@ Open rows of S3a:
 | q999-3 | claude-backend, before the first customer | Rolling deploy: a real guard, not a note, so that no formula can be saved while an api or a worker of the release before still runs |
 | q999-10 | claude-web | A correction that starts from the data can be refused with FORMULA_STOPPED (409, field `draft.start_from`). `web/src/modules/payroll/correctionModel.ts` lists it neither in `refusalOf` nor in `OTHER_START`: give it its own text and the offer to start from what was paid |
 
+**S3b, server part (claude-backend, 2027-01-01, branch `task/T-0280-s3b-allowances-server`, on top of #1004).** One commit per step.
+
+| Row | State |
+|---|---|
+| s3w-1, housing | built: `HOUSING` has a way of working out and a formula, for the company or a pay group; BASIC and OTHER stay CONTRACT_ITEM. Never less than the contract gives for the days (`raised_to` on the line). Which housing amount counts where: ADR-0018, amendment 2. No switch (`may_switch: false`; the company sends `enabled: true`). The web row and its mock (`formulaMock.ts`, CONTRACT_ITEM for every item of the contract) are still to open |
+
 **S3, web part, allowances tab (claude-web, 2027-01-01, branch `task/T-0280-s3-formula-editor-web`, on top of #999).**
 Code: `web/src/modules/payroll/formula/` (the field for all tabs, the rules, what a line and a stop say) and `paySettings/items/itemValue.ts`, `ItemValueFields.tsx`.
 

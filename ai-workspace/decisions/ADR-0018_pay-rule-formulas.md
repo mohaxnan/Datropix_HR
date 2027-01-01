@@ -9,7 +9,7 @@ The Owner approved a settings page where a company builds how an amount is worke
 rules are in code. A wrong rule pays people wrongly, so the server must be able to check, explain and repeat every result.
 
 ## Decision
-1. **A formula is data.** It is an ordered list of parts: a pay item (by its id), a decimal number, `+ − × ÷`, `(` and `)`. The server parses
+1. **A formula is data.** It is an ordered list of parts: a pay item (by its code), a decimal number, `+ − × ÷`, `(` and `)`. The server parses
    the list into a tree and works it out itself. No text is run, no script, no database expression. At most 60 parts and 10 levels of brackets.
 2. **The company edits the base only.** The rest of the rule is fixed per kind and shown under the base: "base ÷ days × number of days",
    "base ÷ days ÷ hours × hours". The company cannot remove the days, the hours or the quantity.
@@ -57,11 +57,11 @@ narrow for them. The legal limits stay. Points 5, 6 and 8 stay word for word.
 
 | No. | Replaces | Now |
 |---|---|---|
-| 1 | Point 1, the parts | A part is: an item (by id), a system variable (by key), a decimal number, a text value from a fixed list, TRUE or FALSE, `+ − × ÷`, a minus before a value, `= < <= > >=`, `(`, `)`, `,`, or a function: IF, AND, OR, NOT, MIN, MAX, ROUND, ROUNDDOWN, ROUNDUP, FLOOR, CEIL, ABS, MOD, SQRT. Kinds are checked at saving: a text is only compared with `=`, a condition is true or false, the result is a number. IF works out only the branch it takes. SQRT is worked out to 12 decimals. It is still a parsed tree: no text is run. |
+| 1 | Point 1, the parts | A part is: an item (by its code, which never changes and never goes to another item), a system variable (by key), a decimal number, a text value from a fixed list, TRUE or FALSE, `+ − × ÷`, a minus before a value, `= < <= > >=`, `(`, `)`, `,`, or a function: IF, AND, OR, NOT, MIN, MAX, ROUND, ROUNDDOWN, ROUNDUP, FLOOR, CEIL, ABS, MOD, SQRT. Kinds are checked at saving: a text is only compared with `=`, a condition is true or false, the result is a number. IF works out only the branch it takes. SQRT is worked out to 12 decimals. It is still a parsed tree: no text is run. |
 | 2 | Point 1, the size | What a person types in a base: at most 60 parts and 10 levels of brackets. A whole stored formula, frame included: at most 400 parts and 12 levels. |
 | 3 | Consequences, last line | Conditions are supported by the engine and in stored formulas. The page's editor offers `+ − × ÷ ( )`, numbers and items; the editor of a whole expression offers the functions too. Free text that is run as code stays out. |
 | 4 | Point 2 | An item worked out from attendance or leave has a frame, stored with it and shown, and the company edits its base. An allowance has no frame: its whole expression belongs to the company. System variables: days_in_month, working_days, vacation_days, days_type, hours_in_day, hours, days, value, multiplier, rate, fixed_amount, full_package, basic_salary. The variables of the frame are not offered in the list of the base. |
-| 5 | Point 3 | A formula may use the full wage and every active allowance. In an item's own formula its id means the amount entered for the employee, not the result. An allowance with a formula may be used by another one; a set of formulas that forms a circle is refused at saving, for the company and for each group. The form of an allowance does not offer the full wage. An item used by a formula in force is neither deleted nor switched off. |
+| 5 | Point 3 | A formula may use the full wage and every active allowance. In an item's own formula its code means the amount entered for the employee, not the result. An allowance with a formula may be used by another one; a set of formulas that forms a circle is refused at saving, for the company and for each group. The form of an allowance does not offer the full wage. An item used by a formula in force is neither deleted nor switched off. |
 | 6 | Limits, overtime | The base is any the company chooses, basic only included. The amount of each employee is compared with full wage ÷ 30 ÷ 8 plus 50 % of basic ÷ 30 ÷ 8 an hour (a shorter real day raises it) and raised to it; the line says so. Editing the whole expression is a company switch, off at the start, under the same floor. |
 | 7 | Limits, absence, lateness, calendar days | days_in_month is the real number of days or 30, by the company's setting. The result is then compared with the limit: a deducted day never more than full wage ÷ 30, a paid day never less. The caps of the month stay. What must be repaired before calendar days are offered: T-0280. |
 | 8 | Limits, missing punch | A switch and a base like the other attendance deductions. `days` counts only the cases a person settled as not worked; an open case costs nothing. Never counted together with absence or lateness of the same day; never more than full wage ÷ 30 a day. |
@@ -70,6 +70,22 @@ narrow for them. The legal limits stay. Points 5, 6 and 8 stay word for word.
 | 11 | Point 4, addition | A formula may start with a minus or an open bracket. A result below zero for one employee still stops that line. Every refusal is made by the server as well as the page. |
 | 12 | Limits, part month, addition | An allowance with a formula is paid by its formula. One with a fixed amount follows the company's setting: by days (today's rule, stays the start value) or whole. |
 | 13 | Point 7, first sentence | Switch, payment way, way of working out and formula of an item are one setting with one version, for the company or for one pay group (the group wins); loan policy and types for the company or one legal entity. The rest of point 7 stays. |
+
+## Amendment 2 — 2027-01-01: which housing amount counts
+The housing allowance stands in the contract and may have a formula, for the company or a pay group. The amount stays in the contract; the formula says what a month pays. What the contract grants is owed, so the
+formula can raise housing and never lower it. Written by claude-backend with T-0280 S3b on the order of claude-orch, who accepts it with the review; where the facts left a choice, it is the one that never pays less than before.
+
+| For | The housing amount that counts |
+|---|---|
+| The run | The formula's result, at least the contract's amount for the days paid. A lower result is raised to it and the line says so (point 6). Who has no housing in his contract gets none from a formula |
+| Full wage: day, hour, overtime, absence, unpaid leave, the limits measured on it | The result of the same formula for a full month, at least the contract's amount |
+| Social insurance | The contract's amount. A formula does not move the insured wage |
+| End of service, leave balance, notice, Art. 77 | The contract's amount, as before |
+| Leave taken inside employment | Nothing of its own: the month goes on being paid, housing by the first row |
+| A formula that cannot be worked out, or gives less than zero | Stops the line and the sending, as for every allowance. It is not raised in silence |
+
+Housing has no switch: what a contract grants is not switched off. Open, for the lawyer: when a formula pays more than the contract month after month, whether the insured wage and the end of service
+must follow it. Until then a company that wants them to follow writes the higher amount in the contract.
 
 Not part of the ADR, decided the same day: a company may have a deduction that it enters by hand under the name of an automatic one (absence, social insurance). It is saved with a
 warning and marked "entered by hand", it keeps its legal basis, and it is never matched with the automatic item.
