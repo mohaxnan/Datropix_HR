@@ -149,6 +149,7 @@ export function loanSettings(changed: Readonly<Record<string, unknown>> = {}): S
     ['loans.min_amount', 'INTEGER', 100],
     ['loans.max_amount', 'INTEGER', 1_000_000_000],
     ['loans.max_wage_multiple', 'INTEGER', 0],
+    ['loans.wage_basis', 'STRING', 'FULL_WAGE'],
     ['loans.max_installments', 'INTEGER', 120],
     ['loans.min_service_months', 'INTEGER', 0],
     ['loans.one_active', 'BOOLEAN', false],

@@ -16,6 +16,7 @@ import { percentOf } from './loansModel';
 import { LoanStageBadge, useMonthLabel } from './loansUi';
 import type { LoanMissingConsent } from './loanTypes';
 import { LOANS_PATHS } from './paths';
+import { useLoanTypeName } from './useLoanTypeName';
 import { useLoansTranslation } from './useLoansTranslation';
 
 /** On the list of all loans: how many run without a needed consent. Nothing when there are none or it is not his to see. */
@@ -85,6 +86,7 @@ function MissingCard({
   onChanged: () => void;
 }) {
   const { t } = useLoansTranslation();
+  const typeName = useLoanTypeName();
   const pick = usePick();
   const monthLabel = useMonthLabel();
   const name = pick(item.employee.full_name_ar, item.employee.full_name_en);
@@ -110,7 +112,7 @@ function MissingCard({
           </bdi>
         </h2>
         <p className="flex flex-wrap items-center gap-2">
-          {t(`kind.${item.kind}`)} <LoanStageBadge stage={item.stage} />
+          {typeName(item)} <LoanStageBadge stage={item.stage} />
           <Badge tone={refused ? 'danger' : 'warning'} icon={refused ? CircleXIcon : ClockIcon}>
             {t(refused ? 'missing.saidNo' : 'missing.noAnswer')}
           </Badge>

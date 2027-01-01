@@ -38,7 +38,7 @@ describe('the employee asks', () => {
     // 1,000 a month beside the 2,000 of his running loan.
     expect(await dialog.findByRole('heading', { name: 'هذا الخصم يحتاج إلى موافقتك' })).toBeInTheDocument();
     expect(dialog.getByText(/هذه السلفة: حتى 1,000\.00 ر\.س كل شهر/)).toBeInTheDocument();
-    expect(dialog.getByText('سلفة أخرى مفتوحة: 2,000.00 ر.س في الشهر.')).toBeInTheDocument();
+    expect(dialog.getByText('سلفة أخرى مفتوحة (سلفة): 2,000.00 ر.س في الشهر.')).toBeInTheDocument();
     expect(dialog.getByText(/30٪ من أجرك الشهري\. تُطلب موافقتك فوق 10٪/)).toBeInTheDocument();
     expect(dialog.getByRole('checkbox', { name: TICK })).not.toBeChecked();
     await user.click(dialog.getByRole('checkbox', { name: TICK }));

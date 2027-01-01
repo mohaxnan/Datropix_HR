@@ -4427,10 +4427,52 @@
       "order": "The smallest amount cannot be more than the largest.",
       "readOnly": "These limits are changed by those who may manage loans or the company settings.",
       "denied": "The loan policy is not shown to you. Those who may manage loans or the company settings see it.",
-      "kindsAbout": "Two fixed kinds, requested by the employee or by HR for them. The general policy applies to both.",
-      "kind": {
-        "LOAN": "Loan in installments",
-        "ADVANCE": "Salary advance"
+      "kindsAbout": "Financial support the employee asks for, or HR asks for them, paid back from the wage. The general policy applies to every type.",
+      "wageBasis": "Worked out from",
+      "types": {
+        "add": "Add a loan type",
+        "formAdd": "Add a loan type",
+        "nameHint": {
+          "ar": "مثال: سلفة شخصية، سلفة عاجلة",
+          "en": "e.g. Personal loan, Urgent loan"
+        },
+        "payout": {
+          "title": "How it is paid out",
+          "question": "How does the money of this loan reach the employee?",
+          "way": {
+            "IN_RUN": "In the payroll run",
+            "OUTSIDE": "By hand, outside the system"
+          },
+          "about": {
+            "IN_RUN": "The amount is added to the monthly payroll run or to the final settlement.",
+            "OUTSIDE": "The company pays it itself, and the payout is then recorded here."
+          },
+          "isDefault": "Default",
+          "setDefault": "Set as default",
+          "setDefaultOf": "Set as default: {{way}}",
+          "note": "Your choice is saved now but not used yet: every loan is still paid by hand, and its payout is then recorded.",
+          "missing": "Choose at least one way.",
+          "notAllowed": "The default has to be one of the chosen ways."
+        },
+        "taken": "Your company already has a loan type with this name; it may not be active. Write another name.",
+        "renameEffect": "The new name shows on every loan of this type, earlier ones too, and changes no amount.",
+        "next": "Once added, this type is offered in a new loan request.",
+        "count": "Loans: {{n}}",
+        "none": "No loan of this type",
+        "refused": {
+          "used": "This type is not deleted, because at least one loan has it. Turn it off instead.",
+          "ready": "Every company has this type, so it is not deleted. Turn it off instead.",
+          "stale": "Nothing was saved, because someone else changed this type before you. Check it, then try again if you still want the change."
+        },
+        "deleteAbout": "This type leaves the list and cannot be brought back. No loan was ever asked for with it.",
+        "lastOne": "This is the last type on offer. Once it is off, nobody can ask for a loan.",
+        "alsoOn": "These are offered again with it: {{names}}.",
+        "policyToo": "A company setting changes with it: “Salary advance” is allowed again.",
+        "policyOff": "“{{name}}” is on, but the company setting “Salary advance” is off, so this type cannot be asked for yet. Press “Turn on” again to turn the setting on too.",
+        "half": {
+          "notSaved": "“{{name}}” was turned on, but the company setting “Salary advance” was not saved. This type cannot be asked for until the setting is on. Try again.",
+          "unknown": "“{{name}}” was turned on, but no answer came for the company setting “Salary advance”, so we do not know whether it was saved. Try again: saving twice does no harm."
+        }
       },
       "what": {
         "LOAN": "An amount paid back from the wage in monthly installments.",
@@ -4440,7 +4482,6 @@
       "turnOn": "New requests of this kind are accepted.",
       "keeps": "Loans that are running and their installments stay as they are.",
       "limits": "Other limits",
-      "basis": "Worked out from the full monthly wage in the employee's contract.",
       "savedPolicy": "The loan policy is saved.",
       "savedRest": "The rest of what you changed holds for new requests only.",
       "savedReach": {
@@ -4453,6 +4494,10 @@
         "text": "If you leave now, what you typed in the loan policy is lost.",
         "stay": "Stay on the page",
         "go": "Leave without saving"
+      },
+      "wageAbout": {
+        "FULL_WAGE": "Full wage: the basic wage, housing and the other allowances of the contract. It concerns this limit only; the employee's consent to the deduction always counts the full wage.",
+        "BASIC_WAGE": "The basic wage alone, without housing and the other allowances. It concerns this limit only; the employee's consent to the deduction always counts the full wage."
       }
     },
     "policies": {

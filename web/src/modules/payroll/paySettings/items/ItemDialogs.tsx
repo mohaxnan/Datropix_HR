@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { Link } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, controlClasses } from '@/components/ui/field';
@@ -14,6 +14,7 @@ import type { PayItem, PayItemInput, PayItemKind } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { type ItemOutcome, type ReadItems, addItem, changeItem, cleanName, removeItem } from './itemChanges';
 import { useItemName } from './itemName';
+import { Alert, useTrouble } from './itemTrouble';
 
 // The questions and forms of a pay item (T-0280 S2): add, edit, on / off, delete.
 
@@ -29,7 +30,6 @@ const REFUSED: Record<string, string> = {
   CONTRACT_ITEM: 'paySettings.items.refused.contract',
   STALE_VERSION: 'paySettings.items.refused.stale',
 };
-const refusedKey = (failure: ApiFailure | null) => failure?.details.map(({ code }) => REFUSED[code]).find(Boolean) ?? null;
 
 interface DialogProps {
   item: PayItem;
@@ -38,35 +38,6 @@ interface DialogProps {
   onSaved: (item: PayItem) => void;
   /** The item is not there any more, or joined into another one. */
   onGone: (joined: boolean) => void;
-}
-
-function Alert({ children, tone = 'warning' }: { children: ReactNode; tone?: 'warning' | 'danger' }) {
-  return (
-    <InlineMessage tone={tone} role="alert">
-      {children}
-    </InlineMessage>
-  );
-}
-
-/** What is not one of the two good ends of a change: said in the open dialog. */
-function useTrouble() {
-  const { t } = usePayrollTranslation();
-  const [failure, setFailure] = useState<ApiFailure | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const own = refusedKey(failure);
-  return {
-    /** For the dialog: a refusal that has no sentence of its own here. */
-    failure: own ? null : failure,
-    message: own ? <Alert tone="danger">{t(own)}</Alert> : notice ? <Alert>{notice}</Alert> : null,
-    clear() {
-      setFailure(null);
-      setNotice(null);
-    },
-    setFailure,
-    setNotice,
-    /** No answer came. `twice`: trying again is safe, the server knows the item. */
-    lost: (outcome: 'notSaved' | 'unknown') => setNotice(t(`paySettings.items.lost.${outcome}`)),
-  };
 }
 
 type Values = { name_ar: string; name_en: string; description: string } & BasisValues;
@@ -112,7 +83,7 @@ export function ItemFormDialog({
   const [saving, setSaving] = useState(false);
   const [doubt, setDoubt] = useState(false);
   const [taken, setTaken] = useState(false);
-  const trouble = useTrouble();
+  const trouble = useTrouble(REFUSED);
 
   const most = kind === 'ALLOWANCE' ? MAX_ALLOWANCE_NAME : MAX_ENTRY_NAME;
   // A ready addition or deduction is called the same in every company; a ready allowance can be renamed.
@@ -292,7 +263,7 @@ export function ItemSwitchDialog({ item: opened, stop, read, onClose, onSaved, o
   const [saving, setSaving] = useState(false);
   /** The months a refusal named, when the list could not be read after it. */
   const [months, setMonths] = useState<readonly string[]>([]);
-  const trouble = useTrouble();
+  const trouble = useTrouble(REFUSED);
   const allowance = item.kind === 'ALLOWANCE';
   const blocked = stop && (item.open_runs.length > 0 || months.length > 0);
   const name = nameOf(item);
@@ -393,7 +364,7 @@ export function ItemDeleteDialog({ item: opened, read, onClose, onSaved, onGone 
   const nameOf = useItemName();
   const [item, setItem] = useState(opened);
   const [saving, setSaving] = useState(false);
-  const trouble = useTrouble();
+  const trouble = useTrouble(REFUSED);
   const used = item.use_count > 0;
 
   async function submit() {
