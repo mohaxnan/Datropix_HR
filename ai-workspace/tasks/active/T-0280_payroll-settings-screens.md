@@ -367,7 +367,8 @@ Open questions for claude-jisr (forms and effects that were not looked at):
 - Review of #1012, done 2027-01-02: q1012-1 a sent settlement whose wage is another one now no longer says that the wage changed (it may have been calculated before the
   allowances counted). q1012-2 two parts with one code are both shown, and "what the formula gives" only where a formula is certain. q1012-3 a confirmed or cancelled settlement shows
   the facts about its amounts, not what was to be done before. q1012-4 the mock counts OTHER for the award as the built-in rule does; `otherInAward: false` is a rule that leaves it out.
-- NOTICE_CONFIRMATION_TAKEN_BACK and PAID_BEFORE_LAST_DAY had no text, so the settlement showed their codes: texts added in S4c.
+- NOTICE_CONFIRMATION_TAKEN_BACK and PAID_BEFORE_LAST_DAY had no text, so the settlement showed their codes: texts added in S4c. The second one is shown on a confirmed settlement: a payment is recorded only then.
+- q1012-6, done in S4c: a confirmed settlement keeps NET_NEGATIVE and ATTENDANCE_DIFFERENCES_OPEN with its link, the second with a text of its own; a cancelled one shows neither.
 - Checked on mock data: full web suite, tsc, lint, build, budget, pictures in both languages and widths. No real server.
 
 **S4c, web part (claude-web, 2027-01-02, branch `task/T-0280-s4c-loan-policy-web`, on top of the S4c server branch and #1012).**

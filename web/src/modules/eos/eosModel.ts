@@ -334,10 +334,13 @@ export const isLoanPayoutInPayroll = (failure: Refusal): boolean => failure.deta
  */
 const CLOSED_FACTS: readonly string[] = ['CUSTODY_WAIVED', 'LOANS_IN_PAYROLL', 'NO_ANNUAL_LEAVE_TYPE', 'NOTICE_OWED_NOT_DEDUCTED', 'PAID_BEFORE_LAST_DAY'];
 
-/** The warnings to show: confirmed or cancelled, nothing is left to be done about it. */
+/** What is still to be done once it is confirmed: agree how the employee pays the rest, and look after his open differences. */
+const LEFT_TO_DO: readonly string[] = ['NET_NEGATIVE', 'ATTENDANCE_DIFFERENCES_OPEN'];
+
+/** The warnings to show: a confirmed or cancelled settlement says nothing of what was to be done before. */
 export function shownWarnings(s: Pick<Settlement, 'status' | 'warnings' | 'notice_and_compensation_confirmed'>): string[] {
   if (s.status === 'DRAFT' || s.status === 'PENDING_APPROVAL') return s.warnings;
-  return s.warnings.filter((code) => CLOSED_FACTS.includes(code) || (code === 'NOTICE_AND_COMPENSATION_BOTH' && s.notice_and_compensation_confirmed));
+  return s.warnings.filter((code) => CLOSED_FACTS.includes(code) || (s.status === 'CONFIRMED' && LEFT_TO_DO.includes(code)) || (code === 'NOTICE_AND_COMPENSATION_BOTH' && s.notice_and_compensation_confirmed));
 }
 
 /** The last wage is not known (409 `wage`, T-0280 S4a): no contract covers the last working day, or a formula stopped. */
