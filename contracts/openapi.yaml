@@ -12790,7 +12790,7 @@ paths:
       operationId: listTripPolicies
       responses:
         "200":
-          description: "The business trip policies of the company with their destinations and employees (T-0283). Stored only: nothing pays from them yet. Needs payroll.run.read."
+          description: "The business trip policies of the company with their destinations and the number of their employees; getTripPolicy has their names (T-0283). Stored only: nothing pays from them yet. Needs payroll.run.read."
           content:
             application/json:
               schema:
@@ -12813,7 +12813,7 @@ paths:
         required: true
       responses:
         "201":
-          description: The new policy. An employee has one trip policy at most. 400 `name` REQUIRED, TOO_LONG, INVALID_VALUE; `destinations`, `employee_ids` TOO_MANY; `destinations[n].city_id` DUPLICATE, NOT_FOUND; `destinations[n].travel_days`, `.accommodation`, `.transport`, `.food` OUT_OF_RANGE; `employee_ids[n]` DUPLICATE, NOT_FOUND (no active employee of the company). 409 `name` NAME_TAKEN; `employee_ids[n]` IN_OTHER_POLICY (the list of policies says which). Needs payroll.component.manage. Audited.
+          description: The new policy. An employee has one trip policy at most. 400 `name` REQUIRED, TOO_LONG, INVALID_VALUE; `destinations`, `employee_ids` TOO_MANY; `destinations[n].city_id` DUPLICATE, NOT_FOUND; `destinations[n].travel_days`, `.accommodation`, `.transport`, `.food` OUT_OF_RANGE; `employee_ids[n]` DUPLICATE, NOT_FOUND (no active employee of the company). 409 `name` NAME_TAKEN; `employee_ids[n]` IN_OTHER_POLICY (the candidates say which). Needs payroll.component.manage. Audited.
           content:
             application/json:
               schema:
@@ -12845,6 +12845,7 @@ paths:
             type: string
         - name: work_location_id
           in: query
+          description: Needs people.employee.read.
           required: false
           schema:
             type: string
@@ -12858,6 +12859,7 @@ paths:
             format: uuid
         - name: grade_id
           in: query
+          description: Needs people.employee.read.
           required: false
           schema:
             type: string
@@ -12891,7 +12893,7 @@ paths:
             type: string
       responses:
         "200":
-          description: "Who can be chosen for a trip policy: the active employees by name, number and job title, and what the list can be filtered by. Whoever has another trip policy is listed with its name and cannot be chosen. 404 unknown `policy_id`; 400 `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). Needs payroll.component.manage."
+          description: "Who can be chosen for a trip policy: the active employees by name, number and job title, and what the list can be filtered by. Whoever has another trip policy is listed with its name and cannot be chosen. 404 unknown `policy_id`; 400 `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). Needs payroll.component.manage; `work_location_id` and `grade_id` also need people.employee.read, and their options are null without it."
           content:
             application/json:
               schema:
@@ -40761,6 +40763,36 @@ components:
           description: By employee number.
           items:
             $ref: "#/components/schemas/TripPolicyEmployee"
+    TripPolicySummary:
+      type: object
+      description: "A trip policy in the list: how many employees it has, without their names (`GET` of the policy has them)."
+      required:
+        - id
+        - name
+        - stay_basis
+        - version
+        - destinations
+        - employee_count
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        stay_basis:
+          $ref: "#/components/schemas/TripStayBasis"
+        version:
+          type: integer
+          format: int32
+          description: Of the policy with its destinations and employees; sent back as `expected_version`.
+        destinations:
+          type: array
+          description: In the order they were saved.
+          items:
+            $ref: "#/components/schemas/TripDestination"
+        employee_count:
+          type: integer
+          format: int64
     TripPolicyList:
       type: object
       required:
@@ -40771,7 +40803,7 @@ components:
           type: array
           description: Oldest first.
           items:
-            $ref: "#/components/schemas/TripPolicy"
+            $ref: "#/components/schemas/TripPolicySummary"
         may_change:
           type: boolean
           description: The caller may add, change and delete them, and add cities.
@@ -40883,7 +40915,10 @@ components:
         - legal_entities
       properties:
         work_locations:
-          type: array
+          type:
+            - array
+            - "null"
+          description: "Null = the caller may not filter by it: who works where is for readers with `people.employee.read`."
           items:
             $ref: "#/components/schemas/TripFilterOption"
         org_units:
@@ -40891,7 +40926,10 @@ components:
           items:
             $ref: "#/components/schemas/TripFilterOption"
         grades:
-          type: array
+          type:
+            - array
+            - "null"
+          description: "Null = the caller may not filter by it: the grades are for readers with `people.employee.read`."
           items:
             $ref: "#/components/schemas/TripFilterOption"
         positions:

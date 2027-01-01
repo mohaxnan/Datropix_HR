@@ -4718,11 +4718,11 @@
         "invalid": "Write an amount in SAR from 0 to 10,000,000, with two decimals at most."
       },
       "trip": {
-        "title": "Business trips",
-        "about": "What the company pays for a business trip: accommodation, transport and food, by city.",
+        "title": "Business trip",
+        "about": "What a trip policy sets: accommodation, transport and food, by city.",
         "later": "These policies are only saved for now; paying trips in the run comes later.",
         "policies": "Business trip policies",
-        "add": "Add a policy",
+        "add": "Add a new policy",
         "none": "There are no business trip policies yet.",
         "noPlaces": "This policy has no destinations.",
         "facts": "{{stay}} · Employees: {{n}}",
@@ -4763,7 +4763,7 @@
         "removePlace": "Delete the destination: {{city}}",
         "placeNamed": "destination {{city}}",
         "place": {
-          "city": "Destination",
+          "city": "City name",
           "cityChoice": "City",
           "days": "Travel days",
           "daysWrong": "Write a whole number from 0 to {{max}}.",
@@ -4773,7 +4773,8 @@
           "total": "Total",
           "accommodationSar": "Accommodation (SAR)",
           "transportSar": "Transport (SAR)",
-          "foodSar": "Food (SAR)"
+          "foodSar": "Food (SAR)",
+          "totalAbout": "The total is the three amounts added, whatever the number of days."
         },
         "dayCount_one": "{{n}} day",
         "dayCount_other": "{{n}} days",
@@ -4811,9 +4812,14 @@
           "takeOut": "Take them out of this policy"
         },
         "stale": "Somebody else changed this policy before you: {{names}}. The values he changed are shown now, and the rest of what you typed stayed. Check them, then save.",
-        "differs": "An earlier try saved the policy with other values than those you see now. Save again to keep the values shown.",
         "gone": "Somebody else deleted this policy. What you typed is still here; saving adds a new policy.",
-        "wait": "The policy is being saved. Wait until it is done."
+        "wait": "The policy is being saved. Wait until it is done.",
+        "send": "Send",
+        "nameHint": "The name in English",
+        "exists": "There is now a policy named \"{{name}}\" with other values than you typed: somebody else added it, or your earlier try saved it. Nothing in it was changed. Open it, or give your policy another name.",
+        "openThere": "Open that policy instead of what you typed",
+        "openFailed": "The policy could not be opened. Try again.",
+        "openGone": "Somebody else deleted this policy."
       }
     }
   },

@@ -49,7 +49,7 @@ const two = (db: TripsMock) => void db.policies.push(stored('t-1', 'سياسة �
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const edit = () => screen.findByRole('button', { name: 'تعديل السياسة: سياسة أولى' });
 const nameField = () => screen.getByRole('textbox', { name: /اسم السياسة/ });
-const save = () => button('حفظ');
+const save = () => button('إرسال');
 const field = (name: string) => screen.getByRole('textbox', { name });
 const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
@@ -104,7 +104,7 @@ describe('the page', () => {
 describe('a policy', () => {
   it('is added with a new city, its amounts and its employees', async () => {
     const { db, sent, user } = open();
-    await user.click(await screen.findByRole('button', { name: 'إضافة سياسة' }));
+    await user.click(await screen.findByRole('button', { name: 'إضافة سياسة جديدة' }));
     expect(save()).toBeDisabled();
     await user.type(nameField(), 'سياسة المدن');
     await user.click(screen.getByRole('radio', { name: 'بالليالي' }));
@@ -120,7 +120,10 @@ describe('a policy', () => {
       await user.clear(field(label));
       await user.type(field(label), value);
     }
-    expect(within(screen.getByRole('group', { name: 'مدينة جيم' })).getByText(/850\.50/)).toBeInTheDocument();
+    const added = within(screen.getByRole('group', { name: 'مدينة جيم' }));
+    expect(added.getByText(/850\.50/)).toBeInTheDocument();
+    expect(added.getByText('الإجمالي هو مجموع المبالغ الثلاثة، مهما كان عدد الأيام.')).toBeInTheDocument();
+    expect(nameField()).toHaveAccessibleDescription('الاسم باللغة الإنجليزية');
 
     await user.click(button('اختيار الموظفين'));
     await user.click(await screen.findByRole('checkbox', { name: 'موظف ثان · E-2' }));
@@ -136,7 +139,7 @@ describe('a policy', () => {
 
   it('with something wrong is not sent: each field says what, and the first has the focus', async () => {
     const { sent, user } = open();
-    await user.click(await screen.findByRole('button', { name: 'إضافة سياسة' }));
+    await user.click(await screen.findByRole('button', { name: 'إضافة سياسة جديدة' }));
     await user.click(button('إضافة وجهة'));
     await user.clear(field('أيام السفر'));
     await user.type(field('أيام السفر'), '366');
@@ -154,6 +157,7 @@ describe('a policy', () => {
   it('is changed, and a destination taken out', async () => {
     const { db, sent, user } = open({ prepare: one });
     await user.click(await edit());
+    await screen.findByRole('dialog');
     expect(save()).toBeDisabled();
     // A saved destination keeps its city; it is folded, with its total.
     expect(screen.queryByRole('combobox')).toBeNull();
@@ -168,16 +172,18 @@ describe('a policy', () => {
   it('with a name that is taken stays in the form', async () => {
     const { user } = open({ prepare: two });
     await user.click(await edit());
+    await screen.findByRole('dialog');
     await user.clear(nameField());
     await user.type(nameField(), 'سياسة ثانية');
     await user.click(save());
-    await waitFor(() => expect(nameField()).toHaveAccessibleDescription('توجد سياسة بهذا الاسم.'));
+    await waitFor(() => expect(nameField()).toHaveAccessibleDescription(/توجد سياسة بهذا الاسم\./));
     expect(nameField()).toHaveValue('سياسة ثانية');
   });
 
   it('changed by somebody else: his values are shown, what is typed stays, and nothing of his is lost', async () => {
     const { db, user } = open({ prepare: one });
     await user.click(await edit());
+    await screen.findByRole('dialog');
     await user.clear(nameField());
     await user.type(nameField(), 'اسم جديد');
     db.policies[0] = { ...stored('t-1', 'سياسة أولى', ['p-1', 'p-3'], [place('c-1', 90_000), place('c-2')]), version: 2 };
@@ -194,6 +200,7 @@ describe('a policy', () => {
   it('deleted by somebody else can be added again with what is typed', async () => {
     const { db, sent, user } = open({ prepare: one });
     await user.click(await edit());
+    await screen.findByRole('dialog');
     await user.type(nameField(), ' ب');
     db.policies = [];
     await user.click(save());
@@ -213,7 +220,7 @@ describe('a policy', () => {
       return error(503, 'SERVICE_UNAVAILABLE');
     });
     const api = open({ extra: [lost] });
-    await api.user.click(await screen.findByRole('button', { name: 'إضافة سياسة' }));
+    await api.user.click(await screen.findByRole('button', { name: 'إضافة سياسة جديدة' }));
     await api.user.type(nameField(), 'سياسة ضائعة');
     await api.user.click(save());
     const notice = await screen.findByRole('alert');
@@ -222,6 +229,64 @@ describe('a policy', () => {
     await api.user.click(save());
     expect(await screen.findByText('حُفظت السياسة: سياسة ضائعة.')).toBeInTheDocument();
     expect(api.db.policies).toHaveLength(1);
+  });
+
+  it('never takes the place of one that somebody else added with this name: it can be opened, or the new one gets another name', async () => {
+    let lose = true;
+    const lost = http.post('*/v1/payroll/trip-policies', () => {
+      if (!lose) return undefined;
+      lose = false;
+      api.db.policies.push(stored('t-9', 'سياسة الشمال', ['p-1', 'p-2']));
+      return error(503, 'SERVICE_UNAVAILABLE');
+    });
+    const api = open({ extra: [lost] });
+    await api.user.click(await screen.findByRole('button', { name: 'إضافة سياسة جديدة' }));
+    await api.user.type(nameField(), 'سياسة الشمال');
+    await api.user.click(save());
+    expect(await screen.findByText(/توجد الآن سياسة باسم «سياسة الشمال»/)).toBeInTheDocument();
+    // Sent again as it is, it is refused again and his policy stays.
+    await api.user.click(save());
+    const told = await screen.findByText(/توجد الآن سياسة باسم «سياسة الشمال»/);
+    await waitFor(() => expect(told.closest('[tabindex="-1"]:not([role])')).toHaveFocus());
+    expect(api.sent.map(([method]) => method)).toEqual(['POST', 'POST']);
+    expect(api.db.policies).toMatchObject([{ id: 't-9', version: 1, employees: ['p-1', 'p-2'] }]);
+
+    await api.user.type(nameField(), ' ب');
+    await api.user.click(save());
+    expect(await screen.findByText('حُفظت السياسة: سياسة الشمال ب.')).toBeInTheDocument();
+    expect(api.db.policies).toMatchObject([{ id: 't-9', version: 1, employees: ['p-1', 'p-2'] }, { name: 'سياسة الشمال ب', employees: [] }]);
+  });
+
+  it('that somebody else added with this name can be opened from there', async () => {
+    const lost = http.post('*/v1/payroll/trip-policies', () => {
+      api.db.policies.push(stored('t-9', 'سياسة الشمال', ['p-1', 'p-2']));
+      return error(503, 'SERVICE_UNAVAILABLE');
+    });
+    const api = open({ extra: [lost] });
+    await api.user.click(await screen.findByRole('button', { name: 'إضافة سياسة جديدة' }));
+    await api.user.type(nameField(), 'سياسة الشمال');
+    await api.user.click(save());
+    await api.user.click(await screen.findByRole('button', { name: 'فتح تلك السياسة بدل ما كتبته' }));
+    expect(screen.getByRole('dialog', { name: 'تعديل سياسة رحلات عمل' })).toBeInTheDocument();
+    expect(screen.getByText('عدد الموظفين: 2')).toBeInTheDocument();
+    expect(save()).toBeDisabled();
+    await api.user.click(screen.getByRole('radio', { name: 'بالليالي' }));
+    await api.user.click(save());
+    await closed();
+    expect(api.db.policies).toMatchObject([{ id: 't-9', version: 2, stay_basis: 'PER_NIGHT', employees: ['p-1', 'p-2'] }]);
+  });
+
+  it('that cannot be opened, or was deleted meanwhile, says so', async () => {
+    let fail = true;
+    const { db, user } = open({ prepare: one, extra: [http.get('*/v1/payroll/trip-policies/:id', ({ params }) => (fail && params.id === 't-1' ? error(500, 'INTERNAL') : undefined))] });
+    await user.click(await edit());
+    expect(await screen.findByText('تعذّر فتح السياسة. حاول مرة أخرى.')).toBeInTheDocument();
+    fail = false;
+    db.policies = [];
+    await user.click(await edit());
+    expect(await screen.findByText('حذف شخص آخر هذه السياسة.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /تعديل السياسة/ })).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('is deleted after a question, and not when it changed meanwhile', async () => {
@@ -243,6 +308,7 @@ describe('the employees', () => {
   it('of another policy cannot be chosen, and the list says which', async () => {
     const { user } = open({ prepare: two });
     await user.click(await edit());
+    await screen.findByRole('dialog');
     await user.click(button('اختيار الموظفين'));
     const other = await screen.findByRole('checkbox', { name: 'موظف ثان · E-2' });
     expect(other).toBeDisabled();
@@ -254,7 +320,7 @@ describe('the employees', () => {
 
   it('are searched and filtered, and who was chosen stays so', async () => {
     const { user } = open();
-    await user.click(await screen.findByRole('button', { name: 'إضافة سياسة' }));
+    await user.click(await screen.findByRole('button', { name: 'إضافة سياسة جديدة' }));
     await user.click(button('اختيار الموظفين'));
     await user.click(await screen.findByRole('checkbox', { name: 'موظف أول · E-1' }));
     await user.click(button('تصفية'));
@@ -270,9 +336,25 @@ describe('the employees', () => {
     expect(await screen.findByText('عدد الموظفين: 1')).toBeInTheDocument();
   });
 
+  it('cannot be filtered by grade or location by who may not read the employee file', async () => {
+    const { user } = open({
+      prepare: (db) => {
+        db.readsPeople = false;
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'إضافة سياسة جديدة' }));
+    await user.click(button('اختيار الموظفين'));
+    await screen.findByRole('checkbox', { name: /E-1/ });
+    await user.click(button('تصفية'));
+    expect(screen.getByRole('combobox', { name: 'القسم' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'الدرجة' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'موقع العمل' })).toBeNull();
+  });
+
   it('who got another policy meanwhile are named with it, and can be taken out', async () => {
     const { db, user } = open({ prepare: one });
     await user.click(await edit());
+    await screen.findByRole('dialog');
     await user.click(button('اختيار الموظفين'));
     await user.click(await screen.findByRole('checkbox', { name: /E-3/ }));
     await user.click(button('اعتماد الاختيار'));
@@ -287,6 +369,7 @@ describe('the employees', () => {
   it('who left stay in their policy until they are taken out', async () => {
     const { db, user } = open({ prepare: one, people: [person(1, 'موظف أول', 'Worker One', SALES, false), PEOPLE[1]!] });
     await user.click(await edit());
+    await screen.findByRole('dialog');
     await user.click(button('اختيار الموظفين'));
     const left = await screen.findByRole('checkbox', { name: /E-1/ });
     expect(left).toBeChecked();
@@ -302,7 +385,7 @@ describe('the employees', () => {
 describe('a new city', () => {
   it('that somebody added meanwhile is chosen', async () => {
     const { db, user } = open();
-    await user.click(await screen.findByRole('button', { name: 'إضافة سياسة' }));
+    await user.click(await screen.findByRole('button', { name: 'إضافة سياسة جديدة' }));
     await user.click(button('إضافة وجهة'));
     await waitFor(() => expect(screen.getByRole('combobox', { name: /المدينة/ })).toBeEnabled());
     db.cities.push({ id: 'c-7', name: 'مدينة دال' });
@@ -315,6 +398,7 @@ describe('a new city', () => {
   it('that the policy has already is refused', async () => {
     const { sent, user } = open({ prepare: one });
     await user.click(await edit());
+    await screen.findByRole('dialog');
     await user.click(button('إضافة وجهة'));
     await user.click(button('إضافة مدينة جديدة'));
     const city = await screen.findByRole('textbox', { name: /اسم المدينة/ });
@@ -328,6 +412,7 @@ describe('something typed', () => {
   it('is asked about on Escape, and stays on staying', async () => {
     const { user } = open({ prepare: one });
     await user.click(await edit());
+    await screen.findByRole('dialog');
     await user.type(nameField(), ' ب');
     await user.keyboard('{Escape}');
     const question = within(await screen.findByRole('dialog', { name: 'إغلاق دون حفظ؟' }));
@@ -343,6 +428,7 @@ describe('something typed', () => {
   it('unchanged closes without a question', async () => {
     const { user } = open({ prepare: one });
     await user.click(await edit());
+    await screen.findByRole('dialog');
     await user.keyboard('{Escape}');
     await closed();
   });
@@ -352,6 +438,7 @@ describe('something typed', () => {
     const slow = http.put('*/v1/payroll/trip-policies/:id', () => new Promise<undefined>((done) => (answer = () => done(undefined))));
     const { user } = open({ prepare: one, extra: [slow] });
     await user.click(await edit());
+    await screen.findByRole('dialog');
     await user.type(nameField(), ' ب');
     await user.click(save());
     expect(nameField()).toBeDisabled();

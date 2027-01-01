@@ -9,8 +9,9 @@ use access::{Caller, DefaultRole};
 use group_world::{World, caller, forbidden, member, meta, refused, world};
 use kernel::{AppError, ErrorCode, Money, PageRequest};
 use payroll::trip_policies::{
-    self, TripCandidateFilter, TripCandidatePage, TripCity, TripCityInput, TripDestinationInput,
-    TripPolicy, TripPolicyInput, TripPolicyUpdate, TripStayBasis,
+    self, TripCandidateFilter, TripCandidateOptions, TripCandidatePage, TripCity, TripCityInput,
+    TripDestinationInput, TripPolicy, TripPolicyInput, TripPolicySummary, TripPolicyUpdate,
+    TripStayBasis,
 };
 use uuid::Uuid;
 
@@ -60,9 +61,24 @@ async fn delete(w: &World, id: Uuid, version: i32) -> Result<(), AppError> {
     trip_policies::delete(&w.module, &caller(&w.hr), &meta(), id, version).await
 }
 
+/// Each policy of the list as it is when it is opened; the list has the same, with a count for the names.
 async fn all(w: &World) -> Vec<TripPolicy> {
-    let list = trip_policies::list(&w.module, &caller(&w.hr)).await;
-    list.unwrap().items
+    let hr = caller(&w.hr);
+    let mut policies = Vec::new();
+    for one in trip_policies::list(&w.module, &hr).await.unwrap().items {
+        let policy = trip_policies::get(&w.module, &hr, one.id).await.unwrap();
+        let summary = TripPolicySummary {
+            id: policy.id,
+            name: policy.name.clone(),
+            stay_basis: policy.stay_basis,
+            version: policy.version,
+            destinations: policy.destinations.clone(),
+            employee_count: i64::try_from(policy.employees.len()).unwrap(),
+        };
+        assert_eq!(one, summary);
+        policies.push(policy);
+    }
+    policies
 }
 
 async fn candidates(
@@ -258,7 +274,7 @@ async fn nobody_has_two_policies_and_the_list_says_who_has_which() {
         .unwrap();
     assert_eq!(everybody.total, 3);
     assert_eq!(everybody.options.legal_entities.len(), 1);
-    assert!(everybody.options.grades.is_empty());
+    assert!(everybody.options.grades.as_ref().unwrap().is_empty());
     assert_eq!(
         list(everybody),
         [
@@ -381,6 +397,109 @@ async fn the_list_of_employees_can_be_searched_and_filtered() {
     refused(long, ErrorCode::ValidationFailed, "q", "TOO_LONG");
     let unknown = candidates(&w, of(|f, id| f.policy_id = Some(id), unit), (50, None)).await;
     assert_eq!(unknown.unwrap_err().code, ErrorCode::NotFound);
+
+    // Who may not read the employee file is not told where somebody works or his grade, and cannot find it out with a filter.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let taken = sqlx::query(
+        "DELETE FROM role_permissions WHERE tenant_id = $1 AND permission_code = 'people.employee.read'",
+    )
+    .bind(t)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert!(taken.rows_affected() > 0);
+    tx.commit().await.unwrap();
+    let page = candidates(&w, TripCandidateFilter::default(), (50, None))
+        .await
+        .unwrap();
+    assert_eq!(page.total, 3);
+    assert_eq!(
+        (page.options.work_locations, page.options.grades),
+        (None, None)
+    );
+    assert_eq!(page.options.org_units.len(), 1);
+    for filter in [
+        of(|f, id| f.grade_id = Some(id), job),
+        of(|f, id| f.work_location_id = Some(id), job),
+    ] {
+        forbidden(
+            candidates(&w, filter, (50, None)).await,
+            "a filter of the file",
+        );
+    }
+    w.db.drop_database().await;
+}
+
+/// The contract allows 10,000 employees and an audit value takes 65,536 bytes: 2,000 are named over several audit rows.
+#[tokio::test]
+async fn two_thousand_employees_are_added_and_deleted_and_audited_to_the_last() {
+    let w = world().await;
+    let t = *w.tenant.tenant_id.as_uuid();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let many: Vec<Uuid> = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+         family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         SELECT $1, 'M' || n, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', '2020-01-01', $2 \
+         FROM generate_series(1, 2000) n RETURNING id",
+    )
+    .bind(t)
+    .bind(w.entity)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let mut places = Vec::new();
+    for n in 0..200 {
+        let city = add_city(&w, &format!("City {n}")).await.unwrap();
+        places.push(place(city.id, 365, [1_000_000_000; 3]));
+    }
+    let saved = create(&w, &policy("All", &places, &many)).await.unwrap();
+    assert_eq!(saved.employees.len(), 2_000);
+    let none = replace(&w, saved.id, &update(policy("All", &places, &[]), 1)).await;
+    assert!(none.unwrap().employees.is_empty());
+    let back = replace(&w, saved.id, &update(policy("All", &places, &many), 2)).await;
+    assert_eq!(back.unwrap().employees.len(), 2_000);
+    delete(&w, saved.id, 3).await.unwrap();
+    assert!(all(&w).await.is_empty());
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let rows: Vec<(String, Option<serde_json::Value>, Option<serde_json::Value>)> = sqlx::query_as(
+        "SELECT action, before_data, after_data FROM audit_events WHERE entity_id = $1 ORDER BY occurred_at",
+    )
+    .bind(saved.id)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    drop(tx);
+    let named = |action: &str, list: &str| {
+        let mut ids: Vec<Uuid> = rows
+            .iter()
+            .filter(|(of, _, _)| of == action)
+            .flat_map(|(_, before, after)| [before, after])
+            .flatten()
+            .filter_map(|value| value.get(list))
+            .flat_map(|ids| serde_json::from_value::<Vec<Uuid>>(ids.clone()).unwrap())
+            .collect();
+        ids.sort_unstable();
+        ids
+    };
+    let mut everybody = many.clone();
+    everybody.sort_unstable();
+    for (action, list) in [
+        ("payroll.trip_policy.create", "employee_ids"),
+        ("payroll.trip_policy.update", "employees_removed"),
+        ("payroll.trip_policy.update", "employees_added"),
+        ("payroll.trip_policy.delete", "employee_ids"),
+    ] {
+        assert_eq!(named(action, list), everybody, "{action} {list}");
+    }
+    let counts: Vec<_> = rows
+        .iter()
+        .filter(|(action, _, _)| action == "payroll.trip_policy.delete")
+        .filter_map(|(_, before, _)| before.as_ref()?.get("employee_count"))
+        .collect();
+    assert_eq!(counts, [&serde_json::json!(2_000)]);
     w.db.drop_database().await;
 }
 
@@ -536,7 +655,12 @@ async fn rights_audit_and_another_company() {
     let people = trip_policies::candidates(m, me, &filter, &page)
         .await
         .unwrap();
-    assert_eq!((people.total, people.options), (0, Default::default()));
+    let nothing = TripCandidateOptions {
+        work_locations: Some(Vec::new()),
+        grades: Some(Vec::new()),
+        ..Default::default()
+    };
+    assert_eq!((people.total, people.options), (0, nothing));
     let filter = TripCandidateFilter {
         policy_id: Some(now.id),
         ..Default::default()

@@ -12,7 +12,8 @@
 //!   first (409 STALE_VERSION).
 //! - Cities are added and listed. Names of cities and of policies exist once per company, in any spelling.
 //!
-//! Rights: read `payroll.run.read`, change `payroll.component.manage`, both for the whole company. Every change is audited.
+//! Rights: read `payroll.run.read`, change `payroll.component.manage`, both for the whole company. Every change is audited; the
+//! employees go into as many audit rows as they need ([`AUDITED_PEOPLE`]).
 
 use std::collections::{HashMap, HashSet};
 
@@ -27,6 +28,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::entry_names::{clean, match_key};
+use crate::group_rights::holds;
 use crate::open_payments::{matches, needle};
 use crate::pay_group_members::page_of;
 use crate::pay_group_people::STALE_VERSION;
@@ -49,6 +51,9 @@ const MAX_TRAVEL_DAYS: i32 = 365;
 const MAX_AMOUNT: i64 = 1_000_000_000;
 const MAX_DESTINATIONS: usize = 200;
 const MAX_EMPLOYEES: usize = 10_000;
+/// Most employees one audit row names. An audit value takes 65,536 bytes (migration 0010): 500 ids are 20,000 of them, and
+/// 200 destinations with the longest numbers 32,000.
+const AUDITED_PEOPLE: usize = 500;
 
 /// How the days of stay of a trip are counted. PER_DAY: as many as the trip has. PER_NIGHT: one less.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,11 +142,25 @@ pub struct TripPolicy {
     pub employees: Vec<TripPolicyEmployee>,
 }
 
+/// A trip policy in the list: how many employees it has, without their names (`GET` of the policy has them).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TripPolicySummary {
+    pub id: Uuid,
+    pub name: String,
+    pub stay_basis: TripStayBasis,
+    /// Of the policy with its destinations and employees; sent back as `expected_version`.
+    pub version: i32,
+    /// In the order they were saved.
+    pub destinations: Vec<TripDestination>,
+    pub employee_count: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct TripPolicyList {
     /// Oldest first.
-    pub items: Vec<TripPolicy>,
+    pub items: Vec<TripPolicySummary>,
     /// The caller may add, change and delete them, and add cities.
     pub may_change: bool,
 }
@@ -197,9 +216,11 @@ pub struct TripCandidateFilter {
     pub policy_id: Option<Uuid>,
     /// Part of the name or the employee number.
     pub q: Option<String>,
+    /// Needs `people.employee.read`.
     pub work_location_id: Option<Uuid>,
     /// Exactly this unit, without the units below it.
     pub org_unit_id: Option<Uuid>,
+    /// Needs `people.employee.read`.
     pub grade_id: Option<Uuid>,
     pub position_id: Option<Uuid>,
     pub legal_entity_id: Option<Uuid>,
@@ -218,9 +239,13 @@ pub struct TripFilterOption {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct TripCandidateOptions {
-    pub work_locations: Vec<TripFilterOption>,
+    /// Null = the caller may not filter by it: who works where is for readers with `people.employee.read`.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub work_locations: Option<Vec<TripFilterOption>>,
     pub org_units: Vec<TripFilterOption>,
-    pub grades: Vec<TripFilterOption>,
+    /// Null = the caller may not filter by it: the grades are for readers with `people.employee.read`.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub grades: Option<Vec<TripFilterOption>>,
     pub positions: Vec<TripFilterOption>,
     pub legal_entities: Vec<TripFilterOption>,
 }
@@ -368,7 +393,10 @@ impl Wanted {
                 })
             })
             .collect();
-        json!({"name": self.name, "stay_basis": self.stay_basis, "destinations": destinations})
+        json!({
+            "name": self.name, "stay_basis": self.stay_basis, "destinations": destinations,
+            "employee_count": self.employees.len(),
+        })
     }
 }
 
@@ -403,11 +431,12 @@ async fn begin_read(module: &Payroll, caller: &Caller<'_>) -> Result<TenantTx, A
 }
 
 /// All policies of the company, or the one asked for.
-async fn read(tx: &mut TenantTx, only: Option<Uuid>) -> Result<Vec<TripPolicy>, AppError> {
+async fn read(tx: &mut TenantTx, only: Option<Uuid>) -> Result<Vec<TripPolicySummary>, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    let heads: Vec<(Uuid, String, String, i32)> = sqlx::query_as(
-        "SELECT id, name, stay_basis, version FROM payroll_trip_policies \
-         WHERE tenant_id = $1 AND ($2::uuid IS NULL OR id = $2) ORDER BY created_at, id",
+    let heads: Vec<(Uuid, String, String, i32, i64)> = sqlx::query_as(
+        "SELECT p.id, p.name, p.stay_basis, p.version, \
+         (SELECT count(*) FROM payroll_trip_policy_employees m WHERE m.tenant_id = p.tenant_id AND m.policy_id = p.id) \
+         FROM payroll_trip_policies p WHERE p.tenant_id = $1 AND ($2::uuid IS NULL OR p.id = $2) ORDER BY p.created_at, p.id",
     )
     .bind(tenant)
     .bind(only)
@@ -425,53 +454,52 @@ async fn read(tx: &mut TenantTx, only: Option<Uuid>) -> Result<Vec<TripPolicy>, 
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read the destinations of trip policies"))?;
-    let members: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT employee_id, policy_id FROM payroll_trip_policy_employees \
-         WHERE tenant_id = $1 AND ($2::uuid IS NULL OR policy_id = $2)",
-    )
-    .bind(tenant)
-    .bind(only)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(query_failed("read the employees of trip policies"))?;
-
     let mut destinations: HashMap<Uuid, Vec<TripDestination>> = HashMap::new();
     for row in &places {
         let (policy, place) =
             destination(row).map_err(query_failed("decode a destination of a trip policy"))?;
         destinations.entry(policy).or_default().push(place);
     }
-    let ids: Vec<Uuid> = members.iter().map(|(employee, _)| *employee).collect();
+    heads
+        .into_iter()
+        .map(|(id, name, basis, version, employee_count)| {
+            Ok(TripPolicySummary {
+                id,
+                name,
+                stay_basis: TripStayBasis::from_db(&basis)?,
+                version,
+                destinations: destinations.remove(&id).unwrap_or_default(),
+                employee_count,
+            })
+        })
+        .collect::<Result<_, sqlx::Error>>()
+        .map_err(query_failed("decode a trip policy"))
+}
+
+/// The employees of a policy, by employee number.
+async fn employees_of(tx: &mut TenantTx, id: Uuid) -> Result<Vec<TripPolicyEmployee>, AppError> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT employee_id FROM payroll_trip_policy_employees WHERE tenant_id = $1 AND policy_id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the employees of a trip policy"))?;
     let active: HashSet<Uuid> = people::directory::employee_facts_of(tx, &ids)
         .await?
         .into_iter()
         .filter(|facts| facts.active)
         .map(|facts| facts.id)
         .collect();
-    let of: HashMap<Uuid, Uuid> = members.into_iter().collect();
-    let mut employees: HashMap<Uuid, Vec<TripPolicyEmployee>> = HashMap::new();
-    // By employee number, as they come.
-    for employee in people::insights::employee_refs(tx, &ids).await? {
-        if let Some(policy) = of.get(&employee.id) {
-            let active = active.contains(&employee.id);
-            let one = TripPolicyEmployee { employee, active };
-            employees.entry(*policy).or_default().push(one);
-        }
-    }
-    heads
+    let employees = people::insights::employee_refs(tx, &ids).await?;
+    Ok(employees
         .into_iter()
-        .map(|(id, name, basis, version)| {
-            Ok(TripPolicy {
-                id,
-                name,
-                stay_basis: TripStayBasis::from_db(&basis)?,
-                version,
-                destinations: destinations.remove(&id).unwrap_or_default(),
-                employees: employees.remove(&id).unwrap_or_default(),
-            })
+        .map(|employee| TripPolicyEmployee {
+            active: active.contains(&employee.id),
+            employee,
         })
-        .collect::<Result<_, sqlx::Error>>()
-        .map_err(query_failed("decode a trip policy"))
+        .collect())
 }
 
 fn destination(row: &sqlx::postgres::PgRow) -> Result<(Uuid, TripDestination), sqlx::Error> {
@@ -493,10 +521,16 @@ fn destination(row: &sqlx::postgres::PgRow) -> Result<(Uuid, TripDestination), s
 }
 
 async fn one(tx: &mut TenantTx, id: Uuid) -> Result<TripPolicy, AppError> {
-    read(tx, Some(id))
-        .await?
-        .pop()
-        .ok_or_else(AppError::not_found)
+    let head = read(tx, Some(id)).await?.pop();
+    let head = head.ok_or_else(AppError::not_found)?;
+    Ok(TripPolicy {
+        employees: employees_of(tx, id).await?,
+        id: head.id,
+        name: head.name,
+        stay_basis: head.stay_basis,
+        version: head.version,
+        destinations: head.destinations,
+    })
 }
 
 /// Needs `payroll.run.read`.
@@ -535,8 +569,9 @@ pub async fn cities(module: &Payroll, caller: &Caller<'_>) -> Result<TripCityLis
 }
 
 /// Who can be chosen: the active employees, and those the policy has already. Whoever has another trip policy is in the list
-/// with its name. Needs `payroll.component.manage`. 404 unknown `policy_id`; 400 `q` TOO_LONG, `cursor` INVALID_VALUE (the list
-/// changed: begin again).
+/// with its name. Needs `payroll.component.manage`; the filters `work_location_id` and `grade_id` and what they can be also need
+/// `people.employee.read` (403, and null in the options). 404 unknown `policy_id`; 400 `q` TOO_LONG, `cursor` INVALID_VALUE (the
+/// list changed: begin again).
 pub async fn candidates(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -549,6 +584,12 @@ pub async fn candidates(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, COMPONENT_MANAGE).await?;
+    let reads_people = if filter.work_location_id.is_some() || filter.grade_id.is_some() {
+        caller.require(&mut tx, people::EMPLOYEE_READ).await?;
+        true
+    } else {
+        holds(&mut tx, caller, people::EMPLOYEE_READ).await?
+    };
     let own = match filter.policy_id {
         Some(id) => one(&mut tx, id).await?.employees,
         None => Vec::new(),
@@ -558,7 +599,7 @@ pub async fn candidates(
     let taken = held(&mut tx, filter.policy_id).await?;
     tx.commit().await?;
 
-    let options = options_of(&people);
+    let options = options_of(&people, reads_people);
     people.retain(|person| {
         let name = &person.employee;
         fits(person, filter)
@@ -624,7 +665,7 @@ fn fits(person: &Placement, filter: &TripCandidateFilter) -> bool {
     .all(|(wanted, has)| wanted.is_none() || wanted == has.as_ref().map(|one| one.id))
 }
 
-fn options_of(people: &[Placement]) -> TripCandidateOptions {
+fn options_of(people: &[Placement], reads_people: bool) -> TripCandidateOptions {
     let of = |has: fn(&Placement) -> &Option<Named>| {
         let found: HashMap<Uuid, &Named> = people
             .iter()
@@ -643,9 +684,9 @@ fn options_of(people: &[Placement]) -> TripCandidateOptions {
         options
     };
     TripCandidateOptions {
-        work_locations: of(|person| &person.work_location),
+        work_locations: reads_people.then(|| of(|person| &person.work_location)),
         org_units: of(|person| &person.org_unit),
-        grades: of(|person| &person.grade),
+        grades: reads_people.then(|| of(|person| &person.grade)),
         positions: of(|person| &person.position),
         legal_entities: of(|person| &person.legal_entity),
     }
@@ -866,10 +907,13 @@ pub async fn create(
     .await
     .map_err(query_failed("insert a trip policy"))?;
     write_parts(&mut tx, id, &wanted).await?;
-    let mut after = wanted.as_json();
-    after["employee_ids"] = json!(wanted.employees);
-    let change = (TRIP_POLICY_CREATED, None, Some(after));
-    record(&mut tx, caller, meta, ("payroll_trip_policy", id), change).await?;
+    let after = (
+        "employee_ids",
+        wanted.as_json(),
+        wanted.employees.as_slice(),
+    );
+    let parts = audit_parts(None, Some(after));
+    record_parts(&mut tx, caller, meta, (TRIP_POLICY_CREATED, id), parts).await?;
     let policy = one(&mut tx, id).await?;
     tx.commit().await?;
     Ok(policy)
@@ -917,11 +961,12 @@ pub async fn replace(
         let left = some.employees.iter().filter(|id| !others.contains(id));
         left.copied().collect()
     };
-    let (mut old, mut new) = (before.as_json(), wanted.as_json());
-    old["employees_removed"] = json!(without(&before, &wanted));
-    new["employees_added"] = json!(without(&wanted, &before));
-    let change = (TRIP_POLICY_UPDATED, Some(old), Some(new));
-    record(&mut tx, caller, meta, ("payroll_trip_policy", id), change).await?;
+    let (removed, added) = (without(&before, &wanted), without(&wanted, &before));
+    let parts = audit_parts(
+        Some(("employees_removed", before.as_json(), &removed)),
+        Some(("employees_added", wanted.as_json(), &added)),
+    );
+    record_parts(&mut tx, caller, meta, (TRIP_POLICY_UPDATED, id), parts).await?;
     let policy = one(&mut tx, id).await?;
     tx.commit().await?;
     Ok(policy)
@@ -946,10 +991,9 @@ pub async fn delete(
         .await
         .map_err(query_failed("delete a trip policy"))?;
     let gone = Wanted::of(&policy);
-    let mut before = gone.as_json();
-    before["employee_ids"] = json!(gone.employees);
-    let change = (TRIP_POLICY_DELETED, Some(before), None);
-    record(&mut tx, caller, meta, ("payroll_trip_policy", id), change).await?;
+    let before = ("employee_ids", gone.as_json(), gone.employees.as_slice());
+    let parts = audit_parts(Some(before), None);
+    record_parts(&mut tx, caller, meta, (TRIP_POLICY_DELETED, id), parts).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -987,6 +1031,52 @@ pub async fn add_city(
     record(&mut tx, caller, meta, ("payroll_trip_city", id), change).await?;
     tx.commit().await?;
     Ok(TripCity { id, name })
+}
+
+/// One side of a change: the name of its list of employees, the policy, and the employees.
+type Side<'a> = (&'static str, Value, &'a [Uuid]);
+
+/// The audit rows of one change: the policy with the first [`AUDITED_PEOPLE`] employees of each side, then rows with only the
+/// next ones, as `part` 2, 3 and so on.
+fn audit_parts(
+    before: Option<Side<'_>>,
+    after: Option<Side<'_>>,
+) -> Vec<(Option<Value>, Option<Value>)> {
+    let parts = [&before, &after]
+        .into_iter()
+        .flatten()
+        .map(|(_, _, people)| people.len().div_ceil(AUDITED_PEOPLE))
+        .max()
+        .unwrap_or(0)
+        .max(1);
+    let side = |side: &Option<Side<'_>>, n: usize| -> Option<Value> {
+        let (list, policy, people) = side.as_ref()?;
+        let some = people.chunks(AUDITED_PEOPLE).nth(n).unwrap_or_default();
+        let mut value = match n {
+            0 => policy.clone(),
+            _ if some.is_empty() => return None,
+            _ => json!({"part": n + 1}),
+        };
+        value[*list] = json!(some);
+        Some(value)
+    };
+    (0..parts)
+        .map(|n| (side(&before, n), side(&after, n)))
+        .collect()
+}
+
+async fn record_parts(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    (action, id): (Action, Uuid),
+    parts: Vec<(Option<Value>, Option<Value>)>,
+) -> Result<(), AppError> {
+    for (before, after) in parts {
+        let change = (action, before, after);
+        record(tx, caller, meta, ("payroll_trip_policy", id), change).await?;
+    }
+    Ok(())
 }
 
 async fn record(
@@ -1081,6 +1171,45 @@ mod tests {
             checked("  Gulf   trips ", &[], &[]).unwrap().name,
             "Gulf trips"
         );
+    }
+
+    /// The largest policy the contract allows, on both sides, in audit rows of at most 65,536 bytes (migration 0010).
+    #[test]
+    fn the_largest_policy_fits_into_its_audit_rows() {
+        let places: Vec<_> = (0..MAX_DESTINATIONS as u128)
+            .map(|n| place(u128::MAX - n, MAX_TRAVEL_DAYS, [MAX_AMOUNT; 3]))
+            .collect();
+        let people: Vec<u128> = (0..MAX_EMPLOYEES as u128).map(|n| u128::MAX - n).collect();
+        let policy = checked(&"\u{1F30D}a".repeat(MAX_NAME / 2), &places, &people).unwrap();
+        let few = &policy.employees[..1];
+        let parts = audit_parts(
+            Some(("employees_removed", policy.as_json(), &policy.employees)),
+            Some(("employees_added", policy.as_json(), few)),
+        );
+        assert_eq!(parts.len(), MAX_EMPLOYEES / AUDITED_PEOPLE);
+        let mut removed = 0;
+        for (before, after) in &parts {
+            for value in [before, after].into_iter().flatten() {
+                // PostgreSQL writes a space after each comma and colon.
+                let text = value.to_string();
+                let spaces = text.matches([',', ':']).count();
+                assert!(
+                    text.len() + spaces <= 65_536,
+                    "{} bytes",
+                    text.len() + spaces
+                );
+            }
+            let some = before.as_ref().unwrap()["employees_removed"].as_array();
+            removed += some.unwrap().len();
+        }
+        assert_eq!(removed, MAX_EMPLOYEES);
+        assert_eq!(parts[0].1.as_ref().unwrap()["employee_count"], 10_000);
+        assert!(parts[1..].iter().all(|(_, after)| after.is_none()));
+        assert_eq!(parts[1].0.as_ref().unwrap()["part"], 2);
+        // Without employees there is still a row.
+        let empty = checked("A", &[], &[]).unwrap();
+        let parts = audit_parts(None, Some(("employee_ids", empty.as_json(), &[])));
+        assert_eq!(parts.len(), 1);
     }
 
     #[test]

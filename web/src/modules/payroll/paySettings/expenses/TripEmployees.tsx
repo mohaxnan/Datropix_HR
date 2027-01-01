@@ -53,20 +53,20 @@ export function TripEmployees({ policyId, chosen: before, onClose, onChosen }: {
           </div>
           <div id="trip-filters" hidden={!filtering} className="rounded-card border border-border p-3.5">
             <div className="grid gap-3.5 sm:grid-cols-2">
-              {FILTERS.map(({ options: key, filter }) => (
+              {FILTERS.filter(({ options: key }) => options?.[key] !== null).map(({ options: key, filter }) => (
                 <Field key={filter} label={t(`paySettings.expenses.trip.pick.${key}`)}>
                   {(control) => (
                     <Select
                       {...control}
                       value={filters[filter] ?? ''}
-                      disabled={!options || options[key].length === 0}
+                      disabled={!options?.[key]?.length}
                       onChange={({ target }) => {
                         const others = Object.entries(filters).filter(([name]) => name !== filter);
                         list.setFilters(Object.fromEntries(target.value ? [...others, [filter, target.value]] : others));
                       }}
                     >
                       <option value="">{t('paySettings.expenses.trip.pick.all')}</option>
-                      {options?.[key].map((one) => (
+                      {options?.[key]?.map((one) => (
                         <option key={one.id} value={one.id}>
                           {pick(one.name_ar, one.name_en)}
                         </option>

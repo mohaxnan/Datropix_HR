@@ -7,7 +7,7 @@ import type { TripCandidate, TripCandidatePage } from '../../payrollTypes';
 const LIST_SIZE = 50;
 const SEARCH_DELAY_MS = 300;
 
-/** What the list can be filtered by: the key of the choices in the answer, and the name of the filter in the question. */
+/** What the list can be filtered by: the key of the choices in the answer (null = not for this reader), and the name of the filter in the question. */
 export const FILTERS = [
   { options: 'work_locations', filter: 'work_location_id' },
   { options: 'org_units', filter: 'org_unit_id' },

@@ -9,7 +9,7 @@ import { type ApiFailure, useApiLoad } from '@/lib/apiResult';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import type { useLeaveGuard } from '@/modules/people/drafts/useLeaveGuard';
 import { payrollApi } from '../../payrollApi';
-import type { TripPolicy } from '../../payrollTypes';
+import type { TripPolicy, TripPolicySummary } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { TripCityDialog } from './TripCityDialog';
 import { TripEmployees } from './TripEmployees';
@@ -37,7 +37,7 @@ import {
 interface Props {
   /** null = a new policy. */
   policy: TripPolicy | null;
-  policies: readonly TripPolicy[];
+  policies: readonly TripPolicySummary[];
   read: ReadPolicies;
   guard: ReturnType<typeof useLeaveGuard>;
   /** Something is typed that is not saved, or it is being saved. */
@@ -69,6 +69,8 @@ export function TripPolicyDrawer({ policy, policies, read, guard, onTyped, onClo
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [refused, setRefused] = useState<Refused | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** A policy that has the name of this new one since the last try. */
+  const [there, setThere] = useState<TripPolicy | null>(null);
   const [closing, setClosing] = useState(false);
   const [choosing, setChoosing] = useState(false);
   /** The destination a new city is added for. */
@@ -130,6 +132,7 @@ export function TripPolicyDrawer({ policy, policies, read, guard, onTyped, onClo
     setNotice(null);
     setFailure(null);
     setRefused(null);
+    setThere(null);
     const found = checkDraft(draft);
     setErrors(found);
     if (hasErrors(found)) {
@@ -154,9 +157,9 @@ export function TripPolicyDrawer({ policy, policies, read, guard, onTyped, onClo
         setFrom(outcome.item);
         break;
       }
-      case 'differs':
-        setFrom(outcome.item);
-        setNotice(t('paySettings.expenses.trip.differs'));
+      case 'exists':
+        setDoubt(true);
+        setThere(outcome.item);
         break;
       case 'gone':
         // The next save adds it anew, with everything that is typed.
@@ -203,6 +206,27 @@ export function TripPolicyDrawer({ policy, policies, read, guard, onTyped, onClo
                   {notice}
                 </InlineMessage>
               ) : null}
+              {there ? (
+                <InlineMessage tone="warning" role="alert">
+                  <p>{t('paySettings.expenses.trip.exists', { name: there.name })}</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="mt-2 max-md:h-11"
+                    onClick={() => {
+                      setFrom(there);
+                      setDraft(draftOf(there));
+                      setErrors(NO_ERRORS);
+                      setUnfolded(new Set());
+                      setDoubt(false);
+                      setThere(null);
+                      top.current?.focus();
+                    }}
+                  >
+                    {t('paySettings.expenses.trip.openThere')}
+                  </Button>
+                </InlineMessage>
+              ) : null}
               {failure ? <SaveFailureMessage failure={failure} /> : null}
               {refused ? (
                 <InlineMessage tone="warning" role="alert">
@@ -228,7 +252,7 @@ export function TripPolicyDrawer({ policy, policies, read, guard, onTyped, onClo
                 </InlineMessage>
               ) : null}
             </div>
-            <Field label={t('paySettings.expenses.trip.name')} required error={word(errors.name)}>
+            <Field label={t('paySettings.expenses.trip.name')} hint={t('paySettings.expenses.trip.nameHint')} required error={word(errors.name)}>
               {(control) => (
                 <Input
                   {...control}
@@ -318,7 +342,7 @@ export function TripPolicyDrawer({ policy, policies, read, guard, onTyped, onClo
           </div>
           <div className="flex flex-wrap items-center gap-2 border-t border-border px-5.5 py-4.5">
             <Button type="submit" className="max-md:h-11" disabled={!dirty || saving}>
-              {saving ? t('paySettings.expenses.saving') : t('paySettings.expenses.save')}
+              {saving ? t('paySettings.expenses.saving') : t('paySettings.expenses.trip.send')}
             </Button>
             <Button type="button" variant="outline" className="max-md:h-11" disabled={saving} onClick={onClose}>
               {t('paySettings.cancel')}

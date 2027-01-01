@@ -98,6 +98,7 @@ export function TripPlace({
           <span className="text-muted-foreground">{t('paySettings.expenses.trip.place.total')}</span>{' '}
           <span className="font-semibold">{total === null ? '—' : <Sar halalas={total} unit />}</span>
         </p>
+        <p className="mt-1.5 text-xs text-muted-foreground">{t('paySettings.expenses.trip.place.totalAbout')}</p>
       </div>
     </div>
   );

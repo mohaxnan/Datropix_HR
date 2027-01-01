@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw';
-import type { TripCandidate, TripCandidatePage, TripCity, TripPolicy, TripPolicyInput, TripPolicyUpdate } from '@/modules/payroll/payrollTypes';
+import type { TripCandidate, TripCandidatePage, TripCity, TripPolicy, TripPolicyInput, TripPolicySummary, TripPolicyUpdate } from '@/modules/payroll/payrollTypes';
 import { nameKey } from '@/modules/payroll/entryName';
 import type { PeopleDb } from './peopleData';
 import { MOCK_LEGAL_ENTITIES } from './peopleData';
@@ -9,9 +9,11 @@ export interface TripsMock {
   cities: TripCity[];
   policies: Array<Omit<TripPolicy, 'destinations' | 'employees'> & { destinations: TripPolicyInput['destinations']; employees: string[] }>;
   mayChange: boolean;
+  /** The reader has `people.employee.read`: grades and locations are for him. */
+  readsPeople: boolean;
   seq: number;
 }
-export const createTripsMock = (): TripsMock => ({ cities: [], policies: [], mayChange: true, seq: 0 });
+export const createTripsMock = (): TripsMock => ({ cities: [], policies: [], mayChange: true, readsPeople: true, seq: 0 });
 export const tripId = (db: TripsMock, kind: 'c' | 'd') => `0${kind}830000-0000-4000-8000-${String((db.seq += 1)).padStart(12, '0')}`;
 
 interface Named {
@@ -42,8 +44,8 @@ export function tripPeople(db: PeopleDb): TripMockPerson[] {
 }
 
 type Problem = { field: string; code: string };
-const refused = (status: 400 | 404 | 409, details: Problem[] = []) =>
-  HttpResponse.json({ error: { code: status === 404 ? 'NOT_FOUND' : status === 409 ? 'CONFLICT' : 'VALIDATION_FAILED', message: 'mock', request_id: 'mock', details } }, { status });
+const refused = (status: 400 | 403 | 404 | 409, details: Problem[] = []) =>
+  HttpResponse.json({ error: { code: status === 403 ? 'FORBIDDEN' : status === 404 ? 'NOT_FOUND' : status === 409 ? 'CONFLICT' : 'VALIDATION_FAILED', message: 'mock', request_id: 'mock', details } }, { status });
 const STALE = { field: 'expected_version', code: 'STALE_VERSION' };
 const clean = (name: string) => name.trim().replace(/\s+/g, ' ');
 function nameProblems(name: string): Problem[] {
@@ -65,6 +67,10 @@ export function tripPolicyHandlers(db: TripsMock, people: () => readonly TripMoc
     destinations: policy.destinations.map((one) => ({ ...one, city_name: db.cities.find(({ id }) => id === one.city_id)!.name, total: one.accommodation + one.transport + one.food })),
     employees: people().filter(({ employee }) => policy.employees.includes(employee.id)).toSorted(byCode).map(({ employee, active }) => ({ employee, active })),
   });
+  const listed = (policy: TripsMock['policies'][number]): TripPolicySummary => {
+    const { employees, ...rest } = shown(policy);
+    return { ...rest, employee_count: employees.length };
+  };
 
   /** What is wrong with the values themselves; looked at before the version. */
   function misshaped(input: TripPolicyInput) {
@@ -113,9 +119,10 @@ export function tripPolicyHandlers(db: TripsMock, people: () => readonly TripMoc
       db.cities.push(city);
       return HttpResponse.json(city, { status: 201 });
     }),
-    http.get('*/v1/payroll/trip-policies', () => HttpResponse.json({ items: db.policies.map(shown), may_change: db.mayChange })),
+    http.get('*/v1/payroll/trip-policies', () => HttpResponse.json({ items: db.policies.map(listed), may_change: db.mayChange })),
     http.get('*/v1/payroll/trip-policies/candidates', ({ request }) => {
       const query = new URL(request.url).searchParams;
+      if (!db.readsPeople && (query.get('work_location_id') || query.get('grade_id'))) return refused(403);
       const own = db.policies.find(({ id }) => id === query.get('policy_id'));
       if (query.get('policy_id') && !own) return refused(404);
       const all = people().filter(({ active, employee }) => active || own?.employees.includes(employee.id)).toSorted(byCode);
@@ -134,7 +141,7 @@ export function tripPolicyHandlers(db: TripsMock, people: () => readonly TripMoc
         return { employee, active, job_title_ar: position?.name_ar ?? null, job_title_en: position?.name_en ?? null, other_policy: other ? { id: other.id, name: other.name } : null };
       });
       const options = Object.fromEntries(
-        FILTERS.map(([, key, name]) => [name, [...new Map(all.flatMap((person) => (person[key] ? [[person[key].id, { id: person[key].id, name_ar: person[key].name_ar, name_en: person[key].name_en }] as const] : []))).values()].toSorted((a, b) => a.name_ar.localeCompare(b.name_ar))]),
+        FILTERS.map(([, key, name]) => [name, !db.readsPeople && (key === 'grade' || key === 'work_location') ? null : [...new Map(all.flatMap((person) => (person[key] ? [[person[key].id, { id: person[key].id, name_ar: person[key].name_ar, name_en: person[key].name_en }] as const] : []))).values()].toSorted((a, b) => a.name_ar.localeCompare(b.name_ar))]),
       ) as unknown as TripCandidatePage['options'];
       const more = end < found.length;
       return HttpResponse.json({ total: found.length, items, options, page: { has_more: more, next_cursor: more ? items.at(-1)!.employee.id : null } });

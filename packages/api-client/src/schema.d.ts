@@ -27156,11 +27156,13 @@ export interface components {
         };
         /** @description What the whole list, without any filter, can be filtered by; each only when somebody has it. */
         TripCandidateOptions: {
-            grades: components["schemas"]["TripFilterOption"][];
+            /** @description Null = the caller may not filter by it: the grades are for readers with `people.employee.read`. */
+            grades: components["schemas"]["TripFilterOption"][] | null;
             legal_entities: components["schemas"]["TripFilterOption"][];
             org_units: components["schemas"]["TripFilterOption"][];
             positions: components["schemas"]["TripFilterOption"][];
-            work_locations: components["schemas"]["TripFilterOption"][];
+            /** @description Null = the caller may not filter by it: who works where is for readers with `people.employee.read`. */
+            work_locations: components["schemas"]["TripFilterOption"][] | null;
         };
         TripCandidatePage: {
             /** @description By employee number. */
@@ -27257,7 +27259,7 @@ export interface components {
         };
         TripPolicyList: {
             /** @description Oldest first. */
-            items: components["schemas"]["TripPolicy"][];
+            items: components["schemas"]["TripPolicySummary"][];
             /** @description The caller may add, change and delete them, and add cities. */
             may_change: boolean;
         };
@@ -27266,6 +27268,22 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+        };
+        /** @description A trip policy in the list: how many employees it has, without their names (`GET` of the policy has them). */
+        TripPolicySummary: {
+            /** @description In the order they were saved. */
+            destinations: components["schemas"]["TripDestination"][];
+            /** Format: int64 */
+            employee_count: number;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            stay_basis: components["schemas"]["TripStayBasis"];
+            /**
+             * Format: int32
+             * @description Of the policy with its destinations and employees; sent back as `expected_version`.
+             */
+            version: number;
         };
         /** @description A whole trip policy in place of the one that was read. */
         TripPolicyUpdate: {
@@ -41158,7 +41176,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The business trip policies of the company with their destinations and employees (T-0283). Stored only: nothing pays from them yet. Needs payroll.run.read. */
+            /** @description The business trip policies of the company with their destinations and the number of their employees; getTripPolicy has their names (T-0283). Stored only: nothing pays from them yet. Needs payroll.run.read. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -41191,7 +41209,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The new policy. An employee has one trip policy at most. 400 `name` REQUIRED, TOO_LONG, INVALID_VALUE; `destinations`, `employee_ids` TOO_MANY; `destinations[n].city_id` DUPLICATE, NOT_FOUND; `destinations[n].travel_days`, `.accommodation`, `.transport`, `.food` OUT_OF_RANGE; `employee_ids[n]` DUPLICATE, NOT_FOUND (no active employee of the company). 409 `name` NAME_TAKEN; `employee_ids[n]` IN_OTHER_POLICY (the list of policies says which). Needs payroll.component.manage. Audited. */
+            /** @description The new policy. An employee has one trip policy at most. 400 `name` REQUIRED, TOO_LONG, INVALID_VALUE; `destinations`, `employee_ids` TOO_MANY; `destinations[n].city_id` DUPLICATE, NOT_FOUND; `destinations[n].travel_days`, `.accommodation`, `.transport`, `.food` OUT_OF_RANGE; `employee_ids[n]` DUPLICATE, NOT_FOUND (no active employee of the company). 409 `name` NAME_TAKEN; `employee_ids[n]` IN_OTHER_POLICY (the candidates say which). Needs payroll.component.manage. Audited. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -41314,6 +41332,7 @@ export interface operations {
             query?: {
                 /** @description `page.next_cursor` of the previous page; omit for the first page. */
                 cursor?: string;
+                /** @description Needs people.employee.read. */
                 grade_id?: string;
                 legal_entity_id?: string;
                 /** @description Items per page (1-200, default 50). */
@@ -41325,6 +41344,7 @@ export interface operations {
                 position_id?: string;
                 /** @description Part of the name or the employee number, at most 100 characters. */
                 q?: string;
+                /** @description Needs people.employee.read. */
                 work_location_id?: string;
             };
             header?: never;
@@ -41333,7 +41353,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Who can be chosen for a trip policy: the active employees by name, number and job title, and what the list can be filtered by. Whoever has another trip policy is listed with its name and cannot be chosen. 404 unknown `policy_id`; 400 `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). Needs payroll.component.manage. */
+            /** @description Who can be chosen for a trip policy: the active employees by name, number and job title, and what the list can be filtered by. Whoever has another trip policy is listed with its name and cannot be chosen. 404 unknown `policy_id`; 400 `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). Needs payroll.component.manage; `work_location_id` and `grade_id` also need people.employee.read, and their options are null without it. */
             200: {
                 headers: {
                     [name: string]: unknown;

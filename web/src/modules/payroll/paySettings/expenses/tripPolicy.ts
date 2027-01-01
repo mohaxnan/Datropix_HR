@@ -4,7 +4,7 @@ import { readUnits } from '@/lib/numbers';
 import { nameKey, nameProblem } from '../../entryName';
 import { callDelete, payrollApi } from '../../payrollApi';
 import { sarInputValue } from '../../payrollModel';
-import type { TripPolicy, TripPolicyInput, TripStayBasis } from '../../payrollTypes';
+import type { TripPolicy, TripPolicyInput, TripPolicySummary, TripStayBasis } from '../../payrollTypes';
 import { cleanName, isUnsure, says } from '../items/itemChanges';
 
 // The business trip policies (T-0283, server: `payroll::trip_policies`). A policy is saved whole, with one version: when somebody
@@ -164,12 +164,15 @@ export interface Refused {
   people: ReadonlyArray<{ person: TripPerson; where: string | null }>;
 }
 
-export type TripOutcome =
-  | { kind: 'saved'; item: TripPolicy }
+export type TripOutcome<Item = TripPolicy> =
+  | { kind: 'saved'; item: Item }
   /** Somebody else changed it first. Nothing was saved. */
-  | { kind: 'stale'; item: TripPolicy }
-  /** Adding: it is there since a try without an answer, but not as it is typed now. */
-  | { kind: 'differs'; item: TripPolicy }
+  | { kind: 'stale'; item: Item }
+  /**
+   * Adding: since a try without an answer there is a policy with this name, and it is not what is typed. It may be that try or the
+   * policy of somebody else, so it is never replaced by what is typed: only its name is said, and it can be opened.
+   */
+  | { kind: 'exists'; item: Item }
   /** Somebody else deleted it. */
   | { kind: 'gone' }
   | { kind: 'notSaved' }
@@ -179,7 +182,27 @@ export type TripOutcome =
   | { kind: 'refused'; failure: ApiFailure };
 
 /** Reads the policies again and shows them; null when they cannot be read. */
-export type ReadPolicies = () => Promise<readonly TripPolicy[] | null>;
+export type ReadPolicies = () => Promise<readonly TripPolicySummary[] | null>;
+
+/** A policy with its employees; 'gone' = there is none, null = it cannot be read. */
+export async function readPolicy(client: ApiClient, id: string): Promise<TripPolicy | 'gone' | null> {
+  const outcome = await callApi(() => payrollApi.tripPolicy(client, id));
+  if (outcome.ok) return outcome.data;
+  return outcome.failure.code === 'NOT_FOUND' ? 'gone' : null;
+}
+
+/** The names of the policies these people have; the list has only counts, so the policies are read one after the other. */
+async function policyNames(client: ApiClient, people: readonly TripPerson[], read: ReadPolicies): Promise<ReadonlyMap<string, string>> {
+  const names = new Map<string, string>();
+  for (const { id, employee_count: count } of (await read()) ?? []) {
+    if (names.size === people.length) break;
+    const policy = count > 0 ? await readPolicy(client, id) : null;
+    if (policy === null || policy === 'gone') continue;
+    const has = new Set(policy.employees.map(({ employee }) => employee.id));
+    for (const person of people) if (has.has(person.id)) names.set(person.id, policy.name);
+  }
+  return names;
+}
 
 /** The employees of `codes`' details (`employee_ids[n]`) in the draft that was sent. */
 const named = (failure: ApiFailure, code: string, draft: TripDraft): TripPerson[] =>
@@ -188,13 +211,12 @@ const named = (failure: ApiFailure, code: string, draft: TripDraft): TripPerson[
     return place ? (draft.people[Number(place[1])] ?? []) : [];
   });
 
-async function refusal(failure: ApiFailure, draft: TripDraft, read: ReadPolicies): Promise<TripOutcome> {
+async function refusal(client: ApiClient, failure: ApiFailure, draft: TripDraft, read: ReadPolicies): Promise<TripOutcome> {
   if (failure.details.some(({ field, code }) => field === 'name' && code === 'NAME_TAKEN')) return { kind: 'nameTaken' };
   const taken = named(failure, 'IN_OTHER_POLICY', draft);
   if (taken.length > 0) {
-    const policies = await read();
-    const where = (id: string) => policies?.find((policy) => policy.employees.some(({ employee }) => employee.id === id))?.name ?? null;
-    return { kind: 'people', refused: { why: 'other', people: taken.map((person) => ({ person, where: where(person.id) })) } };
+    const where = await policyNames(client, taken, read);
+    return { kind: 'people', refused: { why: 'other', people: taken.map((person) => ({ person, where: where.get(person.id) ?? null })) } };
   }
   const left = named(failure, 'NOT_FOUND', draft);
   if (left.length > 0) return { kind: 'people', refused: { why: 'gone', people: left.map((person) => ({ person, where: null })) } };
@@ -210,12 +232,14 @@ export async function addPolicy(client: ApiClient, draft: TripDraft, known: Read
   if (outcome.ok) return { kind: 'saved', item: outcome.data };
   const { failure } = outcome;
   const unsure = isUnsure(failure);
-  if (!unsure && !(doubt && says(failure, 'NAME_TAKEN'))) return refusal(failure, draft, read);
+  if (!unsure && !(doubt && says(failure, 'NAME_TAKEN'))) return refusal(client, failure, draft, read);
   const policies = await read();
   if (!policies) return unsure ? { kind: 'unknown' } : { kind: 'nameTaken' };
-  const mine = policies.find(({ id, name }) => !known.has(id) && nameKey(name) === nameKey(draft.name));
-  if (mine) return { kind: sameDraft(draftOf(mine), draft) ? 'saved' : 'differs', item: mine };
-  return unsure ? { kind: 'notSaved' } : { kind: 'nameTaken' };
+  const found = policies.find(({ id, name }) => !known.has(id) && nameKey(name) === nameKey(draft.name));
+  const there = found ? await readPolicy(client, found.id) : 'gone';
+  if (there === 'gone') return unsure ? { kind: 'notSaved' } : { kind: 'nameTaken' };
+  if (!there) return unsure ? { kind: 'unknown' } : { kind: 'nameTaken' };
+  return { kind: sameDraft(draftOf(there), draft) ? 'saved' : 'exists', item: there };
 }
 
 /** Puts the draft in the place of the policy `from`, which it was typed over. */
@@ -228,16 +252,15 @@ export async function replacePolicy(client: ApiClient, from: TripPolicy, draft: 
     await read();
     return { kind: 'gone' };
   }
-  if (!unsure && !says(failure, 'STALE_VERSION')) return refusal(failure, draft, read);
-  const policies = await read();
-  if (!policies) return unsure ? { kind: 'unknown' } : { kind: 'refused', failure };
-  const now = policies.find(({ id }) => id === from.id);
-  if (!now) return { kind: 'gone' };
+  if (!unsure && !says(failure, 'STALE_VERSION')) return refusal(client, failure, draft, read);
+  const [now] = await Promise.all([readPolicy(client, from.id), read()]);
+  if (!now) return unsure ? { kind: 'unknown' } : { kind: 'refused', failure };
+  if (now === 'gone') return { kind: 'gone' };
   if (sameDraft(draftOf(now), draft)) return { kind: 'saved', item: now };
   return now.version === from.version ? { kind: 'notSaved' } : { kind: 'stale', item: now };
 }
 
-export async function removePolicy(client: ApiClient, policy: TripPolicy, read: ReadPolicies): Promise<TripOutcome> {
+export async function removePolicy(client: ApiClient, policy: TripPolicySummary, read: ReadPolicies): Promise<TripOutcome<TripPolicySummary>> {
   const outcome = await callDelete(() => payrollApi.deleteTripPolicy(client, policy.id, policy.version));
   if (outcome.ok || outcome.failure.code === 'NOT_FOUND') return { kind: 'saved', item: policy };
   const { failure } = outcome;

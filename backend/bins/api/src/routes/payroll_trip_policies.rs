@@ -47,9 +47,11 @@ pub struct TripCandidatesQuery {
     pub policy_id: Option<Uuid>,
     /// Part of the name or the employee number, at most 100 characters.
     pub q: Option<String>,
+    /// Needs people.employee.read.
     pub work_location_id: Option<Uuid>,
     /// Exactly this unit, without the units below it.
     pub org_unit_id: Option<Uuid>,
+    /// Needs people.employee.read.
     pub grade_id: Option<Uuid>,
     pub position_id: Option<Uuid>,
     pub legal_entity_id: Option<Uuid>,
@@ -66,7 +68,7 @@ pub struct TripCandidatesQuery {
     tag = "payroll",
     operation_id = "listTripPolicies",
     responses(
-        (status = 200, description = "The business trip policies of the company with their destinations and employees (T-0283). Stored only: nothing pays from them yet. Needs payroll.run.read.", body = TripPolicyList),
+        (status = 200, description = "The business trip policies of the company with their destinations and the number of their employees; getTripPolicy has their names (T-0283). Stored only: nothing pays from them yet. Needs payroll.run.read.", body = TripPolicyList),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -87,7 +89,7 @@ pub async fn list_trip_policies(
     operation_id = "createTripPolicy",
     request_body = TripPolicyInput,
     responses(
-        (status = 201, description = "The new policy. An employee has one trip policy at most. 400 `name` REQUIRED, TOO_LONG, INVALID_VALUE; `destinations`, `employee_ids` TOO_MANY; `destinations[n].city_id` DUPLICATE, NOT_FOUND; `destinations[n].travel_days`, `.accommodation`, `.transport`, `.food` OUT_OF_RANGE; `employee_ids[n]` DUPLICATE, NOT_FOUND (no active employee of the company). 409 `name` NAME_TAKEN; `employee_ids[n]` IN_OTHER_POLICY (the list of policies says which). Needs payroll.component.manage. Audited.", body = TripPolicy),
+        (status = 201, description = "The new policy. An employee has one trip policy at most. 400 `name` REQUIRED, TOO_LONG, INVALID_VALUE; `destinations`, `employee_ids` TOO_MANY; `destinations[n].city_id` DUPLICATE, NOT_FOUND; `destinations[n].travel_days`, `.accommodation`, `.transport`, `.food` OUT_OF_RANGE; `employee_ids[n]` DUPLICATE, NOT_FOUND (no active employee of the company). 409 `name` NAME_TAKEN; `employee_ids[n]` IN_OTHER_POLICY (the candidates say which). Needs payroll.component.manage. Audited.", body = TripPolicy),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -181,7 +183,7 @@ pub async fn delete_trip_policy(
     operation_id = "listTripPolicyCandidates",
     params(TripCandidatesQuery),
     responses(
-        (status = 200, description = "Who can be chosen for a trip policy: the active employees by name, number and job title, and what the list can be filtered by. Whoever has another trip policy is listed with its name and cannot be chosen. 404 unknown `policy_id`; 400 `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). Needs payroll.component.manage.", body = TripCandidatePage),
+        (status = 200, description = "Who can be chosen for a trip policy: the active employees by name, number and job title, and what the list can be filtered by. Whoever has another trip policy is listed with its name and cannot be chosen. 404 unknown `policy_id`; 400 `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). Needs payroll.component.manage; `work_location_id` and `grade_id` also need people.employee.read, and their options are null without it.", body = TripCandidatePage),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

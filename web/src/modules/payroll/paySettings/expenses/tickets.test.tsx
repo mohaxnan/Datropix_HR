@@ -41,7 +41,7 @@ describe('the last tab', () => {
   it('has two cards, and a policy opens and closes as a page of its own', async () => {
     const { user } = open({ at: PAGE });
     expect(await screen.findByRole('link', { name: 'مصاريف أخرى' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(['تذكرة الطيران', 'رحلات العمل']);
+    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(['تذكرة الطيران', 'رحلة عمل']);
     await user.click(screen.getByRole('link', { name: 'عرض السياسة: تذكرة الطيران' }));
     expect(await screen.findByRole('heading', { name: 'إعدادات التذاكر' })).toBeInTheDocument();
     expect(screen.getByText(/وصرف التذاكر في المسير يأتي لاحقًا/)).toBeInTheDocument();

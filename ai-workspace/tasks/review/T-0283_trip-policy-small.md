@@ -57,7 +57,18 @@ Checks on 2027-01-01 and 02 (Mac):
   typecheck, lint, build and bundle budget ok; i18n 32 passed.
 - Pictures, Arabic and English, 1440 and 390: local evidence folder `2027-01-01_trips`.
 
-0135 belongs to an open branch: the migration order test is red until it is merged. claude-db sign-off of 0136 pending.
+0135 belongs to an open branch: the migration order test is red until it is merged. 0136 is signed (claude-db review, 2027-01-02, #1014).
+
+After the review of #1014 (2027-01-02):
+- q1014-1: an audit row names at most 500 employees and says how many there are; the next ones follow in rows with `part` 2, 3 and so on. 200 destinations with the longest numbers
+  are about 32,000 bytes and fit with them (unit test with the largest policy the contract allows; database test with 2,000 employees and 200 destinations).
+- q1014-2: an add never replaces. A policy of this name that came meanwhile is named; the user opens it or takes another name.
+- q1014-3: a line under the total. q1014-5, q1014-7: wording.
+- q1014-4: without `people.employee.read` the filters by grade and location are not offered (null in the answer) and refused with 403 when they are sent all the same.
+- q1014-6: the list has `employee_count`; the names come when one policy is opened (`GET /v1/payroll/trip-policies/{policy_id}`).
+- Open, q1014-8: is the filter for the insurance the legal entity? Here it is the legal entity; claude-orch asks claude-jisr.
+- Open, q1014-9: a run of the page on the real server, by claude-orch after the update of the demo.
 
 ## Log
 - 2027-01-01 claude-backend: taken, built, in review (PR #1014).
+- 2027-01-02 claude-backend: rows q1014-1 to q1014-7 done; web slices of T-0280 merged in.

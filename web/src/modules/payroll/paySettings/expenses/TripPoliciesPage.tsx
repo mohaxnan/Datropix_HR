@@ -9,12 +9,12 @@ import { cn } from '@/lib/utils';
 import { FormDialog, TableRegion } from '@/modules/approvals/approvalsUi';
 import { useLeaveGuard } from '@/modules/people/drafts/useLeaveGuard';
 import { payrollApi } from '../../payrollApi';
-import type { TripPolicy } from '../../payrollTypes';
+import type { TripPolicy, TripPolicySummary } from '../../payrollTypes';
 import { Sar, moneyClasses, tdClasses, thClasses } from '../../payrollUi';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { SettingsCard } from '../SettingsHead';
 import { TripPolicyDrawer } from './TripPolicyDrawer';
-import { type ReadPolicies, removePolicy } from './tripPolicy';
+import { type ReadPolicies, readPolicy, removePolicy } from './tripPolicy';
 
 /** The business trip policies of the company (T-0283): a card for each, and the drawer that adds and changes them. */
 export function TripPoliciesPage() {
@@ -22,8 +22,10 @@ export function TripPoliciesPage() {
   const client = useApiClient();
   const { state, reload, setData } = useApiLoad(() => payrollApi.tripPolicies(client), [client]);
   const [open, setOpen] = useState<{ policy: TripPolicy | null } | null>(null);
-  const [deleting, setDeleting] = useState<TripPolicy | null>(null);
-  const [said, setSaid] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<TripPolicySummary | null>(null);
+  /** The policy whose employees are being read before its form opens. */
+  const [opening, setOpening] = useState<string | null>(null);
+  const [said, setSaid] = useState<{ tone: 'success' | 'warning'; text: string } | null>(null);
   const [typed, setTyped] = useState(false);
   const saidRef = useRef<HTMLDivElement>(null);
   // Here and not in the drawer: the page is still there after the drawer closed, and tidies the history of the browser.
@@ -38,9 +40,9 @@ export function TripPoliciesPage() {
   if (state.status === 'failed') return <ApiFailureState failure={state.failure} onRetry={reload} />;
   const { items, may_change: mayChange } = state.data;
 
-  function done(text: string, next: readonly TripPolicy[]) {
+  function done(text: string, next: readonly TripPolicySummary[]) {
     setData({ items: [...next], may_change: mayChange });
-    setSaid(text);
+    setSaid({ tone: 'success', text });
     setOpen(null);
     setDeleting(null);
     requestAnimationFrame(() => saidRef.current?.focus());
@@ -48,6 +50,17 @@ export function TripPoliciesPage() {
   function start(policy: TripPolicy | null) {
     setSaid(null);
     setOpen({ policy });
+  }
+  async function edit({ id }: TripPolicySummary) {
+    if (opening) return;
+    setSaid(null);
+    setOpening(id);
+    const policy = await readPolicy(client, id);
+    if (policy === 'gone') await read();
+    setOpening(null);
+    if (policy !== null && policy !== 'gone') return setOpen({ policy });
+    setSaid({ tone: 'warning', text: t(`paySettings.expenses.trip.${policy === null ? 'openFailed' : 'openGone'}`) });
+    requestAnimationFrame(() => saidRef.current?.focus());
   }
 
   return (
@@ -64,12 +77,12 @@ export function TripPoliciesPage() {
       </div>
       {mayChange ? null : <p className="text-sm text-muted-foreground">{t('paySettings.expenses.ticket.readOnly')}</p>}
       <div ref={saidRef} role="status" aria-live="polite" tabIndex={-1} className="outline-none empty:hidden">
-        {said ? <InlineMessage tone="success">{said}</InlineMessage> : null}
+        {said ? <InlineMessage tone={said.tone}>{said.text}</InlineMessage> : null}
       </div>
       {items.length === 0 ? (
         <p className="rounded-card border border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">{t('paySettings.expenses.trip.none')}</p>
       ) : (
-        items.map((policy) => <PolicyCard key={policy.id} policy={policy} mayChange={mayChange} onEdit={() => start(policy)} onDelete={() => setDeleting(policy)} />)
+        items.map((policy) => <PolicyCard key={policy.id} policy={policy} mayChange={mayChange} opening={opening === policy.id} onEdit={() => void edit(policy)} onDelete={() => setDeleting(policy)} />)
       )}
       {open ? (
         <TripPolicyDrawer
@@ -79,7 +92,8 @@ export function TripPoliciesPage() {
           guard={guard}
           onTyped={setTyped}
           onClose={() => setOpen(null)}
-          onSaved={(policy) => {
+          onSaved={({ employees, ...saved }) => {
+            const policy = { ...saved, employee_count: employees.length };
             const there = items.some(({ id }) => id === policy.id);
             done(t('paySettings.expenses.trip.saved', { name: policy.name }), there ? items.map((one) => (one.id === policy.id ? policy : one)) : [...items, policy]);
           }}
@@ -97,7 +111,7 @@ export function TripPoliciesPage() {
   );
 }
 
-function PolicyCard({ policy, mayChange, onEdit, onDelete }: { policy: TripPolicy; mayChange: boolean; onEdit: () => void; onDelete: () => void }) {
+function PolicyCard({ policy, mayChange, opening, onEdit, onDelete }: { policy: TripPolicySummary; mayChange: boolean; opening: boolean; onEdit: () => void; onDelete: () => void }) {
   const { t } = usePayrollTranslation();
   const { name } = policy;
   const columns = ['accommodation', 'transport', 'food', 'total'] as const;
@@ -105,7 +119,7 @@ function PolicyCard({ policy, mayChange, onEdit, onDelete }: { policy: TripPolic
     <SettingsCard
       id={`trip-${policy.id}`}
       title={name}
-      about={t('paySettings.expenses.trip.facts', { stay: t(`paySettings.expenses.trip.stay.${policy.stay_basis}`), n: policy.employees.length })}
+      about={t('paySettings.expenses.trip.facts', { stay: t(`paySettings.expenses.trip.stay.${policy.stay_basis}`), n: policy.employee_count })}
       action={
         mayChange ? (
           <div className="flex flex-wrap gap-2">
@@ -113,7 +127,7 @@ function PolicyCard({ policy, mayChange, onEdit, onDelete }: { policy: TripPolic
               <Trash2Icon aria-hidden="true" />
               {t('paySettings.expenses.trip.delete')}
             </Button>
-            <Button type="button" variant="outline" className="max-md:h-11" aria-label={t('paySettings.expenses.trip.editOf', { name })} onClick={onEdit}>
+            <Button type="button" variant="outline" className="max-md:h-11" aria-label={t('paySettings.expenses.trip.editOf', { name })} aria-disabled={opening || undefined} onClick={onEdit}>
               <PencilIcon aria-hidden="true" />
               {t('paySettings.expenses.trip.edit')}
             </Button>
@@ -160,7 +174,7 @@ function PolicyCard({ policy, mayChange, onEdit, onDelete }: { policy: TripPolic
   );
 }
 
-function DeletePolicy({ policy: opened, read, onClose, onDeleted }: { policy: TripPolicy; read: ReadPolicies; onClose: () => void; onDeleted: () => void }) {
+function DeletePolicy({ policy: opened, read, onClose, onDeleted }: { policy: TripPolicySummary; read: ReadPolicies; onClose: () => void; onDeleted: () => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   /** As it stands now: read again when somebody else was faster. */
@@ -187,7 +201,7 @@ function DeletePolicy({ policy: opened, read, onClose, onDeleted }: { policy: Tr
   return (
     <FormDialog
       title={t('paySettings.expenses.trip.deleteTitle', { name: policy.name })}
-      description={t('paySettings.expenses.trip.deleteAbout', { n: policy.employees.length })}
+      description={t('paySettings.expenses.trip.deleteAbout', { n: policy.employee_count })}
       saving={saving}
       failure={null}
       hasErrors={false}

@@ -402,6 +402,7 @@ export type TicketPayment = Schemas['TicketPayment'];
 
 /** The business trip policies of the company (T-0283). */
 export type TripPolicy = Schemas['TripPolicy'];
+export type TripPolicySummary = Schemas['TripPolicySummary'];
 export type TripPolicyList = Schemas['TripPolicyList'];
 export type TripPolicyInput = Schemas['TripPolicyInput'];
 export type TripPolicyUpdate = Schemas['TripPolicyUpdate'];
