@@ -13929,7 +13929,7 @@ export interface components {
             overtime_minutes: number | null;
             /**
              * @description The way the entry takes: the default of the addition in the run's pay group (T-0280); the file has no column
-             *     for it. Always sent.
+             *     for it. ALREADY_SAVED: the way of the entry the run holds. Always sent.
              */
             payment_way?: components["schemas"]["EntryPaymentWay"];
             /** @description Empty unless REFUSED. `field`: employee_code, kind, name, amount, overtime_hours, overtime_minutes, note or row. */
@@ -23448,7 +23448,7 @@ export interface components {
             columns: components["schemas"]["RunColumn"][];
             /**
              * @description The other pay items of the company in use (T-0278 S10), as in listPayItems without those that are off: nobody in this
-             *     calculation has them, so `amount` and `employee_count` are 0. Allowances, additions, deductions. Empty before the
+             *     calculation has them, also not outside the run, so `amount` and `employee_count` are 0. Allowances, additions, deductions. Empty before the
              *     first calculation. The Excel file of the table refuses them (NOT_IN_RUN). Always sent.
              */
             items_nobody_has?: components["schemas"]["RunColumn"][];
@@ -23457,6 +23457,11 @@ export interface components {
              *     figures. Nothing says that it was handed over. Empty when there is none. Always sent.
              */
             outside_run?: components["schemas"]["RunOutsideItem"][];
+            /**
+             * @description Of `outside_run_total`, what belongs to the people the run leaves out (the `rows` with `left_out`). Leaving
+             *     somebody out stops his salary only: these amounts are outside the run, so nothing here holds them back. Always sent.
+             */
+            outside_run_left_out?: components["schemas"]["Money"];
             /** @description The sum of `outside_run`. Always sent. */
             outside_run_total?: components["schemas"]["Money"];
             /**
@@ -23928,6 +23933,12 @@ export interface components {
              *     `breakdown_withheld`. Always sent.
              */
             outside_run?: components["schemas"]["Money"] | null;
+            /**
+             * @description Of `outside_run`, what belongs to the people the run leaves out (`counts.left_out`). Leaving somebody out stops his
+             *     salary only: these amounts are outside the run, so nothing here holds them back. Null when `breakdown_withheld`.
+             *     Always sent.
+             */
+            outside_run_left_out?: components["schemas"]["Money"] | null;
             previous: components["schemas"]["RunSummaryPrevious"] | null;
             /** Format: uuid */
             run_id: string;

@@ -661,9 +661,9 @@ function groupTotals(db: PayrollDb, slip: Payslip): Required<RunGroupTotals> {
   };
 }
 
-/** `GET …/columns` as a whole: the columns, the run's sums by group and each payslip's, by employee code. */
 const outsideOf = (slip: Payslip) => (slip.facts.outside_run ?? []).reduce((sum, { amount }) => sum + amount, 0);
 
+/** `GET …/columns` as a whole: the columns, the run's sums by group and each payslip's, by employee code. */
 export function runColumnsOf(db: PayrollDb, runId: string, slips: readonly Payslip[]) {
   const rows = [...slips].sort((a, b) => a.employee_code.localeCompare(b.employee_code)).map((slip) => ({ employee_id: slip.employee_id, totals: groupTotals(db, slip), outside_run: outsideOf(slip) }));
   const totals = rows.reduce<Required<RunGroupTotals>>(
@@ -692,7 +692,18 @@ export function runColumnsOf(db: PayrollDb, runId: string, slips: readonly Paysl
     }
   }
   const outside_run = [...outside.values()];
-  return { run_id: runId, columns, items_nobody_has: itemsNobodyHas(db, columns), totals, rows, outside_run, outside_run_total: outside_run.reduce((sum, { amount }) => sum + amount, 0) };
+  const run = db.runs.find((one) => one.id === runId);
+  const leftOut = new Set(run ? exclusionsOf(db, run, (slip) => rowFacts(db, slip)).groups.flatMap(({ people }) => people.map(({ employee }) => employee.employee_id)) : []);
+  return {
+    run_id: runId,
+    columns,
+    items_nobody_has: itemsNobodyHas(db, columns, outside_run),
+    totals,
+    rows,
+    outside_run,
+    outside_run_total: outside_run.reduce((sum, { amount }) => sum + amount, 0),
+    outside_run_left_out: rows.reduce((sum, row) => sum + (leftOut.has(row.employee_id) ? row.outside_run : 0), 0),
+  };
 }
 
 const SUMMARY_METHODS: ReadonlyArray<Schemas['PaymentMethod']> = ['BANK_TRANSFER', 'NO_BANK_ACCOUNT'];
@@ -703,7 +714,7 @@ const SUMMARY_METHODS: ReadonlyArray<Schemas['PaymentMethod']> = ['BANK_TRANSFER
  * this month with the change. `left_out` = the run's exclusions (S7, `salaryHoldsMock`).
  */
 export function runSummaryOf(db: PayrollDb, run: PayrollRun, slips: readonly Payslip[]): Schemas['RunSummary'] {
-  const { columns, totals, outside_run_total: outside_run } = runColumnsOf(db, run.id, slips);
+  const { columns, totals, outside_run_total: outside_run, outside_run_left_out } = runColumnsOf(db, run.id, slips);
   const methodOf = (slip: Payslip) => rowFacts(db, slip).payment_method;
   const by_payment_method = SUMMARY_METHODS.map((method) => {
     const paid = slips.filter((slip) => methodOf(slip) === method);
@@ -719,7 +730,7 @@ export function runSummaryOf(db: PayrollDb, run: PayrollRun, slips: readonly Pay
     const in_run = runColumnsOf(db, one.id, all.filter((slip) => !out.has(slip.employee_id))).totals;
     return { in_run, net_plus_employer: in_run.cost };
   };
-  const base = { run_id: run.id, month: run.month, status: run.status, breakdown_withheld: false, totals, outside_run, by_item: columns, by_payment_method, calculated_at: run.calculated_at, ...paidOf(run, slips) };
+  const base = { run_id: run.id, month: run.month, status: run.status, breakdown_withheld: false, totals, outside_run, outside_run_left_out, by_item: columns, by_payment_method, calculated_at: run.calculated_at, ...paidOf(run, slips) };
   if (!previousRun) return { ...base, counts, previous: null, change: null };
   const before = db.payslips.get(previousRun.id) ?? [];
   const then = runColumnsOf(db, previousRun.id, before).totals;

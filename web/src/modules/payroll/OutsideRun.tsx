@@ -3,6 +3,7 @@ import { HandCoinsIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { isOutside } from './EntryWayField';
+import { formatSar } from './payrollModel';
 import type { Payslip, RunColumns, RunEntry } from './payrollTypes';
 import { Sar } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
@@ -57,7 +58,18 @@ export function OutsideRunSection({ facts, heading: Heading = 'h3', className }:
 }
 
 /** The same of the whole run, as one line beside its figures. `items` left out: only the sum is known. */
-export function OutsideApart({ total, items = [], className }: { total: number | null | undefined; items?: RunColumns['outside_run']; className?: string }) {
+export function OutsideApart({
+  total,
+  items = [],
+  leftOut,
+  className,
+}: {
+  total: number | null | undefined;
+  items?: RunColumns['outside_run'];
+  /** What of it belongs to people the run does not pay: leaving somebody out does not hold this back. */
+  leftOut: number | null | undefined;
+  className?: string;
+}) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
   if (!total) return null;
@@ -74,6 +86,7 @@ export function OutsideApart({ total, items = [], className }: { total: number |
           {pick(name_ar, name_en)} <Sar halalas={amount} unit />
         </span>
       ))}
+      {leftOut ? <span data-outside-left-out="" className="basis-full">{t('runPage.figures.outsideLeftOut', { amount: `${formatSar(leftOut)} ${t('common.sar')}` })}</span> : null}
     </p>
   );
 }

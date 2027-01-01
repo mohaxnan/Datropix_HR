@@ -13,6 +13,7 @@ import { monthOf } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
 import { fileColumns } from './amountParts';
 import { PayrollApprovalDetails } from './PayrollApprovalDetails';
+import { OutsideApart } from './OutsideRun';
 import { PayTab } from './PayTab';
 import { PayrollRunPage } from './PayrollRunPage';
 import { PayslipPage } from './PayslipPage';
@@ -246,6 +247,19 @@ describe('what is paid outside, beside the run', () => {
     await screen.findByText('صافي الرواتب');
     expect(screen.queryByText(/خارج المسير/)).toBeNull();
     none.unmount();
+  });
+
+  it('says how much of it belongs to people who are left out, because leaving out does not hold it back', async () => {
+    const api = await calculated();
+    const columns = (await api.client.GET('/v1/payroll/runs/{run_id}/columns', { params: { path: { run_id: api.run.id } } })).data!;
+    expect(columns.outside_run_left_out).toBe(0);
+    expect(columns.items_nobody_has!.map(({ code }) => code)).not.toContain('BONUS');
+    const { unmount } = renderScreen(<OutsideApart total={50_000} items={columns.outside_run} leftOut={0} />, { client: api.client });
+    expect(document.querySelector('[data-outside-apart]')).toHaveTextContent(/500\.00/);
+    expect(screen.queryByText(/استُبعد/)).toBeNull();
+    unmount();
+    renderScreen(<OutsideApart total={50_000} items={columns.outside_run} leftOut={20_000} />, { client: api.client });
+    expect(screen.getByText(/^منها 200\.00 ر\.س لمن استُبعد من المسير/)).toBeInTheDocument();
   });
 
   it('no column and no line in a run without any', async () => {

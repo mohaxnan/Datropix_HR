@@ -143,7 +143,7 @@ export function RunFigures({
       )}
       {showsCost ? <p className="mt-3 text-sm text-muted-foreground">{t('runPage.figures.costOf', { count: cost.people })}</p> : null}
       {showsCost ? <LoansApart loans={cost.loans} className="mt-1" /> : null}
-      <OutsideApart total={read ? read.outside_run_total : summary?.outside_run} items={read?.outside_run} className="mt-1" />
+      <OutsideApart total={read ? read.outside_run_total : summary?.outside_run} items={read?.outside_run} leftOut={read ? read.outside_run_left_out : summary?.outside_run_left_out} className="mt-1" />
       {leftOut > 0 && !showsCost ? <p className="mt-3 text-sm text-muted-foreground">{t('runPage.figures.withLeftOut', { count: leftOut })}</p> : null}
       {/* The month is said only where it is not the one before, which everybody expects. */}
       {!old && previous && previous.month !== shiftMonth(run.month, -1) ? (

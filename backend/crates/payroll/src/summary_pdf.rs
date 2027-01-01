@@ -481,6 +481,7 @@ mod tests {
             in_run: Some(totals(1_000_000, 100_000)),
             net_plus_employer: Some(halalas(1_020_000)),
             outside_run: Some(halalas(0)),
+            outside_run_left_out: Some(halalas(0)),
             by_item: vec![
                 item(
                     "BASIC",

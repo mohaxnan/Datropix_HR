@@ -183,8 +183,8 @@ function variable(db: PayrollDb, kind: 'ADDITION' | 'DEDUCTION'): PayItem[] {
 }
 
 /** `payroll::columns::items_nobody_has`: every item in use that is not a column of the run yet, each code and kind once. */
-export function itemsNobodyHas(db: PayrollDb, columns: ReadonlyArray<Pick<RunColumn, 'code' | 'kind'>>): RunColumn[] {
-  const known = new Set(columns.map(({ kind, code }) => `${kind}:${code}`));
+export function itemsNobodyHas(db: PayrollDb, columns: ReadonlyArray<Pick<RunColumn, 'code' | 'kind'>>, outside: ReadonlyArray<{ code: string }>): RunColumn[] {
+  const known = new Set([...columns.map(({ kind, code }) => `${kind}:${code}`), ...outside.map(({ code }) => `EARNING:${code}`)]);
   return (['ALLOWANCE', 'ADDITION', 'DEDUCTION'] as const).flatMap((kind) =>
     itemsOf(db, kind).flatMap(({ code, name_ar, name_en, stopped_at, joined_into }): RunColumn[] => {
       const line = kind === 'DEDUCTION' ? 'DEDUCTION' : 'EARNING';

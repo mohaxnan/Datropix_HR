@@ -484,7 +484,12 @@ restore drill, and q1014-10 with the state after the merges. No real server; the
 | s3f-1 | done (S3i) | Payment card on the form of an addition (`payment_way`, `default_payment_way`, offered ways from the answer); the choice in the entry dialog, from `GET /v1/payroll/entry-names?pay_group_id=`; what is outside the run on the run page and the payslip; column OUTSIDE_RUN; names of the codes `ADD_READY_…`; the mocks |
 | s3f-2 | claude-backend | Expense claim and business trip as ready additions: they wait for the parts their amounts come from, and are not shown |
 | s3f-3 | claude-backend | The printed payslip and the printed summary do not name amounts outside the run |
-| s3f-4 | claude-orch | Nobody records that an amount outside the run was handed over. Is that wanted (who, when, receipt)? |
+| s3f-4 | later | No record that an amount outside the run was handed over, for now: the amount alone is recorded |
+| q1017-1 | done | An addition of the company whose English name a ready one has too comes first: in the file, typed by hand and in the list of items. Also one that is off or joined, as with the Arabic name (a file saved before is known again). Only for the ready ones of S3f: the older types were always found first |
+| q1017-2 | done | A code that somebody has outside the run is no item that nobody has |
+| q1017-3 | done | `outside_run_left_out` in the columns and the summary: the part of `outside_run_total` / `outside_run` of the people the run leaves out. No warning for a court hold: the field says that these amounts are outside the run |
+| q1017-4 | done | An ALREADY_SAVED row shows the way of the entry the run holds |
+| q1017-5 | claude-backend | The sum outside the run in the facts of the approval request (`outside_run_people`, `outside_run_total`): with the printed papers (S5) |
 
 **S3i, variable pay, web (claude-web, 2027-01-02, branch `task/T-0280-s3i-variable-pay-web`, on top of #1018, the S3e web branch and the S3f server branch).**
 
@@ -492,7 +497,8 @@ restore drill, and q1014-10 with the state after the merges. No real server; the
 - Where an addition is entered (run page, one or many people, a cell, the file of the employee) the way is asked only when the item has both, the default first. One way outside is said, not asked. A way the item lost meanwhile is refused at the choice, and the ways are read again. An entry keeps its way, also when the item lost it, and can be moved while the run is open.
 - The Excel file of entries has no column for it: each row says the way it takes, and the sum says how much of it is outside.
 - What is outside the run: a column of its own in the table (also in the file of the table), a line beside the figures of the run and of the report, a part under the net in the drawers and on the payslip page (not on paper, as the server's PDF), a mark in every list of entries, and in the history. It is in no other figure, and nothing says that it was paid.
-- Who approves the run sees it in the request itself (facts `outside_run_people`, `outside_run_total`), with or without the right to open the run; on the run page the sum also stays when the amounts of the table cannot be read (q1017-5).
+- Who approves the run sees it in the request itself (facts `outside_run_people`, `outside_run_total`), with or without the right to open the run; on the run page the sum also stays when the amounts of the table cannot be read (q1017-5). The server sends the two facts from `task/T-0280-s5-run-print-server`.
+- Of the sum outside the run, what belongs to people who are left out is said beside it: leaving out does not hold it back.
 - The drawer of an item leaves out what is outside, and says when the person has the same item outside too.
 - Nothing is said of insurance or end of service.
 

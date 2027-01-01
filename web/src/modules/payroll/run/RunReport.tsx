@@ -228,7 +228,7 @@ function Headline({ summary }: { summary: RunSummaryData }) {
     <div className="flex flex-col gap-3">
       {list}
       {cost ? <LoansApart loans={cost.loans} /> : null}
-      <OutsideApart total={summary.outside_run} />
+      <OutsideApart total={summary.outside_run} leftOut={summary.outside_run_left_out} />
     </div>
   );
 }
