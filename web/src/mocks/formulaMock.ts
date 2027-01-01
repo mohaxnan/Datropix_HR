@@ -12,12 +12,14 @@ interface MockSetting {
   version: number;
   calculation: PayItemSetting['calculation'] | null;
   formula: FormulaPart[] | null;
+  /** Of housing, which has no row of its own; its version is the one of this. */
+  description?: string | null;
 }
 /** By the code of the item, then by pay group ('' = the company). */
 export type ItemSettingsMock = Map<string, Map<string, MockSetting>>;
 
 type Variable = FormulaWords['variables'][number];
-const VARIABLES: Variable[] = [
+export const VARIABLES: Variable[] = [
   { key: 'FIXED_AMOUNT', name_ar: 'المبلغ المحدد للموظف', name_en: 'Amount entered for the employee', description_ar: null, description_en: null, texts: [] },
   { key: 'BASIC_SALARY', name_ar: 'الراتب الأساسي', name_en: 'Basic salary', description_ar: null, description_en: null, texts: [] },
   { key: 'DAYS_IN_MONTH', name_ar: 'أيام الشهر', name_en: 'Days of the month', description_ar: null, description_en: null, texts: [] },
@@ -41,11 +43,15 @@ const VARIABLES: Variable[] = [
       { value: 'VACATION', name_ar: 'إجازة صُرف راتبها مقدمًا', name_en: 'Leave paid ahead' },
     ],
   },
-  { key: 'HOURS_IN_DAY', name_ar: 'ساعات اليوم', name_en: 'Hours of the day', description_ar: null, description_en: null, texts: [] },
+  { key: 'HOURS_IN_DAY', name_ar: 'ساعات اليوم', name_en: 'Hours of a day', description_ar: null, description_en: null, texts: [] },
 ];
+/** What stands in the formulas of attendance only: the base of a day or an hour, and the fixed part around it. */
+const variable = (key: Variable['key'], name_ar: string, name_en: string): Variable => ({ key, name_ar, name_en, description_ar: null, description_en: null, texts: [] });
+export const FULL_WAGE = variable('FULL_PACKAGE', 'الأجر الكامل', 'Full wage');
+const OF_ATTENDANCE = [FULL_WAGE, variable('DAYS', 'عدد الأيام', 'Number of days'), variable('HOURS', 'عدد الساعات', 'Number of hours'), variable('VALUE', 'القيمة', 'Value'), variable('MULTIPLIER', 'المضاعف', 'Multiplier')];
 const SIGNS: Record<string, string> = { PLUS: '+', MINUS: '−', TIMES: '×', DIVIDED_BY: '÷', EQUAL: '=' };
 type Detail = { field: string; code: string };
-const refused = (status: 400 | 404 | 409, ...details: Detail[]) =>
+export const refused = (status: 400 | 404 | 409, ...details: Detail[]) =>
   HttpResponse.json({ error: { code: { 400: 'VALIDATION_FAILED', 404: 'NOT_FOUND', 409: 'CONFLICT' }[status], message: 'mock', request_id: 'mock-request', details } }, { status });
 
 /** What the salary and housing pay as long as nobody states anything: shown, and never worked out again (`item_rules::built_in`). */
@@ -80,16 +86,17 @@ const takesFormula = ({ kind, source, code }: PayItem) => kind === 'ALLOWANCE' &
 
 /** The items whose formula names this one, as the details of IN_FORMULA. */
 export function usersOf(db: PayrollDb, code: string): Detail[] {
-  return [...db.payItems.settings].flatMap(([user, scopes]) =>
+  const attendance = new Map([...db.payItems.attendance].map(([one, scopes]) => [one, new Map([...scopes].map(([group, { base }]) => [group, { formula: base }]))]));
+  return [...db.payItems.settings, ...attendance].flatMap(([user, scopes]) =>
     user === code ? [] : [...scopes].flatMap(([group, { formula }]) => (formula?.some((part) => part.type === 'ITEM' && part.code === code) ? [{ field: `formula_of:${user}`, code: group || 'COMPANY' }] : [])),
   );
 }
 
-/** The switch is a part of the setting: turning it raises the version. */
-export function bumpSetting(db: PayrollDb, code: string) {
+/** The switch is a part of the setting, and so is the description of housing: changing either raises the version. */
+export function bumpSetting(db: PayrollDb, code: string, change: Pick<MockSetting, 'description'> = {}) {
   const scopes = db.payItems.settings.get(code) ?? new Map<string, MockSetting>();
   const before = scopes.get('');
-  scopes.set('', { calculation: null, formula: null, ...before, version: (before?.version ?? 0) + 1 });
+  scopes.set('', { calculation: null, formula: null, ...before, ...change, version: (before?.version ?? 0) + 1 });
   db.payItems.settings.set(code, scopes);
 }
 
@@ -204,14 +211,14 @@ export function paidAllowances(db: PayrollDb, run: Pick<PayrollRun, 'pay_group_i
   return { paid, stops };
 }
 
-function sentence(_db: PayrollDb, own: string, parts: readonly FormulaPart[], nameOf: (code: string) => { name_ar: string; name_en: string }) {
+export function sentence(_db: PayrollDb, own: string, parts: readonly FormulaPart[], nameOf: (code: string) => { name_ar: string; name_en: string }) {
   const text = (language: 'name_ar' | 'name_en') =>
     parts.reduce((before, part, at) => {
       const word =
         part.type === 'OPERATOR' ? (SIGNS[part.name] ?? part.name)
         : part.type === 'OPEN' ? '('
         : part.type === 'CLOSE' ? ')'
-        : part.type === 'VARIABLE' ? (VARIABLES.find(({ key }) => key === part.key)?.[language] ?? part.key)
+        : part.type === 'VARIABLE' ? ([...VARIABLES, ...OF_ATTENDANCE].find(({ key }) => key === part.key)?.[language] ?? part.key)
         : part.type === 'ITEM' ? (part.code === own ? VARIABLES[0]![language] : nameOf(part.code)[language])
         : part.type === 'FUNCTION' ? (part.name === 'IF' && language === 'name_ar' ? 'إذا' : part.name)
         : part.type === 'TEXT' ? (VARIABLES.flatMap(({ texts }) => texts).find(({ value }) => value === part.value)?.[language] ?? part.value)
@@ -283,7 +290,7 @@ export function formulaHandlers(db: PayrollDb, itemsOf: (kind: PayItemKind) => P
       const before = settingOf(db, item.code, group);
       if ((before?.version ?? 0) !== input.expected_version) return refused(409, { field: 'expected_version', code: 'STALE_VERSION' });
       const scopes = db.payItems.settings.get(item.code) ?? new Map<string, MockSetting>();
-      scopes.set(group, { version: input.expected_version + 1, calculation: input.calculation ?? null, formula: (input.formula as FormulaPart[] | null | undefined) ?? null });
+      scopes.set(group, { ...before, version: input.expected_version + 1, calculation: input.calculation ?? null, formula: (input.formula as FormulaPart[] | null | undefined) ?? null });
       db.payItems.settings.set(item.code, scopes);
       for (const run of db.runs) if (run.status === 'CALCULATED' && (!group || run.pay_group_id === group)) run.needs_recalculation = true;
       return HttpResponse.json(view(item, group));

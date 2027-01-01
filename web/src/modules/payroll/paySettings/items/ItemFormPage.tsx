@@ -5,42 +5,59 @@ import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { SaveFailureMessage } from '@/components/states/ApiFailureState';
 import { useLeaveGuard } from '@/modules/people/drafts/useLeaveGuard';
-import type { PayItem } from '../../payrollTypes';
+import { BasisFields } from '../../NameBasis';
+import type { PayItem, PayItemKind } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { SettingsCard, SettingsHead } from '../SettingsHead';
 import { ItemValueFields, useSettableGroups } from './ItemValueFields';
 import type { ItemTasks } from './ItemsCard';
 import { LeaveQuestion } from './LeaveQuestion';
-import { ALLOWANCES_HREF, NEW_ALLOWANCE } from './allowancePaths';
+import { NEW_ITEM, itemsHref } from './itemPaths';
 import { useItemName } from './itemName';
-import { isHousing, useItemValue } from './itemValue';
+import { type ItemValue, isHousing, useItemValue } from './itemValue';
 import { useItemForm } from './useItemForm';
 
-const FORM_ID = 'allowance-form';
+export const FORM_ID = 'pay-item-form';
 
-const isFormAddress = () => window.location.pathname === ALLOWANCES_HREF.split('?')[0] && new URLSearchParams(window.location.search).has('item');
+/** Is the form of an item of this kind still the address? */
+export function isFormAddress(kind: PayItemKind) {
+  const list = new URL(itemsHref(kind), window.location.origin);
+  const now = new URLSearchParams(window.location.search);
+  const named = now.get('tab');
+  // As the page reads it: the address of the insurance rates opens the deductions, and one without a tab the allowances.
+  const tab = named === 'insurance' ? 'deductions' : named === 'additions' || named === 'deductions' ? named : 'allowances';
+  return window.location.pathname === list.pathname && tab === list.searchParams.get('tab') && now.has('item');
+}
 
-/** The page of a new allowance (`asked` = `new`) and of one that is there, by its code. */
-export function AllowanceFormPage({ asked, tasks, onCode }: { asked: string; tasks: ItemTasks; /** The open form is now that of this item; null: of a new one again. */ onCode: (code: string | null) => void }) {
+interface Props {
+  kind: PayItemKind;
+  tasks: ItemTasks;
+  /** The open form is now that of this item; null: of a new one again. */
+  onCode: (code: string | null) => void;
+}
+
+/** The page of a new item (`asked` = `new`) and of one that is there, by its code. */
+export function ItemFormPage({ asked, ...props }: Props & { asked: string }) {
   const { t } = usePayrollTranslation();
+  const { kind, tasks } = props;
   const { state, reload, items, mayChange } = tasks;
   /** Kept from the first answer on: the list is read again while the form is open, and what is typed must not go with it. */
   const [opened, setOpened] = useState<PayItem | null>();
   if (opened === undefined && mayChange) {
-    const found = asked === NEW_ALLOWANCE ? null : items.find((item) => item.code === asked && !item.joined_into && (item.source !== 'CONTRACT' || isHousing(item)));
+    const found = asked === NEW_ITEM ? null : items.find((item) => item.code === asked && !item.joined_into && (item.source !== 'CONTRACT' || isHousing(item)));
     if (found !== undefined) setOpened(found);
   }
-  if (opened !== undefined) return <AllowanceForm opened={opened} tasks={tasks} onCode={onCode} />;
+  if (opened !== undefined) return kind === 'ALLOWANCE' ? <AllowanceForm opened={opened} {...props} /> : <EnteredForm opened={opened} {...props} />;
   return (
     <>
-      <FormHead title={t(asked === NEW_ALLOWANCE ? 'paySettings.items.form.add.ALLOWANCE' : 'paySettings.items.form.editAllowance')} />
-      <BackLink />
+      <FormHead kind={kind} title={t(asked === NEW_ITEM ? `paySettings.items.form.add.${kind}` : `paySettings.items.form.editOne.${kind}`)} />
+      <BackLink kind={kind} />
       {state.status === 'loading' ? (
         <LoadingState lines={6} />
       ) : state.status === 'failed' ? (
         <ApiFailureState failure={state.failure} onRetry={reload} />
       ) : mayChange ? (
-        <InlineMessage tone="warning">{t('paySettings.items.form.notHere')}</InlineMessage>
+        <InlineMessage tone="warning">{t(`paySettings.items.form.notHere.${kind}`)}</InlineMessage>
       ) : (
         <DeniedState />
       )}
@@ -48,29 +65,41 @@ export function AllowanceFormPage({ asked, tasks, onCode }: { asked: string; tas
   );
 }
 
-function FormHead(props: { title: string; actions?: ReactNode }) {
+export function FormHead({ kind, ...props }: { kind: PayItemKind; title: string; actions?: ReactNode }) {
   const { t } = usePayrollTranslation();
-  return <SettingsHead {...props} above={{ title: t('paySettings.menu.components'), href: ALLOWANCES_HREF }} pinned />;
+  return <SettingsHead {...props} above={{ title: t('paySettings.menu.components'), href: itemsHref(kind) }} pinned />;
 }
 
-function BackLink() {
+export function BackLink({ kind, href = itemsHref(kind) }: { kind: PayItemKind; href?: string }) {
   const { t } = usePayrollTranslation();
   return (
-    <Link href={ALLOWANCES_HREF} className="mb-4 inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
-      {t('paySettings.items.form.back')}
+    <Link href={href} className="mb-4 inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
+      {t(`paySettings.items.form.back.${kind}`)}
     </Link>
   );
 }
 
-function AllowanceForm({ opened, tasks, onCode }: { opened: PayItem | null; tasks: ItemTasks; onCode: (code: string | null) => void }) {
+type FormOf = Props & { opened: PayItem | null };
+
+/** How an allowance is worked out is chosen with it. */
+function AllowanceForm(props: FormOf) {
+  const [item, setItem] = useState(props.opened);
+  const value = useItemValue(item, props.tasks.items);
+  return <ItemForm {...props} item={item} setItem={setItem} value={value} />;
+}
+
+/** An addition or a deduction is an amount written in the run: there is nothing else to read. */
+function EnteredForm(props: FormOf) {
+  const [item, setItem] = useState(props.opened);
+  return <ItemForm {...props} item={item} setItem={setItem} />;
+}
+
+function ItemForm({ kind, opened, tasks, onCode, item, setItem, value }: FormOf & { /** The state the change starts from: read again when somebody else was faster. */ item: PayItem | null; setItem: (item: PayItem | null) => void; value?: ItemValue }) {
   const { t } = usePayrollTranslation();
   const nameOf = useItemName();
-  /** The state the change starts from: read again when somebody else was faster. */
-  const [item, setItem] = useState(opened);
-  const value = useItemValue(item, tasks.items);
   const groups = useSettableGroups();
   const formRef = useRef<HTMLFormElement>(null);
-  const { onClose, onSaved, onGone, ...props } = tasks.formOf(opened);
+  const { onClose, onSaved, onGone, onJoin, ...props } = tasks.formOf(opened);
   /** The list opens a moment after the end; a second press in between is not another save. */
   const ended = useRef(false);
   const mounted = useRef(true);
@@ -87,10 +116,10 @@ function AllowanceForm({ opened, tasks, onCode }: { opened: PayItem | null; task
       ended.current = true;
       end(...args);
       // He may have got away all the same: then he is not fetched back. A page that is still loading hides this one and keeps it mounted.
-      if (mounted.current && isFormAddress()) guard.goTo(ALLOWANCES_HREF);
+      if (mounted.current && isFormAddress(kind)) guard.goTo(itemsHref(kind));
     };
-  const form = useItemForm({ ...props, item, setItem, value, groupName: groups.nameOf, onClose: ending(onClose), onSaved: ending(onSaved), onGone: ending(onGone) });
-  const guard = useLeaveGuard(form.unsaved || form.saving, ALLOWANCES_HREF);
+  const form = useItemForm({ ...props, item, setItem, value, groupName: groups.nameOf, onClose: ending(onClose), onSaved: ending(onSaved), onGone: ending(onGone), onJoin: onJoin && ending(onJoin) });
+  const guard = useLeaveGuard(form.unsaved || form.saving, itemsHref(kind));
   const { trouble, fields, saving, named } = form;
 
   // After half a save the address is that of the item: opened again, it is not added twice.
@@ -109,7 +138,7 @@ function AllowanceForm({ opened, tasks, onCode }: { opened: PayItem | null; task
 
   function leaveBy(say: () => void) {
     say();
-    guard.goTo(ALLOWANCES_HREF);
+    guard.goTo(itemsHref(kind));
   }
 
   async function submit(event: FormEvent) {
@@ -129,11 +158,12 @@ function AllowanceForm({ opened, tasks, onCode }: { opened: PayItem | null; task
   return (
     <>
       <FormHead
-        title={item ? t('paySettings.items.form.editNamed', { name: nameOf(item) }) : t('paySettings.items.form.add.ALLOWANCE')}
+        kind={kind}
+        title={item ? t('paySettings.items.form.editNamed', { name: nameOf(item) }) : t(`paySettings.items.form.add.${kind}`)}
         actions={
           <>
             <Button type="submit" form={FORM_ID} disabled={saving} className="max-md:h-11">
-              {saving ? t('paySettings.items.form.saving') : t(item ? 'paySettings.items.form.saveAllowance' : 'paySettings.items.form.sendAllowance')}
+              {saving ? t('paySettings.items.form.saving') : t(item ? 'paySettings.items.form.saveChanges' : 'paySettings.items.form.send')}
             </Button>
             <Button type="button" variant="outline" disabled={saving} className="max-md:h-11" onClick={() => leaveBy(form.sayHalf)}>
               {t('paySettings.items.form.cancel')}
@@ -141,14 +171,14 @@ function AllowanceForm({ opened, tasks, onCode }: { opened: PayItem | null; task
           </>
         }
       />
-      <LeaveQuestion guard={guard} text={t('paySettings.items.form.leave')} onLeave={form.sayHalf} wait={saving ? t('paySettings.items.form.stillSaving') : undefined} />
-      <BackLink />
+      <LeaveQuestion guard={guard} text={t(`paySettings.items.form.leave.${kind}`)} onLeave={form.sayHalf} wait={saving ? t(`paySettings.items.form.stillSaving.${kind}`) : undefined} />
+      <BackLink kind={kind} />
       <form
         ref={formRef}
         id={FORM_ID}
         noValidate
         tabIndex={-1}
-        aria-label={item ? t('paySettings.items.form.editNamed', { name: nameOf(item) }) : t('paySettings.items.form.add.ALLOWANCE')}
+        aria-label={item ? t('paySettings.items.form.editNamed', { name: nameOf(item) }) : t(`paySettings.items.form.add.${kind}`)}
         onSubmit={(event) => void submit(event)}
         className="mx-auto flex max-w-175 flex-col gap-6 outline-none max-md:pb-20"
       >
@@ -160,18 +190,21 @@ function AllowanceForm({ opened, tasks, onCode }: { opened: PayItem | null; task
           <SaveFailureMessage failure={trouble.failure} />
         ) : null}
         {trouble.message}
-        <SettingsCard id="allowance-details" title={t('paySettings.items.form.details')}>
+        <SettingsCard id="item-details" title={t(`paySettings.items.form.details.${kind}`)}>
           <div className="grid items-start gap-4 sm:grid-cols-2">
             {fields.englishName}
             {fields.arabicName}
           </div>
           {fields.taking}
           {named ? null : <p className="text-sm text-muted-foreground">{t(item && isHousing(item) ? 'paySettings.items.form.contractName' : 'paySettings.items.form.readyName')}</p>}
-          {item && isHousing(item) ? null : fields.description}
+          {fields.description}
+          {form.withBasis ? (
+            <BasisFields required={form.basisNeeded} values={form.values} basisError={form.error('basis')} error={form.error('note')} onChange={({ basis, note }) => form.change({ basis, note })} />
+          ) : null}
           {item && named ? <p className="text-sm text-muted-foreground">{t('paySettings.items.form.renameEffect')}</p> : null}
         </SettingsCard>
-        <ItemValueFields item={item} value={value} groups={groups} disabled={saving} />
-        {item ? null : <p className="text-sm text-muted-foreground">{t('paySettings.items.form.next.ALLOWANCE')}</p>}
+        {value ? <ItemValueFields item={item} value={value} groups={groups} disabled={saving} /> : null}
+        {item ? null : <p className="text-sm text-muted-foreground">{t(`paySettings.items.form.next.${kind}`)}</p>}
       </form>
     </>
   );

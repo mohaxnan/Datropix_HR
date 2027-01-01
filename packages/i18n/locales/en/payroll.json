@@ -285,14 +285,17 @@
     "duplicate": "This value is already used.",
     "invalid": "This value isn't valid."
   },
+  "beforeJoining": "Days before joining: {{name}}",
   "line": {
+    "JOINER_DIFFERENCE_BASIC": "Days before joining: basic salary",
+    "JOINER_DIFFERENCE_ALLOWANCE": "Days before joining: allowances",
     "WORK_DAYS_ADDED": "Work days added",
     "WORK_DAYS_DEDUCTED": "Work days deducted",
     "CORRECTION_ADDED": "Correction of an earlier payslip",
     "CORRECTION_DEDUCTED": "Taken back: correction of an earlier payslip",
     "SALARY_HELD": "Held by court order",
-    "BASIC": "Basic salary",
-    "HOUSING": "Housing allowance",
+    "BASIC": "Basic Salary",
+    "HOUSING": "Housing",
     "OTHER": "Other allowances",
     "OVERTIME": "Overtime",
     "ABSENCE": "Absence",
@@ -301,11 +304,12 @@
     "LATE": "Late arrival",
     "EARLY_LEAVE": "Early leave",
     "SHORT_HOURS": "Short hours",
+    "MISSING_PUNCH": "Missing punch",
     "GOSI_EMPLOYEE": "GOSI (employee share)",
     "GOSI_EMPLOYER": "GOSI (employer share)",
     "ADDITION": "Addition",
     "DEDUCTION": "Deduction",
-    "TRANSPORT": "Transport allowance",
+    "TRANSPORT": "Transportation",
     "LOAN_INSTALLMENT": "Loan installment",
     "SALARY_ADVANCE": "Salary advance",
     "ADVANCE_RECOVERY": "Salary advance recovery",
@@ -353,7 +357,9 @@
     "added": "The allowance was added.",
     "removed": "The allowance was deleted.",
     "error": {
-      "toBeforeFrom": "The end date is before the start date."
+      "toBeforeFrom": "The end date is before the start date.",
+      "off": "“{{name}}” is off for your company, so it cannot be added for an employee until it is switched on.",
+      "offLink": "Open the allowances in “Pay components” to switch it on"
     }
   },
   "payslip": {
@@ -1534,6 +1540,7 @@
       "NOT_EMPLOYED": "Outside the employment",
       "NO_CONTRACT": "No contract covers the month",
       "ABSENCE": "Absence",
+      "MISSING_PUNCH": "Missing punch, day not worked",
       "UNPAID_LEAVE": "Unpaid leave",
       "SICK_LEAVE": "Sick leave"
     }
@@ -4262,8 +4269,8 @@
       "about": {
         "FIXED": "A permanent part of the wage protection system. The insurance wage is the basic salary with the housing allowance only.",
         "REMAINING": "By role or policy. They are part of the wage protection system and not of social insurance.",
-        "ADDITION": "Amounts written in the run for one employee or more, such as a bonus or a commission.",
-        "DEDUCTION": "Amounts written in the run for one employee or more, such as a bill or a traffic fine."
+        "ADDITION": "Based on performance, sales or special occasions.",
+        "DEDUCTION": "Individual or custom deductions, entered by hand."
       },
       "col": {
         "name": "Name",
@@ -4284,9 +4291,8 @@
       "editSetting": "Change the setting of “{{name}}”",
       "openPeople": "Open employees",
       "fromAttendance": "Based on attendance",
-      "fromAttendanceAdds": "What attendance adds to the wage.",
-      "fromAttendanceTakes": "What attendance, leave and violations take from the wage.",
-      "missingPunch": "Missing punch",
+      "fromAttendanceAdds": "Linked to the attendance of the employee or the hours worked.",
+      "fromAttendanceTakes": "Automatic deductions, by attendance.",
       "basis": {
         "OVERTIME": "Hourly wage plus a share of the basic hourly wage: from the employee's overtime policy, 50% at least",
         "UNPAID_LEAVE": "Day wage × days",
@@ -4294,6 +4300,7 @@
         "LATE": "Minute wage × minutes over the allowance",
         "EARLY_LEAVE": "Minute wage × minutes",
         "SHORT_HOURS": "Minute wage × minutes",
+        "MISSING_PUNCH": "Day wage × days",
         "ABSENCE": "Day wage × days",
         "DISCIPLINARY_DEDUCTION": "Table of violations and penalties",
         "FIXED_AMOUNT": "Fixed value",
@@ -4306,7 +4313,7 @@
         "OVERTIME": "Approved hours come in by themselves only when the run takes attendance from the confirmed sheet. Otherwise the hours are written in the run by hand.",
         "UNPAID_LEAVE": "Days of leave without pay.",
         "SICK_LEAVE_REDUCED": "Days of sick leave that are not paid in full.",
-        "MISSING_PUNCH": "The day counts as attended and nothing is deducted for it.",
+        "MISSING_PUNCH": "A day with only a check-in or only a check-out, settled on the attendance sheet as not worked. Until it is settled so, it counts as attended and nothing is deducted.",
         "LATE": "Minutes after the start of work, over the allowance of the month.",
         "EARLY_LEAVE": "Minutes of leaving before the end of work.",
         "SHORT_HOURS": "What is missing of the hours due that day.",
@@ -4328,12 +4335,14 @@
         "LATE": "Late minutes over the allowance of the month are deducted.",
         "EARLY_LEAVE": "Minutes of early leave on the confirmed attendance sheet are deducted.",
         "SHORT_HOURS": "Minutes of short hours on the confirmed attendance sheet are deducted.",
-        "everyone": "It holds for all employees and every pay group.",
+        "MISSING_PUNCH": "The wage of the day is deducted for each missing punch settled as not worked on the confirmed attendance sheet.",
+        "everyone": "It holds for all employees, but not for a pay group that is turned on or off on its own.",
         "offEffect": {
           "sheet": "The deduction stops for every month whose sheet is not confirmed yet.",
           "live": "The deduction stops in every run that is not locked.",
           "nothing": "It is not deducted now, so nobody's pay changes.",
-          "depends": "The deduction stops. From when depends on where the run takes attendance from, and that setting is not shown to you:"
+          "depends": "The deduction stops. From when depends on where the run takes attendance from, and that setting is not shown to you:",
+          "stays": "The deduction stops. What attendance recorded stays on the sheet, and nothing is taken from the wage for it."
         },
         "reach": {
           "sheet": "A month whose sheet is confirmed keeps the rule it was confirmed with, and calculating the run again changes nothing. To change it, open the sheet again and confirm it anew, as long as the run was not sent.",
@@ -4342,8 +4351,16 @@
           "ifSheet": "From the confirmed sheet:",
           "ifLive": "From attendance at the time of calculation:",
           "ifNone": "Attendance does not affect the wage: nothing is deducted.",
-          "ifOther": "In any other case: nothing is deducted for it."
-        }
+          "ifOther": "In any other case: nothing is deducted for it.",
+          "runs": "Calculated runs that are not sent yet have to be calculated again. A run that was sent or locked before keeps what it was calculated with."
+        },
+        "ABSENCE": "Days of absence are deducted.",
+        "onlyGroup": "It holds for the pay group “{{group}}” alone, and no longer changes when the setting of the company does.",
+        "onlyGroupSheet": "It also holds for a month whose sheet is confirmed.",
+        "asCompanySheet": "A month whose sheet is confirmed takes the rule it was confirmed with, which may differ from the setting of the company today.",
+        "asCompanyOn": "The pay group “{{group}}” follows the setting of the company, which is on now, and changes with it.",
+        "asCompanyOff": "The pay group “{{group}}” follows the setting of the company, which is off now, and changes with it.",
+        "asCompanyUnknown": "The pay group “{{group}}” follows the setting of the company and changes with it. That setting cannot be read right now, so it may be on or off."
       },
       "save": {
         "stale": "Nothing was saved. Someone else changed these before you: {{names}}. Their new values are shown now, and what you typed in the others is kept. Check them, then save.",
@@ -4374,8 +4391,8 @@
       "form": {
         "add": {
           "ALLOWANCE": "Add new allowance",
-          "ADDITION": "Add a variable addition",
-          "DEDUCTION": "Add a variable deduction"
+          "ADDITION": "Variable additions",
+          "DEDUCTION": "Deductions"
         },
         "edit": "Edit “{{name}}”",
         "save": "Save",
@@ -4392,7 +4409,7 @@
         "descriptionLong": "The description is too long. Write 500 characters at most.",
         "basisMissing": "Choose what allows this deduction. The Labor Law allows no deduction from a wage without a basis.",
         "readyName": "This is a ready name for every company, so it is not changed. You can change its description.",
-        "contractName": "This item belongs to the contract of the employee, so its name is not changed here and it is not turned off.",
+        "contractName": "This item belongs to the contract of the employee, so its name is not changed here and it is not turned off. You can change its description.",
         "takenOff": "The other item with this name is not active. If you mean that one, turn it on in the list.",
         "takenJoined": "This name was joined into another one before, so it is not used again.",
         "renameEffect": "A new name changes no amount. It shows in runs that are not sent yet; a calculated one has to be calculated again. Runs that were sent or locked, and their payslips, keep the old name.",
@@ -4402,23 +4419,57 @@
           "DEDUCTION": "Adding it deducts from nobody. The name is offered when you add a deduction in a run."
         },
         "differs": "“{{name}}” is in the list now, but not as you wrote it here: {{fields}}. Press “Save” to save what you wrote.",
-        "details": "Allowance details",
-        "sendAllowance": "Submit",
-        "saveAllowance": "Save changes",
-        "exampleAr": "مثال: الزي أو الإنترنت",
-        "exampleEn": "e.g. Uniform, Internet",
         "nameAr": "Name (Arabic)",
         "nameEn": "Name (English)",
-        "editAllowance": "Edit allowance",
         "editNamed": "Edit {{name}}",
-        "back": "Back to the allowances",
         "cancel": "Cancel",
         "saving": "Saving…",
-        "leave": "If you leave now, what you changed in this allowance is lost.",
-        "notHere": "There is no allowance at this address that can be changed. It may have been deleted or joined into another one.",
         "summary": "Check the marked fields before saving.",
-        "stillSaving": "Wait until the save is done. Then the list of allowances opens; if it fails, what you typed is still here.",
-        "addAgain": "What you typed is still here: press “Submit” to add it again."
+        "addAgain": "What you typed is still here: press “Submit” to add it again.",
+        "details": {
+          "ALLOWANCE": "Allowance details",
+          "ADDITION": "Variable addition details",
+          "DEDUCTION": "Deduction details"
+        },
+        "editOne": {
+          "ALLOWANCE": "Edit allowance",
+          "ADDITION": "Edit variable addition",
+          "DEDUCTION": "Edit deduction"
+        },
+        "back": {
+          "ALLOWANCE": "Back to the allowances",
+          "ADDITION": "Back to variable pay",
+          "DEDUCTION": "Back to the deductions"
+        },
+        "leave": {
+          "ALLOWANCE": "If you leave now, what you changed in this allowance is lost.",
+          "ADDITION": "If you leave now, what you changed in this addition is lost.",
+          "DEDUCTION": "If you leave now, what you changed in this deduction is lost."
+        },
+        "notHere": {
+          "ALLOWANCE": "There is no allowance at this address that can be changed. It may have been deleted or joined into another one.",
+          "ADDITION": "There is no addition at this address that can be changed. It may have been deleted or joined into another one.",
+          "DEDUCTION": "There is no deduction at this address that can be changed. It may have been deleted or joined into another one."
+        },
+        "stillSaving": {
+          "ALLOWANCE": "Wait until the save is done. Then the list of allowances opens; if it fails, what you typed is still here.",
+          "ADDITION": "Wait until the save is done. Then the list opens; if it fails, what you typed is still here.",
+          "DEDUCTION": "Wait until the save is done. Then the list opens; if it fails, what you typed is still here."
+        },
+        "exampleAr": {
+          "ALLOWANCE": "مثال: الزي أو الإنترنت",
+          "ADDITION": "Enter the name in Arabic",
+          "DEDUCTION": "Asset damage"
+        },
+        "exampleEn": {
+          "ALLOWANCE": "e.g. Uniform, Internet",
+          "ADDITION": "Enter the name in English",
+          "DEDUCTION": "Asset damage"
+        },
+        "send": "Submit",
+        "saveChanges": "Save changes",
+        "differsForm": "“{{name}}” is in the list now, but not as you wrote it here: {{fields}}. Press “Save changes” to save what you wrote.",
+        "descriptionReady": "Left empty, our ready description is shown: {{text}}"
       },
       "switch": {
         "offAllowance": "It is no longer offered, and not accepted for one more employee.",
@@ -4468,7 +4519,10 @@
         "halfNew": "“{{name}}” is in the list now with a fixed value; its formula was not saved.",
         "half": "A part of what you changed in “{{name}}” was saved, but not all of the way of working out.",
         "again": "Calculate the run again before you send it: {{months}}.",
-        "againHousing": "Calculated runs that the change reaches and that are not sent yet have to be calculated again."
+        "againHousing": "Calculated runs that the change reaches and that are not sent yet have to be calculated again.",
+        "unknown": "No answer came from the server, so we do not know whether the way of working out “{{name}}” was saved. Open it and check.",
+        "unknownNew": "“{{name}}” is in the list now, but no answer came from the server, so we do not know whether its formula was saved. Open it and check.",
+        "unknownHalf": "A part of what you changed in “{{name}}” was saved. No answer came for the rest, so we do not know whether all of the way of working out was saved. Open it and check."
       },
       "value": {
         "title": "Allowance value",
@@ -4493,7 +4547,7 @@
         "formulaAbout": "The formula is used for every employee who has this allowance in his pay details. Nobody else is paid anything by it.",
         "housing": {
           "about": "The amount of the housing allowance is written in the contract of each employee. Choose here how what is paid of it each month is worked out.",
-          "fixed": "The amount written in the contract of each employee is paid.",
+          "fixed": "The amount written in the contract of each employee is paid by his days in the month. The ready formula gives exactly the same: to go back to it after another way was saved, choose “Fixed value”.",
           "companyFixed": "The company pays the amount written in the contract of each employee.",
           "least": "Never less than the housing allowance of the contract is paid: when the formula gives less, the amount of the contract is paid. Who has no housing allowance in his contract is paid nothing by it. When the formula cannot be worked out for an employee or gives less than zero, the run cannot be sent until that is corrected.",
           "insurance": "Social insurance is worked out on the amount written in the contract, not on the result of the formula."
@@ -4505,7 +4559,45 @@
         "notSaved": "The way of working out is not saved so far. Try again.",
         "unknown": "No answer came from the server, so we do not know whether the way of working out was saved. Try again: saving twice does no harm.",
         "companySaved": "This is what is saved for the company now. What you changed for the whole company is not saved yet.",
-        "writeOwn": "Remove it and write another"
+        "writeOwn": "Remove it and write another",
+        "descriptionSaved": "The description of “{{name}}” was saved."
+      },
+      "useLocked": "Use “{{name}}”, cannot be turned off",
+      "openPolicy": "Overtime policy",
+      "hours": "How an hour is counted",
+      "policyBy": "The overtime policy is changed by whoever manages attendance in your company.",
+      "amount": {
+        "title": "Deduction amount",
+        "about": "Choose what a day or an hour is worked out from. Only that is written here; the rest of the formula is fixed and shown in the final sentence.",
+        "most": "Never more is deducted than the same days or minutes at the full wage. When the formula gives more, that limit is deducted.",
+        "group": "Pay group",
+        "groupHint": "Choose a group to see what holds for it and to change it for that group alone. What is not set for the group follows the company.",
+        "forGroup": "Holds for the pay group: {{name}}",
+        "forCompany": "Holds for the whole company, but not for a pay group with a setting of its own.",
+        "unknownGroup": "Unknown group",
+        "own": "Set for this group",
+        "asCompany": "As the company",
+        "ownSwitch": "Turned on or off for this group",
+        "take": "Deduction",
+        "takes": {
+          "AS_COMPANY": "As the company",
+          "ON": "On",
+          "OFF": "Off"
+        },
+        "listOfCompany": "This list is the same for every pay group.",
+        "failed": "How these deductions are worked out could not be read.",
+        "rules": "Attendance",
+        "rulesAbout": "When this is deducted and what is allowed is set in the attendance settings.",
+        "rulesLink": "The attendance settings of this deduction",
+        "gone": "The pay group is not there any more, so nothing was saved.",
+        "stale": "Nothing was saved, because someone else changed this deduction before you. Saved now: {{now}}. What you changed is still here: check it, then save if you still want it.",
+        "fixedName": "This name is the same for every company, so it is not changed.",
+        "staleOwn": "This try was not saved. Your earlier try had no answer, so what is saved may be that one. Saved now: {{now}}. What you chose is still here: check it, then save if you still want it.",
+        "notHere": "The pay group in the link is not there or is no longer active. Shown now is what holds for the company.",
+        "groupsLoading": "Loading the pay groups…",
+        "badBase": "The change was not saved, because the stored formula of this deduction is no longer accepted. Correct it in its form, then try again.",
+        "openForm": "Open the form of “{{name}}”",
+        "onByCompany": "A pay group cannot turn this on by itself, because the attendance sheet counts minutes by the company's setting. If the company deducts it, \"As the company\" deducts it here too."
       }
     },
     "loans": {
@@ -4677,6 +4769,110 @@
         "save": "Save",
         "saved": "The ticket cost is saved: {{name}}.",
         "invalid": "Write an amount in SAR from 0 to 10,000,000, with two decimals at most."
+      },
+      "trip": {
+        "title": "Business trip",
+        "about": "What a trip policy sets: accommodation, transport and food, by city.",
+        "later": "These policies are only saved for now; paying trips in the run comes later.",
+        "policies": "Business trip policies",
+        "add": "Add a new policy",
+        "none": "There are no business trip policies yet.",
+        "noPlaces": "This policy has no destinations.",
+        "facts": "{{stay}} · Employees: {{n}}",
+        "stay": {
+          "PER_DAY": "Stay counted by day",
+          "PER_NIGHT": "Stay counted by night"
+        },
+        "edit": "Edit",
+        "editOf": "Edit the policy: {{name}}",
+        "delete": "Delete",
+        "deleteOf": "Delete the policy: {{name}}",
+        "deleteTitle": "Delete the policy \"{{name}}\"?",
+        "deleteAbout": "The policy is deleted with its destinations and cannot be restored. Employees left without a policy: {{n}}.",
+        "deleteStale": "Somebody else changed this policy before you. What you see now is the latest; press \"Delete\" again if you still want to delete it.",
+        "deleted": "The policy is deleted: {{name}}.",
+        "saved": "The policy is saved: {{name}}.",
+        "placesOf": "Destinations of the policy: {{name}}",
+        "addTitle": "Add a business trip policy",
+        "editTitle": "Edit a business trip policy",
+        "name": "Policy name",
+        "nameTaken": "There is a policy with this name.",
+        "basis": "How the stay is counted",
+        "basisOf": {
+          "PER_DAY": "By day",
+          "PER_NIGHT": "By night"
+        },
+        "basisAbout": {
+          "PER_DAY": "Every day of the trip counts: a trip of 3 days counts 3.",
+          "PER_NIGHT": "One day less than the trip counts: a trip of 3 days counts 2."
+        },
+        "people": "Employees",
+        "peopleCount": "Employees: {{n}}",
+        "nobody": "You have not chosen anybody yet.",
+        "choosePeople": "Choose the employees",
+        "places": "Destinations",
+        "addPlace": "Add a destination",
+        "newPlace": "New destination",
+        "removePlace": "Delete the destination: {{city}}",
+        "placeNamed": "destination {{city}}",
+        "place": {
+          "city": "City name",
+          "cityChoice": "City",
+          "days": "Travel days",
+          "daysWrong": "Write a whole number from 0 to {{max}}.",
+          "accommodation": "Accommodation",
+          "transport": "Transport",
+          "food": "Food",
+          "total": "Total",
+          "accommodationSar": "Accommodation (SAR)",
+          "transportSar": "Transport (SAR)",
+          "foodSar": "Food (SAR)",
+          "totalAbout": "The total is the three amounts added, whatever the number of days."
+        },
+        "dayCount_one": "{{n}} day",
+        "dayCount_other": "{{n}} days",
+        "city": {
+          "choose": "Choose the city",
+          "loading": "Loading the cities…",
+          "failed": "The cities could not be loaded.",
+          "add": "Add a new city",
+          "title": "Add a city",
+          "about": "The city stays in the list of the company for all policies.",
+          "name": "City name",
+          "used": "This city is already a destination of the policy."
+        },
+        "pick": {
+          "about": "An employee has one policy. For those who have another one its name is shown, and they cannot be chosen.",
+          "filter": "Filter",
+          "filterOn": "Filter ({{n}})",
+          "all": "All",
+          "clear": "Clear the filter",
+          "work_locations": "Work location",
+          "org_units": "Department",
+          "grades": "Grade",
+          "positions": "Job title",
+          "legal_entities": "Legal entity",
+          "job": "Job title",
+          "other": "Has another policy: {{policy}}",
+          "left": "Left the company",
+          "nobody": "There is no active employee.",
+          "use": "Use this choice"
+        },
+        "refused": {
+          "other": "The policy was not saved, because these have another policy:",
+          "gone": "The policy was not saved, because these are no longer active employees:",
+          "where": "{{name}}: in the policy \"{{policy}}\"",
+          "takeOut": "Take them out of this policy"
+        },
+        "stale": "Somebody else changed this policy before you: {{names}}. The values he changed are shown now, and the rest of what you typed stayed. Check them, then save.",
+        "gone": "Somebody else deleted this policy. What you typed is still here; saving adds a new policy.",
+        "wait": "The policy is being saved. Wait until it is done.",
+        "send": "Send",
+        "nameHint": "The name in English",
+        "exists": "There is now a policy named \"{{name}}\" with other values than you typed: somebody else added it, or your earlier try saved it. Nothing in it was changed. Open it, or give your policy another name.",
+        "openThere": "Open that policy instead of what you typed",
+        "openFailed": "The policy could not be opened. Try again.",
+        "openGone": "Somebody else deleted this policy."
       }
     }
   },
@@ -4808,7 +5004,8 @@
     "line": {
       "title": "Worked out by the formula",
       "values": "The values used",
-      "raised": "The formula gave less than the housing allowance of the contract for the days of this month, so the amount of the contract was paid:"
+      "raised": "The formula gave less than the housing allowance of the contract for the days of this month, so the amount of the contract was paid:",
+      "lowered": "The formula gave more than the law allows for the same days or minutes, so the most it allows was deducted:"
     },
     "function": {
       "IF": "IF",
@@ -4861,6 +5058,19 @@
       "RESULT_NOT_NUMBER": "The result of a formula must be a number.",
       "CIRCLE": "The pay items use each other in a circle, so they cannot be worked out."
     },
-    "circleInGroup": "In the pay group “{{group}}” the formulas use each other in a circle, so they cannot be worked out: {{names}}. Take one of these items out of the formula, or change the formula of the group."
+    "circleInGroup": "In the pay group “{{group}}” the formulas use each other in a circle, so they cannot be worked out: {{names}}. Take one of these items out of the formula, or change the formula of the group.",
+    "frame": {
+      "DAYS_IN_MONTH": "Days of the month",
+      "HOURS_IN_DAY": "Hours of a day",
+      "HOURS": "Number of hours",
+      "DAYS": "Number of days",
+      "VALUE": "Value",
+      "MULTIPLIER": "Multiplier"
+    }
+  },
+  "oldLine": {
+    "BASIC": "Basic salary",
+    "HOUSING": "Housing allowance",
+    "TRANSPORT": "Transport allowance"
   }
 }

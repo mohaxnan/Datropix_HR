@@ -763,7 +763,8 @@ async fn formulas_beside_absence_leave_and_a_part_month() {
     for (who, before) in everybody.into_iter().zip(&plain) {
         let now = payslip_of(&w, run, who).await;
         let wages = now.facts.employment.as_ref().unwrap();
-        let rates = now.facts.attendance.as_ref().unwrap().rates.unwrap();
+        let attendance = now.facts.attendance.as_ref().unwrap();
+        let rates = attendance.rates.as_ref().unwrap();
         assert_eq!(rates.days_wage, wages.days_wage);
         assert_eq!(
             wages.monthly_wage,
@@ -786,5 +787,83 @@ async fn formulas_beside_absence_leave_and_a_part_month() {
     for (who, before) in everybody.into_iter().zip(&plain) {
         assert_eq!(payslip_of(&w, run, who).await.lines, before.lines);
     }
+    w.db.drop_database().await;
+}
+
+/// T-0280 S3d: absence switched off for the company and lateness for the pay group. What attendance found stays on the payslip,
+/// no line takes it; everybody else is paid as before. A base is used for what attendance counts, too.
+#[tokio::test]
+async fn a_switched_off_deduction_is_found_and_not_taken() {
+    use payroll::attendance_items::{self, AttendanceItemInput};
+    let w = world().await;
+    let absent = employee(&w, "E1", None).await;
+    let late = employee(&w, "E2", Some(((9, 0), (16, 0)))).await;
+    let on_time = employee(&w, "E3", Some(((8, 0), (16, 0)))).await;
+    let run = calculated(&w).await;
+    let before = [
+        payslip_of(&w, run, absent).await,
+        payslip_of(&w, run, late).await,
+        payslip_of(&w, run, on_time).await,
+    ];
+    let amount = |slip: &Payslip, code: &str| {
+        let line = slip.lines.iter().find(|l| l.code == code);
+        line.map(|l| l.amount)
+    };
+    // An hour of eight: 43 333.33 / 8.
+    assert_eq!(amount(&before[0], "ABSENCE"), Some(DAY));
+    assert_eq!(amount(&before[1], "LATE"), Some(5_417));
+
+    let who = caller(&w.hr);
+    let groups = payroll::pay_groups::list(&w.module, &who, None)
+        .await
+        .unwrap();
+    let group = groups.items[0].id;
+    let set = async |code: &str, scope, version, enabled, base: Option<&str>| {
+        let input = AttendanceItemInput {
+            expected_version: version,
+            enabled,
+            base: base.map(|key| {
+                serde_json::from_value(json!([{"type": "VARIABLE", "key": key}])).unwrap()
+            }),
+        };
+        let meta = RequestMeta::default();
+        attendance_items::set(&w.module, &who, &meta, code, scope, &input).await
+    };
+    // Basic 10 000.00 instead of 13 000.00.
+    for code in ["ABSENCE", "LATE"] {
+        set(code, None, 0, None, Some("BASIC_SALARY"))
+            .await
+            .unwrap();
+    }
+    recalculate(&w, run).await;
+    let now = payslip_of(&w, run, absent).await;
+    assert_eq!(amount(&now, "ABSENCE"), Some(33_333));
+    let now = payslip_of(&w, run, late).await;
+    assert_eq!(amount(&now, "LATE"), Some(4_167));
+
+    let off = set("ABSENCE", None, 1, Some(false), None).await.unwrap();
+    assert!(!off.enabled && !off.enabled_inherited && off.base_inherited);
+    let off = set("LATE", Some(group), 0, Some(false), None)
+        .await
+        .unwrap();
+    assert!(!off.enabled && off.may_switch && !off.may_switch_on);
+    recalculate(&w, run).await;
+    let now = payslip_of(&w, run, absent).await;
+    assert_eq!(amount(&now, "ABSENCE"), None);
+    assert_eq!(now.facts.absent_days, 1);
+    assert_eq!(net(&now), net(&before[0]) + DAY);
+    let now = payslip_of(&w, run, late).await;
+    assert_eq!(amount(&now, "LATE"), None);
+    assert_eq!(now.facts.late_minutes, 60);
+    assert_eq!(net(&now), net(&before[1]) + 5_417);
+    assert_eq!(payslip_of(&w, run, on_time).await.lines, before[2].lines);
+
+    // The group takes absence although the company does not.
+    set("ABSENCE", Some(group), 0, Some(true), None)
+        .await
+        .unwrap();
+    recalculate(&w, run).await;
+    let now = payslip_of(&w, run, absent).await;
+    assert_eq!(amount(&now, "ABSENCE"), Some(DAY));
     w.db.drop_database().await;
 }

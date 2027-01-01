@@ -21,6 +21,7 @@ import {
   isConfirmationOutdated,
   isCustodyOutstanding,
   settlementActions,
+  wageRefusal,
 } from './eosModel';
 import type { Settlement, SettlementDocument, TerminationType } from './eosTypes';
 import { EosBreakdown, SettlementStatusBadge, useServiceText } from './eosUi';
@@ -67,6 +68,7 @@ function SettlementView({
   const [custodyBlocked, setCustodyBlocked] = useState(false);
   const [confirmationOutdated, setConfirmationOutdated] = useState(false);
   const [loanBlocked, setLoanBlocked] = useState(false);
+  const [wageBlocked, setWageBlocked] = useState<ReturnType<typeof wageRefusal>>(null);
   const custodyHeading = useRef<HTMLHeadingElement | null>(null);
   // The exit lines (T-0152 S2): why sending stopped, a change not saved yet, and what the last save changed.
   const [exitBlocked, setExitBlocked] = useState<'unsaved' | 'bothRefused' | null>(null);
@@ -116,6 +118,7 @@ function SettlementView({
     setCustodyBlocked(false);
     setConfirmationOutdated(false);
     setLoanBlocked(false);
+    setWageBlocked(null);
     const outcome = await callApi(() => eosApi.submit(client, s.id));
     if (outcome.ok) {
       setBusy(false);
@@ -135,6 +138,11 @@ function SettlementView({
     setBusy(false);
     if (isConfirmationOutdated(outcome.failure)) {
       setConfirmationOutdated(true);
+      return;
+    }
+    const wage = wageRefusal(outcome.failure);
+    if (wage) {
+      setWageBlocked(wage);
       return;
     }
     if (isLoanPayoutInPayroll(outcome.failure)) {
@@ -196,6 +204,11 @@ function SettlementView({
         {confirmationOutdated ? (
           <InlineMessage tone="danger" role="alert">
             {t('detail.confirmationOutdated')}
+          </InlineMessage>
+        ) : null}
+        {wageBlocked ? (
+          <InlineMessage tone="danger" role="alert">
+            {t(`detail.wageRefused.${wageBlocked}`)}
           </InlineMessage>
         ) : null}
         {loanBlocked ? (
@@ -358,6 +371,7 @@ function SettlementView({
             setExitBlocked(null);
             setExitNotice(null);
             setNotice(t('detail.recalculated'));
+            setWageBlocked(null);
             if (confirmationOutdated) {
               // The new amounts are confirmed next: take HR there.
               setConfirmationOutdated(false);

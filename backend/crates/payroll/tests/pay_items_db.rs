@@ -143,10 +143,10 @@ async fn a_new_company_finds_the_contract_and_the_ready_items() {
         found,
         [
             ("BASIC".to_owned(), contract, fixed, 0),
-            ("HOUSING".to_owned(), contract, fixed, 0),
-            ("OTHER".to_owned(), contract, remaining, 0),
             ("TRANSPORT".to_owned(), ready, fixed, 0),
+            ("HOUSING".to_owned(), contract, fixed, 0),
             ("COMMISSION_ALLOWANCE".to_owned(), ready, fixed, 0),
+            ("OTHER".to_owned(), contract, remaining, 0),
             ("PAY_READY_REMOTE_WORK".to_owned(), ready, remaining, 0),
             ("PAY_READY_MOBILE".to_owned(), ready, remaining, 0),
             ("PAY_READY_FOOD".to_owned(), ready, remaining, 0),
@@ -168,6 +168,22 @@ async fn a_new_company_finds_the_contract_and_the_ready_items() {
         give(&w, w.people[0], "بدل نقل", 1_000).await.unwrap().code,
         "TRANSPORT"
     );
+    // Commission is off until the company switches it on; the others are on, with a description of ours.
+    for item in items(&w, Allowance).await {
+        let off = item.code == "COMMISSION_ALLOWANCE";
+        assert_eq!(item.stopped_at.is_some(), off, "{}", item.code);
+        let described = !["BASIC", "OTHER"].contains(&item.code.as_str());
+        assert_eq!(item.ready_description_ar.is_some(), described);
+        assert_eq!(item.ready_description_en.is_some(), described);
+        assert_eq!(item.description, None);
+    }
+    refused(
+        give(&w, w.people[0], "العمولة", 1_000).await,
+        ErrorCode::ValidationFailed,
+        "name_ar",
+        "NAME_STOPPED",
+    );
+    w.commission_on().await;
     assert_eq!(
         give(&w, w.people[0], "العمولة", 1_000).await.unwrap().code,
         "COMMISSION_ALLOWANCE"
@@ -194,6 +210,7 @@ async fn a_new_company_finds_the_contract_and_the_ready_items() {
 async fn the_first_use_of_a_ready_allowance_keeps_its_names() {
     let w = world().await;
     let who = w.people[0];
+    w.commission_on().await;
     let input = PayComponentInput {
         code: None,
         name_ar: "العمولة".into(),
@@ -244,6 +261,97 @@ async fn the_first_use_of_a_ready_allowance_keeps_its_names() {
         );
         assert_eq!((item.use_count, item.source), (1, PayItemSource::Ready));
     }
+    w.db.drop_database().await;
+}
+
+/// s3w-7: who types the name transport had in earlier releases means the same allowance, also when somebody has it already.
+#[tokio::test]
+async fn the_older_name_of_transport_makes_no_second_allowance() {
+    let w = world().await;
+    for (who, name) in [(0, "بدل النقل"), (1, "بدل نقل"), (2, "بدل المواصلات")]
+    {
+        let given = give(&w, w.people[who], name, 1_000).await.unwrap();
+        assert_eq!(
+            (
+                given.code.as_str(),
+                given.name_ar.as_str(),
+                given.name_en.as_str()
+            ),
+            ("TRANSPORT", "بدل مواصلات", "Transportation")
+        );
+    }
+    refused(
+        create(&w, &new_item(Allowance, "بدل النقل")).await,
+        ErrorCode::Conflict,
+        "name_ar",
+        "NAME_TAKEN",
+    );
+    w.db.drop_database().await;
+}
+
+/// s3w-10: the company describes housing; nothing else of it changes here, another company does not see it, and no run has to
+/// be calculated again.
+#[tokio::test]
+async fn housing_has_a_description_of_the_company() {
+    let w = world().await;
+    let group = w.default_group().await;
+    let run = w.open(group, "2027-01").await;
+    let before = w.calculate(run).await;
+    let housing = read(&w, Allowance, "HOUSING").await;
+    let words = |text: &str| PayItemPatch {
+        // What a page sends that saves every field.
+        name_ar: Some(housing.name_ar.clone()),
+        name_en: housing.name_en.clone(),
+        description: Some(text.into()),
+        stopped: Some(false),
+        ..Default::default()
+    };
+    let now = change(&w, &housing, words(" وصف تجريبي ")).await.unwrap();
+    assert_eq!(
+        (now.description.as_deref(), now.version),
+        (Some("وصف تجريبي"), 1)
+    );
+    assert_eq!(read(&w, Allowance, "HOUSING").await, now);
+    let by = caller(&w.hr);
+    let stale = words("آخر");
+    refused(
+        pay_items::update(&w.module, &by, &meta(), Allowance, "HOUSING", &stale).await,
+        ErrorCode::Conflict,
+        "expected_version",
+        "STALE_VERSION",
+    );
+    for patch in [rename("سكن"), off(true)] {
+        refused(
+            change(&w, &now, patch).await,
+            ErrorCode::Conflict,
+            "code",
+            "CONTRACT_ITEM",
+        );
+    }
+    let after = w.run(run).await;
+    assert!(!after.needs_recalculation);
+    assert_eq!(after.net_total, before.net_total);
+
+    let other = access::testing::tenant_with_roles(
+        w.db.migrator(),
+        w.db.app_user(),
+        &group_world::REGISTRY,
+    )
+    .await;
+    let mut tx = w.db.app_user().begin_tenant(&other).await.unwrap();
+    let seen: i64 = sqlx::query_scalar("SELECT count(description) FROM payroll_item_settings")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(seen, 0);
+    let moved = sqlx::query("UPDATE payroll_item_settings SET description = 'x'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(moved.rows_affected(), 0);
+    drop(tx);
+    let gone = change(&w, &now, words("")).await.unwrap();
+    assert_eq!((gone.description, gone.version), (None, 2));
     w.db.drop_database().await;
 }
 
@@ -917,11 +1025,10 @@ async fn two_people_rights_audit_and_another_company() {
         .await
         .unwrap()
         .items;
-    assert!(
-        theirs.iter().all(|i| i.source != PayItemSource::Company
+    assert!(theirs.iter().all(|i| i.source != PayItemSource::Company
             && i.version == 0
-            && i.stopped_at.is_none())
-    );
+            // As every new company finds it.
+            && i.stopped_at.is_some() == (i.code == "COMMISSION_ALLOWANCE")));
     let answer =
         pay_items::update(&w.module, &stranger, &meta(), Deduction, &made.code, &patch).await;
     assert_eq!(answer.unwrap_err().code, ErrorCode::NotFound);

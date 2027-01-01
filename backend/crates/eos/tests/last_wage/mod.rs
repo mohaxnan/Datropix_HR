@@ -138,7 +138,7 @@ async fn every_allowance_valid_on_the_last_day_counts_once() {
             let parts = settlement.wage_parts.as_ref().unwrap();
             assert_eq!(parts[0].name_ar, None);
             // The name the company's list has for it now.
-            assert_eq!(parts[3].name_en.as_deref(), Some("Transport allowance"));
+            assert_eq!(parts[3].name_en.as_deref(), Some("Transportation"));
         }
     }
     w.db.drop_database().await;

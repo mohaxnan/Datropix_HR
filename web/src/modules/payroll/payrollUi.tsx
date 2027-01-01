@@ -77,6 +77,8 @@ export interface NamedLine {
   code: string;
   name_ar?: string | null;
   name_en?: string | null;
+  /** Of the days before joining: of which allowance. */
+  of_code?: string | null;
 }
 
 /**
@@ -84,20 +86,30 @@ export interface NamedLine {
  * English name the Arabic one is shown everywhere. Any other line is a code, named from the one
  * shared list (payrollModel `isKnownLineCode`): system lines, loans and penalties, the one-off entry
  * types. Any other code (a company component, an older free entry code) shows readable, `_` as a
- * space. `names` = the company's own names that came with ONE payslip or with the run's columns.
+ * space. `names` = the company's own names that came with ONE payslip or with the run's columns. `facts` = of ONE payslip: what
+ * it froze of the names, and whether it is from before three of ours changed (T-0280 S3c). It keeps what its PDF says.
  */
-export function useLineLabel(names: readonly Payslip['component_names'][number][] = []) {
+export function useLineLabel(names: readonly Payslip['component_names'][number][] = [], facts?: Pick<Payslip['facts'], 'words' | 'component_names'>) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
-  return (line: string | NamedLine) => {
-    const { code, name_ar, name_en }: NamedLine = typeof line === 'string' ? { code: line } : line;
+  const labelOf = (line: string | NamedLine): string => {
+    const { code, name_ar, name_en, of_code }: NamedLine = typeof line === 'string' ? { code: line } : line;
     if (name_ar) return pick(name_ar, name_en ?? '');
+    // With the name that allowance has on this payslip, as its PDF.
+    if (code === 'JOINER_DIFFERENCE_ALLOWANCE' && of_code) return t('beforeJoining', { name: labelOf(of_code) });
+    const frozen = facts?.component_names?.find((name) => name.code === code);
+    if (frozen) return pick(frozen.name_ar, frozen.name_en);
+    if (facts && (facts.words ?? 0) < 2 && isRenamedLine(code)) return t(`oldLine.${code}`);
     const own = names.find((name) => name.code === code);
     // An ordinary allowance of the company that also has a name here: the company's own name goes first.
     if (isKnownLineCode(code) && !(own && code === 'TRANSPORT')) return t(`line.${code}`);
     return own ? pick(own.name_ar, own.name_en) : readableCode(code);
   };
+  return labelOf;
 }
+
+/** What payslips calculated before T-0280 S3c call by another name (server: `payslip_pdf::OLD_NAMES`). */
+const isRenamedLine = (code: string): code is 'BASIC' | 'HOUSING' | 'TRANSPORT' => ['BASIC', 'HOUSING', 'TRANSPORT'].includes(code);
 
 type Translate = ReturnType<typeof usePayrollTranslation>['t'];
 
