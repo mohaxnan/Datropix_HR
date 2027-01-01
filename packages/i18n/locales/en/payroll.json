@@ -301,6 +301,7 @@
     "LATE": "Late arrival",
     "EARLY_LEAVE": "Early leave",
     "SHORT_HOURS": "Short hours",
+    "MISSING_PUNCH": "Missing punch",
     "GOSI_EMPLOYEE": "GOSI (employee share)",
     "GOSI_EMPLOYER": "GOSI (employer share)",
     "ADDITION": "Addition",
@@ -1534,6 +1535,7 @@
       "NOT_EMPLOYED": "Outside the employment",
       "NO_CONTRACT": "No contract covers the month",
       "ABSENCE": "Absence",
+      "MISSING_PUNCH": "Missing punch (not worked)",
       "UNPAID_LEAVE": "Unpaid leave",
       "SICK_LEAVE": "Sick leave"
     }

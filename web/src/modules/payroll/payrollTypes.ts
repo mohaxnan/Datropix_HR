@@ -247,7 +247,7 @@ export type CarriedLine = Schemas['CarriedLine'];
 export type CarryReason = Schemas['CarryReason'];
 
 /** Why days of the month are not paid, or not in full (T-0198d). */
-export type UnpaidReason = 'JOINED' | 'LEFT' | 'NOT_EMPLOYED' | 'NO_CONTRACT' | 'ABSENCE' | 'UNPAID_LEAVE' | 'SICK_LEAVE';
+export type UnpaidReason = 'JOINED' | 'LEFT' | 'NOT_EMPLOYED' | 'NO_CONTRACT' | 'ABSENCE' | 'MISSING_PUNCH' | 'UNPAID_LEAVE' | 'SICK_LEAVE';
 
 export interface UnpaidDays {
   reason: UnpaidReason;

@@ -12,6 +12,7 @@ const BY_CODE: Readonly<Record<string, LineSource>> = {
   LATE: 'attendance',
   EARLY_LEAVE: 'attendance',
   SHORT_HOURS: 'attendance',
+  MISSING_PUNCH: 'attendance',
   UNPAID_LEAVE: 'leave',
   SICK_LEAVE_REDUCED: 'leave',
   LOAN_INSTALLMENT: 'loan',

@@ -847,7 +847,7 @@ async fn a_switched_off_deduction_is_found_and_not_taken() {
     let off = set("LATE", Some(group), 0, Some(false), None)
         .await
         .unwrap();
-    assert!(!off.enabled && off.may_switch);
+    assert!(!off.enabled && off.may_switch && !off.may_switch_on);
     recalculate(&w, run).await;
     let now = payslip_of(&w, run, absent).await;
     assert_eq!(amount(&now, "ABSENCE"), None);
