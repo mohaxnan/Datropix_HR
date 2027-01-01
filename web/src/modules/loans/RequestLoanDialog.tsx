@@ -16,6 +16,7 @@ import {
   type LoanFormValues,
   MAX_INSTALLMENTS,
   NOTE_MAX,
+  monthlyPlan,
   installmentPlan,
   installmentsText,
   parseCount,
@@ -23,6 +24,7 @@ import {
   requestRefusal,
   validateLoan,
 } from './loansModel';
+import { Choice } from './ChangeFields';
 import { Money, useMonthLabel } from './loansUi';
 import { ConsentQuestion } from './LoanConsent';
 import type { EligibilityCheck, Loan, LoanPreview } from './loanTypes';
@@ -33,6 +35,7 @@ const SERVER_FIELD: Record<string, keyof LoanFormValues> = {
   employee_id: 'employee_id',
   principal: 'amount',
   installment_count: 'installments',
+  monthly_amount: 'monthly',
   first_month: 'first_month',
   note: 'note',
   guarantor_names: 'guarantors',
@@ -40,6 +43,7 @@ const SERVER_FIELD: Record<string, keyof LoanFormValues> = {
 
 const SERVER_CODE: Record<string, string> = {
   OUT_OF_RANGE: 'form.invalid',
+  TOO_SMALL: 'request.error.monthlySmall',
   TOO_MANY_FOR_PRINCIPAL: 'request.error.tooMany',
   IN_THE_PAST: 'request.error.pastMonth',
   AFTER_EMPLOYMENT_END: 'request.error.afterEnd',
@@ -102,8 +106,12 @@ export function RequestLoanDialog({
   const set = (key: keyof LoanFormValues, value: string) => setTyped((current) => ({ ...current, [key]: value }));
   const amount = parseSar(values.amount);
   const count = parseCount(installmentsText(values));
-  const plan =
-    amount && count && count <= MAX_INSTALLMENTS && /^\d{4}-\d{2}$/.test(values.first_month) ? installmentPlan(amount, count, values.first_month) : [];
+  const monthly = parseSar(values.monthly);
+  const month = /^\d{4}-\d{2}$/.test(values.first_month);
+  const byCount =
+    amount && count && count <= MAX_INSTALLMENTS && month ? installmentPlan(amount, count, values.first_month) : [];
+
+  const plan = values.by === 'count' ? byCount : amount && monthly && monthly <= amount && month ? monthlyPlan(amount, monthly, values.first_month) : [];
 
   const body = validateLoan(values, { onBehalf, currentMonth }).body;
   const key = body ? JSON.stringify(body) : null;
@@ -260,19 +268,35 @@ export function RequestLoanDialog({
       <Field label={t('request.amount')} required error={err('amount')}>
         {(control) => <Input {...control} name="amount" inputMode="decimal" dir="ltr" value={values.amount} onChange={(event) => set('amount', event.target.value)} />}
       </Field>
-      <Field label={t('request.installments')} hint={t('request.installmentsHint', { max: MAX_INSTALLMENTS })} required error={err('installments')}>
-        {(control) => (
-          <Input
-            {...control}
-            name="installments"
-            inputMode="numeric"
-            dir="ltr"
-            placeholder={values.kind === 'ADVANCE' ? '1' : undefined}
-            value={values.installments}
-            onChange={(event) => set('installments', event.target.value)}
-          />
-        )}
-      </Field>
+      <Choice
+        label={t('request.by.title')}
+        name="plan_by"
+        options={(['count', 'amount'] as const).map((key) => ({ key, label: t(`request.by.${key}`) }))}
+        value={values.by}
+        onChange={(by) => {
+          set('by', by);
+          setErrors((before) => ({ ...before, installments: undefined, monthly: undefined }));
+        }}
+      />
+      {values.by === 'count' ? (
+        <Field label={t('request.installments')} hint={t('request.installmentsHint', { max: MAX_INSTALLMENTS })} required error={err('installments')}>
+          {(control) => (
+            <Input
+              {...control}
+              name="installments"
+              inputMode="numeric"
+              dir="ltr"
+              placeholder={values.kind === 'ADVANCE' ? '1' : undefined}
+              value={values.installments}
+              onChange={(event) => set('installments', event.target.value)}
+            />
+          )}
+        </Field>
+      ) : (
+        <Field label={t('request.monthly')} hint={t('request.monthlyHint')} required error={err('monthly')}>
+          {(control) => <Input {...control} name="monthly" inputMode="decimal" dir="ltr" value={values.monthly} onChange={(event) => set('monthly', event.target.value)} />}
+        </Field>
+      )}
       <Field label={t('request.firstMonth')} required error={err('first_month')}>
         {(control) => (
           <Input {...control} type="month" name="first_month" min={currentMonth} value={values.first_month} onChange={(event) => set('first_month', event.target.value)} />

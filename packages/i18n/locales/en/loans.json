@@ -98,7 +98,9 @@
       "notLinked": "Your account is not linked to an employee record.",
       "typeStopped": "The company turned this type off. Pick another one.",
       "typeGone": "This type is not there any more. Pick another one.",
-      "typeChanged": "This type has changed. Pick the type again."
+      "typeChanged": "This type has changed. Pick the type again.",
+      "monthlyAbove": "The installment is more than the loan.",
+      "monthlySmall": "The installment is too small: it needs more months than are allowed."
     },
     "titleForName": "Request a loan on behalf of {{name}}",
     "policy": {
@@ -113,6 +115,13 @@
       "PROBATION": "No loan can be requested during probation.",
       "ADVANCE_DISABLED": "This type is not open for requests now. Pick another one.",
       "ABOVE": "The amount is above the limit of the company's loan policy."
+    },
+    "monthly": "Monthly installment (SAR)",
+    "monthlyHint": "The number of months follows from it, and the last month takes what is left.",
+    "by": {
+      "title": "How are the installments worked out?",
+      "count": "By number of months",
+      "amount": "By amount per month"
     }
   },
   "detail": {
@@ -154,7 +163,7 @@
     "answers": "This payment closes the employee's approved request of {{date}}.",
     "unread": "The employee's requests could not be read, so an early payment cannot be recorded now. There may be an approved request that the payment must close.",
     "readAgain": "Read the requests again",
-    "donePart": "A payment of {{amount}} SAR is recorded. {{remaining}} SAR is left, as the schedule below shows.",
+    "donePart": "A payment of {{amount}} SAR is recorded. {{remaining}} SAR is left, as the loan schedule shows.",
     "part": {
       "all": "All that is left outside calculated payroll runs",
       "part": "A part of it"
@@ -252,7 +261,12 @@
       },
       "startsAfter": "Installments start only after the month of the payroll run that pays this loan. If the first month shown is not after that month, the months move later.",
       "startsAfterMonth": "Installments start only after {{month}}, the month of the payroll run that pays this loan. The months shown are those requested, and they move later when the payout is recorded."
-    }
+    },
+    "due": "Due on",
+    "dueHint": "Optional. The day the loan is to be paid by hand.",
+    "dueRange": "Choose a day from the day of the request to two years from now.",
+    "dueDone": "The due date of the payout was saved.",
+    "dueNone": "The due date of the payout was removed."
   },
   "awaitingPayout": {
     "staff": "The loan is approved but its payout is not recorded yet. Pay the employee outside the system, then record the payout here. No installment is deducted from salary before that.",
@@ -827,6 +841,7 @@
     "addedBy": "Added by {{name}} on {{date}}",
     "addedOn": "Added on {{date}}",
     "save": "Add",
-    "done": "Added to the loan."
+    "done": "Added to the loan.",
+    "read": "The employee can read this."
   }
 }

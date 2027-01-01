@@ -106,7 +106,7 @@ export function SettleDialog({
       {answers ? <InlineMessage tone="info">{t('settle.answers', { date: dates.instant(answers.created_at) })}</InlineMessage> : null}
       <BalanceLines loan={loan} />
       <SettleFields values={amounts} error={errors.amount} onChange={(change) => setAmounts((current) => ({ ...current, ...change }))} />
-      <PaymentFields values={payment} errors={errors} today={today} onChange={(key, value) => setPayment((current) => ({ ...current, [key]: value }))} />
+      <PaymentFields noteHint={t('words.read')} values={payment} errors={errors} today={today} onChange={(key, value) => setPayment((current) => ({ ...current, [key]: value }))} />
       <Field label={t('inFile.settlements.file')} hint={t('inFile.settlements.fileHint')} error={fileProblem ? tFiles(`problem.${fileProblem}`) : undefined}>
         {(control) => <Input {...control} type="file" name="file" accept={ACCEPT} className="h-auto min-h-11 py-2" onChange={(event) => void pick(event.target.files?.[0] ?? null)} />}
       </Field>

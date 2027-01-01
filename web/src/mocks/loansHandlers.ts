@@ -3,7 +3,7 @@ import { todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import type { Loan, LoanInput, LoanInstallment } from '@/modules/loans/loanTypes';
-import { MAX_INSTALLMENTS, MAX_PRINCIPAL, MIN_PRINCIPAL, NOTE_MAX, installmentPlan } from '@/modules/loans/loansModel';
+import { MAX_INSTALLMENTS, MAX_PRINCIPAL, MIN_PRINCIPAL, NOTE_MAX, requestedPlan } from '@/modules/loans/loansModel';
 import { type FilesDb, fileCounts } from './filesHandlers';
 import { type LoanEntitiesMock, createLoanEntities, loanEntityHandlers } from './loanEntityHandlers';
 import { type LoanTypesMock, chosenType, createLoanTypes, loanTypeHandlers, ofEntity, waysOf } from './loanTypeHandlers';
@@ -60,20 +60,21 @@ export interface LoansDb {
 
 /** `paid` = the payment is recorded (an approved loan without it waits for its payout). */
 function build(db: LoansDb, employeeId: string, input: Omit<LoanInput, 'employee_id'>, approved: boolean, paid = approved): Loan {
-  const plan = installmentPlan(input.principal, input.installment_count, input.first_month);
+  const plan = requestedPlan(input);
   const loan: Loan = {
     id: loanUuid('a0000000', ++db.seq),
     employee_id: employeeId,
     kind: input.kind,
     loan_type: chosenType(db, input)?.names ?? null,
     principal: input.principal,
-    installment_count: input.installment_count,
+    installment_count: plan.length,
     first_month: input.first_month,
     status: approved ? 'ACTIVE' : 'PENDING',
     stage: 'AWAITING_APPROVAL',
     payout_way: chosenType(db, input)?.default_payout ?? 'OUTSIDE',
     payout_ways: [],
     payout_run_id: null,
+    payout_due_on: null,
     disbursement: paid
       ? { paid_on: '2026-12-01', method: 'BANK_TRANSFER', reference: `TRX-${1000 + db.seq}`, note: null, recorded_at: T0 }
       : null,
@@ -324,8 +325,11 @@ function problemsOf(db: LoansDb, input: LoanInput): Array<{ field: string; code:
   if (employee.status !== 'ACTIVE') return [{ field: 'employee_id', code: 'INACTIVE' }];
   const problems: Array<{ field: string; code: string }> = [];
   if (!(input.principal >= MIN_PRINCIPAL && input.principal <= MAX_PRINCIPAL)) problems.push({ field: 'principal', code: 'OUT_OF_RANGE' });
-  if (!(input.installment_count >= 1 && input.installment_count <= MAX_INSTALLMENTS)) problems.push({ field: 'installment_count', code: 'OUT_OF_RANGE' });
-  else if (input.principal < input.installment_count) problems.push({ field: 'installment_count', code: 'TOO_MANY_FOR_PRINCIPAL' });
+  const count = input.installment_count;
+  if ((count == null) === (input.monthly_amount == null)) problems.push({ field: 'installment_count', code: 'ONE_OF' });
+  else if (count != null && !(count >= 1 && count <= MAX_INSTALLMENTS)) problems.push({ field: 'installment_count', code: 'OUT_OF_RANGE' });
+  else if (count != null && input.principal < count) problems.push({ field: 'installment_count', code: 'TOO_MANY_FOR_PRINCIPAL' });
+  else if (input.monthly_amount != null && Math.ceil(input.principal / input.monthly_amount) > MAX_INSTALLMENTS) problems.push({ field: 'monthly_amount', code: 'TOO_SMALL' });
   if (!/^\d{4}-\d{2}$/.test(input.first_month ?? '')) problems.push({ field: 'first_month', code: 'INVALID_FORMAT' });
   else if (input.first_month < monthOf(db.today)) problems.push({ field: 'first_month', code: 'IN_THE_PAST' });
   if ((input.note ?? '').length > NOTE_MAX) problems.push({ field: 'note', code: 'TOO_LONG' });

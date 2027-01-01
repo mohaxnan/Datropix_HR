@@ -202,6 +202,7 @@ function Payouts({ loans, caption, titleOf }: { loans: readonly Loan[]; caption:
   const heads = [
     [t('inFile.payouts.total'), moneyClasses],
     [t('inFile.payouts.added'), thClasses],
+    [t('payout.due'), thClasses],
     [t('inFile.payouts.paidOn'), thClasses],
     [t('inFile.payouts.way'), thClasses],
     [t('inFile.col.status'), thClasses],
@@ -235,6 +236,9 @@ function Payouts({ loans, caption, titleOf }: { loans: readonly Loan[]; caption:
                 </td>
                 <td className={tdClasses} data-label={t('inFile.payouts.added')}>
                   {dates.instant(loan.created_at)}
+                </td>
+                <td className={tdClasses} data-label={t('payout.due')}>
+                  {loan.payout_due_on ? dates.civil(loan.payout_due_on) : '—'}
                 </td>
                 <td className={tdClasses} data-label={t('inFile.payouts.paidOn')}>
                   {loan.disbursement ? dates.civil(loan.disbursement.paid_on) : '—'}

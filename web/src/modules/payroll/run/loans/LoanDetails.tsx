@@ -394,6 +394,7 @@ function Info({ loan, month, paying, own }: { loan: Loan; month: string | null; 
   const { t } = usePayrollTranslation();
   const { t: tLoans } = useLoansTranslation();
   const typeName = useLoanTypeName();
+  const dates = useDateFormatters();
   const monthLabel = useMonthLabel();
   const heading = useId();
   const next = loan.next_installment;
@@ -406,6 +407,7 @@ function Info({ loan, month, paying, own }: { loan: Loan; month: string | null; 
     { label: t('runLoans.info.status'), value: tLoans(`stage.${loan.stage}`) },
     { label: t('runLoans.info.amount'), value: <Sar halalas={loan.principal} unit /> },
     ...(loan.payout_way ? [{ label: t('runLoans.info.way'), value: tLoans(`payout.way.${loan.payout_way}`) }] : []),
+    ...(loan.payout_due_on ? [{ label: tLoans('payout.due'), value: dates.civil(loan.payout_due_on) }] : []),
     { label: t('runLoans.info.repaid'), value: <Sar halalas={loan.repaid} unit /> },
     { label: t('runLoans.left'), value: <Sar halalas={loan.outstanding} unit /> },
     ...(next

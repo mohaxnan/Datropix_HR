@@ -67,10 +67,10 @@ export function AddToLoanDialog({ loan, onClose, onSaved, onRefused }: { loan: L
 
   return (
     <FormDialog title={t('words.addTitle')} description={t('words.addAbout')} saving={saving} failure={failure} hasErrors={Object.values(errors).some(Boolean)} onClose={onClose} onSubmit={submit} submitLabel={t('words.save')}>
-      <Field label={t('words.moreGuarantors')} hint={t('words.guarantorsHint')} error={errors.guarantor_names ? t(errors.guarantor_names) : undefined}>
+      <Field label={t('words.moreGuarantors')} hint={`${t('words.guarantorsHint')} ${t('words.read')}`} error={errors.guarantor_names ? t(errors.guarantor_names) : undefined}>
         {(control) => <Input {...control} name="guarantor_names" maxLength={NOTE_MAX} value={guarantors} onChange={(event) => setGuarantors(event.target.value)} />}
       </Field>
-      <Field label={t('words.moreDescription')} hint={t('request.noteHint', { max: NOTE_MAX })} error={errors.note ? t(errors.note) : undefined}>
+      <Field label={t('words.moreDescription')} hint={`${t('request.noteHint', { max: NOTE_MAX })} ${t('words.read')}`} error={errors.note ? t(errors.note) : undefined}>
         {(control) => <Input {...control} name="note" maxLength={NOTE_MAX} value={note} onChange={(event) => setNote(event.target.value)} />}
       </Field>
       {refused ? (

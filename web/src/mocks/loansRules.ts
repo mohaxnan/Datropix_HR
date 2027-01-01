@@ -1,7 +1,7 @@
 import type { Schemas } from '@datropix/api-client';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import type { Loan, LoanInstallment } from '@/modules/loans/loanTypes';
-import { MAX_INSTALLMENTS, NOTE_MAX, installmentPlan } from '@/modules/loans/loansModel';
+import { MAX_INSTALLMENTS, NOTE_MAX, installmentPlan, requestedPlan } from '@/modules/loans/loansModel';
 import { isEarlyPayment } from '@/modules/payroll/run/loans/loanPlan';
 import { fileCounts } from './filesHandlers';
 import { changeMonth, loanActor, refreshSkips } from './loanMonths';
@@ -58,7 +58,7 @@ const needsConsent = (db: LoansDb, loan: Loan) => {
 /** The eligibility line and the schedule of a request; waiting loans count too, because all of them may run. */
 export function previewLoan(db: LoansDb, employeeId: string, input: Schemas['LoanInput']): Schemas['LoanPreview'] {
   const open = db.loans.filter((one) => one.employee_id === employeeId && (one.status === 'PENDING' || one.status === 'ACTIVE'));
-  const plan = installmentPlan(input.principal, input.installment_count, input.first_month);
+  const plan = requestedPlan(input);
   const share = shareOf(heaviest(plan, open).together);
   const largest = Math.ceil((Math.max(...plan.map((item) => item.amount)) * 10_000) / WAGE);
   let left = input.principal;
@@ -191,11 +191,14 @@ function letGo(db: LoansDb, loan: Loan) {
   loan.payout_run_id = null;
 }
 
-function setPayoutWay(db: LoansDb, loan: Loan, { payout_way: way }: Schemas['LoanPayoutWayInput']) {
+function setPayoutWay(db: LoansDb, loan: Loan, { payout_way: way, payout_due_on: due }: Schemas['LoanPayoutWayInput']) {
   notOwn(db, loan);
   if (loan.stage !== 'AWAITING_APPROVAL' && loan.stage !== 'AWAITING_PAYOUT') throw conflict('status', 'NOT_AWAITING_PAYOUT');
+  if (due && way === 'IN_RUN') throw invalid('payout_due_on', 'NOT_ALLOWED');
+  if (due && due < loan.created_at.slice(0, 10)) throw invalid('payout_due_on', 'OUT_OF_RANGE');
+  if (way !== loan.payout_way && !waysOf(db, loan).includes(way)) throw invalid('payout_way', 'NOT_ALLOWED');
+  loan.payout_due_on = way === 'IN_RUN' ? null : due === undefined ? (loan.payout_due_on ?? null) : due;
   if (way === loan.payout_way) return;
-  if (!waysOf(db, loan).includes(way)) throw invalid('payout_way', 'NOT_ALLOWED');
   letGo(db, loan);
   loan.payout_way = way;
   record(db, loan, way === 'IN_RUN' ? 'PAYOUT_SET_IN_RUN' : 'PAYOUT_SET_OUTSIDE');

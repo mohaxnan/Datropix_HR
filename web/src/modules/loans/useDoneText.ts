@@ -25,6 +25,7 @@ export function useDoneText() {
       return before && first && before !== first ? t('payout.doneMoved', { from: monthLabel(before), to: monthLabel(first) }) : t('payout.done');
     },
     wayChanged(loan: Loan, next: Loan): string {
+      if (next.payout_way === loan.payout_way) return t(next.payout_due_on ? 'payout.dueDone' : 'payout.dueNone');
       if (next.stage === 'AWAITING_APPROVAL' && next.payout_way) return t(`payout.way.doneOnApproval.${next.payout_way}`);
       const left = loan.payout_run_id && !next.payout_run_id && next.payout_way === 'OUTSIDE';
       return t(left ? 'payout.way.doneLeft' : `payout.way.done${next.payout_way}`);

@@ -26,20 +26,34 @@ export function installmentPlan(principal: number, count: number, firstMonth: st
   }));
 }
 
+/** A month takes `monthly`, for as many months as it needs; the last one takes what is left (empty when impossible). */
+export function monthlyPlan(principal: number, monthly: number, firstMonth: string): ReturnType<typeof installmentPlan> {
+  const count = monthly > 0 ? Math.ceil(principal / monthly) : 0;
+  if (count < 1 || count > MAX_INSTALLMENTS) return [];
+  return Array.from({ length: count }, (_, index) => ({ seq: index + 1, due_month: shiftMonth(firstMonth, index), amount: index === count - 1 ? principal - monthly * (count - 1) : monthly }));
+}
+
+/** The plan of a request, which states the number of months or what a month takes. */
+export const requestedPlan = ({ principal, installment_count: count, monthly_amount: monthly, first_month: first }: Pick<LoanInput, 'principal' | 'installment_count' | 'monthly_amount' | 'first_month'>) =>
+  monthly == null ? installmentPlan(principal, count ?? 0, first) : monthlyPlan(principal, monthly, first);
+
 export interface LoanFormValues {
   employee_id: string;
   /** The type that is asked for (`/v1/loan-types`) and the rule it follows; they go together. */
   loan_type_id: string;
   kind: LoanKind;
   amount: string;
+  /** How the months are stated: how many, or what each takes. */
+  by: 'count' | 'amount';
   installments: string;
+  monthly: string;
   first_month: string;
   note: string;
   /** Names separated by commas, as written. */
   guarantors: string;
 }
 
-export const EMPTY_LOAN_FORM: LoanFormValues = { employee_id: '', loan_type_id: '', kind: 'LOAN', amount: '', installments: '', first_month: '', note: '', guarantors: '' };
+export const EMPTY_LOAN_FORM: LoanFormValues = { employee_id: '', loan_type_id: '', kind: 'LOAN', amount: '', by: 'count', installments: '', monthly: '', first_month: '', note: '', guarantors: '' };
 export const NOTE_MAX = 500;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -68,8 +82,14 @@ export function validateLoan(
   if (!values.amount.trim()) errors.amount = 'form.required';
   else if (amount === null || amount < MIN_PRINCIPAL || amount > MAX_PRINCIPAL) errors.amount = 'request.error.amount';
   const countText = installmentsText(values);
-  const count = countText.trim() ? parseCount(countText) : null;
-  if (!countText.trim()) errors.installments = 'form.required';
+  const count = values.by === 'count' && countText.trim() ? parseCount(countText) : null;
+  const monthly = values.by === 'amount' ? parseSar(values.monthly) : null;
+  if (values.by === 'amount') {
+    if (!values.monthly.trim()) errors.monthly = 'form.required';
+    else if (monthly === null || monthly < 1) errors.monthly = 'error.AMOUNT';
+    else if (amount !== null && monthly > amount) errors.monthly = 'request.error.monthlyAbove';
+    else if (amount !== null && Math.ceil(amount / monthly) > MAX_INSTALLMENTS) errors.monthly = 'request.error.monthlySmall';
+  } else if (!countText.trim()) errors.installments = 'form.required';
   else if (count === null || count < 1 || count > MAX_INSTALLMENTS) errors.installments = 'request.error.count';
   else if (amount !== null && amount < count) errors.installments = 'request.error.tooMany';
   if (!values.first_month) errors.first_month = 'form.required';
@@ -77,12 +97,12 @@ export function validateLoan(
   else if (values.first_month < currentMonth) errors.first_month = 'request.error.pastMonth';
   if (values.note.length > NOTE_MAX) errors.note = 'form.tooLong';
   if (values.guarantors.length > NOTE_MAX) errors.guarantors = 'form.tooLong';
-  if (Object.keys(errors).length > 0 || amount === null || count === null) return { errors };
+  if (Object.keys(errors).length > 0 || amount === null || (count === null && monthly === null)) return { errors };
   const body: LoanInput = {
     kind: values.kind,
     loan_type_id: values.loan_type_id,
     principal: amount,
-    installment_count: count,
+    ...(monthly === null ? { installment_count: count } : { monthly_amount: monthly }),
     first_month: values.first_month,
     note: values.note.trim() || null,
     ...(values.guarantors.trim() ? { guarantor_names: values.guarantors.trim() } : {}),
@@ -194,7 +214,8 @@ export function payoutWayChange(
   if (!acts) return no('noRight');
   if (run && !run.known && run.loading) return no(null);
   if (run?.known && !run.open) return no('sent');
-  return (loan.payout_ways?.length ?? 0) > 1 ? { may: true, why: null } : no('one');
+  // By hand it has a due date that changes too.
+  return (loan.payout_ways?.length ?? 0) > 1 || loan.payout_way === 'OUTSIDE' ? { may: true, why: null } : no('one');
 }
 
 /** The regular installment (the first one; the last may differ by the remainder). */

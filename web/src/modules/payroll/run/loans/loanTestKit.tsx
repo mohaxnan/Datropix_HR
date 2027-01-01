@@ -4,7 +4,7 @@ import { http, HttpResponse, type RequestHandler } from 'msw';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { ThemeScopeProvider } from '@/lib/themeScope';
 import { createFilesDb, createFilesHandlers, seedFile } from '@/mocks/filesHandlers';
-import { type LoansDb, createLoansDb, createLoansHandlers, linkLoanPapers, seedRunLoans } from '@/mocks/loansHandlers';
+import { type LoansDb, createLoansDb, createLoansHandlers, linkLoanPapers, linkSettlementFiles, seedRunLoans } from '@/mocks/loansHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { type PayrollDb, calculate, createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
@@ -30,6 +30,7 @@ export async function setup({ count = 8, extra, prepare }: { count?: number; ext
   const payroll = createPayrollDb({ people });
   const loans = createLoansDb({ people });
   linkLoanPapers(loans, files);
+  linkSettlementFiles(loans, files);
   const { long, advance } = seedRunLoans(loans);
   linkRunLoans(payroll, loans);
   seedFile(files, 'loan_paper', long.id, { name: 'agreement.pdf' });
