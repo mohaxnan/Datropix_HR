@@ -18,8 +18,10 @@ import { useItemForm } from './useItemForm';
 
 const FORM_ID = 'allowance-form';
 
+const isFormAddress = () => window.location.pathname === ALLOWANCES_HREF.split('?')[0] && new URLSearchParams(window.location.search).has('item');
+
 /** The page of a new allowance (`asked` = `new`) and of one that is there, by its code. */
-export function AllowanceFormPage({ asked, tasks }: { asked: string; tasks: ItemTasks }) {
+export function AllowanceFormPage({ asked, tasks, onCode }: { asked: string; tasks: ItemTasks; /** The open form is now that of this item; null: of a new one again. */ onCode: (code: string | null) => void }) {
   const { t } = usePayrollTranslation();
   const { state, reload, items, mayChange } = tasks;
   /** Kept from the first answer on: the list is read again while the form is open, and what is typed must not go with it. */
@@ -28,7 +30,7 @@ export function AllowanceFormPage({ asked, tasks }: { asked: string; tasks: Item
     const found = asked === NEW_ALLOWANCE ? null : items.find((item) => item.code === asked && !item.joined_into && (item.source !== 'CONTRACT' || isHousing(item)));
     if (found !== undefined) setOpened(found);
   }
-  if (opened !== undefined) return <AllowanceForm opened={opened} tasks={tasks} />;
+  if (opened !== undefined) return <AllowanceForm opened={opened} tasks={tasks} onCode={onCode} />;
   return (
     <>
       <FormHead title={t(asked === NEW_ALLOWANCE ? 'paySettings.items.form.add.ALLOWANCE' : 'paySettings.items.form.editAllowance')} />
@@ -60,7 +62,7 @@ function BackLink() {
   );
 }
 
-function AllowanceForm({ opened, tasks }: { opened: PayItem | null; tasks: ItemTasks }) {
+function AllowanceForm({ opened, tasks, onCode }: { opened: PayItem | null; tasks: ItemTasks; onCode: (code: string | null) => void }) {
   const { t } = usePayrollTranslation();
   const nameOf = useItemName();
   /** The state the change starts from: read again when somebody else was faster. */
@@ -71,23 +73,44 @@ function AllowanceForm({ opened, tasks }: { opened: PayItem | null; tasks: ItemT
   const { onClose, onSaved, onGone, ...props } = tasks.formOf(opened);
   /** The list opens a moment after the end; a second press in between is not another save. */
   const ended = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   /** What ends the form also opens the list again; the question about unsaved text is not for that. */
   const ending =
     <Args extends unknown[]>(end: (...args: Args) => void) =>
     (...args: Args) => {
       ended.current = true;
       end(...args);
-      guard.goTo(ALLOWANCES_HREF);
+      // He may have got away all the same: then he is not fetched back. A page that is still loading hides this one and keeps it mounted.
+      if (mounted.current && isFormAddress()) guard.goTo(ALLOWANCES_HREF);
     };
   const form = useItemForm({ ...props, item, setItem, value, groupName: groups.nameOf, onClose: ending(onClose), onSaved: ending(onSaved), onGone: ending(onGone) });
   const guard = useLeaveGuard(form.unsaved || form.saving, ALLOWANCES_HREF);
   const { trouble, fields, saving, named } = form;
+
+  // After half a save the address is that of the item: opened again, it is not added twice.
+  const code = item?.code ?? null;
+  const shownCode = useRef(code);
+  useEffect(() => {
+    if (code !== shownCode.current) onCode(code);
+    shownCode.current = code;
+  }, [code, onCode]);
 
   // Opened from the list, whose button is gone now.
   useEffect(() => {
     formRef.current?.focus({ preventScroll: true });
     document.documentElement.scrollTop = 0;
   }, []);
+
+  function leaveBy(say: () => void) {
+    say();
+    guard.goTo(ALLOWANCES_HREF);
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -112,13 +135,13 @@ function AllowanceForm({ opened, tasks }: { opened: PayItem | null; tasks: ItemT
             <Button type="submit" form={FORM_ID} disabled={saving} className="max-md:h-11">
               {saving ? t('paySettings.items.form.saving') : t(item ? 'paySettings.items.form.saveAllowance' : 'paySettings.items.form.sendAllowance')}
             </Button>
-            <Button type="button" variant="outline" disabled={saving} className="max-md:h-11" onClick={() => guard.goTo(ALLOWANCES_HREF)}>
+            <Button type="button" variant="outline" disabled={saving} className="max-md:h-11" onClick={() => leaveBy(form.sayHalf)}>
               {t('paySettings.items.form.cancel')}
             </Button>
           </>
         }
       />
-      <LeaveQuestion guard={guard} text={t('paySettings.items.form.leave')} onLeave={() => undefined} />
+      <LeaveQuestion guard={guard} text={t('paySettings.items.form.leave')} onLeave={form.sayHalf} wait={saving ? t('paySettings.items.form.stillSaving') : undefined} />
       <BackLink />
       <form
         ref={formRef}

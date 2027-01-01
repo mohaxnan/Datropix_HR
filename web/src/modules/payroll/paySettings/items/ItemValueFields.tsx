@@ -2,7 +2,7 @@ import { currentLocale } from '@/app/i18n';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Select } from '@/components/ui/field';
-import { FormulaField, FormulaSentence } from '../../formula/FormulaField';
+import { FormulaField, FormulaNotes, FormulaSentence } from '../../formula/FormulaField';
 import { isBeyondField, withNamesApart } from '../../formula/formulaModel';
 import { useGroupName, usePayGroups } from '../../payGroups/PayGroupUi';
 import { type PayGroup, hasOwnGroups } from '../../payGroups/payGroupsModel';
@@ -55,6 +55,11 @@ export function ItemValueFields({ item, value, groups, disabled }: { item: PayIt
   const ways: Way[] = [...(forGroup ? (['AS_COMPANY'] as const) : []), ...(['FIXED_AMOUNT', 'FORMULA'] as const).filter((one) => offered.has(one))];
   const stored = now.setting?.formula && isBeyondField(parts) ? now.setting.formula : null;
   const following = way === 'AS_COMPANY' ? now.setting : null;
+  /** The button goes, and the empty field that stands there then has the focus. */
+  function writeOwn() {
+    value.choose({ parts: [] });
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-formula] input')?.focus());
+  }
   const scopeText = (id: string) => {
     const name = groups.nameOf(id) ?? t('paySettings.items.value.wholeCompany');
     return value.changedScopes.includes(id) ? t('paySettings.items.value.changed', { name }) : name;
@@ -107,12 +112,21 @@ export function ItemValueFields({ item, value, groups, disabled }: { item: PayIt
           </Field>
           {way === 'FIXED_AMOUNT' ? <p className="text-sm text-muted-foreground">{t(housing ? 'paySettings.items.value.housing.fixed' : 'paySettings.items.value.fixedAbout')}</p> : null}
           {following?.calculation === 'FIXED_AMOUNT' ? <p className="text-sm text-muted-foreground">{t(housing ? 'paySettings.items.value.housing.companyFixed' : 'paySettings.items.value.companyFixed')}</p> : null}
-          {following?.formula ? <StoredFormula title={t('paySettings.items.value.companyFormula')} formula={following.formula} /> : null}
+          {following?.formula ? (
+            <>
+              <StoredFormula title={t('paySettings.items.value.companyFormula')} formula={following.formula} />
+              {known ? <FormulaNotes known={known} parts={following.formula.parts} /> : null}
+            </>
+          ) : null}
           {following && value.changedScopes.includes(WHOLE_COMPANY) ? <p className="text-sm text-muted-foreground">{t('paySettings.items.value.companySaved')}</p> : null}
           {way === 'FORMULA' && stored ? (
             <>
               <StoredFormula formula={stored} />
+              {known ? <FormulaNotes known={known} parts={stored.parts} /> : null}
               <p className="text-sm text-muted-foreground">{t('paySettings.items.value.onlyShown')}</p>
+              <Button type="button" size="sm" variant="outline" className="self-start max-md:h-11" disabled={disabled} onClick={writeOwn}>
+                {t('paySettings.items.value.writeOwn')}
+              </Button>
             </>
           ) : way === 'FORMULA' ? (
             value.wordsFailure ? (

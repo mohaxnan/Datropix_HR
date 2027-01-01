@@ -78,6 +78,16 @@ export function usePayItemTasks(kind: PayItemKind) {
   const close = () => setTask(null);
   const keyOf = kind === 'ALLOWANCE' ? allowanceKey : nameKey;
   const onGone = (item: PayItem) => (joined: boolean) => finish(t(joined ? 'paySettings.items.done.joined' : 'paySettings.items.done.gone', { name: nameOf(item) }), undefined, 'warning');
+  /** What was calculated before is not right any more: which runs, when the list says it. `alone`: after a sentence that names the item. */
+  function again(after: PayItem, recalculate: boolean, alone = false): string | null {
+    if (!recalculate) return null;
+    const name = nameOf(after);
+    // The list does not say which runs pay housing.
+    if (isHousing(after)) return t(alone ? 'paySettings.items.done.againHousing' : 'paySettings.items.done.recalculateHousing', { name });
+    const months = [...new Set(after.open_runs.filter(({ status }) => status === 'CALCULATED').map(({ month }) => monthLabel(month)))];
+    return months.length > 0 ? t(alone ? 'paySettings.items.done.again' : 'paySettings.items.done.recalculate', { name, months: months.join(t('paySettings.items.form.and')) }) : null;
+  }
+
   /** What the form of an item needs, and what it ends with. */
   const formOf = (item: PayItem | null): FormProps => ({
     kind,
@@ -88,18 +98,9 @@ export function usePayItemTasks(kind: PayItemKind) {
     onJoin: mayJoinNames ? (from, into) => setTask({ what: 'join', item: from, into }) : undefined,
     onClose: close,
     onGone: item ? onGone(item) : close,
-    onSaved: (after, recalculate) => {
-      const months = recalculate ? [...new Set(after.open_runs.filter(({ status }) => status === 'CALCULATED').map(({ month }) => monthLabel(month)))] : [];
-      finish(
-        recalculate && isHousing(after)
-          ? // The list does not say which runs pay housing.
-            t('paySettings.items.done.recalculateHousing', { name: nameOf(after) })
-          : months.length > 0
-            ? t('paySettings.items.done.recalculate', { name: nameOf(after), months: months.join(t('paySettings.items.form.and')) })
-            : t(item ? 'paySettings.items.done.saved' : 'paySettings.items.done.added', { name: nameOf(after) }),
-        put(after),
-      );
-    },
+    onSaved: (after, recalculate) => finish(again(after, recalculate) ?? t(item ? 'paySettings.items.done.saved' : 'paySettings.items.done.added', { name: nameOf(after) }), put(after)),
+    onHalf: (after, recalculate, isNew) =>
+      finish([t(isNew ? 'paySettings.items.done.halfNew' : 'paySettings.items.done.half', { name: nameOf(after) }), again(after, recalculate, true)].filter(Boolean).join(' '), put(after), 'warning'),
   });
   let dialog: ReactNode = null;
   if (task?.what === 'add' || task?.what === 'edit') {

@@ -1,8 +1,9 @@
-import { type ReactNode, useEffect, useRef } from 'react';
-import { Link, useLocationSearch } from '@/app/router';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { Link, navigate, useLocationSearch } from '@/app/router';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { AllowanceFormPage } from './AllowanceFormPage';
+import { NEW_ALLOWANCE, allowanceHref } from './allowancePaths';
 import { ItemsCard, usePayItemTasks } from './ItemsCard';
 
 /**
@@ -24,7 +25,14 @@ export function AllowancesTab({ head }: { head: ReactNode }) {
     left.current = asked;
   }, [asked, clearMessage, hasMessage]);
 
-  if (asked) return <AllowanceFormPage key={asked} asked={asked} tasks={tasks} />;
+  /** The code a new allowance got while its form is still open: the same form goes on under the address of the item. */
+  const [given, setGiven] = useState<string | null>(null);
+  const onCode = useCallback((code: string | null) => {
+    setGiven(code);
+    navigate(allowanceHref(code ?? NEW_ALLOWANCE), { replace: true });
+  }, []);
+
+  if (asked) return <AllowanceFormPage key={asked === given ? NEW_ALLOWANCE : asked} asked={asked} tasks={tasks} onCode={onCode} />;
   return (
     <>
       {head}

@@ -56,6 +56,8 @@ export interface FormProps extends Omit<DialogProps, 'item' | 'onSaved'> {
   sameNamed: (typed: string) => PayItem | undefined;
   /** Leads to joining this item into the other one; absent when they cannot be joined. */
   onJoin?: (item: PayItem, into: string) => void;
+  /** The form is left after only a part was saved. */
+  onHalf?: (item: PayItem, recalculate: boolean, /** It was added, with the fixed value every item starts with. */ isNew: boolean) => void;
   /** `recalculate`: what was calculated before is not right any more. */
   onSaved: (item: PayItem, recalculate: boolean) => void;
 }
@@ -73,8 +75,9 @@ export function useItemForm({
   onJoin,
   onClose,
   onSaved,
+  onHalf,
   onGone,
-}: FormProps & { setItem: (item: PayItem) => void; value?: ItemValue; groupName?: (id: string) => string | undefined }) {
+}: FormProps & { setItem: (item: PayItem | null) => void; value?: ItemValue; groupName?: (id: string) => string | undefined }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const nameOf = useItemName();
@@ -84,8 +87,10 @@ export function useItemForm({
   const [saving, setSaving] = useState(false);
   const [doubt, setDoubt] = useState(false);
   const [taken, setTaken] = useState(false);
-  /** An earlier try of this form saved a part: whether a run has to be calculated again for it. */
-  const [before, setBefore] = useState<{ recalculate: boolean } | null>(null);
+  /** An earlier try of this form saved a part: whether a run has to be calculated again for it, and whether the way of working out was saved for one scope. */
+  const [before, setBefore] = useState<{ recalculate: boolean; value: boolean } | null>(null);
+  /** This form added the item, and is not done with it. */
+  const [added, setAdded] = useState(false);
   const trouble = useTrouble(REFUSED, items);
 
   const most = kind === 'ALLOWANCE' ? MAX_ALLOWANCE_NAME : MAX_ENTRY_NAME;
@@ -128,7 +133,8 @@ export function useItemForm({
       if (field === 'name_ar' && code === 'NAME_TAKEN') {
         nameTaken = true;
         found.name_ar = 'names.taken';
-      } else if (field === 'name_ar' && code === 'LISTED_NAME') found.name_ar = 'names.listedName';
+      } else if ((field === 'name_ar' || field === 'name_en') && code === 'NOT_ALLOWED') found[field] = 'paySettings.items.form.readyName';
+      else if (field === 'name_ar' && code === 'LISTED_NAME') found.name_ar = 'names.listedName';
       else if (field === 'name_ar' || field === 'name_en') {
         const key = { REQUIRED: 'form.required', TOO_LONG: most === MAX_ENTRY_NAME ? 'entries.error.nameLong' : 'form.tooLong', INVALID_VALUE: 'entries.error.nameSymbols', RESERVED_NAME: 'entries.error.nameReserved' }[code];
         if (key) found[field] = key;
@@ -201,7 +207,7 @@ export function useItemForm({
     if (now) return await saveValue(now, outcome !== null, renamed);
     setSaving(false);
     if (outcome === null || outcome.kind === 'saved') return false;
-    if (outcome.kind === 'gone') onGone(outcome.joined);
+    if (outcome.kind === 'gone') lost(item, outcome.joined);
     else if (outcome.kind === 'stale') rebase(outcome.item);
     else if (outcome.kind === 'differs') goOnWith(outcome.item);
     else if (outcome.kind !== 'refused') trouble.lost(outcome.kind);
@@ -210,10 +216,21 @@ export function useItemForm({
     return false;
   }
 
+  /** Somebody deleted it. One this form added only now is added again with the next save: what is typed stays. */
+  function lost(gone: PayItem | null, joined: boolean) {
+    if (!before || !added || !gone) return onGone(joined);
+    setItem(null);
+    setBefore(null);
+    setDoubt(false);
+    value?.startAnew();
+    trouble.setNotice(`${t(joined ? 'paySettings.items.done.joined' : 'paySettings.items.done.gone', { name: nameOf(gone) })} ${t('paySettings.items.form.addAgain')}`);
+    void read();
+  }
+
   /** The second step, for an item that is saved. What of the two was saved is said, and the form goes on from there. */
   async function saveValue(now: PayItem, first: boolean, renamed: boolean): Promise<boolean> {
     const outcome = value ? await value.save(now, (id) => groupName?.(id)) : null;
-    setSaving(false);
+    if (outcome?.kind !== 'missing') setSaving(false);
     const recalculate = renamed || before?.recalculate === true;
     if (!outcome || outcome.kind === 'saved') {
       const changed = outcome?.changed === true;
@@ -221,13 +238,23 @@ export function useItemForm({
       else onClose();
       return false;
     }
-    if (first) {
+    if (outcome.kind === 'missing') {
+      const list = await read();
+      setSaving(false);
+      const found = list?.find(({ code }) => code === now.code);
+      if (list && (!found || found.joined_into)) {
+        lost(now, Boolean(found));
+        return false;
+      }
+    }
+    if (first || outcome.changed) {
       setItem(now);
-      setBefore({ recalculate });
+      setBefore({ recalculate: recalculate || outcome.changed, value: outcome.changed || before?.value === true });
+      if (!item) setAdded(true);
       void read();
     }
     const part = first ? `${t(item ? 'paySettings.items.value.namesSaved' : 'paySettings.items.value.itemAdded', { name: nameOf(now) })} ` : '';
-    if (outcome.kind === 'refused') {
+    if (outcome.kind === 'refused' || outcome.kind === 'missing') {
       trouble.setFailure(outcome.failure);
       if (part) trouble.setNotice(part.trim());
     } else if (outcome.kind !== 'atField') trouble.setNotice(`${part}${t(`paySettings.items.value.${outcome.kind}`)}`);
@@ -278,6 +305,8 @@ export function useItemForm({
     hasErrors: Object.keys(errors).length > 0 || value?.isBad === true,
     /** Something is typed or chosen here that is not saved. */
     unsaved,
+    /** Left now, only a part of it is saved: that is said where the reader goes. */
+    sayHalf: () => (item && before ? onHalf?.(item, before.recalculate, added && !before.value) : undefined),
     /** The company gave the name, and may change it. */
     named,
     withBasis,

@@ -1,6 +1,6 @@
 import { currentLocale } from '@/app/i18n';
 import { usePayrollTranslation } from '../usePayrollTranslation';
-import { type FormulaPart, type Vocabulary, isolated, partText, sentenceOf } from './formulaModel';
+import { type FormulaPart, type FormulaWords, type Vocabulary, isolated, partText, sentenceOf } from './formulaModel';
 
 /** How the parts of a formula are called in the language of the page. A code is never shown. */
 export function useFormulaNames({ words, own, items }: Vocabulary) {
@@ -26,9 +26,18 @@ export function useFormulaNames({ words, own, items }: Vocabulary) {
     return found ? pick(found) : t('formula.unknown');
   }
 
+  /** What the name of a variable does not say, in the language of the page. */
+  const aboutOf = ({ description_ar, description_en }: FormulaWords['variables'][number]) => (english ? description_en || description_ar : description_ar) || null;
   const comma = t('formula.comma');
   return {
     pick,
+    aboutOf,
+    /** The variables of a formula whose names do not say it all. */
+    notes: (parts: readonly FormulaPart[]) =>
+      words.variables.flatMap((one) => {
+        const about = parts.some((part) => part.type === 'VARIABLE' && part.key === one.key) ? aboutOf(one) : null;
+        return about ? [{ key: one.key, name: pick(one), about }] : [];
+      }),
     nameOf: (part: FormulaPart) => partText(part, comma, named),
     /** What a screen reader says: a sign is called by its name. */
     spoken: (part: FormulaPart) =>

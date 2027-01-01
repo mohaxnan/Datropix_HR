@@ -63,7 +63,9 @@ describe('the cards', () => {
     const view = await open('allowances', api);
     const inCard = (title: string) => [...screen.getAllByRole('region', { name: title })[0]!.querySelectorAll('[data-item]')].map((one) => one.getAttribute('data-item'));
     expect(inCard('الراتب والبدلات الثابتة')).toEqual(['BASIC', 'HOUSING', 'TRANSPORT', 'COMMISSION_ALLOWANCE']);
-    expect(inCard('باقي البدلات')).toEqual(['OTHER', 'PHONE']);
+    expect(inCard('باقي البدلات')).toEqual(['OTHER', 'PAY_READY_REMOTE_WORK', 'PAY_READY_FOOD', 'PAY_READY_EDUCATION', 'PAY_READY_COST_OF_LIVING', 'PHONE']);
+    // The way the salary and housing are worked out is shown as a formula.
+    expect(['BASIC', 'HOUSING', 'TRANSPORT', 'OTHER'].map((code) => row(code).queryAllByText('معادلة مخصصة').length > 0)).toEqual([true, true, false, false]);
     expect(row('BASIC').queryByRole('link')).toBeNull();
     expect(row('TRANSPORT').getByRole('switch')).toBeChecked();
     expect(row('TRANSPORT').queryByRole('button', { name: /^حذف/ })).toBeNull();

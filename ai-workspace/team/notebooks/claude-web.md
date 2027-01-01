@@ -2293,3 +2293,7 @@
 - The form of an allowance is a page (`AllowanceFormPage.tsx`), that of an addition or a deduction a dialog; both use `useItemForm.tsx`.
 - `useLeaveGuard.goTo` opens the next page only after a `popstate`: between the save and that moment the form is still live, so block a second press with a ref.
 - `t()` takes any text: a key of another namespace passes the type check and is printed as it is. Look at the error state in a picture.
+- A lazy page that is still loading hides the old page and keeps it mounted: "is it still mounted" does not say that the reader is still there. Ask the address too before moving him.
+- `history.replaceState` changes what `useLocationSearch` returns at the next render, also without an event: a `key` made from the address then starts the form anew.
+- The mock has the ready allowances of the server; a test that adds an allowance needs a name none of them has («بدل لباس»).
+- The cost of a run (`net_plus_employer`, `cost`) is the server's in the figures, the report, the table, the PDF and the Excel file: never correct it here.

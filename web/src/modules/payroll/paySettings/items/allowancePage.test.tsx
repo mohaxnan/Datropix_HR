@@ -1,6 +1,7 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { navigate } from '@/app/router';
 import { grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
@@ -53,21 +54,21 @@ describe('the page of a new allowance', () => {
   it('is opened from the list, saves once, and the list says it', async () => {
     const { api, user } = open(null);
     await user.click(await screen.findByRole('link', { name: 'إضافة بدلات' }));
-    await user.type(await screen.findByLabelText(/^الاسم \(بالعربية\)/), 'بدل  طعام');
-    await user.type(screen.getByLabelText(/^الاسم \(بالإنجليزية\)/), 'Food allowance');
+    await user.type(await screen.findByLabelText(/^الاسم \(بالعربية\)/), 'بدل  لباس');
+    await user.type(screen.getByLabelText(/^الاسم \(بالإنجليزية\)/), 'Clothing allowance');
     await user.type(await description(), 'وجبات العمل');
     await user.selectOptions(screen.getByRole('combobox', { name: /^يُحسب بناء على/ }), 'قيمة ثابتة');
     await user.dblClick(screen.getByRole('button', { name: 'إرسال' }));
-    const said = await screen.findByText('أُضيف «بدل طعام».');
+    const said = await screen.findByText('أُضيف «بدل لباس».');
     await waitFor(() => expect(said.closest('[role="status"]')).toHaveFocus());
     expect(address()).toBe(LIST);
-    expect(screen.getByText('Food allowance')).toBeInTheDocument();
-    expect(api.writes).toEqual([{ method: 'POST', path: '/v1/payroll/pay-items', body: { kind: 'ALLOWANCE', name_ar: 'بدل طعام', name_en: 'Food allowance', description: 'وجبات العمل' } }]);
+    expect(screen.getByText('Clothing allowance')).toBeInTheDocument();
+    expect(api.writes).toEqual([{ method: 'POST', path: '/v1/payroll/pay-items', body: { kind: 'ALLOWANCE', name_ar: 'بدل لباس', name_en: 'Clothing allowance', description: 'وجبات العمل' } }]);
     // The message is about that change alone.
     await user.click(row('TRANSPORT').getByRole('link', { name: /^تعديل/ }));
     await user.click(await screen.findByRole('button', { name: 'إلغاء' }));
     await waitFor(() => expect(row('TRANSPORT').getByRole('link', { name: /^تعديل/ })).toHaveFocus());
-    expect(screen.queryByText('أُضيف «بدل طعام».')).toBeNull();
+    expect(screen.queryByText('أُضيف «بدل لباس».')).toBeNull();
   });
 });
 
@@ -104,7 +105,7 @@ describe('the page of an allowance that is there', () => {
 
   it('goes back to the list and says so when the item was deleted meanwhile', async () => {
     const api = setup();
-    const { data: made } = await api.client.POST('/v1/payroll/pay-items', { body: { kind: 'ALLOWANCE', name_ar: 'بدل طعام', name_en: 'Food allowance' } });
+    const { data: made } = await api.client.POST('/v1/payroll/pay-items', { body: { kind: 'ALLOWANCE', name_ar: 'بدل لباس', name_en: 'Clothing allowance' } });
     const { user } = open(made!.code, api);
     await user.type(await description(), 'x');
     const path = { kind: 'ALLOWANCE', code: made!.code } as const;
@@ -149,5 +150,142 @@ describe('the page of an allowance that is there', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Edit Transport allowance' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Allowance details' })).toBeInTheDocument();
     expect(await screen.findByRole('option', { name: 'Fixed value' })).toBeInTheDocument();
+  });
+});
+
+describe('while and after saving', () => {
+  const SETTING = `${ITEMS}/:kind/:code/setting`;
+  const broken = () => HttpResponse.json({ error: { code: 'SERVICE_UNAVAILABLE', message: 'x', request_id: 'r', details: [] } }, { status: 503 });
+  /** The save of the formula waits until `answer` is called. */
+  function slow(outcome: () => Response | undefined = () => undefined) {
+    let answer = () => {};
+    const waiting = new Promise<void>((done) => (answer = done));
+    const asked = vi.fn();
+    const api = setup([
+      http.put(SETTING, async () => {
+        asked();
+        await waiting;
+        return outcome();
+      }),
+    ]);
+    return { api, asked, answer: () => answer() };
+  }
+  type User = ReturnType<typeof open>['user'];
+  const way = () => screen.findByRole('combobox', { name: /^يُحسب بناء على/ });
+  async function writeFormula(user: User) {
+    await user.selectOptions(await way(), 'معادلة مخصصة');
+    await user.type(await screen.findByRole('textbox', { name: /^المعادلة/ }), '300{Enter}');
+  }
+  async function fillNew(user: User) {
+    await user.type(await screen.findByLabelText(/^الاسم \(بالعربية\)/), 'بدل لباس');
+    await user.type(screen.getByLabelText(/^الاسم \(بالإنجليزية\)/), 'Clothing allowance');
+    await writeFormula(user);
+    await user.click(screen.getByRole('button', { name: 'إرسال' }));
+  }
+
+  it('says that it is being saved, and does not offer to leave without saving (B1)', async () => {
+    const { api, asked, answer } = slow();
+    const { user } = open('TRANSPORT', api);
+    await writeFormula(user);
+    await user.click(screen.getByRole('button', { name: 'حفظ التغييرات' }));
+    await waitFor(() => expect(asked).toHaveBeenCalled());
+    await user.click(screen.getByRole('link', { name: 'العودة إلى البدلات' }));
+    const question = within(await screen.findByRole('dialog', { name: 'جارٍ الحفظ…' }));
+    expect(question.queryByRole('button', { name: 'اخرج بلا حفظ' })).toBeNull();
+    expect(address()).toBe(`${LIST}&item=TRANSPORT`);
+    answer();
+    expect(await screen.findByText(/حُفظ «بدل النقل»/)).toBeInTheDocument();
+    expect(address()).toBe(LIST);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('asks the usual question again when the save failed while the reader waited', async () => {
+    const { api, asked, answer } = slow(broken);
+    const { user } = open('TRANSPORT', api);
+    await writeFormula(user);
+    await user.click(screen.getByRole('button', { name: 'حفظ التغييرات' }));
+    await waitFor(() => expect(asked).toHaveBeenCalled());
+    window.history.back();
+    await screen.findByRole('dialog', { name: 'جارٍ الحفظ…' });
+    answer();
+    const question = within(await screen.findByRole('dialog', { name: 'عندك تغييرات لم تُحفظ' }));
+    expect(question.getByRole('button', { name: 'اخرج بلا حفظ' })).toBeInTheDocument();
+  });
+
+  it('does not take the reader off another page when the answer comes late (B1)', async () => {
+    const { api, asked, answer } = slow();
+    const { user } = open('TRANSPORT', api);
+    await writeFormula(user);
+    await user.click(screen.getByRole('button', { name: 'حفظ التغييرات' }));
+    await waitFor(() => expect(asked).toHaveBeenCalled());
+    // No link and no Back: the app itself opens another page.
+    act(() => navigate('/admin/settings/eos'));
+    await waitFor(() => expect(screen.queryByRole('form')).toBeNull());
+    answer();
+    await waitFor(() => expect(api.db.payItems.settings.get('TRANSPORT')?.get('')).toBeDefined());
+    await act(() => new Promise((done) => setTimeout(done, 100)));
+    expect(address()).toBe('/admin/settings/eos');
+  });
+
+  it('half a save: the address is that of the item, and "cancel" says in the list what was saved (q1008-4, q1008-5)', async () => {
+    const api = setup([http.put(SETTING, broken)]);
+    const { user } = open('new', api);
+    await fillNew(user);
+    await screen.findByText(/أُضيف «بدل لباس»\. لم تُحفظ طريقة الحساب/);
+    const code = [...api.db.payItems.allowances.values()].find(({ name_ar }) => name_ar === 'بدل لباس')!.code;
+    await waitFor(() => expect(address()).toBe(`${LIST}&item=${code}`));
+    // The same form goes on, with what was typed.
+    expect(document.querySelector('[data-part]')).toHaveTextContent('300');
+    await user.click(screen.getByRole('button', { name: 'إلغاء' }));
+    expect(await screen.findByText('«بدل لباس» في القائمة الآن بقيمة ثابتة، ولم تُحفظ معادلته.')).toBeInTheDocument();
+    expect(address()).toBe(LIST);
+  });
+
+  it('half a change that reaches a calculated run says that it is to be calculated again (q1008-4)', async () => {
+    const api = setup([http.put(SETTING, broken)]);
+    const { user } = open('PHONE', api);
+    await user.type(await screen.findByLabelText(/^الاسم \(بالعربية\)/), ' الجديد');
+    await writeFormula(user);
+    await user.click(screen.getByRole('button', { name: 'حفظ التغييرات' }));
+    await screen.findByText(/حُفظ الاسم والوصف/);
+    await user.click(screen.getByRole('button', { name: 'إلغاء' }));
+    const said = await screen.findByText(/^حُفظ جزء مما غيّرته في «بدل الاتصال الجديد»/);
+    const calculated = api.db.runs.some(({ status }) => status === 'CALCULATED');
+    expect(/أعد حساب المسير قبل إرساله/.test(said.textContent!)).toBe(calculated);
+  });
+
+  it('a new one that somebody deleted before its formula was saved: said, and added again with what is typed (q1008-3)', async () => {
+    let down = true;
+    const api = setup([http.put(SETTING, () => (down ? broken() : undefined))]);
+    const { user } = open('new', api);
+    await fillNew(user);
+    await screen.findByText(/أُضيف «بدل لباس»\. لم تُحفظ طريقة الحساب/);
+    const mine = () => [...api.db.payItems.allowances.values()].find(({ name_ar }) => name_ar === 'بدل لباس')!;
+    const first = mine().code;
+    api.db.payItems.allowances.delete(first);
+    down = false;
+    await user.click(screen.getByRole('button', { name: 'حفظ التغييرات' }));
+    expect(await screen.findByText(/حذف شخص آخر «بدل لباس» قبلك\. بقي ما كتبته هنا/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^الاسم \(بالعربية\)/)).toHaveValue('بدل لباس');
+    await waitFor(() => expect(address()).toBe(`${LIST}&item=new`));
+    await user.click(screen.getByRole('button', { name: 'إرسال' }));
+    await screen.findByText('أُضيف «بدل لباس».');
+    expect(mine().code).not.toBe(first);
+    expect(api.db.payItems.settings.get(mine().code)!.get('')).toMatchObject({ formula: [{ type: 'NUMBER', value: '300' }] });
+  });
+
+  it('a name that became a ready one has the sentence of ready names (q1008-7)', async () => {
+    const api = setup([http.patch(`${ITEMS}/:kind/:code`, () => HttpResponse.json({ error: { code: 'VALIDATION_FAILED', message: 'x', request_id: 'r', details: [{ field: 'name_ar', code: 'NOT_ALLOWED' }] } }, { status: 400 }))]);
+    const { user } = open('PHONE', api);
+    await user.type(await screen.findByLabelText(/^الاسم \(بالعربية\)/), ' الجديد');
+    await user.click(screen.getByRole('button', { name: 'حفظ التغييرات' }));
+    expect(await screen.findByText(/هذا اسم جاهز لكل الشركات فلا يُغيّر/)).toBeInTheDocument();
+  });
+
+  it('the mock takes the names a ready allowance has, and no other (q1008-6)', async () => {
+    const { client } = setup();
+    const rename = (name_ar: string) => client.PATCH('/v1/payroll/pay-items/{kind}/{code}', { params: { path: { kind: 'ALLOWANCE', code: 'PAY_READY_FOOD' } }, body: { expected_version: 0, name_ar } });
+    expect((await rename('بدل الطعام')).response.status).toBe(200);
+    expect((await rename('بدل الوجبات')).error).toMatchObject({ error: { details: [{ field: 'name_ar', code: 'NOT_ALLOWED' }] } });
   });
 });
