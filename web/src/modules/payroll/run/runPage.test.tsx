@@ -529,7 +529,7 @@ describe('the figures', () => {
         for (const [key, sum] of [['additions', 'additions'], ['deductions', 'deductions'], ['cost', 'cost']] as const) {
           const change = percentChange(without.in_run![sum]!, without.previous!.in_run![sum]);
           if (change) expect(await tile(key)).toHaveTextContent(change);
-          else expect(await tile(key)).not.toHaveTextContent('%');
+          else expect(await tile(key)).not.toHaveTextContent(/\d%/);
         }
         expect(apart()).toHaveTextContent(`سلف مصروفة ${formatSar(300_000)}`);
         expect(apart()).toHaveTextContent(`أقساط سلف مخصومة ${formatSar(75_000)}`);

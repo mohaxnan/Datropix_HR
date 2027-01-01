@@ -1,5 +1,6 @@
 import type { Schemas } from '@datropix/api-client';
 import { http, HttpResponse, type RequestHandler } from 'msw';
+import type { LoanEntitiesMock } from './loanEntityHandlers';
 import { PUNCH_REMINDER_KEYS } from '@/modules/settings/settingsModel';
 
 type SettingView = Schemas['SettingView'];
@@ -139,8 +140,19 @@ const WINDOW_KEYS = new Set(['leave.request_max_past_days', 'leave.request_max_f
 const HALF_DAY_ATTENDANCE_READY: boolean = false;
 
 /** Settings hub, setup checklist, company settings, GOSI rates and EOS rules (T-0146w). */
-export function createSettingsHandlers({ loans }: { /** Reads the loan policy of these settings. */ loans?: { advanceEnabled: boolean } } = {}): RequestHandler[] {
+export function createSettingsHandlers({ loans }: { /** Reads the loan policy of these settings. */ loans?: { advanceEnabled: boolean; entities: LoanEntitiesMock } } = {}): RequestHandler[] {
   let settings = defaults();
+  const tellLoans = () => {
+    if (!loans) return;
+    const value = (key: string) => settings.find((s) => s.key === key)?.value;
+    loans.advanceEnabled = value('loans.advance_enabled') === true;
+    Object.assign(loans.entities.company, {
+      max_wage_multiple: value('loans.max_wage_multiple'),
+      wage_basis: value('loans.wage_basis'),
+      one_active: value('loans.one_active'),
+    });
+  };
+  tellLoans();
   let gosiRates: Schemas['GosiRate'][] = (
     [
       ['SAUDI_LEGACY', 975, 1175],
@@ -189,7 +201,7 @@ export function createSettingsHandlers({ loans }: { /** Reads the loan policy of
           changed_at: new Date().toISOString(),
         };
       });
-      if (loans) loans.advanceEnabled = settings.find((s) => s.key === 'loans.advance_enabled')?.value === true;
+      tellLoans();
       return HttpResponse.json({ settings });
     }),
     http.get('*/v1/settings/hub', () => {

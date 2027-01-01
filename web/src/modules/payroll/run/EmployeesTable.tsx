@@ -14,7 +14,7 @@ import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { AmountButton, AmountPanel, TotalPanel } from '../AmountPanel';
 import type { ItemGroups } from '../amountParts';
 import { useCarryReason } from '../CarriedForward';
-import { type Band, extraOffered, groupTotal, groupedColumns, groupedItems, isOfPayslip, isWithheld, rowGroupTotals, runGroupTotals, totalAmount } from '../groupedTable';
+import { type Band, extraOffered, groupTotal, groupedColumns, groupedItems, isAllowance, isOfPayslip, isWithheld, rowGroupTotals, runGroupTotals, totalAmount } from '../groupedTable';
 import { isOpenRun } from '../entryMonth';
 import { moneyWarnings } from '../MoneyWarnings';
 import { PAYROLL_PATHS } from '../paths';
@@ -305,9 +305,7 @@ export function EmployeesTable({
       diff: diffs.get(payslip.employee_id),
       name: nameOf(payslip.employee_id),
     }));
-  // Without the list of the left-out people there are no tabs, and everybody is shown.
-  const listedPeople = leftOut ? everybody.filter(({ payslip }) => inTab(tab, isLeftOut(payslip.employee_id))) : everybody;
-  const matching = listedPeople.filter(({ payslip, diff, name }) => {
+  const found = everybody.filter(({ payslip, diff, name }) => {
       if (changedOnly && !isChanged(diff)) return false;
       if (warningsOnly && ownWarnings(payslip).length === 0) return false;
       if (moneyOnly && moneyWarnings(payslip).length === 0) return false;
@@ -317,6 +315,12 @@ export function EmployeesTable({
       if (needle && !texts.some((text) => text?.toLowerCase().includes(needle)) && !byIdNumber?.has(payslip.employee_id)) return false;
       return true;
     });
+  // Without the list of the left-out people there are no tabs, and everybody is shown.
+  const ofTab = <Row extends { payslip: Payslip }>(list: readonly Row[], which: PeopleTab) => (leftOut ? list.filter(({ payslip }) => inTab(which, isLeftOut(payslip.employee_id))) : list);
+  const listedPeople = ofTab(everybody, tab);
+  const matching = ofTab(found, tab);
+  /** Each tab says how many it shows now: the search and the filters count there too. */
+  const tabCounts = { all: found.length, in: ofTab(found, 'in').length, out: ofTab(found, 'out').length };
   const items = itemColumns(all, printed);
   const offeredIds = offeredColumns(offered, items, insured ? ['insurableWage', 'insuranceTotal'] : []);
   // Every item of the company, also when nobody has it (T-0278 S8); two items with one name never look like one column.
@@ -366,7 +370,9 @@ export function EmployeesTable({
   };
   // Never sorted by a column that is not on screen.
   const sort = view.sort && (view.sort.by === 'employee' || (wide ? visible : offeredIds).includes(view.sort.by)) ? view.sort : null;
-  const rows = sort ? sorted(matching, sort.down, valueOf(sort.by), i18n.language) : matching;
+  // Whoever is not paid has no amount to compare: he stands last, whichever way the amounts go. By name he is one of all.
+  const notPaidLast = sort !== null && sort.by !== 'employee';
+  const rows = sort ? sorted(matching, sort.down, valueOf(sort.by), i18n.language, notPaidLast ? ({ payslip }) => isLeftOut(payslip.employee_id) : undefined) : matching;
   // Pages belong to the old view; the new one scrolls through everybody.
   const list = JSON.stringify([tab, needle, filters, changedOnly, warningsOnly, moneyOnly, entriesNow, sort, size]);
   const pageSize: PageSize = old ? size : 'all';
@@ -374,8 +380,8 @@ export function EmployeesTable({
   const page = Math.min(turned?.list === list ? turned.page : pageOfRow(turned ? -1 : rows.findIndex(({ payslip }) => payslip.employee_id === returnTo), pageSize), pages);
   const onPage = pageRows(rows, pageSize, page);
   const onSort = (next: typeof sort) => setView({ ...view, sort: next });
-  /** The search or a filter hides somebody of the list: the last row then adds up those who match. A tab or a page never changes it. */
-  const partial = rows.length < listedPeople.length;
+  /** The search or a filter hides somebody of the run: the last row then adds up those of this tab who match. A tab or a page alone never changes it. */
+  const partial = found.length < everybody.length;
   const clearAll = () => {
     setQuery('');
     setChangedOnly(false);
@@ -505,7 +511,11 @@ export function EmployeesTable({
 
   const sortable = (by: SortBy, label: ReactNode) => (wide ? <SortButton by={by} sort={sort} onSort={onSort} quiet={grouped}>{label}</SortButton> : label);
   /** Why a column holds what it holds; on a phone the heads are off the screen. */
-  const ruleOf = (id: ColumnId) => (wide ? columnRule(id, run.day_rules) : []);
+  const monthly = new Set<string>((split?.fixedPay ?? []).filter(isAllowance).map((item) => itemKey(item)));
+  /** Amounts are entered in it by hand. */
+  const isOwn = (id: ColumnId) => !old && isItemColumn(id) && byHand.has(id);
+  const byFormula = new Set<string>(all.flatMap(({ lines }) => lines.filter((line) => line.formula).map((line) => itemKey(line))));
+  const ruleOf = (id: ColumnId) => (wide ? columnRule(id, run.day_rules, monthly.has(id) ? (byFormula.has(id) ? 'formula' : 'amount') : undefined) : []);
   /** The sign is no part of the name that is read with every cell of the column. */
   const headName = (id: ColumnId) => (ruleOf(id).length > 0 ? labelOf(id) : undefined);
   const explained = (id: ColumnId, name: ReactNode) => {
@@ -590,9 +600,8 @@ export function EmployeesTable({
     const recorded = people.get(id)?.end_date ?? directory.byId.get(id)?.end_date;
     return recorded && recorded <= run.period_end ? recorded : null;
   };
-  /** His service ended, the run does not pay him, and nothing was calculated for him: his amounts are no zeros but nothing at all. */
-  const isUnpaidLeaver = (payslip: Payslip) =>
-    isLeftOut(payslip.employee_id) && payslip.gross_amount === 0 && payslip.deduction_amount === 0 && lastDayOf(payslip) !== null;
+  /** The run does not pay him: a dash stands for every amount. What was calculated for him is in his drawer. */
+  const isNotPaid = (payslip: Payslip) => isLeftOut(payslip.employee_id);
   const joinedNow = (payslip: Payslip) => directory.byId.get(payslip.employee_id)?.hire_date?.slice(0, 7) === run.month;
   const checks: FilterCheck[] = [
     { name: 'entries', label: t('tools.filter.entries'), on: entriesNow, set: setEntriesOnly, off: knowsAdditions ? undefined : t('tools.filter.entriesOff') },
@@ -679,9 +688,11 @@ export function EmployeesTable({
     (stoppedItems.has(`${person.id} ${item}`) && !isWithheld(payslip)) || (readsLoans && isLoanItem(item) && payslip.lines.length > 0) ? amountOf(person, item, label, 0, false, true) : nothing(payslip);
 
   /** The last row: whose amounts it adds up. The whole run stays the whole run on every tab and page, and says so. */
+  const leftOutSummed = summed.filter(({ payslip }) => isLeftOut(payslip.employee_id)).length;
   const footLabel = (
     <>
       {t('runPage.foot.people', { count: summed.length })} • {t(partial ? 'runPage.foot.shown' : 'runPage.foot.total')}
+      {partial && leftOutSummed > 0 ? <span className="block text-xs font-normal text-muted-foreground">{t('runPage.foot.shownLeftOut', { count: leftOutSummed })}</span> : null}
       {!partial && (leftOutHere > 0 || listedPeople.length < all.length) ? (
         <span className="block text-xs font-normal text-muted-foreground">{leftOutHere > 0 ? t('runPage.foot.whole', { count: leftOutHere }) : t('runPage.foot.wholeOnly')}</span>
       ) : null}
@@ -753,7 +764,7 @@ export function EmployeesTable({
                 options={options}
                 onFilters={setWanted}
                 checks={checks}
-                tabs={leftOut ? <PeopleTabs tab={tab} onTab={setTab} counts={{ all: all.length, in: all.length - leftOutHere, out: leftOutHere }} /> : null}
+                tabs={leftOut ? <PeopleTabs tab={tab} onTab={setTab} counts={tabCounts} /> : null}
                 actions={menu}
                 onCustomise={() => setTool('customise')}
                 onDifferences={() => setTool('differences')}
@@ -796,8 +807,8 @@ export function EmployeesTable({
       {rows.length === 0 ? (
         <EmptyState
           icon={UsersIcon}
-          title={t('table.emptyTitle')}
-          description={t('table.empty')}
+          title={t(listedPeople.length === 0 && all.length > 0 ? `table.nobody.${tab === 'out' ? 'out' : 'in'}` : 'table.emptyTitle')}
+          description={t(listedPeople.length === 0 && all.length > 0 ? `table.nobody.${tab === 'out' ? 'outSay' : 'inSay'}` : 'table.empty')}
           action={rows.length < listedPeople.length ? <Button type="button" variant="outline" className="max-md:h-11" onClick={clearAll}>{t('view.clear')}</Button> : undefined}
         />
       ) : (
@@ -840,12 +851,13 @@ export function EmployeesTable({
                       <th
                         key={id}
                         data-column={id}
+                        aria-describedby={isOwn(id) ? ownWordId(id) : undefined}
                         scope="col"
                         aria-label={headName(id)}
                         aria-sort={ariaSort(sort, id)}
                         className={cn(gridHead, headSize, 'border-s border-b', isFactColumn(id) && 'text-start', summaryPin(id, summary), headTint(bandOf.get(id)))}
                       >
-                        {id === 'payslip' ? labelOf(id) : isItemColumn(id) ? explained(id, <WholeName label={labelOf(id)}>{sortable(id, <CutName label={labelOf(id)} />)}</WholeName>) : explained(id, sortable(id, labelOf(id)))}
+                        {id === 'payslip' ? labelOf(id) : isItemColumn(id) ? explained(id, <WholeName label={labelOf(id)}>{sortable(id, <CutName label={labelOf(id)} own={isOwn(id) ? t('runPage.table.own') : undefined} ownId={ownWordId(id)} />)}</WholeName>) : explained(id, sortable(id, labelOf(id)))}
                         {id === 'deductionTotal' && bandOf.has('allowanceTotal') ? <span className="block text-xs font-normal text-muted-foreground"> {t('runPage.col.deductionHolds')}</span> : null}
                       </th>
                     ))}
@@ -857,7 +869,7 @@ export function EmployeesTable({
                     const person = { id: payslip.employee_id, name };
                     const add = addFor(payslip.employee_id, name);
                     const show = onShow(payslip.employee_id, name);
-                    const unpaidLeaver = isUnpaidLeaver(payslip);
+                    const notPaid = isNotPaid(payslip);
                     /** A total with what is entered for it and not calculated yet; what it holds already is in the items beside it. */
                     const totalCell = (id: TotalColumn, kinds: readonly EntryKind[]) => {
                       const amount = totalAmount(id, payslip, sums);
@@ -865,7 +877,7 @@ export function EmployeesTable({
                         <span className="inline-flex items-center gap-1.5">
                           {/* The row stays the place to work (T-0197): here an item that has no column of its own yet. */}
                           {add ? kinds.filter((kind) => kind !== 'OVERTIME' || !(byHand.has(OVERTIME_ITEM) && visible.includes(OVERTIME_ITEM))).map((kind) => <AddEntryButton key={kind} compact kind={kind} name={name} onAdd={add} />) : null}
-                          {unpaidLeaver ? <NoPay /> : totalText(id, amount, payslip, (halalas) => amountOf(person, id, labelOf(id), halalas))}
+                          {notPaid ? <NoPay /> : totalText(id, amount, payslip, (halalas) => amountOf(person, id, labelOf(id), halalas))}
                           {kinds.map((kind) => (
                             <EntryMarks key={kind} only="changes" changes={elsewhere} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} editable={month.editable} />
                           ))}
@@ -875,6 +887,7 @@ export function EmployeesTable({
                     /** Where what HR adds lands: the additions when the server groups them, else the gross. */
                     const addsTo: TotalColumn = split ? 'additionTotal' : 'gross';
                     const content = (id: ColumnId): ReactNode => {
+                      if (notPaid && (id === 'workDays' || id === 'diff')) return <NoPay />;
                       if (isFactColumn(id)) return factCell(payslip, id);
                       if (id === 'payslip') {
                         return (
@@ -885,8 +898,8 @@ export function EmployeesTable({
                       }
                       if (id === 'deductionTotal') return totalCell(id, ['DEDUCTION']);
                       if (isTotalColumn(id)) return totalCell(id, id === addsTo ? ['ADDITION', 'OVERTIME'] : []);
-                      if (unpaidLeaver && id === 'net') return <NoPay>{leftOutBadge(payslip.employee_id)}</NoPay>;
-                      if (unpaidLeaver && isItemColumn(id)) {
+                      if (notPaid && id === 'net') return <NoPay>{leftOutBadge(payslip.employee_id)}</NoPay>;
+                      if (notPaid && isItemColumn(id)) {
                         // What was entered after the calculation is never hidden by the dash.
                         const kind = byHand.get(id)?.kind;
                         return <NoPay>{kind && waiting.has(id) ? <EntryMarks only="changes" changes={waiting.get(id)!} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} editable={month.editable} /> : null}</NoPay>;
@@ -983,12 +996,12 @@ export function EmployeesTable({
                     const person = { id: payslip.employee_id, name };
                     const add = addFor(payslip.employee_id, name);
                     const show = onShow(payslip.employee_id, name);
-                    const unpaidLeaver = isUnpaidLeaver(payslip);
+                    const notPaid = isNotPaid(payslip);
                     const itemCell = (key: string, label: string) => {
                       const amount = amounts.get(key);
                       return (
                         <td key={key} className={itemClasses}>
-                          {unpaidLeaver ? <NoPay /> : amount === undefined ? noAmount(payslip, person, key, label) : amountOf(person, key, label, amount)}
+                          {notPaid ? <NoPay /> : amount === undefined ? noAmount(payslip, person, key, label) : amountOf(person, key, label, amount)}
                         </td>
                       );
                     };
@@ -996,7 +1009,7 @@ export function EmployeesTable({
                     const entryCell = (kind: EntryKind, id: 'allowances' | 'overtime' | 'deductions', amount: number) => (
                       <td className={moneyClasses}>
                         <div className="flex flex-col items-end gap-1.5">
-                          {unpaidLeaver ? <NoPay /> : amountOf(person, id, labelOf(id), amount)}
+                          {notPaid ? <NoPay /> : amountOf(person, id, labelOf(id), amount)}
                           {kind === 'OVERTIME' ? <OvertimeRate payslip={payslip} /> : null}
                           {wide ? <EntryMarks changes={changes} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} editable={month.editable} /> : null}
                           {wide && add ? <AddEntryButton kind={kind} name={name} onAdd={add} /> : null}
@@ -1006,9 +1019,9 @@ export function EmployeesTable({
                     const cells = (id: ColumnId) => {
                       // A column of the full table only.
                       if (id === 'payslip') return null;
-                      if (isFactColumn(id)) return <td key={id} className={tdClasses}>{factCell(payslip, id)}</td>;
+                      if (isFactColumn(id)) return <td key={id} className={tdClasses}>{notPaid && id === 'workDays' ? <NoPay /> : factCell(payslip, id)}</td>;
                       // The cells with entries keep the marks of what is not calculated yet beside their dash.
-                      if (unpaidLeaver && !isItemColumn(id) && !isGroup(id) && id !== 'overtime' && id !== 'diff') {
+                      if (notPaid && !isItemColumn(id) && !isGroup(id) && id !== 'overtime') {
                         return (
                           <td key={id} className={moneyClasses}>
                             <NoPay>{id === 'net' ? leftOutBadge(payslip.employee_id) : null}</NoPay>
@@ -1051,7 +1064,7 @@ export function EmployeesTable({
                           <div className="flex items-start justify-between gap-1">
                             <PickOne person={person} picking={picking}>
                               {who(row)}
-                              {unpaidLeaver ? null : <PhoneNet halalas={columns.net} />}
+                              {notPaid ? null : <PhoneNet halalas={columns.net} />}
                               {/* Without the net column its sign stands here. */}
                               {visible.includes('net') ? null : leftOutBadge(payslip.employee_id)}
                             </PickOne>
@@ -1187,7 +1200,7 @@ export function EmployeesTable({
   );
 }
 
-/** The amount of somebody whose service ended and who gets nothing in this run: a dash, and with the net the word that says why. */
+/** An amount of somebody the run does not pay: a dash, and with the net the word that says why. */
 const NoPay = ({ children }: { children?: ReactNode }) => (
   <span className="inline-flex items-center gap-2 font-normal text-muted-foreground">
     —{children}
@@ -1222,6 +1235,8 @@ function useComparison(run: PayrollRun) {
   return useApiLoad<RunComparison>(() => payrollApi.comparison(client, run.id), [client, run.id, run.calculated_at]);
 }
 
+/** The word "entered by hand" in the head of this column. */
+const ownWordId = (id: ColumnId) => `run-column-own-${id}`;
 /** The run's table is on the page once: the employee id makes the ids of his name and number unique. */
 const rowNameId = (employeeId: string) => `run-row-name-${employeeId}`;
 const rowCodeId = (employeeId: string) => `run-row-code-${employeeId}`;

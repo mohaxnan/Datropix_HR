@@ -2,6 +2,16 @@ import { http, HttpResponse } from 'msw';
 import type { Loan, LoanInput, LoanKind, LoanPayoutWay, LoanType, LoanTypeInput, LoanTypePatch, LoanTypeRef } from '@/modules/loans/loanTypes';
 import type { LoansDb } from './loansHandlers';
 
+/** The type with what one legal entity states of it in the place of the company's. */
+export function ofEntity(db: LoansDb, type: MockLoanType, entity: string): MockLoanType {
+  const own = db.entities.types.get(`${type.names.id} ${entity}`);
+  return {
+    ...type,
+    ...(own && own.stopped !== null ? { stopped_at: own.stopped ? (type.stopped_at ?? '2027-01-01T07:00:00Z') : null } : {}),
+    ...(own?.payout ?? {}),
+  };
+}
+
 /** The company's types of loan in the loans mock, as backend `loans::types` (T-0279 S4). */
 
 export interface MockLoanType extends Pick<LoanType, 'kind' | 'ready' | 'description' | 'stopped_at' | 'payout_ways' | 'default_payout' | 'version'> {
@@ -46,19 +56,22 @@ export const waysOf = (db: LoansDb, loan: Loan): LoanPayoutWay[] => {
   return WAYS.filter((way) => allowed.includes(way) || way === (loan.payout_way ?? 'OUTSIDE'));
 };
 
-function refused(status: 400 | 404 | 409, ...details: Array<{ field: string; code: string }>) {
+export function refused(status: 400 | 404 | 409, ...details: Array<{ field: string; code: string }>) {
   const code = { 400: 'VALIDATION_FAILED', 404: 'NOT_FOUND', 409: 'CONFLICT' }[status];
   return HttpResponse.json({ error: { code, message: 'mock', request_id: 'mock-request', details } }, { status });
 }
 
 const clean = (name: string) => name.trim().replace(/\s+/g, ' ');
 
-function view(db: LoansDb, { names, ...type }: MockLoanType): LoanType {
+export function view(db: LoansDb, company: MockLoanType, entity?: string): LoanType {
+  const { names, ...type } = entity ? ofEntity(db, company, entity) : company;
+  const own = entity ? db.entities.types.get(`${names.id} ${entity}`) : undefined;
   return {
     ...names,
     ...type,
     offered: type.stopped_at === null && (type.kind === 'LOAN' || db.advanceEnabled),
     loan_count: db.loans.filter((loan) => loan.loan_type?.id === names.id).length,
+    ...(entity ? { of_entity: { legal_entity_id: entity, switch_inherited: (own?.stopped ?? null) === null, payout_inherited: !own?.payout, version: own?.version ?? 0 } } : {}),
   };
 }
 
@@ -92,7 +105,14 @@ export function loanTypeHandlers(db: LoansDb) {
     return type.version === version ? type : refused(409, { field: 'expected_version', code: 'STALE_VERSION' });
   };
   return [
-    http.get('*/v1/loan-types', () => HttpResponse.json({ items: db.types.map((type) => view(db, type)), may_change: true })),
+    http.get('*/v1/loan-types', ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      const employee = query.get('employee_id');
+      if (employee && query.get('legal_entity_id')) return refused(400, { field: 'employee_id', code: 'NOT_ALLOWED' });
+      const entity = query.get('legal_entity_id') ?? db.people.employees.find(({ id }) => id === employee)?.legal_entity_id;
+      const counted = (type: LoanType): LoanType => (db.entities.readsCompany ? type : { ...type, loan_count: null });
+      return HttpResponse.json({ items: db.types.map((type) => counted(view(db, type, entity))), may_change: !entity || !db.entities.readOnly.has(entity) });
+    }),
     http.post('*/v1/loan-types', async ({ request }) => {
       const input = (await request.json()) as LoanTypeInput;
       const wanted = checked(db, { ...input, description: input.description ?? null, payout_ways: input.payout_ways ?? ['IN_RUN'] });
