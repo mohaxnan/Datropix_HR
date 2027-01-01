@@ -3,7 +3,6 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { useLocationSearch } from '@/app/router';
 import { ApiFailureState, DeniedState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import type { ApiFailure } from '@/lib/apiResult';
@@ -16,6 +15,7 @@ import { CHOICES, errorsByKey, i18nKeyOf, type SettingView } from '@/modules/set
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { FactStrips, SettingsCard } from '../SettingsHead';
 import { saveSettings, useCompanySettings } from './companySettings';
+import { LeaveQuestion } from './LeaveQuestion';
 import { LoanTypes } from './LoanTypes';
 import { ADVANCE_KEY, checkPolicy, LOAN_FIELDS, REACHES_RUNNING, type LoanDrafts, type LoanField, type LoanKey, savedText } from './loanPolicy';
 
@@ -50,29 +50,7 @@ function Rules({ settings, onSettings }: PartProps) {
       <SettingsCard id="pay-loan-limits" title={t('paySettings.loans.limits')} about={t('paySettings.loans.policyAbout')}>
         <PolicyForm fields={LOAN_FIELDS.filter((field) => !MAIN.includes(field.key))} settings={settings} onSettings={onSettings} onTyped={setLimitsTyped} />
       </SettingsCard>
-      {guard.asking ? (
-        <Dialog open onOpenChange={(open) => (open ? undefined : guard.stay())}>
-          <DialogContent closeLabel={t('paySettings.loans.leave.stay')}>
-            <DialogTitle>{t('paySettings.loans.leave.title')}</DialogTitle>
-            <DialogDescription>{t('paySettings.loans.leave.text')}</DialogDescription>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  guard.leave();
-                  setRound((now) => now + 1);
-                }}
-              >
-                {t('paySettings.loans.leave.go')}
-              </Button>
-              <Button type="button" onClick={guard.stay}>
-                {t('paySettings.loans.leave.stay')}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      ) : null}
+      <LeaveQuestion guard={guard} text={t('paySettings.loans.leave.text')} onLeave={() => setRound((now) => now + 1)} />
     </div>
   );
 }
