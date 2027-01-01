@@ -465,6 +465,8 @@ mod tests {
             housing: 250_000,
             other: 0,
             recurring: vec![],
+            by_formula: Default::default(),
+            days_wage: None,
             weekly_hours: 48,
             work_days_per_week: 6,
             absent_days: 1,
@@ -498,6 +500,7 @@ mod tests {
             first_day: CivilDate::from_ymd(2026, 11, 1).unwrap(),
             last_day: CivilDate::from_ymd(2026, 11, 30).unwrap(),
             monthly_wage: month.monthly_wage(),
+            days_wage: month.days_wage,
             days_of_thirty: month.days_of_thirty(),
         };
         Payslip {
@@ -530,6 +533,7 @@ mod tests {
                 deduction_limit: None,
                 sources: Vec::new(),
                 component_names: Vec::new(),
+                formula_stops: Vec::new(),
                 insurable_wage: None,
                 words: 1,
             },

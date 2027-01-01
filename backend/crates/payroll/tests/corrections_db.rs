@@ -3,6 +3,8 @@
 //! the locked payslip never changes. Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod part_month;
+
 use std::sync::Arc;
 
 use access::testing::{member_with_role, tenant_with_roles};
@@ -1120,5 +1122,120 @@ async fn a_payslip_that_took_too_much_for_sick_leave_is_shown_until_it_is_correc
     assert!(shown().await.items.is_empty());
     take_back(&w, made.id).await.unwrap();
     assert_eq!(shown().await.items.len(), 1);
+    w.db.drop_database().await;
+}
+
+/// E1 has transport of 600.00 that only a full month pays, and joined on 21 November: ten of thirty days.
+async fn joined_on_the_21st(w: &World) {
+    let from = CivilDate::from_ymd(2026, 1, 1).unwrap();
+    let by = caller(&w.hr);
+    part_month::transport_only_in_a_full_month(&w.module, &by, w.person, from).await;
+    for statement in [
+        "UPDATE employees SET hire_date = DATE '2026-11-21' WHERE tenant_id = $1 AND id = $2",
+        "UPDATE contracts SET start_date = DATE '2026-11-21' WHERE tenant_id = $1 AND employee_id = $2",
+    ] {
+        elsewhere(w, statement).await;
+    }
+}
+
+/// q999-9 and N1 of #999: in a month that does not pay the allowance a day taken off costs 200.00, and an added day pays the
+/// full 220.00 (ADR-0018, amendment 1, row 7), wherever the correction starts.
+#[tokio::test]
+async fn a_correction_of_a_reduced_month_adds_days_at_the_full_wage() {
+    use PayslipCorrectionStart::{Data, Paid};
+    let w = world().await;
+    joined_on_the_21st(&w).await;
+    let november = locked(&w, "2026-11").await;
+    let paid = slip(&w, november).await;
+    assert_eq!(amount(&paid, "BASIC"), Some(200_000));
+    assert_eq!(amount(&paid, "TRANSPORT"), None);
+    let employment = paid.facts.employment.unwrap();
+    let wages = (employment.monthly_wage, employment.days_wage);
+    assert_eq!(wages, (660_000, Some(600_000)));
+    let december = locked(&w, "2026-12").await;
+    let full = slip(&w, december).await;
+    assert_eq!(amount(&full, "TRANSPORT"), Some(60_000));
+
+    let right = async |run: Uuid, start, line: PayslipCorrectedLine| {
+        let code = line.code.clone();
+        let shown = preview(&w, run, &typed(start, line)).await?;
+        let line = shown.figures.lines.into_iter().find(|l| l.code == code);
+        Ok::<_, AppError>(line.unwrap().right_amount.halalas())
+    };
+    let (added, off) = ("WORK_DAYS_ADDED", "WORK_DAYS_DEDUCTED");
+    for start in [Paid, Data] {
+        assert_eq!(
+            right(november, start, days(added, 1)).await.unwrap(),
+            22_000
+        );
+        assert_eq!(right(november, start, days(off, 1)).await.unwrap(), 20_000);
+        assert_eq!(
+            right(december, start, days(added, 1)).await.unwrap(),
+            22_000
+        );
+        assert_eq!(right(december, start, days(off, 1)).await.unwrap(), 22_000);
+    }
+
+    // A correction keeps only the lower wage. The next one adds no day at it: it starts from the data.
+    for run in [november, december] {
+        correct(&w, run, typed(Paid, days(added, 1)), None)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        refused(right(november, Paid, days(added, 2)).await),
+        conflict("draft.start_from", "WAGE_UNKNOWN")
+    );
+    assert_eq!(right(november, Paid, days(off, 1)).await.unwrap(), 20_000);
+    assert_eq!(right(november, Data, days(added, 2)).await.unwrap(), 44_000);
+    // Nothing was reduced in December, so its wage is known.
+    assert_eq!(right(december, Paid, days(added, 2)).await.unwrap(), 44_000);
+    w.db.drop_database().await;
+}
+
+/// q999-9: the list of sick leave that took too much measures with the wage the days were taken at, not with the full one.
+#[tokio::test]
+async fn sick_leave_of_a_reduced_month_is_measured_with_its_own_wage() {
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    leave::ensure_setup(&mut tx).await.unwrap();
+    tx.commit().await.unwrap();
+    joined_on_the_21st(&w).await;
+    elsewhere(
+        &w,
+        "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
+         days, pay_breakdown, status, decided_at) \
+         SELECT $1, $2, t.id, t.code, d.first, d.last, d.last - d.first + 1, '[]', 'APPROVED', now() \
+         FROM leave_types t, (VALUES (DATE '2025-12-01', DATE '2025-12-30'), (DATE '2026-11-22', DATE '2026-11-26')) \
+           AS d (first, last) WHERE t.tenant_id = $1 AND t.code = 'sick'",
+    )
+    .await;
+    let november = locked(&w, "2026-11").await;
+    // Five days at 75 %: 6 000 / 30 x 5 x 25 %.
+    let paid = slip(&w, november).await;
+    assert_eq!(amount(&paid, "SICK_LEAVE_REDUCED"), Some(25_000));
+
+    // A day of 23 November 2025 opens the sick year earlier: only 22 November 2026 is still in it, the others open a new one.
+    elsewhere(
+        &w,
+        "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
+         days, pay_breakdown, status, decided_at) \
+         SELECT $1, $2, id, code, DATE '2025-11-23', DATE '2025-11-23', 1, '[]', 'APPROVED', now() \
+         FROM leave_types WHERE tenant_id = $1 AND code = 'sick'",
+    )
+    .await;
+    let list = payroll::sick_review::list(&w.module, &caller(&w.officer))
+        .await
+        .unwrap();
+    assert_eq!(list.items.len(), 1);
+    let item = &list.items[0];
+    // One day at 75 % of 6 000, not of 6 600 (55.00).
+    assert_eq!(
+        (
+            item.paid_deduction.halalas(),
+            item.right_deduction.halalas()
+        ),
+        (25_000, 5_000)
+    );
     w.db.drop_database().await;
 }

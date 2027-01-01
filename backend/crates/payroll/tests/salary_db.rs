@@ -565,6 +565,11 @@ async fn allowances_are_added_changed_and_removed_from_the_date() {
         let error = refused(all(vec![more])).await;
         assert_problem(&error, ErrorCode::ValidationFailed, &[(field, code)]);
     }
+    // A new name twice in one change is one allowance, in any spelling.
+    let twice = vec![phone("بدل هاتف", 1), phone("بدل الهاتف", 2)];
+    let error = refused(all(twice)).await;
+    let again = [("allowances[3].name_ar", "ALREADY_PAID")];
+    assert_problem(&error, ErrorCode::ValidationFailed, &again);
     assert_problem(
         &refused(all(vec![])).await,
         ErrorCode::ValidationFailed,

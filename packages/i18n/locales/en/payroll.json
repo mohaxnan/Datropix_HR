@@ -434,6 +434,7 @@
     "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "The deductions entered by hand in this run alone are more than half the wage, and the system does not lower them by itself. The run cannot be sent for approval before they are split or moved to a later month, unless a court decision is recorded.",
     "DEDUCTED_DAYS_MAY_REPEAT": "Days were deducted by hand for this employee, who also has absence or unpaid leave this month. Check that the same day is not deducted twice.",
     "CUSTODY_CHARGE_WAITS": "A charge for a damaged or lost custody item is not deducted in this run: the employee was not told of it yet, or may still object. The reason stands with the carried amounts, with the last day to object once his time has started.",
+    "FORMULA_STOPPED": "The formula of an allowance could not be worked out for this employee, so it is not paid. Correct the formula or his data, then calculate again. A run that was opened again keeps the formula it was approved with: there only a correction of his data helps.",
     "UNPAID_DAYS_OVER_EMPLOYMENT": "The days deducted by hand, absence and unpaid leave add up to more than the days this person was employed this month. Review the days deducted by hand.",
     "ATTENDANCE_NOT_PRICED": "Some attendance changed no pay. {{items}}. Review it before approval.",
     "NO_ATTENDANCE_RECORDED": "Nobody in this run has a punch this month, so attendance was not used and nothing was deducted for it. If you have an attendance file, import it and calculate again.",
@@ -457,7 +458,8 @@
     "OVERTIME_TWICE": "This employee has overtime accepted on the attendance sheet and overtime entered by hand in this run. Both are paid.",
     "NET_NEGATIVE": "Deductions are larger than the salary, so the net is below zero.",
     "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "The deductions entered by hand in this run alone are more than half the wage.",
-    "ATTENDANCE_DIFFERENCE_NEEDS_CONSENT": "An attendance difference against this employee is not taken: the date of his written consent was not recorded when the run was calculated. It waits and is not lost."
+    "ATTENDANCE_DIFFERENCE_NEEDS_CONSENT": "An attendance difference against this employee is not taken: the date of his written consent was not recorded when the run was calculated. It waits and is not lost.",
+    "FORMULA_STOPPED": "The formula of an allowance could not be worked out for this employee, so it was not paid in this run."
   },
   "payments": {
     "open": "Pay salaries",
@@ -1278,7 +1280,7 @@
       "NOT_LOCKED": "The run isn't locked yet. Change its items and calculate it again instead.",
       "NOT_IN_RUN": "The employee no longer belongs to the legal entity of this run in that month, so the month can't be calculated again. Start from the payslip.",
       "NO_CONTRACT": "No contract covers that month today. Correct the contract, or start from the payslip.",
-      "WAGE_UNKNOWN": "This older payslip doesn't say the full wage, so the value of a day is unknown. Calculate the month again.",
+      "WAGE_UNKNOWN": "The full wage of this month isn't recorded here, so the value of a day is unknown. Calculate the month again.",
       "USE_SHEET": "This line comes from the confirmed attendance sheet: correct the day itself in attendance.",
       "NO_DIFFERENCE": "The payslip is right, so there is nothing to save.",
       "TOO_MANY": "This payslip has been corrected too often and takes no further correction.",
@@ -2012,7 +2014,9 @@
     "endService": "Open end of service",
     "article37": "This employee is not a Saudi, and Art. 37 has rules of its own for his contract. Check them before you renew it; the decision is yours.",
     "who": "Somebody who may change the amounts in the run table repairs these.",
-    "entryGone": "This entry was changed or deleted a moment ago. Read the list again."
+    "entryGone": "This entry was changed or deleted a moment ago. Read the list again.",
+    "formula": "The formula of these allowances cannot be worked out for him, so they are not paid. Correct the formula or his data, then calculate again.",
+    "openFormula": "Open the allowances and their formulas"
   },
   "move": {
     "openSplit": "Split or move",
@@ -4229,8 +4233,8 @@
         "deductions": "Deductions"
       },
       "about": {
-        "FIXED": "The basic salary and the housing allowance of the contract, with the ready allowances every company has.",
-        "REMAINING": "Fixed monthly allowances, with those your company adds. They are not part of the insurance wage.",
+        "FIXED": "The fixed part of the wage: the basic salary and the housing allowance of the contract, with the ready allowances every company has. It is part of the wage protection file; the insurance wage is the basic salary with housing.",
+        "REMAINING": "Monthly allowances by the work of the employee or the policy of the company, with those your company adds. They are part of the wage protection file and not of the insurance wage.",
         "ADDITION": "Amounts written in the run for one employee or more, such as a bonus or a commission.",
         "DEDUCTION": "Amounts written in the run for one employee or more, such as a bill or a traffic fine."
       },
@@ -4266,7 +4270,8 @@
         "SHORT_HOURS": "Minute wage × minutes",
         "ABSENCE": "Day wage × days",
         "DISCIPLINARY_DEDUCTION": "Table of violations and penalties",
-        "FIXED_AMOUNT": "Fixed amount per employee"
+        "FIXED_AMOUNT": "Fixed amount per employee",
+        "FORMULA": "Custom formula"
       },
       "what": {
         "BASIC": "The base of the wage; every contract has it.",
@@ -4369,7 +4374,12 @@
           "ADDITION": "Adding it changes nobody's pay. The name is offered when you add an entry in a run.",
           "DEDUCTION": "Adding it deducts from nobody. The name is offered when you add a deduction in a run."
         },
-        "differs": "“{{name}}” is in the list now, but not as you wrote it here: {{fields}}. Press “Save” to save what you wrote."
+        "differs": "“{{name}}” is in the list now, but not as you wrote it here: {{fields}}. Press “Save” to save what you wrote.",
+        "details": "Details",
+        "sendAllowance": "Send",
+        "saveAllowance": "Save changes",
+        "exampleAr": "Example: بدل طعام",
+        "exampleEn": "Example: Food allowance"
       },
       "switch": {
         "offAllowance": "It is no longer offered, and not accepted for one more employee.",
@@ -4393,7 +4403,9 @@
         "used": "This item is not deleted, because it was used in a run, a salary or a payslip, or another name was joined into it. Turn it off instead.",
         "ready": "Every company has this item, so it is not deleted. Turn it off instead.",
         "contract": "This item is part of the employee's contract and is changed there, not here.",
-        "stale": "Nothing was saved, because someone else changed this item before you. Check it, then try again if you still want the change."
+        "stale": "Nothing was saved, because someone else changed this item before you. Check it, then try again if you still want the change.",
+        "inFormula": "This is not possible now, because the formulas of these items use it: {{names}}. Take it out of them first.",
+        "inSomeFormula": "This is not possible now, because the formula of another item uses it. Take it out of it first."
       },
       "lost": {
         "notSaved": "No answer came from the server, and the change is not saved so far. Try again.",
@@ -4413,6 +4425,35 @@
         "deleted": "“{{name}}” was deleted.",
         "gone": "Nothing was saved: someone else deleted “{{name}}” before you.",
         "joined": "Nothing was saved: “{{name}}” was joined into another name."
+      },
+      "value": {
+        "title": "Value",
+        "about": "The amount can differ from one employee to another. Choose here how the allowance is worked out; the amount of each employee is written in his pay details.",
+        "scope": "Applies to",
+        "scopeHint": "Choose a pay group to give it another way or formula than the rest of the company.",
+        "wholeCompany": "The whole company",
+        "changed": "{{name}} (not saved)",
+        "groupsFailed": "The pay groups could not be read, so only the setting of the whole company is shown here.",
+        "way": "Way of working out",
+        "wayMissing": "Choose the way of working out.",
+        "choose": "Choose",
+        "ways": {
+          "AS_COMPANY": "As the company",
+          "FIXED_AMOUNT": "Fixed amount",
+          "FORMULA": "Custom formula"
+        },
+        "fixedAbout": "The amount written in the pay details of each employee is paid.",
+        "companyFixed": "The company pays a fixed amount per employee.",
+        "onlyShown": "This formula has functions or conditions, so it is shown here and not changed. You can choose “Fixed amount” in place of it.",
+        "companyFormula": "The formula of the company",
+        "formulaAbout": "The formula is used for every employee who has this allowance in his pay details. Nobody else is paid anything by it.",
+        "itemAdded": "“{{name}}” was added.",
+        "namesSaved": "The name and description of “{{name}}” were saved.",
+        "formulaRefused": "The formula was not saved. Correct it, then save.",
+        "stale": "The way of working out was not saved, because someone else changed it before you. What you chose is still here: check it, then save if you still want it.",
+        "notSaved": "The way of working out is not saved so far. Try again.",
+        "unknown": "No answer came from the server, so we do not know whether the way of working out was saved. Try again: saving twice does no harm.",
+        "companySaved": "This is what is saved for the company now. What you changed for the whole company is not saved yet."
       }
     },
     "loans": {
@@ -4615,5 +4656,112 @@
     "insurable": {
       "wage": "The basic salary and the housing allowance, between the lowest and the highest wage of social insurance. For part of a month, by the days employed in it."
     }
+  },
+  "formula": {
+    "label": "Formula",
+    "placeholder": "Type a number or add a variable",
+    "hint": "Type digits and the signs + - * / ( ) here, and add variables from the list. Enter sets the number, the arrows move the cursor, Backspace deletes what stands before it.",
+    "onlySigns": "Only digits, one decimal point in a number and the signs + - * / ( ) are typed here. Add anything else from the two lists.",
+    "addVariable": "Add a variable",
+    "addSign": "Add an operator",
+    "clear": "Clear",
+    "cleared": "The formula was cleared.",
+    "search": "Search",
+    "searchVariable": "Search for a variable",
+    "searchSign": "Search for an operator",
+    "noVariable": "There is no variable with this name.",
+    "noSign": "There is no operator with this name.",
+    "sentence": "The formula as it will be worked out",
+    "unfold": "Show the whole formula",
+    "fold": "Fold the formula",
+    "unchecked": "The formula could not be checked now. The system checks it when you save.",
+    "unknown": "Variable not available",
+    "comma": ",",
+    "added": "Added: {{name}}",
+    "removed": "Deleted: {{name}}",
+    "circle": "The formulas use each other in a circle, so they cannot be worked out: {{names}}. Take one of these items out of the formula.",
+    "at": {
+      "empty": "The formula is empty",
+      "start": "The cursor is at the start, before {{name}}",
+      "end": "The cursor is at the end, after {{name}}",
+      "between": "The cursor is between {{before}} and {{after}}"
+    },
+    "boolean": {
+      "yes": "TRUE",
+      "no": "FALSE"
+    },
+    "text": {
+      "WORKING": "Working days",
+      "VACATION": "Leave days"
+    },
+    "sign": {
+      "PLUS": "plus",
+      "MINUS": "minus",
+      "TIMES": "times",
+      "DIVIDED_BY": "divided by",
+      "EQUAL": "equals",
+      "LESS": "less than",
+      "LESS_OR_EQUAL": "less than or equal to",
+      "MORE": "more than",
+      "MORE_OR_EQUAL": "more than or equal to",
+      "OPEN": "open bracket",
+      "CLOSE": "close bracket"
+    },
+    "line": {
+      "title": "Worked out by the formula",
+      "values": "The values used"
+    },
+    "function": {
+      "IF": "IF",
+      "AND": "AND",
+      "OR": "OR",
+      "NOT": "NOT",
+      "MIN": "MIN",
+      "MAX": "MAX",
+      "ROUND": "ROUND",
+      "ROUNDDOWN": "ROUNDDOWN",
+      "ROUNDUP": "ROUNDUP",
+      "FLOOR": "FLOOR",
+      "CEIL": "CEIL",
+      "ABS": "ABS",
+      "MOD": "MOD",
+      "SQRT": "SQRT"
+    },
+    "problem": {
+      "EMPTY": "The formula is empty.",
+      "TOO_MANY_PARTS": "The formula has more parts than allowed.",
+      "TOO_DEEP": "Brackets stand inside each other deeper than allowed.",
+      "STARTS_WITH_OPERATOR": "A formula starts with a value, a minus or an open bracket.",
+      "ENDS_WITH_OPERATOR": "A formula does not end with an operator. Add the value after it.",
+      "OPERATORS_TOGETHER": "Two operators stand together without a value between them.",
+      "OPERATOR_AFTER_OPEN": "A value or a minus follows an open bracket.",
+      "OPERATOR_BEFORE_CLOSE": "A value is missing before the closing bracket.",
+      "VALUE_MISSING": "A value is missing beside the comma.",
+      "EMPTY_BRACKETS": "The brackets are empty. Put a value between them or delete them.",
+      "OPERATOR_MISSING_BEFORE_OPEN": "An operator is missing before the open bracket.",
+      "OPERATOR_MISSING_AFTER_CLOSE": "An operator is missing after the closing bracket.",
+      "OPERATOR_MISSING_BETWEEN_NUMBERS": "An operator is missing between the two numbers.",
+      "OPERATOR_MISSING_BETWEEN_VALUES": "An operator is missing between the two values.",
+      "CLOSE_WITHOUT_OPEN": "A closing bracket has no open bracket.",
+      "OPEN_WITHOUT_CLOSE": "An open bracket was not closed.",
+      "DIVISION_BY_ZERO": "A division by zero is not possible.",
+      "INVALID_NUMBER": "The number is not valid: up to 12 digits before the point and 6 after it.",
+      "UNKNOWN_VARIABLE": "There is no such variable.",
+      "VARIABLE_NOT_ALLOWED": "This variable is not available for this item.",
+      "UNKNOWN_ITEM": "There is no such pay item.",
+      "ITEM_OFF": "This pay item is switched off. Switch it on or take it out of the formula.",
+      "UNKNOWN_TEXT": "This text value is not known.",
+      "COMMA_OUTSIDE_FUNCTION": "A comma only separates the values of a function.",
+      "FUNCTION_WITHOUT_BRACKETS": "An open bracket follows the name of a function.",
+      "WRONG_NUMBER_OF_VALUES": "The function has too few or too many values.",
+      "NUMBER_EXPECTED": "A number is needed here, not a condition or a text.",
+      "CONDITION_EXPECTED": "A condition that is true or false is needed here.",
+      "TEXT_ONLY_EQUALS": "A text is only compared with another text, and only with the equals sign.",
+      "BRANCHES_DIFFER": "Both results of the condition must be of the same kind.",
+      "INVALID_DECIMALS": "The decimals of a rounding are a whole number from 0 to 12.",
+      "RESULT_NOT_NUMBER": "The result of a formula must be a number.",
+      "CIRCLE": "The pay items use each other in a circle, so they cannot be worked out."
+    },
+    "circleInGroup": "In the pay group “{{group}}” the formulas use each other in a circle, so they cannot be worked out: {{names}}. Take one of these items out of the formula, or change the formula of the group."
   }
 }

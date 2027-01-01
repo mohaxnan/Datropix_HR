@@ -25,10 +25,21 @@ pub struct Employment {
     pub last_day: CivilDate,
     /// Every fixed component of a full month, in halalas; 0 without a contract.
     pub monthly_wage: i64,
+    /// Halalas: the monthly wage a day or a minute taken off this month is priced from. Only in a month worked in part in which the
+    /// formula of an allowance pays less for a day than in a full month (T-0280); otherwise it is `monthly_wage`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days_wage: Option<i64>,
     /// Only for a month worked in part in a run whose proration is DAYS_BEFORE_JOINING (T-0278 S7): the month counted as
     /// 30 days.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub days_of_thirty: Option<DaysOfThirty>,
+}
+
+impl Employment {
+    /// The monthly wage that days and minutes taken off this month are priced from.
+    pub(crate) fn wage_of_days(&self) -> i64 {
+        self.days_wage.unwrap_or(self.monthly_wage)
+    }
 }
 
 /// Why days of the month are not paid, or not paid in full.
@@ -269,6 +280,8 @@ mod tests {
             housing: 250_000,
             other: 50_000,
             recurring: vec![],
+            by_formula: Default::default(),
+            days_wage: None,
             weekly_hours: 48,
             work_days_per_week: 6,
             absent_days: 0,
@@ -295,6 +308,7 @@ mod tests {
             first_day: CivilDate::from_ymd(2026, 12, first).unwrap(),
             last_day: CivilDate::from_ymd(2026, 12, last).unwrap(),
             monthly_wage: 1_300_000,
+            days_wage: None,
             days_of_thirty: None,
         }
     }

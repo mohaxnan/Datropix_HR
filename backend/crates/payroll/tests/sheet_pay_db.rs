@@ -4,6 +4,8 @@
 //! run that was sent by the release before keeps its pay. Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod part_month;
+
 use std::sync::Arc;
 
 use access::testing::{member_with_role, tenant_with_roles};
@@ -2731,5 +2733,54 @@ async fn a_difference_of_a_passed_month_is_taken_by_his_new_group() {
     calculate(&w, branch_january).await;
     let slip = payslip(&w, branch_january, w.absent).await;
     assert_eq!(line(&slip, DIFFERENCE), Some((None, 20_000)));
+    w.db.drop_database().await;
+}
+
+/// q999-9: a day that turned out to be worked gives back what it took. In a month that does not pay the allowance that is
+/// 6 000 / 30, not 6 600 / 30.
+#[tokio::test]
+async fn a_difference_of_a_reduced_month_gives_back_what_the_day_took() {
+    let w = world().await;
+    let owner = caller(&w.owner);
+    let from = CivilDate::from_ymd(2026, 1, 1).unwrap();
+    part_month::transport_only_in_a_full_month(&w.module, &owner, w.absent, from).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for statement in [
+        "UPDATE employees SET hire_date = DATE '2026-11-05' WHERE id = $1",
+        "UPDATE contracts SET start_date = DATE '2026-11-05' WHERE employee_id = $1",
+    ] {
+        sqlx::query(statement)
+            .bind(w.absent)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    confirm(&w).await;
+    let november = paid_november(&w).await;
+    let paid = payslip(&w, november, w.absent).await;
+    assert_eq!(line(&paid, "TRANSPORT"), None);
+    assert_eq!(line(&paid, "ABSENCE"), Some((Some(1), 20_000)));
+    let rates = paid.facts.attendance.unwrap().rates.unwrap();
+    assert_eq!(
+        (rates.monthly_wage, rates.days_wage),
+        (660_000, Some(600_000))
+    );
+
+    for (hour, direction) in [(8, PunchDirection::In), (17, PunchDirection::Out)] {
+        let input = PunchInput {
+            employee_id: w.absent,
+            punched_at: Timestamp::from_datetime(instant(8, hour, 0)),
+            direction,
+            note: None,
+        };
+        attendance::punches::create(&w.time, &owner, &meta(), &input)
+            .await
+            .unwrap();
+    }
+    add_difference(&w, w.absent).await;
+    let december = run_of(&w, "2026-12").await;
+    let slip = payslip(&w, december, w.absent).await;
+    assert_eq!(line(&slip, DIFFERENCE).map(|found| found.1), Some(20_000));
     w.db.drop_database().await;
 }

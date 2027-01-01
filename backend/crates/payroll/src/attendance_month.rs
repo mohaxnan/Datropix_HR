@@ -110,6 +110,10 @@ pub struct PayslipSheet {
 pub struct AttendanceRates {
     /// Halalas.
     pub monthly_wage: i64,
+    /// Halalas: the monthly wage a day or a minute taken off this month is priced from. Only in a month worked in part in which the
+    /// formula of an allowance pays less for a day than in a full month (T-0280); otherwise it is `monthly_wage`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days_wage: Option<i64>,
     /// Halalas.
     pub monthly_basic: i64,
     pub weekly_hours: i64,
@@ -160,6 +164,8 @@ pub(crate) struct Basis {
     /// The run was sent by the release before T-0229: its differences were taken without a recorded consent,
     /// and it is locked as it was approved.
     pub before_limits: bool,
+    /// The run was sent: its formulas are those it was calculated with (T-0280), not those in force now.
+    pub keep_rules: bool,
     /// The day on which the last day to object to a custody charge must have passed (T-0154); None = today.
     pub objections_on: Option<NaiveDate>,
 }
@@ -172,6 +178,7 @@ impl Basis {
             counted_to,
             sent_at: run.reviewed_at.filter(|_| !run.status.is_open()),
             before_limits: sent.is_some_and(|p| p.facts.deduction_limit.is_none()),
+            keep_rules: !run.status.is_open(),
             objections_on: None,
             reading: sent.map(|payslip| match &payslip.facts.attendance {
                 Some(attendance) => Reading::From(attendance.source),
@@ -681,6 +688,7 @@ impl RunMonth {
             not_priced,
             rates: month.map(|month| AttendanceRates {
                 monthly_wage: month.monthly_wage(),
+                days_wage: month.days_wage,
                 monthly_basic: month.basic,
                 weekly_hours: month.weekly_hours,
                 work_days_per_week: month.work_days_per_week,
