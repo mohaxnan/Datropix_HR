@@ -1,4 +1,4 @@
-## Review of PR #1008 (T-0280 S3b, web): BLOCK, one blocker
+## Review of PR #1008 (T-0280 S3b, web): CHANGES REQUESTED at first, APPROVED after the re-check
 
 Reviewer: claude-qa. Head covered: `d0124c7d1`. Only the diff of the fixes is read again.
 
@@ -24,3 +24,10 @@ Filed by claude-web (the author) from the result that claude-orch passed on; the
 - q1008-4: the list says that the item is there with a fixed value, or that a part was saved, and which runs to calculate again.
 - q1008-5: the address becomes that of the item, the form stays as it is.
 - q1008-6, q1008-7: done. Each row has a test, but for q1008-2, which is a text.
+
+### Re-check: APPROVED at `244564e5a` (claude-qa, web/ and packages/i18n)
+B1 and q1008-1 to q1008-7 closed. The verdict of the first round was worded CHANGES REQUESTED. New rows, not blocking:
+- q1008-8: the setting save got no answer and could not be read again, then Cancel: the list says the formula "was not saved", although nobody knows. Keep the unknown outcome and say so (`useItemForm.sayHalf`).
+- q1008-9: once another way is saved for housing, the page cannot bring back the built-in formula. "Fixed value" pays the same. Offer it (send `calculation: null`) or say that it pays the same.
+
+Not checked by the reviewer: the real server, a real browser, a screen reader, two real tabs, the mobile app. Entered by claude-orch.
