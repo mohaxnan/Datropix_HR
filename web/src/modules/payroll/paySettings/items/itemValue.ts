@@ -46,9 +46,17 @@ export type ValueOutcome =
   | { kind: 'missing'; failure: ApiFailure }
   | { kind: 'refused'; failure: ApiFailure };
 /** `changed`: a part was saved, also when the whole was not. */
-export type SavedValue = ValueOutcome & { changed: boolean; /** The item with what was saved so far. */ after: PayItem };
+export type SavedValue = ValueOutcome & {
+  changed: boolean;
+  /** The item with what was saved so far. */
+  after: PayItem;
+  /** Somebody else changed housing meanwhile, and not how it is worked out: its description in `after` may be an old one. */
+  reread: boolean;
+};
 
 const CHECK_AFTER_MS = 600;
+/** So often one save starts again because something else of the item was changed meanwhile. */
+const MAX_TRIES = 3;
 
 const choiceOf = (setting: PayItemSetting): Choice => ({
   way: setting.pay_group_id && setting.calculation_inherited ? 'AS_COMPANY' : setting.calculation,
@@ -176,12 +184,15 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
   async function save(saved: PayItem, groupName: (id: string) => string | undefined): Promise<SavedValue> {
     let after = saved;
     let changed = false;
-    const ended = (outcome: ValueOutcome): SavedValue => ({ ...outcome, changed, after });
+    let reread = false;
+    const ended = (outcome: ValueOutcome): SavedValue => ({ ...outcome, changed, after, reread });
     const missing = (failure: ApiFailure) => failure.code === 'NOT_FOUND';
-    const keep = (one: string, setting: PayItemSetting, isNew: boolean) => {
+    /** `from`: the version it was saved over. */
+    const keep = (one: string, setting: PayItemSetting, isNew: boolean, from: number) => {
       changed ||= isNew;
       change(one, { setting, choice: choiceOf(setting) });
       if (one !== WHOLE_COMPANY) return;
+      reread ||= isHousing(after) && from !== after.version;
       after = { ...after, calculation: setting.calculation, ...(isHousing(after) ? { version: setting.version } : {}) };
       // A pay group that follows the company has another formula now; what was chosen for a group here stays.
       if (isNew) setScopes((before) => Object.fromEntries(Object.entries(before).map(([key, other]) => [key, key !== one && other.setting && !differs(other.choice, choiceOf(other.setting)) ? { ...other, status: 'loading' as const } : other])));
@@ -199,9 +210,10 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
         if (!read.ok) return ended(missing(read.failure) ? { kind: 'missing', failure: read.failure } : { kind: unclear ? 'unknown' : 'notSaved' });
         setting = read.data;
         setDoubt(null);
-        const moved = described ? differs(choiceOf(kept), choiceOf(setting)) : setting.version !== kept?.version;
+        // The version also counts the switch, the way of paying and the description of housing: those are no news here.
+        const moved = !kept || differs(choiceOf(kept), choiceOf(setting));
         if (!differs(choice, choiceOf(setting))) {
-          keep(one, setting, moved);
+          keep(one, setting, moved, setting.version);
           continue;
         }
         change(one, onNewer(setting, choice));
@@ -210,10 +222,13 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
           return ended({ kind: 'stale' });
         }
       }
-      const input = inputOf(setting, choice);
-      const outcome = await callApi(() => payrollApi.setPayItemSetting(client, 'ALLOWANCE', saved.code, one || null, input));
-      let result: PayItemSetting | null = outcome.ok ? outcome.data : null;
-      if (!outcome.ok) {
+      for (let tries = 1; ; tries += 1) {
+        const input = inputOf(setting, choice);
+        const outcome = await callApi(() => payrollApi.setPayItemSetting(client, 'ALLOWANCE', saved.code, one || null, input));
+        if (outcome.ok) {
+          keep(one, outcome.data, true, setting.version);
+          break;
+        }
         const { failure } = outcome;
         const problems = refusedFormula(failure, groupName);
         setScope(one);
@@ -228,14 +243,17 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
         const read = await readSetting(client, saved.code, one);
         setDoubt(read.ok ? null : { scope: one, unknown: !stale && !missing(read.failure) });
         if (!read.ok) return ended(missing(read.failure) ? { kind: 'missing', failure: read.failure } : { kind: stale ? 'stale' : 'unknown' });
-        if (differs(choice, choiceOf(read.data))) {
-          // What was chosen here stays; the next try starts from the state of now.
-          change(one, onNewer(read.data, choice));
-          return ended({ kind: read.data.version === setting.version ? 'notSaved' : 'stale' });
+        if (!differs(choice, choiceOf(read.data))) {
+          keep(one, read.data, true, setting.version);
+          break;
         }
-        result = read.data;
+        // What was chosen here stays; the next try starts from the state of now.
+        change(one, onNewer(read.data, choice));
+        if (differs(choiceOf(setting), choiceOf(read.data))) return ended({ kind: 'stale' });
+        // Something else of it was changed, such as the description of housing: that stays, and this is saved over it.
+        if (!stale || tries === MAX_TRIES) return ended({ kind: 'notSaved' });
+        setting = read.data;
       }
-      if (result) keep(one, result, true);
     }
     return ended({ kind: 'saved', item: after });
   }
@@ -247,8 +265,14 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
     setScopes(({ [WHOLE_COMPANY]: company }) => ({ [WHOLE_COMPANY]: { status: 'ready', setting: null, choice: company?.choice ?? { way: '', parts: [] } } }));
   }
 
+  /** Somebody else changed the item: what nobody touched here is read again, so that the form shows it as it is now. */
+  function refresh() {
+    setScopes((before) => Object.fromEntries(Object.entries(before).map(([one, kept]) => [one, kept.setting && !differs(kept.choice, choiceOf(kept.setting)) ? { ...kept, status: 'loading' as const } : kept])));
+  }
+
   return {
     startAnew,
+    refresh,
     scope,
     setScope,
     now,

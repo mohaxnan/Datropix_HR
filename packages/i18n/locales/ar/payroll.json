@@ -297,7 +297,10 @@
     "duplicate": "هذه القيمة مستخدمة من قبل.",
     "invalid": "القيمة غير صحيحة."
   },
+  "beforeJoining": "فرق الأيام قبل المباشرة: {{name}}",
   "line": {
+    "JOINER_DIFFERENCE_BASIC": "فرق الأيام قبل المباشرة: الراتب الأساسي",
+    "JOINER_DIFFERENCE_ALLOWANCE": "فرق الأيام قبل المباشرة: البدلات",
     "WORK_DAYS_ADDED": "إضافة أيام عمل",
     "WORK_DAYS_DEDUCTED": "خصم أيام عمل",
     "CORRECTION_ADDED": "فرق تصحيح قسيمة سابقة",
