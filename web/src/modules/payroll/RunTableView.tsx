@@ -5,7 +5,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Field, Select } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
 import { useOptionalSession } from '@/modules/auth/session';
-import { type ColumnId, FILTER_FACTS, type FilterFact, type FilterOptions, type Filters, type Sort, type SortBy, type TableView, loadView, nextSort, saveView } from './tableView';
+import { type ColumnId, FILTER_FACTS, type FilterFact, type FilterOptions, type Filters, type Sort, type SortBy, type TableView, changedChoices, loadView, nextSort, saveView } from './tableView';
 import { FilterDrawer } from './run/FilterDrawer';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
@@ -141,6 +141,7 @@ export function TableTools({
   /** The drawer opens once the menu has given the focus back: that is where the focus returns to later. */
   const next = useRef<(() => void) | null>(null);
   const old = view.design === 'old';
+  const changed = changedChoices(view);
   const active = [
     ...FILTER_FACTS.flatMap((fact) =>
       (filters[fact] ?? []).map((value) => ({
@@ -185,6 +186,12 @@ export function TableTools({
           <Button type="button" variant="outline" aria-haspopup="dialog" onClick={onCustomise}>
             <SlidersHorizontalIcon aria-hidden="true" />
             {t('runPage.table.customise')}
+            {changed > 0 ? (
+              <span className="tabular-nums">
+                <span aria-hidden="true">{`(${changed})`}</span>
+                <span className="sr-only"> {t('tools.customise.changes', { count: changed })}</span>
+              </span>
+            ) : null}
           </Button>
         ) : null}
       </div>
