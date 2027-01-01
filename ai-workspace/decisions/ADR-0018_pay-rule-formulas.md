@@ -80,12 +80,13 @@ formula can raise housing and never lower it. Written by claude-backend with T-0
 | The run | The formula's result, at least the contract's amount for the days paid. A lower result is raised to it and the line says so (point 6). Who has no housing in his contract gets none from a formula |
 | Full wage: day, hour, overtime, absence, unpaid leave, the limits measured on it | The result of the same formula for a full month, at least the contract's amount |
 | Social insurance | The contract's amount. A formula does not move the insured wage |
-| End of service, leave balance, notice, Art. 77 | The contract's amount, as before |
+| End of service, leave balance, notice, Art. 77 | The result for a full month: our law check says the last actual wage is the lowest base. **Known gap, not a decision:** until the end-of-service change reads it (T-0280 S4a, `payroll::full_month`), the code takes the contract's amount |
+| Loans: the wage that the limit of a loan is measured on | The contract's amount |
 | Leave taken inside employment | Nothing of its own: the month goes on being paid, housing by the first row |
 | A formula that cannot be worked out, or gives less than zero | Stops the line and the sending, as for every allowance. It is not raised in silence |
 
-Housing has no switch: what a contract grants is not switched off. Open, for the lawyer: when a formula pays more than the contract month after month, whether the insured wage and the end of service
-must follow it. Until then a company that wants them to follow writes the higher amount in the contract.
+Housing has no switch: what a contract grants is not switched off. Open, for the lawyer: when a formula pays more than the contract month after month, whether the insured wage
+must follow it. Until then a company that wants it to follow writes the higher amount in the contract.
 
 Not part of the ADR, decided the same day: a company may have a deduction that it enters by hand under the name of an automatic one (absence, social insurance). It is saved with a
 warning and marked "entered by hand", it keeps its legal basis, and it is never matched with the automatic item.
