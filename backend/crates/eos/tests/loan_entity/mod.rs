@@ -4,7 +4,9 @@
 use super::*;
 use kernel::AppError;
 use loans::entity_policy::{self, LoanEntityPolicyInput, LoanScopePolicy, LoanWageBasis};
-use loans::types::{self, LoanPayoutWay, LoanType, LoanTypeEntityInput, LoanTypePatch};
+use loans::types::{
+    self, LoanPayoutWay, LoanType, LoanTypeEntityInput, LoanTypePatch, LoanTypeScope,
+};
 
 #[track_caller]
 fn refused<T: std::fmt::Debug>(
@@ -75,8 +77,58 @@ async fn state(
 }
 
 async fn first_type(w: &World, who: &Principal, entity: Option<Uuid>) -> LoanType {
-    let found = types::list(&w.loans, &caller(who), entity).await.unwrap();
-    found.items.into_iter().next().unwrap()
+    let found = types::list(&w.loans, &caller(who), of_entity(entity)).await;
+    found.unwrap().items.into_iter().next().unwrap()
+}
+
+fn of_entity(legal_entity_id: Option<Uuid>) -> LoanTypeScope {
+    LoanTypeScope {
+        legal_entity_id,
+        employee_id: None,
+    }
+}
+
+fn of_employee(id: Uuid) -> LoanTypeScope {
+    LoanTypeScope {
+        legal_entity_id: None,
+        employee_id: Some(id),
+    }
+}
+
+/// The entity whose types are read, and whether the number of loans is shown.
+async fn types_read(
+    w: &World,
+    who: &Principal,
+    scope: LoanTypeScope,
+) -> Result<(Option<Uuid>, bool), ErrorCode> {
+    let found = types::list(&w.loans, &caller(who), scope).await;
+    let found = found.map_err(|error| error.code)?;
+    let first = &found.items[0];
+    let entity = first.of_entity.map(|own| own.legal_entity_id);
+    Ok((entity, first.loan_count.is_some()))
+}
+
+/// Somebody who works in `entity` and is the manager of the senior.
+async fn manager_of_senior(w: &World, who: &Principal, entity: Uuid) -> Uuid {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+         family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         VALUES ($1, 'LN09', 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2020-01-01', $2) \
+         RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    people::directory::seed_user_link(&mut tx, id, who.membership_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let managed = "UPDATE employees SET manager_id = $2 WHERE id = $1";
+    run(w, managed, w.senior, Some(id)).await;
+    id
 }
 
 async fn state_type(
@@ -350,9 +402,10 @@ async fn a_right_for_one_entity_reaches_that_entity_only() {
     };
     assert!(policy(&w, &manager, Some(branch)).await.may_change);
     state(&w, &manager, branch, set).await.unwrap();
-    state_type(&w, &manager, (loan, branch), off())
+    let after = state_type(&w, &manager, (loan, branch), off())
         .await
         .unwrap();
+    assert!(after.loan_count.is_none(), "it counts the whole company");
     for entity in [None, Some(w.entity)] {
         let found = entity_policy::get(&w.loans, &caller(&manager), entity).await;
         assert_eq!(found.unwrap_err().code, ErrorCode::Forbidden);
@@ -376,8 +429,41 @@ async fn a_right_for_one_entity_reaches_that_entity_only() {
         ErrorCode::Forbidden
     );
     // An employee reads his own entity's list, no other.
-    let other = types::list(&w.loans, &caller(&w.staff), Some(branch)).await;
-    assert_eq!(other.unwrap_err().code, ErrorCode::Forbidden);
+    let refused = Err(ErrorCode::Forbidden);
+    let read = async |who: &Principal, scope| types_read(&w, who, scope).await;
+    assert_eq!(read(&w.staff, of_entity(Some(branch))).await, refused);
+    let own = Ok((Some(w.entity), false));
+    assert_eq!(read(&w.staff, of_entity(Some(w.entity))).await, own);
+    assert_eq!(read(&w.staff, of_employee(w.senior)).await, own);
+
+    // HR of the branch, and a line manager who works in the branch and may ask for his team, one of whom works elsewhere.
+    let scope = [("hr_officer", DataScope::LegalEntity(branch))];
+    let branch_hr = member(migrator, app, w.tenant, &scope).await;
+    let scope = [("hr_officer", DataScope::Team)];
+    let line = member(migrator, app, w.tenant, &scope).await;
+    let line_employee = manager_of_senior(&w, &line, branch).await;
+    let there = Ok((Some(branch), false));
+    for who in [&manager, &branch_hr, &line] {
+        assert_eq!(read(who, of_entity(Some(branch))).await, there);
+        assert_eq!(read(who, of_entity(Some(w.entity))).await, refused);
+    }
+    for who in [&manager, &branch_hr] {
+        assert_eq!(read(who, of_employee(line_employee)).await, there);
+        assert_eq!(read(who, of_employee(w.senior)).await, refused);
+    }
+    assert_eq!(read(&line, of_employee(w.senior)).await, own);
+    assert_eq!(read(&w.staff, of_employee(line_employee)).await, refused);
+    // HR of the company reads each, with the number of loans.
+    let counted = Ok((Some(w.entity), true));
+    assert_eq!(read(&w.hr, of_employee(w.senior)).await, counted);
+    assert_eq!(read(&w.hr, of_entity(Some(w.entity))).await, counted);
+    assert_eq!(read(&w.hr, of_entity(None)).await, Ok((None, true)));
+    let both = LoanTypeScope {
+        legal_entity_id: Some(branch),
+        employee_id: Some(w.senior),
+    };
+    let both = read(&w.hr, both).await;
+    assert_eq!(both, Err(ErrorCode::ValidationFailed));
 
     // Another company finds neither the entity nor the type.
     let other = tenant_with_roles(migrator, app, &REGISTRY).await;
