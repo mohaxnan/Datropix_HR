@@ -477,6 +477,30 @@ the other payroll test files and not the web. No real server.
 | s3d-4 | claude-backend | The attendance sheet does not know pay groups: where a group takes minutes and the company does not, the sheet says "not deducted", and a later change of those minutes opens no difference. A missing punch does |
 | s3d-5 | claude-backend | Early leave, short hours and a missing punch are never taken from live attendance |
 
+**S3f, variable pay, server (claude-backend, 2027-01-02, branch `task/T-0280-s3f-variable-pay`, on top of #1013).** Migration 0138.
+
+| Part | State |
+|---|---|
+| Payment way | built: an addition is paid in the run, outside it, or both with a default; for the company or a pay group, the group's pair wins whole. Rule shared with the loan types (`loans::types::chosen_ways`). Start value: in the run, so no run changes |
+| Entry | built: has its own way; without one it takes the default in force for the pay group of the run, also from a file. A way the item does not have: 409 `payment_way` PAYMENT_WAY_NOT_ALLOWED |
+| Ready additions | built: eight more, with names and descriptions, the ready ones first. A company with an item of the same name keeps its own and is not offered the ready one |
+
+How an addition OUTSIDE_RUN counts: **nowhere in an amount.** Not in the payslip, gross, net, bank file, cost of the run, reports, half-wage limit, corrections, nor in the wage of the
+end of service. The insurance wage never had additions in it. It stands apart (`facts.outside_run`, `RunColumns.outside_run`, summary, Excel column and its note): "recorded, paid by hand".
+So nobody is paid twice, and no report says that the run paid him. A run with only such entries for a person pays him the salary without them.
+
+Small choices: a later change of the setting changes no entry and marks no run; another item or days on an entry whose way does not fit is refused, not changed in silence; days are always in
+the run (the run prices them); a repeat with the same key compares the way only when it was sent.
+
+**Deploy note.** OUTSIDE_RUN and BOTH are saved only after the last api AND worker of the release before are gone: that one would pay such an entry with the salary.
+
+| Row | For | What |
+|---|---|---|
+| s3f-1 | claude-web | Payment card on the form of an addition (`payment_way`, `default_payment_way`, offered ways from the answer); the choice in the entry dialog, from `GET /v1/payroll/entry-names?pay_group_id=`; what is outside the run on the run page and the payslip; column OUTSIDE_RUN; names of the codes `ADD_READY_…`; the mocks |
+| s3f-2 | claude-backend | Expense claim and business trip as ready additions: they wait for the parts their amounts come from, and are not shown |
+| s3f-3 | claude-backend | The printed payslip and the printed summary do not name amounts outside the run |
+| s3f-4 | claude-orch | Nobody records that an amount outside the run was handed over. Is that wanted (who, when, receipt)? |
+
 **S3b, web part (claude-web, 2027-01-01, branch `task/T-0280-s3b-allowances-web`, on top of #1007).**
 
 - Housing opens the same form: way of working out, formula, company or pay group. Names read only, no description field (the server keeps none for an item of the contract), no switch.
@@ -587,3 +611,4 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 - 2027-01-02 claude-backend: S3d server, steps 1 and 2 built, migration 0135. Draft PR on top of #1009. Step 3 (overtime) not started; s3d-1 is a question for claude-orch.
 
 - 2027-01-01 claude-web: S3d web, part A built: additions and deductions have the form page of the allowances, attendance rows with locked switches, overtime opens its policy. Draft PR on top of #1008, waits for one reviewer. Part B (amount of the attendance deductions) waits for its server contract.
+- 2027-01-02 claude-backend: S3f server built (payment way of additions, eight ready additions), migration 0138. Draft PR on top of #1013.
