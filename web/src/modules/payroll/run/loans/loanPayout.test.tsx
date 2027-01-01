@@ -114,9 +114,9 @@ describe('the line of the loan in the run', () => {
     expect(starts()).toHaveTextContent(`بعد ${label(NOW)}`);
     expect(panel.getByText('القسط القادم').parentElement).not.toHaveTextContent(label(NOW));
     expect(panel.queryByText('آخر شهر')).toBeNull();
-    expect(panel.getByText(/^لا يبدأ خصم الأقساط إلا بعد شهر المسير/)).toBeInTheDocument();
+    expect(panel.getByText(/^لا يبدأ خصم الأقساط إلا بعد شهر هذا المسير/)).toBeInTheDocument();
     await user.click(panel.getByRole('tab', { name: 'جدولة السلفة' }));
-    expect(panel.getByText(/^لا يبدأ خصم الأقساط إلا بعد شهر المسير/)).toBeInTheDocument();
+    expect(panel.getByText(/^لا يبدأ خصم الأقساط إلا بعد شهر هذا المسير/)).toBeInTheDocument();
     unmount();
     api.payroll.loans!.paid(api.run, api.car.employee_id, { paid_on: `${NOW}-27`, method: 'BANK_TRANSFER', reference: 'TRX-5' });
     const paid = api.show();
@@ -124,6 +124,28 @@ describe('the line of the loan in the run', () => {
     expect(starts()).toHaveTextContent(label(at(1)));
     expect(starts()).not.toHaveTextContent('بعد');
     expect(panel.getByText('آخر شهر')).toBeInTheDocument();
+  });
+
+  it('a loan that starts later keeps its months: with no note in this run, with a condition while no run has it', async () => {
+    const api = await setup();
+    api.car.installments.forEach((item, n) => (item.due_month = at(5 + n)));
+    const inRun = api.show();
+    let panel = await openDetails(api, inRun.user);
+    const says = (name: string, month: string) => expect(panel.getByText(name).parentElement).toHaveTextContent(label(month));
+    says('بداية الخصم', at(5));
+    says('آخر شهر', at(16));
+    expect(panel.queryByText(/^لا يبدأ خصم الأقساط/)).toBeNull();
+    inRun.unmount();
+    api.car.payout_run_id = null;
+    const waiting = api.show();
+    panel = await openDetails(api, waiting.user);
+    says('بداية الخصم', at(5));
+    says('آخر شهر', at(16));
+    expect(panel.getByText(/إن لم يكن أول شهر في جدولها بعد ذلك الشهر، تأخرت الأشهر/)).toBeInTheDocument();
+    waiting.unmount();
+    api.car.installments.forEach((item, n) => (item.due_month = at(n)));
+    panel = await openDetails(api, api.show().user);
+    expect(panel.getByText('بداية الخصم').parentElement).toHaveTextContent('بعد شهر المسير الذي يصرفها');
   });
 
   it('a trial run shows the payout and says that it pays nothing', async () => {

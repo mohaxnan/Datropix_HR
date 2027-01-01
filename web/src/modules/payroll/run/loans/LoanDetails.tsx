@@ -234,7 +234,7 @@ export function LoanDetails({
           {lost.length > 0 && !partly ? <NotAllSaved {...notSaved(lost, t('runLoans.closedMeanwhile'))} closed readFailed={null} onReadAgain={null} /> : null}
         </div>
         {run.needs_recalculation && (editable || partly !== null) ? <InlineMessage tone="warning">{t('runLoans.outdated')}</InlineMessage> : null}
-        {startsAfterRun(loan, payingMonth(loan, run)) ? <InlineMessage>{t('runLoans.info.startsAfter')}</InlineMessage> : null}
+        {startsAfterRun(loan, payingMonth(loan, run)) ? <InlineMessage>{t(payingMonth(loan, run) ? 'runLoans.info.startsAfter' : 'runLoans.info.mayMove')}</InlineMessage> : null}
         {tab === 'info' ? (
           <Info loan={loan} run={run} own={own} />
         ) : (
@@ -365,9 +365,9 @@ function Info({ loan, run, own }: { loan: Loan; run: Pick<PayrollRun, 'id' | 'mo
   const heading = useId();
   const next = loan.next_installment;
   const last = lastMonth(planOf(loan));
-  // The months move when the run that pays it out is paid: until then none of them is said.
+  // A schedule that starts no later than this run is not said: the run that pays the loan moves it.
   const paying = payingMonth(loan, run);
-  const moves = startsAfterRun(loan, paying);
+  const moves = startsAfterRun(loan, paying) && scheduleStart(loan) <= run.month;
   const facts: Fact[] = [
     { label: t('runLoans.kind'), value: typeName(loan) },
     { label: t('runLoans.info.status'), value: tLoans(`stage.${loan.stage}`) },

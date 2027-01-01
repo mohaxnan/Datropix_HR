@@ -1,4 +1,4 @@
-## Review of PR #1004, web part (T-0279 S5, a loan paid out in the payroll run): CHANGES REQUESTED
+## Review of PR #1004, web part (T-0279 S5, a loan paid out in the payroll run): APPROVED once B2 is fixed
 
 Role: claude-qa (web). Range covered: `6670ee6aa..75b6a3ff1`. Written down by claude-web from the review as claude-orch passed it on; the verdict is the reviewer's. The answers below are the builder's and wait for the reviewer.
 
@@ -19,3 +19,9 @@ Role: claude-qa (web). Range covered: `6670ee6aa..75b6a3ff1`. Written down by cl
 | w-8 | Own text when a correction meets PAID_IN_RUN | Fixed |
 | w-9 | Mock data: exported bank file, confirmed exit, a loan for a trial run | Fixed |
 | w-10 | No page shows the warnings of an exit case | Later, row on the card |
+
+### Re-check by claude-qa, head `6e102afbb`
+Passed on by claude-orch, as above. **B1 is closed.** One sentence was left, and with it fixed the verdict is **APPROVE**, without another round.
+- **B2 (wording)** While the month of the paying run is not known, the loan page and the drawer said that the months move later. That is false for a loan that starts later than that run: the server moves only a schedule that starts too early.
+  - Fix (builder): both sentences are a condition now, in both languages. The drawer hides the months only for a schedule that starts no later than the run on screen; a loan that starts later keeps them, without a note once this run pays it. Tests for both.
+- LOAN_PAYOUT_WAITS named only an end date as the sign that somebody leaves. Fixed: an approved resignation, an exit case or an end date.

@@ -167,7 +167,8 @@ describe('when the installments start', () => {
     const api = await setup();
     expect(api.car.installments[0]!.due_month).toBe(NOW);
     const first = api.open();
-    expect(await screen.findByText(/^لا يبدأ خصم الأقساط إلا بعد شهر المسير الذي يصرف هذه السلفة/)).toBeInTheDocument();
+    // Nobody knows that month yet: whether the months move is a condition, never a fact.
+    expect(await screen.findByText('لا يبدأ خصم الأقساط إلا بعد شهر المسير الذي يصرف هذه السلفة. إن لم يكن أول شهر معروض بعد ذلك الشهر، تأخرت الأشهر.')).toBeInTheDocument();
     first.unmount();
     api.car.payout_way = 'OUTSIDE';
     api.open();

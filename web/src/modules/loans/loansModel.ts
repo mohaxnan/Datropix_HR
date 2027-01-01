@@ -168,8 +168,9 @@ export const scheduleStart = (loan: Pick<Loan, 'installments' | 'first_month'>):
   loan.installments.filter((item) => item.state !== 'RESCHEDULED').map((item) => item.due_month).sort()[0] ?? loan.first_month;
 
 /**
- * Do the months of the schedule not hold yet? The run that pays a loan moves its first installment after its own month, and only
- * when that payment is recorded. `month` = the month of that run, null while it is not known or no run has it.
+ * May the months of the schedule still move? The run that pays a loan moves a schedule that does not start after its own month, and
+ * only when that payment is recorded. `month` = the month of that run; null while it is not known or no run has it: then nobody can
+ * say yet, and a schedule that starts late enough stays as it is.
  */
 export const startsAfterRun = (loan: Pick<Loan, 'stage' | 'payout_way' | 'installments' | 'first_month'>, month: string | null): boolean =>
   (loan.stage === 'AWAITING_APPROVAL' || loan.stage === 'AWAITING_PAYOUT') && loan.payout_way === 'IN_RUN' && (month === null || scheduleStart(loan) <= month);

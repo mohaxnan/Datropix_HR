@@ -250,7 +250,7 @@
         "IN_RUN": "Saved: once the loan is approved, the next payroll run pays it out. If the employee leaves, no run pays it: change it to \"by hand\".",
         "OUTSIDE": "Saved: once the loan is approved, it is paid by hand, and the payout is then recorded here."
       },
-      "startsAfter": "Installments start only after the month of the payroll run that pays this loan. The months shown are those requested, and they move later with that run.",
+      "startsAfter": "Installments start only after the month of the payroll run that pays this loan. If the first month shown is not after that month, the months move later.",
       "startsAfterMonth": "Installments start only after {{month}}, the month of the payroll run that pays this loan. The months shown are those requested, and they move later when the payout is recorded."
     }
   },
