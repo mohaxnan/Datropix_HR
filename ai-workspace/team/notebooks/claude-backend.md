@@ -37,6 +37,12 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-01 T-0280 S3a formulas and item settings (branch `task/T-0280-s3a-formula-engine`, migration 0131). Engine `payroll/src/formula` (no database), settings
+  `item_settings.rs`, what a run uses `item_rules.rs`. Traps: the amounts of `EmployeeMonth::recurring` are the full-month result once a formula ran, what is paid
+  is in `by_formula`; a sent or ever-locked run reads `payroll_runs.item_rules`, never the settings; every enum value of the contract is UPPER_SNAKE (lint);
+  the scratchpad folder is shared by parallel agents, so logs go in a subfolder; look at `df` before each cargo run.
+  Days and minutes are priced from `EmployeeMonth::wage_of_days`, never from `monthly_wage`; a variable is offered only when a run has a real value for it; a code
+  of an allowance is random and only the server gives it (tests that need a fixed code insert the item by SQL).
 - 2027-01-01 T-0279 S4 own types of loan, server (branch `task/T-0279-s4-loan-types-server`, migration 0130). Traps: the rule of a loan is its `kind`,
   never its type's name or id; a raw `INSERT INTO loans` needs no type (trigger `loans_give_type`); the payout ways are stored and read by nobody
   until S5; the policy of loans is one row per key in `tenant_settings`, so "per legal entity" is its own slice (S4b in the card).

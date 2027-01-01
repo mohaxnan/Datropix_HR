@@ -746,6 +746,13 @@ INSERT INTO payroll_calculation_settings (tenant_id, day_basis, joiner_differenc
 VALUES (:'tenant'::uuid, 'DAYS_30', 'OWN_LINES');
 INSERT INTO payroll_calculation_settings (tenant_id, pay_group_id, proration)
 SELECT tenant_id, id, 'CALENDAR_DAYS' FROM payroll_pay_groups WHERE tenant_id = :'tenant'::uuid AND NOT is_default;
+-- T-0280 S3a (migration 0131): a formula of the company for an allowance nobody here has, and the fixed amount for the second
+-- pay group.
+INSERT INTO payroll_item_settings (tenant_id, item_kind, item_code, calculation, formula)
+VALUES (:'tenant'::uuid, 'ALLOWANCE', 'COMMISSION_ALLOWANCE', 'FORMULA', '[{"type": "VARIABLE", "key": "FIXED_AMOUNT"}]'::jsonb);
+INSERT INTO payroll_item_settings (tenant_id, pay_group_id, item_kind, item_code, calculation)
+SELECT tenant_id, id, 'ALLOWANCE', 'COMMISSION_ALLOWANCE', 'FIXED_AMOUNT' FROM payroll_pay_groups
+WHERE tenant_id = :'tenant'::uuid AND NOT is_default;
 -- T-0150 (migration 0056): a locked month; every payment is recorded, then the first one is undone.
 INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end)
 SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM legal_entities WHERE tenant_id = :'tenant'::uuid;

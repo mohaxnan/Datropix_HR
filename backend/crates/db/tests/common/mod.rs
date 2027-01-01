@@ -797,6 +797,14 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  INSERT INTO payroll_calculation_settings (tenant_id, pay_group_id, day_basis) \
                  SELECT g.tenant_id, g.id, 'DAYS_30' FROM g",
     },
+    // T-0280 S3a (0131): how a new pay group works out an allowance (the company row is the seeded one).
+    TenantTable {
+        name: "payroll_item_settings",
+        insert: "WITH g AS (INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) \
+                 SELECT $1, id, 'qa item ' || $2::text FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO payroll_item_settings (tenant_id, pay_group_id, item_kind, item_code, calculation) \
+                 SELECT g.tenant_id, g.id, 'ALLOWANCE', 'TRANSPORT', 'FIXED_AMOUNT' FROM g",
+    },
     TenantTable {
         name: "payroll_salary_holds",
         insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
@@ -1642,6 +1650,7 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, effective_from) \
          SELECT $1, id, 'TRANSPORT', 'بدل نقل', 'Transport', 50000, DATE '2026-01-01' FROM employees WHERE tenant_id = $1",
         // The component above made its item in payroll_allowances (trigger of 0129).
+        // Switched off, so the trigger of 0131 makes its row in payroll_item_settings.
         "INSERT INTO payroll_ready_entry_types (tenant_id, kind, code, description, stopped_at, created_by_membership_id) \
          VALUES ($1, 'ADDITION', 'BONUS', 'Seed', now(), $3)",
         "INSERT INTO payroll_entry_names (tenant_id, kind, name_ar, name_en, match_key, match_key_en, \
