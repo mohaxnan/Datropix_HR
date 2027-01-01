@@ -2024,8 +2024,12 @@ pub(crate) async fn months_of(
         .into_iter()
         .filter(|e| ids.contains(&e.id))
         .collect();
+    // A run that was sent, or was ever locked, keeps its formulas (ADR-0018, point 7), and what it did not deduct.
+    let kept = basis.keep_rules || run.reopen_count > 0;
+    let switches = crate::item_switches::of_run(tx, run.id, run.pay_group_id, kept).await?;
     let mut month_read =
-        attendance_month::read(module, tx, run, &facts, &crew, &settings, basis).await?;
+        attendance_month::read(module, tx, run, &facts, &crew, &settings, (basis, switches))
+            .await?;
     let own_work_days = attendance::book::work_days_per_week(tx, &facts, to).await?;
     // The overtime hour of each employee follows his overtime policy (T-0237); a group a policy names is judged
     // at the last day of the month, so the month prices the same when it is calculated again later.
@@ -2046,11 +2050,10 @@ pub(crate) async fn months_of(
         .await?;
     let last_days = crate::components::last_paid_days(&employees, to);
     let recurring = crate::components::recurring_on(tx, &last_days).await?;
-    // A run that was sent, or was ever locked, keeps its formulas (ADR-0018, point 7).
-    let kept = basis.keep_rules || run.reopen_count > 0;
     let rules = crate::item_rules::of_run(tx, run.id, run.pay_group_id, kept).await?;
     let item_names = crate::item_rules::names_of(&crate::components::current_names(tx).await?);
     let spoken_rules = rules.in_words(item_names);
+    let takes_absence = month_read.takes_absence();
     let mut people = Vec::with_capacity(employees.len());
     for employee in employees {
         let first = employee.hire_date.max(from);
@@ -2141,11 +2144,19 @@ pub(crate) async fn months_of(
             days_wage: None,
             weekly_hours: i64::from(contract.weekly_hours),
             work_days_per_week,
-            absent_days: attendance.absent_days,
+            absent_days: if takes_absence {
+                attendance.absent_days
+            } else {
+                0
+            },
             late_minutes,
             minutes,
             unpaid_leave_days,
-            days_x100,
+            days_x100: if takes_absence {
+                days_x100
+            } else {
+                crate::calc::DaysX100::kept(0, unpaid_leave_x100, 0)
+            },
             sick_reduced: sick
                 .get(&employee.id)
                 .into_iter()
@@ -2555,7 +2566,7 @@ pub(crate) async fn calculate_up_to(
     sqlx::query(
         "UPDATE payroll_runs SET status = 'CALCULATED', employee_count = $3, gross_total = $4, \
          deduction_total = $5, net_total = $6, employer_contribution_total = $7, warning_count = $8, \
-         needs_recalculation = false, calculated_at = now(), item_rules = $9 WHERE tenant_id = $1 AND id = $2",
+         needs_recalculation = false, calculated_at = now(), item_rules = $9, item_switches = $10 WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
@@ -2566,6 +2577,13 @@ pub(crate) async fn calculate_up_to(
     .bind(employer)
     .bind(warned)
     .bind(rules.as_json()?)
+    .bind(
+        Some(&month_read.switches().0)
+            .filter(|stated| !stated.is_empty())
+            .map(serde_json::to_value)
+            .transpose()
+            .map_err(|_| AppError::internal())?,
+    )
     .execute(&mut **tx)
     .await
     .map_err(query_failed("update run totals"))?;

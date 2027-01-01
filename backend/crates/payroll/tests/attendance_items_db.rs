@@ -81,6 +81,7 @@ async fn item(w: &World, code: &str, scope: Option<Uuid>) -> AttendanceItem {
 async fn set(w: &World, scope: Option<Uuid>, base: Option<Vec<Part>>) -> AttendanceItem {
     let input = AttendanceItemInput {
         expected_version: item(w, UNPAID_LEAVE, scope).await.version,
+        enabled: None,
         base,
     };
     attendance_items::set(
@@ -262,6 +263,76 @@ async fn an_approved_month_keeps_its_base_also_in_a_correction_and_after_a_reope
 }
 
 #[tokio::test]
+async fn a_switch_is_offered_only_where_it_works_and_an_approved_month_keeps_it() {
+    let w = on_leave().await;
+    let default = w.default_group().await;
+    let switch = async |code: &str, scope, enabled| {
+        let input = AttendanceItemInput {
+            expected_version: item(&w, code, scope).await.version,
+            enabled: Some(enabled),
+            base: None,
+        };
+        attendance_items::set(&w.module, &caller(&w.hr), &meta(), code, scope, &input).await
+    };
+    // (code, for the company, for a group, in force for the company at first, its company setting)
+    for (code, company, of_group, on, key) in [
+        ("UNPAID_LEAVE", false, false, true, None),
+        ("SICK_LEAVE_REDUCED", false, false, true, None),
+        ("ABSENCE", true, true, true, None),
+        ("LATE", false, true, false, Some("payroll.late_deduction")),
+        (
+            "EARLY_LEAVE",
+            false,
+            true,
+            false,
+            Some("payroll.early_leave_deduction"),
+        ),
+        (
+            "SHORT_HOURS",
+            false,
+            true,
+            false,
+            Some("payroll.short_hours_deduction"),
+        ),
+    ] {
+        for (scope, offered) in [(None, company), (Some(default), of_group)] {
+            let now = item(&w, code, scope).await;
+            assert_eq!((now.may_switch, now.enabled), (offered, on), "{code}");
+            assert_eq!(now.setting_key.as_deref(), key);
+            if !offered {
+                refused(
+                    switch(code, scope, !on).await,
+                    ErrorCode::ValidationFailed,
+                    "enabled",
+                    "NOT_OFFERED",
+                );
+            }
+        }
+    }
+
+    switch("ABSENCE", Some(default), false).await.unwrap();
+    let run = w.open(default, "2027-01").await;
+    locked(&w, run).await;
+    let kept = async || {
+        let rates = slip(&w, run, 0).await.facts.attendance.unwrap().rates;
+        serde_json::to_value(rates.unwrap().switches).unwrap()
+    };
+    assert_eq!(kept().await, json!({"ABSENCE": false}));
+    switch("ABSENCE", Some(default), true).await.unwrap();
+    let input = payroll::reopen::PayrollRunReopenInput {
+        reason: "Synthetic reason".into(),
+        expected_reopen_count: 0,
+        acknowledge_bank_file: false,
+    };
+    payroll::reopen::reopen(&w.module, &caller(&w.owner), &meta(), run, &input)
+        .await
+        .unwrap();
+    w.calculate(run).await;
+    assert_eq!(kept().await, json!({"ABSENCE": false}));
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
 async fn what_cannot_be_a_base_is_refused_and_an_allowance_in_it_stays() {
     let w = on_leave().await;
     let who = caller(&w.hr);
@@ -269,6 +340,7 @@ async fn what_cannot_be_a_base_is_refused_and_an_allowance_in_it_stays() {
     let send = async |scope, version, base| {
         let input = AttendanceItemInput {
             expected_version: version,
+            enabled: None,
             base: Some(base),
         };
         attendance_items::set(&w.module, &who, &meta(), UNPAID_LEAVE, scope, &input).await

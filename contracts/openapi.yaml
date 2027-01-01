@@ -13148,7 +13148,7 @@ paths:
       operationId: listAttendanceItems
       description: |-
         The deductions attendance and leave work out, for the company or one pay group (T-0280): what a day or an hour of each
-        is priced from, and which of it is inherited. Always all of them. Needs `payroll.run.read`. 404 unknown pay group.
+        is priced from, whether it is taken, and which of it is inherited. Always all of them. Needs `payroll.run.read`. 404 unknown pay group.
       parameters:
         - name: pay_group_id
           in: query
@@ -13177,8 +13177,8 @@ paths:
       operationId: setAttendanceItem
       description: |-
         What the company, or one pay group, states about the item from now on; it replaces what was stated. The company writes
-        the base only, the frame around it stays. Needs `payroll.component.manage`. 404 unknown item or pay group. 400 `base`
-        or `base.<place of the part>` with a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
+        the base only, the frame around it stays. Needs `payroll.component.manage`. 404 unknown item or pay group. 400 `enabled`
+        NOT_OFFERED; `base` or `base.<place of the part>` with a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
         reaches have to be calculated again; a run that was sent, or was ever locked, keeps what it was calculated with.
         Audited.
       parameters:
@@ -40840,6 +40840,10 @@ components:
         - name_en
         - pay_group_id
         - version
+        - enabled
+        - enabled_inherited
+        - may_switch
+        - setting_key
         - base
         - base_inherited
         - formula
@@ -40861,6 +40865,25 @@ components:
           type: integer
           format: int32
           description: "Sent back as `expected_version`. 0: nothing is stated here yet."
+        enabled:
+          type: boolean
+          description: "It is deducted. False: what attendance finds stays on the sheet, and no line takes it."
+        enabled_inherited:
+          type: boolean
+          description: "Not stated here: a pay group follows the company, the company the built-in value."
+        may_switch:
+          type: boolean
+          description: |-
+            `enabled` can be sent here. Never for unpaid leave and sick days. Of the minutes the company's switch is a company
+            setting: `setting_key`.
+        setting_key:
+          type:
+            - string
+            - "null"
+          description: |-
+            Only for LATE, EARLY_LEAVE and SHORT_HOURS: the key of the company setting that is the company's switch, changed like every
+            setting. A month whose attendance sheet is confirmed keeps the value of that time, unless the pay group states its own.
+            Early leave and short hours are only ever taken from a confirmed or open sheet, never from live attendance.
         base:
           type: array
           items:
@@ -40898,6 +40921,11 @@ components:
           type: integer
           format: int32
           description: The `version` that was read.
+        enabled:
+          type:
+            - boolean
+            - "null"
+          description: "Null or left out: not stated here. NOT_OFFERED where `may_switch` is false."
         base:
           type:
             - array
@@ -44777,6 +44805,15 @@ components:
             ABSENCE, UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS (T-0280). Not sent when there is none.
           additionalProperties:
             $ref: "#/components/schemas/ItemBase"
+          propertyNames:
+            type: string
+        switches:
+          type: object
+          description: >-
+            ABSENCE, LATE, EARLY_LEAVE or SHORT_HOURS → taken or not, where payroll states it over the policy of the attendance sheet
+            (T-0280). Not sent when it states nothing.
+          additionalProperties:
+            type: boolean
           propertyNames:
             type: string
     ItemBase:

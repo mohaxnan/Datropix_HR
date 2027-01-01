@@ -28,6 +28,7 @@
 //! - [`item_settings`] — what the company or one pay group sets for a pay item: switch, way of working out, formula (T-0280);
 //! - [`attendance_items`] — what the company and the pay groups state about them;
 //! - [`item_base`] — what a day or an hour taken off is priced from, chosen per item (T-0280);
+//! - `item_switches` — which deductions of attendance are taken at all (T-0280);
 //! - [`item_rules`] — the formulas a run is calculated with, and what they give for one person (T-0280);
 //! - `inputs` — is a calculated run still what loans, contracts, leave and punches say (T-0217);
 //! - `legal_limits` — hints where a deduction by hand is above a special limit of the law (T-0170);
@@ -93,6 +94,7 @@ mod inputs;
 pub mod item_base;
 pub mod item_rules;
 pub mod item_settings;
+pub(crate) mod item_switches;
 mod legal_limits;
 pub mod month;
 pub mod month_order;

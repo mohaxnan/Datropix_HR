@@ -34,7 +34,8 @@ use crate::calc::{
     AttendanceMinutes, DAY_X100, DEDUCTED_DAYS_MAY_REPEAT, EmployeeMonth, LateRule,
     SICK_LEAVE_REDUCED, WORK_DAYS_ADDED, day_minutes,
 };
-use crate::item_base::{ItemBase, UNPAID_LEAVE};
+use crate::item_base::{ItemBase, LATE, UNPAID_LEAVE};
+use crate::item_switches::Switches;
 use crate::payslips::{CarriedLine, CarryReason, Payslip, payslips_of};
 use crate::runs::PayrollRun;
 use crate::{Payroll, conflict, field_error, query_failed};
@@ -127,6 +128,10 @@ pub struct AttendanceRates {
     /// ABSENCE, UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS (T-0280). Not sent when there is none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub bases: BTreeMap<String, ItemBase>,
+    /// ABSENCE, LATE, EARLY_LEAVE or SHORT_HOURS → taken or not, where payroll states it over the policy of the attendance sheet
+    /// (T-0280). Not sent when it states nothing.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub switches: BTreeMap<String, bool>,
 }
 
 fn legal_overtime_premium() -> i32 {
@@ -359,6 +364,8 @@ pub(crate) struct RunMonth {
     pub unrecorded: bool,
     month_warnings: Vec<&'static str>,
     people: HashMap<Uuid, Attended>,
+    /// What payroll states over the policy of the sheet and the company's settings (T-0280 S3d).
+    switches: Switches,
     differences: DueDifferences,
     warnings: HashMap<Uuid, Vec<&'static str>>,
 }
@@ -372,7 +379,7 @@ pub(crate) async fn read(
     people: &[EmployeeFacts],
     crew: &[Uuid],
     settings: &CompanySettings,
-    basis: Basis,
+    (basis, switches): (Basis, Switches),
 ) -> Result<RunMonth, AppError> {
     let (from, to) = (run.period_start.as_naive(), run.period_end.as_naive());
     let ids: Vec<Uuid> = people.iter().map(|person| person.id).collect();
@@ -390,6 +397,7 @@ pub(crate) async fn read(
         unrecorded: false,
         month_warnings: Vec::new(),
         people: HashMap::new(),
+        switches,
         differences: DueDifferences::default(),
         warnings: HashMap::new(),
     };
@@ -406,15 +414,23 @@ pub(crate) async fn read(
             if last >= from && !month.unrecorded {
                 month.computed_to = Some(last);
                 let before = reading == Reading::Before;
-                month.people = live(module, tx, people, (from, last), settings, before).await?;
+                let late = month.switches.of(LATE);
+                let late_rule = LateRule {
+                    by_minute: late.unwrap_or(settings.late_deduction_by_minute),
+                    allowance_minutes: i64::from(settings.late_allowance_minutes),
+                };
+                month.people = live(module, tx, people, (from, last), late_rule, before).await?;
             }
         }
         Reading::From(SheetAttendanceSource::None) => {}
         Reading::From(SheetAttendanceSource::ConfirmedSheet) => {
             let entity = run.legal_entity_id;
-            let sheets =
+            let mut sheets =
                 attendance::sheet::pay_month(&module.attendance, tx, entity, (from, to), people)
                     .await?;
+            for sheet in &mut sheets.sheets {
+                sheet.policy = month.switches.over(sheet.policy);
+            }
             let own = sheets.sheets.iter().find(|sheet| sheet.entity == entity);
             let last = own.map_or(yesterday, |sheet| sheet.last);
             let own_version = own.and_then(|sheet| sheet.version);
@@ -492,15 +508,11 @@ async fn live(
     tx: &mut TenantTx,
     people: &[EmployeeFacts],
     (from, last): (NaiveDate, NaiveDate),
-    settings: &CompanySettings,
+    late_rule: LateRule,
     before: bool,
 ) -> Result<HashMap<Uuid, Attended>, AppError> {
     let computed =
         attendance::report::compute_judged(&module.attendance, tx, people, from, last).await?;
-    let late_rule = LateRule {
-        by_minute: settings.late_deduction_by_minute,
-        allowance_minutes: i64::from(settings.late_allowance_minutes),
-    };
     let unpaid_types = leave::payroll::unpaid_type_codes(tx).await?;
     let mut out = HashMap::new();
     for (employee, days) in computed {
@@ -607,6 +619,16 @@ fn source_of(text: Option<&str>) -> SheetAttendanceSource {
 }
 
 impl RunMonth {
+    /// Absent days are deducted.
+    pub(crate) fn takes_absence(&self) -> bool {
+        self.switches.absence()
+    }
+
+    /// As [`crate::item_switches::of_run`] gave them, for the run to keep.
+    pub(crate) fn switches(&self) -> &Switches {
+        &self.switches
+    }
+
     /// The attendance of one person; empty when there is nothing about him.
     pub(crate) fn person(&self, employee: Uuid) -> Attended {
         self.people.get(&employee).cloned().unwrap_or_default()
@@ -699,6 +721,7 @@ impl RunMonth {
                 overtime_day: month.overtime_day,
                 overtime_premium_bp: month.overtime_premium_bp,
                 bases: month.bases.clone(),
+                switches: self.switches.0.clone(),
             }),
             differences: if month.is_some() { due } else { Vec::new() },
             waiting: Vec::new(),

@@ -734,7 +734,7 @@ pub async fn set(
         }
         write(&mut tx, (kind, code), pay_group_id, input).await?;
         if moved {
-            mark_runs(&mut tx, kind, code, pay_group_id).await?;
+            mark_runs(&mut tx, (kind, code), pay_group_id, false).await?;
         }
     }
     let after = read(&mut tx, kind, code, pay_group_id).await?;
@@ -847,18 +847,18 @@ async fn write(
 }
 
 /// Marks the calculated runs the change reaches: not a run that was ever locked, which keeps its formulas, and for a change
-/// of the company not the runs of a group with a way of its own.
+/// of the company not the runs of a group with a way of its own, unless the change is about more than that (`every_group`).
 pub(crate) async fn mark_runs(
     tx: &mut TenantTx,
-    kind: PayItemKind,
-    code: &str,
+    (kind, code): (PayItemKind, &str),
     pay_group_id: Option<Uuid>,
+    every_group: bool,
 ) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE payroll_runs r SET needs_recalculation = true \
          WHERE r.tenant_id = $1 AND r.status = 'CALCULATED' AND NOT r.needs_recalculation AND r.reopen_count = 0 \
            AND ($2::uuid IS NULL OR r.pay_group_id = $2) \
-           AND ($2::uuid IS NOT NULL OR NOT EXISTS ( \
+           AND ($2::uuid IS NOT NULL OR $5 OR NOT EXISTS ( \
                SELECT 1 FROM payroll_item_settings s WHERE s.tenant_id = r.tenant_id AND s.pay_group_id = r.pay_group_id \
                  AND s.item_kind = $4 AND s.item_code = $3 AND s.calculation IS NOT NULL))",
     )
@@ -866,6 +866,7 @@ pub(crate) async fn mark_runs(
     .bind(pay_group_id)
     .bind(code)
     .bind(kind.as_db())
+    .bind(every_group)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("mark runs for recalculation"))?;
