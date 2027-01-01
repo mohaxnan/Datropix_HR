@@ -533,7 +533,7 @@ restore drill, and q1014-10 with the state after the merges. No real server; the
 |---|---|---|
 | s3h-1 | lawyer | On which wage are the caps of penalties measured (one violation: 5 days' wage; one month: 5 days' wage)? Built: days of one violation are counted in days of the chosen base, the month is capped at 5 days of the BASIC salary (the strictest reading), so with the full wage as base a part may wait for the next month |
 | s3h-2 | lawyer | Where the company divides the overtime hour by the contract's day (9.6 h), the built-in full wage pays less than with a day of 8 hours. Left as it was (T-0218); every other base has the floor of 8 hours |
-| s3h-3 | claude-web | Rows OVERTIME (`kind` ADDITION) and DISCIPLINARY_DEDUCTION on the tabs; `raised_to` on an overtime line; words for the warning PENALTY_BASE_NOT_WORKED_OUT |
+| s3h-3 | done in S3j | Rows of overtime and of penalties on the tabs; `raised_to` on an overtime line; words for PENALTY_BASE_NOT_WORKED_OUT |
 
 **S3i, the attendance sheet knows the pay group's switches, server (claude-backend, 2027-01-02, branch `task/T-0280-s3i-sheet-group-switches`, on top of #1020).** Migration 0140. Rows s3d-4, q1013-1, q1013-2, q1013-3.
 - Sheet, board, differences and the preview of a short absence count minutes and missing punches by the company's policy with the pay group's over it. A confirmation keeps both, so a group's change reaches a confirmed month only when its sheet is opened again.
@@ -542,7 +542,7 @@ restore drill, and q1014-10 with the state after the merges. No real server; the
 
 | Row | For | What |
 |---|---|---|
-| s3i-1 | claude-web | After #1021 is green and claude-orch says so. `may_switch_on`: followed by #1015 already. Confirmed month: change `turn.onlyGroupSheet` and `turn.asCompanySheet` (ar/en; `paySettings/items/attendanceEffects.ts`): the month keeps the group's switch of that time. `has_effect` replaces `reaches` in the same file. `ItemBase.problem`: nothing shows it yet |
+| s3i-1 | done in S3j, but for one field | Sentences on confirmed months and `has_effect`. `ItemBase.problem`: nothing in the web shows it yet |
 
 **S3b, web part (claude-web, 2027-01-01, branch `task/T-0280-s3b-allowances-web`, on top of #1007).**
 
@@ -624,10 +624,10 @@ Checked against the mock only, no real server.
 
 | # | Who | What |
 |---|---|---|
-| s3e-1 | claude-backend, then claude-web | Overtime: what it is priced from, per pay group; then its amount card and the group picker on the additions tab |
+| s3e-1 | done in S3j (web) | Overtime: what it is priced from, for the company and per pay group; the group picker is on the additions tab |
 | s3e-2 | done (S3f, S3i) | Payment card of additions, and the ready additions that are missing (q1011-7) |
 | s3e-3 | claude-backend, then claude-web | Switch of an entered addition or deduction per pay group (s3a-5); until then its list says that it is the same for every group |
-| s3e-4 | claude-web | The penalties row stays without a formula until s3d-1 is decided |
+| s3e-4 | done in S3j | The penalties row has its formula and its form; it starts at the basic salary, and a penalty that is recorded keeps its amount |
 | q1015-1 to -5 | done (S3e) | The form of a pay group says what its switch or a new base does before it is saved; a lost answer keeps the choice and blames nobody; a deleted or stopped group in the address is said and cleaned; nothing about all groups while they load; a refused stored base leads to the form |
 | q1013 B1, web | done (S3e) | Lateness, early leave and short hours of a pay group offer "as the company" and "off" by `may_switch_on`, with the reason; in the list "on" means to follow the company again, and there is nothing to press while the company does not take them |
 | q1015 B1 (second) | done (S3e) | A month confirmed under another rule of the company than that of today: the switch of a group no longer says that nobody's pay changes, and "as the company" says which rule such a month takes. Changes again with s3i (a confirmed month keeps what the group stated too) |
@@ -709,6 +709,13 @@ Checks: written without a build; the results follow here.
 | Row | For | What |
 |---|---|---|
 | s5p-1 | claude-web | Table menu: PDF beside Excel; notes: PDF and Excel; refusals TOO_MANY_TO_PRINT, TOO_MANY, BUSY; the group's switch in the forms of additions and deductions (`may_switch` says it) |
+
+### S3j web: what overtime and penalties are priced from (claude-web, 2027-01-02)
+
+- Additions tab: the pay group picker, the overtime row with its formula; its form has the amount, the floor of the law in plain words, and the link to the policy.
+- Deductions tab: the penalties row with formula and form.
+- `has_effect` of the server decides the state of a row; the setting of the source is no longer read for it. A confirmed month keeps the switches it was confirmed with: the questions say so.
+- Not here: the full overtime editor (the whole expression), a later slice behind a company switch; the switch of an entered addition or deduction per pay group (#1023) has no control on the web yet.
 
 ## Log
 - 2027-01-02 claude-backend: S5 run table server written with tests (draft PR); see its section for what was run.

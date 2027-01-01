@@ -185,7 +185,7 @@ describe('minutes, which a pay group turns on by itself too', () => {
     open(api, `&group=${api.shops.id}`);
     await listed();
     expect(row('MISSING_PUNCH').getByRole('switch')).toBeChecked();
-    expect(row('MISSING_PUNCH').getAllByText('غير نشطة').length).toBeGreaterThan(0);
+    expect(row('MISSING_PUNCH').getAllByText('غير نشط').length).toBeGreaterThan(0);
     expect(row('MISSING_PUNCH').getAllByText(/يحتاج أن يأخذ المسير الحضور من الكشف المؤكد/).length).toBeGreaterThan(0);
     expect(row('LATE').queryByText(/^لا يُخصم الآن/)).toBeNull();
   });
