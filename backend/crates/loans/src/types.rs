@@ -383,6 +383,9 @@ async fn own_entity(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<Option<Uui
     Ok(facts.map(|facts| facts.legal_entity_id))
 }
 
+/// On or off, and the ways with their default; `None` = not stated.
+type StatedOfType = (Option<bool>, Option<(Vec<LoanPayoutWay>, LoanPayoutWay)>);
+
 /// What one legal entity states of a type from now on. Changes no loan. 404 unknown type or entity; 400 `payout_ways` REQUIRED (an
 /// empty list), `default_payout` NOT_ALLOWED (not one of the ways, or without them); 409 `expected_version` STALE_VERSION. Audited.
 pub async fn set_of_entity(
@@ -407,7 +410,7 @@ pub async fn set_of_entity(
     let before = one(&mut tx, id, Some(entity)).await?;
     let own = before.of_entity.ok_or_else(AppError::internal)?;
     same_version(own.version, input.expected_version)?;
-    let stated = (
+    let stated: StatedOfType = (
         (!own.switch_inherited).then_some(before.stopped_at.is_some()),
         (!own.payout_inherited).then(|| (before.payout_ways.clone(), before.default_payout)),
     );
@@ -415,14 +418,13 @@ pub async fn set_of_entity(
     if stated == wanted {
         return Ok(before);
     }
-    let shown =
-        |(stopped, payout): &(Option<bool>, Option<(Vec<LoanPayoutWay>, LoanPayoutWay)>)| {
-            json!({
-                "legal_entity_id": entity, "stopped": stopped,
-                "payout_ways": payout.as_ref().map(|(ways, _)| ways),
-                "default_payout": payout.as_ref().map(|(_, default)| default),
-            })
-        };
+    let shown = |(stopped, payout): &StatedOfType| {
+        json!({
+            "legal_entity_id": entity, "stopped": stopped,
+            "payout_ways": payout.as_ref().map(|(ways, _)| ways),
+            "default_payout": payout.as_ref().map(|(_, default)| default),
+        })
+    };
     let allows = |way| wanted.1.as_ref().map(|(ways, _)| ways.contains(&way));
     sqlx::query(
         "INSERT INTO loan_type_entities (tenant_id, loan_type_id, legal_entity_id, stopped, stopped_at, pays_in_run, \
