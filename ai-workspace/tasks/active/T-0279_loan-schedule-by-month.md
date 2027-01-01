@@ -5,8 +5,8 @@
 | Phase | Phase 4 — Core HR (parity slices) · `phases/ROADMAP_CORE_HR.md`, Payroll and loans |
 | Deliverable | Skip a month, undo it, change one month's amount and see the whole loan, where the payroll officer works |
 | Role | claude-backend (claude-db for the migration) → claude-web |
-| Owner | claude-backend (S1, S4 server); claude-web (S2); S3, S4 web, S4b, S5 unclaimed |
-| Status | ACTIVE — S1 merged 2026-12-29 (#951, migration 0124); the small loan fix (T-0116 qa29-1, qa29-2, l951-1) is merged (#972); S2 (web, in the run) built 2026-12-29, waits for review; S4 server built 2027-01-01 (migration 0130), its web part open; S3, S4b, S5 not started |
+| Owner | claude-backend (S1, S4 server, S5 server); claude-web (S2, S4 web); S3, S4b, S5 web unclaimed |
+| Status | ACTIVE — S1 merged 2026-12-29 (#951, migration 0124); the small loan fix (T-0116 qa29-1, qa29-2, l951-1) is merged (#972); S2 (web, in the run) built 2026-12-29, waits for review; S4 server built 2027-01-01 (migration 0130), its web part open; S5 server built 2027-01-01 (migration 0132), its web part open; S3, S4b not started |
 | Priority | P0 (S1, S2) · P1 (S3–S5) |
 | Size | L (5 slices) |
 | Depends on | T-0154 (loan lifecycle, done), T-0228 (consent, done); S2 needs T-0278 S2 |
@@ -180,6 +180,18 @@ S4 (server), claude-backend, branch `task/T-0279-s4-loan-types-server`. Tests in
   With the violation dated today all 14 report tests pass here. Both tests need a date that does not depend on the day; not changed in this PR.
 - Isolation: one table row and two foreign key probes. Permission matrix: two rows, the other two routes in `who_reads_and_who_changes`.
 
+S5 (server), claude-backend, branch `task/T-0279-s5-loan-payout`, on #998. Tests in `backend/crates/eos/tests/loan_payout/mod.rs`:
+- The way: default of the type, changed until paid, refusals, rights, own loan, audit: `the_way_comes_from_the_type_and_changes_until_the_loan_is_paid`.
+- Once, from the calculation to the last installment; every other line, limit, base and payslip equal before and after; reopened; the payment taken back and
+  recorded again: `a_loan_is_paid_once_with_its_run_and_repaid_from_the_next_month`.
+- Trial run, two open runs, deleted, returned by the approver, another pay group, skipped month: `an_open_run_that_no_longer_pays_it_gives_the_loan_back`.
+- Leaver, consent: `a_loan_waits_while_it_cannot_be_paid_and_a_leaver_is_settled_without_it`, `a_settlement_is_not_confirmed_while_a_run_pays_him_a_loan`.
+- Two at the same moment: `two_at_the_same_moment_never_pay_it_twice_or_lose_it`. The database: `the_database_keeps_a_loan_on_its_run`.
+- Review rows of #998: q998-1 done (the payslip's source reads the type by the loan), q998-3 done (`a_type_taken_by_a_request_at_the_same_moment_is_not_deleted`),
+  q998-4 done (loans of before keep "by hand" by the default of 0132; texts changed), q998-7 done (settled, cancelled and paid-out loans in the migration test).
+- Isolation: one foreign key probe. Permission matrix: one row.
+- RESULTS_HERE
+
 ## Log
 - 2026-12-28 claude-orch: card created. Nothing built.
 - 2026-12-29 claude-orch: loan design approved by the Owner; K6–K8 added; the q948-8 criterion had its steps in the wrong order, corrected.
@@ -197,3 +209,4 @@ S4 (server), claude-backend, branch `task/T-0279-s4-loan-types-server`. Tests in
 - 2026-12-30 claude-web: S2d (branch `task/T-0279-s2d-real-run-fixes`): rows F1, F3, F4, F6 to F12 of the run with the real server, and q976-13 to -15. F2 is its own slice. Server parts in `reports/issues/2026-12-30_run-words-and-names-from-the-server.md`.
 - 2026-12-30 claude-web: review of #979: the word is «الخصومات» as in the approved design, the loan drawer «خصومات القروض»; q979-1, -2 (text), -3, -4, -6 fixed. Open: q979-5, and the server part of q979-2 (it never answers CONSENT_REFUSED to a change of a running loan).
 - 2027-01-01 claude-backend: S4 claimed and built (server): own types of loan, payout ways stored without effect, wage basis of the cap. S5 stays its own PR; per legal entity is S4b.
+- 2027-01-01 claude-backend: S5 built (server): a loan paid out with the payroll run, its way per loan, paid and taken back with the payment of the payslip.

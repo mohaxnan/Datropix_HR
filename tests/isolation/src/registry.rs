@@ -3457,6 +3457,13 @@ pub const FK_PROBES: &[FkProbe] = &[
                     WHERE e.tenant_id = $2 LIMIT 1",
     },
     FkProbe {
+        constraint: "public.loans.loans_payout_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "UPDATE loans SET status = 'ACTIVE', decided_at = now(), payout_way = 'IN_RUN', \
+                    payout_run_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM loans WHERE tenant_id = $2 AND status = 'PENDING' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
         constraint: "public.loan_types.loan_types_created_by_fk",
         target: FkTarget::Membership,
         statement: "INSERT INTO loan_types (tenant_id, kind, name_ar, name_en, created_by_membership_id) \
