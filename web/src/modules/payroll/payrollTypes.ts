@@ -206,6 +206,8 @@ export interface PayLine {
   /** The free name when the run was calculated (T-0180): it stays when the name changes later. */
   name_ar?: string | null;
   name_en?: string | null;
+  /** With JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE: the component whose days before joining these are (T-0278 S7). */
+  of_code?: string | null;
   /** The rule and the values used, for an allowance that is worked out by a formula (T-0280 S3). */
   formula?: Schemas['LineFormula'] | null;
   /** Halalas, ≥ 0 (the kind gives the direction). */

@@ -228,7 +228,8 @@
     "table": "Liability per employee",
     "warning": {
       "NO_CONTRACT": "No contract in force on this date: the wage is missing and the employee is left out of the totals",
-      "NO_ANNUAL_LEAVE_TYPE": "No annual leave type"
+      "NO_ANNUAL_LEAVE_TYPE": "No annual leave type",
+      "FORMULA_STOPPED": "A formula in the pay cannot be worked out: counted with the amount entered"
     }
   },
   "loans": {

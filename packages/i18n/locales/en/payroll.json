@@ -285,7 +285,10 @@
     "duplicate": "This value is already used.",
     "invalid": "This value isn't valid."
   },
+  "beforeJoining": "Days before joining: {{name}}",
   "line": {
+    "JOINER_DIFFERENCE_BASIC": "Days before joining: basic salary",
+    "JOINER_DIFFERENCE_ALLOWANCE": "Days before joining: allowances",
     "WORK_DAYS_ADDED": "Work days added",
     "WORK_DAYS_DEDUCTED": "Work days deducted",
     "CORRECTION_ADDED": "Correction of an earlier payslip",
@@ -4516,7 +4519,10 @@
         "halfNew": "“{{name}}” is in the list now with a fixed value; its formula was not saved.",
         "half": "A part of what you changed in “{{name}}” was saved, but not all of the way of working out.",
         "again": "Calculate the run again before you send it: {{months}}.",
-        "againHousing": "Calculated runs that the change reaches and that are not sent yet have to be calculated again."
+        "againHousing": "Calculated runs that the change reaches and that are not sent yet have to be calculated again.",
+        "unknown": "No answer came from the server, so we do not know whether the way of working out “{{name}}” was saved. Open it and check.",
+        "unknownNew": "“{{name}}” is in the list now, but no answer came from the server, so we do not know whether its formula was saved. Open it and check.",
+        "unknownHalf": "A part of what you changed in “{{name}}” was saved. No answer came for the rest, so we do not know whether all of the way of working out was saved. Open it and check."
       },
       "value": {
         "title": "Allowance value",
@@ -4541,7 +4547,7 @@
         "formulaAbout": "The formula is used for every employee who has this allowance in his pay details. Nobody else is paid anything by it.",
         "housing": {
           "about": "The amount of the housing allowance is written in the contract of each employee. Choose here how what is paid of it each month is worked out.",
-          "fixed": "The amount written in the contract of each employee is paid.",
+          "fixed": "The amount written in the contract of each employee is paid by his days in the month. The ready formula gives exactly the same: to go back to it after another way was saved, choose “Fixed value”.",
           "companyFixed": "The company pays the amount written in the contract of each employee.",
           "least": "Never less than the housing allowance of the contract is paid: when the formula gives less, the amount of the contract is paid. Who has no housing allowance in his contract is paid nothing by it. When the formula cannot be worked out for an employee or gives less than zero, the run cannot be sent until that is corrected.",
           "insurance": "Social insurance is worked out on the amount written in the contract, not on the result of the formula."
