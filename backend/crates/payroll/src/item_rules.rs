@@ -11,8 +11,9 @@
 //! in the formula is its full monthly amount, or its own result when it has a formula; 0 when this person does not have it.
 //!
 //! **Housing** is an amount of the contract, so its formula never pays less than the contract gives for the same days: a lower
-//! result is raised to it, and the line says so ([`LineFormula::raised_to`]). Social insurance, the end of service and leave
-//! pay count the contract's amount, not the result (ADR-0018, amendment 2).
+//! result is raised to it, and the line says so ([`LineFormula::raised_to`]). Social insurance counts the
+//! contract's amount, not the result. The end of service counts the result for a full month ([`crate::full_month`]); until it
+//! reads that (T-0280 S4a) it still takes the contract's amount, a known gap (ADR-0018, amendment 2).
 //!
 //! **The full wage.** The same formula for a full month. Absence, overtime, unpaid leave and the limits of the law go on
 //! measuring the full wage, so they follow the wage the formula really gives.
@@ -38,8 +39,8 @@ use crate::components::{MAX_AMOUNT, READY_ALLOWANCES};
 use crate::entry_names::label;
 use crate::formula::exact::Rounding;
 use crate::formula::{
-    Exact, Formula, ItemName, Limits, LineProblem, Part, Sentence, TextValue, Value, Values,
-    Variable, order_of, sentence, work_out_line,
+    Exact, Formula, Function, ItemName, Limits, LineProblem, Operator, Part, Sentence, TextValue,
+    Value, Values, Variable, order_of, sentence, work_out_line,
 };
 use crate::payslips::PayComponentName;
 use crate::query_failed;
@@ -322,7 +323,8 @@ impl Worked {
         let variables = BTreeMap::from([
             (Variable::DaysInMonth, number(days_in_month)),
             (Variable::WorkingDays, number(working_days)),
-            // Not real values, so no formula may name them yet (`item_settings::OF_AN_ALLOWANCE`, row s3a-8).
+            // True for every run there is: no leave is paid ahead yet (T-0205 brings the real values). Annual leave taken in
+            // the month is in WORKING_DAYS.
             (Variable::VacationDays, number(0)),
             (Variable::DaysType, Value::Text(TextValue::Working)),
             (Variable::HoursInDay, Value::Number(hours_in_day)),
@@ -478,7 +480,7 @@ pub(crate) fn names_of(list: &HashMap<String, PayComponentName>) -> BTreeMap<Str
         .filter_map(|code| label(code).map(|names| (code.to_owned(), both(names))));
     let ready = READY_ALLOWANCES
         .iter()
-        .map(|(code, ar, en)| ((*code).to_owned(), both((ar, en))));
+        .map(|ready| (ready.code.to_owned(), both((ready.name_ar, ready.name_en))));
     let own = list
         .iter()
         .map(|(code, name)| (code.clone(), both((&name.name_ar, &name.name_en))));
@@ -511,6 +513,41 @@ pub(crate) async fn stated(tx: &mut TenantTx) -> Result<StatedFormulas, AppError
         .collect()
 }
 
+/// How the salary and housing are worked out as long as nobody states anything else: the monthly amount by the days of the
+/// month in service, or by the days of a leave that is paid ahead. It is what [`crate::calc`] does with them, put in words: a
+/// run does not work it out again ([`in_force`]), so it pays and shows what it did before these words existed.
+pub(crate) fn built_in(code: &str) -> Option<Vec<Part>> {
+    let amount = match code {
+        "BASIC" => Variable::BasicSalary,
+        HOUSING => Variable::FixedAmount,
+        _ => return None,
+    };
+    let var = |variable: Variable| Part::Variable {
+        key: variable.key().to_owned(),
+    };
+    let op = |name| Part::Operator { name };
+    Some(vec![
+        Part::Open,
+        var(amount),
+        op(Operator::DividedBy),
+        var(Variable::DaysInMonth),
+        Part::Close,
+        op(Operator::Times),
+        Part::Function { name: Function::If },
+        Part::Open,
+        var(Variable::DaysType),
+        op(Operator::Equal),
+        Part::Text {
+            value: TextValue::Vacation.key().to_owned(),
+        },
+        Part::Comma,
+        var(Variable::VacationDays),
+        Part::Comma,
+        var(Variable::WorkingDays),
+        Part::Close,
+    ])
+}
+
 /// The formulas in force for one pay group (None: for the company, where no group states its own).
 pub(crate) fn in_force(stated: &StatedFormulas, pay_group_id: Option<Uuid>) -> Stored {
     let of = |scope: Option<Uuid>| {
@@ -526,6 +563,8 @@ pub(crate) fn in_force(stated: &StatedFormulas, pay_group_id: Option<Uuid>) -> S
     found
         .into_iter()
         .filter_map(|(code, formula)| formula.map(|formula| (code, formula)))
+        // Somebody saved the one that is built in: still what the calculation does itself.
+        .filter(|(code, formula)| built_in(code).as_ref() != Some(formula))
         .collect()
 }
 
@@ -564,7 +603,6 @@ mod tests {
         AttendanceMinutes, Calculated, DayRules, LEGAL_OVERTIME_PREMIUM_BP, LateRule, LineKind,
         PayLine, Proration, SickReduction, calculate,
     };
-    use crate::formula::{Function, Operator};
 
     fn var(variable: Variable) -> Part {
         Part::Variable {
@@ -745,6 +783,42 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The built-in formulas of the salary and of housing say what is paid: worked out as a formula, each gives the line of the
+    /// calculation to the halala, whatever the month. In a run they are not worked out at all.
+    #[test]
+    fn the_built_in_formulas_say_what_the_calculation_pays() {
+        for proration in [
+            Proration::CalendarDays,
+            Proration::DayBasis,
+            Proration::DaysBeforeJoining,
+        ] {
+            for (days, before) in (28..=31).flat_map(|d| (0..d).map(move |b| (d, b))) {
+                let plain = month(
+                    days,
+                    days - before,
+                    before,
+                    DayRules {
+                        proration,
+                        ..DayRules::default()
+                    },
+                );
+                let rules = rules(&[
+                    (HOUSING, built_in(HOUSING).unwrap()),
+                    ("TRANSPORT", built_in("BASIC").unwrap()),
+                ]);
+                let mut by_rule = plain.clone();
+                let stops = rules.in_words(BTreeMap::new()).apply(&mut by_rule);
+                assert!(stops.is_empty());
+                let (without, found) = (calculate(&plain), calculate(&by_rule));
+                assert_eq!(amount(&found, HOUSING), amount(&without, HOUSING));
+                assert_eq!(amount(&found, "TRANSPORT"), amount(&without, "BASIC"));
+            }
+        }
+        let saved = |code: &str| ((None, code.to_owned()), built_in(code));
+        assert!(in_force(&BTreeMap::from([saved(HOUSING)]), None).is_empty());
+        assert_eq!(built_in("OTHER"), None);
     }
 
     #[test]

@@ -18,11 +18,11 @@ export type ItemSettingsMock = Map<string, Map<string, MockSetting>>;
 
 type Variable = FormulaWords['variables'][number];
 const VARIABLES: Variable[] = [
-  { key: 'FIXED_AMOUNT', name_ar: 'المبلغ المحدد للموظف', name_en: 'Amount entered for the employee', texts: [] },
-  { key: 'BASIC_SALARY', name_ar: 'الراتب الأساسي', name_en: 'Basic salary', texts: [] },
-  { key: 'DAYS_IN_MONTH', name_ar: 'أيام الشهر', name_en: 'Days of the month', texts: [] },
-  { key: 'WORKING_DAYS', name_ar: 'أيام الخدمة هذا الشهر', name_en: 'Days in service this month', texts: [] },
-  { key: 'HOURS_IN_DAY', name_ar: 'ساعات اليوم', name_en: 'Hours of the day', texts: [] },
+  { key: 'FIXED_AMOUNT', name_ar: 'المبلغ المحدد للموظف', name_en: 'Amount entered for the employee', description_ar: null, description_en: null, texts: [] },
+  { key: 'BASIC_SALARY', name_ar: 'الراتب الأساسي', name_en: 'Basic salary', description_ar: null, description_en: null, texts: [] },
+  { key: 'DAYS_IN_MONTH', name_ar: 'أيام الشهر', name_en: 'Days of the month', description_ar: null, description_en: null, texts: [] },
+  { key: 'WORKING_DAYS', name_ar: 'أيام الخدمة هذا الشهر', name_en: 'Days in service this month', description_ar: null, description_en: null, texts: [] },
+  { key: 'HOURS_IN_DAY', name_ar: 'ساعات اليوم', name_en: 'Hours of the day', description_ar: null, description_en: null, texts: [] },
 ];
 const SIGNS: Record<string, string> = { PLUS: '+', MINUS: '−', TIMES: '×', DIVIDED_BY: '÷' };
 type Detail = { field: string; code: string };

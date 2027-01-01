@@ -72,7 +72,7 @@ impl Variable {
         match self {
             Variable::DaysInMonth => ("أيام الشهر", "Days of the month"),
             Variable::WorkingDays => ("أيام الخدمة في الشهر", "Days in service this month"),
-            Variable::VacationDays => ("أيام الإجازة", "Leave days"),
+            Variable::VacationDays => ("أيام إجازة صُرف راتبها مقدمًا", "Leave days paid ahead"),
             Variable::DaysType => ("نوع الأيام", "Kind of days"),
             Variable::HoursInDay => ("ساعات اليوم", "Hours of a day"),
             Variable::Hours => ("عدد الساعات", "Number of hours"),
@@ -83,6 +83,21 @@ impl Variable {
             Variable::FixedAmount => ("المبلغ المحدد للموظف", "Amount entered for the employee"),
             Variable::FullPackage => ("الأجر الكامل", "Full wage"),
             Variable::BasicSalary => ("الراتب الأساسي", "Basic salary"),
+        }
+    }
+
+    /// (Arabic, English): what its name alone could mislead about.
+    pub const fn description(self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Variable::VacationDays => Some((
+                "أيام الإجازة التي يُصرف راتبها مقدمًا. قيمتها 0 في المسير العادي: أيام الإجازة السنوية المأخوذة هذا الشهر محسوبة ضمن أيام الخدمة في الشهر.",
+                "Days of leave whose salary is paid ahead. 0 in an ordinary run: the days of annual leave taken this month are in the days in service.",
+            )),
+            Variable::DaysType => Some((
+                "يحدد هل الراتب لأيام شهر عادي أم لأيام إجازة يُصرف راتبها مقدمًا. في المسير العادي هو دائمًا «أيام عمل»، حتى لمن أخذ إجازة سنوية هذا الشهر.",
+                "Whether the salary is for the days of an ordinary month or for a leave that is paid ahead. Always \"Working days\" in an ordinary run, also for somebody on annual leave this month.",
+            )),
+            _ => None,
         }
     }
 
@@ -119,7 +134,7 @@ impl TextValue {
     pub const fn names(self) -> (&'static str, &'static str) {
         match self {
             TextValue::Working => ("أيام عمل", "Working days"),
-            TextValue::Vacation => ("أيام إجازة", "Leave days"),
+            TextValue::Vacation => ("إجازة صُرف راتبها مقدمًا", "Leave paid ahead"),
         }
     }
 }

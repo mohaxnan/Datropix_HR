@@ -268,6 +268,94 @@ async fn housing_by_a_formula_never_pays_less_than_the_contract() {
     w.db.drop_database().await;
 }
 
+/// The full-month pay that others read (the end of service): the same full wage as the run's, also for who joined in the month.
+#[tokio::test]
+async fn the_full_month_pay_is_the_one_of_the_run() {
+    use payroll::full_month::{FullMonthPay, full_month_pay};
+    let w = paid_world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE contracts SET housing_allowance = 120000 WHERE employee_id = ANY($1)")
+        .bind(&w.people)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let read = async || {
+        let day = |d| chrono::NaiveDate::from_ymd_opt(2027, 1, d).unwrap();
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let crew = people::payroll::employees_for_period(&mut tx, w.entity, day(1), day(31), None)
+            .await
+            .unwrap();
+        let found = full_month_pay(&mut tx, &crew, day(31)).await.unwrap();
+        [0, 1, 2].map(|who| {
+            let contract = crew.iter().find(|e| e.id == w.people[who]).unwrap();
+            let rest = contract.contract.unwrap();
+            let mut pay: FullMonthPay = found[&w.people[who]].clone();
+            pay.allowances.sort();
+            (pay, rest.basic_salary + rest.other_allowances)
+        })
+    };
+    let pay = |housing, allowances: &[(&str, i64)], stopped: &[&str]| FullMonthPay {
+        housing,
+        allowances: allowances
+            .iter()
+            .map(|(code, amount)| ((*code).to_owned(), *amount))
+            .collect(),
+        stopped: stopped.iter().map(|code| (*code).to_owned()).collect(),
+    };
+    let found = read().await;
+    let entered = [(COMMISSION, 33_333), (TRANSPORT, 60_000)];
+    assert_eq!(found[0].0, pay(120_000, &entered, &[]));
+    assert_eq!(found[2].0, pay(120_000, &[(TRANSPORT, 50_005)], &[]));
+
+    // By days and a bonus for a whole month; housing of the company is more, of the other group nothing of its own.
+    let a = group(&w, "مجموعة أ").await;
+    let placed = PayGroupMemberInput {
+        employee_id: w.people[1],
+        from_month: "2027-01".into(),
+        expected_pay_group_id: None,
+    };
+    payroll::pay_groups::place(&w.module, &caller(&w.hr), &meta(), a, &placed)
+        .await
+        .unwrap();
+    rule(
+        &w,
+        TRANSPORT,
+        None,
+        Some("fixed_amount / days_in_month * working_days + IF ( working_days > 30 , 50 , 0 )"),
+    )
+    .await;
+    rule(&w, TRANSPORT, Some(a), Some("fixed_amount * 0")).await;
+    rule(&w, HOUSING, None, Some("fixed_amount + 100")).await;
+    rule(&w, HOUSING, Some(a), Some("fixed_amount * 0")).await;
+    let found = read().await;
+    let by_rule = [(COMMISSION, 33_333), (TRANSPORT, 65_000)];
+    assert_eq!(found[0].0, pay(130_000, &by_rule, &[]));
+    assert_eq!(found[1].0, pay(120_000, &[(TRANSPORT, 0)], &[]));
+    assert_eq!(found[2].0, pay(130_000, &[(TRANSPORT, 55_005)], &[]));
+    let default = w.default_group().await;
+    let runs = [w.open(default, "2027-01").await, w.open(a, "2027-01").await];
+    for run in runs {
+        w.calculate(run).await;
+    }
+    for (who, run) in [(0, runs[0]), (1, runs[1]), (2, runs[0])] {
+        let (pay, rest) = &found[who];
+        let allowances: i64 = pay.allowances.iter().map(|(_, amount)| amount).sum();
+        let employment = slip(&w, run, who).await.facts.employment.unwrap();
+        assert_eq!(employment.monthly_wage, rest + pay.housing + allowances);
+    }
+
+    // What cannot be worked out is named, with the amount entered for him.
+    rule(&w, TRANSPORT, None, Some("fixed_amount - 550")).await;
+    let found = read().await;
+    assert_eq!(found[0].0.stopped, Vec::<String>::new());
+    assert_eq!(
+        found[2].0,
+        pay(130_000, &[(TRANSPORT, 50_005)], &[TRANSPORT])
+    );
+    w.db.drop_database().await;
+}
+
 #[tokio::test]
 async fn a_group_pays_by_its_own_formula_and_nobody_gets_an_allowance_from_a_formula() {
     let w = paid_world().await;

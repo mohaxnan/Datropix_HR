@@ -868,7 +868,7 @@ impl EmployeeMonth {
             + self.recurring.iter().map(|(_, amount)| amount).sum::<i64>()
     }
 
-    fn housing_of_a_full_month(&self) -> i64 {
+    pub(crate) fn housing_of_a_full_month(&self) -> i64 {
         match self.by_formula.get(HOUSING) {
             Some(ByFormula::Pays { full, .. }) => *full,
             _ => self.housing,

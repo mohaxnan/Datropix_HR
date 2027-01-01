@@ -40429,9 +40429,9 @@ components:
     PayItemSection:
       type: string
       description: |-
-        Where the item stands on the page; it says nothing about insurance or the end of service. FIXED: the salary and
-        the allowances every company has (BASIC, HOUSING and the ready allowances). REMAINING: the other allowances
-        (OTHER of the contract and the company's own). VARIABLE: additions and deductions of one month.
+        Where the item stands on the page; it says nothing about insurance or the end of service. FIXED: BASIC,
+        HOUSING, TRANSPORT and COMMISSION_ALLOWANCE. REMAINING: the other allowances (OTHER of the contract, the other
+        ready ones and the company's own). VARIABLE: additions and deductions of one month.
       enum:
         - FIXED
         - REMAINING
@@ -40632,7 +40632,9 @@ components:
         formula:
           oneOf:
             - $ref: "#/components/schemas/ItemFormula"
-              description: The formula in force here, maybe the company's. Null for a fixed amount.
+              description: |-
+                The formula in force here, maybe the company's, or the built-in one of BASIC and HOUSING: what they pay
+                when nobody states anything. Null for a fixed amount.
             - type: "null"
         may_switch:
           type: boolean
@@ -40828,6 +40830,8 @@ components:
         - key
         - name_ar
         - name_en
+        - description_ar
+        - description_en
         - texts
       properties:
         key:
@@ -40837,6 +40841,15 @@ components:
           type: string
         name_en:
           type: string
+        description_ar:
+          type:
+            - string
+            - "null"
+          description: "What its name does not say, to show with it. Null: the name says it all. In both languages or in none."
+        description_en:
+          type:
+            - string
+            - "null"
         texts:
           type: array
           items:
@@ -40849,7 +40862,7 @@ components:
         is in riyals. `DAYS_IN_MONTH` and `WORKING_DAYS` are what every fixed allowance of the month is divided by and
         multiplied with, so `FIXED_AMOUNT / DAYS_IN_MONTH * WORKING_DAYS` pays what the allowance pays without a formula.
         `WORKING_DAYS` are the days of the month in service, absent and leave days too. `VACATION_DAYS` and `DAYS_TYPE` are
-        offered to no item yet: a formula that names one is refused (VARIABLE_NOT_ALLOWED).
+        about a leave whose salary is paid ahead: 0 and WORKING in an ordinary run, which every run is today.
       enum:
         - DAYS_IN_MONTH
         - WORKING_DAYS

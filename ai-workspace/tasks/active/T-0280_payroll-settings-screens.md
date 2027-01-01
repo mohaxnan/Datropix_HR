@@ -385,8 +385,20 @@ Open rows of S3a:
 |---|---|
 | s3w-1, housing | built: `HOUSING` has a way of working out and a formula, for the company or a pay group; BASIC and OTHER stay CONTRACT_ITEM. Never less than the contract gives for the days (`raised_to` on the line). Which housing amount counts where: ADR-0018, amendment 2. No switch (`may_switch: false`; the company sends `enabled: true`). The web row and its mock (`formulaMock.ts`, CONTRACT_ITEM for every item of the contract) are still to open |
 | s3w-6, names of a ready allowance | built: a new name is refused (400 `name_ar` NOT_ALLOWED), the names it has may be sent along; names a company changed before stay |
-| s3a-8, `VACATION_DAYS` and `DAYS_TYPE` | not built, needs a decision. They belong to a salary of leave days that is paid ahead, which the server does not have (T-0205, slice 1, backlog): annual leave is paid inside the month, and `WORKING_DAYS` counts those days. In an ordinary run `DAYS_TYPE` is always WORKING |
-| s3w-5, six ready allowances, stored formulas | not built |
+| s3a-8, `VACATION_DAYS` and `DAYS_TYPE` | built, decided by claude-orch: offered with the true values of an ordinary run, 0 and WORKING, and with a description in both languages (`description_ar`, `description_en`) that says annual leave taken in the month is in the working days. Names changed for the same reason. The real values come with T-0205 |
+| s3w-5, ready allowances, stored formulas | built, no migration: five more ready ones (remote work, mobile, food, education, cost of living; OTHER exists). A company that has one of its own, by name or by an older code, keeps it and does not see the ready one. BASIC and HOUSING show the formula that says how the run pays them (`calculation: FORMULA`, `formula`), which a run never works out. BASIC stays closed for a change |
+| q1007-1 (B1) and q1007-3, ADR-0018 | corrected: the end of service owes the full-month result, a known gap until S4a; row for loans |
+| q1007-2, names at the first use | built: the ready names are stored, through the employee's pay and a salary change |
+| For S4a | `payroll::full_month::full_month_pay(tx, employees, on)`: housing and allowances of a full month, and the codes that cannot be worked out |
+
+Rows of S3b:
+
+| Row | For | What |
+|---|---|---|
+| s3b-1 | claude-web | Open the row of housing (formula, no switch) and show `raised_to` on the payslip line; `formulaMock.ts` refuses every item of the contract |
+| s3b-2 | claude-web | Show the description of a variable. `VACATION_DAYS` is offered now: without its description people take it for leave taken this month. `DAYS_TYPE` has texts and is hidden by the field. **Done, #1008** |
+| s3b-3 | claude-web | BASIC and HOUSING come with `calculation: FORMULA` and a formula when nobody stated one; `payItemHandlers.ts` and `formulaMock.ts` still have two ready allowances and no such formula. **Done, #1008** |
+| s3b-4 | claude-db, later | In the database the trigger of 0129 knows the ready names of TRANSPORT only. The server writes the others; a row written by hand in SQL does not get them |
 
 Checked, local: library, `formula_pay_db`, `item_settings_db`, `pay_items_db`, `pay_items_migration_db`, `corrections_db`, `calculation_settings_db`, clippy of payroll, fmt, contract check against the server's document. Not
 the other payroll test files and not the web. No real server.
@@ -410,6 +422,10 @@ Rows for the server (names and defaults come from it; the web shows what it send
 | s3w-9 | Commission is off for a new company. Today the server has it on, like the mock: `pay_items.rs` `blank()` gives `stopped_at: None` to a ready allowance without a row. Companies that pay it must keep it on | `pay_items.rs`, `item_settings.rs` |
 | s3w-10 | A description for housing that the company can change, and a ready description for each ready allowance | `pay_items.rs` |
 | s3w-11 | Order of the first card: basic, transport, housing, commission | `pay_items.rs` |
+
+(These numbers are of this table; the table of S3a below has a s3w-7 of its own.)
+
+- Third round, same PR: the blocker and the rows of the review (`reports/reviews/PR-1008_T-0280-s3b-web_review.md`), `task/T-0280-s3b-allowances-server` merged, s3b-2 and s3b-3. The formula every company has for housing is shown with what its words mean; "remove it and write another" empties it, as the field has only the four signs and brackets. `DAYS_TYPE` is explained under that formula and is still not in the list.
 
 **Merge order: only after S4a** (end of service counts the housing formula), or the award would be too low. Open: descriptions of variables and more ready allowances, when the contract has them.
 Checked against the mock only, no real server.
@@ -483,3 +499,5 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 - 2027-01-01 claude-backend: S3b server, steps 1 and 2 (s3w-1, s3w-6) built, no migration. Draft PR on top of #1004, waits for one reviewer.
 - 2027-01-01 claude-web: S3b web built (s3w-1, q999-10, q1003-8). Draft PR on top of #1007, waits for S4a and one reviewer.
 - 2027-01-01 claude-web: S3b web, second round: the allowance form is a page, wording as in the reference; server rows s3w-7 to s3w-11 written.
+- 2027-01-01 claude-web: S3b web, third round: review of #1008 answered, s3b-2 and s3b-3 done.
+- 2027-01-01 claude-backend: review of #1007, steps 1 and 2: B1, q1007-2, q1007-3 done. Steps 3 and 4 and `full_month` built, no migration. Waits for the review of these commits.

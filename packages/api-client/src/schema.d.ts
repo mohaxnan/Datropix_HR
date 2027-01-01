@@ -14797,6 +14797,9 @@ export interface components {
         FormulaTextValue: "WORKING" | "VACATION";
         /** @description A variable a formula may use. */
         FormulaVariable: {
+            /** @description What its name does not say, to show with it. Null: the name says it all. In both languages or in none. */
+            description_ar: string | null;
+            description_en: string | null;
             /** @description `key` of a part VARIABLE. */
             key: components["schemas"]["FormulaVariableKey"];
             name_ar: string;
@@ -14809,7 +14812,7 @@ export interface components {
          *     is in riyals. `DAYS_IN_MONTH` and `WORKING_DAYS` are what every fixed allowance of the month is divided by and
          *     multiplied with, so `FIXED_AMOUNT / DAYS_IN_MONTH * WORKING_DAYS` pays what the allowance pays without a formula.
          *     `WORKING_DAYS` are the days of the month in service, absent and leave days too. `VACATION_DAYS` and `DAYS_TYPE` are
-         *     offered to no item yet: a formula that names one is refused (VARIABLE_NOT_ALLOWED).
+         *     about a leave whose salary is paid ahead: 0 and WORKING in an ordinary run, which every run is today.
          * @enum {string}
          */
         FormulaVariableKey: "DAYS_IN_MONTH" | "WORKING_DAYS" | "VACATION_DAYS" | "DAYS_TYPE" | "HOURS_IN_DAY" | "HOURS" | "DAYS" | "VALUE" | "MULTIPLIER" | "RATE" | "FIXED_AMOUNT" | "FULL_PACKAGE" | "BASIC_SALARY";
@@ -19646,9 +19649,9 @@ export interface components {
             stopped?: boolean | null;
         };
         /**
-         * @description Where the item stands on the page; it says nothing about insurance or the end of service. FIXED: the salary and
-         *     the allowances every company has (BASIC, HOUSING and the ready allowances). REMAINING: the other allowances
-         *     (OTHER of the contract and the company's own). VARIABLE: additions and deductions of one month.
+         * @description Where the item stands on the page; it says nothing about insurance or the end of service. FIXED: BASIC,
+         *     HOUSING, TRANSPORT and COMMISSION_ALLOWANCE. REMAINING: the other allowances (OTHER of the contract, the other
+         *     ready ones and the company's own). VARIABLE: additions and deductions of one month.
          * @enum {string}
          */
         PayItemSection: "FIXED" | "REMAINING" | "VARIABLE";

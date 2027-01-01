@@ -353,6 +353,23 @@ async fn housing_has_a_formula_and_no_switch() {
     let a = group(&w, "مجموعة أ").await;
     let now = get(&w, "HOUSING", None).await;
     assert!(now.enabled && !now.may_switch && now.version == 0);
+    // What nobody stated is shown as the formula that says how the run pays it, for the salary too.
+    for code in ["BASIC", "HOUSING"] {
+        for scope in [None, Some(a)] {
+            let shown = get(&w, code, scope).await;
+            assert!(shown.calculation_inherited);
+            assert_eq!(shown.calculation, PayItemCalculation::Formula);
+            assert!(!shown.formula.unwrap().sentence.ar.is_empty());
+        }
+        assert_eq!(
+            listed(&w, code).await.calculation,
+            PayItemCalculation::Formula
+        );
+    }
+    assert_eq!(
+        get(&w, "BASIC", None).await.offered_calculations,
+        [PayItemCalculation::Formula]
+    );
     assert_eq!(
         now.offered_calculations,
         [PayItemCalculation::FixedAmount, PayItemCalculation::Formula]
@@ -553,10 +570,17 @@ async fn a_formula_is_checked_and_read_out_without_saving() {
             Variable::BasicSalary,
             Variable::DaysInMonth,
             Variable::WorkingDays,
+            Variable::VacationDays,
+            Variable::DaysType,
             Variable::HoursInDay,
         ]
     );
-    // Review of #999, B1: a run has no real value for these, so 25 * (WORKING_DAYS - VACATION_DAYS) paid leave days too.
+    // Row s3a-8: the two that are about a leave paid ahead say so, and only they need to.
+    for variable in &words.variables {
+        let about_leave = matches!(variable.key, Variable::VacationDays | Variable::DaysType);
+        assert_eq!(variable.description_ar.is_some(), about_leave);
+        assert_eq!(variable.description_en.is_some(), about_leave);
+    }
     for (key, value) in [
         ("vacation_days", number("0")),
         ("days_type", text("WORKING")),
@@ -573,17 +597,7 @@ async fn a_formula_is_checked_and_read_out_without_saving() {
             number("2"),
             json_part("CLOSE"),
         ];
-        let said = check(&w, TRANSPORT, None, rule.clone()).await;
-        let found: Vec<ProblemCode> = said.problems.iter().map(|p| p.code).collect();
-        assert_eq!(found, [ProblemCode::VariableNotAllowed], "{key}");
-        let error = save(&w, TRANSPORT, None, formula(rule)).await.unwrap_err();
-        assert_eq!(error.code, BAD);
-        assert!(
-            error
-                .details
-                .iter()
-                .any(|d| d.code == "VARIABLE_NOT_ALLOWED")
-        );
+        assert!(check(&w, TRANSPORT, None, rule).await.valid, "{key}");
     }
     let codes: Vec<&str> = words.items.iter().map(|i| i.code.as_str()).collect();
     assert!(codes.contains(&phone.code.as_str()) && codes.contains(&"HOUSING"));

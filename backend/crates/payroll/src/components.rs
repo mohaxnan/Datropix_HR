@@ -27,13 +27,86 @@ pub const COMPONENT_CREATED: Action = Action::new("payroll.component.create");
 pub const COMPONENT_DELETED: Action = Action::new("payroll.component.delete");
 /// Highest monthly amount of one component: 1 000 000 000 SAR.
 pub(crate) const MAX_AMOUNT: i64 = 100_000_000_000;
-/// The allowances every company finds ready in its list (T-0280 S2): (code, Arabic name, English name). A row is written
-/// when somebody has one, or when the company changes something about it.
-pub(crate) const READY_ALLOWANCES: [(&str, &str, &str); 2] = [
-    ("TRANSPORT", "بدل النقل", "Transport allowance"),
+/// An allowance every company finds ready in its list (T-0280 S2). Its row is written when somebody has it, or when the
+/// company changes something about it.
+pub(crate) struct ReadyAllowance {
+    pub code: &'static str,
+    pub name_ar: &'static str,
+    pub name_en: &'static str,
+    /// With the salary and housing on the page; else with the other allowances.
+    pub fixed: bool,
+    /// Codes that companies gave the same allowance themselves, before it was ready (also with `_ALLOWANCE` behind).
+    own_codes: &'static [&'static str],
+}
+
+const fn ready(
+    code: &'static str,
+    (name_ar, name_en): (&'static str, &'static str),
+    fixed: bool,
+    own_codes: &'static [&'static str],
+) -> ReadyAllowance {
+    ReadyAllowance {
+        code,
+        name_ar,
+        name_en,
+        fixed,
+        own_codes,
+    }
+}
+
+/// The codes of the last five (S3b) are ones no company can have: a code was made from a name or sent by hand until S3a, so
+/// FOOD or PHONE may stand for an item of a company, which stays its own.
+pub(crate) const READY_ALLOWANCES: [ReadyAllowance; 7] = [
+    ready("TRANSPORT", ("بدل النقل", "Transport allowance"), true, &[]),
     // Not COMMISSION: that is the ready addition of one month.
-    ("COMMISSION_ALLOWANCE", "عمولة", "Commission"),
+    ready("COMMISSION_ALLOWANCE", ("عمولة", "Commission"), true, &[]),
+    ready(
+        "PAY_READY_REMOTE_WORK",
+        ("بدل العمل عن بعد", "Remote work allowance"),
+        false,
+        &["REMOTE_WORK"],
+    ),
+    ready(
+        "PAY_READY_MOBILE",
+        ("بدل الهاتف", "Mobile allowance"),
+        false,
+        &["PHONE", "MOBILE"],
+    ),
+    ready(
+        "PAY_READY_FOOD",
+        ("بدل الطعام", "Food allowance"),
+        false,
+        &["FOOD"],
+    ),
+    ready(
+        "PAY_READY_EDUCATION",
+        ("بدل التعليم", "Education allowance"),
+        false,
+        &["EDUCATION", "EDUCATIONAL"],
+    ),
+    ready(
+        "PAY_READY_COST_OF_LIVING",
+        ("بدل غلاء المعيشة", "Cost of living allowance"),
+        false,
+        &["COST_OF_LIVING"],
+    ),
 ];
+
+/// The ready allowance with this code.
+pub(crate) fn ready_allowance(code: &str) -> Option<&'static ReadyAllowance> {
+    READY_ALLOWANCES.iter().find(|ready| ready.code == code)
+}
+
+impl ReadyAllowance {
+    /// The company has the same allowance as an item of its own, by name or by code: then it is not offered this one.
+    pub(crate) fn is_own_item(&self, code: &str, name_ar: &str) -> bool {
+        code != self.code
+            && (allowance_key(name_ar) == allowance_key(self.name_ar)
+                || self
+                    .own_codes
+                    .contains(&code.strip_suffix("_ALLOWANCE").unwrap_or(code)))
+    }
+}
 /// 409 detail code (field `code`): the sent code is an allowance with another name than the sent one.
 pub(crate) const CODE_HAS_OTHER_NAME: &str = "CODE_HAS_OTHER_NAME";
 /// 400 detail code (field `code`): the company has no allowance with the sent code. New codes are given by the server.
@@ -321,8 +394,9 @@ pub(crate) struct Named {
 fn name_of_code<'a>(code: &str, known: &'a [Known]) -> Option<&'a str> {
     let own = known.iter().find(|k| k.code == code);
     own.map(|k| k.name_ar.as_str()).or_else(|| {
-        let ready = READY_ALLOWANCES.iter().find(|(ready, _, _)| *ready == code);
-        ready.map(|(_, name_ar, _)| *name_ar)
+        ready_allowance(code)
+            .filter(|ready| !known.iter().any(|k| ready.is_own_item(&k.code, &k.name_ar)))
+            .map(|ready| ready.name_ar)
     })
 }
 
@@ -341,6 +415,21 @@ pub(crate) async fn insert(
     from: NaiveDate,
     to: Option<NaiveDate>,
 ) -> Result<PayComponent, AppError> {
+    if let Some(ready) = ready_allowance(&named.code) {
+        // Its names stay those of the ready list, in whatever spelling the first one was sent (q1007-2); else the trigger of
+        // 0129 takes the sent name, except for TRANSPORT.
+        sqlx::query(
+            "INSERT INTO payroll_allowances (tenant_id, code, name_ar, name_en) VALUES ($1, $2, $3, $4) \
+             ON CONFLICT (tenant_id, code) DO NOTHING",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(ready.code)
+        .bind(ready.name_ar)
+        .bind(ready.name_en)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("write a ready allowance"))?;
+    }
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, \
          effective_from, effective_to) \
@@ -528,12 +617,16 @@ fn code_for(name_ar: &str, known: &[Known]) -> Result<String, AppError> {
 /// name, and a closed run that still names it reads no other item.
 pub(crate) fn fresh_code(name_ar: &str, known: &[Known]) -> Result<String, AppError> {
     let key = allowance_key(name_ar);
-    let is_free = |code: &str| known.iter().all(|k| k.code != code);
+    let is_free = |ready: &ReadyAllowance| {
+        known
+            .iter()
+            .all(|k| k.code != ready.code && !ready.is_own_item(&k.code, &k.name_ar))
+    };
     let ready = READY_ALLOWANCES
         .iter()
-        .find(|(code, ar, _)| allowance_key(ar) == key && is_free(code));
-    if let Some((code, _, _)) = ready {
-        return Ok((*code).to_owned());
+        .find(|ready| allowance_key(ready.name_ar) == key && is_free(ready));
+    if let Some(ready) = ready {
+        return Ok(ready.code.to_owned());
     }
     let mut random = [0u8; 8];
     SystemRandom::new()
@@ -663,14 +756,14 @@ mod tests {
 
     #[test]
     fn a_name_has_one_code_and_a_code_never_comes_from_a_name() {
-        let phone = code("بدل الهاتف", &[]);
+        let phone = code("بدل الجوال", &[]);
         assert!(is_code(&phone) && !is_reserved_code(&phone) && !is_remembered(&phone));
         assert!(phone.starts_with("PAY_") && phone.len() == 20);
         // Nothing is left of it: the same name gets another code.
-        assert_ne!(code("بدل الهاتف", &[]), phone);
+        assert_ne!(code("بدل الجوال", &[]), phone);
         // What the company uses for the name wins, in any spelling, also a code typed by hand in an older release.
-        let company = [known(&phone, "بدل الهاتف"), known("FOOD", "بدل طعام")];
-        for name in ["بدل الهاتف", " بَدل  الهاتف ", "بدل هاتف"] {
+        let company = [known(&phone, "بدل الجوال"), known("FOOD", "بدل طعام")];
+        for name in ["بدل الجوال", " بَدل  الجوال ", "بدل جوال"] {
             assert_eq!(code(name, &company), phone);
         }
         assert_eq!(code("بدل طعام", &company), "FOOD");
@@ -682,6 +775,24 @@ mod tests {
         for name in ["بدل النقل", "بدل نقل"] {
             assert_eq!(code(name, &[]), "TRANSPORT");
             assert!(code(name, &[known("TRANSPORT", "بدل مواصلات")]).starts_with("PAY_"));
+        }
+    }
+
+    /// S3b: a company that has the allowance under a code of its own keeps that one and is not given the ready one.
+    #[test]
+    fn a_ready_allowance_is_only_for_who_has_none_like_it() {
+        for name in ["بدل الهاتف", "بدل هاتف"] {
+            assert_eq!(code(name, &[]), "PAY_READY_MOBILE");
+        }
+        assert_eq!(code("بدل الهاتف", &[known("PAY_1", "بدل هاتف")]), "PAY_1");
+        // Under another name: a new item of its own, as before.
+        for own in ["PHONE", "MOBILE_ALLOWANCE"] {
+            let given = code("بدل الهاتف", &[known(own, "بدل اتصال")]);
+            assert!(given.starts_with("PAY_") && !given.starts_with("PAY_READY"));
+        }
+        for ready in &READY_ALLOWANCES {
+            assert!(is_code(ready.code) && !is_reserved_code(ready.code));
+            assert!(name_problem(ready.name_ar).is_none() && name_problem(ready.name_en).is_none());
         }
     }
 }
