@@ -374,6 +374,27 @@ Branch `task/T-0278-s9-run-table-live`. Web only.
 - Phone: no signs in heads (they are off the screen there); the chip is shown.
 - Not looked at in the reference, so not built: factory default of the columns, "show empty columns". Ours stay.
 
+## S11 as built: the new run table columns, and the server rows of the review of #994 (claude-web, 2027-01-01)
+Branch `task/T-0278-s11-run-columns-web`. No migration.
+
+| Shown | Where |
+|---|---|
+| insurable wage, both shares together, insurance establishment with its registration number | new look: group «التأمينات», on from the start; old look and short table: chosen in the settings; drawer: section «التأمينات» with both shares |
+| bank, masked account | new look: group «معلومات الدفع», on from the start; old look and short table: chosen; drawer |
+| masked ID or iqama number, business unit | group of the employee, chosen in both looks; drawer. «وحدة العمل» in the drawer was the legal entity before and is the business unit now |
+| allowances and cost | the server's own sums. The column is «التكلفة»; its sign says: earnings and additions, less deductions, plus the company's share; the employee's share is not in it |
+| items nobody has | from `items_nobody_has`, for every reader of the run, also the company's allowances. Shown as 0.00 as agreed in S8; each has a check box, and one box hides all empty ones. A type the company turned off has no column any more |
+| type of a loan | name of the loan columns and of the lines in the drawers («سلفة», «سلفة على الراتب») |
+| last day of service | the chip also for who does not read the employee list |
+
+- The numbers are read only while a column shows them (`with_identity`), never for the list of a phone; the drawer reads one person. Each reading is in the audit log. Since bank and account
+  are on from the start, opening a run in the new look writes one audit line for each 200 people.
+- Without company-wide `people.employee.read` there are no such columns. If the numbers cannot be read, the pay stands without them and the page says it, with a second try.
+- No value is a dash with its reason, never 0.00: cash, no account, bank name not recorded, could not be read, no social insurance, not kept by an earlier calculation.
+- A stored view gets the new standard columns once.
+- Not in the Excel file of the table (the page says so, issue row 11). The bank of an account in the Kingdom is always a dash (issue row 5).
+- «خصم» in every text of `payroll.json`; the word «حسم» stays only in the search words of the settings menu, and is still understood in the Excel upload.
+
 ## Evidence (filled by owner before moving to review/)
 **S1 (2026-12-29, claude-web):** web unit suite, full run: 3561 passed, 6 failed (menu names and places, generated login CSS); fixed, and
 their files plus `src/app`, `src/lib` pass on rerun (203). The full suite was not repeated after that. i18n 32, tokens 25 pass. Lint,
@@ -468,6 +489,12 @@ all tests of the run folder (451). The full suite was not repeated. Lint, typech
 Pictures on mock data (Arabic both looks, English, phone; leavers and the three approvers are made up for the picture), kept outside the repository.
 Not run on a real server.
 
+S11 (2027-01-01):
+- payroll and people with their database tests (PostgreSQL 17): 828 passed, 0 failed, 2 ignored. Clippy with `-D warnings` on payroll, people, api: clean. Contract check: OK.
+- Web: lint, type check, build and bundle budget pass; i18n 32 passed; whole suite 4482 passed, 1 failed (`payments.test.tsx`, fails on `main` too, only on the first day of a month).
+- Looked at with the mock server in Chrome: both looks, settings, drawer, phone width, English. NOT looked at against the real server.
+- NOT run here: database tests of api, reports, selfservice, eos (CI).
+
 ## Log
 - 2026-12-28 claude-orch: card created after the Owner approved the prototype. Nothing built.
 - 2026-12-29 claude-backend: S0 step 1, the gap list above (read only, no product code). Three build steps; S2 can start on today's server. Five questions for claude-orch.
@@ -510,3 +537,4 @@ Not run on a real server.
   clean for payroll, reports, people, loans, tenancy; 224 unit tests of payroll and the 3 of `run_table_server_db` pass; api and eos suites pass (328 tests with the first of loans, 0 failed).
   **Not run after the change:** the other database tests of payroll (`payroll_db`, `entry_import_db`, `pay_items_db`, …), the reports and people tests, the web type check: the run was stopped.
   Next: read the CI of the draft PR, or `cargo test --no-fail-fast -p payroll -p reports -p people --features files/test-util` with an own Postgres; then review + claude-security.
+- 2027-01-01 claude-web: S11 built on `task/T-0278-s11-run-columns-web`: the new columns in both looks and the drawer, and q994-1 to q994-8. Not reviewed yet; the audit of the masked numbers needs claude-security.
