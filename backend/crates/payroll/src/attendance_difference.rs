@@ -27,6 +27,7 @@ use uuid::Uuid;
 
 use crate::attendance_month::{AttendanceRates, deducted_minutes, late_rule_of, within_the_day};
 use crate::calc::{EmployeeMonth, PayLine, SickReduction, calculate};
+use crate::item_switches::Switches;
 use crate::payslip_pdf::{PayslipLanguage, month_name};
 use crate::payslips::{CarryReason, payslips_of};
 use crate::query_failed;
@@ -234,9 +235,18 @@ async fn priced(
         }
     }
     let (lost_before, lost_after) = sick_shares(tx, employee, &corrected, unpaid_types).await?;
-    let policy = corrected.policy;
-    let before = Taken::of(&policy, &corrected.before, unpaid_types, &lost_before);
-    let after = Taken::of(&policy, &corrected.after, unpaid_types, &lost_after);
+    // As that month was paid, also where its pay group stated something else than the sheet.
+    let switches = Switches(rates.switches.clone());
+    let policy = switches.over(corrected.policy);
+    let taken = |days: &Days, lost: &Shares| {
+        let mut taken = Taken::of(&policy, days, unpaid_types, lost);
+        if !switches.absence() {
+            taken.absent = 0;
+        }
+        taken
+    };
+    let before = taken(&corrected.before, &lost_before);
+    let after = taken(&corrected.after, &lost_after);
     Ok(Some(Priced {
         policy,
         rates,
@@ -633,6 +643,7 @@ mod tests {
         overtime_day: OvertimeDayRule::EightOrContract,
         overtime_premium_bp: crate::calc::LEGAL_OVERTIME_PREMIUM_BP,
         bases: BTreeMap::new(),
+        switches: BTreeMap::new(),
     };
 
     fn pay(days: &[SheetDayValue]) -> i64 {
