@@ -220,6 +220,18 @@ pub async fn active_employees(tx: &mut TenantTx) -> Result<Vec<EmployeeFacts>, A
         .map_err(query_failed("decode employee facts"))
 }
 
+/// How many ACTIVE employees each nationality has, by code (ticket costs, T-0282).
+pub async fn active_by_nationality(tx: &mut TenantTx) -> Result<Vec<(String, i64)>, AppError> {
+    sqlx::query_as(
+        "SELECT nationality, count(*) FROM employees WHERE tenant_id = $1 AND status = 'ACTIVE' \
+         GROUP BY nationality ORDER BY nationality",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("count employees by nationality"))
+}
+
 /// The ids of the employees with these codes (attendance file import, T-0120); unknown codes are
 /// missing from the map.
 pub async fn employees_by_code(
