@@ -14,6 +14,8 @@ export interface PickerChoice {
   name: string;
   /** Beside the name, e.g. the sign itself. */
   sign?: string;
+  /** What the name alone does not say. */
+  about?: string | null;
   /** What else it is found by. */
   also?: string;
 }
@@ -132,7 +134,10 @@ function Choices({ label, search, empty, choices, onChoose }: { label: string; s
                 {choice.sign}
               </span>
             ) : null}
-            <bdi className="min-w-0 grow wrap-anywhere">{choice.name}</bdi>
+            <span className="min-w-0 grow wrap-anywhere">
+              <bdi>{choice.name}</bdi>
+              {choice.about ? <span className="block text-xs text-muted-foreground">{choice.about}</span> : null}
+            </span>
           </li>
         ))}
       </ul>

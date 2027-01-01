@@ -1285,6 +1285,7 @@
       "NOT_LOCKED": "The run isn't locked yet. Change its items and calculate it again instead.",
       "NOT_IN_RUN": "The employee no longer belongs to the legal entity of this run in that month, so the month can't be calculated again. Start from the payslip.",
       "NO_CONTRACT": "No contract covers that month today. Correct the contract, or start from the payslip.",
+      "FORMULA_STOPPED": "The formula of one of his allowances cannot be worked out for that month with the data of today. Correct his data, or start from the payslip.",
       "WAGE_UNKNOWN": "The full wage of this month isn't recorded here, so the value of a day is unknown. Calculate the month again.",
       "USE_SHEET": "This line comes from the confirmed attendance sheet: correct the day itself in attendance.",
       "NO_DIFFERENCE": "The payslip is right, so there is nothing to save.",
@@ -1496,7 +1497,8 @@
       "sheet": "From the attendance sheet",
       "sheetAndEntered": "From the attendance sheet, and entered this month",
       "difference": "Difference from the attendance sheet of an earlier month",
-      "correction": "Correction of an earlier payslip"
+      "correction": "Correction of an earlier payslip",
+      "formula": "From the formula of the item"
     }
   },
   "money": {
@@ -2021,6 +2023,7 @@
     "who": "Somebody who may change the amounts in the run table repairs these.",
     "entryGone": "This entry was changed or deleted a moment ago. Read the list again.",
     "formula": "The formula of these allowances cannot be worked out for him, so they are not paid. Correct the formula or his data, then calculate again.",
+    "formulaReopened": "The formula of these allowances cannot be worked out for him, so they are not paid. This run was opened again and keeps the formula it was approved with, so changing the formula does not help. Correct the data of the employee, then calculate again.",
     "openFormula": "Open the allowances and their formulas"
   },
   "move": {
@@ -4257,21 +4260,21 @@
         "expenses": "Other expenses"
       },
       "about": {
-        "FIXED": "The fixed part of the wage: the basic salary and the housing allowance of the contract, with the ready allowances every company has. It is part of the wage protection file; the insurance wage is the basic salary with housing.",
-        "REMAINING": "Monthly allowances by the work of the employee or the policy of the company, with those your company adds. They are part of the wage protection file and not of the insurance wage.",
+        "FIXED": "A permanent part of the wage protection system. The insurance wage is the basic salary with the housing allowance only.",
+        "REMAINING": "By role or policy. They are part of the wage protection system and not of social insurance.",
         "ADDITION": "Amounts written in the run for one employee or more, such as a bonus or a commission.",
         "DEDUCTION": "Amounts written in the run for one employee or more, such as a bill or a traffic fine."
       },
       "col": {
         "name": "Name",
         "state": "State",
-        "basis": "Worked out from",
+        "basis": "Calculated based on",
         "about": "Description",
         "actions": "Actions"
       },
       "state": {
         "on": "Active",
-        "off": "Not active",
+        "off": "Inactive",
         "joined": "Joined",
         "unknown": "Not shown to you"
       },
@@ -4285,7 +4288,6 @@
       "fromAttendanceTakes": "What attendance, leave and violations take from the wage.",
       "missingPunch": "Missing punch",
       "basis": {
-        "CONTRACT": "Fixed amount of the contract",
         "OVERTIME": "Hourly wage plus a share of the basic hourly wage: from the employee's overtime policy, 50% at least",
         "UNPAID_LEAVE": "Day wage × days",
         "SICK_LEAVE_REDUCED": "The unpaid share of the day wage",
@@ -4294,7 +4296,7 @@
         "SHORT_HOURS": "Minute wage × minutes",
         "ABSENCE": "Day wage × days",
         "DISCIPLINARY_DEDUCTION": "Table of violations and penalties",
-        "FIXED_AMOUNT": "Fixed amount per employee",
+        "FIXED_AMOUNT": "Fixed value",
         "FORMULA": "Custom formula"
       },
       "what": {
@@ -4371,7 +4373,7 @@
       },
       "form": {
         "add": {
-          "ALLOWANCE": "Add an allowance",
+          "ALLOWANCE": "Add new allowance",
           "ADDITION": "Add a variable addition",
           "DEDUCTION": "Add a variable deduction"
         },
@@ -4390,6 +4392,7 @@
         "descriptionLong": "The description is too long. Write 500 characters at most.",
         "basisMissing": "Choose what allows this deduction. The Labor Law allows no deduction from a wage without a basis.",
         "readyName": "This is a ready name for every company, so it is not changed. You can change its description.",
+        "contractName": "This item belongs to the contract of the employee, so its name is not changed here and it is not turned off.",
         "takenOff": "The other item with this name is not active. If you mean that one, turn it on in the list.",
         "takenJoined": "This name was joined into another one before, so it is not used again.",
         "renameEffect": "A new name changes no amount. It shows in runs that are not sent yet; a calculated one has to be calculated again. Runs that were sent or locked, and their payslips, keep the old name.",
@@ -4399,11 +4402,23 @@
           "DEDUCTION": "Adding it deducts from nobody. The name is offered when you add a deduction in a run."
         },
         "differs": "“{{name}}” is in the list now, but not as you wrote it here: {{fields}}. Press “Save” to save what you wrote.",
-        "details": "Details",
-        "sendAllowance": "Send",
+        "details": "Allowance details",
+        "sendAllowance": "Submit",
         "saveAllowance": "Save changes",
-        "exampleAr": "Example: بدل طعام",
-        "exampleEn": "Example: Food allowance"
+        "exampleAr": "مثال: الزي أو الإنترنت",
+        "exampleEn": "e.g. Uniform, Internet",
+        "nameAr": "Name (Arabic)",
+        "nameEn": "Name (English)",
+        "editAllowance": "Edit allowance",
+        "editNamed": "Edit {{name}}",
+        "back": "Back to the allowances",
+        "cancel": "Cancel",
+        "saving": "Saving…",
+        "leave": "If you leave now, what you changed in this allowance is lost.",
+        "notHere": "There is no allowance at this address that can be changed. It may have been deleted or joined into another one.",
+        "summary": "Check the marked fields before saving.",
+        "stillSaving": "Wait until the save is done. Then the list of allowances opens; if it fails, what you typed is still here.",
+        "addAgain": "What you typed is still here: press “Submit” to add it again."
       },
       "switch": {
         "offAllowance": "It is no longer offered, and not accepted for one more employee.",
@@ -4446,38 +4461,51 @@
         "added": "“{{name}}” was added.",
         "saved": "“{{name}}” was saved.",
         "recalculate": "“{{name}}” was saved. Calculate the run again before you send it: {{months}}.",
+        "recalculateHousing": "“{{name}}” was saved. Calculated runs that the change reaches and that are not sent yet have to be calculated again.",
         "deleted": "“{{name}}” was deleted.",
         "gone": "Nothing was saved: someone else deleted “{{name}}” before you.",
-        "joined": "Nothing was saved: “{{name}}” was joined into another name."
+        "joined": "Nothing was saved: “{{name}}” was joined into another name.",
+        "halfNew": "“{{name}}” is in the list now with a fixed value; its formula was not saved.",
+        "half": "A part of what you changed in “{{name}}” was saved, but not all of the way of working out.",
+        "again": "Calculate the run again before you send it: {{months}}.",
+        "againHousing": "Calculated runs that the change reaches and that are not sent yet have to be calculated again."
       },
       "value": {
-        "title": "Value",
-        "about": "The amount can differ from one employee to another. Choose here how the allowance is worked out; the amount of each employee is written in his pay details.",
+        "title": "Allowance value",
+        "about": "You can change this value for each employee; the amount of each one is written in his pay details.",
         "scope": "Applies to",
         "scopeHint": "Choose a pay group to give it another way or formula than the rest of the company.",
         "wholeCompany": "The whole company",
         "changed": "{{name}} (not saved)",
         "groupsFailed": "The pay groups could not be read, so only the setting of the whole company is shown here.",
-        "way": "Way of working out",
-        "wayMissing": "Choose the way of working out.",
+        "way": "Calculated based on",
+        "wayMissing": "Choose what the allowance is calculated on.",
         "choose": "Choose",
         "ways": {
           "AS_COMPANY": "As the company",
-          "FIXED_AMOUNT": "Fixed amount",
+          "FIXED_AMOUNT": "Fixed value",
           "FORMULA": "Custom formula"
         },
         "fixedAbout": "The amount written in the pay details of each employee is paid.",
-        "companyFixed": "The company pays a fixed amount per employee.",
-        "onlyShown": "This formula has functions or conditions, so it is shown here and not changed. You can choose “Fixed amount” in place of it.",
+        "companyFixed": "The company pays a fixed value per employee.",
+        "onlyShown": "This formula has functions or conditions, so it is shown here and not changed. You can choose “Fixed value” in place of it.",
         "companyFormula": "The formula of the company",
         "formulaAbout": "The formula is used for every employee who has this allowance in his pay details. Nobody else is paid anything by it.",
+        "housing": {
+          "about": "The amount of the housing allowance is written in the contract of each employee. Choose here how what is paid of it each month is worked out.",
+          "fixed": "The amount written in the contract of each employee is paid.",
+          "companyFixed": "The company pays the amount written in the contract of each employee.",
+          "least": "Never less than the housing allowance of the contract is paid: when the formula gives less, the amount of the contract is paid. Who has no housing allowance in his contract is paid nothing by it. When the formula cannot be worked out for an employee or gives less than zero, the run cannot be sent until that is corrected.",
+          "insurance": "Social insurance is worked out on the amount written in the contract, not on the result of the formula."
+        },
         "itemAdded": "“{{name}}” was added.",
         "namesSaved": "The name and description of “{{name}}” were saved.",
         "formulaRefused": "The formula was not saved. Correct it, then save.",
         "stale": "The way of working out was not saved, because someone else changed it before you. What you chose is still here: check it, then save if you still want it.",
         "notSaved": "The way of working out is not saved so far. Try again.",
         "unknown": "No answer came from the server, so we do not know whether the way of working out was saved. Try again: saving twice does no harm.",
-        "companySaved": "This is what is saved for the company now. What you changed for the whole company is not saved yet."
+        "companySaved": "This is what is saved for the company now. What you changed for the whole company is not saved yet.",
+        "writeOwn": "Remove it and write another"
       }
     },
     "loans": {
@@ -4729,19 +4757,19 @@
   },
   "formula": {
     "label": "Formula",
-    "placeholder": "Type a number or add a variable",
+    "placeholder": "Add the custom formula",
     "hint": "Type digits and the signs + - * / ( ) here, and add variables from the list. Enter sets the number, the arrows move the cursor, Backspace deletes what stands before it.",
     "onlySigns": "Only digits, one decimal point in a number and the signs + - * / ( ) are typed here. Add anything else from the two lists.",
     "addVariable": "Add a variable",
-    "addSign": "Add an operator",
-    "clear": "Clear",
+    "addSign": "Add formula operators",
+    "clear": "Remove",
     "cleared": "The formula was cleared.",
     "search": "Search",
     "searchVariable": "Search for a variable",
     "searchSign": "Search for an operator",
     "noVariable": "There is no variable with this name.",
     "noSign": "There is no operator with this name.",
-    "sentence": "The formula as it will be worked out",
+    "sentence": "The final expression will be:",
     "unfold": "Show the whole formula",
     "fold": "Fold the formula",
     "unchecked": "The formula could not be checked now. The system checks it when you save.",
@@ -4779,7 +4807,8 @@
     },
     "line": {
       "title": "Worked out by the formula",
-      "values": "The values used"
+      "values": "The values used",
+      "raised": "The formula gave less than the housing allowance of the contract for the days of this month, so the amount of the contract was paid:"
     },
     "function": {
       "IF": "IF",
