@@ -2332,3 +2332,10 @@
 - `SavedValue.reread`: read the list before the item goes on, or an old description comes back with a new version.
 - `PayLine` in `payrollTypes.ts` is written by hand, not taken from the contract: a new field of a line has to be added there.
 - Lines merged into one row go through `withName`, which drops what is true of only one of them (`name_*`, `of_code`).
+
+## 2027-01-02 — T-0280 S4c web: loan policy per legal entity (branch `task/T-0280-s4c-loan-policy-web`)
+- A save sends all that the entity states (`statedWith`, `statedAfter`): a value nobody touched goes as null and stays with the company. The same for a type, or its other half is lost.
+- `scopesOf` decides who sees the picker, once as the page opens; the search of the settings opens the company's values.
+- Two siblings with the same `key` leave the old one on the page, with only a console warning: give each its own prefix.
+- `SettingsHistory` takes a `source` for a log that is kept under another entity type.
+- The loans mock has one legal entity; `seedLoanEntities` adds the second.

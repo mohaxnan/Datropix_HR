@@ -468,6 +468,40 @@ describe('EOS settlement — un-returned custody (T-0125)', () => {
     expect(screen.queryByRole('link', { name: 'Show his open differences' })).toBeNull();
   });
 
+  it.each([
+    ['NOTICE_CONFIRMATION_TAKEN_BACK', 'DRAFT', /مهلة الإشعار.*أُلغي التأكيد/, /that confirmation no longer counts/],
+    // A payment is recorded on a confirmed settlement.
+    ['PAID_BEFORE_LAST_DAY', 'CONFIRMED', /أقدم من آخر يوم عمل/, /before the employee's last working day/],
+  ] as const)('says %s in words, not as a code', async (code, status, ar, en) => {
+    const { client, db, people } = mockApi();
+    const draft = await draftFor(client, people.employees[0]!.id);
+    db.settlements[0]!.warnings.push(code);
+    db.settlements[0]!.status = status;
+    const first = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
+    expect(await screen.findByText(ar)).toBeInTheDocument();
+    first.unmount();
+    renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL, locale: 'en' });
+    expect(await screen.findByText(en)).toBeInTheDocument();
+  });
+
+  it('a confirmed settlement keeps what is still to be done, without "before sending"; a cancelled one does not (q1012-6)', async () => {
+    const { client, db, people } = mockApi();
+    const draft = await draftFor(client, people.employees[0]!.id);
+    Object.assign(db.settlements[0]!, { status: 'CONFIRMED', warnings: ['NET_NEGATIVE', 'ATTENDANCE_DIFFERENCES_OPEN'] });
+    const permissions = grantedPermissions([PERMISSION.employeeRead, PERMISSION.eosRead, PERMISSION.eosManage, PERMISSION.payrollRunRead]);
+    const first = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions });
+    expect(await screen.findByText(/اتفق مع الموظف على سداد الفرق/)).toBeInTheDocument();
+    const differences = screen.getByRole('link', { name: 'اعرض فروقاته المفتوحة' }).closest('li');
+    expect(differences).toHaveTextContent(/^عند آخر حساب لهذه التسوية كانت للموظف فروقات حضور/);
+    expect(differences).not.toHaveTextContent(/قبل الإرسال/);
+    first.unmount();
+    db.settlements[0]!.status = 'CANCELLED';
+    renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions });
+    await screen.findAllByText(/ملغاة/);
+    expect(screen.queryByText(/اتفق مع الموظف على سداد الفرق/)).toBeNull();
+    expect(screen.queryByRole('link', { name: 'اعرض فروقاته المفتوحة' })).toBeNull();
+  });
+
   it('shows the custody read-only once sent, and “none” when nothing is out', async () => {
     const { client, people } = mockApi([], { withCustody: true });
     const none = await draftFor(client, people.employees[3]!.id);
