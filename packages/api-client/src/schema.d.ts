@@ -10298,6 +10298,11 @@ export interface components {
         AttendanceRates: {
             /**
              * Format: int64
+             * @description Halalas: the monthly wage a day or a minute of this month is priced from, when it is less than `monthly_wage`: in a month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280). Not sent otherwise.
+             */
+            days_wage?: number | null;
+            /**
+             * Format: int64
              * @description Halalas.
              */
             monthly_basic: number;
@@ -13342,6 +13347,11 @@ export interface components {
         Employment: {
             /** @description Only for a month worked in part with the proration DAYS_BEFORE_JOINING (T-0278 S7): the month as 30 days. Not sent otherwise. */
             days_of_thirty?: components["schemas"]["DaysOfThirty"] | null;
+            /**
+             * Format: int64
+             * @description Halalas: the monthly wage a day or a minute of this month is priced from, when it is less than `monthly_wage`: in a month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280). Not sent otherwise.
+             */
+            days_wage?: number | null;
             /** @description First day of the month inside the employment. */
             first_day: components["schemas"]["CivilDate"];
             /** @description Last day of the month inside the employment. */
@@ -14568,7 +14578,8 @@ export interface components {
             pay_group_id?: string | null;
         };
         /**
-         * @description IF(condition, then, otherwise): only the branch it takes is worked out. ROUND, ROUNDDOWN and ROUNDUP take a number and,
+         * @description IF(condition, then, otherwise): only the branch it takes is worked out. AND and OR are worked out from the left, and no
+         *     further than the answer is known. ROUND, ROUNDDOWN and ROUNDUP take a number and,
          *     when wanted, the decimals. MOD(number, divisor). SQRT to 12 decimals.
          * @enum {string}
          */
@@ -14658,7 +14669,7 @@ export interface components {
          * @description Why the line of one person is stopped: it is never paid as 0 in silence.
          * @enum {string}
          */
-        FormulaStopReason: "DIVIDED_BY_ZERO" | "BELOW_ZERO" | "ROOT_BELOW_ZERO" | "TOO_LARGE" | "VALUE_MISSING" | "USES_STOPPED_ITEM";
+        FormulaStopReason: "DIVIDED_BY_ZERO" | "BELOW_ZERO" | "ROOT_BELOW_ZERO" | "TOO_LARGE" | "ABOVE_MAXIMUM" | "VALUE_MISSING" | "USES_STOPPED_ITEM";
         FormulaText: {
             name_ar: string;
             name_en: string;
@@ -14680,6 +14691,8 @@ export interface components {
          * @description What the calculation itself knows about the month of one person. Which of them an item may use is in FormulaWords. Money
          *     is in riyals. `DAYS_IN_MONTH` and `WORKING_DAYS` are what every fixed allowance of the month is divided by and
          *     multiplied with, so `FIXED_AMOUNT / DAYS_IN_MONTH * WORKING_DAYS` pays what the allowance pays without a formula.
+         *     `WORKING_DAYS` are the days of the month in service, absent and leave days too. `VACATION_DAYS` and `DAYS_TYPE` are
+         *     offered to no item yet: a formula that names one is refused (VARIABLE_NOT_ALLOWED).
          * @enum {string}
          */
         FormulaVariableKey: "DAYS_IN_MONTH" | "WORKING_DAYS" | "VACATION_DAYS" | "DAYS_TYPE" | "HOURS_IN_DAY" | "HOURS" | "DAYS" | "VALUE" | "MULTIPLIER" | "RATE" | "FIXED_AMOUNT" | "FULL_PACKAGE" | "BASIC_SALARY";
@@ -18943,7 +18956,8 @@ export interface components {
              *     another spelling), else a new one that no other name has. Sent: `^[A-Z][A-Z0-9_]{0,30}$`, not a
              *     code that the contract or the calculation writes itself (BASIC, ABSENCE, LATE,
              *     LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code` RESERVED_CODE. The code of an allowance with
-             *     another name than `name_ar`: 409 `code` CODE_HAS_OTHER_NAME (nothing is saved).
+             *     another name than `name_ar`: 409 `code` CODE_HAS_OTHER_NAME (nothing is saved). A code that no allowance of the
+             *     company's list has: 400 `code` UNKNOWN_CODE; a new allowance is sent without one.
              */
             code?: string | null;
             effective_from: components["schemas"]["CivilDate"];
@@ -20135,7 +20149,8 @@ export interface components {
             entries: components["schemas"]["PayrollStopEntry"][];
             /**
              * @description FORMULA_STOPPED: the allowances whose formula cannot be worked out for him, and why (T-0280). Change the formula or
-             *     his data, and calculate again. Sent only then.
+             *     his data, and calculate again. A run that was opened again after it was locked keeps the formulas it was approved
+             *     with: there only a change of his data helps. Sent only then.
              */
             formula_stops?: components["schemas"]["FormulaStop"][];
             limit: components["schemas"]["Money"] | null;

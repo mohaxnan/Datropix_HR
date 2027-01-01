@@ -320,7 +320,7 @@ pub async fn create(
             let items = items_of(module, &mut tx, PayItemKind::Allowance).await?;
             refuse_taken(&items, None, &name_ar)?;
             let known: Vec<Known> = components::known_allowances(&mut tx).await?;
-            let code = fresh_code(&name_ar, &known);
+            let code = fresh_code(&name_ar, &known)?;
             sqlx::query(
                 "INSERT INTO payroll_allowances (tenant_id, code, name_ar, name_en, description, \
                  created_by_membership_id) VALUES ($1, $2, $3, $4, $5, $6)",

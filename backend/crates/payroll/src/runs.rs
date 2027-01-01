@@ -2025,6 +2025,7 @@ pub(crate) async fn months_of(
     let kept = basis.keep_rules || run.reopen_count > 0;
     let rules = crate::item_rules::of_run(tx, run.id, run.pay_group_id, kept).await?;
     let item_names = crate::item_rules::names_of(&crate::components::current_names(tx).await?);
+    let spoken_rules = rules.in_words(item_names);
     let mut people = Vec::with_capacity(employees.len());
     for employee in employees {
         let first = employee.hire_date.max(from);
@@ -2111,6 +2112,7 @@ pub(crate) async fn months_of(
             other: contract.other_allowances,
             recurring: recurring.get(&employee.id).cloned().unwrap_or_default(),
             by_formula: BTreeMap::new(),
+            days_wage: None,
             weekly_hours: i64::from(contract.weekly_hours),
             work_days_per_week,
             absent_days: attendance.absent_days,
@@ -2142,12 +2144,13 @@ pub(crate) async fn months_of(
             rules: run.day_rules,
         });
         if let Some(month) = &mut month {
-            facts.formula_stops = rules.apply(month, &item_names);
+            facts.formula_stops = spoken_rules.apply(month);
         }
         facts.employment = Some(Employment {
             first_day: CivilDate::from_naive(first),
             last_day: CivilDate::from_naive(last),
             monthly_wage: month.as_ref().map_or(0, EmployeeMonth::monthly_wage),
+            days_wage: month.as_ref().and_then(|month| month.days_wage),
             days_of_thirty: month.as_ref().and_then(EmployeeMonth::days_of_thirty),
         });
         let entered = Entered {

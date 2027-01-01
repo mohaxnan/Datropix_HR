@@ -28,4 +28,5 @@ Migration 0130 belongs to another branch and merges first: until then the test t
 - Current state: server complete for allowances; no web part.
 - Next concrete step: claude-db checks 0131, one reviewer; then s3a-1 (web).
 - Run / open first: `crates/payroll/src/item_rules.rs`, `crates/payroll/tests/formula_pay_db.rs`.
+- Review of #999 (BLOCK at aeaee2e52): corrected in the same branch, table in the card. Codes of new allowances are random now.
 - Traps: a formula may be saved only when api and worker both run this release.

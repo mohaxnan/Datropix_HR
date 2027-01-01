@@ -47,7 +47,8 @@ pub enum PayrollSendingStopCode {
     /// (without an end date, or a new contract) or his last day.
     ContractEnded,
     /// The formula of an allowance cannot be worked out for him, or gives less than zero (T-0280): `formula_stops` says which
-    /// and why. Change the formula or his data, and calculate again.
+    /// and why. Change the formula or his data, and calculate again. A run that was opened again after it was locked keeps the
+    /// formulas it was approved with: there only a change of his data helps.
     FormulaStopped,
 }
 

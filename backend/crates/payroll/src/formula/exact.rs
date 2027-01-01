@@ -90,6 +90,13 @@ impl Exact {
         Exact::new(number, 10i128.pow(u32::try_from(decimals.len()).ok()?))
     }
 
+    /// None when it is not a whole number, or too large.
+    pub fn to_whole(self) -> Option<i64> {
+        (self.denominator == 1)
+            .then(|| i64::try_from(self.numerator).ok())
+            .flatten()
+    }
+
     pub fn is_zero(self) -> bool {
         self.numerator == 0
     }

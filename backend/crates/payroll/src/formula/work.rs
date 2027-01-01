@@ -80,16 +80,19 @@ pub(super) fn value_of(node: &Node, values: &Values) -> Result<Value, LineProble
                 of(otherwise)?
             }
         }
-        What::Call(function @ (Function::And | Function::Or | Function::Not), conditions) => {
-            let conditions: Vec<bool> = conditions
-                .iter()
-                .map(|node| condition(of(node)?))
-                .collect::<Result<_, _>>()?;
-            Value::Condition(match function {
-                Function::And => conditions.iter().all(|c| *c),
-                Function::Or => conditions.iter().any(|c| *c),
-                _ => !conditions.first().copied().unwrap_or(false),
-            })
+        // From the left, and no further than the answer is known: AND(x > 0, 1 / x > 2) divides by no zero.
+        What::Call(function @ (Function::And | Function::Or), conditions) => {
+            let decides = *function == Function::Or;
+            for node in conditions {
+                if condition(of(node)?)? == decides {
+                    return Ok(Value::Condition(decides));
+                }
+            }
+            Value::Condition(!decides)
+        }
+        What::Call(Function::Not, conditions) => {
+            let only = conditions.first().ok_or(LineProblem::ValueMissing)?;
+            Value::Condition(!condition(of(only)?)?)
         }
         What::Call(
             function @ (Function::Round | Function::RoundDown | Function::RoundUp),

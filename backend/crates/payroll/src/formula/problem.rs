@@ -293,6 +293,8 @@ pub enum LineProblem {
     RootBelowZero,
     /// A number on the way is too large, or too long a fraction, to be exact.
     TooLarge,
+    /// The result is more than an allowance may be in a month.
+    AboveMaximum,
     /// A value the formula needs is not there for this person.
     ValueMissing,
     /// An item it uses was stopped itself.
@@ -300,11 +302,12 @@ pub enum LineProblem {
 }
 
 impl LineProblem {
-    pub const ALL: [LineProblem; 6] = [
+    pub const ALL: [LineProblem; 7] = [
         LineProblem::DividedByZero,
         LineProblem::BelowZero,
         LineProblem::RootBelowZero,
         LineProblem::TooLarge,
+        LineProblem::AboveMaximum,
         LineProblem::ValueMissing,
         LineProblem::UsesStoppedItem,
     ];
@@ -327,6 +330,10 @@ impl LineProblem {
             LineProblem::TooLarge => (
                 "رقم في المعادلة أكبر من أن يُحسب بدقة لهذا الموظف.",
                 "A number in the formula is too large to be exact for this employee.",
+            ),
+            LineProblem::AboveMaximum => (
+                "نتيجة المعادلة أكبر من الحد الأعلى للبدل في الشهر (1,000,000,000 ريال) لهذا الموظف.",
+                "The result of the formula is more than an allowance may be in a month (1,000,000,000 SAR) for this employee.",
             ),
             LineProblem::ValueMissing => (
                 "قيمة تحتاجها المعادلة غير موجودة لهذا الموظف.",

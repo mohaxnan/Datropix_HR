@@ -221,14 +221,14 @@ pub struct FormulaWords {
     pub max_depth: usize,
 }
 
-/// What an allowance may use. The full wage is not offered: the allowance is a part of it.
-const OF_AN_ALLOWANCE: [Variable; 7] = [
+/// What an allowance may use. The full wage is not offered: the allowance is a part of it. VACATION_DAYS and DAYS_TYPE are not
+/// offered either as long as a run has no real value for them (card T-0280, row s3a-8): a rule with leave days would pay for
+/// them in silence.
+const OF_AN_ALLOWANCE: [Variable; 5] = [
     Variable::FixedAmount,
     Variable::BasicSalary,
     Variable::DaysInMonth,
     Variable::WorkingDays,
-    Variable::VacationDays,
-    Variable::DaysType,
     Variable::HoursInDay,
 ];
 

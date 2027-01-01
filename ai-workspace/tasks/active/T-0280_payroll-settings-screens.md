@@ -319,7 +319,7 @@ Open questions for claude-jisr (forms and effects that were not looked at):
 
 | Part | State |
 |---|---|
-| Engine (`payroll/src/formula`) | built: parts, 33 named refusals with text in both languages, exact numbers, lazy IF, sentence, circles |
+| Engine (`payroll/src/formula`) | built: parts, 33 named refusals with text in both languages, exact numbers, lazy IF, AND and OR, sentence, circles |
 | Setting per item for the company or a pay group, one version | built. Choosable today: the company's switch, IN_RUN, and FORMULA for an allowance of the list. Refused with NOT_OFFERED: a switch per pay group, other payment ways, formulas of additions and deductions |
 | Read, save, variables, check without saving | built: getPayItemSetting, setPayItemSetting, listFormulaVariables, checkPayItemFormula |
 | Calculation | built for allowances, with the rule and its values on the line. A formula that cannot be worked out pays nothing and stops the sending |
@@ -334,10 +334,27 @@ claude-web). Red by a doubled row in the fixture of the db crate: corrected afte
 Differs from ADR-0018: a formula names an item by its `code`, not by an id (claude-orch, 2027-01-01: accepted if a code never changes and never goes to another item after a
 delete). State of that condition:
 - **Never changes: held by the database** for api and worker: `GRANT UPDATE` of `payroll_allowances` (0129) does not name `code`; unique per company (`payroll_allowances_code`).
-- **Never given to another item after a delete: NOT held.** `components::fresh_code` makes the code from the name and looks only at the items that exist. Item "A" gets the code, is
-  renamed to "B", is deleted; a new item "A" gets the same code. Guards today: an item that an employee ever had, that stands on a payslip, or that a formula in force names is not
-  deleted (triggers of 0129 and 0131, `pay_items::delete`), and the settings of a deleted item go with it. Open: `payroll_runs.item_rules` of a sent or locked run can still name the code of an item
-  deleted later, and a correction of that run would then read the new item under it. Row s3a-7.
+- **Never given to another item after a delete: held by the service since s3a-7.** A new allowance of the company gets a random code (64 bits), as `payroll_entry_names` has. A caller
+  cannot bring a code back: one that no allowance has is refused (400 `code` UNKNOWN_CODE); no screen sends one. Ready codes stay reserved and cannot be deleted; codes that exist stay.
+  The database itself keeps no list of used codes: the release before still makes codes from names until both api and worker are replaced.
+
+**Review of #999 at aeaee2e52 (BLOCK), corrected:**
+
+| Point | What |
+|---|---|
+| B1 | `VACATION_DAYS` and `DAYS_TYPE` are not offered any more (VARIABLE_NOT_ALLOWED): a run had no real value for them. Row s3a-8 |
+| B2 | In a month worked in part, days and minutes (absence, unpaid and sick leave, lateness, early leave, short hours, days by hand, added and taken) cost no more of an allowance than a paid day of that month gives. Overtime keeps the full wage. Also in corrections and in attendance differences taken later |
+| Codes | s3a-7, above |
+| q999-1 | The stop, the warning text and the contract say that in a run that was opened again only a change of the data helps |
+| q999-2 | `WORKING_DAYS` is called "Days in service this month" |
+| q999-4 | AND and OR are worked out from the left and no further than the answer is known |
+| q999-5 | The sentence of a formula is built once per run |
+| q999-6 | A result above the most an allowance may be: own problem ABOVE_MAXIMUM |
+| q999-7 | Database test with absence, unpaid leave, a joiner, a leaver and an amount that changes in the month |
+
+Known and as before, with or without a formula: with "a day = a month / 30" and proration by calendar days, a day of a 31-day month costs 1/30 and gives 1/31.
+
+**Deploy notes.** The formula editor stays off until api AND worker both run this release (q999-3): a worker of the release before calculates a run without the formulas.
 
 Open rows of S3a:
 
@@ -349,7 +366,9 @@ Open rows of S3a:
 | s3a-4 | claude-backend | The salary page shows the amount entered for an allowance, not what its formula gives |
 | s3a-5 | claude-backend | Effect of a switch per pay group and of the other payment ways; then they are offered |
 | s3a-6 | claude-backend | Frames and formulas of attendance items (T-0251 S5); only the helper `in_frame` exists |
-| s3a-7 | claude-orch to decide, then claude-backend | Codes that never come back, before 0131 merges: a random code for a new item of the company (as `payroll_entry_names` has), or a kept list of used codes. Ready codes are fixed in the program and cannot be deleted |
+| s3a-7 | done | Random codes, see above |
+| s3a-8 | claude-backend | Real values for `VACATION_DAYS` and `DAYS_TYPE` in a run (days of leave in the month, leave that is paid ahead), then offer them: rules with leave days are wanted. Decide which leave types count, and how such a day goes with `WORKING_DAYS`, which counts it too |
+| q999-3 | claude-backend, before the first customer | Rolling deploy: a real guard, not a note, so that no formula can be saved while an api or a worker of the release before still runs |
 
 ## Log
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
@@ -372,3 +391,4 @@ Open rows of S3a:
 - 2026-12-30 claude-web: S2 web on the contract of #990 built: list, add, edit, on / off, delete, joining kept. Draft PR, waits for one reviewer. Next: the decision on `/payroll/names` above.
 - 2026-12-30 claude-web: review of #992 (approved): q992-1 to -5 and -7 corrected, the rest are rows above.
 - 2027-01-01 claude-backend: S3a server part built, migration 0131. Draft PR #999, waits for claude-db (0131) and one reviewer.
+- 2027-01-01 claude-backend: review of #999 (claude-qa, BLOCK): B1, B2, random codes (s3a-7), q999-1, -2, -4, -5, -6, -7 corrected with tests; s3a-8 and q999-3 are rows above.

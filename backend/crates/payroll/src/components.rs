@@ -11,7 +11,7 @@ use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, Money, Timestamp};
-use ring::digest;
+use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
@@ -36,6 +36,8 @@ pub(crate) const READY_ALLOWANCES: [(&str, &str, &str); 2] = [
 ];
 /// 409 detail code (field `code`): the sent code is an allowance with another name than the sent one.
 pub(crate) const CODE_HAS_OTHER_NAME: &str = "CODE_HAS_OTHER_NAME";
+/// 400 detail code (field `code`): the company has no allowance with the sent code. New codes are given by the server.
+pub(crate) const UNKNOWN_CODE: &str = "UNKNOWN_CODE";
 /// The code or the name belongs to an allowance the company switched off (T-0280 S2).
 pub(crate) const NAME_STOPPED: &str = "NAME_STOPPED";
 
@@ -100,7 +102,8 @@ pub struct PayComponentInput {
     /// another spelling), else a new one that no other name has. Sent: `^[A-Z][A-Z0-9_]{0,30}$`, not a
     /// code that the contract or the calculation writes itself (BASIC, ABSENCE, LATE,
     /// LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code` RESERVED_CODE. The code of an allowance with
-    /// another name than `name_ar`: 409 `code` CODE_HAS_OTHER_NAME.
+    /// another name than `name_ar`: 409 `code` CODE_HAS_OTHER_NAME. A code that no allowance of the company's list has:
+    /// 400 `code` UNKNOWN_CODE; a new allowance is sent without one.
     #[cfg_attr(feature = "openapi", schema(pattern = r"^[A-Z][A-Z0-9_]{0,30}$"))]
     pub code: Option<String>,
     /// 1–100 characters; not the name of a line that the calculation writes (RESERVED_NAME), nor of an allowance the
@@ -225,12 +228,15 @@ pub async fn create(
         return Err(AppError::not_found());
     }
     let known = known_allowances(&mut tx).await?;
-    let mut named = named(name_ar, name_en, &known);
+    let mut named = named(name_ar, name_en, &known)?;
     let field = if code.is_some() { "code" } else { "name_ar" };
     if let Some(code) = code {
-        if name_of_code(&code, &known)
-            .is_some_and(|own| allowance_key(own) != allowance_key(&named.name_ar))
-        {
+        // A code is given by the server and never comes back: one of a deleted allowance may still stand in the formulas
+        // of a closed run.
+        let Some(own) = name_of_code(&code, &known) else {
+            return Err(invalid("code", UNKNOWN_CODE));
+        };
+        if allowance_key(own) != allowance_key(&named.name_ar) {
             return Err(conflict(
                 "This code belongs to an allowance with another name. Leave the code out, or send its name.",
                 "code",
@@ -285,16 +291,20 @@ pub(crate) fn name_problem(value: &str) -> Option<&'static str> {
 
 /// The code and the names of an allowance called `name_ar`: the code the company already uses for it, else a new one;
 /// the English name as given, else the one the company gave it, else the Arabic name.
-pub(crate) fn named(name_ar: &str, name_en: Option<String>, known: &[Known]) -> Named {
-    let code = code_for(name_ar, known);
-    Named {
+pub(crate) fn named(
+    name_ar: &str,
+    name_en: Option<String>,
+    known: &[Known],
+) -> Result<Named, AppError> {
+    let code = code_for(name_ar, known)?;
+    Ok(Named {
         stopped: is_stopped(&code, known),
         code,
         name_ar: name_ar.to_owned(),
         name_en: name_en
             .or_else(|| same_name(name_ar, known).map(|known| known.name_en.clone()))
             .unwrap_or_else(|| name_ar.to_owned()),
-    }
+    })
 }
 
 /// What a component is called.
@@ -504,34 +514,32 @@ fn same_name<'a>(name_ar: &str, known: &'a [Known]) -> Option<&'a Known> {
         .or_else(|| known.iter().find(|k| allowance_key(&k.name_ar) == key))
 }
 
-/// The code of an allowance that came without one ([`fresh_code`] for a new name). Columns, payslips and reports join allowances by
-/// code, so the same name gets the code it has; a new name gets one made from the name (the same again
-/// after the allowance was deleted) that no other name of the company uses.
-fn code_for(name_ar: &str, known: &[Known]) -> String {
-    if let Some(same) = same_name(name_ar, known) {
-        return same.code.clone();
+/// The code of an allowance that came without one. Columns, payslips and reports join allowances by code, so a name the
+/// company has gets the code it has; any other gets a [`fresh_code`].
+fn code_for(name_ar: &str, known: &[Known]) -> Result<String, AppError> {
+    match same_name(name_ar, known) {
+        Some(same) => Ok(same.code.clone()),
+        None => fresh_code(name_ar, known),
     }
-    fresh_code(name_ar, known)
 }
 
-/// The code of a name the company does not have.
-pub(crate) fn fresh_code(name_ar: &str, known: &[Known]) -> String {
+/// The code of a name the company does not have: the one reserved for a ready allowance of that name, else a random one
+/// (64 bits), as `payroll_entry_names` has. Never made from the name: the code of a deleted item does not come back with its
+/// name, and a closed run that still names it reads no other item.
+pub(crate) fn fresh_code(name_ar: &str, known: &[Known]) -> Result<String, AppError> {
     let key = allowance_key(name_ar);
     let is_free = |code: &str| known.iter().all(|k| k.code != code);
     let ready = READY_ALLOWANCES
         .iter()
         .find(|(code, ar, _)| allowance_key(ar) == key && is_free(code));
     if let Some((code, _, _)) = ready {
-        return (*code).to_owned();
+        return Ok((*code).to_owned());
     }
-    let hash = digest::digest(&digest::SHA256, key.as_bytes());
-    let hex: String = hash.as_ref().iter().map(|b| format!("{b:02X}")).collect();
-    // 64 bits of the name; longer only if another name already has the shorter one.
-    [16, 20, 24]
-        .into_iter()
-        .map(|length| format!("PAY_{}", &hex[..length]))
-        .find(|code| is_free(code))
-        .unwrap_or_else(|| format!("PAY_{}", &hex[..26]))
+    let mut random = [0u8; 8];
+    SystemRandom::new()
+        .fill(&mut random)
+        .map_err(|_| AppError::internal())?;
+    Ok(format!("PAY_{:016X}", u64::from_be_bytes(random)))
 }
 
 pub(crate) async fn list_of(
@@ -649,30 +657,31 @@ mod tests {
         }
     }
 
+    fn code(name_ar: &str, known: &[Known]) -> String {
+        code_for(name_ar, known).unwrap()
+    }
+
     #[test]
-    fn a_code_belongs_to_one_name() {
-        let phone = code_for("بدل الهاتف", &[]);
+    fn a_name_has_one_code_and_a_code_never_comes_from_a_name() {
+        let phone = code("بدل الهاتف", &[]);
         assert!(is_code(&phone) && !is_reserved_code(&phone) && !is_remembered(&phone));
-        // The same name in another spelling, and the same again when nothing of it is left.
-        assert_eq!(code_for(" بَدل  الهاتف ", &[]), phone);
-        assert_ne!(code_for("بدل الجوال", &[]), phone);
+        assert!(phone.starts_with("PAY_") && phone.len() == 20);
+        // Nothing is left of it: the same name gets another code.
+        assert_ne!(code("بدل الهاتف", &[]), phone);
+        // What the company uses for the name wins, in any spelling, also a code typed by hand in an older release.
+        let company = [known(&phone, "بدل الهاتف"), known("FOOD", "بدل طعام")];
+        for name in ["بدل الهاتف", " بَدل  الهاتف ", "بدل هاتف"] {
+            assert_eq!(code(name, &company), phone);
+        }
+        assert_eq!(code("بدل طعام", &company), "FOOD");
         // T-0230: the article makes no other allowance; a name written the same way wins.
-        assert_eq!(code_for("بدل هاتف", &[]), phone);
-        assert_eq!(code_for("بدل سكن", &[known("HOME", "بدل السكن")]), "HOME");
+        assert_eq!(code("بدل سكن", &[known("HOME", "بدل السكن")]), "HOME");
         let both = [known("HOME", "بدل السكن"), known("HOME2", "بدل سكن")];
-        assert_eq!(code_for("بدل سكن", &both), "HOME2");
-        // What the company already uses for the name wins, also a code typed by hand.
-        let company = [known("PHONE", "بدل الهاتف"), known("FOOD", "بدل طعام")];
-        assert_eq!(code_for("بدل الهاتف", &company), "PHONE");
-        // A code that another name has is never given.
-        let taken = code_for("بدل الهاتف", &[known(&phone, "بدل سكن إضافي")]);
-        assert!(is_code(&taken) && taken != phone);
+        assert_eq!(code("بدل سكن", &both), "HOME2");
+        // The codes of the ready allowances stay theirs; one the company renamed is not given to another.
         for name in ["بدل النقل", "بدل نقل"] {
-            assert_eq!(code_for(name, &[]), "TRANSPORT");
-            assert_ne!(
-                code_for(name, &[known("TRANSPORT", "بدل مواصلات")]),
-                "TRANSPORT"
-            );
+            assert_eq!(code(name, &[]), "TRANSPORT");
+            assert!(code(name, &[known("TRANSPORT", "بدل مواصلات")]).starts_with("PAY_"));
         }
     }
 }

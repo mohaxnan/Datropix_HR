@@ -46,7 +46,7 @@ import { createPayrollExportHandlers, paidTo, peopleShares } from './payrollExpo
 import { createSalaryChangeHandlers, payOn } from './salaryChangeMock';
 import { createSkipHandlers } from './payrollSkipHandlers';
 import type { RunLoans } from './runLoans';
-import { type PayItemsMock, allowanceNamed, allowanceStopped, createPayItemsMock, payItemHandlers, readyStopped } from './payItemHandlers';
+import { type PayItemsMock, allowanceNamed, allowanceStopped, createPayItemsMock, hasAllowanceCode, payItemHandlers, readyStopped } from './payItemHandlers';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import { type ApprovalsDb, submitMockRequest } from './approvalsHandlers';
@@ -959,6 +959,8 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       const id = String(params.employeeId);
       // As `components.rs`: the same name has the same code and English name in the whole company.
       const same = allowanceNamed(db, input.name_ar);
+      // A code is given by the server; a sent one is an allowance the company has.
+      if (input.code && !hasAllowanceCode(db, input.code)) return error(400, 'VALIDATION_FAILED', [{ field: 'code', code: 'UNKNOWN_CODE' }]);
       const code = input.code ?? same?.code ?? `PAY_${String(++db.seq).padStart(16, '0')}`;
       if (allowanceStopped(db, code)) return error(400, 'VALIDATION_FAILED', [{ field: input.code ? 'code' : 'name_ar', code: 'NAME_STOPPED' }]);
       if (db.components.some((component) => component.employee_id === id && component.code === code && !component.effective_to)) {

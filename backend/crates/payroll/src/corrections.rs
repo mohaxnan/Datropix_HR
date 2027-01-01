@@ -47,6 +47,7 @@ use crate::runs::{
     self, EntryKind, PayrollRun, RunStatus, entries_of, free_names_of, lock_later_open,
     lock_status, mark_stale, months_of, name_lines,
 };
+use crate::work_days::Employment;
 use crate::{
     Payroll, RUN_EDIT_AMOUNTS, RUN_MANAGE, RUN_READ, conflict, field_error, invalid, is_code,
     query_failed,
@@ -1099,7 +1100,11 @@ async fn build(
 
     let mut monthly_wage = match standing {
         Some(correction) => correction.monthly_wage,
-        None => payslip.facts.employment.as_ref().map(|e| e.monthly_wage),
+        None => payslip
+            .facts
+            .employment
+            .as_ref()
+            .map(Employment::wage_of_days),
     }
     .filter(|wage| *wage > 0);
     let mut late_minutes_changed = false;
@@ -1136,7 +1141,7 @@ async fn build(
             month.overtime_premium_bp = basis.premium_bp;
         }
         apply_to_month(&mut month, &typed);
-        monthly_wage = Some(month.monthly_wage());
+        monthly_wage = Some(month.wage_of_days());
         let mut lines = calculate(&month).lines;
         name_lines(&mut lines, &free_names_of(&entries));
         Some(lines)
@@ -1445,7 +1450,11 @@ pub(crate) async fn give_back_held(
     let by_hand: Vec<String> = standing.map(|c| c.by_hand.clone()).unwrap_or_default();
     let monthly_wage = match standing {
         Some(correction) => correction.monthly_wage,
-        None => payslip.facts.employment.as_ref().map(|e| e.monthly_wage),
+        None => payslip
+            .facts
+            .employment
+            .as_ref()
+            .map(Employment::wage_of_days),
     }
     .filter(|wage| *wage > 0);
     let json = |lines: &[PayLine]| serde_json::to_value(lines).map_err(|_| AppError::internal());

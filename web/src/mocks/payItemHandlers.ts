@@ -44,6 +44,7 @@ function storedAllowances(db: PayrollDb): Map<string, MockAllowance> {
 
 export const allowanceStopped = (db: PayrollDb, code: string) => Boolean(db.payItems.allowances.get(code)?.stopped_at);
 export const readyStopped = (db: PayrollDb, code: string) => Boolean(db.payItems.ready.get(code)?.stopped_at);
+export const hasAllowanceCode = (db: PayrollDb, code: string) => storedAllowances(db).has(code) || code in READY_ALLOWANCES;
 /** The allowance the company calls so, before or after somebody has it. */
 export const allowanceNamed = (db: PayrollDb, name: string) => [...storedAllowances(db).values()].find((one) => allowanceKey(one.name_ar) === allowanceKey(name));
 

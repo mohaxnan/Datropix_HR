@@ -38,6 +38,18 @@ fn number(value: &str) -> Part {
     serde_json::from_value(json!({"type": "NUMBER", "value": value})).unwrap()
 }
 
+fn text(value: &str) -> Part {
+    serde_json::from_value(json!({"type": "TEXT", "value": value})).unwrap()
+}
+
+fn function(name: &str) -> Part {
+    serde_json::from_value(json!({"type": "FUNCTION", "name": name})).unwrap()
+}
+
+fn json_part(kind: &str) -> Part {
+    serde_json::from_value(json!({ "type": kind })).unwrap()
+}
+
 /// `code + 0`.
 fn of(code: &str) -> Vec<Part> {
     vec![item(code), op("PLUS"), number("0")]
@@ -480,18 +492,46 @@ async fn a_formula_is_checked_and_read_out_without_saving() {
     let words = item_settings::words(&w.module, &caller(&w.hr), Allowance, TRANSPORT)
         .await
         .unwrap();
-    assert!(
-        words
-            .variables
-            .iter()
-            .any(|v| v.key == Variable::DaysType && v.texts.len() == 2)
+    let offered: Vec<Variable> = words.variables.iter().map(|v| v.key).collect();
+    assert_eq!(
+        offered,
+        [
+            Variable::FixedAmount,
+            Variable::BasicSalary,
+            Variable::DaysInMonth,
+            Variable::WorkingDays,
+            Variable::HoursInDay,
+        ]
     );
-    assert!(
-        !words
-            .variables
-            .iter()
-            .any(|v| v.key == Variable::FullPackage)
-    );
+    // Review of #999, B1: a run has no real value for these, so 25 * (WORKING_DAYS - VACATION_DAYS) paid leave days too.
+    for (key, value) in [
+        ("vacation_days", number("0")),
+        ("days_type", text("WORKING")),
+    ] {
+        let rule = vec![
+            function("IF"),
+            json_part("OPEN"),
+            var(key),
+            op("EQUAL"),
+            value,
+            json_part("COMMA"),
+            number("1"),
+            json_part("COMMA"),
+            number("2"),
+            json_part("CLOSE"),
+        ];
+        let said = check(&w, TRANSPORT, None, rule.clone()).await;
+        let found: Vec<ProblemCode> = said.problems.iter().map(|p| p.code).collect();
+        assert_eq!(found, [ProblemCode::VariableNotAllowed], "{key}");
+        let error = save(&w, TRANSPORT, None, formula(rule)).await.unwrap_err();
+        assert_eq!(error.code, BAD);
+        assert!(
+            error
+                .details
+                .iter()
+                .any(|d| d.code == "VARIABLE_NOT_ALLOWED")
+        );
+    }
     let codes: Vec<&str> = words.items.iter().map(|i| i.code.as_str()).collect();
     assert!(codes.contains(&phone.code.as_str()) && codes.contains(&"HOUSING"));
     assert!(!codes.contains(&TRANSPORT) && !codes.contains(&"BASIC"));
