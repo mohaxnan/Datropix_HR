@@ -14,6 +14,10 @@
 //! the list resolved at submit, the settlement goes back to DRAFT with [`CUSTODY_CHANGED`]. On
 //! confirmation those items are closed, charged or waived (T-0154), so the employee can be cleared.
 //!
+//! And for the wage (T-0280 S4a): another amount entered for the last working day than at submit sends it back to DRAFT with
+//! [`settlements::WAGE_CHANGED`], so nobody is settled with a wage that left out an allowance. A formula changed
+//! since does not: a settlement keeps its rules once sent (ADR-0018, point 7).
+//!
 //! Idempotent: a settlement that is no longer PENDING_APPROVAL with that request is left alone (the
 //! row is locked while the job decides). Events of other modules are ignored.
 
@@ -147,6 +151,21 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
         if !same_items(&frozen, &now) {
             next = SettlementStatus::Draft;
             warning = Some(CUSTODY_CHANGED);
+        }
+    }
+    if next == SettlementStatus::Confirmed {
+        // The wage was fixed at submit. A settlement sent before the allowances beyond the contract counted, or whose
+        // wage changed since, would pay another amount than is owed (T-0280 S4a).
+        let settlement = settlements::load(&mut tx, id)
+            .await
+            .map_err(|_| JobFailure::retry("read settlement failed"))?
+            .ok_or_else(|| JobFailure::retry("read settlement failed"))?;
+        if settlements::wage_changed(&mut tx, &settlement)
+            .await
+            .map_err(|_| JobFailure::retry("read the last wage failed"))?
+        {
+            next = SettlementStatus::Draft;
+            warning = Some(settlements::WAGE_CHANGED);
         }
     }
     sqlx::query(

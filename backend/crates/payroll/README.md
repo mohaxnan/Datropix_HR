@@ -403,7 +403,7 @@ way HOUSING is worked out is set here (next section).
   keeps that wage (`facts.employment`, `facts.attendance.rates`) for corrections and later differences. Without a formula nothing is touched (`tests/formula_pay_db.rs` compares whole payslips).
 - **Housing** (ADR-0018, amendment 2): the amount stays in the contract (`EmployeeMonth::housing`), the formula says what a month pays, and never less than the
   contract's amount for the days paid: `LineFormula::raised_to`. The full wage has the result for a full month; social insurance (`calc.rs`) counts the
-  contract's amount. The end of service owes the full-month result and still takes the contract's amount, a known gap until T-0280 S4a. No switch
+  contract's amount. The end of service owes the full-month result and takes it (`eos::wage`, T-0280 S4a). No switch
   (`may_switch: false`): the contract owes it.
 - **For others:** `full_month::full_month_pay` gives the housing and the allowances of a full month with the formulas in force, as the run's full wage has them.
 - **Shown, not used:** `item_rules::built_in` is the formula of BASIC and HOUSING as long as nobody states anything. It says what `calc.rs` pays; `in_force`

@@ -27,7 +27,8 @@ rules are in code. A wrong rule pays people wrongly, so the server must be able 
 7. **Versions.** A formula belongs to the company or to one pay group (the group wins). A change marks every run that was not sent for a new
    calculation. A sent run keeps its rules. A run that was ever locked keeps the rules it was locked with, also after a reopen. A run
    returned before locking takes the rules now in force, and the approver sees which ones changed.
-   A settlement takes the rules in force on the last working day, as today, and keeps them from the moment it is sent for approval.
+   A settlement takes the end-of-service rules in force on the last working day. A formula of pay keeps no dates, so the one in force
+   when the settlement is calculated, for the last time at the sending, counts. Both stay from the moment it is sent for approval.
 8. **Explained:** the line on the payslip and in the run shows the sentence of the rule and the values used.
 
 ## Limits decided from the law check
@@ -80,7 +81,7 @@ formula can raise housing and never lower it. Written by claude-backend with T-0
 | The run | The formula's result, at least the contract's amount for the days paid. A lower result is raised to it and the line says so (point 6). Who has no housing in his contract gets none from a formula |
 | Full wage: day, hour, overtime, absence, unpaid leave, the limits measured on it | The result of the same formula for a full month, at least the contract's amount |
 | Social insurance | The contract's amount. A formula does not move the insured wage |
-| End of service, leave balance, notice, Art. 77 | The result for a full month: our law check says the last actual wage is the lowest base. **Known gap, not a decision:** until the end-of-service change reads it (T-0280 S4a, `payroll::full_month`), the code takes the contract's amount |
+| End of service, leave balance, notice, Art. 77 | The result for a full month: our law check says the last actual wage is the lowest base. At least the contract's amount. Done with T-0280 S4a (`eos::wage`, `payroll::full_month`) |
 | Loans: the wage that the limit of a loan is measured on | The contract's amount |
 | Leave taken inside employment | Nothing of its own: the month goes on being paid, housing by the first row |
 | A formula that cannot be worked out, or gives less than zero | Stops the line and the sending, as for every allowance. It is not raised in silence |

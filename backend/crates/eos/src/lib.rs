@@ -38,6 +38,7 @@ pub mod resignations;
 pub mod rules;
 pub mod settlement_payments;
 pub mod settlements;
+pub mod wage;
 
 use std::sync::Arc;
 

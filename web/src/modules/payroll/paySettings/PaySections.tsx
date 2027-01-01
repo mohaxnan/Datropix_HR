@@ -10,8 +10,8 @@ import { ExpensesTab } from './expenses/ExpensesTab';
 import { AllowancesTab } from './items/AllowancesTab';
 import { AttendanceAdditions, AttendanceDeductions } from './items/AttendanceItems';
 import { mayReadSettings } from './items/companySettings';
-import { VariableItems } from './items/ItemsCard';
 import { LoansTab } from './items/LoansTab';
+import { VariableTab } from './items/VariableTab';
 import { SettingsHead } from './SettingsHead';
 
 // The payroll sections of the settings (`/admin/settings/…`) as pages of the payroll settings (T-0280 S1): the pages of
@@ -33,34 +33,34 @@ export function PayComponentsPage({ def }: { def: SectionDef }) {
   const insurance = asked === 'insurance';
   const wanted = insurance ? 'deductions' : asked;
   const tab: ComponentTab | undefined = tabs.find((one) => one === wanted) ?? tabs[0];
+  const head = <SettingsHead title={t('paySettings.menu.components')} tab={tab} tabs={tabs.map((key) => ({ key, label: t(`paySettings.items.tab.${key}`), href: `/admin/settings/pay-components?tab=${key}` }))} />;
+  if (tab === 'allowances') return <AllowancesTab head={head} />;
+  if (tab === 'additions') return <VariableTab key={tab} kind="ADDITION" head={head} before={<AttendanceAdditions />} />;
+  if (tab === 'deductions') {
+    return (
+      <VariableTab
+        key={tab}
+        kind="DEDUCTION"
+        head={head}
+        before={
+          <>
+            {insurance ? <Insurance def={def} asked /> : null}
+            <AttendanceDeductions />
+          </>
+        }
+        after={insurance ? null : <Insurance def={def} />}
+      />
+    );
+  }
   return (
     <>
-      <SettingsHead title={t('paySettings.menu.components')} tab={tab} tabs={tabs.map((key) => ({ key, label: t(`paySettings.items.tab.${key}`), href: `/admin/settings/pay-components?tab=${key}` }))} />
+      {head}
       {tab === undefined ? (
         <DeniedState />
-      ) : tab === 'allowances' ? (
-        <AllowancesTab />
       ) : tab === 'loans' ? (
         <LoansTab />
-      ) : tab === 'expenses' ? (
-        <ExpensesTab />
       ) : (
-        <div key={tab} className="flex flex-col gap-6">
-          <p className="text-sm text-muted-foreground">{t('paySettings.items.everyGroup')}</p>
-          {tab === 'additions' ? (
-            <>
-              <AttendanceAdditions />
-              <VariableItems kind="ADDITION" />
-            </>
-          ) : (
-            <>
-              {insurance ? <Insurance def={def} asked /> : null}
-              <AttendanceDeductions />
-              <VariableItems kind="DEDUCTION" />
-              {insurance ? null : <Insurance def={def} />}
-            </>
-          )}
-        </div>
+        <ExpensesTab />
       )}
     </>
   );

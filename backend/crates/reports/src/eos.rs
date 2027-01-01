@@ -5,7 +5,7 @@
 
 use access::Caller;
 use audit::RequestMeta;
-use eos::settlements::ServicePeriod;
+use eos::settlements::{FORMULA_STOPPED, ServicePeriod};
 use kernel::{AppError, CivilDate, Money};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -37,7 +37,8 @@ pub struct EosLiabilityRow {
     /// award + leave encashment; null when the wage is missing.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub total: Option<Money>,
-    /// NO_CONTRACT (wage missing: amounts null, left out of the totals), NO_ANNUAL_LEAVE_TYPE.
+    /// NO_CONTRACT (wage missing: amounts null, left out of the totals), NO_ANNUAL_LEAVE_TYPE, FORMULA_STOPPED
+    /// (a formula of his wage cannot be worked out for him: counted with the amount entered).
     pub warnings: Vec<String>,
 }
 
@@ -56,6 +57,12 @@ pub struct EosLiabilityReport {
     pub items: Vec<EosLiabilityRow>,
     /// Rows whose wage is missing (NO_CONTRACT); the totals leave them out.
     pub missing_wage_count: i64,
+    /// Rows with FORMULA_STOPPED: in the totals with the amount entered. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub formula_stopped_count: i64,
+    /// `as_of` is in the past and the company has formulas of pay: they keep no dates, so those of today are used. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub formulas_of_today: bool,
 }
 
 /// Needs `reports.eos.read` and `eos.settlement.read`. `as_of` defaults to today.
@@ -100,6 +107,8 @@ async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<EosLiabilit
     let as_of = filter.as_of.map_or(opened.today, |d| d.as_naive());
     let employees = roster(opened, filter, as_of, as_of).await?;
     let liabilities = eos::reporting::liabilities(&mut opened.tx, &employees, as_of).await?;
+    let formulas_of_today =
+        as_of < opened.today && payroll::full_month::formulas_set(&mut opened.tx).await?;
     let by_id: BTreeMap<Uuid, &people::reporting::RosterEmployee> =
         employees.iter().map(|e| (e.id, e)).collect();
     let items: Vec<EosLiabilityRow> = liabilities
@@ -127,6 +136,8 @@ async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<EosLiabilit
         Money::from_halalas(items.iter().filter_map(f).map(Money::halalas).sum())
     };
     let missing_wage_count = items.iter().filter(|r| r.wage_base.is_none()).count();
+    let stopped = |row: &&EosLiabilityRow| row.warnings.iter().any(|w| w == FORMULA_STOPPED);
+    let formula_stopped_count = items.iter().filter(stopped).count();
     Ok(EosLiabilityReport {
         as_of: CivilDate::from_naive(as_of),
         rules_effective_from: CivilDate::from_naive(liabilities.rules_effective_from),
@@ -135,6 +146,8 @@ async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<EosLiabilit
         leave_encashment_total: sum(|r| r.leave_encashment),
         total: sum(|r| r.total),
         missing_wage_count: i64::try_from(missing_wage_count).unwrap_or(i64::MAX),
+        formula_stopped_count: i64::try_from(formula_stopped_count).unwrap_or(i64::MAX),
+        formulas_of_today,
         items,
     })
 }
@@ -154,6 +167,15 @@ fn notes(report: &EosLiabilityReport) -> Vec<String> {
             report.missing_wage_count
         ));
     }
+    if report.formula_stopped_count > 0 {
+        notes.push(format!(
+            "موظفون تعذر حساب معادلة في أجرهم (محسوبون في الإجمالي بالمبلغ المُدخل): {}",
+            report.formula_stopped_count
+        ));
+    }
+    if report.formulas_of_today {
+        notes.push("التاريخ سابق، ومعادلات الأجر المستخدمة هي المعمول بها اليوم.".to_owned());
+    }
     notes
 }
 
@@ -164,6 +186,7 @@ fn warning_label(code: &str) -> &str {
             "لا يوجد عقد سارٍ في هذا التاريخ: الأجر غير متوفر، والموظف غير محسوب في الإجمالي"
         }
         "NO_ANNUAL_LEAVE_TYPE" => "لا يوجد نوع إجازة سنوية",
+        FORMULA_STOPPED => "تعذر حساب معادلة في أجره: احتُسب المبلغ المُدخل بدلاً منها",
         other => other,
     }
 }
@@ -248,6 +271,8 @@ mod tests {
             leave_encashment_total: Money::from_halalas(0),
             total: Money::from_halalas(0),
             missing_wage_count: i64::from(warnings.contains(&"NO_CONTRACT")),
+            formula_stopped_count: i64::from(warnings.contains(&FORMULA_STOPPED)),
+            formulas_of_today: false,
             items: vec![EosLiabilityRow {
                 employee: ReportEmployee {
                     id: Uuid::nil(),
@@ -292,5 +317,14 @@ mod tests {
         };
         assert!(words.contains("لا يوجد عقد سارٍ") && words.contains("؛ لا يوجد نوع إجازة سنوية"));
         assert!(!words.contains('_'), "no raw code: {words}");
+    }
+
+    /// q1006-8, q1006-9: who is counted with the amount entered, and a past date with the formulas of today.
+    #[test]
+    fn formulas_are_said_at_the_totals() {
+        let mut warned = report(false, &[FORMULA_STOPPED]);
+        assert!(notes(&warned)[0].ends_with(": 1"));
+        warned.formulas_of_today = true;
+        assert_eq!(notes(&warned).len(), 2);
     }
 }

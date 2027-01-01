@@ -21,10 +21,19 @@ export interface PayItemsMock {
 }
 export const createPayItemsMock = (): PayItemsMock => ({ allowances: new Map(), ready: new Map(), settings: new Map() });
 
-const READY_ALLOWANCES: Record<string, { name_ar: string; name_en: string }> = {
-  TRANSPORT: { name_ar: 'بدل النقل', name_en: 'Transport allowance' },
-  COMMISSION_ALLOWANCE: { name_ar: 'عمولة', name_en: 'Commission' },
+/** As `components::READY_ALLOWANCES`. `own`: codes a company gave the same allowance itself, before it was ready. */
+const READY_ALLOWANCES: Record<string, { name_ar: string; name_en: string; fixed?: true; own?: readonly string[] }> = {
+  TRANSPORT: { name_ar: 'بدل النقل', name_en: 'Transport allowance', fixed: true },
+  COMMISSION_ALLOWANCE: { name_ar: 'عمولة', name_en: 'Commission', fixed: true },
+  PAY_READY_REMOTE_WORK: { name_ar: 'بدل العمل عن بعد', name_en: 'Remote work allowance', own: ['REMOTE_WORK'] },
+  PAY_READY_MOBILE: { name_ar: 'بدل الهاتف', name_en: 'Mobile allowance', own: ['PHONE', 'MOBILE'] },
+  PAY_READY_FOOD: { name_ar: 'بدل الطعام', name_en: 'Food allowance', own: ['FOOD'] },
+  PAY_READY_EDUCATION: { name_ar: 'بدل التعليم', name_en: 'Education allowance', own: ['EDUCATION', 'EDUCATIONAL'] },
+  PAY_READY_COST_OF_LIVING: { name_ar: 'بدل غلاء المعيشة', name_en: 'Cost of living allowance', own: ['COST_OF_LIVING'] },
 };
+/** The company has the same allowance as an item of its own, by name or by code: then it is not offered the ready one. */
+const isOwnItem = ({ name_ar, own = [] }: (typeof READY_ALLOWANCES)[string], item: Pick<MockAllowance, 'code' | 'name_ar'>) =>
+  allowanceKey(item.name_ar) === allowanceKey(name_ar) || own.includes(item.code.replace(/_ALLOWANCE$/, ''));
 const NEW: Kept = { description: null, stopped_at: null, version: 0 };
 type Detail = { field: string; code: string };
 
@@ -62,7 +71,7 @@ function allowances(db: PayrollDb): PayItem[] {
       kind: 'ALLOWANCE',
       calculation: calculationOf(db, item.code),
       source,
-      section: source === 'READY' ? 'FIXED' : 'REMAINING',
+      section: READY_ALLOWANCES[item.code]?.fixed ? 'FIXED' : 'REMAINING',
       use_count: rows.length,
       employee_count: new Set(rows.filter(({ effective_to }) => !effective_to || effective_to >= db.today).map(({ employee_id }) => employee_id)).size,
       open_runs: openRuns(db, false).flatMap((run) => {
@@ -73,13 +82,13 @@ function allowances(db: PayrollDb): PayItem[] {
     };
   };
   const contract = (['BASIC', 'HOUSING', 'OTHER'] as const).map(
-    (code): PayItem => ({ ...blank, ...NEW, ...printedName(code), kind: 'ALLOWANCE', code, source: 'CONTRACT', section: code === 'OTHER' ? 'REMAINING' : 'FIXED', open_runs: [] }),
+    (code): PayItem => ({ ...blank, ...NEW, ...printedName(code), kind: 'ALLOWANCE', code, calculation: calculationOf(db, code), source: 'CONTRACT', section: code === 'OTHER' ? 'REMAINING' : 'FIXED', open_runs: [] }),
   );
   const own = [...stored.values()].filter(({ code }) => !(code in READY_ALLOWANCES)).sort((a, b) => a.name_ar.localeCompare(b.name_ar, 'ar'));
   const ready = Object.entries(READY_ALLOWANCES).flatMap(([code, names]) => {
     const kept = stored.get(code);
-    if (!kept && own.some((one) => allowanceKey(one.name_ar) === allowanceKey(names.name_ar))) return [];
-    return [view(kept ?? { ...NEW, ...names, code }, 'READY')];
+    if (!kept && own.some((one) => isOwnItem(names, one))) return [];
+    return [view(kept ?? { ...NEW, name_ar: names.name_ar, name_en: names.name_en, code }, 'READY')];
   });
   return [...contract, ...ready, ...own.map((one) => view(one, 'COMPANY'))];
 }
@@ -200,6 +209,9 @@ export function payItemHandlers(db: PayrollDb) {
       if (users.length > 0) return refused(409, { field: 'stopped', code: 'IN_FORMULA' }, ...users);
       const renames = patch.name_ar != null || patch.name_en != null;
       const readyType = before.source === 'READY' && kind !== 'ALLOWANCE';
+      // The name an allowance has may be sent along.
+      const newName = (['name_ar', 'name_en'] as const).find((field) => patch[field] != null && clean(patch[field]) !== (before[field] ?? ''));
+      if (before.source === 'READY' && kind === 'ALLOWANCE' && newName) return refused(400, { field: newName, code: 'NOT_ALLOWED' });
       if (readyType && renames) return refused(400, { field: 'name_ar', code: 'NOT_ALLOWED' });
       if ((readyType || kind !== 'DEDUCTION') && (patch.legal_basis != null || patch.legal_basis_note != null)) return refused(400, { field: 'legal_basis', code: 'NOT_ALLOWED' });
       const name_ar = clean(patch.name_ar ?? before.name_ar);

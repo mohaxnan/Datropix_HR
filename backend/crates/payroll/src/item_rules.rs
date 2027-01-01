@@ -12,8 +12,8 @@
 //!
 //! **Housing** is an amount of the contract, so its formula never pays less than the contract gives for the same days: a lower
 //! result is raised to it, and the line says so ([`LineFormula::raised_to`]). Social insurance counts the
-//! contract's amount, not the result. The end of service counts the result for a full month ([`crate::full_month`]); until it
-//! reads that (T-0280 S4a) it still takes the contract's amount, a known gap (ADR-0018, amendment 2).
+//! contract's amount, not the result. The end of service counts the result for a full month ([`crate::full_month`],
+//! ADR-0018, amendment 2).
 //!
 //! **The full wage.** The same formula for a full month. Absence, overtime, unpaid leave and the limits of the law go on
 //! measuring the full wage, so they follow the wage the formula really gives.
