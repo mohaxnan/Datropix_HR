@@ -446,6 +446,10 @@ INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, ove
 SELECT e.tenant_id, r.id, e.id, 'OVERTIME', 'OVERTIME', 60
 FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
 WHERE e.tenant_id = :'tenant'::uuid;
+INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount, payment_way)
+SELECT e.tenant_id, r.id, e.id, 'ADDITION', 'BONUS', 1000, 'OUTSIDE_RUN'
+FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
+WHERE e.tenant_id = :'tenant'::uuid;
 INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, gosi_regime, days_in_period, employed_days,
                               gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts)
 SELECT e.tenant_id, r.id, e.id, e.employee_code, 'SAUDI_LEGACY', 31, 31, 1000000, 97500, 902500, 117500,
@@ -757,6 +761,9 @@ VALUES (:'tenant'::uuid, 'ALLOWANCE', 'COMMISSION_ALLOWANCE', 'FORMULA', '[{"typ
 INSERT INTO payroll_item_settings (tenant_id, pay_group_id, item_kind, item_code, calculation)
 SELECT tenant_id, id, 'ALLOWANCE', 'COMMISSION_ALLOWANCE', 'FIXED_AMOUNT' FROM payroll_pay_groups
 WHERE tenant_id = :'tenant'::uuid AND NOT is_default;
+-- T-0280 S3f (migration 0138): an addition with both ways; an entry of it outside the run stands above.
+INSERT INTO payroll_item_settings (tenant_id, item_kind, item_code, payment_way, default_way)
+VALUES (:'tenant'::uuid, 'ADDITION', 'BONUS', 'BOTH', 'OUTSIDE_RUN');
 -- T-0150 (migration 0056): a locked month; every payment is recorded, then the first one is undone.
 INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end)
 SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM legal_entities WHERE tenant_id = :'tenant'::uuid;
