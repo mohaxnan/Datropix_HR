@@ -447,6 +447,7 @@ FROM payroll_trip_policies p JOIN payroll_trip_cities c ON c.tenant_id = p.tenan
 INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id)
 SELECT p.tenant_id, p.id, e.id
 FROM payroll_trip_policies p JOIN employees e ON e.tenant_id = p.tenant_id WHERE p.tenant_id = :'tenant'::uuid;
+
 -- T-0280 S4c (migration 0137): what a legal entity states of the loan policy and of a type of loan.
 INSERT INTO loan_entity_policies (tenant_id, legal_entity_id, max_wage_multiple)
 SELECT :'tenant'::uuid, id, 3 FROM legal_entities WHERE tenant_id = :'tenant'::uuid LIMIT 1;

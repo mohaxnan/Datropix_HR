@@ -23,7 +23,9 @@ export function useFormulaNames({ words, own, items }: Vocabulary) {
           : part.type === 'TEXT'
             ? words.variables.flatMap(({ texts }) => texts).find(({ value }) => value === part.value)
             : undefined);
-    return found ? pick(found) : t('formula.unknown');
+    if (found) return pick(found);
+    // Of the fixed part around a base: shown, and never offered.
+    return part.type === 'VARIABLE' ? t(`formula.frame.${part.key as 'DAYS'}`, { defaultValue: t('formula.unknown') }) : t('formula.unknown');
   }
 
   /** What the name of a variable does not say, in the language of the page. */
