@@ -2274,3 +2274,13 @@
 - `seedRunPayouts` and `seedPaidPayout` give the demo its loans in a run; `setup({ prepare })` of `loanTestKit.tsx` gives a page test a run with loans.
 - i18next gives the key back when a text is missing and tsc says nothing: a test must read the words of a new section, and its absence checks must use a name that exists.
 - `first_month` of a loan is what was asked for and never changes. The month it really starts is `scheduleStart`; before a run has paid it no month holds (`startsAfterRun`).
+
+## 2027-01-01 — T-0282: annual ticket policy, server and page (branch `task/T-0282-annual-ticket-policy`)
+- One version for the policy and its costs together; 0 = never saved. `pays` is null until somebody chose, so a cost can be saved first.
+- Cost null = never written, 0 = written as 0. The list is the nationalities of ACTIVE employees plus those that have a cost.
+- After STALE the page reads again and sends once more when only other values changed; the same value changed by somebody else is shown, not overwritten.
+- A new tenant table touches five places: migration, `TENANT_TABLES` + seed in `crates/db/tests/common`, `tests/isolation/src/registry.rs`, the restore drill seed, `migrations/AREA.md`.
+- A new tab breaks the two tab-order tests in `items/payItems.test.tsx`. T-0283 (business trip) adds a card in `expenses/ExpensesTab.tsx`.
+- The audit drops keys with the same value on both sides: what names the row goes only in `after`.
+- Two cards over one record: each keeps the record its typing began on (`from`) and compares with it; the newest one only gives the version (q1005-1).
+- A delayed focus (`requestAnimationFrame`) in a test: wait one frame before typing on, also when the field already has the focus (q1005-2).

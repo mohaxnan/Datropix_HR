@@ -1,0 +1,33 @@
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
+import type { useLeaveGuard } from '@/modules/people/drafts/useLeaveGuard';
+import { usePayrollTranslation } from '../../usePayrollTranslation';
+
+/** Asked before something typed is lost. `onLeave`: leaving may end on the same page again, so its forms start anew. */
+export function LeaveQuestion({ guard, text, onLeave }: { guard: ReturnType<typeof useLeaveGuard>; text: string; onLeave: () => void }) {
+  const { t } = usePayrollTranslation();
+  if (!guard.asking) return null;
+  return (
+    <Dialog open onOpenChange={(open) => (open ? undefined : guard.stay())}>
+      <DialogContent closeLabel={t('paySettings.loans.leave.stay')}>
+        <DialogTitle>{t('paySettings.loans.leave.title')}</DialogTitle>
+        <DialogDescription>{text}</DialogDescription>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              guard.leave();
+              onLeave();
+            }}
+          >
+            {t('paySettings.loans.leave.go')}
+          </Button>
+          <Button type="button" onClick={guard.stay}>
+            {t('paySettings.loans.leave.stay')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
