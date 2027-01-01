@@ -298,8 +298,10 @@ impl SealedDetails {
 pub struct MaskedDetails {
     /// The account of his destination: IBAN, payroll card or foreign account; `None` for CASH or when it is missing.
     pub account: Option<String>,
-    /// The bank, when it is recorded: only a foreign account has a name or a BIC on file.
+    /// The name, else the BIC, on file for a foreign account; nothing is on file for the others.
     pub bank_name: Option<String>,
+    /// The bank of a Saudi IBAN, read from the number (T-0278 S12); `None` when its code is not known.
+    pub saudi_bank: Option<kernel::iban::SaudiBank>,
     /// National id, else the iqama number.
     pub id_number: Option<String>,
 }
@@ -307,10 +309,12 @@ pub struct MaskedDetails {
 impl MaskedDetails {
     fn of(details: &BankDetails) -> Self {
         use crate::payroll_details::mask;
-        let (account, bank_name) = match &details.account {
-            Some(PayAccount::Iban(number) | PayAccount::PayrollCard(number)) => {
-                (Some(mask(number)), None)
+        let (account, bank_name, saudi_bank) = match &details.account {
+            Some(PayAccount::Iban(number)) => {
+                (Some(mask(number)), None, kernel::iban::saudi_bank(number))
             }
+            // Not an IBAN: its digits name no bank.
+            Some(PayAccount::PayrollCard(number)) => (Some(mask(number)), None, None),
             Some(PayAccount::Foreign {
                 account,
                 bic,
@@ -318,12 +322,14 @@ impl MaskedDetails {
             }) => (
                 Some(mask(account)),
                 bank_name.clone().or_else(|| bic.clone()),
+                None,
             ),
-            None => (None, None),
+            None => (None, None, None),
         };
         MaskedDetails {
             account,
             bank_name,
+            saudi_bank,
             id_number: details.id_number.as_deref().map(mask),
         }
     }
@@ -651,4 +657,77 @@ pub async fn pay_facts(
         })
         .collect::<Result<HashMap<_, _>, sqlx::Error>>()
         .map_err(query_failed("decode payroll pay facts"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn masked(destination: SalaryDestination, account: Option<PayAccount>) -> MaskedDetails {
+        MaskedDetails::of(&BankDetails {
+            destination,
+            account,
+            id_number: None,
+        })
+    }
+
+    fn names(details: &MaskedDetails) -> (Option<&str>, Option<&str>, Option<&str>) {
+        let bank = details.saudi_bank;
+        (
+            details.bank_name.as_deref(),
+            bank.and_then(|bank| bank.name_ar),
+            bank.map(|bank| bank.name_en),
+        )
+    }
+
+    #[test]
+    fn only_a_saudi_iban_names_its_bank() {
+        let iban = |number: &str| {
+            masked(
+                SalaryDestination::BankAccountKsa,
+                Some(PayAccount::Iban(number.into())),
+            )
+        };
+        let known = iban("SA0380000000608010167519");
+        assert_eq!(
+            names(&known),
+            (None, Some("مصرف الراجحي"), Some("Al Rajhi Bank"))
+        );
+        assert_eq!(known.account.as_deref(), Some("********************7519"));
+        // A code nobody confirmed, and a number with wrong check digits: the account stands, without a bank.
+        for number in ["SA8299000000000000001234", "SA0480000000608010167519"] {
+            let other = iban(number);
+            assert_eq!(names(&other), (None, None, None), "{number}");
+            assert!(other.account.is_some());
+        }
+
+        // The digits of a card name no bank, also where they look like a code.
+        let card = masked(
+            SalaryDestination::PayrollCard,
+            Some(PayAccount::PayrollCard("80808080808080801234".into())),
+        );
+        assert_eq!(names(&card), (None, None, None));
+        assert_eq!(card.account.as_deref(), Some("****************1234"));
+
+        // A foreign account keeps what was typed, also when its number is an IBAN of the Kingdom.
+        let foreign = |bic: Option<&str>, bank_name: Option<&str>| {
+            masked(
+                SalaryDestination::ForeignBankAccount,
+                Some(PayAccount::Foreign {
+                    account: "SA0380000000608010167519".into(),
+                    bic: bic.map(Into::into),
+                    bank_name: bank_name.map(Into::into),
+                }),
+            )
+        };
+        let typed = foreign(Some("TESTGB2L"), Some("Synthetic Bank"));
+        assert_eq!(names(&typed), (Some("Synthetic Bank"), None, None));
+        let bic = foreign(Some("TESTGB2L"), None);
+        assert_eq!(names(&bic), (Some("TESTGB2L"), None, None));
+
+        assert_eq!(
+            names(&masked(SalaryDestination::Cash, None)),
+            (None, None, None)
+        );
+    }
 }

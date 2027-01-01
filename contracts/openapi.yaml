@@ -43062,7 +43062,22 @@ components:
           type:
             - string
             - "null"
-          description: The name (else the BIC) of the bank of a foreign account; null for the others, whose bank is not recorded.
+          description: |-
+            The name (else the BIC) of the bank of a foreign account, as it was typed; null for the others, whose bank is not
+            recorded.
+        bank_name_ar:
+          type:
+            - string
+            - "null"
+          description: |-
+            The bank of a Saudi IBAN, read from the number (T-0278 S12); null for every other account, when the bank is not known
+            from the number, and when only its English name is confirmed. Always sent (not required in the contract, for older
+            mocks).
+        bank_name_en:
+          type:
+            - string
+            - "null"
+          description: "As `bank_name_ar`; null only when the bank is not known from the number, or for another kind of account."
         id_number_masked:
           type:
             - string
