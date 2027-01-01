@@ -16,6 +16,19 @@ import { useLoanTypes } from './loanTypeChanges';
 type Task = { what: 'add' } | { what: 'edit' | 'off' | 'on' | 'delete'; type: LoanType };
 type Said = { tone: 'success' | 'warning'; text: string };
 
+/** What a type is, and how many loans have it. */
+export function TypeAbout({ type }: { type: LoanType }) {
+  const { t } = usePayrollTranslation();
+  const about = type.description ?? (type.ready ? t(`paySettings.loans.what.${type.kind}`) : null);
+  const count = type.loan_count === null ? null : type.loan_count > 0 ? t('paySettings.loans.types.count', { n: type.loan_count }) : t('paySettings.loans.types.none');
+  return (
+    <>
+      {about ? <bdi className="block wrap-anywhere whitespace-pre-line">{about}</bdi> : <span className="block max-lg:hidden">-</span>}
+      {count ? <span className="block text-muted-foreground">{count}</span> : null}
+    </>
+  );
+}
+
 /** The company's types of loan (T-0279 S4): the ready ones, then its own, and what this reader may do to each. */
 export function LoanTypes({ settings, onSettings }: { settings: SettingView[]; onSettings: (settings: SettingView[]) => void }) {
   const { t } = usePayrollTranslation();
@@ -64,20 +77,13 @@ export function LoanTypes({ settings, onSettings }: { settings: SettingView[]; o
         </span>
       </Button>
     );
-    const about = type.description ?? (type.ready ? t(`paySettings.loans.what.${type.kind}`) : null);
-    const count = type.loan_count === null ? null : type.loan_count > 0 ? t('paySettings.loans.types.count', { n: type.loan_count }) : t('paySettings.loans.types.none');
     return {
       key: type.ready ? type.kind : type.id,
       name_ar: type.name_ar,
       name_en: type.name_en,
       // "Active" = it can be asked for: a type the policy holds back is not.
       state: type.offered ? 'on' : 'off',
-      about: (
-        <>
-          {about ? <bdi className="block wrap-anywhere whitespace-pre-line">{about}</bdi> : <span className="block max-lg:hidden">-</span>}
-          {count ? <span className="block text-muted-foreground">{count}</span> : null}
-        </>
-      ),
+      about: <TypeAbout type={type} />,
       actions: mayChange ? (
         <>
           {!type.ready && type.loan_count === 0 ? button('delete', <Trash2Icon aria-hidden="true" />) : null}

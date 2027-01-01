@@ -4587,6 +4587,66 @@
       "wageAbout": {
         "FULL_WAGE": "Full wage: the basic wage, housing and the other allowances of the contract. It concerns this limit only; the employee's consent to the deduction always counts the full wage.",
         "BASIC_WAGE": "The basic wage alone, without housing and the other allowances. It concerns this limit only; the employee's consent to the deduction always counts the full wage."
+      },
+      "entity": {
+        "pick": "Legal entity",
+        "company": "The company's setting (every legal entity)",
+        "companyAll": "This is the company's setting and holds in every legal entity. None has a setting of its own.",
+        "companySome": "This is the company's setting. It holds in every legal entity for what that entity does not set itself. With a setting of their own: {{names}}.",
+        "follows": "“{{name}}” has no policy of its own, so the company's setting holds. What you change here becomes its own, and no other legal entity changes.",
+        "ownAll": "All of this policy is the own setting of “{{name}}”. A change of the company's setting does not change it.",
+        "ownSome": "“{{name}}” has a setting of its own for: {{names}}. The rest is the company's.",
+        "whose": {
+          "company": "The company's setting.",
+          "own": "This legal entity's own.",
+          "changed": "Becomes this legal entity's own once saved."
+        },
+        "noLimit": "The company has no limit. A single legal entity cannot be set to “no limit”.",
+        "saved": "The loan policy of “{{name}}” is saved. It holds for new requests only.",
+        "stale": "Nothing was saved, because someone else changed the setting of this legal entity before you. Check it, then save.",
+        "reset": "Go back to the company's setting",
+        "resetAction": "Use the company's setting",
+        "resetAbout": "The values “{{name}}” has of its own are removed: {{names}}. The company's setting then holds for it, now and whenever it changes. The types of loan are not part of this.",
+        "resetDone": "“{{name}}” is back on the company's setting.",
+        "unset": "the company's setting",
+        "leave": "If you choose another legal entity now, what you changed in the loan policy and did not save is lost.",
+        "leaveGo": "Switch without saving",
+        "types": {
+          "about": "On, off and the way of payout are set here for “{{name}}” alone. The names and descriptions of the types are the same in the whole company.",
+          "added": "“{{name}}” is added for every legal entity of the company.",
+          "act": {
+            "payout": "Change how it is paid out",
+            "reset": "Go back to the company's setting"
+          },
+          "whose": {
+            "company": "All as the company has it",
+            "switch": "This legal entity's own: on or off",
+            "payout": "This legal entity's own: how it is paid out",
+            "both": "This legal entity's own: on or off, and how it is paid out"
+          },
+          "heldBack": "Cannot be asked for now, because the company setting “Salary advance” is off.",
+          "stillHeld": "The change is saved, but “{{name}}” cannot be asked for yet, because the company setting “Salary advance” is off. Whoever changes the company's setting can turn it on.",
+          "stalePayout": "Nothing was saved, because someone else changed this type before you. Their values are shown now. Check them, then save if you still want the change.",
+          "lastOne": "This is the last type on offer in “{{name}}”. Once it is off, none of its employees can ask for a loan.",
+          "title": {
+            "payout": "How “{{name}}” is paid out",
+            "off": "Turn off “{{name}}”?",
+            "on": "Turn on “{{name}}”?",
+            "reset": "Go back to the company's setting for “{{name}}”?"
+          },
+          "effect": {
+            "payout": "This holds for the employees of “{{name}}” only.",
+            "off": "The employees of “{{name}}” can no longer ask for it, even while the company has it on. The other legal entities do not change.",
+            "on": "The employees of “{{name}}” can ask for it, even if the company turns it off. The other legal entities do not change.",
+            "reset": "What “{{name}}” has of its own for this type is removed. On or off and the way of payout are then as the company has them."
+          },
+          "done": {
+            "payout": "How “{{name}}” is paid out in “{{where}}” is saved.",
+            "off": "“{{name}}” is off in “{{where}}”.",
+            "on": "“{{name}}” is on in “{{where}}”.",
+            "reset": "“{{name}}” in “{{where}}” is back on the company's setting."
+          }
+        }
       }
     },
     "policies": {
