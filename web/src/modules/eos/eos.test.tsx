@@ -492,7 +492,7 @@ describe('EOS settlement — un-returned custody (T-0125)', () => {
     const first = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions });
     expect(await screen.findByText(/اتفق مع الموظف على سداد الفرق/)).toBeInTheDocument();
     const differences = screen.getByRole('link', { name: 'اعرض فروقاته المفتوحة' }).closest('li');
-    expect(differences).toHaveTextContent(/راجعها في قائمة الفروقات المفتوحة\./);
+    expect(differences).toHaveTextContent(/^عند آخر حساب لهذه التسوية كانت للموظف فروقات حضور/);
     expect(differences).not.toHaveTextContent(/قبل الإرسال/);
     first.unmount();
     db.settlements[0]!.status = 'CANCELLED';

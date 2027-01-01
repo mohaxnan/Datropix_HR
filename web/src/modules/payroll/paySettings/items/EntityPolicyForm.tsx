@@ -13,7 +13,7 @@ import { formatSettingValue } from '@/modules/settings/SettingControl';
 import { CHOICES, i18nKeyOf } from '@/modules/settings/settingsModel';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { FactStrips } from '../SettingsHead';
-import { ENTITY_FIELDS, type EntityDrafts, type EntityField, NOTHING_STATED, changedFields, isInherited, ownFields, saveEntityPolicy, statedWith } from './entityPolicy';
+import { ENTITY_FIELDS, type EntityDrafts, type EntityField, changedFields, isInherited, keepingOnly, ownFields, saveEntityPolicy, statedWith } from './entityPolicy';
 import { useItemName } from './itemName';
 import { useTrouble } from './itemTrouble';
 import { LOAN_FIELDS } from './loanPolicy';
@@ -26,6 +26,8 @@ interface Props {
   entity: LoanPolicyEntity;
   /** Something is chosen here that is not saved. */
   onTyped: (typed: boolean) => void;
+  /** A save is under way. */
+  onBusy: (busy: boolean) => void;
   /** What the entity states has changed. */
   onSaved: () => void;
 }
@@ -39,7 +41,7 @@ export function EntityPolicyForm(props: Props) {
   return <Form {...props} policy={state.data} onPolicy={setData} />;
 }
 
-function Form({ entity, policy, onPolicy, onTyped, onSaved }: Props & { policy: LoanScopePolicy; onPolicy: (policy: LoanScopePolicy) => void }) {
+function Form({ entity, policy, onPolicy, onTyped, onBusy, onSaved }: Props & { policy: LoanScopePolicy; onPolicy: (policy: LoanScopePolicy) => void }) {
   const { t } = usePayrollTranslation();
   const { t: ta } = useAdminTranslation();
   const client = useApiClient();
@@ -48,14 +50,16 @@ function Form({ entity, policy, onPolicy, onTyped, onSaved }: Props & { policy: 
   const form = useRef<HTMLFormElement>(null);
   const noticeRef = useRef<HTMLDivElement>(null);
   const [drafts, setDrafts] = useState<EntityDrafts>({});
+  const [pinned, setPinned] = useState<readonly EntityField[]>([]);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [resetting, setResetting] = useState(false);
+  /** The values that are to go back to the company's. */
+  const [resetting, setResetting] = useState<readonly EntityField[] | null>(null);
 
   const name = nameOf(entity);
   const own = ownFields(policy);
-  const changed = changedFields(policy, drafts);
+  const changed = changedFields(policy, drafts, pinned);
   const dirty = changed.length > 0;
   const label = (field: EntityField) =>
     field === 'wage_basis' ? t('paySettings.loans.wageBasis') : field === 'one_active' ? t('paySettings.loans.several') : ta(`settings.key.${i18nKeyOf(keyOf(field))}.label`);
@@ -65,6 +69,11 @@ function Form({ entity, policy, onPolicy, onTyped, onSaved }: Props & { policy: 
     onTyped(dirty);
     return () => onTyped(false);
   }, [dirty, onTyped]);
+
+  useEffect(() => {
+    onBusy(saving);
+    return () => onBusy(false);
+  }, [saving, onBusy]);
 
   useEffect(() => {
     const box = focusKey ? form.current?.querySelector<HTMLElement>(`[data-setting="${CSS.escape(focusKey)}"]`) : null;
@@ -77,10 +86,21 @@ function Form({ entity, policy, onPolicy, onTyped, onSaved }: Props & { policy: 
     setDrafts((now) => ({ ...now, ...next }));
   }
 
+  function pin(field: EntityField, to: boolean) {
+    setNotice(null);
+    setFailure(null);
+    setPinned((now) => [...now.filter((one) => one !== field), ...(to ? [field] : [])]);
+  }
+
+  function drop(fields: readonly EntityField[]) {
+    setDrafts((before) => Object.fromEntries(Object.entries(before).filter(([field]) => !fields.includes(field as EntityField))));
+    setPinned((before) => before.filter((field) => !fields.includes(field)));
+  }
+
   /** Somebody else was faster: his values are shown, and what was chosen in the others stays. */
   function rebase(now: LoanScopePolicy, theirs: readonly EntityField[]) {
     onPolicy(now);
-    setDrafts((before) => Object.fromEntries(Object.entries(before).filter(([field]) => !theirs.includes(field as EntityField))));
+    drop(theirs);
     setNotice({ tone: 'warning', text: theirs.length > 0 ? t('paySettings.items.save.stale', { names: names(theirs) }) : t('paySettings.loans.entity.stale') });
     onSaved();
   }
@@ -91,11 +111,11 @@ function Form({ entity, policy, onPolicy, onTyped, onSaved }: Props & { policy: 
     setNotice(null);
     setFailure(null);
     setSaving(true);
-    const outcome = await saveEntityPolicy(client, entity.id, policy, statedWith(policy, drafts));
+    const outcome = await saveEntityPolicy(client, entity.id, policy, statedWith(policy, drafts, pinned));
     setSaving(false);
     if (outcome.kind === 'saved') {
       onPolicy(outcome.policy);
-      setDrafts({});
+      drop(ENTITY_FIELDS);
       setNotice({ tone: 'success', text: t('paySettings.loans.entity.saved', { name }) });
       onSaved();
     } else if (outcome.kind === 'stale') rebase(outcome.policy, outcome.changed);
@@ -127,10 +147,23 @@ function Form({ entity, policy, onPolicy, onTyped, onSaved }: Props & { policy: 
 
   /** Under each value: whose it is. */
   const whose = (field: EntityField) => t(`paySettings.loans.entity.whose.${changed.includes(field) ? 'changed' : isInherited(policy, field) ? 'company' : 'own'}`);
+  /** The company's value is made its own as it is, or its own is given up for the company's. */
+  const turn = (field: EntityField) => {
+    const inherited = isInherited(policy, field);
+    // "No limit" cannot be stated by one legal entity.
+    if (changed.includes(field) || (inherited && policy[field] === 0)) return null;
+    const words = t(inherited ? 'paySettings.loans.entity.pin' : 'paySettings.loans.entity.reset');
+    return (
+      <Button type="button" variant="link" size="sm" className="self-start px-0 underline max-md:h-11" disabled={saving} onClick={() => (inherited ? pin(field, true) : setResetting([field]))}>
+        {words}
+        <span className="sr-only">: {label(field)}</span>
+      </Button>
+    );
+  };
   const wages = drafts.max_wage_multiple ?? policy.max_wage_multiple;
   const basis = drafts.wage_basis ?? policy.wage_basis;
   const select = (field: 'max_wage_multiple' | 'wage_basis', value: string | number, options: ReadonlyArray<string | number>, onChange: (value: string) => void, more?: ReactNode) => (
-    <div data-setting={keyOf(field)}>
+    <div data-setting={keyOf(field)} className="flex flex-col gap-1">
       <Field
         label={label(field)}
         hint={
@@ -150,6 +183,7 @@ function Form({ entity, policy, onPolicy, onTyped, onSaved }: Props & { policy: 
           </Select>
         )}
       </Field>
+      {turn(field)}
     </div>
   );
   return (
@@ -180,6 +214,7 @@ function Form({ entity, policy, onPolicy, onTyped, onSaved }: Props & { policy: 
             onChange={(several) => choose({ one_active: !several })}
           />
           <p className="ps-6 text-xs font-medium text-muted-foreground">{whose('one_active')}</p>
+          <div className="ps-6">{turn('one_active')}</div>
         </div>
       </div>
       <div ref={noticeRef} role="status" aria-live="polite" tabIndex={-1} className="outline-none empty:hidden">
@@ -196,7 +231,7 @@ function Form({ entity, policy, onPolicy, onTyped, onSaved }: Props & { policy: 
             variant="outline"
             className="max-md:h-11"
             onClick={() => {
-              setDrafts({});
+              drop(ENTITY_FIELDS);
               setFailure(null);
               setNotice(null);
             }}
@@ -205,7 +240,7 @@ function Form({ entity, policy, onPolicy, onTyped, onSaved }: Props & { policy: 
           </Button>
         ) : null}
         {own.length > 0 && !dirty && !saving ? (
-          <Button type="button" variant="outline" className="max-md:h-11" onClick={() => setResetting(true)}>
+          <Button type="button" variant="outline" className="max-md:h-11" onClick={() => setResetting(own)}>
             {t('paySettings.loans.entity.reset')}
           </Button>
         ) : null}
@@ -214,18 +249,20 @@ function Form({ entity, policy, onPolicy, onTyped, onSaved }: Props & { policy: 
         <ResetPolicyDialog
           entity={entity}
           policy={policy}
-          names={names(own)}
-          onClose={() => setResetting(false)}
+          keeping={own.filter((field) => !resetting.includes(field))}
+          names={names(resetting)}
+          onClose={() => setResetting(null)}
           onSaved={(after) => {
-            setResetting(false);
+            setResetting(null);
             onPolicy(after);
-            setNotice({ tone: 'success', text: t('paySettings.loans.entity.resetDone', { name }) });
+            drop(resetting);
+            setNotice({ tone: 'success', text: resetting.length === own.length ? t('paySettings.loans.entity.resetDone', { name }) : t('paySettings.loans.entity.resetOne', { name, names: names(resetting) }) });
             onSaved();
             // The button that opened the question is gone.
             requestAnimationFrame(() => noticeRef.current?.focus());
           }}
           onStale={(now, theirs) => {
-            setResetting(false);
+            setResetting(null);
             rebase(now, theirs);
           }}
         />
@@ -234,10 +271,11 @@ function Form({ entity, policy, onPolicy, onTyped, onSaved }: Props & { policy: 
   );
 }
 
-/** Asked before the entity gives up its own values. */
+/** Asked before the entity gives up values of its own. */
 function ResetPolicyDialog({
   entity,
   policy,
+  keeping,
   names,
   onClose,
   onSaved,
@@ -245,6 +283,8 @@ function ResetPolicyDialog({
 }: {
   entity: LoanPolicyEntity;
   policy: LoanScopePolicy;
+  /** Those that stay its own. */
+  keeping: readonly EntityField[];
   names: string;
   onClose: () => void;
   onSaved: (policy: LoanScopePolicy) => void;
@@ -259,7 +299,7 @@ function ResetPolicyDialog({
   async function submit() {
     trouble.clear();
     setSaving(true);
-    const outcome = await saveEntityPolicy(client, entity.id, policy, NOTHING_STATED);
+    const outcome = await saveEntityPolicy(client, entity.id, policy, keepingOnly(policy, keeping));
     setSaving(false);
     if (outcome.kind === 'saved') onSaved(outcome.policy);
     else if (outcome.kind === 'stale') onStale(outcome.policy, outcome.changed);

@@ -78,6 +78,22 @@ describe('which legal entity', () => {
     expect(screen.getByRole('button', { name: 'إضافة سلفة' })).toBeInTheDocument();
   });
 
+  it('the setting of the company names one he may not change, as it stands now', async () => {
+    const { db, user } = open({ prepare: (now) => (now.entities.readOnly = new Set([SECOND])) });
+    await pick();
+    db.entities.policies.set(FIRST, { max_wage_multiple: 7, wage_basis: null, one_active: null, version: 1 });
+    await user.selectOptions(await pick(), '');
+    expect(await screen.findByText(/جهات لها إعداد خاص: شركة المثال للتجارة، مؤسسة النموذج للخدمات/)).toBeInTheDocument();
+  });
+
+  it('a type is turned off for the company: who has his own setting keeps it', async () => {
+    const { db, user } = open();
+    await user.selectOptions(await pick(), '');
+    await waitFor(() => expect(row(carId(db)).getByRole('switch')).toBeChecked());
+    await user.click(row(carId(db)).getByRole('switch'));
+    expect((await dialog('إيقاف «سلفة السيارة»؟')).getByText('الجهة التي لها إعداد خاص بهذا النوع يبقى لها إعدادها.')).toBeInTheDocument();
+  });
+
   it('the search of the settings comes to the value of the company', async () => {
     open({ more: '&focus=loans.max_wage_multiple' });
     expect(await pick()).toHaveValue('');
@@ -151,6 +167,45 @@ describe('the policy of a legal entity', () => {
     expect(sent).toEqual([{ expected_version: 1, max_wage_multiple: null, wage_basis: null, one_active: null }]);
     expect(wagesNow()).toHaveValue('3');
     expect(db.entities.policies.get(SECOND)).toMatchObject({ max_wage_multiple: null });
+  });
+
+  it('one value becomes its own with the number the company has', async () => {
+    const { sent, user } = open();
+    await wages();
+    await user.click(screen.getByRole('button', { name: 'اجعله خاصًا بهذه الجهة: أقصى عدد رواتب شهرية للسلفة' }));
+    expect(wagesNow()).toHaveAccessibleDescription(/يصبح خاصًا بهذه الجهة بعد الحفظ/);
+    await user.click(save());
+    await screen.findByText(/حُفظت سياسة السلف/);
+    expect(sent).toEqual([{ expected_version: 0, max_wage_multiple: 3, wage_basis: null, one_active: null }]);
+    expect(wagesNow()).toHaveAccessibleDescription(/خاص بهذه الجهة\./);
+    expect(screen.queryByRole('button', { name: /^اجعله خاصًا بهذه الجهة: أقصى/ })).toBeNull();
+  });
+
+  it('one value goes back to that of the company, the others stay its own', async () => {
+    const { sent, user } = open();
+    await user.selectOptions(await pick(), SECOND);
+    await user.click(await screen.findByRole('button', { name: 'الرجوع إلى إعداد الشركة: أقصى عدد رواتب شهرية للسلفة' }));
+    const ask = await dialog('الرجوع إلى إعداد الشركة');
+    expect(ask.getByText(/في: «أقصى عدد رواتب شهرية للسلفة»\./)).toBeInTheDocument();
+    await user.click(ask.getByRole('button', { name: 'ارجع إلى إعداد الشركة' }));
+    expect(await screen.findByText('رجعت «مؤسسة النموذج للخدمات» إلى إعداد الشركة في: «أقصى عدد رواتب شهرية للسلفة».')).toBeInTheDocument();
+    expect(sent).toEqual([{ expected_version: 1, max_wage_multiple: null, wage_basis: 'BASIC_WAGE', one_active: null }]);
+    expect(wagesNow()).toHaveValue('3');
+    expect(screen.getByRole('combobox', { name: 'يُحسب بناء على' })).toHaveValue('BASIC_WAGE');
+  });
+
+  it('no other legal entity can be chosen while it is saved', async () => {
+    let answer = () => {};
+    const slow = http.put('*/v1/loan-policy/legal-entities/:id', async () => {
+      await new Promise<void>((done) => (answer = done));
+      return error(403, 'PERMISSION_DENIED');
+    });
+    const { user } = open({ extra: [slow] });
+    await user.selectOptions(await wages(), '5');
+    await user.click(save());
+    expect(await pick()).toBeDisabled();
+    answer();
+    await waitFor(async () => expect(await pick()).toBeEnabled());
   });
 
   it('changed by somebody else first: his value is shown, the other choice stays', async () => {

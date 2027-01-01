@@ -377,6 +377,10 @@ Open questions for claude-jisr (forms and effects that were not looked at):
 - q1019-3: the request form, for himself and for an employee, sends `employee_id` and offers what is on in the legal entity of that employee (`loanTypeChoice.test.tsx`). Without a
   `loan_count` no number is shown.
 - Tests: `entityLoans.test.tsx` (STALE_VERSION, no answer, rights, unsaved choice, history, types). Mock data only, no real server.
+- Review of #1016, done: B1 (the text about open differences speaks of the last calculation, because the server works the warning out only then), q1016-1 (the company's setting names
+  every legal entity with its own, also one he may not change), q1016-2 (turning a type off or on, or changing it, for the company says that a legal entity with its own setting keeps
+  it; the warning about the last type too), q1016-3 (picker off while a save runs), q1016-4 and -5 (one value made the entity's own with the company's number, and one value given
+  back), q1016-7 (type off until an employee is chosen), q1016-8 (the list of entities is read again with the company's setting). q1016-6 stays as it is.
 
 **S4a, full last wage (claude-backend, 2027-01-01, branch `task/T-0280-s4a-eos-full-wage`), no migration.**
 - `backend/crates/eos/tests/last_wage/mod.rs`: 10,000 + 2,500 + 600 = 13,100 in award, leave balance and report; an allowance that ended the day before, ends on the day, starts the

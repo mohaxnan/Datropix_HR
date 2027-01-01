@@ -93,10 +93,12 @@ interface EntityProps {
 interface Typed {
   /** Something is typed here that is not saved. */
   onTyped: (typed: boolean) => void;
+  /** A save is under way. */
+  onBusy?: (busy: boolean) => void;
 }
 
 /** Some of the rules, with a save of their own. */
-function PolicyForm({ fields: asked, settings, onSettings, onTyped }: PartProps & Typed & { fields: readonly LoanField[] }) {
+function PolicyForm({ fields: asked, settings, onSettings, onTyped, onBusy }: PartProps & Typed & { fields: readonly LoanField[] }) {
   const { t } = usePayrollTranslation();
   const { t: ta } = useAdminTranslation();
   const client = useApiClient();
@@ -120,6 +122,11 @@ function PolicyForm({ fields: asked, settings, onSettings, onTyped }: PartProps 
     onTyped(dirty);
     return () => onTyped(false);
   }, [dirty, onTyped]);
+
+  useEffect(() => {
+    onBusy?.(saving);
+    return () => onBusy?.(false);
+  }, [saving, onBusy]);
 
   // From the search of the settings: to the field that was looked for.
   useEffect(() => {
@@ -288,9 +295,16 @@ function LoansCard({ entities, onEntity, settings, onSettings, typed, onTyped }:
   const [chosen, setChosen] = useState(scopes.first);
   /** Where he wants to go while something is not saved; undefined = nowhere. */
   const [wanted, setWanted] = useState<string | null>();
+  const [busy, setBusy] = useState(false);
   const entity = scopes.entities.find(({ id }) => id === chosen);
-  const withOwn = scopes.entities.filter(({ id }) => entities.items.some((one) => one.id === id && one.edited)).map(nameOf);
+  // Of all he can see, also those he may not change.
+  const withOwn = entities.items.filter(({ edited }) => edited).map(nameOf);
   const choices = scopes.entities.length + (scopes.company ? 1 : 0);
+  function choose(next: string | null) {
+    setChosen(next);
+    // It names who has a setting of his own: somebody else may have changed that since the page opened.
+    if (next === null) onEntity();
+  }
   return (
     <SettingsCard
       id="pay-loan-kinds"
@@ -310,10 +324,11 @@ function LoansCard({ entities, onEntity, settings, onSettings, typed, onTyped }:
               {...props}
               name="legal_entity"
               value={chosen ?? ''}
+              disabled={busy}
               onChange={({ target }) => {
                 const next = target.value || null;
                 if (typed) setWanted(next);
-                else setChosen(next);
+                else choose(next);
               }}
             >
               {scopes.entities.map((one) => (
@@ -331,20 +346,20 @@ function LoansCard({ entities, onEntity, settings, onSettings, typed, onTyped }:
           {t('paySettings.loans.policy')}
         </h3>
         {entity ? (
-          <EntityPolicyForm key={entity.id} entity={entity} onTyped={onTyped} onSaved={onEntity} />
+          <EntityPolicyForm key={entity.id} entity={entity} onTyped={onTyped} onBusy={setBusy} onSaved={onEntity} />
         ) : (
           <>
             {scopes.entities.length > 0 ? (
               <InlineMessage>{withOwn.length > 0 ? t('paySettings.loans.entity.companySome', { names: withOwn.join(t('paySettings.people.separator')) }) : t('paySettings.loans.entity.companyAll')}</InlineMessage>
             ) : null}
-            <PolicyForm fields={LOAN_FIELDS.filter(({ key }) => MAIN.includes(key))} settings={settings} onSettings={onSettings} onTyped={onTyped} />
+            <PolicyForm fields={LOAN_FIELDS.filter(({ key }) => MAIN.includes(key))} settings={settings} onSettings={onSettings} onTyped={onTyped} onBusy={setBusy} />
           </>
         )}
       </section>
       {entity ? (
         <EntityLoanTypes key={`types ${entity.id}`} entity={entity} mayAdd={settings.some(({ group, can_change }) => group === 'LOANS' && can_change)} onSaved={onEntity} />
       ) : (
-        <LoanTypes settings={settings} onSettings={onSettings} />
+        <LoanTypes settings={settings} onSettings={onSettings} perEntity={entities.items.length > 1} />
       )}
       {entity ? (
         <SettingsHistory key={`history ${entity.id}`} open={history} onOpenChange={setHistory} keys={MAIN} source={entityHistory(entity.id, t('paySettings.loans.entity.unset'))} />
@@ -356,7 +371,7 @@ function LoansCard({ entities, onEntity, settings, onSettings, typed, onTyped }:
           asking: wanted !== undefined,
           stay: () => setWanted(undefined),
           leave: () => {
-            setChosen(wanted ?? null);
+            choose(wanted ?? null);
             setWanted(undefined);
           },
         }}

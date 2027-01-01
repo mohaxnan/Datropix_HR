@@ -4689,10 +4689,14 @@
             "off": "“{{name}}” is off in “{{where}}”.",
             "on": "“{{name}}” is on in “{{where}}”.",
             "reset": "“{{name}}” in “{{where}}” is back on the company's setting."
-          }
+          },
+          "companyKeeps": "A legal entity with a setting of its own for this type keeps it.",
+          "companyLast": "This is the last type on offer in the company's setting. Once it is off, only employees of a legal entity that has a type on by its own setting can ask for a loan."
         },
         "quoted": "“{{name}}”",
-        "limitsAbout": "These limits are the company's and hold in every legal entity."
+        "limitsAbout": "These limits are the company's and hold in every legal entity.",
+        "pin": "Make it this legal entity's own",
+        "resetOne": "“{{name}}” is back on the company's setting for: {{names}}."
       }
     },
     "policies": {

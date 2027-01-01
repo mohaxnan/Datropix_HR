@@ -16,17 +16,22 @@ type Stated = Omit<LoanEntityPolicyInput, 'expected_version'>;
 
 export const isInherited = (policy: LoanScopePolicy, field: EntityField) => policy[`${field}_inherited`];
 export const ownFields = (policy: LoanScopePolicy) => ENTITY_FIELDS.filter((field) => !isInherited(policy, field));
-export const changedFields = (policy: LoanScopePolicy, drafts: EntityDrafts) => ENTITY_FIELDS.filter((field) => drafts[field] !== undefined && drafts[field] !== policy[field]);
+/** `pinned`: values of the company that the entity is to have of its own as they are. */
+export const changedFields = (policy: LoanScopePolicy, drafts: EntityDrafts, pinned: readonly EntityField[] = []) =>
+  ENTITY_FIELDS.filter((field) => (drafts[field] !== undefined && drafts[field] !== policy[field]) || (pinned.includes(field) && isInherited(policy, field)));
 
 /** All that the entity states once the drafts are saved: a value nobody touched stays with the company. */
-export function statedWith(policy: LoanScopePolicy, drafts: EntityDrafts): Stated {
-  const changed = changedFields(policy, drafts);
+export function statedWith(policy: LoanScopePolicy, drafts: EntityDrafts, pinned: readonly EntityField[] = []): Stated {
+  const changed = changedFields(policy, drafts, pinned);
   const value = <Field extends EntityField>(field: Field): LoanScopePolicy[Field] | null =>
-    changed.includes(field) ? drafts[field]! : isInherited(policy, field) ? null : policy[field];
+    changed.includes(field) ? (drafts[field] ?? policy[field]) : isInherited(policy, field) ? null : policy[field];
   return { max_wage_multiple: value('max_wage_multiple'), wage_basis: value('wage_basis'), one_active: value('one_active') };
 }
-/** Everything as the company has it. */
-export const NOTHING_STATED: Stated = { max_wage_multiple: null, wage_basis: null, one_active: null };
+/** Everything as the company has it, but for these values. */
+export const keepingOnly = (policy: LoanScopePolicy, fields: readonly EntityField[]): Stated => {
+  const value = <Field extends EntityField>(field: Field): LoanScopePolicy[Field] | null => (fields.includes(field) ? policy[field] : null);
+  return { max_wage_multiple: value('max_wage_multiple'), wage_basis: value('wage_basis'), one_active: value('one_active') };
+};
 
 const sameStated = (a: Stated, b: Stated) => ENTITY_FIELDS.every((field) => (a[field] ?? null) === (b[field] ?? null));
 

@@ -41,7 +41,11 @@ async function ask({ staff = false, extra = [], prepare }: { staff?: boolean; ex
 
 describe('the type of a request', () => {
   it.each([['his own', false], ['for an employee', true]])('offers only what can be asked for and says what it is: %s', async (_whose, staff) => {
-    const { names, form, type, user } = await ask({ staff });
+    const { names, form, people, type, user } = await ask({ staff });
+    if (staff) {
+      expect(type).toBeDisabled();
+      await user.selectOptions(await form.findByRole('combobox', { name: /^الموظف/ }), people.employees.find((one) => one.status === 'ACTIVE' && one.legal_entity_id === FIRST)!.id);
+    }
     await waitFor(() => expect(names()).toEqual(['سلفة', 'سلفة على الراتب', 'سلفة السيارة']));
     await user.selectOptions(type, 'سلفة السيارة');
     expect(form.getByText('لشراء سيارة، بعد موافقة المدير المالي.')).toBeInTheDocument();

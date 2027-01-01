@@ -229,7 +229,8 @@ export function RequestLoanDialog({
           <Select
             {...control}
             name="loan_type"
-            disabled={offered.length === 0}
+            // Before somebody is chosen the types would be those of nobody's legal entity.
+            disabled={offered.length === 0 || (onBehalf && !typed.employee_id)}
             value={type?.id ?? ''}
             onChange={(event) => {
               setPicked(event.target.value);

@@ -30,7 +30,7 @@ export function TypeAbout({ type }: { type: LoanType }) {
 }
 
 /** The company's types of loan (T-0279 S4): the ready ones, then its own, and what this reader may do to each. */
-export function LoanTypes({ settings, onSettings }: { settings: SettingView[]; onSettings: (settings: SettingView[]) => void }) {
+export function LoanTypes({ settings, onSettings, perEntity }: { settings: SettingView[]; onSettings: (settings: SettingView[]) => void; /** There are several legal entities, each of which may have its own setting for a type. */ perEntity: boolean }) {
   const { t } = usePayrollTranslation();
   const nameOf = useItemName();
   const focusKey = new URLSearchParams(useLocationSearch()).get('focus');
@@ -114,6 +114,7 @@ export function LoanTypes({ settings, onSettings }: { settings: SettingView[]; o
         <LoanTypeFormDialog
           type={task.what === 'edit' ? task.type : null}
           types={types}
+          perEntity={perEntity}
           read={read}
           onClose={close}
           onGone={task.what === 'edit' ? gone(task.type) : close}
@@ -124,6 +125,7 @@ export function LoanTypes({ settings, onSettings }: { settings: SettingView[]; o
           type={task.type}
           stop={task.what === 'off'}
           types={types}
+          perEntity={perEntity}
           settings={settings}
           onSettings={onSettings}
           read={read}
