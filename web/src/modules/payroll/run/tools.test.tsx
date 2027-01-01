@@ -73,7 +73,7 @@ describe('customise the view', () => {
     const { user } = api.show();
     await table();
     const standard = heads();
-    expect(standard).toContain('بدل السكن');
+    expect(standard).toContain('بدل سكن');
     await user.click(screen.getByRole('button', { name: 'تخصيص العرض' }));
     const closed = within(await screen.findByRole('dialog', { name: 'تخصيص جدول الرواتب' }));
     expect(closed.queryByRole('checkbox')).toBeNull();
@@ -86,12 +86,12 @@ describe('customise the view', () => {
     const drawer = await customise(user);
     expect(drawer.getByRole('checkbox', { name: 'اسم الموظف' })).toBeDisabled();
     expect(drawer.getByRole('checkbox', { name: 'الراتب الصافي' })).toBeDisabled();
-    await user.click(drawer.getByRole('checkbox', { name: 'بدل السكن' }));
+    await user.click(drawer.getByRole('checkbox', { name: 'بدل سكن' }));
     await user.click(drawer.getByRole('checkbox', { name: 'صفوف متقاربة' }));
     await saveView(user);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByRole('button', { name: 'تخصيص العرض' })).toHaveFocus();
-    expect(heads()).toEqual(standard.filter((head) => head !== 'بدل السكن'));
+    expect(heads()).toEqual(standard.filter((head) => head !== 'بدل سكن'));
     expect(screen.getByText(/^أخفيت بندًا واحدًا من الجدول، ومبلغه باقٍ/)).toBeInTheDocument();
     const slip = api.slips()[0]!;
     expect(document.querySelector(`tr[data-employee="${slip.employee_id}"]`)).toHaveTextContent(formatSar(slip.net_amount));
@@ -253,7 +253,7 @@ describe('the differences from the month before', () => {
         return {
           net_difference: 12_345,
           items: [item(a!.employee_id, 'CHANGED', -50_000, ['HOUSING']), item(b!.employee_id, 'NEW', 90_000), item('gone', 'REMOVED', -70_000), item(c!.employee_id, 'SAME', 0)] as RunComparison['items'],
-          names: [{ code: 'HOUSING', name_ar: 'بدل السكن', name_en: 'Housing' }] as RunComparison['names'],
+          names: [{ code: 'HOUSING', name_ar: 'بدل سكن', name_en: 'Housing' }] as RunComparison['names'],
         };
       }),
     });
@@ -264,7 +264,7 @@ describe('the differences from the month before', () => {
     expect(screen.getByRole('dialog', { name: /^فروقات الرواتب عن نوفمبر 2026$/ })).toBeInTheDocument();
     const rows = drawer.getAllByRole('row').slice(1);
     expect(rows).toHaveLength(3);
-    expect(rows[0]).toHaveTextContent('بدل السكن');
+    expect(rows[0]).toHaveTextContent('بدل سكن');
     expect(rows[0]).toHaveTextContent(formatSar(-50_000, { signed: true }));
     expect(rows[0]).toHaveTextContent('نقص');
     expect(rows[2]).toHaveTextContent('E-REMOVED');

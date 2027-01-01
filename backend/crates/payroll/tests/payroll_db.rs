@@ -2213,7 +2213,7 @@ async fn component_names_come_with_one_payslip_and_for_a_report() {
         (label.name_ar.as_str(), label.name_en.as_str())
     };
     assert_eq!(names("PHONE"), ("بدل الجوال", "Mobile allowance"));
-    assert_eq!(names("BASIC"), ("الراتب الأساسي", "Basic salary"));
+    assert_eq!(names("BASIC"), ("الراتب الأساسي", "Basic Salary"));
     assert_eq!(names("BONUS"), ("مكافأة", "Bonus"));
     assert_eq!(names("OLD_CODE"), ("OLD CODE", "OLD CODE"));
     w.db.drop_database().await;

@@ -389,6 +389,25 @@ describe('what the Owner met on the demo (T-0184)', () => {
 });
 
 describe('Payslip', () => {
+  it('from before the names changed keeps the old ones, as its PDF does; a name the company froze on it stays (T-0280 S3c)', async () => {
+    const { client, db, people } = mockApi();
+    const run = db.runs.find(({ status }) => status === 'LOCKED')!;
+    const employee = people.employees[0]!;
+    const slip = db.payslips.get(run.id)!.find(({ employee_id }) => employee_id === employee.id)!;
+    const names = async (facts: object) => {
+      Object.assign(slip.facts, { words: undefined, component_names: undefined }, facts);
+      const view = renderScreen(<PayslipPage runId={run.id} employeeId={employee.id} />, { client, locale: 'en' });
+      const heads = within(await screen.findByRole('table', { name: 'Earnings' })).getAllByRole('rowheader').map(({ textContent }) => textContent);
+      view.unmount();
+      return heads;
+    };
+    const old = ['Basic salary', 'Housing allowance', 'Transport allowance'];
+    expect(await names({})).toEqual(expect.arrayContaining(old));
+    expect(await names({ words: 1 })).toEqual(expect.arrayContaining(old));
+    expect(await names({ words: 2 })).toEqual(expect.arrayContaining(['Basic Salary', 'Housing', 'Transportation']));
+    expect(await names({ words: 1, component_names: [{ code: 'TRANSPORT', name_ar: 'بدل سيارة', name_en: 'Car allowance' }] })).toContain('Car allowance');
+  });
+
   it('shows the lines in Arabic and prints', async () => {
     const { client, db, people } = mockApi();
     const previous = db.runs.find((run) => run.status === 'LOCKED')!;
@@ -398,7 +417,7 @@ describe('Payslip', () => {
     expect(await screen.findByRole('heading', { level: 1, name: /قسيمة راتب/ })).toBeInTheDocument();
     const earnings = screen.getByRole('table', { name: 'الاستحقاقات' });
     expect(within(earnings).getByRole('rowheader', { name: 'الراتب الأساسي' })).toBeInTheDocument();
-    expect(within(earnings).getByRole('rowheader', { name: 'بدل النقل' })).toBeInTheDocument();
+    expect(within(earnings).getByRole('rowheader', { name: 'بدل مواصلات' })).toBeInTheDocument();
     const deductions = screen.getByRole('table', { name: 'الخصومات' });
     expect(within(deductions).getByText(/التأمينات الاجتماعية \(حصة الموظف\)/)).toBeInTheDocument();
     expect(within(deductions).getByText(/نسبة 9\.75٪/)).toBeInTheDocument();
@@ -523,15 +542,36 @@ describe('Pay tab', () => {
     expect(within(dialog).getByLabelText(/Name in English/)).toHaveValue('');
   });
 
+  it('an allowance that is off for the company: said by its name, with the way to where it is switched on (q1009-3)', async () => {
+    const { client, db, people } = mockApi();
+    const employee = people.employees[0]!;
+    const file = { id: employee.id, legal_entity_id: employee.legal_entity_id, name: employee.full_name_en, code: employee.employee_code };
+    const { user } = renderScreen(<PayTab employee={file} />, { client, permissions: ALL });
+    await user.click(await screen.findByRole('button', { name: 'إضافة بدل' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'إضافة بدل شهري' }));
+    const name = dialog.getByLabelText(/الاسم بالعربية/);
+    // Nobody touched commission: it is off from the start.
+    await user.type(name, 'عمولة');
+    await user.type(dialog.getByLabelText(/المبلغ الشهري بالريال/), '300');
+    const before = db.components.length;
+    await user.click(dialog.getByRole('button', { name: 'حفظ' }));
+    expect(await dialog.findByText(/«عمولة» موقوف في شركتك، فلا يُضاف لأي موظف حتى يُشغَّل/)).toBeInTheDocument();
+    expect(dialog.getByRole('link', { name: /لتشغيله/ })).toHaveAttribute('href', '/admin/settings/pay-components?tab=allowances');
+    expect(name).toBeInvalid();
+    expect(db.components).toHaveLength(before);
+    await user.type(name, ' ثابتة');
+    expect(dialog.queryByRole('link', { name: /لتشغيله/ })).toBeNull();
+  });
+
   it('shows contract components and adds then removes a monthly allowance', async () => {
     const { client, db, people } = mockApi();
     const employee = people.employees[0]!;
     const file = { id: employee.id, legal_entity_id: employee.legal_entity_id, name: employee.full_name_en, code: employee.employee_code };
     const { user } = renderScreen(<PayTab employee={file} />, { client, permissions: ALL, locale: 'en' });
     expect(await screen.findByRole('heading', { name: 'Contract components' })).toBeInTheDocument();
-    expect(screen.getByRole('rowheader', { name: 'Basic salary' })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'Basic Salary' })).toBeInTheDocument();
     expect(screen.getByText('Total monthly pay:').closest('p')).toHaveTextContent('11,000.00'); // incl. transport
-    expect(screen.getByRole('rowheader', { name: 'Transport allowance' })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'Transportation' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Add allowance' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add a monthly allowance' });

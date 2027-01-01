@@ -12,6 +12,8 @@ interface MockSetting {
   version: number;
   calculation: PayItemSetting['calculation'] | null;
   formula: FormulaPart[] | null;
+  /** Of housing, which has no row of its own; its version is the one of this. */
+  description?: string | null;
 }
 /** By the code of the item, then by pay group ('' = the company). */
 export type ItemSettingsMock = Map<string, Map<string, MockSetting>>;
@@ -85,11 +87,11 @@ export function usersOf(db: PayrollDb, code: string): Detail[] {
   );
 }
 
-/** The switch is a part of the setting: turning it raises the version. */
-export function bumpSetting(db: PayrollDb, code: string) {
+/** The switch is a part of the setting, and so is the description of housing: changing either raises the version. */
+export function bumpSetting(db: PayrollDb, code: string, change: Pick<MockSetting, 'description'> = {}) {
   const scopes = db.payItems.settings.get(code) ?? new Map<string, MockSetting>();
   const before = scopes.get('');
-  scopes.set('', { calculation: null, formula: null, ...before, version: (before?.version ?? 0) + 1 });
+  scopes.set('', { calculation: null, formula: null, ...before, ...change, version: (before?.version ?? 0) + 1 });
   db.payItems.settings.set(code, scopes);
 }
 
@@ -283,7 +285,7 @@ export function formulaHandlers(db: PayrollDb, itemsOf: (kind: PayItemKind) => P
       const before = settingOf(db, item.code, group);
       if ((before?.version ?? 0) !== input.expected_version) return refused(409, { field: 'expected_version', code: 'STALE_VERSION' });
       const scopes = db.payItems.settings.get(item.code) ?? new Map<string, MockSetting>();
-      scopes.set(group, { version: input.expected_version + 1, calculation: input.calculation ?? null, formula: (input.formula as FormulaPart[] | null | undefined) ?? null });
+      scopes.set(group, { ...before, version: input.expected_version + 1, calculation: input.calculation ?? null, formula: (input.formula as FormulaPart[] | null | undefined) ?? null });
       db.payItems.settings.set(item.code, scopes);
       for (const run of db.runs) if (run.status === 'CALCULATED' && (!group || run.pay_group_id === group)) run.needs_recalculation = true;
       return HttpResponse.json(view(item, group));

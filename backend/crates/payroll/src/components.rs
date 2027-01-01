@@ -28,13 +28,20 @@ pub const COMPONENT_DELETED: Action = Action::new("payroll.component.delete");
 /// Highest monthly amount of one component: 1 000 000 000 SAR.
 pub(crate) const MAX_AMOUNT: i64 = 100_000_000_000;
 /// An allowance every company finds ready in its list (T-0280 S2). Its row is written when somebody has it, or when the
-/// company changes something about it.
+/// company changes something about it. The names stand in the trigger function of 0134 too.
 pub(crate) struct ReadyAllowance {
     pub code: &'static str,
     pub name_ar: &'static str,
     pub name_en: &'static str,
+    /// What it is for, until the company writes its own description.
+    pub about_ar: &'static str,
+    pub about_en: &'static str,
     /// With the salary and housing on the page; else with the other allowances.
     pub fixed: bool,
+    /// Off until the company switches it on. Every company from before S3c has a row, switched on (0134).
+    pub starts_off: bool,
+    /// The Arabic names it had in earlier releases: whoever types one means this allowance.
+    older_names: &'static [&'static str],
     /// Codes that companies gave the same allowance themselves, before it was ready (also with `_ALLOWANCE` behind).
     own_codes: &'static [&'static str],
 }
@@ -42,55 +49,108 @@ pub(crate) struct ReadyAllowance {
 const fn ready(
     code: &'static str,
     (name_ar, name_en): (&'static str, &'static str),
-    fixed: bool,
-    own_codes: &'static [&'static str],
+    (about_ar, about_en): (&'static str, &'static str),
 ) -> ReadyAllowance {
     ReadyAllowance {
         code,
         name_ar,
         name_en,
-        fixed,
-        own_codes,
+        about_ar,
+        about_en,
+        fixed: false,
+        starts_off: false,
+        older_names: &[],
+        own_codes: &[],
     }
 }
 
 /// The codes of the last five (S3b) are ones no company can have: a code was made from a name or sent by hand until S3a, so
 /// FOOD or PHONE may stand for an item of a company, which stays its own.
 pub(crate) const READY_ALLOWANCES: [ReadyAllowance; 7] = [
-    ready("TRANSPORT", ("بدل النقل", "Transport allowance"), true, &[]),
+    ReadyAllowance {
+        fixed: true,
+        older_names: &["بدل النقل"],
+        ..ready(
+            "TRANSPORT",
+            ("بدل مواصلات", "Transportation"),
+            (
+                "مبلغ شهري لتنقل الموظف بين السكن والعمل",
+                "A monthly amount for the way between home and work",
+            ),
+        )
+    },
     // Not COMMISSION: that is the ready addition of one month.
-    ready("COMMISSION_ALLOWANCE", ("عمولة", "Commission"), true, &[]),
-    ready(
-        "PAY_READY_REMOTE_WORK",
-        ("بدل العمل عن بعد", "Remote work allowance"),
-        false,
-        &["REMOTE_WORK"],
-    ),
-    ready(
-        "PAY_READY_MOBILE",
-        ("بدل الهاتف", "Mobile allowance"),
-        false,
-        &["PHONE", "MOBILE"],
-    ),
-    ready(
-        "PAY_READY_FOOD",
-        ("بدل الطعام", "Food allowance"),
-        false,
-        &["FOOD"],
-    ),
-    ready(
-        "PAY_READY_EDUCATION",
-        ("بدل التعليم", "Education allowance"),
-        false,
-        &["EDUCATION", "EDUCATIONAL"],
-    ),
-    ready(
-        "PAY_READY_COST_OF_LIVING",
-        ("بدل غلاء المعيشة", "Cost of living allowance"),
-        false,
-        &["COST_OF_LIVING"],
-    ),
+    ReadyAllowance {
+        fixed: true,
+        starts_off: true,
+        ..ready(
+            "COMMISSION_ALLOWANCE",
+            ("عمولة", "Commission"),
+            (
+                "عمولة ثابتة تُصرف كل شهر. العمولة التي تتغير من شهر لآخر تُدخل في المسير",
+                "A fixed commission paid every month. One that changes from month to month is entered in the run",
+            ),
+        )
+    },
+    ReadyAllowance {
+        own_codes: &["REMOTE_WORK"],
+        ..ready(
+            "PAY_READY_REMOTE_WORK",
+            ("بدل العمل عن بعد", "Remote work allowance"),
+            (
+                "مبلغ شهري لتكاليف العمل من خارج مقر العمل",
+                "A monthly amount for the costs of working away from the workplace",
+            ),
+        )
+    },
+    ReadyAllowance {
+        own_codes: &["PHONE", "MOBILE"],
+        ..ready(
+            "PAY_READY_MOBILE",
+            ("بدل الهاتف", "Mobile allowance"),
+            (
+                "مبلغ شهري للمكالمات والإنترنت لأغراض العمل",
+                "A monthly amount for calls and data used for work",
+            ),
+        )
+    },
+    ReadyAllowance {
+        own_codes: &["FOOD"],
+        ..ready(
+            "PAY_READY_FOOD",
+            ("بدل الطعام", "Food allowance"),
+            ("مبلغ شهري للوجبات", "A monthly amount for meals"),
+        )
+    },
+    ReadyAllowance {
+        own_codes: &["EDUCATION", "EDUCATIONAL"],
+        ..ready(
+            "PAY_READY_EDUCATION",
+            ("بدل التعليم", "Education allowance"),
+            (
+                "مبلغ شهري لتعليم الموظف أو أبنائه",
+                "A monthly amount for the education of the employee or the children",
+            ),
+        )
+    },
+    ReadyAllowance {
+        own_codes: &["COST_OF_LIVING"],
+        ..ready(
+            "PAY_READY_COST_OF_LIVING",
+            ("بدل غلاء المعيشة", "Cost of living allowance"),
+            (
+                "مبلغ شهري لمواجهة ارتفاع تكاليف المعيشة",
+                "A monthly amount for higher living costs",
+            ),
+        )
+    },
 ];
+
+/// What housing is for, as [`ReadyAllowance::about_ar`].
+pub(crate) const ABOUT_HOUSING: (&str, &str) = (
+    "بدل السكن المنصوص عليه في عقد الموظف، ومبلغه من العقد",
+    "The housing allowance of the employee's contract; the amount comes from the contract",
+);
 
 /// The ready allowance with this code.
 pub(crate) fn ready_allowance(code: &str) -> Option<&'static ReadyAllowance> {
@@ -98,10 +158,18 @@ pub(crate) fn ready_allowance(code: &str) -> Option<&'static ReadyAllowance> {
 }
 
 impl ReadyAllowance {
+    /// `name_ar` is its name, in any spelling, today's or an older one.
+    pub(crate) fn is_called(&self, name_ar: &str) -> bool {
+        let key = allowance_key(name_ar);
+        std::iter::once(&self.name_ar)
+            .chain(self.older_names)
+            .any(|name| allowance_key(name) == key)
+    }
+
     /// The company has the same allowance as an item of its own, by name or by code: then it is not offered this one.
     pub(crate) fn is_own_item(&self, code: &str, name_ar: &str) -> bool {
         code != self.code
-            && (allowance_key(name_ar) == allowance_key(self.name_ar)
+            && (self.is_called(name_ar)
                 || self
                     .own_codes
                     .contains(&code.strip_suffix("_ALLOWANCE").unwrap_or(code)))
@@ -309,7 +377,7 @@ pub async fn create(
         let Some(own) = name_of_code(&code, &known) else {
             return Err(invalid("code", UNKNOWN_CODE));
         };
-        if allowance_key(own) != allowance_key(&named.name_ar) {
+        if !is_same_allowance(&code, own, &named.name_ar) {
             return Err(conflict(
                 "This code belongs to an allowance with another name. Leave the code out, or send its name.",
                 "code",
@@ -401,7 +469,10 @@ fn name_of_code<'a>(code: &str, known: &'a [Known]) -> Option<&'a str> {
 }
 
 fn is_stopped(code: &str, known: &[Known]) -> bool {
-    known.iter().any(|k| k.code == code && k.stopped)
+    match known.iter().find(|k| k.code == code) {
+        Some(known) => known.stopped,
+        None => ready_allowance(code).is_some_and(|ready| ready.starts_off),
+    }
 }
 
 /// Writes one component (the caller checked it and audits). The company's list shows its name (T-0280 S2); the row keeps
@@ -601,6 +672,19 @@ fn same_name<'a>(name_ar: &str, known: &'a [Known]) -> Option<&'a Known> {
         .iter()
         .find(|k| match_key(&k.name_ar) == spelled)
         .or_else(|| known.iter().find(|k| allowance_key(&k.name_ar) == key))
+        .or_else(|| {
+            known
+                .iter()
+                .find(|k| is_same_allowance(&k.code, &k.name_ar, name_ar))
+        })
+}
+
+/// The allowance with this code, called `own`, is what somebody means by `name_ar`. A ready one that still has a name of ours
+/// also answers to the older ones; one the company named itself does not.
+pub(crate) fn is_same_allowance(code: &str, own: &str, name_ar: &str) -> bool {
+    allowance_key(own) == allowance_key(name_ar)
+        || ready_allowance(code)
+            .is_some_and(|ready| ready.is_called(own) && ready.is_called(name_ar))
 }
 
 /// The code of an allowance that came without one. Columns, payslips and reports join allowances by code, so a name the
@@ -616,7 +700,6 @@ fn code_for(name_ar: &str, known: &[Known]) -> Result<String, AppError> {
 /// (64 bits), as `payroll_entry_names` has. Never made from the name: the code of a deleted item does not come back with its
 /// name, and a closed run that still names it reads no other item.
 pub(crate) fn fresh_code(name_ar: &str, known: &[Known]) -> Result<String, AppError> {
-    let key = allowance_key(name_ar);
     let is_free = |ready: &ReadyAllowance| {
         known
             .iter()
@@ -624,7 +707,7 @@ pub(crate) fn fresh_code(name_ar: &str, known: &[Known]) -> Result<String, AppEr
     };
     let ready = READY_ALLOWANCES
         .iter()
-        .find(|ready| allowance_key(ready.name_ar) == key && is_free(ready));
+        .find(|ready| ready.is_called(name_ar) && is_free(ready));
     if let Some(ready) = ready {
         return Ok(ready.code.to_owned());
     }
@@ -774,7 +857,6 @@ mod tests {
         // The codes of the ready allowances stay theirs; one the company renamed is not given to another.
         for name in ["بدل النقل", "بدل نقل"] {
             assert_eq!(code(name, &[]), "TRANSPORT");
-            assert!(code(name, &[known("TRANSPORT", "بدل مواصلات")]).starts_with("PAY_"));
         }
     }
 
@@ -790,6 +872,23 @@ mod tests {
             let given = code("بدل الهاتف", &[known(own, "بدل اتصال")]);
             assert!(given.starts_with("PAY_") && !given.starts_with("PAY_READY"));
         }
+        // The older name of a ready one: no second allowance, unless the company named its own so, or the ready one otherwise.
+        for name in ["بدل مواصلات", "بدل النقل", "بدل نقل"] {
+            assert_eq!(code(name, &[]), "TRANSPORT");
+            assert_eq!(code(name, &[known("TRANSPORT", "بدل مواصلات")]), "TRANSPORT");
+            assert_eq!(code(name, &[known("TRANSPORT", "بدل النقل")]), "TRANSPORT");
+            assert!(code(name, &[known("TRANSPORT", "بدل سيارة")]).starts_with("PAY_"));
+        }
+        let both = [
+            known("TRANSPORT", "بدل مواصلات"),
+            known("PAY_1", "بدل النقل"),
+        ];
+        assert_eq!(code("بدل نقل", &both), "PAY_1");
+        assert!(is_stopped("COMMISSION_ALLOWANCE", &[]) && !is_stopped("TRANSPORT", &[]));
+        assert!(!is_stopped(
+            "COMMISSION_ALLOWANCE",
+            &[known("COMMISSION_ALLOWANCE", "عمولة")]
+        ));
         for ready in &READY_ALLOWANCES {
             assert!(is_code(ready.code) && !is_reserved_code(ready.code));
             assert!(name_problem(ready.name_ar).is_none() && name_problem(ready.name_en).is_none());
