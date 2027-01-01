@@ -1530,6 +1530,7 @@ async fn the_company_chooses_what_a_penalty_is_priced_from() {
         expected_version: now.version,
         enabled: Some(now.enabled),
         payment_way: None,
+        default_payment_way: None,
         calculation: Some(payroll::pay_items::PayItemCalculation::Formula),
         formula: Some(serde_json::from_value(stops).unwrap()),
     };
