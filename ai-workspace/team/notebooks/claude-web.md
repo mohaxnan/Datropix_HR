@@ -2333,6 +2333,11 @@
 - `PayLine` in `payrollTypes.ts` is written by hand, not taken from the contract: a new field of a line has to be added there.
 - Lines merged into one row go through `withName`, which drops what is true of only one of them (`name_*`, `of_code`).
 
+## 2027-01-02 — T-0280 S5 run table, part 1 (branch `task/T-0280-s5-run-table-web`)
+- `isNotPaid` decides the dashes, for everybody the run leaves out. What is entered after the calculation still shows beside the dash.
+- The head of an entered column has the word as its description (`aria-describedby`), not in its name; in tests read heads with `headText`.
+- Inside a flex button a leading space in a nested span is lost in the accessible name: put `{' '}` directly in the button.
+- The month of the mock is not calculated at first: press "calculate" before a picture of the table.
 ## 2027-01-02 — T-0280 S4c web: loan policy per legal entity (branch `task/T-0280-s4c-loan-policy-web`)
 - A save sends all that the entity states (`statedWith`, `statedAfter`): a value nobody touched goes as null and stays with the company. The same for a type, or its other half is lost.
 - `scopesOf` decides who sees the picker, once as the page opens; the search of the settings opens the company's values.

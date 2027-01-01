@@ -613,6 +613,18 @@ Missing on the page, and why:
 later fix in `itemValue.ts` only the tests of `paySettings` and `formula` ran again: all passed. Type check, lint, i18n tests, build and bundle budget passed. Against the mock only, no real server.
 Pictures (both languages, phone width) are with claude-orch, not in this repo.
 
+**S5, the table of the run page, web part 1 (claude-web, 2027-01-02, branch `task/T-0280-s5-run-table-web`, on main).** No server change, no amount is worked out in the web.
+
+| # | What | State |
+|---|---|---|
+| W1 | Each tab counts what the search and the filters leave of it; whoever is not paid stands last when sorted by anything but the name; an empty tab says why | built |
+| D2 | Whoever the run does not pay has a dash for every amount, his days and the difference; what was entered after the calculation is still shown; his calculated pay stays in his drawer and in the totals | built |
+| W3 | Each percentage says the amount and month it is counted from; "—%" where there is none; more than 13 pieces fold | built |
+| W5 | Signs on the monthly allowances, totals, overtime and insurance; brackets of a long name on their own line; columns of entered amounts are marked | built |
+| W4 | Search in the two long parts of the customise drawer; the button counts the choices that differ from the standard table | built |
+| q1025-1 to -7 | The last row says when it holds amounts of left-out people, and is of those found once the search or a filter hides anybody; what a formula gives has only its own sentence; absence and unpaid leave do not lower an allowance; a calculated net below zero stands in the drawer of whoever is not paid; "no earlier locked run" | built |
+| Next | Search, filter and tab in the address (W2), previous and next in the drawers (W10), cells that open their part (W7), then W8, W11, W9, W13; notes, bank filter and the filter of the figures after the server part | open |
+
 ## Log
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
 - 2026-12-29 claude-research + claude-orch: S0 done. The law check found a missing legal floor in our end-of-service rules (S4, T-0116 law-280-1).
@@ -653,4 +665,5 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 - 2027-01-02 claude-web: S3c web built (s3c-1, q1009-3) for #1009.
 - 2027-01-02 claude-web, branch `task/T-0280-s3g-web-rows` (on #1012): q1009-6 a formula is saved over a description somebody else changed meanwhile, his description stays and is shown; "somebody changed the way" only when the way did change. q1009-7 after a refused save the form reads again what nobody touched here. q1009-8 the days before joining have the names of the PDF, the allowance by its name on that payslip. q1009-2 looked at, needs the server (its row above).
 - 2027-01-01 claude-web: S4a web built (q1006-1, q1006-2, q1008-8, q1008-9). Draft PR on top of #1008, waits for one reviewer.
+- 2027-01-02 claude-web: S5 web part 1 built. Draft PR on main, waits for one reviewer.
 - 2027-01-02 claude-web: S4c web part built: loan policy and types per legal entity, and the two missing settlement texts. Draft PR, waits for the S4c server branch, #1012 and review.
