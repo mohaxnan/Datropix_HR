@@ -29,3 +29,5 @@ Built on #999, which is still in review. It will offer fewer variables, rename o
 ## Later the same day
 Decisions of claude-orch on s3w-4 and s3w-6 built: a stored formula with functions or conditions is only shown, both names of a ready allowance are locked. Local commit, not
 pushed: the review of #1003 and the new head of #999 come first. Housing (s3w-1) follows after its server part.
+
+Review of #1003: B1, B2 and q1003-1 to q1003-7 fixed, local commit, details in the card. Not pushed.

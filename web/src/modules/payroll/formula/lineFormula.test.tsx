@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { ThemeScopeProvider } from '@/lib/themeScope';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
@@ -15,6 +16,11 @@ import type { FormulaPart } from './formulaModel';
 
 // What a formula did in a run: the rule with its values, and the people it could not be worked out for (T-0280 S3).
 vi.setConfig({ testTimeout: 40_000 });
+vi.mock('@/modules/auth/session', async (original) => ({
+  ...(await original<typeof import('@/modules/auth/session')>()),
+  useOptionalSession: () => ({ state: { status: 'signed-in', session: { membership_id: 'member-1', memberships: [] } } }),
+}));
+afterEach(() => vi.restoreAllMocks());
 
 const ALL = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunLock, PERMISSION.payrollComponentManage]);
 const plain = (text: string | null | undefined) => (text ?? '').replace(/[\u2066-\u2069]/g, '');
@@ -27,7 +33,7 @@ async function setup(formula: FormulaPart[]) {
   await client.PUT('/v1/payroll/pay-items/{kind}/{code}/setting', { params: { path: { kind: 'ALLOWANCE', code: 'TRANSPORT' } }, body: { expected_version: 0, enabled: true, calculation: 'FORMULA', formula } });
   await payrollApi.calculate(client, run.id);
   const slip = db.payslips.get(run.id)!.find((one) => one.lines.some(({ formula: used }) => used) || one.warnings.includes('FORMULA_STOPPED'))!;
-  return { run, slip, client };
+  return { run, slip, slips: db.payslips.get(run.id)!, client };
 }
 const DOUBLE: FormulaPart[] = [{ type: 'VARIABLE', key: 'FIXED_AMOUNT' }, { type: 'OPERATOR', name: 'TIMES' }, { type: 'NUMBER', value: '2' }];
 const BELOW: FormulaPart[] = [{ type: 'NUMBER', value: '1' }, { type: 'OPERATOR', name: 'MINUS' }, { type: 'VARIABLE', key: 'BASIC_SALARY' }];
@@ -61,6 +67,28 @@ describe('a line that a formula worked out', () => {
 });
 
 describe('a formula that could not be worked out', () => {
+  it('has its reason in the drawer of the amount, and no source that is not true', async () => {
+    // More than some of them earn, so that the others still have a line and the table its column.
+    const some = (limit: number): FormulaPart[] => [{ type: 'VARIABLE', key: 'BASIC_SALARY' }, { type: 'OPERATOR', name: 'MINUS' }, { type: 'NUMBER', value: String(limit) }];
+    const probe = await setup(some(0));
+    const wages = probe.slips.flatMap(({ lines }) => lines.filter(({ code }) => code === 'TRANSPORT').map(({ amount }) => amount / 100)).sort((a, b) => a - b);
+    const { run, slips, client } = await setup(some(wages.at(-1)! - 1));
+    const slip = slips.find(({ warnings }) => warnings.includes('FORMULA_STOPPED'))!;
+    // The grouped table: wide screen, in the frame of payroll.
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList);
+    const { user } = renderScreen(<ThemeScopeProvider value="payroll"><PayrollRunPage runId={run.id} /></ThemeScopeProvider>, { client, permissions: ALL, locale: 'en' });
+    const row = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(`tr[data-employee="${slip.employee_id}"]`);
+      expect(found).not.toBeNull();
+      return found!;
+    }, { timeout: 10_000 });
+    await user.click(within(row).getByRole('button', { name: /Transport/ }));
+    const drawer = within(await screen.findByRole('dialog', { name: /Transport/ }));
+    expect(drawer.getByText('The result of the formula is below zero for this employee.')).toBeInTheDocument();
+    expect(drawer.queryByText('Source')).toBeNull();
+    expect(drawer.queryByText(/by hand/i)).toBeNull();
+  });
+
   it('is said on the payslip with its reason, and nothing is paid of it', async () => {
     const { run, slip, client } = await setup(BELOW);
     expect(slip.lines.some(({ code }) => code === 'TRANSPORT')).toBe(false);

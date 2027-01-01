@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { FormulaPicker, type PickerChoice } from './FormulaPicker';
-import { type Draft, type FormulaPart, type FormulaProblem, OFFERED_SIGNS, type Vocabulary, commit, insert, moveTo, offeredVariables, remove, signText, step, type } from './formulaModel';
+import { type Draft, type FormulaPart, type FormulaProblem, OFFERED_SIGNS, type Vocabulary, commit, insert, isolated, moveTo, offeredVariables, remove, signText, step, type } from './formulaModel';
 import { useFormulaNames } from './useFormulaNames';
 
 /** From this many characters on the sentence starts folded. */
@@ -129,9 +129,15 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
     );
   };
   const sentence = value.length > 0 ? names.sentence(value) : '';
+  function circleText({ code, items = [], group }: FormulaProblem): string | null {
+    const circle = items.flatMap((one) => known.items.get(one) ?? []).map((item) => `«${isolated(names.pick(item))}»`);
+    if (code !== 'CIRCLE' || circle.length === 0) return null;
+    const list = circle.join(t('paySettings.items.form.and'));
+    return group ? t('formula.circleInGroup', { names: list, group: isolated(group) }) : t('formula.circle', { names: list });
+  }
   const errors = wrong.map((problem) => ({
     key: `${problem.at}-${problem.code}`,
-    text: problem.code === 'CIRCLE' && problem.names?.length ? t('formula.circle', { names: problem.names.map((name) => `«${name}»`).join(t('paySettings.items.form.and')) }) : t(`formula.problem.${problem.code}`),
+    text: circleText(problem) ?? t(`formula.problem.${problem.code}`),
   }));
   const variables: PickerChoice[] = [
     ...offeredVariables(known.words).map((one) => ({ key: `v-${one.key}`, part: { type: 'VARIABLE', key: one.key } as const, name: names.pick(one), also: `${one.name_ar} ${one.name_en}` })),

@@ -4,7 +4,7 @@ import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Select } from '@/components/ui/field';
 import { FormulaField, FormulaSentence } from '../../formula/FormulaField';
-import { isBeyondField, withLatinApart } from '../../formula/formulaModel';
+import { isBeyondField, withNamesApart } from '../../formula/formulaModel';
 import { useGroupName, usePayGroups } from '../../payGroups/PayGroupUi';
 import { type PayGroup, hasOwnGroups } from '../../payGroups/payGroupsModel';
 import type { PayItem, PayItemSetting } from '../../payrollTypes';
@@ -40,17 +40,18 @@ export type SettableGroups = ReturnType<typeof useSettableGroups>;
 /** A stored formula that is only shown, in the words of the server: they name also what this page does not offer. */
 function StoredFormula({ title, formula }: { title?: string; formula: NonNullable<PayItemSetting['formula']> }) {
   const { i18n } = usePayrollTranslation();
-  return <FormulaSentence title={title} text={currentLocale(i18n) === 'ar' ? withLatinApart(formula.sentence.ar) : formula.sentence.en} />;
+  const language = currentLocale(i18n) === 'en' ? 'en' : 'ar';
+  return <FormulaSentence title={title} text={withNamesApart(formula.sentence[language], language)} />;
 }
 
-export function ItemValueFields({ item, value, groups }: { item: PayItem | null; value: ItemValue; groups: SettableGroups }) {
+export function ItemValueFields({ item, value, groups, disabled }: { item: PayItem | null; value: ItemValue; groups: SettableGroups; /** While it is being saved. */ disabled: boolean }) {
   const { t } = usePayrollTranslation();
   const titleId = useId();
   const { now, scope, known } = value;
   const { way, parts } = now.choice;
   const forGroup = scope !== WHOLE_COMPANY;
   // Only what the server takes here; the way an item has now stays in the list, or it would look like another one.
-  const offered = new Set<Way>([...(now.setting?.offered_calculations ?? (item ? [] : (['FIXED_AMOUNT', 'FORMULA'] as const))), ...(way === 'FORMULA' || way === 'FIXED_AMOUNT' ? [way] : [])]);
+  const offered = new Set<Way>([...(now.setting?.offered_calculations ?? (['FIXED_AMOUNT', 'FORMULA'] as const)), ...(way === 'FORMULA' || way === 'FIXED_AMOUNT' ? [way] : [])]);
   const ways: Way[] = [...(forGroup ? (['AS_COMPANY'] as const) : []), ...(['FIXED_AMOUNT', 'FORMULA'] as const).filter((one) => offered.has(one))];
   const stored = now.setting?.formula && isBeyondField(parts) ? now.setting.formula : null;
   const following = way === 'AS_COMPANY' ? now.setting : null;
@@ -76,7 +77,7 @@ export function ItemValueFields({ item, value, groups }: { item: PayItem | null;
       {item && groups.groups.length > 0 ? (
         <Field label={t('paySettings.items.value.scope')} hint={t('paySettings.items.value.scopeHint')}>
           {(control) => (
-            <Select {...control} className="max-md:h-11" value={scope} onChange={({ target }) => value.setScope(target.value)}>
+            <Select {...control} disabled={disabled} className="max-md:h-11" value={scope} onChange={({ target }) => value.setScope(target.value)}>
               {[WHOLE_COMPANY, ...groups.groups.map(({ id }) => id)].map((id) => (
                 <option key={id} value={id}>
                   {scopeText(id)}
@@ -94,7 +95,7 @@ export function ItemValueFields({ item, value, groups }: { item: PayItem | null;
         <>
           <Field label={t('paySettings.items.value.way')} required error={value.asked && way === '' ? t('paySettings.items.value.wayMissing') : undefined}>
             {(control) => (
-              <Select {...control} className="max-md:h-11" value={way} onChange={({ target }) => value.choose({ way: target.value as Way })}>
+              <Select {...control} disabled={disabled} className="max-md:h-11" value={way} onChange={({ target }) => value.choose({ way: target.value as Way })}>
                 {way === '' ? (
                   <option value="" disabled>
                     {t('paySettings.items.value.choose')}
@@ -111,6 +112,7 @@ export function ItemValueFields({ item, value, groups }: { item: PayItem | null;
           {way === 'FIXED_AMOUNT' ? <p className="text-sm text-muted-foreground">{t('paySettings.items.value.fixedAbout')}</p> : null}
           {following?.calculation === 'FIXED_AMOUNT' ? <p className="text-sm text-muted-foreground">{t('paySettings.items.value.companyFixed')}</p> : null}
           {following?.formula ? <StoredFormula title={t('paySettings.items.value.companyFormula')} formula={following.formula} /> : null}
+          {following && value.changedScopes.includes(WHOLE_COMPANY) ? <p className="text-sm text-muted-foreground">{t('paySettings.items.value.companySaved')}</p> : null}
           {way === 'FORMULA' && stored ? (
             <>
               <StoredFormula formula={stored} />
@@ -131,6 +133,7 @@ export function ItemValueFields({ item, value, groups }: { item: PayItem | null;
                   problems={value.problems}
                   checking={value.unchecked ? t('formula.unchecked') : null}
                   shown={value.asked}
+                  disabled={disabled}
                   onChange={(next) => value.choose({ parts: next })}
                 />
                 <p className="text-sm text-muted-foreground">{t('paySettings.items.value.formulaAbout')}</p>

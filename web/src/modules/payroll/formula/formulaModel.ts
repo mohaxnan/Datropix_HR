@@ -13,8 +13,10 @@ export interface FormulaProblem {
   code: FormulaProblemCode;
   /** The part it is about, from 0; null: the formula as a whole. */
   at: number | null;
-  /** CIRCLE: what the items of the circle are called. */
-  names?: string[];
+  /** CIRCLE: the codes of the items that use each other. */
+  items?: readonly string[];
+  /** CIRCLE: the name of the pay group it arises in, when that is not the scope of the formula. */
+  group?: string;
 }
 
 /** What a formula may name, and the item whose formula it is (null: the item is not saved yet). */
@@ -261,5 +263,11 @@ export function sentenceOf(parts: readonly FormulaPart[], textOf: (part: Formula
 /** A name or a number keeps its own direction beside its neighbours; signs and brackets follow the page. */
 export const isolated = (text: string) => `\u2068${text}\u2069`;
 
-/** A sentence of the server in an Arabic page: a Latin name in it does not turn the signs beside it around. */
-export const withLatinApart = (sentence: string) => sentence.replace(/[A-Za-z](?:[\w .,&'-]*[\w.])?/g, (name) => `\u2066${name}\u2069`);
+/**
+ * A sentence of the server with the names of the other direction apart, so that they do not turn the signs and numbers beside
+ * them around: Latin ones in an Arabic sentence, Arabic ones in an English sentence (an allowance may have no English name).
+ */
+export const withNamesApart = (sentence: string, language: 'ar' | 'en') =>
+  language === 'ar'
+    ? sentence.replace(/[A-Za-z](?:[\w .,&'-]*[\w.])?/g, (name) => `\u2066${name}\u2069`)
+    : sentence.replace(/[\u0600-\u06FF](?:[\u0600-\u06FF\w .&'-]*[\u0600-\u06FF\w])?/g, (name) => `\u2067${name}\u2069`);

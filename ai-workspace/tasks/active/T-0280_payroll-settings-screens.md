@@ -358,6 +358,10 @@ Code: `web/src/modules/payroll/formula/` (the field for all tabs, the rules, wha
 | Switch and delete | IN_FORMULA names the allowances whose formula uses it |
 | Run | the rule and its values under the line in the drawer of an amount, the drawer of a person and the payslip page; FORMULA_STOPPED with the reason of each allowance there and among those who stop the sending, with a link to the allowances |
 
+Review of #1003 at 61001cdc4 (BLOCK): B1 (Arabic names in an English sentence turned the signs around), B2 (a retry after a lost answer took back what somebody else saved for the
+company) and q1003-1 to q1003-7 are fixed in local commits. New with q1003-1: the 0.00 of a stopped allowance in the run table opens its reason.
+After these fixes the whole web suite ran again: 4545 passed, 1 failed (the same `payments.test.tsx` case). Type check, lint, i18n tests, build and bundle budget passed.
+
 Missing on the page, and why:
 
 | Row | For | What and why |

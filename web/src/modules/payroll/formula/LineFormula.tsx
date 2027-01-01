@@ -4,7 +4,7 @@ import { InlineMessage } from '@/components/ui/field';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import type { PayLine, Payslip } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
-import { withLatinApart } from './formulaModel';
+import { withNamesApart } from './formulaModel';
 
 // What a formula did in a calculated month (T-0280 S3): the rule with the values used, and where it could not be worked out.
 // Every figure comes from the server; none is worked out here.
@@ -26,7 +26,8 @@ export function LineFormulaRow({ line, columns }: { line: PayLine; columns: numb
 export function LineFormula({ basis }: { basis: Basis }) {
   const { t, i18n } = usePayrollTranslation();
   const pick = usePick();
-  const sentence = currentLocale(i18n) === 'ar' ? withLatinApart(basis.sentence.ar) : basis.sentence.en;
+  const language = currentLocale(i18n) === 'en' ? 'en' : 'ar';
+  const sentence = withNamesApart(basis.sentence[language], language);
   return (
     <div className="rounded-input bg-muted px-3 py-2 text-xs text-muted-foreground" data-line-formula="">
       <p className="font-medium text-foreground">{t('formula.line.title')}</p>

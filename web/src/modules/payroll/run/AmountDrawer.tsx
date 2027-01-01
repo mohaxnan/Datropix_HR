@@ -88,7 +88,9 @@ export function AmountDrawer({
   const mine = items.filter((entry) => entry.employee_id === person.id);
   const entries = entriesOfLine(line, mine);
   const deduction = line.kind === 'DEDUCTION';
-  const source = lines[0] ? lineSource(lines[0], entries, payslip.facts) : 'entered';
+  /** Its formula could not be worked out: there is no line, and nobody entered it by hand either. */
+  const stopped = lines.length === 0 && payslip.facts.formula_stops?.some(({ code }) => code === line.code) === true;
+  const source = lines[0] ? lineSource(lines[0], entries, payslip.facts) : stopped ? 'component' : 'entered';
   /** The entries of the month could not be read. */
   const unread = month.entries.state.status === 'failed';
   const byHand = source === 'entered' || source === 'sheetAndEntered';
@@ -108,7 +110,7 @@ export function AmountDrawer({
         ]
       : []),
     ...(quantity?.rate_bp != null ? [{ label: t('drawer.rate'), value: <bdi dir="ltr">{(quantity.rate_bp / 100).toFixed(2)}%</bdi> }] : []),
-    { label: t('drawer.source'), value: t(source === 'entered' ? 'drawer.byHand' : `panel.source.${source}`) },
+    ...(stopped ? [] : [{ label: t('drawer.source'), value: t(source === 'entered' ? 'drawer.byHand' : `panel.source.${source}`) }]),
   ];
   const whose = <PersonHead name={person.name} code={person.code} job={person.job} />;
   // Of several entries each says its own value; one alone says the calculated amount when it is another.

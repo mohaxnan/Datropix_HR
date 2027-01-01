@@ -62,14 +62,14 @@ function inputOf(setting: PayItemSetting, { way, parts }: Choice): PayItemSettin
   };
 }
 
-/** The refusal of a formula as its problems; empty when it is about something else. `named`: items and pay groups by their code. */
-function refusedFormula({ details }: ApiFailure, named: (code: string) => string | undefined): FormulaProblem[] {
-  const after = (prefix: string) => details.flatMap(({ field, code }) => (field.startsWith(prefix) ? [named(field.slice(prefix.length)) ?? named(code)] : [])).filter((name) => name !== undefined);
+/** The refusal of a formula as its problems; empty when it is about something else. */
+function refusedFormula({ details }: ApiFailure, groupName: (id: string) => string | undefined): FormulaProblem[] {
+  const after = (prefix: string) => details.flatMap(({ field }) => (field.startsWith(prefix) ? [field.slice(prefix.length)] : []));
   return details.flatMap(({ field, code }): FormulaProblem[] => {
     const place = /^formula(?:\.(\d+))?$/.exec(field);
     if (!place) return [];
     const problem: FormulaProblem = { code: code as FormulaProblemCode, at: place[1] === undefined ? null : Number(place[1]) };
-    return [code === 'CIRCLE' ? { ...problem, names: after('circle:') } : problem];
+    return [code === 'CIRCLE' ? { ...problem, items: after('circle:'), group: after('pay_group:').map(groupName)[0] } : problem];
   });
 }
 
@@ -100,8 +100,8 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
   const [asked, setAsked] = useState(false);
   const now: Scope = scopes[scope] ?? { status: 'loading', setting: null, choice: { way: '', parts: [] } };
   const code = item?.code ?? null;
-  /** A change had no answer, so what the server has is read again before the next one. */
-  const [doubt, setDoubt] = useState(false);
+  /** The scope whose last change had no answer: what the server has is read again before the next one. */
+  const [doubt, setDoubt] = useState<string | null>(null);
 
   const change = (key: string, next: Partial<Scope>) => setScopes((before) => ({ ...before, [key]: { ...(before[key] ?? { status: 'loading', setting: null, choice: { way: '', parts: [] } }), ...next } }));
   const waiting = now.status === 'loading' && code !== null;
@@ -133,14 +133,14 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
       const [, parts] = JSON.parse(key) as [string, FormulaPart[]];
       void callApi(() => payrollApi.checkFormula(client, 'ALLOWANCE', code, { pay_group_id: scope || null, parts })).then((outcome) => {
         if (!current) return;
-        setAnswer(outcome.ok ? { key, problems: outcome.data.problems.map((problem) => ({ code: problem.code, at: problem.at, names: problem.items.flatMap((one) => byCode.get(one)?.name_ar ?? []) })) } : { key, problems: [], failed: true });
+        setAnswer(outcome.ok ? { key, problems: outcome.data.problems.map((problem) => ({ code: problem.code, at: problem.at, items: problem.items })) } : { key, problems: [], failed: true });
       });
     }, CHECK_AFTER_MS);
     return () => {
       current = false;
       clearTimeout(timer);
     };
-  }, [toCheck, client, code, key, scope, byCode]);
+  }, [toCheck, client, code, key, scope]);
 
   const said = answer?.key === key ? answer : null;
 
@@ -160,25 +160,44 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
   }
 
   /** Saves what was changed, the company first. `saved` = the item as it is now, which may be a new one. */
-  async function save(saved: PayItem, named: (code: string) => string | undefined): Promise<ValueOutcome> {
+  async function save(saved: PayItem, groupName: (id: string) => string | undefined): Promise<ValueOutcome> {
     let after = saved;
     let changed = false;
+    const keep = (one: string, setting: PayItemSetting, isNew: boolean) => {
+      changed ||= isNew;
+      change(one, { setting, choice: choiceOf(setting) });
+      if (one !== WHOLE_COMPANY) return;
+      after = { ...after, calculation: setting.calculation };
+      // A pay group that follows the company has another formula now; what was chosen for a group here stays.
+      if (isNew) setScopes((before) => Object.fromEntries(Object.entries(before).map(([key, other]) => [key, key !== one && other.setting && !differs(other.choice, choiceOf(other.setting)) ? { ...other, status: 'loading' as const } : other])));
+    };
     for (const [one, { status, setting: kept, choice }] of Object.entries(scopes)) {
-      if (status !== 'ready' || (!kept && !doubt && choice.way !== 'FORMULA')) continue;
-      let setting = doubt ? null : kept;
+      if (status !== 'ready') continue;
+      const unclear = doubt === one;
+      // What nobody touched here is never sent, or it would take back what somebody else saved meanwhile.
+      if (kept ? !unclear && !differs(choice, choiceOf(kept)) : choice.way !== 'FORMULA') continue;
+      let setting = unclear ? null : kept;
       if (!setting) {
         const read = await readSetting(client, saved.code, one);
-        if (!read.ok) return { kind: 'notSaved' };
+        if (!read.ok) return { kind: unclear ? 'unknown' : 'notSaved' };
         setting = read.data;
+        setDoubt(null);
+        if (!differs(choice, choiceOf(setting))) {
+          keep(one, setting, setting.version !== kept?.version);
+          continue;
+        }
         change(one, { setting });
+        if (kept && setting.version !== kept.version) {
+          setScope(one);
+          return { kind: 'stale' };
+        }
       }
-      if (!differs(choice, choiceOf(setting))) continue;
       const input = inputOf(setting, choice);
       const outcome = await callApi(() => payrollApi.setPayItemSetting(client, 'ALLOWANCE', saved.code, one || null, input));
       let result: PayItemSetting | null = outcome.ok ? outcome.data : null;
       if (!outcome.ok) {
         const { failure } = outcome;
-        const problems = refusedFormula(failure, named);
+        const problems = refusedFormula(failure, groupName);
         setScope(one);
         if (problems.length > 0) {
           setAnswer({ key: keyOf(one, choice.parts), problems });
@@ -188,7 +207,7 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
         const unsure = ['NETWORK', 'INTERNAL', 'SERVICE_UNAVAILABLE'].includes(failure.code);
         if (!stale && !unsure) return { kind: 'refused', failure };
         const read = await readSetting(client, saved.code, one);
-        setDoubt(!read.ok);
+        setDoubt(read.ok ? null : one);
         if (!read.ok) return { kind: stale ? 'stale' : 'unknown' };
         if (differs(choice, choiceOf(read.data))) {
           // What was chosen here stays; the next try starts from the state of now.
@@ -197,12 +216,8 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
         }
         result = read.data;
       }
-      if (!result) continue;
-      changed = true;
-      change(one, { setting: result, choice: choiceOf(result) });
-      if (one === WHOLE_COMPANY) after = { ...after, calculation: result.calculation };
+      if (result) keep(one, result, true);
     }
-    setDoubt(false);
     return { kind: 'saved', item: after, changed };
   }
 

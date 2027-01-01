@@ -346,7 +346,6 @@ function OverHalf({ stop }: { stop: SendingStop }) {
   );
 }
 
-/** Renew, or his last day. What Art. 37 means for a non-Saudi is for HR to decide. */
 function FormulaStopped({ stop }: { stop: SendingStop }) {
   const { t } = usePayrollTranslation();
   const { can } = usePermissions();
@@ -365,6 +364,7 @@ function FormulaStopped({ stop }: { stop: SendingStop }) {
   );
 }
 
+/** Renew, or his last day. What Art. 37 means for a non-Saudi is for HR to decide. */
 function ContractEnded({ stop }: { stop: SendingStop }) {
   const { t } = usePayrollTranslation();
   const dates = useDateFormatters();

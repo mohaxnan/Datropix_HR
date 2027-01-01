@@ -157,7 +157,8 @@ describe('the formula field', () => {
     await box(form);
     await pick(user, form, /^إضافة متغير/, 'عمولة');
     await user.click(form.getByLabelText(/^الوصف/));
-    expect(await form.findByText(/في دائرة.*«بدل النقل»، «عمولة»/)).toBeInTheDocument();
+    const line = await form.findByText(/في دائرة.*بدل النقل/);
+    expect(line.textContent!.replace(/[\u2066-\u2069]/g, '')).toContain('«بدل النقل»، «عمولة»');
     await user.click(form.getByRole('button', { name: 'حفظ التغييرات' }));
     expect(api.puts()).toHaveLength(1);
   });
@@ -298,6 +299,103 @@ describe('the form', () => {
     expect(own.getByLabelText(/^الاسم بالعربية/)).toBeEnabled();
   });
 
+  const gone = () => HttpResponse.json({ error: { code: 'SERVICE_UNAVAILABLE', message: 'x', request_id: 'r', details: [] } }, { status: 503 });
+  const newGroup = async (api: Api) => (await api.client.POST('/v1/payroll/pay-groups', { body: { legal_entity_id: api.run.legal_entity_id, name_ar: 'مجموعة الفروع' } })).data!.id;
+  const save = (form: Form) => form.getByRole('button', { name: 'حفظ التغييرات' });
+  /** The way and the formula of a pay group, typed in the open form. */
+  async function typeForGroup(user: Awaited<ReturnType<typeof open>>['user'], form: Form, group: string, text: string) {
+    await user.selectOptions(await form.findByRole('combobox', { name: 'يسري على' }), group);
+    await waitFor(() => expect(way(form)).toHaveValue('AS_COMPANY'));
+    await user.selectOptions(way(form), 'معادلة مخصصة');
+    await user.type(await box(form), text);
+  }
+
+  it('never takes back what somebody else saved for a scope nobody touched here', async () => {
+    let down = false;
+    const api = setup([http.put(SETTING, () => (down ? gone() : undefined)), http.get(SETTING, () => (down ? gone() : undefined))]);
+    const group = await newGroup(api);
+    await set(api, 'TRANSPORT', [number('100')]);
+    const { user } = await open(api);
+    const form = await edit(user, 'TRANSPORT');
+    await typeForGroup(user, form, group, '300');
+    down = true;
+    await user.click(save(form));
+    expect(await form.findByText(/لا نعرف هل حُفظت طريقة الحساب/)).toBeInTheDocument();
+    down = false;
+    await set(api, 'TRANSPORT', [number('777')], undefined, 1);
+    await user.click(save(form));
+    await screen.findByText(/حُفظ «بدل النقل»/);
+    const kept = api.db.payItems.settings.get('TRANSPORT')!;
+    expect(kept.get('')).toMatchObject({ version: 2, formula: [number('777')] });
+    expect(kept.get(group)).toMatchObject({ formula: [number('300')] });
+  });
+
+  it('says so when the unanswered scope was changed by somebody else meanwhile', async () => {
+    let down = false;
+    const api = setup([http.put(SETTING, () => (down ? gone() : undefined)), http.get(SETTING, () => (down ? gone() : undefined))]);
+    const { user } = await open(api);
+    const form = await edit(user, 'TRANSPORT');
+    await user.selectOptions(way(form), 'معادلة مخصصة');
+    await user.type(await box(form), '300');
+    down = true;
+    await user.click(save(form));
+    await form.findByText(/لا نعرف هل حُفظت طريقة الحساب/);
+    down = false;
+    await set(api, 'TRANSPORT', [number('777')]);
+    await user.click(save(form));
+    expect(await form.findByText(/لأن شخصًا آخر غيّرها قبلك/)).toBeInTheDocument();
+    expect(api.db.payItems.settings.get('TRANSPORT')!.get('')).toMatchObject({ formula: [number('777')] });
+    await user.click(save(form));
+    await screen.findByText(/حُفظ «بدل النقل»/);
+    expect(api.db.payItems.settings.get('TRANSPORT')!.get('')).toMatchObject({ version: 2, formula: [number('300')] });
+  });
+
+  it('names the pay group a circle would arise in', async () => {
+    const api = setup([
+      http.put(SETTING, () =>
+        HttpResponse.json(
+          { error: { code: 'VALIDATION_FAILED', message: 'x', request_id: 'r', details: [{ field: 'formula', code: 'CIRCLE' }, { field: 'circle:TRANSPORT', code: 'CIRCLE' }, { field: 'circle:COMMISSION_ALLOWANCE', code: 'CIRCLE' }, { field: `pay_group:${id}`, code: 'CIRCLE' }] } },
+          { status: 400 },
+        ),
+      ),
+    ]);
+    let id = '';
+    id = await newGroup(api);
+    const { user } = await open(api);
+    const form = await edit(user, 'TRANSPORT');
+    await form.findByRole('combobox', { name: 'يسري على' });
+    await user.selectOptions(way(form), 'معادلة مخصصة');
+    await user.type(await box(form), '300');
+    await user.click(save(form));
+    const line = await form.findByText(/في دائرة في مجموعة الرواتب/);
+    expect(line.textContent!.replace(/[\u2066-\u2069]/g, '')).toMatch(/«مجموعة الفروع».*«بدل النقل»، «عمولة»/);
+  });
+
+  it('says that a following group shows what is saved, while the company has an unsaved change; nothing is typed while it is saved', async () => {
+    let answer = () => {};
+    const waiting = new Promise<void>((done) => (answer = done));
+    const api = setup([http.put(SETTING, async () => {
+      if (hold) await waiting;
+      return undefined;
+    })]);
+    let hold = false;
+    const group = await newGroup(api);
+    await set(api, 'TRANSPORT', [number('100')]);
+    hold = true;
+    const { user } = await open(api);
+    const form = await edit(user, 'TRANSPORT');
+    await user.type(await box(form), '+5{Enter}');
+    const scope = await form.findByRole('combobox', { name: 'يسري على' });
+    await user.selectOptions(scope, group);
+    expect(await form.findByText(/هذا هو المحفوظ للشركة الآن/)).toBeInTheDocument();
+    await user.selectOptions(scope, '');
+    await user.click(save(form));
+    await waitFor(() => expect(way(form)).toBeDisabled());
+    expect(form.getByRole('textbox', { name: /^المعادلة/ })).toBeDisabled();
+    answer();
+    await screen.findByText(/حُفظ «بدل النقل»/);
+  });
+
   it('offers only the ways the server offers', async () => {
     const other = setup();
     const api = setup([
@@ -339,6 +437,6 @@ describe('the form', () => {
     await user.click(within(row('COMMISSION_ALLOWANCE')!).getByRole('switch'));
     const form = await dialog();
     await user.click(form.getByRole('button', { name: /إيقاف/ }));
-    expect(await form.findByText(/معادلات هذه البنود تستخدمه: «بدل النقل»/)).toBeInTheDocument();
+    expect(await form.findByText(/معادلات هذه البنود تستخدمه: «\u2068بدل النقل\u2069»/)).toBeInTheDocument();
   });
 });

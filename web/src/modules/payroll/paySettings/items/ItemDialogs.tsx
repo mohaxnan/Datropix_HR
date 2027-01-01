@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { BasisFields, type BasisValues, MAX_BASIS_NOTE } from '../../NameBasis';
+import { isolated } from '../../formula/formulaModel';
 import { MAX_ENTRY_NAME, nameProblem } from '../../entryName';
 import { PAYROLL_PATHS } from '../../paths';
 import type { PayItem, PayItemInput, PayItemKind } from '../../payrollTypes';
@@ -62,7 +63,7 @@ function useTrouble(items: readonly PayItem[]) {
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const users = inFormulaOf(failure);
-  const named = items.filter(({ code }) => users?.includes(code)).map((item) => `«${nameOf(item)}»`);
+  const named = items.filter(({ code }) => users?.includes(code)).map((item) => `«${isolated(nameOf(item))}»`);
   const refusal = refusedKey(failure);
   const own = users
     ? named.length > 0
@@ -125,7 +126,7 @@ type OpenForm = FormProps & { setItem: (item: PayItem) => void };
 function AllowanceForm(props: OpenForm) {
   const value = useItemValue(props.item, props.items);
   const groups = useSettableGroups();
-  return <ItemForm {...props} value={value} fields={<ItemValueFields item={props.item} value={value} groups={groups} />} groupName={groups.nameOf} />;
+  return <ItemForm {...props} value={value} fields={(saving) => <ItemValueFields item={props.item} value={value} groups={groups} disabled={saving} />} groupName={groups.nameOf} />;
 }
 
 function ItemForm({
@@ -144,7 +145,7 @@ function ItemForm({
   onGone,
 }: OpenForm & {
   value?: ItemValue;
-  fields?: ReactNode;
+  fields?: (saving: boolean) => ReactNode;
   groupName?: (id: string) => string | undefined;
 }) {
 
@@ -284,7 +285,7 @@ function ItemForm({
 
   /** The second step, for an item that is saved. What of the two was saved is said, and the form goes on from there. */
   async function saveValue(now: PayItem, first: boolean, renamed: boolean): Promise<boolean> {
-    const outcome = value ? await value.save(now, (code) => groupName?.(code) ?? (code === now.code ? nameOf(now) : items.filter((one) => one.code === code).map(nameOf)[0])) : null;
+    const outcome = value ? await value.save(now, (id) => groupName?.(id)) : null;
     setSaving(false);
     const recalculate = renamed || before?.recalculate === true;
     if (!outcome || outcome.kind === 'saved') {
@@ -367,7 +368,7 @@ function ItemForm({
       </Field>
       {withBasis ? <BasisFields required={basisNeeded} values={values} basisError={error('basis')} error={error('note')} onChange={({ basis, note }) => change({ basis, note })} /> : null}
       {item && named ? <p className="text-sm text-muted-foreground">{t('paySettings.items.form.renameEffect')}</p> : null}
-      {fields}
+      {fields?.(saving)}
       {!item ? <p className="text-sm text-muted-foreground">{t(`paySettings.items.form.next.${kind}`)}</p> : null}
     </FormDialog>
   );

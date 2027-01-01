@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Draft, type FormulaPart, type Vocabulary, commit, insert, isolated, moveTo, offeredVariables, partText, problemsOf, remove, sameParts, sentenceOf, step, type, withLatinApart } from './formulaModel';
+import { type Draft, type FormulaPart, type Vocabulary, commit, insert, isolated, moveTo, offeredVariables, partText, problemsOf, remove, sameParts, sentenceOf, step, type, withNamesApart } from './formulaModel';
 
 const variable = (key: string, texts: unknown[] = []) => ({ key, name_ar: key, name_en: key, texts }) as Vocabulary['words']['variables'][number];
 const known: Vocabulary = {
@@ -113,7 +113,9 @@ it('reads as the server writes it', () => {
   const text = (part: FormulaPart) => partText(part, '،', (one) => ('value' in one ? String(one.value) : 'key' in one ? one.key : 'name' in one ? one.name : ''));
   expect(sentenceOf(parts('MAX ( - 5 , days ) * ( 2 + 1 ) / 3'), text)).toBe('MAX(− 5، DAYS) × (2 + 1) ÷ 3');
   expect(isolated('a')).toBe('\u2068a\u2069');
-  expect(withLatinApart('بدل + Phone card 2 × 3')).toBe('بدل + \u2066Phone card 2\u2069 × 3');
+  expect(withNamesApart('بدل + Phone card 2 × 3', 'ar')).toBe('بدل + \u2066Phone card 2\u2069 × 3');
+  expect(withNamesApart('بدل − 500', 'en')).toBe('\u2067بدل\u2069 − 500');
+  expect(withNamesApart('MAX(Transport allowance − بدل الهاتف 2 ÷ 30, بدل, 5)', 'en')).toBe('MAX(Transport allowance − \u2067بدل الهاتف 2\u2069 ÷ 30, \u2067بدل\u2069, 5)');
 });
 
 it('offers only what its signs can use, and tells two formulas apart by what they hold', () => {
