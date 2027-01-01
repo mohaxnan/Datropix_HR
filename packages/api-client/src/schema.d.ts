@@ -17801,7 +17801,7 @@ export interface components {
             wage_basis?: components["schemas"]["LoanWageBasis"] | null;
         };
         /** @enum {string} */
-        LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "DISBURSEMENT_CORRECTED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED" | "CHANGE_CLOSED" | "MONTH_SKIPPED" | "SKIP_UNDONE" | "AMOUNT_CHANGED" | "PAYOUT_SET_IN_RUN" | "PAYOUT_SET_OUTSIDE" | "PAYOUT_UNDONE" | "GUARANTORS_ADDED" | "DESCRIPTION_ADDED";
+        LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "DISBURSEMENT_CORRECTED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED" | "CHANGE_CLOSED" | "MONTH_SKIPPED" | "SKIP_UNDONE" | "AMOUNT_CHANGED" | "PAYOUT_SET_IN_RUN" | "PAYOUT_SET_OUTSIDE" | "PAYOUT_UNDONE" | "PAYOUT_DUE_CHANGED" | "GUARANTORS_ADDED" | "DESCRIPTION_ADDED";
         /** @description A new loan or advance request. */
         LoanInput: {
             /** @description The employee agrees that his loans take more of his wage than the limit (stored with the time). Counts only when he sends the request himself: for somebody else it is not stored (T-0228). */
@@ -18133,6 +18133,10 @@ export interface components {
              * @description SHIFTED: months; POSTPONED: installments; RESCHEDULED: new installment count.
              */
             count: number | null;
+            /** @description PAYOUT_DUE_CHANGED: the due date after. Left out when there is none any more, also because the loan is now paid with the run. */
+            due_after?: null | components["schemas"]["CivilDate"];
+            /** @description PAYOUT_DUE_CHANGED: the due date before. Left out when there was none. */
+            due_before?: null | components["schemas"]["CivilDate"];
             /** @description The same after it. Left out when no open installment is left. */
             installment_after?: null | components["schemas"]["Money"];
             /** @description RESCHEDULED and SETTLED_EARLY: what a month took before (`monthly_amount` of the loan). Left out for an event from before T-0279 S3. */

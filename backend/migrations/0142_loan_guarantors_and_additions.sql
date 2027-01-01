@@ -7,10 +7,12 @@
 -- (3) loan_additions (new): one row per text added to the guarantors or the description later, with who and when. Insert only.
 -- (4) loan_events.installment_before / installment_after (new): what a month took before and after a new plan or an early payment.
 --
+-- (5) loan_events: kind PAYOUT_DUE_CHANGED with due_before / due_after (new): another due date of a payout by hand.
+--
 -- No existing row changes: a loan from before has no guarantors and no due date, an event from before has no such amounts. Expand only: the release
 -- before it neither reads nor writes the new columns, and it never changed a note. No new permission.
 --
--- Written by claude-backend (card T-0279 S3; 0142 given by claude-orch), claude-db sign-off pending.
+-- Written by claude-backend (card T-0279 S3; 0142 given by claude-orch). The claude-db sign-off and the sha256 of this file are in AREA.md.
 
 -- (1) ---------------------------------------------------------------------------------------------------------------
 
@@ -127,3 +129,25 @@ COMMENT ON COLUMN loan_events.installment_after IS
 
 -- The worker applies approved change requests, so it writes them as the API does.
 GRANT INSERT (installment_before, installment_after) ON loan_events TO app_user, app_worker;
+
+-- (5) ---------------------------------------------------------------------------------------------------------------
+
+ALTER TABLE loan_events
+    DROP CONSTRAINT loan_events_kind_check,
+    ADD CONSTRAINT loan_events_kind_check CHECK (kind IN (
+        'DISBURSED', 'DISBURSEMENT_CORRECTED', 'SHIFTED', 'POSTPONED', 'RESCHEDULED', 'SETTLED_EARLY', 'CANCELLED',
+        'CHANGE_REQUESTED', 'CHANGE_DECIDED', 'CHANGE_CLOSED', 'MONTH_SKIPPED', 'SKIP_UNDONE', 'AMOUNT_CHANGED',
+        'PAYOUT_SET_IN_RUN', 'PAYOUT_SET_OUTSIDE', 'PAYOUT_UNDONE', 'PAYOUT_DUE_CHANGED')),
+    ADD COLUMN due_before date,
+    ADD COLUMN due_after  date,
+    -- One of the two can be missing (no date before, none any more), never both, and they differ. No other kind has them.
+    ADD CONSTRAINT loan_events_due_dates CHECK (
+        CASE WHEN kind = 'PAYOUT_DUE_CHANGED' THEN due_before IS DISTINCT FROM due_after
+             ELSE num_nonnulls(due_before, due_after) = 0 END);
+COMMENT ON COLUMN loan_events.due_before IS
+    'PAYOUT_DUE_CHANGED: the due date of the payout by hand before the change; NULL = there was none (T-0279 S3).';
+COMMENT ON COLUMN loan_events.due_after IS
+    'PAYOUT_DUE_CHANGED: the due date after the change; NULL = none any more.';
+
+-- One statement writes every event, for both roles.
+GRANT INSERT (due_before, due_after) ON loan_events TO app_user, app_worker;
