@@ -12,9 +12,9 @@ export const mayCorrect = ({ can }: Pick<Permissions, 'can'>) => can(PERMISSION.
 /** What a typed value is counted in. */
 export type ValueUnit = 'DAYS' | 'MINUTES' | 'AMOUNT';
 
-const DAYS: readonly string[] = ['ABSENCE', 'UNPAID_LEAVE', 'WORK_DAYS_ADDED', 'WORK_DAYS_DEDUCTED'];
+const DAYS: readonly string[] = ['ABSENCE', 'MISSING_PUNCH', 'UNPAID_LEAVE', 'WORK_DAYS_ADDED', 'WORK_DAYS_DEDUCTED'];
 /** Lines that a payslip paid from the confirmed sheet takes from it: the day is corrected there (USE_SHEET). */
-export const SHEET_CODES: readonly string[] = ['ABSENCE', 'UNPAID_LEAVE', 'OVERTIME', 'LATE', 'EARLY_LEAVE', 'SHORT_HOURS'];
+export const SHEET_CODES: readonly string[] = ['ABSENCE', 'UNPAID_LEAVE', 'OVERTIME', 'LATE', 'EARLY_LEAVE', 'SHORT_HOURS', 'MISSING_PUNCH'];
 /** The company's own names of entries (T-0180). */
 const OWN_NAME = /^NAME_/;
 const LISTED: readonly string[] = [...ENTRY_TYPES.ADDITION, ...ENTRY_TYPES.DEDUCTION].filter(

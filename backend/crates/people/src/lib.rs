@@ -51,6 +51,7 @@ pub mod pay_changes;
 pub mod payroll;
 pub mod payroll_details;
 mod personal;
+pub mod placements;
 pub mod places;
 pub mod positions;
 pub mod prehire;

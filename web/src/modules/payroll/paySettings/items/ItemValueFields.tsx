@@ -24,8 +24,11 @@ export function useSettableGroups() {
   const several = new Set(groups.map(({ legal_entity_id }) => legal_entity_id)).size > 1;
   return {
     groups: hasOwnGroups(groups) ? groups.filter(({ active }) => active) : NO_GROUPS,
+    loading: load.state.status === 'loading',
     failed: load.state.status === 'failed',
     reload: load.reload,
+    /** It is there and in use, also where nothing is set for a group of its own. */
+    inUse: (id: string) => groups.some((one) => one.id === id && one.active),
     /** With more than one legal entity its name stands beside that of the group: each has a default group called the same. */
     nameOf(id: string): string | undefined {
       const group = groups.find((one) => one.id === id);

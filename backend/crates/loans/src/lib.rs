@@ -37,6 +37,7 @@ pub mod consent;
 pub mod consent_answer;
 pub mod decision;
 pub mod demo;
+pub mod entity_policy;
 pub mod lifecycle;
 #[allow(clippy::module_inception)]
 pub mod loans;
