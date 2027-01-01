@@ -65,7 +65,7 @@ describe('which legal entity', () => {
   it('another one shows its own values and which of them follow the company', async () => {
     const { user } = open();
     await user.selectOptions(await pick(), SECOND);
-    expect(await screen.findByText(/إعداد خاص بها في: .*، يُحسب بناء على\. والباقي من إعداد الشركة/)).toBeInTheDocument();
+    expect(await screen.findByText(/إعداد خاص بها في: .*، «يُحسب بناء على»\. والباقي من إعداد الشركة/)).toBeInTheDocument();
     expect(wagesNow()).toHaveValue('2');
     expect(screen.getByRole('combobox', { name: 'يُحسب بناء على' })).toHaveValue('BASIC_WAGE');
   });

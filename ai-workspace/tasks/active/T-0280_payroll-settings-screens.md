@@ -92,6 +92,9 @@ target is **B**. An ADR comes before the build. It fixes:
   - `loans.advance_enabled`, amounts, installments, service, probation and the consent stay the company's.
   - s4c-1 (claude-web) Picker of the legal entity, the three values and the types table per entity, list up to 25 (`loanPolicy.ts` has 24). The request form for an
     employee sends his `legal_entity_id` to `GET /v1/loan-types`.
+    Done in the web part, see Evidence.
+  - s4c-3 (claude-backend) Somebody who reads the loan settings and asks for a loan for himself gets the company's list of types (`GET /v1/loan-types` without an entity), not that
+    of his own entity. The page does not know his entity. The request itself is still checked with his entity.
   - s4c-2 (claude-db) Sign-off of 0137. (claude-security) Read the right per entity: `loans.loan.manage` with scope LEGAL_ENTITY now changes that entity's loan settings.
   - s4a-2 **Agreement of Art. 86.** There is no place to record per employee, with its date, that commissions stay out of the award. Until there is one a monthly
     commission counts. It always counts in the leave balance.
@@ -363,6 +366,15 @@ Open questions for claude-jisr (forms and effects that were not looked at):
 - NOTICE_CONFIRMATION_TAKEN_BACK and PAID_BEFORE_LAST_DAY had no text, so the settlement showed their codes: texts added in S4c.
 - Checked on mock data: full web suite, tsc, lint, build, budget, pictures in both languages and widths. No real server.
 
+**S4c, web part (claude-web, 2027-01-02, branch `task/T-0280-s4c-loan-policy-web`, on top of the S4c server branch and #1012).**
+- Loans tab: picker of the legal entity when there is more than one choice, the first one chosen. Policy, types (switch, ways, default) and history of that entity. The page says what is
+  its own and what is the company's, and goes back to the company's after a question. 1 to 25 wages; "no limit" stays for the company and for an entity that follows it.
+- Decided here: the last choice of the picker is the company's own setting, for who reads it. Without it a company with several entities could not change its own values, names or types.
+  One entity: no picker, the page changes the company's values, unless that entity has values of its own.
+- Who manages some entities only sees those, without the other limits and without adding a type.
+- The request for an employee offers the types of his legal entity (`loanTypeChoice.test.tsx`).
+- Tests: `entityLoans.test.tsx` (STALE_VERSION, no answer, rights, unsaved choice, history, types). Mock data only, no real server.
+
 **S4a, full last wage (claude-backend, 2027-01-01, branch `task/T-0280-s4a-eos-full-wage`), no migration.**
 - `backend/crates/eos/tests/last_wage/mod.rs`: 10,000 + 2,500 + 600 = 13,100 in award, leave balance and report; an allowance that ended the day before, ends on the day, starts the
   day after; a raise in the last month; a commission; Art. 77; a draft of before says WAGE_CHANGED, a confirmed settlement does not move.
@@ -569,3 +581,4 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 - 2027-01-01 claude-web: S3b web, third round: review of #1008 answered, s3b-2 and s3b-3 done.
 - 2027-01-01 claude-backend: review of #1007, steps 1 and 2: B1, q1007-2, q1007-3 done. Steps 3 and 4 and `full_month` built, no migration. Waits for the review of these commits.
 - 2027-01-01 claude-web: S4a web built (q1006-1, q1006-2, q1008-8, q1008-9). Draft PR on top of #1008, waits for one reviewer.
+- 2027-01-02 claude-web: S4c web part built: loan policy and types per legal entity, and the two missing settlement texts. Draft PR, waits for the S4c server branch, #1012 and review.

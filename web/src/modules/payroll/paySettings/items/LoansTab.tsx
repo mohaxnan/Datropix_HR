@@ -69,7 +69,7 @@ function Rules({ entities, settings, onSettings, onEntity }: PartProps & EntityP
     <div key={round} className="flex flex-col gap-6">
       <LoansCard key={focusKey} entities={entities} onEntity={onEntity} settings={settings} onSettings={onSettings} typed={typed.policy} onTyped={setPolicyTyped} />
       {settings.length > 0 ? (
-      <SettingsCard id="pay-loan-limits" title={t('paySettings.loans.limits')} about={t('paySettings.loans.policyAbout')}>
+      <SettingsCard id="pay-loan-limits" title={t('paySettings.loans.limits')} about={`${entities.items.length > 1 ? `${t('paySettings.loans.entity.limitsAbout')} ` : ''}${t('paySettings.loans.policyAbout')}`}>
         <PolicyForm fields={LOAN_FIELDS.filter((field) => !MAIN.includes(field.key))} settings={settings} onSettings={onSettings} onTyped={setLimitsTyped} />
       </SettingsCard>
       ) : null}

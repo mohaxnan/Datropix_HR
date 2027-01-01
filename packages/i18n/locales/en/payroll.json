@@ -4651,7 +4651,9 @@
             "on": "“{{name}}” is on in “{{where}}”.",
             "reset": "“{{name}}” in “{{where}}” is back on the company's setting."
           }
-        }
+        },
+        "quoted": "“{{name}}”",
+        "limitsAbout": "These limits are the company's and hold in every legal entity."
       }
     },
     "policies": {

@@ -59,7 +59,7 @@ function Form({ entity, policy, onPolicy, onTyped, onSaved }: Props & { policy: 
   const dirty = changed.length > 0;
   const label = (field: EntityField) =>
     field === 'wage_basis' ? t('paySettings.loans.wageBasis') : field === 'one_active' ? t('paySettings.loans.several') : ta(`settings.key.${i18nKeyOf(keyOf(field))}.label`);
-  const names = (fields: readonly EntityField[]) => fields.map(label).join(t('paySettings.people.separator'));
+  const names = (fields: readonly EntityField[]) => fields.map((field) => t('paySettings.loans.entity.quoted', { name: label(field) })).join(t('paySettings.people.separator'));
 
   useEffect(() => {
     onTyped(dirty);

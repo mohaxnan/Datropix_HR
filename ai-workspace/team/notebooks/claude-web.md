@@ -2307,3 +2307,10 @@
 - WAGE_CHANGED is added when a settlement is read, not in the list; a sent one cannot be recalculated, so it has another sentence.
 - In the mock `EosDb.pay` gives an employee allowances beyond the contract; code HOUSING there is the result of its formula.
 - `useItemValue.unknown`: the last save had no answer and could not be read again. Say "we do not know", never "not saved".
+
+## 2027-01-02 — T-0280 S4c web: loan policy per legal entity (branch `task/T-0280-s4c-loan-policy-web`)
+- A save sends all that the entity states (`statedWith`, `statedAfter`): a value nobody touched goes as null and stays with the company. The same for a type, or its other half is lost.
+- `scopesOf` decides who sees the picker, once as the page opens; the search of the settings opens the company's values.
+- Two siblings with the same `key` leave the old one on the page, with only a console warning: give each its own prefix.
+- `SettingsHistory` takes a `source` for a log that is kept under another entity type.
+- The loans mock has one legal entity; `seedLoanEntities` adds the second.
