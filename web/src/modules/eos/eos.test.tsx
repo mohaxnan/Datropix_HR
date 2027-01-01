@@ -164,6 +164,114 @@ describe('EOS settlement', () => {
   });
 });
 
+describe('what the wage of a settlement is made of (T-0280 S4a)', () => {
+  const TRANSPORT = { code: 'TRANSPORT', name_ar: 'بدل مواصلات', name_en: 'Transportation', amount: 60_000, entered: 60_000 };
+  const PHONE = { code: 'PHONE', name_ar: 'بدل الاتصال', name_en: 'Phone allowance', amount: 45_000, entered: 30_000 };
+  const section = async (name: string) => within((await screen.findByRole('heading', { level: 2, name })).closest('section')!);
+  const rowOf = (label: HTMLElement) => label.closest('dt')!.parentElement!;
+
+  it('names every part with its amount, and they add up to the wage shown', async () => {
+    const { client, db, people } = mockApi();
+    const employee = people.employees[0]!;
+    db.pay.set(employee.id, [TRANSPORT, PHONE]);
+    const draft = await draftFor(client, employee.id);
+    const award = draft.wage_parts!.filter((part) => part.in_award);
+    expect(award.map(({ code }) => code)).toEqual(['BASIC', 'HOUSING', 'TRANSPORT', 'PHONE']);
+    expect(award.reduce((sum, { amount }) => sum + amount, 0)).toBe(draft.wage_base);
+    renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
+
+    const service = await section('مدة الخدمة');
+    for (const [name, amount] of [['الراتب الأساسي', award[0]!.amount], ['بدل سكن', award[1]!.amount], ['بدل مواصلات', 60_000], ['بدل الاتصال', 45_000]] as const) {
+      expect(rowOf(service.getByText(name))).toHaveTextContent(formatSar(amount));
+    }
+    // Only the one with a formula says what was entered.
+    expect(rowOf(service.getByText('بدل الاتصال'))).toHaveTextContent('نتيجة المعادلة لشهر كامل. المبلغ المكتوب: 300.00');
+    expect(service.getAllByText(/نتيجة المعادلة/)).toHaveLength(1);
+    // What counts for the leave only is not among the parts of the award.
+    expect(service.queryByText('البدلات الأخرى في العقد')).toBeNull();
+  });
+
+  it('the wage of the leave balance is said when it is another one', async () => {
+    const { client, people } = mockApi();
+    const employee = people.employees[0]!;
+    const contract = people.contracts.get(employee.id)!.at(-1)!;
+    contract.other_allowances = 50_000;
+    const draft = await draftFor(client, employee.id);
+    renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL, locale: 'en' });
+    const others = await section('Other dues and deductions');
+    const row = rowOf(others.getByText('Monthly wage the leave balance is paid on'));
+    expect(row).toHaveTextContent(formatSar(draft.wage_base + 50_000));
+    expect(row).toHaveTextContent('Other allowances of the contract');
+  });
+
+  it('a settlement calculated before the parts were kept says nothing of them', async () => {
+    const { client, db, people } = mockApi();
+    const draft = await draftFor(client, people.employees[0]!.id);
+    delete db.settlements[0]!.wage_parts;
+    renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
+    const service = await section('مدة الخدمة');
+    expect(service.getByText('الأجر الشهري الذي تُحسب عليه المكافأة')).toBeInTheDocument();
+    expect(service.queryByText('الراتب الأساسي')).toBeNull();
+    expect(screen.queryByText('الأجر الشهري الذي يُحسب عليه بدل الإجازة')).toBeNull();
+  });
+
+  it('a formula that stopped: said at the part, and why it is not sent (409 wage)', async () => {
+    const { client, db, people } = mockApi();
+    const employee = people.employees[0]!;
+    db.pay.set(employee.id, [{ ...PHONE, amount: 30_000, formula_stopped: true }]);
+    const draft = await draftFor(client, employee.id);
+    const { user } = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
+    const service = await section('مدة الخدمة');
+    expect(rowOf(service.getByText('بدل الاتصال'))).toHaveTextContent('تعذّر حساب معادلته، فهذا هو المبلغ المكتوب.');
+    expect(screen.getByText(/تعذّر حساب معادلة في راتب هذا الموظف/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'أرسل للاعتماد' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('لم تُرسل التسوية: تعذّر حساب معادلة في راتب الموظف');
+    expect(db.settlements[0]!.status).toBe('DRAFT');
+
+    // Corrected and recalculated, the refusal is gone and it is sent.
+    db.pay.set(employee.id, [PHONE]);
+    await user.click(screen.getByRole('button', { name: 'أعد الحساب' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'أعد الحساب' }));
+    await screen.findByText('أُعيد الحساب ببيانات اليوم.');
+    expect(screen.queryByText(/لم تُرسل التسوية/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'أرسل للاعتماد' }));
+    expect(await screen.findByText('أُرسلت التسوية للاعتماد.')).toBeInTheDocument();
+  });
+
+  it('without a contract it says before and after trying that it is not sent', async () => {
+    const { client, people } = mockApi();
+    const employee = people.employees[0]!;
+    people.contracts.set(employee.id, []);
+    const draft = await draftFor(client, employee.id);
+    const { user } = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL, locale: 'en' });
+    expect(await screen.findByText(/The settlement cannot be sent for approval until you add the contract/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Send for approval/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent("The settlement was not sent: no contract covers the employee's last working day");
+  });
+
+  it('a wage that changed: recalculate a draft; one that is sent goes back to draft (WAGE_CHANGED)', async () => {
+    const { client, db, people } = mockApi();
+    const employee = people.employees[0]!;
+    const draft = await draftFor(client, employee.id);
+    db.pay.set(employee.id, [TRANSPORT]);
+    const first = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
+    expect(await screen.findByText(/تغيّر أجر الموظف في آخر يوم عمل عن الأجر الذي حُسبت به/)).toBeInTheDocument();
+    first.unmount();
+
+    await eosApi.submit(client, draft.id);
+    db.pay.set(employee.id, [TRANSPORT, PHONE]);
+    const second = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
+    expect(await screen.findByText(/إن وُوفق عليها رجعت مسودة بدل أن تُعتمد/)).toBeInTheDocument();
+    expect(screen.queryByText(/أعد الحساب وراجع المبالغ/)).toBeNull();
+    second.unmount();
+
+    decideSettlement(db, draft.id, 'APPROVED');
+    expect(db.settlements[0]).toMatchObject({ status: 'DRAFT', warnings: expect.arrayContaining(['WAGE_CHANGED']) });
+    renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
+    expect(await screen.findByText(/أعد الحساب وراجع المبالغ/)).toBeInTheDocument();
+  });
+});
+
 describe('EOS settlement — un-returned custody (T-0125)', () => {
   it('a loan in an unpaid salary: a sent run stops the settlement, an open one lets the loan go (T-0279 S5)', async () => {
     const { client, db, people, loans } = mockApi();

@@ -315,6 +315,33 @@ describe('while and after saving', () => {
     expect(/أعد حساب المسير قبل إرساله/.test(said.textContent!)).toBe(calculated);
   });
 
+  it('no answer at all: "cancel" says that nobody knows whether it was saved, never that it was not (q1008-8)', async () => {
+    let sent = false;
+    const api = setup([
+      http.put(SETTING, () => ((sent = true), broken())),
+      // Nor can it be read again afterwards.
+      http.get(SETTING, () => (sent ? broken() : undefined)),
+    ]);
+    const { user } = open('TRANSPORT', api);
+    await writeFormula(user);
+    await user.click(screen.getByRole('button', { name: 'حفظ التغييرات' }));
+    await screen.findByText(/فلا نعرف هل حُفظت طريقة الحساب/);
+    await user.click(screen.getByRole('button', { name: 'إلغاء' }));
+    expect(await screen.findByText(/فلا نعرف هل حُفظت طريقة حساب «بدل مواصلات»\. افتحه وراجعها/)).toBeInTheDocument();
+    expect(address()).toBe(LIST);
+  });
+
+  it('the same for a new one, which is in the list for certain (q1008-8)', async () => {
+    let sent = false;
+    const api = setup([http.put(SETTING, () => ((sent = true), broken())), http.get(SETTING, () => (sent ? broken() : undefined))]);
+    const { user } = open('new', api);
+    await fillNew(user);
+    await screen.findByText(/فلا نعرف هل حُفظت طريقة الحساب/);
+    await user.click(screen.getByRole('button', { name: 'إلغاء' }));
+    expect(await screen.findByText(/«بدل لباس» في القائمة الآن، لكن لم يصل رد الخادم، فلا نعرف هل حُفظت معادلته/)).toBeInTheDocument();
+    expect(screen.queryByText(/ولم تُحفظ معادلته/)).toBeNull();
+  });
+
   it('a new one that somebody deleted before its formula was saved: said, and added again with what is typed (q1008-3)', async () => {
     let down = true;
     const api = setup([http.put(SETTING, () => (down ? broken() : undefined))]);

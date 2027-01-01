@@ -2312,3 +2312,9 @@
 - One form page for the three kinds: what differs is the texts (`form.<text>.<KIND>`), the value card (allowances only) and the legal basis (deductions only).
 - `RowSwitch` without `onPress` is locked; its label says that it cannot be turned off. Who may change nothing on the page sees none.
 - Typecheck is `tsc -p tsconfig.json`. In tests the buttons of a form page stand in the head, outside the `form` role.
+
+## 2027-01-01 — T-0280 S4a web: what the wage of a settlement is made of (branch `task/T-0280-s4a-eos-web`)
+- `wage_parts` is absent in an old settlement: `wagePartsOf` gives null and the page says nothing of parts. Only `in_award` parts add up to `wage_base`.
+- WAGE_CHANGED is added when a settlement is read, not in the list; a sent one cannot be recalculated, so it has another sentence.
+- In the mock `EosDb.pay` gives an employee allowances beyond the contract; code HOUSING there is the result of its formula.
+- `useItemValue.unknown`: the last save had no answer and could not be read again. Say "we do not know", never "not saved".

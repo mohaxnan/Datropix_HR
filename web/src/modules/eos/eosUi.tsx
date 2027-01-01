@@ -5,12 +5,12 @@ import { InlineMessage } from '@/components/ui/field';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { PAYROLL_PATHS } from '@/modules/payroll/paths';
-import { Badge } from '@/modules/approvals/approvalsUi';
+import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { formatDaysX100 } from '@/modules/leave/leaveModel';
 import { useCustodyTranslation } from '@/modules/custody/useCustodyTranslation';
 import { formatSar } from '@/modules/payroll/payrollModel';
-import { articleOf, formatYears, fractionKey, rateBp, yearsX1000 } from './eosModel';
-import type { Settlement, SettlementStatus } from './eosTypes';
+import { articleOf, formatYears, fractionKey, rateBp, wagePartsOf, yearsX1000 } from './eosModel';
+import type { Settlement, SettlementStatus, SettlementWagePart } from './eosTypes';
 import { useEosTranslation } from './useEosTranslation';
 
 export const thClasses = 'px-3 py-2.5 text-start font-medium';
@@ -68,6 +68,13 @@ function Row({ label, children, strong = false }: { label: ReactNode; children: 
   );
 }
 
+/** The name of a part of the wage: of the contract ours, of an allowance as it was when calculated. */
+function usePartName() {
+  const { t } = useEosTranslation();
+  const pick = usePick();
+  return ({ code, name_ar, name_en }: SettlementWagePart) => pick(name_ar ?? '', name_en ?? '') || t(`wagePart.${code}`, { defaultValue: t('wagePart.unnamed') });
+}
+
 const PERIOD_CODES = ['EOS_FIRST_PERIOD', 'EOS_LATER_PERIOD'];
 
 /**
@@ -84,6 +91,8 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
   const periods = s.lines.filter((line) => PERIOD_CODES.includes(line.code));
   const share = fractionKey(s.award_fraction);
   const negative = s.net_amount < 0;
+  const partName = usePartName();
+  const wage = wagePartsOf(s);
   const custody = useCustodyTranslation();
   const charged = s.custody.filter((item) => item.charge !== null);
   const waivedCount = s.custody.length - charged.length;
@@ -104,6 +113,25 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
           <Row label={t('breakdown.wage')}>
             <Money halalas={s.wage_base} unit />
           </Row>
+          {wage?.award.map((part) => (
+            <Row
+              key={part.code}
+              label={
+                <span className="block ps-4">
+                  {partName(part)}
+                  {part.formula_stopped ? (
+                    <span className="block text-xs">{t('wagePart.stopped')}</span>
+                  ) : part.amount !== part.entered ? (
+                    <span className="block text-xs">
+                      {t('wagePart.byFormula')} <Money halalas={part.entered} unit />
+                    </span>
+                  ) : null}
+                </span>
+              }
+            >
+              <Money halalas={part.amount} />
+            </Row>
+          ))}
         </dl>
       </section>
 
@@ -157,6 +185,18 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
           <Row label={t('breakdown.leave', { days: formatDaysX100(s.leave_days_x100) })}>
             <Money halalas={s.leave_encashment} />
           </Row>
+          {wage?.otherLeaveWage && s.leave_days_x100 > 0 ? (
+            <Row
+              label={
+                <span className="block ps-4">
+                  {t('breakdown.leaveWage')}
+                  <span className="block text-xs">{wage.otherLeaveWage.parts.map(partName).join(t('service.and'))}</span>
+                </span>
+              }
+            >
+              <Money halalas={wage.otherLeaveWage.amount} />
+            </Row>
+          ) : null}
           {s.notice_pay ? (
             <Row label={t('breakdown.noticePay')}>
               <Money halalas={s.notice_pay} />
@@ -210,14 +250,16 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
         </span>
       </div>
       {!print && s.warnings.length > 0 ? (
-        <InlineMessage tone="warning">
+        <InlineMessage tone="warning" className="print:hidden">
           <ul className="list-disc ps-5">
             {s.warnings.map((warning) => (
               <li key={warning}>
                 {/* The server keeps this warning after HR confirmed both amounts: then it blocks nothing any more. */}
                 {warning === 'NOTICE_AND_COMPENSATION_BOTH' && s.notice_and_compensation_confirmed
                   ? t('exitLines.bothConfirmed')
-                  : t(`warning.${warning}`, { defaultValue: warning })}
+                  : warning === 'WAGE_CHANGED' && s.status === 'PENDING_APPROVAL'
+                    ? t('warning.wageChangedSent')
+                    : t(`warning.${warning}`, { defaultValue: warning })}
                 {/* The changed days themselves are in payroll's list, for whoever may read payroll (T-0231). */}
                 {warning === 'ATTENDANCE_DIFFERENCES_OPEN' && can(PERMISSION.payrollRunRead) ? (
                   <>
