@@ -20,6 +20,7 @@ const attendance = (values: Record<string, unknown> = {}): SettingView[] =>
     'payroll.late_deduction': 'NONE',
     'payroll.early_leave_deduction': 'UNSET',
     'payroll.short_hours_deduction': 'MINUTE_RATE',
+    'payroll.missing_punch_deduction': 'UNSET',
     ...values,
   }).map(([key, value]) => setting(key, 'ATTENDANCE', 'STRING', value, 'NONE'));
 
@@ -54,10 +55,10 @@ const ITEMS = [
 
 /** What the server says of the deductions attendance works out; the minutes by the setting of the company. */
 const attendanceItems = (settings: readonly SettingView[]) => {
-  const keys: Record<string, string> = { LATE: 'payroll.late_deduction', EARLY_LEAVE: 'payroll.early_leave_deduction', SHORT_HOURS: 'payroll.short_hours_deduction' };
+  const keys: Record<string, string> = { LATE: 'payroll.late_deduction', EARLY_LEAVE: 'payroll.early_leave_deduction', SHORT_HOURS: 'payroll.short_hours_deduction', MISSING_PUNCH: 'payroll.missing_punch_deduction' };
   const full = { type: 'VARIABLE', key: 'FULL_PACKAGE' };
   return {
-    items: ['UNPAID_LEAVE', 'SICK_LEAVE_REDUCED', 'ABSENCE', 'LATE', 'EARLY_LEAVE', 'SHORT_HOURS'].map((code) => ({
+    items: ['UNPAID_LEAVE', 'SICK_LEAVE_REDUCED', 'ABSENCE', 'LATE', 'EARLY_LEAVE', 'SHORT_HOURS', 'MISSING_PUNCH'].map((code) => ({
       code,
       name_ar: code,
       name_en: code,
@@ -65,7 +66,7 @@ const attendanceItems = (settings: readonly SettingView[]) => {
       version: 0,
       base: [full],
       base_inherited: true,
-      enabled: keys[code] ? settings.find(({ key }) => key === keys[code])?.value === 'MINUTE_RATE' : true,
+      enabled: keys[code] ? settings.find(({ key }) => key === keys[code])?.value === (code === 'MISSING_PUNCH' ? 'DAY_RATE' : 'MINUTE_RATE') : true,
       enabled_inherited: true,
       may_switch: code === 'ABSENCE',
       setting_key: keys[code] ?? null,
@@ -306,7 +307,7 @@ describe('what attendance takes', () => {
     expect(states).toEqual([
       ['UNPAID_LEAVE', 'on', 'locked'],
       ['SICK_LEAVE_REDUCED', 'on', 'locked'],
-      ['MISSING_PUNCH', 'off', 'none'],
+      ['MISSING_PUNCH', 'off', 'free'],
       ['LATE', 'off', 'free'],
       ['EARLY_LEAVE', 'off', 'free'],
       ['SHORT_HOURS', 'on', 'free'],
@@ -319,9 +320,22 @@ describe('what attendance takes', () => {
     expect(row('UNPAID_LEAVE').getAllByText('معادلة مخصصة').length).toBeGreaterThan(0);
     expect(row('UNPAID_LEAVE').getAllByText('نص المعادلة').length).toBeGreaterThan(0);
     // Only where it can be changed (q1011-2).
-    for (const key of ['MISSING_PUNCH', 'DISCIPLINARY_DEDUCTION']) expect(row(key).queryByText('معادلة مخصصة')).toBeNull();
+    expect(row('MISSING_PUNCH').getAllByText('معادلة مخصصة').length).toBeGreaterThan(0);
+    expect(row('DISCIPLINARY_DEDUCTION').queryByText('معادلة مخصصة')).toBeNull();
     expect(screen.getByText('خصومات تلقائية وفقًا للحضور.')).toBeInTheDocument();
     expect(screen.getByText('خصومات فردية أو مخصصة تُدخل يدويًا.')).toBeInTheDocument();
+  });
+
+  it('turns the missing punch on with the wage of the day, for the days settled as not worked', async () => {
+    const { api, user } = open(`${PAGE}?tab=deductions`, ADMIN);
+    await table();
+    expect(row('MISSING_PUNCH').getAllByText(/ثم قُرر في كشف الحضور أن الموظف لم يعمل فيه/).length).toBeGreaterThan(0);
+    await user.click(row('MISSING_PUNCH').getByRole('switch'));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(/قُرر في كشف الحضور المؤكد أن الموظف لم يعمل يومها/)).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'تفعيل' }));
+    await waitFor(() => expect(row('MISSING_PUNCH').getByText('نشطة')).toBeInTheDocument());
+    expect(api.sent).toEqual([[{ key: 'payroll.missing_punch_deduction', value: 'DAY_RATE' }]]);
   });
 
   it('says why a kind that is turned on takes nothing', async () => {

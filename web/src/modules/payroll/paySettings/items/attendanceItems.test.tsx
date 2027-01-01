@@ -106,6 +106,19 @@ describe('the list for the company and a pay group', () => {
     expect(api.writes).toEqual([{ path: 'ABSENCE', group: null, body: { expected_version: 0, base: null, enabled: false } }]);
   });
 
+  it('a missing punch is turned on for the group alone, and has a base of its own like the others', async () => {
+    const api = setup();
+    const { user } = open(api, `&group=${api.shops.id}`);
+    await listed();
+    await user.click(row('MISSING_PUNCH').getByRole('switch'));
+    const question = within(await screen.findByRole('dialog'));
+    expect(question.getByText(/قُرر في كشف الحضور المؤكد أن الموظف لم يعمل يومها/)).toBeInTheDocument();
+    await user.click(question.getByRole('button', { name: 'تفعيل' }));
+    await screen.findByText('فُعّل «خصم البصمة الناقصة».');
+    expect(api.writes).toEqual([{ path: 'MISSING_PUNCH', group: api.shops.id, body: { expected_version: 0, base: null, enabled: true } }]);
+    expect(row('MISSING_PUNCH').getByRole('link', { name: /تعديل/ })).toHaveAttribute('href', expect.stringContaining('item=MISSING_PUNCH'));
+  });
+
   it('a switch somebody else turned meanwhile is said, and goes through the second time', async () => {
     const api = setup();
     const { user } = open(api, `&group=${api.shops.id}`);

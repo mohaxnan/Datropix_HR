@@ -301,6 +301,7 @@
     "LATE": "Late arrival",
     "EARLY_LEAVE": "Early leave",
     "SHORT_HOURS": "Short hours",
+    "MISSING_PUNCH": "Missing punch",
     "GOSI_EMPLOYEE": "GOSI (employee share)",
     "GOSI_EMPLOYER": "GOSI (employer share)",
     "ADDITION": "Addition",
@@ -1535,7 +1536,8 @@
       "NO_CONTRACT": "No contract covers the month",
       "ABSENCE": "Absence",
       "UNPAID_LEAVE": "Unpaid leave",
-      "SICK_LEAVE": "Sick leave"
+      "SICK_LEAVE": "Sick leave",
+      "MISSING_PUNCH": "Missing punch, day not worked"
     }
   },
   "bar": {
@@ -4281,7 +4283,6 @@
       "fromAttendance": "Based on attendance",
       "fromAttendanceAdds": "Linked to the attendance of the employee or the hours worked.",
       "fromAttendanceTakes": "Automatic deductions, by attendance.",
-      "missingPunch": "Missing punch",
       "basis": {
         "OVERTIME": "Hourly wage plus a share of the basic hourly wage: from the employee's overtime policy, 50% at least",
         "UNPAID_LEAVE": "Day wage × days",
@@ -4289,6 +4290,7 @@
         "LATE": "Minute wage × minutes over the allowance",
         "EARLY_LEAVE": "Minute wage × minutes",
         "SHORT_HOURS": "Minute wage × minutes",
+        "MISSING_PUNCH": "Day wage × days",
         "ABSENCE": "Day wage × days",
         "DISCIPLINARY_DEDUCTION": "Table of violations and penalties",
         "FIXED_AMOUNT": "Fixed value",
@@ -4301,7 +4303,7 @@
         "OVERTIME": "Approved hours come in by themselves only when the run takes attendance from the confirmed sheet. Otherwise the hours are written in the run by hand.",
         "UNPAID_LEAVE": "Days of leave without pay.",
         "SICK_LEAVE_REDUCED": "Days of sick leave that are not paid in full.",
-        "MISSING_PUNCH": "The day counts as attended and nothing is deducted for it. A deduction for it cannot be turned on so far.",
+        "MISSING_PUNCH": "A day with only a check-in or only a check-out, settled on the attendance sheet as not worked. Until it is settled so, it counts as attended and nothing is deducted.",
         "LATE": "Minutes after the start of work, over the allowance of the month.",
         "EARLY_LEAVE": "Minutes of leaving before the end of work.",
         "SHORT_HOURS": "What is missing of the hours due that day.",
@@ -4323,6 +4325,7 @@
         "LATE": "Late minutes over the allowance of the month are deducted.",
         "EARLY_LEAVE": "Minutes of early leave on the confirmed attendance sheet are deducted.",
         "SHORT_HOURS": "Minutes of short hours on the confirmed attendance sheet are deducted.",
+        "MISSING_PUNCH": "The wage of the day is deducted for each missing punch settled as not worked on the confirmed attendance sheet.",
         "everyone": "It holds for all employees, but not for a pay group that is turned on or off on its own.",
         "offEffect": {
           "sheet": "The deduction stops for every month whose sheet is not confirmed yet.",

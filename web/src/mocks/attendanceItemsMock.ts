@@ -25,8 +25,9 @@ const NAMES: Record<string, [string, string]> = {
   LATE: ['خصم التأخير', 'Late arrival'],
   EARLY_LEAVE: ['خصم الخروج المبكر', 'Early leave'],
   SHORT_HOURS: ['خصم نقص الساعات', 'Short hours'],
+  MISSING_PUNCH: ['خصم البصمة الناقصة', 'Missing punch'],
 };
-const SETTINGS: Record<string, string> = { LATE: 'payroll.late_deduction', EARLY_LEAVE: 'payroll.early_leave_deduction', SHORT_HOURS: 'payroll.short_hours_deduction' };
+const SETTINGS: Record<string, string> = { LATE: 'payroll.late_deduction', EARLY_LEAVE: 'payroll.early_leave_deduction', SHORT_HOURS: 'payroll.short_hours_deduction', MISSING_PUNCH: 'payroll.missing_punch_deduction' };
 
 const variable = (key: string): FormulaPart => ({ type: 'VARIABLE', key });
 const open: FormulaPart = { type: 'OPEN' };
@@ -38,7 +39,7 @@ const WHOLE: FormulaPart[] = [variable('FULL_PACKAGE')];
 /** As `item_base::whole`: the base between brackets in the frame of the item. */
 function whole(code: string, base: readonly FormulaPart[]): FormulaPart[] {
   const day = [open, open, ...base, close, by, variable('DAYS_IN_MONTH'), close];
-  if (code === 'ABSENCE' || code === 'UNPAID_LEAVE') return [...day, times, variable('DAYS')];
+  if (code === 'ABSENCE' || code === 'MISSING_PUNCH' || code === 'UNPAID_LEAVE') return [...day, times, variable('DAYS')];
   if (code === 'SICK_LEAVE_REDUCED') return [open, ...day, times, variable('VALUE'), close, times, variable('MULTIPLIER')];
   return [open, ...day, by, variable('HOURS_IN_DAY'), close, times, variable('HOURS')];
 }

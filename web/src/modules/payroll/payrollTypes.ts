@@ -200,7 +200,7 @@ export type LineKind = 'EARNING' | 'DEDUCTION' | 'EMPLOYER';
 export type LineUnit = 'DAYS' | 'MINUTES';
 
 export interface PayLine {
-  /** BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE, UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, or a one-off entry code. */
+  /** BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE, UNPAID_LEAVE, SICK_LEAVE_REDUCED, MISSING_PUNCH, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, or a one-off entry code. */
   code: string;
   kind: LineKind;
   /** The free name when the run was calculated (T-0180): it stays when the name changes later. */
@@ -250,7 +250,7 @@ export type CarriedLine = Schemas['CarriedLine'];
 export type CarryReason = Schemas['CarryReason'];
 
 /** Why days of the month are not paid, or not in full (T-0198d). */
-export type UnpaidReason = 'JOINED' | 'LEFT' | 'NOT_EMPLOYED' | 'NO_CONTRACT' | 'ABSENCE' | 'UNPAID_LEAVE' | 'SICK_LEAVE';
+export type UnpaidReason = 'JOINED' | 'LEFT' | 'NOT_EMPLOYED' | 'NO_CONTRACT' | 'ABSENCE' | 'UNPAID_LEAVE' | 'SICK_LEAVE' | 'MISSING_PUNCH';
 
 export interface UnpaidDays {
   reason: UnpaidReason;

@@ -59,6 +59,7 @@ export type ActionCode =
   | 'RECORD_LEAVE'
   | 'EXCUSE'
   | 'KEEP'
+  | 'NOT_WORKED'
   | 'ACCEPT'
   | 'ACCEPT_PART'
   | 'REFUSE'
@@ -89,7 +90,8 @@ export function actionsOf(item: SheetItem, rights: ActionRights): ActionCode[] {
     case 'LEAVE_PENDING':
       return [...when(Boolean(request), 'OPEN_REQUEST'), 'CONFIRM_ABSENCE'];
     case 'MISSING_PUNCH':
-      return [...when(rights.punch, 'COMPLETE_TIME'), 'KEEP'];
+      // Only a day that counts as attended, without a leave, can be settled as not worked (server: `may_be_not_worked`).
+      return [...when(rights.punch, 'COMPLETE_TIME'), 'KEEP', ...when(item.day_status === 'PRESENT' && !item.leave, 'NOT_WORKED')];
     case 'OVERTIME':
       // Accepted by the pattern already: it can only be refused.
       return item.state === 'SETTLED' ? ['REFUSE'] : ['ACCEPT', ...when((item.overtime?.minutes ?? 0) > 1, 'ACCEPT_PART'), 'REFUSE'];
@@ -109,6 +111,7 @@ export const DECISION_OF: Partial<Record<ActionCode, SheetDecisionCode>> = {
   CONFIRM_ABSENCE: 'CONFIRMED',
   EXCUSE: 'EXCUSED',
   KEEP: 'KEPT',
+  NOT_WORKED: 'NOT_WORKED',
   ACCEPT: 'ACCEPTED',
   ACCEPT_PART: 'ACCEPTED',
   REFUSE: 'REFUSED',
@@ -116,16 +119,17 @@ export const DECISION_OF: Partial<Record<ActionCode, SheetDecisionCode>> = {
   WAIVE: 'WAIVED',
 };
 
-export type ReasonAction = Extract<ActionCode, 'EXCUSE' | 'REFUSE' | 'NOT_A_WORK_DAY' | 'WAIVE' | 'ACCEPT_PART'>;
+export type ReasonAction = Extract<ActionCode, 'EXCUSE' | 'NOT_WORKED' | 'REFUSE' | 'NOT_A_WORK_DAY' | 'WAIVE' | 'ACCEPT_PART'>;
 export const REASON_ACTIONS: ReadonlySet<ActionCode> = new Set<ReasonAction>([
   'EXCUSE',
+  'NOT_WORKED',
   'REFUSE',
   'NOT_A_WORK_DAY',
   'WAIVE',
   'ACCEPT_PART',
 ]);
 
-/** Never in bulk: completing a time, a leave, a part of the overtime (spec §6.2). */
+/** Never in bulk: completing a time, a leave, a day not worked, a part of the overtime (spec §6.2). */
 export const BULK_ACTIONS: Partial<Record<SheetItemType, readonly ActionCode[]>> = {
   ABSENCE: ['CONFIRM_ABSENCE'],
   MISSING_PUNCH: ['KEEP'],

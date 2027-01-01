@@ -15,16 +15,16 @@ import { useServerSentence } from './AttendanceItemPage';
 import { AttendanceSwitchDialog } from './AttendanceSwitchDialog';
 import { type Said, SaidMessage } from './ItemsCard';
 import { useAttendanceItems, useGroupSource } from './attendanceItemChanges';
-import { DEDUCTS, MISSING_PUNCH_KEY, SWITCHED, type Switched, isSwitched, ruleKeyOf } from './attendanceRules';
+import { SWITCHED, type Switched, deductsOf, isSwitched, ruleKeyOf } from './attendanceRules';
 import { mayReadSettings, useCompanySettings } from './companySettings';
 import { type AttendanceCode, attendanceItemHref } from './itemPaths';
 import { ItemsTable, type ItemState, type ItemRow, RowSwitch } from './itemsUi';
-import { lineNames, missingPunchNames } from './lineNames';
+import { lineNames } from './lineNames';
 import { SettingSwitchDialog } from './SettingSwitchDialog';
 
 /**
  * What the switch does, by where a run takes attendance from (server: `attendance::sheet::scope_of`, `payroll::attendance_month`,
- * the lock in `payroll::runs`). A confirmed sheet keeps the rule it was confirmed with, for all three kinds. Taken live, only
+ * the lock in `payroll::runs`). A confirmed sheet keeps the rule it was confirmed with, for every kind. Taken live, only
  * lateness is deducted, by the rule of now in every run that is not locked. Not readable for this reader: both cases are said.
  */
 function effectsOf(t: ReturnType<typeof usePayrollTranslation>['t'], kind: Switched, on: boolean, source: unknown): string[] {
@@ -155,7 +155,7 @@ function WithSettings(props: Scope) {
           warning={asked.on ? t('paySettings.items.turn.check') : undefined}
           effects={effectsOf(t, asked.kind, asked.on, source)}
           submitLabel={t(asked.on ? 'paySettings.items.turn.onAction' : 'paySettings.items.turn.offAction')}
-          change={{ key: SWITCHED[asked.kind], value: asked.on ? DEDUCTS : 'NONE' }}
+          change={{ key: SWITCHED[asked.kind], value: asked.on ? deductsOf(asked.kind) : 'NONE' }}
           seen={settings}
           onClose={() => setAsked(null)}
           onFresh={(fresh) => setData({ ...state.data, settings: fresh })}
@@ -235,8 +235,8 @@ function Frame({
   function switched(code: Switched | 'ABSENCE'): ItemRow {
     const item = itemOf(code);
     const setting = isSwitched(code) && !group ? settingOf(SWITCHED[code]) : undefined;
-    const on = setting ? setting.value === DEDUCTS : item?.enabled;
-    // Turned on is not enough: early leave and short hours are taken only from the confirmed sheet, the others from any source.
+    const on = setting && isSwitched(code) ? setting.value === deductsOf(code) : item?.enabled;
+    // Turned on is not enough: only lateness and absence are taken from any source, the others from the confirmed sheet alone.
     const reaches = code === 'LATE' || code === 'ABSENCE' ? source !== 'NONE' : source === 'CONFIRMED_SHEET';
     const name = t(`line.${code}`);
     const label = t('paySettings.items.use', { name });
@@ -295,13 +295,7 @@ function Frame({
           rows={[
             row('UNPAID_LEAVE', 'on', <>{edit('UNPAID_LEAVE')}<LockedSwitch name={t('line.UNPAID_LEAVE')} /></>),
             row('SICK_LEAVE_REDUCED', 'on', <>{edit('SICK_LEAVE_REDUCED')}<LockedSwitch name={t('line.SICK_LEAVE_REDUCED')} /></>),
-            {
-              key: 'MISSING_PUNCH',
-              ...missingPunchNames,
-              state: 'off',
-              about: t('paySettings.items.what.MISSING_PUNCH'),
-              actions: toSetting(MISSING_PUNCH_KEY, t('paySettings.items.missingPunch')),
-            },
+            switched('MISSING_PUNCH'),
             switched('LATE'),
             switched('EARLY_LEAVE'),
             switched('SHORT_HOURS'),
