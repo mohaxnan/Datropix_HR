@@ -241,6 +241,19 @@ export const sameParts = (a: readonly FormulaPart[], b: readonly FormulaPart[]) 
   return plain(a) === plain(b);
 };
 
+/** What stands around a base in the whole formula; null when the base is not in it. */
+export interface Frame {
+  before: readonly FormulaPart[];
+  after: readonly FormulaPart[];
+}
+export function frameAround(whole: readonly FormulaPart[], base: readonly FormulaPart[]): Frame | null {
+  const at = whole.findIndex((part, place) => {
+    const end = place + 1 + base.length;
+    return part.type === 'OPEN' && whole[end]?.type === 'CLOSE' && sameParts(whole.slice(place + 1, end), base);
+  });
+  return at < 0 ? null : { before: whole.slice(0, at + 1), after: whole.slice(at + 1 + base.length) };
+}
+
 // ---- How it reads ----
 
 const SIGN_TEXT: Record<FormulaOperator, string> = { PLUS: '+', MINUS: '−', TIMES: '×', DIVIDED_BY: '÷', EQUAL: '=', LESS: '<', LESS_OR_EQUAL: '≤', MORE: '>', MORE_OR_EQUAL: '≥' };

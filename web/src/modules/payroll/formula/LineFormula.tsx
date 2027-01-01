@@ -29,9 +29,11 @@ export function LineFormula({ basis }: { basis: Basis }) {
   const pick = usePick();
   const language = currentLocale(i18n) === 'en' ? 'en' : 'ar';
   const sentence = withNamesApart(basis.sentence[language], language);
+  /** The amount of the line is not the result of the formula, but the limit it went past. */
+  const limited = basis.raised_to ?? basis.lowered_to ?? null;
   return (
     <div className="rounded-input bg-muted px-3 py-2 text-xs text-muted-foreground" data-line-formula="">
-      <p className="font-medium text-foreground">{t(basis.raised_to != null ? 'formula.label' : 'formula.line.title')}</p>
+      <p className="font-medium text-foreground">{t(limited !== null ? 'formula.label' : 'formula.line.title')}</p>
       <p className="mt-1 wrap-anywhere">{sentence}</p>
       {basis.values.length > 0 ? (
         <>
@@ -48,9 +50,9 @@ export function LineFormula({ basis }: { basis: Basis }) {
           </dl>
         </>
       ) : null}
-      {basis.raised_to != null ? (
-        <p className="mt-1.5 font-medium text-foreground" data-raised="">
-          {t('formula.line.raised')} <Sar halalas={basis.raised_to} unit />
+      {limited !== null ? (
+        <p className="mt-1.5 font-medium text-foreground" data-limited="">
+          {t(basis.raised_to != null ? 'formula.line.raised' : 'formula.line.lowered')} <Sar halalas={limited} unit />
         </p>
       ) : null}
     </div>

@@ -8,7 +8,8 @@ import { type SectionDef, sectionDef } from '@/modules/settings/settingsSections
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { ExpensesTab } from './expenses/ExpensesTab';
 import { AllowancesTab } from './items/AllowancesTab';
-import { AttendanceAdditions, AttendanceDeductions } from './items/AttendanceItems';
+import { AttendanceAdditions } from './items/AttendanceItems';
+import { DeductionsTab } from './items/DeductionsTab';
 import { mayReadSettings } from './items/companySettings';
 import { LoansTab } from './items/LoansTab';
 import { VariableTab } from './items/VariableTab';
@@ -37,20 +38,7 @@ export function PayComponentsPage({ def }: { def: SectionDef }) {
   if (tab === 'allowances') return <AllowancesTab head={head} />;
   if (tab === 'additions') return <VariableTab key={tab} kind="ADDITION" head={head} before={<AttendanceAdditions />} />;
   if (tab === 'deductions') {
-    return (
-      <VariableTab
-        key={tab}
-        kind="DEDUCTION"
-        head={head}
-        before={
-          <>
-            {insurance ? <Insurance def={def} asked /> : null}
-            <AttendanceDeductions />
-          </>
-        }
-        after={insurance ? null : <Insurance def={def} />}
-      />
-    );
+    return <DeductionsTab head={head} first={insurance ? <Insurance def={def} asked /> : null} last={insurance ? null : <Insurance def={def} />} />;
   }
   return (
     <>
