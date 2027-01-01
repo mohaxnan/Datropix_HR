@@ -5025,7 +5025,8 @@
         "refused": "Not changed:",
         "unknown": "The server did not answer, so we do not know whether it was saved:",
         "untried": "We did not get to them:",
-        "done": "Done:"
+        "done": "Done:",
+        "some": "Only some of their exemptions ended, and they are still exempt:"
       },
       "added_one": "One employee was added to the exemption.",
       "added_other": "{{count}} employees were added to the exemption.",

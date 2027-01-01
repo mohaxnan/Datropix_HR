@@ -178,6 +178,34 @@ describe('taking people out', () => {
     expect(api.sent.map(({ method }) => method)).toEqual(['PUT', 'DELETE']);
   });
 
+  it('ends the oldest first: one that a locked month refuses leaves the later one too', async () => {
+    const api = setup({ first: [http.put('*/v1/time/employee-rules/:id', () => refused(409, 'CONFLICT', 'PAYROLL_LOCKED'))] });
+    // As the server lists them: the newest first.
+    api.schedule.rules = [api.rule(api.one, { id: 'e0000000-0000-4000-8000-00000000ffff', effective_from: addDays(TODAY, 3) }), api.rule(api.one)];
+    const user = api.open();
+    await user.click((await screen.findAllByRole('button', { name: /^إزالة .+ من الإعفاء$/ }))[0]!);
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'إزالة من الإعفاء' }));
+    expect(await dialog.findByText('لم يتغير:')).toBeInTheDocument();
+    expect(api.sent.map(({ method }) => method)).toEqual(['PUT']);
+    expect(api.schedule.rules).toHaveLength(2);
+  });
+
+  it('says that only some of his exemptions ended when a later one is refused, also after another try', async () => {
+    const api = setup({ first: [http.delete('*/v1/time/employee-rules/:id', () => refused(409, 'CONFLICT', 'SHEET_CONFIRMED'))] });
+    api.schedule.rules = [api.rule(api.one, { id: 'e0000000-0000-4000-8000-00000000ffff', effective_from: addDays(TODAY, 3) }), api.rule(api.one)];
+    const user = api.open();
+    await user.click((await screen.findAllByRole('button', { name: /^إزالة .+ من الإعفاء$/ }))[0]!);
+    const dialog = within(await screen.findByRole('dialog'));
+    for (const methods of [['PUT', 'DELETE'], ['PUT', 'DELETE', 'DELETE']]) {
+      await user.click(dialog.getByRole('button', { name: 'إزالة من الإعفاء' }));
+      const some = await dialog.findByText('انتهت بعض إعفاءاتهم فقط، وما زالوا معفيين:');
+      expect(some.closest('[role=alert]')).toHaveTextContent(api.one.employee_code);
+      expect(dialog.queryByText('لم يتغير:')).toBeNull();
+      expect(api.sent.map(({ method }) => method)).toEqual(methods);
+    }
+  });
+
   it('one of them with reduced Ramadan hours holds both here: he would stay exempt', async () => {
     const api = setup();
     api.schedule.rules = [api.rule(api.one), api.rule(api.one, { id: 'e0000000-0000-4000-8000-00000000ffff', ramadan_reduced: true })];
