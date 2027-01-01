@@ -3698,7 +3698,7 @@
     "note": "The note changed",
     "calculated": "Calculated as {{value}}",
     "way": "The payment way is now: {{way}}",
-    "withWay": "{{text}} ({{way}})"
+    "withWay": "{{text}}, payment way: {{way}}"
   },
   "record": {
     "open": {

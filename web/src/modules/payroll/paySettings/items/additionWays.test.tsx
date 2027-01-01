@@ -97,14 +97,14 @@ describe('the payment card of an addition', () => {
 
   it('a new addition: its name is saved first, then how it is paid; a failure of the second is said as it is', async () => {
     let down = true;
-    const api = setup([http.put(SETTING, () => (down ? refusal(400, 'VALIDATION_FAILED', [{ field: 'x', code: 'Y' }]) : undefined))]);
+    const api = setup([http.put(SETTING, () => (down ? refusal(503, 'SERVICE_UNAVAILABLE') : undefined))]);
     const { user } = open(api, 'new');
     await user.type((await screen.findAllByLabelText(/^الاسم/))[1]!, 'حافز المشروع');
     await user.type(screen.getAllByLabelText(/^الاسم/)[0]!, 'Project incentive');
     await user.click((await card()).getByRole('button', { name: new RegExp(OUT) }));
     await user.click(screen.getByRole('button', { name: 'إرسال' }));
     // The name is in the list, so the form is that of an addition that exists now; the choice waits in it.
-    expect(await screen.findByText(/^لم تُحفظ طريقة الدفع حتى الآن/)).toBeInTheDocument();
+    expect(await screen.findByText(/^أُضيف «حافز المشروع»\. لم تُحفظ طريقة الدفع حتى الآن/)).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'تعديل حافز المشروع' })).toBeInTheDocument();
     down = false;
     await save(user);

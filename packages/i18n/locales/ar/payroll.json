@@ -4014,7 +4014,7 @@
     "note": "تغيّرت الملاحظة",
     "calculated": "حُسب بمبلغ {{value}}",
     "way": "صارت طريقة الدفع: {{way}}",
-    "withWay": "{{text}} ({{way}})"
+    "withWay": "{{text}}، وطريقة الدفع: {{way}}"
   },
   "record": {
     "open": {

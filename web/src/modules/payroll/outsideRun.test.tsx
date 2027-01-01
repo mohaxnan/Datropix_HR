@@ -267,7 +267,7 @@ describe('what is paid outside, beside the run', () => {
     expect(drawer.getByText(/^له بالاسم نفسه 500\.00 ر\.س تُصرف يدويًا خارج المسير، وليست في هذا المبلغ/)).toBeInTheDocument();
     expect(document.querySelectorAll('[data-entry]')).toHaveLength(1);
     // The history knows both, and says which one was outside.
-    expect((await drawer.findAllByText(/^أُضيف بمبلغ/)).map((line) => line.textContent!.replace(/[\u2066\u2069]/g, '')).sort()).toEqual(['أُضيف بمبلغ 200.00', 'أُضيف بمبلغ 500.00 (صرف يدوي خارج المسير)']);
+    expect((await drawer.findAllByText(/^أُضيف بمبلغ/)).map((line) => line.textContent!.replace(/[\u2066\u2069]/g, '')).sort()).toEqual(['أُضيف بمبلغ 200.00', 'أُضيف بمبلغ 500.00، وطريقة الدفع: صرف يدوي خارج المسير']);
   });
 
   it('the file of the salary table takes the column along', () => {
