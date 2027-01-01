@@ -53,6 +53,9 @@ pub struct PayrollRunDeletion {
     pub files: i64,
     /// Loan and advance installments that are free for the next run.
     pub loan_installments: i64,
+    /// Loans this run was to pay out; the next one does (T-0279 S5). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub loan_payouts: i64,
     /// Penalties that are free for the next run.
     pub penalties: i64,
     /// Refunds after an objection that are owed again.
@@ -128,7 +131,7 @@ pub async fn delete(
                 "deduction_total": run.deduction_total, "net_total": run.net_total,
                 "employer_contribution_total": run.employer_contribution_total,
                 "entries": done.entries, "files": done.files,
-                "loan_installments_released": done.loan_installments,
+                "loan_installments_released": done.loan_installments, "loan_payouts_released": done.loan_payouts,
                 "disciplinary_penalties_released": done.penalties,
                 "refunds_released": done.refunds, "custody_charges_released": done.custody_charges,
                 "corrections_released": done.corrections,
@@ -209,12 +212,14 @@ async fn take_apart(
 ) -> Result<PayrollRunDeletion, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let installments = loans::payroll::release_run(tx, run.id).await?;
+    let payouts = loans::run_payout::release(tx, run.id).await?;
     let held = discipline::payroll::release_run(tx, run.id).await?;
     let charges = custody::payroll::release_run(tx, run.id).await?;
     let corrected = crate::corrections::held_by_run(tx, run.id).await?;
     let differences = crate::attendance_difference::held_by_run(tx, run.id).await?;
     let freed: BTreeSet<Uuid> = installments
         .iter()
+        .chain(&payouts)
         .chain(&held.penalties)
         .chain(&held.refunds)
         .chain(&charges)
@@ -265,6 +270,7 @@ async fn take_apart(
         entries: count(entries.len()),
         files: count(files),
         loan_installments: count(installments.len()),
+        loan_payouts: count(payouts.len()),
         penalties: count(held.penalties.len()),
         refunds: count(held.refunds.len()),
         custody_charges: count(charges.len()),

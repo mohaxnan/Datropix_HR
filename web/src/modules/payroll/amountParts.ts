@@ -1,5 +1,5 @@
 import { isAllowance } from './groupedTable';
-import { itemGroupOf, itemKey } from './payrollModel';
+import { itemGroupOf, itemKey, withName } from './payrollModel';
 import type { PayLine, Payslip, RunColumnGroup, RunTableColumn, TableColumnName } from './payrollTypes';
 import { type ColumnId, isItemColumn } from './tableView';
 
@@ -43,6 +43,7 @@ export function itemSums(payslips: ReadonlyArray<Pick<Payslip, 'lines'>>, pick: 
     for (const line of pick(payslip.lines)) {
       const key = itemKey(line);
       const sum = sums.get(key) ?? { line, people: 0, amount: 0 };
+      sum.line = withName(sum.line, line);
       sum.amount += line.amount;
       if (!counted.has(key)) sum.people += 1;
       counted.add(key);

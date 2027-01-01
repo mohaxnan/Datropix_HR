@@ -31,6 +31,7 @@ pub mod demo;
 pub mod exit_cases;
 pub mod exit_lines;
 pub mod exit_rules;
+pub mod leavers;
 pub mod reporting;
 pub mod resignation_decision;
 pub mod resignations;

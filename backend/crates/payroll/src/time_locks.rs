@@ -240,7 +240,8 @@ impl loans::PayrollMonths for LockedMonths {
 macro_rules! runs_of_person {
     () => {
         concat!(
-            "SELECT r.id, r.period_start, r.status, r.is_trial FROM payroll_runs r WHERE r.tenant_id = $1 \
+            "SELECT r.id, r.period_start, r.status, r.is_trial, r.wps_exported_at IS NOT NULL FROM payroll_runs r \
+               WHERE r.tenant_id = $1 \
                AND (r.id = ANY($4) OR (r.period_start >= $3 AND NOT r.is_trial AND ( \
                     EXISTS (SELECT 1 FROM payroll_payslips p WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id \
                             AND p.employee_id = $2) \
@@ -270,7 +271,7 @@ pub(crate) async fn runs_paying(
     let rows = runs_of_person(tx, hold, employee, from, &[]).await?;
     Ok(rows
         .into_iter()
-        .map(|(id, month, status, _)| (id, month, status))
+        .map(|(id, month, status, ..)| (id, month, status))
         .collect())
 }
 
@@ -284,18 +285,20 @@ async fn runs_of_loan(
     let rows = runs_of_person(tx, hold, employee, from, holders).await?;
     Ok(rows
         .into_iter()
-        .map(|(id, month, status, trial)| loan_run(id, month, &status, trial))
+        .map(|(id, month, status, trial, bank_file)| {
+            loan_run(id, month, &status, (trial, bank_file))
+        })
         .collect())
 }
 
-/// (id, first day of the month, status, trial) of [`RUNS_OF_PERSON`].
+/// (id, first day of the month, status, trial, bank file exported) of [`RUNS_OF_PERSON`].
 async fn runs_of_person(
     tx: &mut TenantTx,
     hold: bool,
     employee: Uuid,
     from: NaiveDate,
     holders: &[Uuid],
-) -> Result<Vec<(Uuid, NaiveDate, String, bool)>, AppError> {
+) -> Result<Vec<(Uuid, NaiveDate, String, bool, bool)>, AppError> {
     let read = if hold {
         sqlx::query_as(HOLD_RUNS_OF_PERSON)
     } else {
@@ -317,13 +320,19 @@ async fn runs_of_person(
 }
 
 /// A run as a loan sees it. A status this code does not know closes the month.
-fn loan_run(id: Uuid, month: NaiveDate, status: &str, trial: bool) -> loans::PayRun {
+fn loan_run(
+    id: Uuid,
+    month: NaiveDate,
+    status: &str,
+    (trial, bank_file): (bool, bool),
+) -> loans::PayRun {
     loans::PayRun {
         id,
         month,
         open: matches!(status, "DRAFT" | "CALCULATED"),
         sent: matches!(status, "REVIEWED" | "APPROVED"),
         trial,
+        bank_file,
     }
 }
 
@@ -467,7 +476,7 @@ mod tests {
             ("SKIPPED", false, false),
             ("SOMETHING_NEW", false, false),
         ] {
-            let run = loan_run(Uuid::nil(), NaiveDate::MIN, status, false);
+            let run = loan_run(Uuid::nil(), NaiveDate::MIN, status, (false, false));
             assert_eq!((run.open, run.sent), (open, sent), "{status}");
         }
         let error = busy();

@@ -350,6 +350,9 @@ export function paymentHandlers(db: PayrollDb, facts: Facts): RequestHandler[] {
     earlier: isTracked(db, run) ? earlierOf(db, run).filter((slip) => slips.includes(slip)).map((slip) => itemOf(db, run, slip, facts)) : [],
   });
 
+  /** The run the payslip belongs to: a salary can be paid with a later one. */
+  const homeOf = (slip: Payslip, run: PayrollRun) => runOfSlip(db, slip) ?? run;
+
   type Action = RunPaymentItem['allowed_actions'][number];
   /** Why one person is refused: the codes of `payments.rs` and `receipts.rs`. */
   function refusalOf(run: PayrollRun, slip: Payslip, action: Action, input: object, version: number): string | null {
@@ -366,6 +369,7 @@ export function paymentHandlers(db: PayrollDb, facts: Facts): RequestHandler[] {
     if ((action === 'UNDO' || action === 'UNDO_RECEIPT') && status === 'RECEIVED' && !sheet) return 'RECEIVED_BY_EMPLOYEE';
     if (action === 'UNDO' && status === 'RECEIVED') return 'RECEIPT_RECORDED';
     if (!actionsOf(status, place, carried, onLater).includes(action) || versionOf(place) !== version) return 'STALE';
+    if (action === 'UNDO' && db.loans?.repaid(homeOf(slip, run), slip.employee_id)) return 'LOAN_REPAID';
     if (action !== 'RECORD_RECEIPT') return null;
     const signed = (input as SalaryReceiptInput).received_on;
     if (signed < place.open!.paid_on) return 'SHEET_BEFORE_PAYMENT';
@@ -406,7 +410,11 @@ export function paymentHandlers(db: PayrollDb, facts: Facts): RequestHandler[] {
       return code ? [{ field: `payslips[${index}]`, code }] : [];
     });
     if (late.length > 0) return refused(late.every(({ code }) => code.startsWith('SHEET_')) ? 400 : 409, late);
-    for (const slip of chosen as Payslip[]) apply(slip, input);
+    for (const slip of chosen as Payslip[]) {
+      apply(slip, input);
+      if (action === 'RECORD' && 'paid_on' in input) db.loans?.paid(homeOf(slip, run), slip.employee_id, input);
+      if (action === 'UNDO') db.loans?.unpaid(homeOf(slip, run), slip.employee_id);
+    }
     db.paymentKeys.set(input.idempotency_key, sent);
     run.payment = summaryOfRun(db, run);
     for (const slip of chosen as Payslip[]) {

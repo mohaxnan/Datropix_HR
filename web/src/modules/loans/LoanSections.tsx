@@ -6,14 +6,16 @@ import { InlineMessage } from '@/components/ui/field';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { TableRegion } from '@/modules/approvals/approvalsUi';
-import { freeInstallments, regularInstallment, toPayOut } from './loansModel';
+import { type PayoutRun, freeInstallments, paidByRun, payoutWayChange, regularInstallment, startsAfterRun, toPayOut } from './loansModel';
 import { InstallmentStateBadge, LoanStageBadge, Money, RepaidBar, moneyClasses, tdClasses, thClasses, useMonthLabel } from './loansUi';
 import type { Loan, LoanInstallment, LoanPayoutEntry } from './loanTypes';
+import { PayoutRunText } from './PayoutWay';
 import { useLoansTranslation } from './useLoansTranslation';
 
 /** What the stage means for this person, and who takes the next step when it is not them. */
-export function StageNote({ loan, own }: { loan: Loan; own: boolean }) {
+export function StageNote({ loan, own, run }: { loan: Loan; own: boolean; run: PayoutRun }) {
   const { t } = useLoansTranslation();
+  const monthLabel = useMonthLabel();
   const { can } = usePermissions();
   const acts = can(PERMISSION.loansManage) || can(PERMISSION.loansDisburse);
 
@@ -26,6 +28,15 @@ export function StageNote({ loan, own }: { loan: Loan; own: boolean }) {
         </Link>
       </InlineMessage>
     ) : null;
+  }
+  // The run pays it: nobody is told to pay it by hand.
+  if (paidByRun(loan)) {
+    const text = own && !acts ? 'own' : !run ? 'next' : !run.known ? 'unknown' : run.open ? 'open' : 'sent';
+    return (
+      <InlineMessage tone="info" className="mb-4">
+        {t(`awaitingPayout.inRun.${text}`, { month: run?.known ? monthLabel(run.month) : '' })}
+      </InlineMessage>
+    );
   }
   if (loan.stage === 'AWAITING_PAYOUT') {
     const who = own ? (acts ? 'ownStaff' : 'own') : can(PERMISSION.loansDisburse) ? 'staff' : 'reader';
@@ -140,14 +151,28 @@ function Corrections({ paid }: { paid: NonNullable<Loan['disbursement']> }) {
 }
 
 /**
- * The recorded payout. A loan from before payouts were recorded says that there is no record.
- * `onCorrect` is null when this person may not correct it.
+ * How the loan is paid out, and the recorded payout. A loan from before payouts were recorded says that there is no record.
+ * `onCorrect` is null when this person may not correct it, `change` while it is not known whose loan it is.
  */
-export function PayoutFacts({ loan, onCorrect }: { loan: Loan; onCorrect: (() => void) | null }) {
+export function PayoutFacts({ loan, run, change, onChangeWay, onCorrect }: { loan: Loan; run: PayoutRun; change: ReturnType<typeof payoutWayChange> | null; onChangeWay: () => void; onCorrect: (() => void) | null }) {
   const { t } = useLoansTranslation();
   const dates = useDateFormatters();
+  const monthLabel = useMonthLabel();
   const paid = loan.disbursement;
-  if (!paid && loan.stage !== 'REPAYING' && loan.stage !== 'REPAID') return null;
+  const waits = loan.stage === 'AWAITING_APPROVAL' || loan.stage === 'AWAITING_PAYOUT';
+  if (!paid && !(waits && loan.payout_way) && loan.stage !== 'REPAYING' && loan.stage !== 'REPAID') return null;
+  const why = paid && loan.payout_way === 'IN_RUN' ? 'paid' : change?.why;
+  const way =
+    loan.payout_way && (paid || waits) ? (
+      <>
+        <Fact label={t('payout.way.label')}>{t(`payout.way.${loan.payout_way}`)}</Fact>
+        {loan.payout_way === 'IN_RUN' && loan.stage !== 'AWAITING_APPROVAL' ? (
+          <Fact label={t('payout.way.run')}>
+            <PayoutRunText loan={loan} run={run} />
+          </Fact>
+        ) : null}
+      </>
+    ) : null;
   return (
     <section aria-labelledby="loan-payout" className="mb-6">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -160,18 +185,28 @@ export function PayoutFacts({ loan, onCorrect }: { loan: Loan; onCorrect: (() =>
             {t('correct.open')}
           </Button>
         ) : null}
+        {change?.may ? (
+          <Button type="button" size="sm" variant="outline" className="max-md:h-11" onClick={onChangeWay}>
+            <PencilIcon aria-hidden="true" />
+            {t('payout.way.change')}
+          </Button>
+        ) : null}
       </div>
       {paid ? (
         <dl className={factsClasses}>
+          {way}
           <Fact label={t('payment.date')}>{dates.civil(paid.paid_on)}</Fact>
           <Fact label={t('payment.method')}>{t(`method.${paid.method}`)}</Fact>
           <Fact label={t('payment.reference')}>{paid.reference ? <bdi dir="ltr">{paid.reference}</bdi> : '—'}</Fact>
           <Fact label={t('payout.recordedAt')}>{dates.instant(paid.recorded_at)}</Fact>
           {paid.note ? <Fact label={t('payment.note')}>{paid.note}</Fact> : null}
         </dl>
+      ) : way ? (
+        <dl className={factsClasses}>{way}</dl>
       ) : (
         <p className="text-sm text-muted-foreground">{t('payout.noRecord')}</p>
       )}
+      {why ? <p className="mt-2 text-sm text-muted-foreground">{t(`payout.way.why.${why}`, { month: run?.known ? monthLabel(run.month) : '' })}</p> : null}
       {paid ? <Corrections paid={paid} /> : null}
     </section>
   );
@@ -208,13 +243,16 @@ function ScheduleTable({ caption, rows }: { caption: string; rows: readonly Loan
 }
 
 /** The schedule in force; installments that a later plan replaced are kept apart, closed. */
-export function Schedule({ loan }: { loan: Loan }) {
+export function Schedule({ loan, run }: { loan: Loan; run: PayoutRun }) {
   const { t } = useLoansTranslation();
+  const monthLabel = useMonthLabel();
+  const month = run?.known ? run.month : null;
   const replaced = loan.installments.filter((item) => item.state === 'RESCHEDULED');
   const current = loan.installments.filter((item) => item.state !== 'RESCHEDULED');
   return (
     <section className="mb-6">
       <h2 className="mb-2 text-base font-semibold">{t('detail.schedule')}</h2>
+      {startsAfterRun(loan, month) ? <InlineMessage className="mb-3">{month ? t('payout.way.startsAfterMonth', { month: monthLabel(month) }) : t('payout.way.startsAfter')}</InlineMessage> : null}
       <ScheduleTable caption={t('detail.schedule')} rows={current} />
       {replaced.length > 0 ? (
         <details className="mt-3">

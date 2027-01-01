@@ -22,6 +22,7 @@ use db::TenantTx;
 use jobs::{DomainEvent, EventType};
 use kernel::{AppError, CivilDate, ErrorCode, FieldError, Money, Timestamp};
 use loans::loans::PayoutMethod;
+use loans::run_payout::{PaidPayslip, SalaryPaid};
 use people::insights::EmployeeRef;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -32,7 +33,8 @@ use crate::carry::SalaryCarryStep;
 use crate::group_rights::{GroupRight, holds, may_on_run, on_run};
 use crate::payslips::PayslipEmployee;
 use crate::receipts;
-use crate::runs::{PayrollRun, RunStatus, load};
+use crate::runs::{PayrollRun, RunStatus, load, month_start};
+use crate::time_locks::LockedMonths;
 use crate::wps::SkipReason;
 use crate::{Payroll, RUN_MANAGE, RUN_READ, conflict, field_error, invalid, query_failed};
 
@@ -703,7 +705,9 @@ pub struct SalaryPaymentInput {
 
 /// Takes recorded payments back: the amounts are due again and the history keeps both steps. It brings
 /// no money back. Refusals as in SalaryPaymentInput; 409 STALE also when nothing is recorded any more, 409
-/// RECEIVED_BY_EMPLOYEE when he confirmed it himself, RECEIPT_RECORDED when a signed sheet must be taken back first.
+/// RECEIVED_BY_EMPLOYEE when he confirmed it himself, RECEIPT_RECORDED when a signed sheet must be taken back first,
+/// LOAN_REPAID when a loan paid out with this salary is repaid already or a run that was sent or locked deducts from it.
+/// Any other loan on it waits for its payment again (T-0279 S5).
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
@@ -1631,6 +1635,22 @@ fn refusal(
     (amount.version != expected_version).then_some("STALE")
 }
 
+/// 409 `payslips[n]`: a loan paid out with this salary is repaid already, or a run that was sent or locked deducts from it.
+const LOAN_REPAID: &str = "LOAN_REPAID";
+
+fn payslips_of(amounts: &[Amount]) -> Result<Vec<PaidPayslip>, AppError> {
+    amounts
+        .iter()
+        .map(|amount| {
+            Ok(PaidPayslip {
+                run_id: amount.run_id,
+                month: month_start(&amount.month)?,
+                employee_id: amount.employee_id,
+            })
+        })
+        .collect()
+}
+
 fn refused_people(details: Vec<FieldError>) -> AppError {
     AppError {
         code: ErrorCode::Conflict,
@@ -1799,6 +1819,19 @@ pub async fn record(
         let action = SalaryPaymentAction::Record;
         let amounts = pick(&mut tx, caller, run_id, &input.payslips, action).await?;
         let places = hand_over(&mut tx, run_id, &amounts, &fields).await?;
+        // A loan on one of these payslips is paid out now (T-0279 S5).
+        loans::run_payout::paid(
+            &mut tx,
+            &LockedMonths,
+            (caller, meta),
+            &payslips_of(&amounts)?,
+            SalaryPaid {
+                paid_on: fields.paid_on,
+                method: fields.method,
+                reference: fields.reference.as_deref(),
+            },
+        )
+        .await?;
         log_save(&mut tx, caller, meta, &save, Some(key), &places, &amounts).await?;
         receipts::tell_paid(&mut tx, &places, module.today()).await?;
     }
@@ -1928,6 +1961,18 @@ pub async fn undo(
         let action = SalaryPaymentAction::Undo;
         let amounts = pick(&mut tx, caller, run_id, &input.payslips, action).await?;
         let places: Vec<Uuid> = amounts.iter().filter_map(|a| a.place_id).collect();
+        // A loan on one of them waits for its payment again (T-0279 S5).
+        let slips = payslips_of(&amounts)?;
+        let repaid =
+            loans::run_payout::unpaid(&mut tx, &LockedMonths, (caller, meta), &slips).await?;
+        if !repaid.is_empty() {
+            // `amounts` stand in the order of the targets: all of them were picked.
+            let refused = amounts.iter().enumerate();
+            let refused = refused
+                .filter(|(_, amount)| repaid.contains(&amount.employee_id))
+                .map(|(index, _)| field_error(format!("payslips[{index}]"), LOAN_REPAID));
+            return Err(refused_people(refused.collect()));
+        }
         sqlx::query(
             "UPDATE payroll_salary_places SET closed_at = clock_timestamp(), closed_as = 'UNDONE' \
              WHERE tenant_id = $1 AND id = ANY($2)",

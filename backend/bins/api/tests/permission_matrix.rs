@@ -3271,6 +3271,14 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
+        // T-0279 S5: the way it has already, so nothing changes.
+        case(
+            "POST",
+            "/v1/loans/{loan_id}/payout-way",
+            format!("/v1/loans/{loan_to_cancel}/payout-way"),
+            Some(json!({"payout_way": "OUTSIDE"})),
+            ADMINS,
+        ),
         case(
             "POST",
             "/v1/loans/{loan_id}/disburse",

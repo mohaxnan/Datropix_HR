@@ -12,7 +12,7 @@ import { FormDialog, usePick } from '@/modules/approvals/approvalsUi';
 import { useSentence } from '@/modules/loans/LoanTimeline';
 import type { Loan } from '@/modules/loans/loanTypes';
 import { loansApi } from '@/modules/loans/loansApi';
-import { refusalKey } from '@/modules/loans/loansModel';
+import { refusalKey, scheduleStart, startsAfterRun } from '@/modules/loans/loansModel';
 import { LOANS_PATHS } from '@/modules/loans/paths';
 import { useLoanTypeName } from '@/modules/loans/useLoanTypeName';
 import { useLoansTranslation } from '@/modules/loans/useLoansTranslation';
@@ -234,8 +234,9 @@ export function LoanDetails({
           {lost.length > 0 && !partly ? <NotAllSaved {...notSaved(lost, t('runLoans.closedMeanwhile'))} closed readFailed={null} onReadAgain={null} /> : null}
         </div>
         {run.needs_recalculation && (editable || partly !== null) ? <InlineMessage tone="warning">{t('runLoans.outdated')}</InlineMessage> : null}
+        {startsAfterRun(loan, payingMonth(loan, run)) ? <InlineMessage>{t(payingMonth(loan, run) ? 'runLoans.info.startsAfter' : 'runLoans.info.mayMove')}</InlineMessage> : null}
         {tab === 'info' ? (
-          <Info loan={loan} own={own} />
+          <Info loan={loan} run={run} own={own} />
         ) : (
           <>
             <LoanSchedule
@@ -352,8 +353,11 @@ function NotAllSaved({ kept, closed, why, doubt, readFailed, onReadAgain, saved,
   );
 }
 
+/** The month of this run when it is the one that pays the loan out. */
+const payingMonth = (loan: Loan, run: Pick<PayrollRun, 'id' | 'month'>) => (loan.payout_run_id === run.id ? run.month : null);
+
 /** The loan as it is: nothing here is changed from the run. */
-function Info({ loan, own }: { loan: Loan; own: boolean }) {
+function Info({ loan, run, own }: { loan: Loan; run: Pick<PayrollRun, 'id' | 'month'>; own: boolean }) {
   const { t } = usePayrollTranslation();
   const { t: tLoans } = useLoansTranslation();
   const typeName = useLoanTypeName();
@@ -361,10 +365,14 @@ function Info({ loan, own }: { loan: Loan; own: boolean }) {
   const heading = useId();
   const next = loan.next_installment;
   const last = lastMonth(planOf(loan));
+  // A schedule that starts no later than this run is not said: the run that pays the loan moves it.
+  const paying = payingMonth(loan, run);
+  const moves = startsAfterRun(loan, paying) && scheduleStart(loan) <= run.month;
   const facts: Fact[] = [
     { label: t('runLoans.kind'), value: typeName(loan) },
     { label: t('runLoans.info.status'), value: tLoans(`stage.${loan.stage}`) },
     { label: t('runLoans.info.amount'), value: <Sar halalas={loan.principal} unit /> },
+    ...(loan.payout_way ? [{ label: t('runLoans.info.way'), value: tLoans(`payout.way.${loan.payout_way}`) }] : []),
     { label: t('runLoans.info.repaid'), value: <Sar halalas={loan.repaid} unit /> },
     { label: t('runLoans.left'), value: <Sar halalas={loan.outstanding} unit /> },
     ...(next
@@ -373,14 +381,14 @@ function Info({ loan, own }: { loan: Loan; own: boolean }) {
             label: t('runLoans.info.next'),
             value: (
               <>
-                <Sar halalas={next.amount} unit /> · {monthLabel(next.due_month)}
+                <Sar halalas={next.amount} unit />{moves ? null : <> · {monthLabel(next.due_month)}</>}
               </>
             ),
           },
         ]
       : []),
-    { label: t('runLoans.info.first'), value: monthLabel(loan.first_month) },
-    ...(last ? [{ label: t('runLoans.info.last'), value: monthLabel(last) }] : []),
+    { label: t('runLoans.info.first'), value: !moves ? monthLabel(scheduleStart(loan)) : paying ? t('runLoans.info.afterMonth', { month: monthLabel(paying) }) : t('runLoans.info.afterRun') },
+    ...(last && !moves ? [{ label: t('runLoans.info.last'), value: monthLabel(last) }] : []),
   ];
   return (
     <>

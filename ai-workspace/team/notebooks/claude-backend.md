@@ -2223,3 +2223,11 @@
   leaves, built on `payroll::components::recurring_on`, the function of the run; a formula allowance must be added there. (2) When a calculation becomes right, rows sent for approval with the
   old one need a check at the approval (back to DRAFT with a warning), not only at the next calculation. NEXT: rows s4a-1 to s4a-6 in the card.
 - 2027-01-01 Two worktrees on one CARGO_TARGET_DIR share the same unit names, and cargo then takes the crates of the other worktree as fresh when its files are older: `touch` the sources (rs, sql, toml) before the first build after a switch.
+- 2027-01-01 T-0279 S5 loan paid out in the run (branch `task/T-0279-s5-loan-payout`, migration 0132, on #998). Lessons: (1) "Once" = one column on the record
+  (`loans.payout_run_id`) that the run sets to exactly what it carried at the end of each calculation; no event of the run has to remember it. (2) Money that is
+  no wage is added after every limit, correction and court hold, so no base can contain it. (3) A sent run reads only what it already carries, else an approval
+  elsewhere sends it back. (4) Undoing a payment must ask the loans first: repaid = refused. (5) Approval facts are frozen, so a value that may change while a
+  request waits does not belong in them. (6) A run that was ever sent cannot be skipped, and nobody is moved to another group in a month with a run, a trial one
+  included: order a test accordingly. NEXT: the web part (way control, line, warning, three events, refusals).
+  Review of #1004: "he leaves" is known long before `employees.end_date` (set only by the deactivation): an exit case or a settlement says it first. A fact of an upper module reaches a
+  lower one through a port that fails closed (`payroll::Leavers`: without it no loan is paid out with a run).

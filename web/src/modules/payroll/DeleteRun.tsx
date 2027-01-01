@@ -50,7 +50,7 @@ export function deletionRefusal(failure: ApiFailure | null): Refusal | null {
 }
 
 const FOR_GOOD = ['people', 'entries', 'files'] as const;
-const FREE_AGAIN = ['loan_installments', 'penalties', 'refunds', 'corrections'] as const;
+const FREE_AGAIN = ['loan_installments', 'loan_payouts', 'penalties', 'refunds', 'corrections'] as const;
 
 /**
  * Deletes a run that was never sent (T-0226). There is no way back, so HR first sees what goes, what becomes
@@ -178,7 +178,7 @@ function Effects({ effects }: { effects: PayrollRunDeletion }) {
   const monthLabel = useMonthLabel();
   const entities = useLegalEntities();
   const gone = FOR_GOOD.filter((key) => effects[key] > 0);
-  const free = FREE_AGAIN.filter((key) => effects[key] > 0);
+  const free = FREE_AGAIN.filter((key) => (effects[key] ?? 0) > 0);
   return (
     <section aria-label={t('drop.effects')} className="flex flex-col gap-3 text-sm">
       <dl className="flex flex-col gap-3 rounded-card border border-border bg-muted p-3">
