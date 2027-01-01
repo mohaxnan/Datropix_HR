@@ -328,7 +328,8 @@ Open questions for claude-jisr (forms and effects that were not looked at):
 - `backend/crates/eos/tests/last_wage/mod.rs`: 10,000 + 2,500 + 600 = 13,100 in award, leave balance and report; an allowance that ended the day before, ends on the day, starts the
   day after; a raise in the last month; a commission; Art. 77; a draft of before says WAGE_CHANGED, a confirmed settlement does not move.
 - `eos_loans_db.rs`, `approval_rechecks_the_last_wage`: the approval of another wage goes back to DRAFT; the new wage equals the monthly wage of the payslip.
-- RESULTS_HERE
+- Run on the Mac, green: the whole eos suite, payroll unit tests and `month_db`, permission matrix, static scan, lint of eos, payroll and api, contract check. Not run: the other
+  payroll and isolation suites. The query for older settlements was tried on a throwaway database with made-up data.
 
 ## Log
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.

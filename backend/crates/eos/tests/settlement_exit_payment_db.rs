@@ -1545,7 +1545,9 @@ async fn the_exit_lines_are_held_to_the_amounts_hr_saw() {
         save(seen(&typed, Some(5_000_000))).await.unwrap_err(),
         &["seen_notice_pay"],
     );
-    let stored = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    // Only the warning of the read says that the wage is another one now (T-0280 S4a).
+    let mut stored = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(stored.warnings.pop().as_deref(), Some("WAGE_CHANGED"));
     assert_eq!(stored, typed);
     let blind = save(said(false, true, Some(5_000_000))).await.unwrap();
     assert_eq!(blind.notice_pay.halalas(), 1_860_000);
