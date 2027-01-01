@@ -103,13 +103,13 @@ pub struct PayslipFacts {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub insurable_wage: Option<i64>,
     /// Which words of ours the payslip is printed with: 0 (not sent) = «حسم», as payslips calculated before T-0278 S10 were
-    /// printed and stay; 1 = «خصم».
+    /// printed and stay; 1 = «خصم»; 2 = also the names of basic, housing and transport since T-0280 S3c.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub words: u8,
 }
 
 /// [`PayslipFacts::words`] of a payslip calculated now.
-pub(crate) const PRINTED_WORDS: u8 = 1;
+pub(crate) const PRINTED_WORDS: u8 = 2;
 
 const fn is_zero(value: &u8) -> bool {
     *value == 0

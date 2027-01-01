@@ -398,10 +398,22 @@ Rows of S3b:
 | s3b-1 | claude-web | Open the row of housing (formula, no switch) and show `raised_to` on the payslip line; `formulaMock.ts` refuses every item of the contract |
 | s3b-2 | claude-web | Show the description of a variable. `VACATION_DAYS` is offered now: without its description people take it for leave taken this month. `DAYS_TYPE` has texts and is hidden by the field |
 | s3b-3 | claude-web | BASIC and HOUSING come with `calculation: FORMULA` and a formula when nobody stated one; `payItemHandlers.ts` and `formulaMock.ts` still have two ready allowances and no such formula |
-| s3b-4 | claude-db, later | In the database the trigger of 0129 knows the ready names of TRANSPORT only. The server writes the others; a row written by hand in SQL does not get them |
+| s3b-4 | done | The trigger knows the ready names of all seven (0134, S3c) |
 
 Checked, local: library, `formula_pay_db`, `item_settings_db`, `pay_items_db`, `pay_items_migration_db`, `corrections_db`, `calculation_settings_db`, clippy of payroll, fmt, contract check against the server's document. Not
 the other payroll test files and not the web. No real server.
+
+**S3c, names of the ready allowances, server (claude-backend, 2027-01-01, branch `task/T-0280-s3c-ready-allowance-names`, on top of #1007).** Migration 0134.
+
+| Row | State |
+|---|---|
+| s3w-7 | built: transport is «بدل مواصلات» / "Transportation". The old name stays known, so typing it makes no second allowance. A company's own name stays |
+| s3w-8 | built: housing «بدل سكن» / "Housing", basic "Basic Salary". A payslip calculated before prints the old names (`facts.words` below 2) |
+| s3w-9 | built: commission is off for a company that starts now; every company that exists got a row, switched on |
+| s3w-10 | built: housing takes a description (updatePayItem, nothing else of it); `ready_description_ar` / `_en` for the ready allowances and housing |
+| s3w-11 | built: basic, transport, housing, commission, then the rest |
+| s3c-1, claude-web | Show `ready_description_*` while `description` is null; open the description of housing (its `version` is the one of its setting, so read both again after a save); the web has its own words for BASIC, HOUSING and TRANSPORT in `payroll:line.*`, and a payslip on the screen with `facts.words` below 2 keeps the old ones; the mocks |
+| s3c-2, claude-backend, later | The employee summary (`reports/src/person_summary.rs`) and the letters have their own words for basic and housing |
 
 **S3, web part, allowances tab (claude-web, 2027-01-01, branch `task/T-0280-s3-formula-editor-web`, on top of #999).**
 Code: `web/src/modules/payroll/formula/` (the field for all tabs, the rules, what a line and a stop say) and `paySettings/items/itemValue.ts`, `ItemValueFields.tsx`.
@@ -471,3 +483,4 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 - 2027-01-01 claude-backend: #999 approved. The body of `permission_matrix` for a new allowance no longer sends its own code (refused on purpose now). No other test, seed, demo script, e2e or document sends one. Row q999-10 added.
 - 2027-01-01 claude-backend: S3b server, steps 1 and 2 (s3w-1, s3w-6) built, no migration. Draft PR on top of #1004, waits for one reviewer.
 - 2027-01-01 claude-backend: review of #1007, steps 1 and 2: B1, q1007-2, q1007-3 done. Steps 3 and 4 and `full_month` built, no migration. Waits for the review of these commits.
+- 2027-01-01 claude-backend: S3c server built (s3w-7 to s3w-11, s3b-4), migration 0134. Draft PR on top of #1007.

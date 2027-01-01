@@ -643,7 +643,7 @@ async fn an_allowance_given_back_from_the_same_day_keeps_its_last_day() {
     let last = day(2027, 3, 31);
     w.allowance("بدل وجبات", 30_000, day(2020, 1, 1), Some(last))
         .await;
-    w.allowance("بدل النقل", 40_000, day(2020, 1, 1), None)
+    w.allowance("بدل مواصلات", 40_000, day(2020, 1, 1), None)
         .await;
     let date = day(2027, 2, 1);
     let ends = |read: &EmployeeSalary| -> Vec<(i64, Option<NaiveDate>)> {
@@ -658,7 +658,7 @@ async fn an_allowance_given_back_from_the_same_day_keeps_its_last_day() {
     let set = async |date: NaiveDate, food: i64, transport: i64| {
         let mut input = w.form(date).await;
         let now = w.on(date).await;
-        for (name, amount) in [("بدل وجبات", food), ("بدل النقل", transport)] {
+        for (name, amount) in [("بدل وجبات", food), ("بدل مواصلات", transport)] {
             match now.allowances.iter().find(|a| a.name_ar == name) {
                 Some(paid) => {
                     let item = input

@@ -219,7 +219,7 @@ pub(crate) fn inputs(
             pick("الفرق", "Difference"),
         ],
         "rows": rows,
-        "totals": totals(&correction.figures, ar, header.old_words),
+        "totals": totals(&correction.figures, ar, header.old_words()),
         "net_label": net_label,
         "net": format_money(difference.abs()),
         "currency": pick("ريال", "SAR"),
@@ -342,7 +342,7 @@ mod tests {
             job_title_en: None,
             component_names: vec![],
             frozen_names: vec![],
-            old_words: false,
+            words: crate::payslips::PRINTED_WORDS,
         }
     }
 

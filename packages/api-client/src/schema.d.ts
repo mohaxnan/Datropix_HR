@@ -4525,7 +4525,7 @@ export interface paths {
          *
          *     404 unknown item; 400 as createPayItem, `name_ar` NOT_ALLOWED for a new name of a READY item and
          *     `legal_basis` NOT_ALLOWED for a ready type of addition or deduction; 409 `code` CONTRACT_ITEM (changed in the
-         *     contract) or NAME_JOINED, `expected_version` STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
+         *     contract; of HOUSING the description can be changed here) or NAME_JOINED, `expected_version` STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
          */
         patch: operations["updatePayItem"];
         trace?: never;
@@ -19571,6 +19571,9 @@ export interface components {
             name_en: string | null;
             /** @description The runs that are not sent yet and have an amount of it, by month: while there is one, it cannot be switched off. */
             open_runs: components["schemas"]["PayItemOpenRun"][];
+            /** @description What a ready allowance or housing is for, in our words: shown while `description` is null. Not sent for other items. */
+            ready_description_ar?: string | null;
+            ready_description_en?: string | null;
             section: components["schemas"]["PayItemSection"];
             source: components["schemas"]["PayItemSource"];
             stopped_at: components["schemas"]["Timestamp"] | null;
@@ -19581,7 +19584,7 @@ export interface components {
             use_count: number;
             /**
              * Format: int32
-             * @description Sent back as `expected_version`. 0: nothing was changed about a ready item yet (and for CONTRACT, always).
+             * @description Sent back as `expected_version`. 0: nothing was changed about a ready item yet (and for BASIC and OTHER, always). HOUSING has the version of its setting.
              */
             version: number;
         };
@@ -20996,7 +20999,7 @@ export interface components {
             /**
              * Format: int32
              * @description Which words of ours the payslip is printed with: 0 (not sent) = «حسم», as payslips calculated before T-0278 S10 were
-             *     printed and stay; 1 = «خصم».
+             *     printed and stay; 1 = «خصم»; 2 = also the names of basic, housing and transport since T-0280 S3c.
              */
             words?: number;
         };

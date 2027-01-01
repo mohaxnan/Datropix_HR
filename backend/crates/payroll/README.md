@@ -371,6 +371,10 @@ way HOUSING is worked out is set here (next section).
   names (400 `name_ar: NOT_ALLOWED`; the same names may be sent). A name that a company gave a ready allowance before that rule stays.
 - **Seven are ready** (`components::READY_ALLOWANCES`). The first use stores the ready names, not the spelling that was sent. The codes `PAY_READY_…` can stand for
   nothing a company has. A company with the same allowance of its own, by name or by an older code (FOOD, PHONE), keeps that one and does not see the ready one.
+  Names, descriptions of ours and `older_names` are in the code; the names stand in the trigger function of 0134 too. «بدل النقل» typed by somebody is TRANSPORT
+  (`is_same_allowance`), unless the company gave TRANSPORT a name of its own. Commission `starts_off`: no row = off; 0134 wrote a row, on, for every company before it.
+- **Housing** takes a description of the company (`payroll_item_settings.description`), and its `version` is the one of its setting. Nothing else of it changes here.
+- **What was printed stays:** `PayslipFacts::words` below 2 prints the names BASIC, HOUSING and TRANSPORT had before (`payslip_pdf::OLD_NAMES`).
 - A new deduction needs its `legal_basis` here. A name typed in a run is remembered as before, without one.
 - `calculation`: FIXED_AMOUNT, or FORMULA for an allowance the company works out by one (next section).
 - An allowance that the formula of another item names is neither deleted nor switched off (409 `IN_FORMULA`, and a trigger, 23503).

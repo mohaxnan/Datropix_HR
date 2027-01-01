@@ -106,6 +106,7 @@ async fn paid_world() -> World {
     }
     tx.commit().await.unwrap();
     give(&w, 0, "بدل نقل", 60_000, (2027, 1, 1)).await;
+    w.commission_on().await;
     give(&w, 0, "العمولة", 33_333, (2027, 1, 1)).await;
     give(&w, 1, "بدل نقل", 40_001, (2027, 1, 1)).await;
     give(&w, 2, "بدل نقل", 50_005, (2027, 1, 12)).await;
