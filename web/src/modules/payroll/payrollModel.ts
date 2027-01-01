@@ -200,6 +200,7 @@ const MODULE_LINE_CODES = [
   'LOAN_INSTALLMENT',
   'SALARY_ADVANCE',
   'ADVANCE_RECOVERY',
+  'LOAN_PAYOUT',
   'DISCIPLINARY_DEDUCTION',
   'SUSPENSION_UNPAID',
   'DISCIPLINARY_REFUND',
@@ -301,6 +302,7 @@ const SAID_CLOSED: ReadonlySet<string> = new Set([
   'NET_NEGATIVE',
   'MANUAL_DEDUCTIONS_OVER_HALF_WAGE',
   'ATTENDANCE_DIFFERENCE_NEEDS_CONSENT',
+  'LOAN_PAYOUT_WAITS',
 ]);
 export const warningKey = (code: string, open: boolean): string => `${!open && SAID_CLOSED.has(code) ? 'warningClosed' : 'warning'}.${code}`;
 
