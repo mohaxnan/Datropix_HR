@@ -2318,3 +2318,9 @@
 - WAGE_CHANGED is added when a settlement is read, not in the list; a sent one cannot be recalculated, so it has another sentence.
 - In the mock `EosDb.pay` gives an employee allowances beyond the contract; code HOUSING there is the result of its formula.
 - `useItemValue.unknown`: the last save had no answer and could not be read again. Say "we do not know", never "not saved".
+
+## 2027-01-02 — T-0280 S3g web: rows of #1009 (branch `task/T-0280-s3g-web-rows`)
+- The version of a setting also counts the switch, the way of paying and, for housing, the description. Compare `choiceOf` before saying that somebody changed the way.
+- `SavedValue.reread`: read the list before the item goes on, or an old description comes back with a new version.
+- `PayLine` in `payrollTypes.ts` is written by hand, not taken from the contract: a new field of a line has to be added there.
+- Lines merged into one row go through `withName`, which drops what is true of only one of them (`name_*`, `of_code`).

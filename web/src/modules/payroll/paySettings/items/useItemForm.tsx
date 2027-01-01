@@ -157,12 +157,20 @@ export function useItemForm({
     return true;
   }
 
-  /** Somebody else was faster: his values are shown, and what was typed in the others stays. */
-  function rebase(now: PayItem) {
-    const [before, after] = [valuesOf(item), valuesOf(now)];
+  /** The form goes on from `now`: what somebody else changed since `from` is shown, and what was typed in the others stays. */
+  function takeOver(from: PayItem | null, now: PayItem) {
+    const [before, after] = [valuesOf(from), valuesOf(now)];
     const changed = (Object.keys(after) as Array<keyof Values>).filter((field) => after[field] !== before[field]);
     setValues((typed) => ({ ...typed, ...Object.fromEntries(changed.map((field) => [field, after[field]])) }));
     setItem(now);
+    return changed;
+  }
+
+  /** Somebody else was faster. */
+  function rebase(now: PayItem) {
+    const changed = takeOver(item, now);
+    // The version of housing also counts how it is worked out.
+    value?.refresh();
     const names = [...changed.map((field) => t(`paySettings.items.form.field.${field}`)), ...((now.stopped_at === null) !== (item?.stopped_at === null) ? [t('paySettings.items.col.state')] : [])];
     trouble.setNotice(names.length > 0 ? t('paySettings.items.save.stale', { names: names.join(t('paySettings.items.form.and')) }) : t('paySettings.items.refused.stale'));
   }
@@ -239,11 +247,12 @@ export function useItemForm({
   /** The second step, for an item that is saved. What of the two was saved is said, and the form goes on from there. */
   async function saveValue(now: PayItem, first: boolean, renamed: boolean): Promise<boolean> {
     const outcome = value ? await value.save(now, (id) => groupName?.(id)) : null;
+    const fresh = outcome?.reread ? (await read())?.find(({ code }) => code === now.code) : undefined;
     if (outcome?.kind !== 'missing') setSaving(false);
     const recalculate = renamed || before?.recalculate === true;
     if (!outcome || outcome.kind === 'saved') {
       const changed = outcome?.changed === true;
-      if (first || changed || before) onSaved(outcome?.item ?? now, recalculate || changed);
+      if (first || changed || before) onSaved(fresh ?? outcome?.item ?? now, recalculate || changed);
       else onClose();
       return false;
     }
@@ -258,7 +267,9 @@ export function useItemForm({
     }
     if (first || outcome.changed) {
       // Housing has one version with its setting, which a part of this may have raised.
-      setItem(outcome.after);
+      // Without the list nobody knows his description: with the old version a change of it is refused, and then shows it.
+      if (fresh) takeOver(now, fresh);
+      else setItem(outcome.reread ? { ...outcome.after, version: now.version } : outcome.after);
       setBefore({ recalculate: recalculate || outcome.changed, value: outcome.changed || before?.value === true });
       if (!item) setAdded(true);
       void read();

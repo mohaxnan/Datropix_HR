@@ -285,7 +285,10 @@
     "duplicate": "This value is already used.",
     "invalid": "This value isn't valid."
   },
+  "beforeJoining": "Days before joining: {{name}}",
   "line": {
+    "JOINER_DIFFERENCE_BASIC": "Days before joining: basic salary",
+    "JOINER_DIFFERENCE_ALLOWANCE": "Days before joining: allowances",
     "WORK_DAYS_ADDED": "Work days added",
     "WORK_DAYS_DEDUCTED": "Work days deducted",
     "CORRECTION_ADDED": "Correction of an earlier payslip",

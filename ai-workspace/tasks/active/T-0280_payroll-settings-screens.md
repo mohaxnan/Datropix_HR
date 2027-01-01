@@ -499,7 +499,7 @@ Checked against the mock only, no real server.
 | s3c-1, claude-web | Show `ready_description_*` while `description` is null; open the description of housing (its `version` is the one of its setting, so read both again after a save); the web has its own words for BASIC, HOUSING and TRANSPORT in `payroll:line.*`, and a payslip on the screen with `facts.words` below 2 keeps the old ones; the mocks. **Built 2027-01-02, branch `task/T-0280-s3c-web`** |
 | s3c-2, claude-backend, later | The employee summary (`reports/src/person_summary.rs`) and the letters have their own words for basic and housing |
 | q1009-1, deploy | 0134 locks `payroll_item_settings` and then `payroll_allowances`, the app the other way round: run it at a quiet time; a deadlock rolls the migration back whole, run it again |
-| q1009-2, claude-backend, later | Run columns and reports of a locked month take today's word for basic and housing, its PDF the old one. Same amounts |
+| q1009-2, claude-backend, later | Run columns and reports of a locked month take today's word for basic and housing, its PDF the old one. Same amounts. Looked at 2027-01-02: the web alone cannot do it. Only loaded payslips carry `facts.words`; `/columns`, `/summary`, the report rows and the lines of a correction do not, so one page would use two names. The server has to send the names by the words of the month; the web then takes them before its own |
 | q1009-3, claude-web, with s3c-1 | Say clearly that commission is off and where to switch it on when NAME_STOPPED comes back. **Built with s3c-1**, in the form of a monthly allowance, for every allowance that is off |
 | q1009-4, q1009-5, small | The name comparison in SQL folds fewer characters than `allowance_key`; a company that deletes its own «عمولة» finds the ready one off |
 
@@ -585,5 +585,6 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 - 2027-01-01 claude-backend: review of #1007, steps 1 and 2: B1, q1007-2, q1007-3 done. Steps 3 and 4 and `full_month` built, no migration. Waits for the review of these commits.
 - 2027-01-01 claude-backend: S3c server built (s3w-7 to s3w-11, s3b-4), migration 0134. Draft PR on top of #1007.
 - 2027-01-02 claude-web: S3c web built (s3c-1, q1009-3) for #1009.
+- 2027-01-02 claude-web, branch `task/T-0280-s3g-web-rows` (on #1012): q1009-6 a formula is saved over a description somebody else changed meanwhile, his description stays and is shown; "somebody changed the way" only when the way did change. q1009-7 after a refused save the form reads again what nobody touched here. q1009-8 the days before joining have the names of the PDF, the allowance by its name on that payslip. q1009-2 looked at, needs the server (its row above).
 - 2027-01-01 claude-web: S3d web, part A built: additions and deductions have the form page of the allowances, attendance rows with locked switches, overtime opens its policy. Draft PR on top of #1008, waits for one reviewer. Part B (amount of the attendance deductions) waits for its server contract.
 - 2027-01-01 claude-web: S4a web built (q1006-1, q1006-2, q1008-8, q1008-9). Draft PR on top of #1008, waits for one reviewer.

@@ -77,6 +77,8 @@ export interface NamedLine {
   code: string;
   name_ar?: string | null;
   name_en?: string | null;
+  /** Of the days before joining: of which allowance. */
+  of_code?: string | null;
 }
 
 /**
@@ -90,9 +92,11 @@ export interface NamedLine {
 export function useLineLabel(names: readonly Payslip['component_names'][number][] = [], facts?: Pick<Payslip['facts'], 'words' | 'component_names'>) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
-  return (line: string | NamedLine) => {
-    const { code, name_ar, name_en }: NamedLine = typeof line === 'string' ? { code: line } : line;
+  const labelOf = (line: string | NamedLine): string => {
+    const { code, name_ar, name_en, of_code }: NamedLine = typeof line === 'string' ? { code: line } : line;
     if (name_ar) return pick(name_ar, name_en ?? '');
+    // With the name that allowance has on this payslip, as its PDF.
+    if (code === 'JOINER_DIFFERENCE_ALLOWANCE' && of_code) return t('beforeJoining', { name: labelOf(of_code) });
     const frozen = facts?.component_names?.find((name) => name.code === code);
     if (frozen) return pick(frozen.name_ar, frozen.name_en);
     if (facts && (facts.words ?? 0) < 2 && isRenamedLine(code)) return t(`oldLine.${code}`);
@@ -101,6 +105,7 @@ export function useLineLabel(names: readonly Payslip['component_names'][number][
     if (isKnownLineCode(code) && !(own && code === 'TRANSPORT')) return t(`line.${code}`);
     return own ? pick(own.name_ar, own.name_en) : readableCode(code);
   };
+  return labelOf;
 }
 
 /** What payslips calculated before T-0280 S3c call by another name (server: `payslip_pdf::OLD_NAMES`). */
