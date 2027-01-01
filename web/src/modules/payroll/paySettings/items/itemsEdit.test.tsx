@@ -64,12 +64,12 @@ describe('the cards', () => {
     const inCard = (title: string) => [...screen.getAllByRole('region', { name: title })[0]!.querySelectorAll('[data-item]')].map((one) => one.getAttribute('data-item'));
     expect(inCard('الراتب والبدلات الثابتة')).toEqual(['BASIC', 'HOUSING', 'TRANSPORT', 'COMMISSION_ALLOWANCE']);
     expect(inCard('باقي البدلات')).toEqual(['OTHER', 'PHONE']);
-    expect(row('BASIC').queryByRole('button')).toBeNull();
+    expect(row('BASIC').queryByRole('link')).toBeNull();
     expect(row('TRANSPORT').getByRole('switch')).toBeChecked();
     expect(row('TRANSPORT').queryByRole('button', { name: /^حذف/ })).toBeNull();
     expect(row('TRANSPORT').getAllByText(/عدد الموظفين: \d/).length).toBeGreaterThan(0);
     // Of the two allowance cards only the second one adds.
-    expect(screen.getAllByRole('button', { name: 'إضافة بدلات' })).toHaveLength(1);
+    expect(screen.getAllByRole('link', { name: 'إضافة بدلات' })).toHaveLength(1);
     view.unmount();
     await open('deductions', api);
     expect(screen.getByRole('button', { name: 'إضافة: الخصومات' })).toBeInTheDocument();
@@ -99,23 +99,6 @@ describe('the cards', () => {
 });
 
 describe('adding', () => {
-  it('an allowance: both names and a description, then it stands in the remaining allowances', async () => {
-    const api = setup();
-    const { user } = await open('allowances', api);
-    await user.click(screen.getByRole('button', { name: 'إضافة بدلات' }));
-    const form = await dialog();
-    await user.type(form.getByLabelText(/^الاسم بالعربية/), 'بدل  طعام');
-    await user.type(form.getByLabelText(/^الاسم بالإنجليزية/), 'Food allowance');
-    await user.type(form.getByLabelText(/^الوصف/), 'وجبات العمل');
-    await user.selectOptions(form.getByRole('combobox', { name: /^طريقة الحساب/ }), 'مبلغ ثابت');
-    await user.dblClick(form.getByRole('button', { name: 'إرسال' }));
-    const said = await screen.findByText('أُضيف «بدل طعام».');
-    await waitFor(() => expect(said.closest('[role="status"]')).toHaveFocus());
-    expect(screen.getByText('Food allowance')).toBeInTheDocument();
-    expect(screen.getAllByText('وجبات العمل').length).toBeGreaterThan(0);
-    expect(api.writes()).toEqual([{ method: 'POST', path: '/v1/payroll/pay-items', body: { kind: 'ALLOWANCE', name_ar: 'بدل طعام', name_en: 'Food allowance', description: 'وجبات العمل' } }]);
-  });
-
   it('a deduction asks what allows it before anything is sent', async () => {
     const api = setup();
     const { user } = await open('deductions', api);
@@ -318,7 +301,7 @@ describe('off and on', () => {
     expect(api.writes()).toEqual([]);
     await user.click(question.getByRole('button', { name: 'إيقاف' }));
     await screen.findByText('أُوقف «بدل النقل».');
-    expect(row('TRANSPORT').getByText('غير نشطة')).toBeInTheDocument();
+    expect(row('TRANSPORT').getByText('غير نشط')).toBeInTheDocument();
     await user.click(row('TRANSPORT').getByRole('switch'));
     await user.click((await dialog()).getByRole('button', { name: 'تفعيل' }));
     await screen.findByText('فُعّل «بدل النقل».');

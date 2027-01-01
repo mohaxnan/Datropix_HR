@@ -244,6 +244,8 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
     unchecked: said?.failed === true,
     asked,
     isBad: asked && !(now.setting && !differs(now.choice, choiceOf(now.setting))) && (now.choice.way === '' || local.length > 0 || (said?.problems.length ?? 0) > 0),
+    /** Something is chosen here that is not saved, for the company or a pay group. */
+    unsaved: Object.values(scopes).some(({ setting, choice }) => (setting ? differs(choice, choiceOf(setting)) : choice.way !== '')),
     changedScopes: Object.entries(scopes).flatMap(([one, { setting, choice }]) => (setting && differs(choice, choiceOf(setting)) ? [one] : [])),
     check,
     save,

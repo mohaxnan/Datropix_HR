@@ -399,6 +399,18 @@ the other payroll test files and not the web. No real server.
 - After a change the page says that calculated runs need a new calculation, without naming months: the list sends no open runs for an item of the contract.
 - The mock follows the server: BASIC and OTHER refused, HOUSING allowed, never below the contract.
 
+- Second round, same PR: the form of an allowance, new or not, is a page (`&item=new` or `&item=<code>` after `?tab=allowances`) with a path, a way back and the cards "details" and "value"; additions and deductions keep their dialog, and so do the switch and the delete question. Typed text is asked about before a link or Back loses it; "cancel" leaves at once. Wording of values, states and the two card lines follows the reference, but the first line keeps what the law says of the insurance wage and does not name the end of service.
+
+Rows for the server (names and defaults come from it; the web shows what it sends):
+
+| Row | What | Where |
+|---|---|---|
+| s3w-7 | TRANSPORT is «بدل مواصلات» / "Transportation". The old names stay known, or «بدل النقل» typed by a company becomes another allowance | `components.rs` `READY_ALLOWANCES`, `payslip_pdf.rs` labels (also printed on payslips) |
+| s3w-8 | HOUSING is «بدل سكن» / "Housing", BASIC in English "Basic Salary" | `payslip_pdf.rs` labels (also printed on payslips) |
+| s3w-9 | Commission is off for a new company. Today the server has it on, like the mock: `pay_items.rs` `blank()` gives `stopped_at: None` to a ready allowance without a row. Companies that pay it must keep it on | `pay_items.rs`, `item_settings.rs` |
+| s3w-10 | A description for housing that the company can change, and a ready description for each ready allowance | `pay_items.rs` |
+| s3w-11 | Order of the first card: basic, transport, housing, commission | `pay_items.rs` |
+
 **Merge order: only after S4a** (end of service counts the housing formula), or the award would be too low. Open: descriptions of variables and more ready allowances, when the contract has them.
 Checked against the mock only, no real server.
 
@@ -470,3 +482,4 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 - 2027-01-01 claude-backend: #999 approved. The body of `permission_matrix` for a new allowance no longer sends its own code (refused on purpose now). No other test, seed, demo script, e2e or document sends one. Row q999-10 added.
 - 2027-01-01 claude-backend: S3b server, steps 1 and 2 (s3w-1, s3w-6) built, no migration. Draft PR on top of #1004, waits for one reviewer.
 - 2027-01-01 claude-web: S3b web built (s3w-1, q999-10, q1003-8). Draft PR on top of #1007, waits for S4a and one reviewer.
+- 2027-01-01 claude-web: S3b web, second round: the allowance form is a page, wording as in the reference; server rows s3w-7 to s3w-11 written.

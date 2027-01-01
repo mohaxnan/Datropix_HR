@@ -2290,3 +2290,6 @@
 - The list has no `open_runs` for items of the contract, so a text about months cannot be built from it.
 - `raised_to` stands on the formula of the line (`LineFormula`), so every place that shows the formula says it.
 - A sentence about what an amount counts for (insurance, end of service) depends on server slices that are still open: ask before writing it.
+- The form of an allowance is a page (`AllowanceFormPage.tsx`), that of an addition or a deduction a dialog; both use `useItemForm.tsx`.
+- `useLeaveGuard.goTo` opens the next page only after a `popstate`: between the save and that moment the form is still live, so block a second press with a ref.
+- `t()` takes any text: a key of another namespace passes the type check and is printed as it is. Look at the error state in a picture.

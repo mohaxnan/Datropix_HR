@@ -1,4 +1,3 @@
-import { useId } from 'react';
 import { currentLocale } from '@/app/i18n';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -10,6 +9,7 @@ import { type PayGroup, hasOwnGroups } from '../../payGroups/payGroupsModel';
 import type { PayItem, PayItemSetting } from '../../payrollTypes';
 import { useLegalEntities } from '../../payrollUi';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
+import { SettingsCard } from '../SettingsHead';
 import { type ItemValue, type Way, WHOLE_COMPANY, isHousing } from './itemValue';
 
 // The part "value" of the form of an allowance (T-0280 S3): for whom it is set, the way of working it out, and the formula.
@@ -46,7 +46,6 @@ function StoredFormula({ title, formula }: { title?: string; formula: NonNullabl
 
 export function ItemValueFields({ item, value, groups, disabled }: { item: PayItem | null; value: ItemValue; groups: SettableGroups; /** While it is being saved. */ disabled: boolean }) {
   const { t } = usePayrollTranslation();
-  const titleId = useId();
   const housing = item !== null && isHousing(item);
   const { now, scope, known } = value;
   const { way, parts } = now.choice;
@@ -62,11 +61,7 @@ export function ItemValueFields({ item, value, groups, disabled }: { item: PayIt
   };
 
   return (
-    <div role="group" aria-labelledby={titleId} className="flex flex-col gap-4 border-t border-border pt-4">
-      <h3 id={titleId} className="text-base font-semibold">
-        {t('paySettings.items.value.title')}
-      </h3>
-      <p className="-mt-3 text-sm text-muted-foreground">{t(housing ? 'paySettings.items.value.housing.about' : 'paySettings.items.value.about')}</p>
+    <SettingsCard id="allowance-value" title={t('paySettings.items.value.title')} about={t(housing ? 'paySettings.items.value.housing.about' : 'paySettings.items.value.about')}>
       {item && groups.failed ? (
         <InlineMessage tone="warning">
           <p>{t('paySettings.items.value.groupsFailed')}</p>
@@ -149,6 +144,6 @@ export function ItemValueFields({ item, value, groups, disabled }: { item: PayIt
           ) : null}
         </>
       )}
-    </div>
+    </SettingsCard>
   );
 }

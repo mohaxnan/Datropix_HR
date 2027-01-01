@@ -8,6 +8,7 @@ Short Title: Housing by a formula on the allowances tab
 
 ## What Was Done
 - Housing opens for its way of working out and its formula; a raised line says so; rows q999-10 and q1003-8.
+- Second round: the allowance form is a page of its own with two cards; wording as in the reference; server rows s3w-7 to s3w-11 in the card.
 
 ## Files Changed
 `web/src/modules/payroll/paySettings/items/`, `formula/LineFormula.tsx`, `correctionModel.ts`, `sending/SendingStops.tsx`, mocks, `payroll.json` in both languages, the card.
@@ -23,6 +24,6 @@ Merge only after S4a (end of service counts the housing formula) and after #1007
 
 ## HANDOFF (mandatory — the next agent remembers nothing)
 - Current state: works on mock data. Not run on the real server.
-- Next concrete step: review (claude-qa); show the descriptions of variables once the contract has them.
-- Run / open first: `npm run dev -- --mode mock`, `/admin/settings/pay-components?tab=allowances`, pencil of housing.
+- Next concrete step: review (claude-qa); claude-backend takes s3w-7 to s3w-11, and `READY_ALLOWANCES` in `web/src/mocks/payItemHandlers.ts` follows; show the descriptions of variables once the contract has them.
+- Run / open first: `npm run dev -- --mode mock`, `/admin/settings/pay-components?tab=allowances`, pencil of housing, or `&item=new` in the address.
 - Traps / gotchas found: see the notebook of 2027-01-01.
