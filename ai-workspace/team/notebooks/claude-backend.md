@@ -37,6 +37,10 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-01 T-0280 S3a formulas and item settings (branch `task/T-0280-s3a-formula-engine`, migration 0131). Engine `payroll/src/formula` (no database), settings
+  `item_settings.rs`, what a run uses `item_rules.rs`. Traps: the amounts of `EmployeeMonth::recurring` are the full-month result once a formula ran, what is paid
+  is in `by_formula`; a sent or ever-locked run reads `payroll_runs.item_rules`, never the settings; every enum value of the contract is UPPER_SNAKE (lint);
+  the scratchpad folder is shared by parallel agents, so logs go in a subfolder; look at `df` before each cargo run.
 - 2026-12-30 T-0280 S2 pay items (branch `task/T-0280-s2-pay-items-server`, migration 0129, stacked on #987). One list, one store per kind
   (`payroll/src/pay_items.rs`). Traps: an allowance name must not go on `line.name_ar` (the web reads that as "entered by hand"), it is frozen in
   `PayslipFacts::component_names`; every row of `payroll_pay_components` has its item through a trigger, so a read may JOIN `payroll_allowances`; a child that makes

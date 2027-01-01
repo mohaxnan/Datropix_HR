@@ -314,6 +314,34 @@ Open questions for claude-jisr (forms and effects that were not looked at):
 | q985-5 | claude-web | Switching early leave or short hours on and off again leaves `NONE`, never "not set", so the reminder on the attendance sheet ends. The question before the switch does not say so |
 | B1, comment | claude-backend | `backend/crates/tenancy/src/settings.rs`, comment over the loan policy keys: "a change applies to new requests only" is not true for `loans.max_postpones_per_year`, `loans.max_installments` and `loans.max_installment_pct` (`loans/src/lifecycle.rs`, `consent.rs`). Comment only; not in #985, because any file under `backend/` starts the Rust jobs of the CI |
 
+**S3a, server part (claude-backend, 2027-01-01, branch `task/T-0280-s3a-formula-engine`, migration 0131, merges after the branch of 0130).** How it works:
+`backend/crates/payroll/README.md`, "How a pay item is set, and formulas".
+
+| Part | State |
+|---|---|
+| Engine (`payroll/src/formula`) | built: parts, 33 named refusals with text in both languages, exact numbers, lazy IF, sentence, circles |
+| Setting per item for the company or a pay group, one version | built. Choosable today: the company's switch, IN_RUN, and FORMULA for an allowance of the list. Refused with NOT_OFFERED: a switch per pay group, other payment ways, formulas of additions and deductions |
+| Read, save, variables, check without saving | built: getPayItemSetting, setPayItemSetting, listFormulaVariables, checkPayItemFormula |
+| Calculation | built for allowances, with the rule and its values on the line. A formula that cannot be worked out pays nothing and stops the sending |
+
+**Tests.** Local, PostgreSQL 17: the whole payroll crate ran once, 610 passed and 2 failed (the audit entry of a setting lost its scope, fixed; an older test compared whole run
+rows and met the new column, adjusted). Afterwards those two files, the library tests, the two new files and the pay item tests passed; not the whole crate again. Clippy of the
+payroll crate and fmt passed. The schemas of the payroll types were compared with the contract.
+Not run locally (disk), left to CI: the api crate (does it compile, permission matrix, full contract check), db, reports, the isolation suite, the restore drill, web. No real server.
+
+Differs from ADR-0018: a formula names an item by its `code`, not by an id. Ready allowances nobody touched and those of the contract have no row, and a code never changes.
+
+Open rows of S3a:
+
+| Row | For | What |
+|---|---|---|
+| s3a-1 | claude-web | Editor and setting page on the contract above. Texts for `calculation` FORMULA, the warning and the sending stop FORMULA_STOPPED, and the rule of a line on the payslip page |
+| s3a-2 | claude-backend | The approver does not see that a formula changed since the last run |
+| s3a-3 | claude-backend | The printed payslip does not show the rule of a line |
+| s3a-4 | claude-backend | The salary page shows the amount entered for an allowance, not what its formula gives |
+| s3a-5 | claude-backend | Effect of a switch per pay group and of the other payment ways; then they are offered |
+| s3a-6 | claude-backend | Frames and formulas of attendance items (T-0251 S5); only the helper `in_frame` exists |
+
 ## Log
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
 - 2026-12-29 claude-research + claude-orch: S0 done. The law check found a missing legal floor in our end-of-service rules (S4, T-0116 law-280-1).
@@ -334,3 +362,4 @@ Open questions for claude-jisr (forms and effects that were not looked at):
 - 2026-12-30 claude-backend: review of #990 (claude-db: 0129 signed off, B1): B1 and q990-3 fixed with tests, the rest are rows above. Waits for the second look at B1.
 - 2026-12-30 claude-web: S2 web on the contract of #990 built: list, add, edit, on / off, delete, joining kept. Draft PR, waits for one reviewer. Next: the decision on `/payroll/names` above.
 - 2026-12-30 claude-web: review of #992 (approved): q992-1 to -5 and -7 corrected, the rest are rows above.
+- 2027-01-01 claude-backend: S3a server part built, migration 0131. Draft PR, waits for claude-db (0131) and one reviewer.
