@@ -13,7 +13,7 @@
 //! leave, punches, penalties, GOSI rates) is checked when the run is sent and when it is locked
 //! ([`crate::inputs`], T-0217, T-0219).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use access::Caller;
 use approvals::requests::{RequestStatus, SubmitInput};
@@ -28,7 +28,7 @@ use uuid::Uuid;
 
 use crate::attendance_month::{self, Basis, Entered, RunMonth};
 use crate::calc::{
-    Calculated, EmployeeMonth, PayLine, SickReduction, calculate, deduction_budget,
+    self, Calculated, EmployeeMonth, LineKind, PayLine, SickReduction, calculate, deduction_budget,
     manual_deductions, monthly_penalty_cap,
 };
 use crate::company_names::{self, EntryLegalWarning};
@@ -37,12 +37,16 @@ use crate::entry_files::{ENTRY_OWNER_TYPE, count_files};
 use crate::entry_names::{self, EntryItem, KnownName};
 use crate::gosi::{GosiRegime, terms_on};
 use crate::group_rights::{GroupRight, groups_with, on_run};
-use crate::payslips::{CarriedLine, CarryReason, PayslipFacts, PayslipSource, PayslipSourceKind};
+use crate::payslips::{
+    CarriedLine, CarryReason, PayslipFacts, PayslipLoanType, PayslipSource, PayslipSourceKind,
+};
 use crate::work_days::Employment;
 use crate::{
     APPROVAL_TYPE_CODE, Payroll, conflict, ensure_setup, field_error, invalid, query_failed,
 };
 use discipline::payroll::CapReason;
+use loans::loans::LoanKind;
+use loans::types::LoanTypeRef;
 
 pub const RUN_CREATED: Action = Action::new("payroll.run.create");
 pub const RUN_CALCULATED: Action = Action::new("payroll.run.calculate");
@@ -1988,6 +1992,8 @@ pub(crate) struct Months {
     /// By employee code.
     pub people: Vec<PersonMonth>,
     attendance: RunMonth,
+    /// The formulas of the allowances it was worked out with (T-0280).
+    rules: crate::item_rules::RunRules,
 }
 
 /// What the modules say today about the month of `run`, for everyone it covers or for `only` one person (T-0203),
@@ -2040,6 +2046,11 @@ pub(crate) async fn months_of(
         .await?;
     let last_days = crate::components::last_paid_days(&employees, to);
     let recurring = crate::components::recurring_on(tx, &last_days).await?;
+    // A run that was sent, or was ever locked, keeps its formulas (ADR-0018, point 7).
+    let kept = basis.keep_rules || run.reopen_count > 0;
+    let rules = crate::item_rules::of_run(tx, run.id, run.pay_group_id, kept).await?;
+    let item_names = crate::item_rules::names_of(&crate::components::current_names(tx).await?);
+    let spoken_rules = rules.in_words(item_names);
     let mut people = Vec::with_capacity(employees.len());
     for employee in employees {
         let first = employee.hire_date.max(from);
@@ -2106,6 +2117,7 @@ pub(crate) async fn months_of(
             deduction_limit: None,
             sources: Vec::new(),
             component_names: Vec::new(),
+            formula_stops: Vec::new(),
             insurable_wage: None,
             words: crate::payslips::PRINTED_WORDS,
         };
@@ -2116,7 +2128,7 @@ pub(crate) async fn months_of(
         let (late_minutes, minutes) = employee.contract.map_or_else(Default::default, |contract| {
             attendance.to_deduct(i64::from(contract.weekly_hours), work_days_per_week)
         });
-        let month = employee.contract.map(|contract| EmployeeMonth {
+        let mut month = employee.contract.map(|contract| EmployeeMonth {
             days_in_period,
             employed_days,
             days_before_joining,
@@ -2124,6 +2136,8 @@ pub(crate) async fn months_of(
             housing: contract.housing_allowance,
             other: contract.other_allowances,
             recurring: recurring.get(&employee.id).cloned().unwrap_or_default(),
+            by_formula: BTreeMap::new(),
+            days_wage: None,
             weekly_hours: i64::from(contract.weekly_hours),
             work_days_per_week,
             absent_days: attendance.absent_days,
@@ -2154,10 +2168,14 @@ pub(crate) async fn months_of(
                 .unwrap_or(crate::calc::LEGAL_OVERTIME_PREMIUM_BP),
             rules: run.day_rules,
         });
+        if let Some(month) = &mut month {
+            facts.formula_stops = spoken_rules.apply(month);
+        }
         facts.employment = Some(Employment {
             first_day: CivilDate::from_naive(first),
             last_day: CivilDate::from_naive(last),
             monthly_wage: month.as_ref().map_or(0, EmployeeMonth::monthly_wage),
+            days_wage: month.as_ref().and_then(|month| month.days_wage),
             days_of_thirty: month.as_ref().and_then(EmployeeMonth::days_of_thirty),
         });
         let entered = Entered {
@@ -2182,6 +2200,7 @@ pub(crate) async fn months_of(
     Ok(Months {
         people,
         attendance: month_read,
+        rules,
     })
 }
 
@@ -2206,6 +2225,7 @@ pub(crate) async fn calculate_up_to(
     let Months {
         people: mut prepared,
         attendance: month_read,
+        rules,
     } = months_of(module, tx, &run, &entries, basis, None).await?;
     let ids: Vec<Uuid> = prepared.iter().map(|p| p.employee.id).collect();
     let consents = Consents::read(tx, &ids).await?;
@@ -2259,10 +2279,36 @@ pub(crate) async fn calculate_up_to(
         }
     }
 
+    // The loans this run pays out (T-0279 S5): no wage, so nothing above and below counts them. Locked before the
+    // installments, as a change of a loan locks them.
+    let paying = loans::run_payout::PayingRun {
+        id: run_id,
+        month: from,
+        sent: basis.sent_at.is_some(),
+        trial: run.is_trial,
+    };
+    let mut payouts = loans::run_payout::for_run(tx, paying, &ids, module.today()).await?;
+    // Read after the loans are locked, so an exit that is confirmed at this moment is either seen here or takes the loan off.
+    let with_loan: Vec<Uuid> = payouts.keys().copied().collect();
+    let leaving = match &module.leavers {
+        _ if with_loan.is_empty() => HashSet::new(),
+        Some(leavers) => leavers.among(tx, &with_loan).await?,
+        None => {
+            tracing::error!("payroll does not know who leaves: no loan is paid out with this run");
+            with_loan.into_iter().collect()
+        }
+    };
+    let mut paid_out: Vec<Uuid> = Vec::new();
+
     // Loan / advance installments due in (or before) this month, within the budget: held by this
     // run until it is locked (T-0122, the loans module). A trial run only reads them (T-0279).
     let mut loan_held =
         loans::payroll::hold_for_run(tx, run_id, from, &budgets, run.is_trial).await?;
+    let held_loans: Vec<Uuid> = loan_held
+        .values()
+        .flat_map(|held| held.loans.iter().map(|(loan, ..)| *loan))
+        .collect();
+    let loan_types = loans::types::of_loans(tx, &held_loans).await?;
     // Approved disciplinary money penalties due in (or before) this month (T-0124), within the
     // monthly caps and what the loans left of the budget.
     let limits: HashMap<Uuid, discipline::payroll::PenaltyLimits> = budgets
@@ -2373,9 +2419,13 @@ pub(crate) async fn calculate_up_to(
         if manual_over_half.contains(&employee.id) {
             warnings.push("MANUAL_DEDUCTIONS_OVER_HALF_WAGE");
         }
+        let payouts = payouts.remove(&employee.id).unwrap_or_default();
         let (lines, body) = match month {
             None => {
                 warnings.insert(0, "NO_CONTRACT");
+                if !payouts.is_empty() {
+                    warnings.push(LOAN_PAYOUT_WAITS);
+                }
                 // T-0140: a refund owed to an employee without a contract in this run is not paid
                 // and must not disappear: it is shown as carried and released, so it stays owed
                 // and the next run that covers him pays it (the lock would otherwise confirm it).
@@ -2399,7 +2449,7 @@ pub(crate) async fn calculate_up_to(
                     .into_iter()
                     .filter_map(|code| allowance_names.get(code).cloned())
                     .collect();
-                facts.sources = held_sources(&loans, &penalties, &damage);
+                facts.sources = held_sources(&loans, &loan_types, &penalties, &damage);
                 month.deductions.extend(loans.lines);
                 month.deductions.extend(penalties.lines);
                 month
@@ -2420,6 +2470,25 @@ pub(crate) async fn calculate_up_to(
                     let decision = decisions.get(&employee.id);
                     warnings.extend(crate::holds::withhold(*order, own, &mut result, decision));
                 }
+                // Last: every limit, share and hold above is counted without the loan. It waits while he leaves, while his
+                // consent is missing, and while it would only fill a salary below zero. What a sent run carries stays on it
+                // when it is known since that he leaves; what the exported bank file had stays in any case.
+                let gets_it = result.net >= 0 && employee.end_date.is_none();
+                let known_to_leave = leaving.contains(&employee.id);
+                let exported = run.wps_exported_at.is_some();
+                for payout in payouts {
+                    let may_be_paid = payout.carried && exported;
+                    let leaver = known_to_leave && !(payout.carried && basis.sent_at.is_some());
+                    if !may_be_paid && (!gets_it || leaver || payout.needs_consent) {
+                        if !warnings.contains(&LOAN_PAYOUT_WAITS) {
+                            warnings.push(LOAN_PAYOUT_WAITS);
+                        }
+                        continue;
+                    }
+                    paid_out.push(payout.loan_id);
+                    facts.sources.push(payout_source(&payout));
+                    result.add(payout_line(&payout));
+                }
                 warnings.extend(result.warnings.iter().copied());
                 let leaves = leaves.remove(&employee.id).unwrap_or_default();
                 facts.sources.extend(leave_sources(&leaves, &result.lines));
@@ -2431,6 +2500,9 @@ pub(crate) async fn calculate_up_to(
         }
         if body.is_some() && month_read.unrecorded {
             warnings.push("NO_ATTENDANCE_RECORDED");
+        }
+        if !facts.formula_stops.is_empty() {
+            warnings.push(crate::item_rules::FORMULA_STOPPED);
         }
         // T-0169: never hide attendance nobody is charged for; HR decides before approval.
         if body.is_some() && facts.has_unpriced_attendance() {
@@ -2475,11 +2547,14 @@ pub(crate) async fn calculate_up_to(
         .await
         .map_err(query_failed("insert payslip"))?;
     }
+    if !run.is_trial {
+        loans::run_payout::hold(tx, run_id, &paid_out, run.wps_exported_at.is_some()).await?;
+    }
     crate::exclusions::store(tx, &run).await?;
     sqlx::query(
         "UPDATE payroll_runs SET status = 'CALCULATED', employee_count = $3, gross_total = $4, \
          deduction_total = $5, net_total = $6, employer_contribution_total = $7, warning_count = $8, \
-         needs_recalculation = false, calculated_at = now() WHERE tenant_id = $1 AND id = $2",
+         needs_recalculation = false, calculated_at = now(), item_rules = $9 WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
@@ -2489,15 +2564,48 @@ pub(crate) async fn calculate_up_to(
     .bind(net)
     .bind(employer)
     .bind(warned)
+    .bind(rules.as_json()?)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("update run totals"))?;
     load(tx, run_id).await?.ok_or_else(AppError::internal)
 }
 
-/// The records behind what the run holds of one person: each with its amount in the line of its code (T-0278).
+/// The warning of a payslip: an approved loan of his that is to be paid with a payroll run is not on this one.
+const LOAN_PAYOUT_WAITS: &str = "LOAN_PAYOUT_WAITS";
+
+/// The line of a loan paid out with the run, by the name its type has now.
+fn payout_line(payout: &loans::run_payout::Payout) -> PayLine {
+    PayLine {
+        name_ar: Some(format!("صرف {}", payout.name_ar)),
+        name_en: Some(format!("{} paid out", payout.name_en)),
+        ..calc::line(
+            loans::run_payout::LINE_CODE,
+            LineKind::Earning,
+            payout.amount,
+        )
+    }
+}
+
+fn payout_source(payout: &loans::run_payout::Payout) -> PayslipSource {
+    PayslipSource {
+        code: loans::run_payout::LINE_CODE.to_owned(),
+        record_kind: PayslipSourceKind::Loan,
+        record_id: payout.loan_id,
+        amount: Some(payout.amount),
+        loan_type: Some(PayslipLoanType {
+            kind: payout.kind,
+            name_ar: payout.name_ar.clone(),
+            name_en: payout.name_en.clone(),
+        }),
+    }
+}
+
+/// The records behind what the run holds of one person: each with its amount in the line of its code (T-0278). A loan with the
+/// name its type has now (q998-1).
 fn held_sources(
     loans: &loans::payroll::Held,
+    types: &HashMap<Uuid, LoanTypeRef>,
     penalties: &discipline::payroll::Held,
     damage: &custody::payroll::Held,
 ) -> Vec<PayslipSource> {
@@ -2512,7 +2620,16 @@ fn held_sources(
     let violations = penalties.violations.iter();
     let charges = damage.charges.iter();
     loans
-        .map(|(id, code, amount)| source(code, PayslipSourceKind::Loan, *id, *amount))
+        .map(|(id, code, amount)| PayslipSource {
+            loan_type: LoanKind::of_line_code(code)
+                .zip(types.get(id))
+                .map(|(kind, of)| PayslipLoanType {
+                    kind,
+                    name_ar: of.name_ar.clone(),
+                    name_en: of.name_en.clone(),
+                }),
+            ..source(code, PayslipSourceKind::Loan, *id, *amount)
+        })
         .chain(violations.map(|(id, code, amount)| {
             let kind = PayslipSourceKind::Violation;
             source(code, kind, *id, *amount)

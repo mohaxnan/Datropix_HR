@@ -2245,6 +2245,14 @@
 - An allowance somebody has is in nearly every open run, so switching it off is mostly refused: the question shows the months and "check again" in place of "turn off".
 - Text for screen readers beside a label inside one button loses its space in the name: use `aria-label`.
 
+## 2027-01-01 — T-0280 S3: formula field (branch `task/T-0280-s3-formula-editor-web`)
+- `payroll/formula/formulaModel.ts` mirrors `formula/read.rs`; its test is the table of `formula/tests.rs`. A new refusal on the server needs a case there and a text in `formula.problem`.
+- The box for typing stays one DOM node between two lists of chips, so moving the cursor never loses the focus. Chips are no buttons: the keyboard works in the box, the place is announced.
+- Brackets follow the direction of the page, names and numbers are isolated. A sentence of the server gets its Latin names isolated (`withLatinApart`).
+- A list inside a dialog stays out of a portal, or the wheel does not scroll it.
+- `float-start` becomes a physical property in the built CSS and fails `check-built-css`.
+- A fresh worktree needs `npm run tokens` once before `vite`.
+
 ## 2027-01-01 — T-0279 S4: types of loan (branch `task/T-0279-s4-loan-types-web`)
 - The name of a loan comes from `useLoanTypeName()` (modules/loans), never from `kind.*` alone. A test server of a screen with a request needs `GET /v1/loan-types`.
 - `offered` of a type already counts the policy of the salary advance: never look at `stopped_at` to decide what can be asked for.
@@ -2259,6 +2267,13 @@
 - Nobody's items come from `/columns` (`items_nobody_has`); the page no longer reads the company's names.
 - Database tests without Docker: `initdb` and `pg_ctl` of Homebrew `postgresql@17` on a free port, `TEST_DATABASE_ADMIN_URL`.
 - Bank of a Saudi IBAN (S12): the server reads it, the page never does (it has only the masked number). Typed name first, then the one of the page's language, then the English one.
+
+## 2027-01-01 — T-0279 S5: a loan paid out in the run (branch `task/T-0279-s5-loan-payout`)
+- `payoutWayChange` (`loansModel.ts`) decides who may change the way and why not; `usePayoutRun` reads the run only with its right. The run of a loan is never guessed.
+- One column holds LOAN_PAYOUT lines of all types: `runItems` drops the name when the lines differ, the amount drawer names the type.
+- `seedRunPayouts` and `seedPaidPayout` give the demo its loans in a run; `setup({ prepare })` of `loanTestKit.tsx` gives a page test a run with loans.
+- i18next gives the key back when a text is missing and tsc says nothing: a test must read the words of a new section, and its absence checks must use a name that exists.
+- `first_month` of a loan is what was asked for and never changes. The month it really starts is `scheduleStart`; before a run has paid it no month holds (`startsAfterRun`).
 
 ## 2027-01-01 — T-0282: annual ticket policy, server and page (branch `task/T-0282-annual-ticket-policy`)
 - One version for the policy and its costs together; 0 = never saved. `pays` is null until somebody chose, so a cost can be saved first.

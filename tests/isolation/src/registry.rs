@@ -1110,6 +1110,18 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT g.tenant_id, g.id, 'DAYS_30' FROM g"
         ),
     },
+    // T-0280 S3a (0131): how a new pay group of a new legal entity works out an allowance.
+    TenantTable {
+        name: "public.payroll_item_settings",
+        insert: with_params!(
+            employee_cte!(),
+            ", g AS (INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) \
+                    SELECT l.tenant_id, l.id, left('Synthetic ' || p.marker, 100) FROM l, p \
+                    RETURNING tenant_id, id) \
+             INSERT INTO payroll_item_settings (tenant_id, pay_group_id, item_kind, item_code, calculation) \
+             SELECT g.tenant_id, g.id, 'ALLOWANCE', 'TRANSPORT', 'FIXED_AMOUNT' FROM g"
+        ),
+    },
     TenantTable {
         name: "public.payroll_salary_holds",
         insert: with_params!(
@@ -2931,6 +2943,13 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO payroll_calculation_settings (tenant_id, pay_group_id, day_basis) \
                     SELECT $2, $1::uuid, 'DAYS_30' WHERE $3::uuid IS NOT NULL",
     },
+    // T-0280 S3a: the setting of a pay item pointing at B's pay group.
+    FkProbe {
+        constraint: "public.payroll_item_settings.payroll_item_settings_pay_group_fk",
+        target: FkTarget::PayGroup,
+        statement: "INSERT INTO payroll_item_settings (tenant_id, pay_group_id, item_kind, item_code, calculation) \
+                    SELECT $2, $1::uuid, 'ALLOWANCE', 'TRANSPORT', 'FIXED_AMOUNT' WHERE $3::uuid IS NOT NULL",
+    },
     FkProbe {
         constraint: "public.payroll_runs.payroll_runs_created_by_fk",
         target: FkTarget::Membership,
@@ -3472,6 +3491,13 @@ pub const FK_PROBES: &[FkProbe] = &[
                     loan_type_id) \
                     SELECT $2, e.id, 'LOAN', 1000, 1, DATE '2027-01-01', $1::uuid FROM employees e \
                     WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.loans.loans_payout_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "UPDATE loans SET status = 'ACTIVE', decided_at = now(), payout_way = 'IN_RUN', \
+                    payout_run_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM loans WHERE tenant_id = $2 AND status = 'PENDING' ORDER BY id LIMIT 1)",
     },
     FkProbe {
         constraint: "public.loan_types.loan_types_created_by_fk",

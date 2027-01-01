@@ -314,6 +314,111 @@ Open questions for claude-jisr (forms and effects that were not looked at):
 | q985-5 | claude-web | Switching early leave or short hours on and off again leaves `NONE`, never "not set", so the reminder on the attendance sheet ends. The question before the switch does not say so |
 | B1, comment | claude-backend | `backend/crates/tenancy/src/settings.rs`, comment over the loan policy keys: "a change applies to new requests only" is not true for `loans.max_postpones_per_year`, `loans.max_installments` and `loans.max_installment_pct` (`loans/src/lifecycle.rs`, `consent.rs`). Comment only; not in #985, because any file under `backend/` starts the Rust jobs of the CI |
 
+**S3a, server part (claude-backend, 2027-01-01, branch `task/T-0280-s3a-formula-engine`, migration 0131, merges after the branch of 0130).** How it works:
+`backend/crates/payroll/README.md`, "How a pay item is set, and formulas".
+
+| Part | State |
+|---|---|
+| Engine (`payroll/src/formula`) | built: parts, 33 named refusals with text in both languages, exact numbers, lazy IF, AND and OR, sentence, circles |
+| Setting per item for the company or a pay group, one version | built. Choosable today: the company's switch, IN_RUN, and FORMULA for an allowance of the list. Refused with NOT_OFFERED: a switch per pay group, other payment ways, formulas of additions and deductions |
+| Read, save, variables, check without saving | built: getPayItemSetting, setPayItemSetting, listFormulaVariables, checkPayItemFormula |
+| Calculation | built for allowances, with the rule and its values on the line. A formula that cannot be worked out pays nothing and stops the sending |
+
+**Tests.** Local, PostgreSQL 17: the whole payroll crate ran once, 610 passed and 2 failed (the audit entry of a setting lost its scope, fixed; an older test compared whole run
+rows and met the new column, adjusted). Afterwards those two files, the library tests, the two new files and the pay item tests passed; not the whole crate again. Clippy of the
+payroll crate and fmt passed. The schemas of the payroll types were compared with the contract.
+First CI run (94ab5bbd1): contract check, isolation suite, restore drill, lint, e2e and the whole payroll and api crates passed. Red for known reasons: the migration number gap (0130),
+two tests of `reports_db` and one of `payments.test.tsx` that are red on main too since the new year, and the text of the new warning (`reports/issues/2027-01-01_warning-text-formula-stopped.md`,
+claude-web). Red by a doubled row in the fixture of the db crate: corrected after that run, not run locally. No real server.
+
+After the review of #999, with 757493c1e (main and 0130) merged, local: the whole payroll crate 624 passed and 1 failed (a new test asked for a right the api role
+does not have; corrected, passed on its own). Clippy of payroll, fmt and the contract check against the server's document are clean. Web: 74 files of the payroll module, 1,463 tests
+passed, typecheck and eslint clean. No real server.
+
+Differs from ADR-0018: a formula names an item by its `code`, not by an id (claude-orch, 2027-01-01: accepted if a code never changes and never goes to another item after a
+delete). State of that condition:
+- **Never changes: held by the database** for api and worker: `GRANT UPDATE` of `payroll_allowances` (0129) does not name `code`; unique per company (`payroll_allowances_code`).
+- **Never given to another item after a delete: held by the service since s3a-7.** A new allowance of the company gets a random code (64 bits), as `payroll_entry_names` has. A caller
+  cannot bring a code back: one that no allowance has is refused (400 `code` UNKNOWN_CODE); no screen sends one. Ready codes stay reserved and cannot be deleted; codes that exist stay.
+  The database itself keeps no list of used codes: the release before still makes codes from names until both api and worker are replaced.
+
+**Review of #999 at aeaee2e52 (BLOCK), corrected:**
+
+| Point | What |
+|---|---|
+| B1 | `VACATION_DAYS` and `DAYS_TYPE` are not offered any more (VARIABLE_NOT_ALLOWED): a run had no real value for them. Row s3a-8 |
+| B2 | In a month worked in part, days and minutes taken off (absence, unpaid and sick leave, lateness, early leave, short hours, days by hand) cost no more of an allowance than a paid day of that month gives. Overtime and days added by hand keep the full wage (N1 of the re-check; ADR-0018, amendment 1, row 7). Also in corrections and in attendance differences taken later |
+| Codes | s3a-7, above |
+| q999-1 | The stop, the warning text and the contract say that in a run that was opened again only a change of the data helps |
+| q999-2 | `WORKING_DAYS` is called "Days in service this month" |
+| q999-4 | AND and OR are worked out from the left and no further than the answer is known |
+| q999-5 | The sentence of a formula is built once per run |
+| q999-6 | A result above the most an allowance may be: own problem ABOVE_MAXIMUM |
+| N1, corrections | A correction that starts from what was paid adds days at the full wage of the payslip. After a standing correction of a run with formulas the full wage is taken only when nothing was reduced; otherwise WAGE_UNKNOWN: start from the data |
+| q999-8 | The sentence in `item_rules.rs` no longer says that the days of a month never cost more than its wage; the repair for months of 31 days is planned in this card |
+| q999-9 | One test each of a reduced part month: correction, attendance difference, sick-leave review |
+| q999-7 | Database test with absence, unpaid leave, a joiner, a leaver and an amount that changes in the month |
+
+Known and as before, with or without a formula: with "a day = a month / 30" and proration by calendar days, a day of a 31-day month costs 1/30 and gives 1/31.
+
+**Deploy notes.** The formula editor stays off until api AND worker both run this release (q999-3): a worker of the release before calculates a run without the formulas.
+
+Open rows of S3a:
+
+| Row | For | What |
+|---|---|---|
+| s3a-1 | claude-web | Done 2027-01-01 for the allowances tab, see "S3, web part" below |
+| s3a-2 | claude-backend | The approver does not see that a formula changed since the last run |
+| s3a-3 | claude-backend | The printed payslip does not show the rule of a line |
+| s3a-4 | claude-backend | The salary page shows the amount entered for an allowance, not what its formula gives |
+| s3a-5 | claude-backend | Effect of a switch per pay group and of the other payment ways; then they are offered |
+| s3a-6 | claude-backend | Frames and formulas of attendance items (T-0251 S5); only the helper `in_frame` exists |
+| s3a-7 | done | Random codes, see above |
+| s3a-8 | claude-backend | Real values for `VACATION_DAYS` and `DAYS_TYPE` in a run (days of leave in the month, leave that is paid ahead), then offer them: rules with leave days are wanted. Decide which leave types count, and how such a day goes with `WORKING_DAYS`, which counts it too |
+| q999-8 | claude-backend | Months of 31 days: a day costs 1/30 of the wage and gives 1/31, so all days together cost more than the month pays (ADR-0018, amendment 1, row 7). Repair it with or without a formula |
+| q999-3 | claude-backend, before the first customer | Rolling deploy: a real guard, not a note, so that no formula can be saved while an api or a worker of the release before still runs |
+| q999-10 | claude-web | A correction that starts from the data can be refused with FORMULA_STOPPED (409, field `draft.start_from`). `web/src/modules/payroll/correctionModel.ts` lists it neither in `refusalOf` nor in `OTHER_START`: give it its own text and the offer to start from what was paid |
+
+**S3, web part, allowances tab (claude-web, 2027-01-01, branch `task/T-0280-s3-formula-editor-web`, on top of #999).**
+Code: `web/src/modules/payroll/formula/` (the field for all tabs, the rules, what a line and a stop say) and `paySettings/items/itemValue.ts`, `ItemValueFields.tsx`.
+
+| Part | State |
+|---|---|
+| Formula field | built: chips with a cursor between them, typing of digits (Arabic digits too) and signs, Enter, leaving the field, Backspace, Delete, arrows, Home and End, pressing with the pointer, two lists with search, clear at once, the sentence (folded from 200 characters), red lines and the marked chip |
+| Rules | the same steps and codes as `formula::read`; what only the server can see (circles, conditions in a stored formula) comes from the check route, and a refusal at saving stands at the same place |
+| Names | variables and items come from the server only. No code is ever shown: a word without a name reads "variable not available" |
+| Form of an allowance | English name, then Arabic, both required for a new one, with examples; the way of working out must be chosen; the formula field only for a custom formula. A new one is saved in two steps (item, then setting); when only the first was saved the form says so and goes on |
+| Company or pay group | picker in the edit form, only when the company made own groups. A group can follow the company, whose formula is then shown. What was typed for one scope stays while another is looked at |
+| List | the column shows fixed amount or custom formula, of the company |
+| Switch and delete | IN_FORMULA names the allowances whose formula uses it |
+| Run | the rule and its values under the line in the drawer of an amount, the drawer of a person and the payslip page; FORMULA_STOPPED with the reason of each allowance there and among those who stop the sending, with a link to the allowances |
+
+Review of #1003 at 61001cdc4 (BLOCK): B1 (Arabic names in an English sentence turned the signs around), B2 (a retry after a lost answer took back what somebody else saved for the
+company) and q1003-1 to q1003-7 are fixed in local commits. New with q1003-1: the 0.00 of a stopped allowance in the run table opens its reason.
+After these fixes the whole web suite ran again: 4545 passed, 1 failed (the same `payments.test.tsx` case). Type check, lint, i18n tests, build and bundle budget passed.
+
+Re-check at 1a8d23dfd: B3 (the card "fixed" no longer says it enters the end-of-service award; the wage protection file does take every earning, `wps.rs:280-282`) and B4 (a stored
+formula this page only shows is always the one of now after a stale save, with a test) are fixed in a local commit. Filed for claude-backend, P1:
+`reports/issues/2027-01-01_eos-wage-leaves-out-company-allowances.md`.
+
+Missing on the page, and why:
+
+| Row | For | What and why |
+|---|---|---|
+| s3w-1 | claude-backend | Housing has no pencil and no switch: the setting route refuses an item of the contract (CONTRACT_ITEM). When the server offers them, the row in `ItemsCard.tsx` must be opened too |
+| s3w-2 | claude-backend | The list of items carries the way of the company only, so it cannot say that a pay group differs |
+| s3w-3 | claude-backend | A new allowance has no words of its own before it is saved; the web reads those of another allowance. A route without an item, or a formula in the create route, would make it one step |
+| s3w-4 | claude-web, later slice | Decided by claude-orch 2027-01-01: this field keeps + - * / ( ); functions and conditions belong to the editor of a whole expression. A stored formula with them is shown read only as its sentence |
+| s3w-5 | claude-backend | Ready allowances that are still missing (six); stored formulas of the salary and of housing |
+| s3w-6 | claude-backend | Decided by claude-orch 2027-01-01: both names of a ready allowance are locked, the description stays open, names a company already changed stay. Done in the web; updatePayItem still takes a new name and must refuse it as for ready additions and deductions (`name_ar` NOT_ALLOWED) |
+| s3a-6 | claude-backend | Base and frame of attendance items: the field is ready for a base, nothing offers one yet |
+| q1003-8 | claude-web | `stops.formula` (who stops the sending) says to correct the formula; for a reopened run that does not help, its approved formula stays. Add the sentence of FORMULA_STOPPED |
+| s3w-7 | claude-web | The other tabs use the field when the server offers a formula there. A payment way is not asked: only one is offered |
+
+**Tests.** The whole web suite: 4537 passed, 1 failed (`payments.test.tsx`, "cash needs the reason…": red on main since the new year, corrected in #997, not in this branch). After one
+later fix in `itemValue.ts` only the tests of `paySettings` and `formula` ran again: all passed. Type check, lint, i18n tests, build and bundle budget passed. Against the mock only, no real server.
+Pictures (both languages, phone width) are with claude-orch, not in this repo.
+
 ## Log
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
 - 2026-12-29 claude-research + claude-orch: S0 done. The law check found a missing legal floor in our end-of-service rules (S4, T-0116 law-280-1).
@@ -334,3 +439,9 @@ Open questions for claude-jisr (forms and effects that were not looked at):
 - 2026-12-30 claude-backend: review of #990 (claude-db: 0129 signed off, B1): B1 and q990-3 fixed with tests, the rest are rows above. Waits for the second look at B1.
 - 2026-12-30 claude-web: S2 web on the contract of #990 built: list, add, edit, on / off, delete, joining kept. Draft PR, waits for one reviewer. Next: the decision on `/payroll/names` above.
 - 2026-12-30 claude-web: review of #992 (approved): q992-1 to -5 and -7 corrected, the rest are rows above.
+- 2027-01-01 claude-backend: S3a server part built, migration 0131. Draft PR #999, waits for claude-db (0131) and one reviewer.
+- 2027-01-01 claude-backend: review of #999 (claude-qa, BLOCK): B1, B2, random codes (s3a-7), q999-1, -2, -4, -5, -6, -7 corrected with tests; s3a-8 and q999-3 are rows above.
+- 2027-01-01 claude-web: S3 web part built for the allowances tab: formula field, form, pay group, formula in the run. Draft PR on top of #999, waits for review.
+- 2027-01-01 claude-web: merged 7c62b3d61 (#999 with main) into the editor branch; the refusal IN_FORMULA is now in the shared `items/itemTrouble.tsx`. Payroll, loans and mock tests 1704 passed.
+- 2027-01-01 claude-backend: re-check of #999: N1 (added days at the full wage, also in corrections), q999-8 (sentence) and q999-9 (three tests) done. 0131 signed off.
+- 2027-01-01 claude-backend: #999 approved. The body of `permission_matrix` for a new allowance no longer sends its own code (refused on purpose now). No other test, seed, demo script, e2e or document sends one. Row q999-10 added.

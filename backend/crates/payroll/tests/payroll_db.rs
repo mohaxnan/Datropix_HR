@@ -2145,6 +2145,24 @@ async fn component_names_come_with_one_payslip_and_for_a_report() {
     let w = world().await;
     let module = &w.module;
     let hr = caller(&w.hr);
+    // Two allowances with codes typed by hand in an older release.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for (code, name_ar, name_en) in [
+        ("PHONE", "بدل الجوال", "Mobile allowance"),
+        ("FOOD", "بدل طعام", "Food allowance"),
+    ] {
+        sqlx::query(
+            "INSERT INTO payroll_allowances (tenant_id, code, name_ar, name_en) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(code)
+        .bind(name_ar)
+        .bind(name_en)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
     for (employee, code, name_ar, name_en, from) in [
         (w.saudi, "PHONE", "بدل الجوال", "Mobile allowance", 2025),
         (w.expat, "PHONE", "بدل جوال", "Phone allowance", 2026),

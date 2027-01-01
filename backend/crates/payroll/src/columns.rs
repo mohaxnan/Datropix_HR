@@ -519,6 +519,7 @@ mod tests {
                     overtime: None,
                     correction: None,
                     of_code: None,
+                    formula: None,
                 })
                 .collect(),
             facts: PayslipFacts {
@@ -537,6 +538,7 @@ mod tests {
                 carried_forward: Vec::new(),
                 sources: Vec::new(),
                 component_names: Vec::new(),
+                formula_stops: Vec::new(),
                 insurable_wage: None,
                 words: 1,
             },
@@ -608,6 +610,7 @@ mod tests {
                 Addition,
             ),
             ("CORRECTION_ADDED", Earning, false, &none, Addition),
+            ("LOAN_PAYOUT", Earning, false, &components, Addition),
             ("DISCIPLINARY_REFUND", Earning, false, &none, Addition),
             ("NAME_X", Earning, true, &components, Addition),
             ("TRANSPORT", Deduction, true, &components, Taken),

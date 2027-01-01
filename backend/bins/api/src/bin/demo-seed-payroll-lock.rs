@@ -207,7 +207,8 @@ async fn seed(
         Arc::new(SystemClock),
         Arc::new(leave::calendar::LeaveCalendar),
         None,
-    );
+    )
+    .with_leavers(Arc::new(eos::leavers::KnownLeavers));
     let today = module.today();
     let this_month = today
         .with_day(1)

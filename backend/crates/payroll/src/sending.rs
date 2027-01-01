@@ -4,7 +4,8 @@
 //! - CONSENT_MISSING: an amount typed as "overpaid in an earlier month" has no date of written consent (Art. 92);
 //! - CONTRACT_ENDED: his last contract ended before the month and he still works. Work that goes on is a renewed
 //!   contract and the wage is due (Art. 55), so leaving him out without pay is never right: HR records the renewal or
-//!   his last day. For non-Saudis Art. 37 applies too; HR decides.
+//!   his last day. For non-Saudis Art. 37 applies too; HR decides;
+//! - FORMULA_STOPPED: the formula of an allowance cannot be worked out for him (T-0280), so he would not get it.
 //!
 //! [`of_run`] shows them with names and amounts; sending answers 409 with the codes. A run that was sent
 //! before this rule is locked as it was approved: its payslips carry no `deduction_limit`.
@@ -21,6 +22,7 @@ use uuid::Uuid;
 use crate::calc::{LineKind, WORK_DAYS_DEDUCTED};
 use crate::deduction_limit::{PayslipDeductionLimit, allowances, decision_dates};
 use crate::group_rights::{GroupRight, on_run};
+use crate::item_rules::FormulaStop;
 use crate::payslips::{Payslip, payslips_of};
 use crate::runs::{
     EntryKind, PRIOR_OVERPAYMENT, PayrollRun, RunEntry, RunStatus, entries_of, load,
@@ -44,6 +46,10 @@ pub enum PayrollSendingStopCode {
     /// His contract ended before the month and he still works, so no pay is calculated (Art. 55). Record the renewal
     /// (without an end date, or a new contract) or his last day.
     ContractEnded,
+    /// The formula of an allowance cannot be worked out for him, or gives less than zero (T-0280): `formula_stops` says which
+    /// and why. Change the formula or his data, and calculate again. A run that was opened again after it was locked keeps the
+    /// formulas it was approved with: there only a change of his data helps.
+    FormulaStopped,
 }
 
 impl PayrollSendingStopCode {
@@ -52,6 +58,7 @@ impl PayrollSendingStopCode {
             PayrollSendingStopCode::DeductionsOverHalf => "DEDUCTIONS_OVER_HALF",
             PayrollSendingStopCode::ConsentMissing => "CONSENT_MISSING",
             PayrollSendingStopCode::ContractEnded => "CONTRACT_ENDED",
+            PayrollSendingStopCode::FormulaStopped => crate::item_rules::FORMULA_STOPPED,
         }
     }
 }
@@ -102,6 +109,9 @@ pub struct PayrollSendingStop {
     /// CONTRACT_ENDED: he is not a Saudi, so Art. 37 applies (the contract is written and has an end date); what it
     /// means here is HR's decision.
     pub article_37: bool,
+    /// FORMULA_STOPPED: the allowances and why. Sent only then.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub formula_stops: Vec<FormulaStop>,
 }
 
 /// Somebody from whom a run takes more than half of the wage due, because a recorded court decision allows it.
@@ -143,6 +153,7 @@ pub(crate) struct Stop {
     entries: Vec<PayrollStopEntry>,
     contract_ended_on: Option<NaiveDate>,
     pub article_37: bool,
+    formula_stops: Vec<FormulaStop>,
 }
 
 impl Stop {
@@ -156,6 +167,7 @@ impl Stop {
             entries: Vec::new(),
             contract_ended_on: None,
             article_37: false,
+            formula_stops: Vec::new(),
         }
     }
 }
@@ -213,6 +225,7 @@ pub async fn of_run(
                 entries: stop.entries,
                 contract_ended_on: stop.contract_ended_on.map(CivilDate::from_naive),
                 article_37: stop.article_37,
+                formula_stops: stop.formula_stops,
             })
         })
         .collect::<Result<Vec<_>, AppError>>()?;
@@ -297,6 +310,12 @@ pub(crate) async fn stops_of(
             }
             // Nothing is paid, so nothing is taken.
             continue;
+        }
+        if !payslip.facts.formula_stops.is_empty() {
+            stops.push(Stop {
+                formula_stops: payslip.facts.formula_stops.clone(),
+                ..Stop::new(payslip, PayrollSendingStopCode::FormulaStopped)
+            });
         }
         let mine = by_person.get(&id).map_or(&[][..], Vec::as_slice);
         let decision = decisions.get(&id);

@@ -38,7 +38,16 @@ Loans and salary advances of employees.
   what `load` / `list` show. Read `Loan.disbursement`, not the columns, to show the record. Amount and schedule never move (T-0196).
 - **Types** (T-0279 S4, `types`, table `loan_types`): the company's own, each following one `LoanKind` for good. Every rule in the
   code asks for the kind, never for the name or the id. Every loan has its type (`loan_type_id`, NOT NULL); a loan written without
-  one gets the ready type of its kind from a trigger. The payout ways of a type are stored and read by nothing until S5.
+  one gets the ready type of its kind from a trigger. A new loan starts with the default
+  payout way of its type; a later change of the type changes no loan.
+- **Paid out with the payroll run** (T-0279 S5, `run_payout`, migration 0132): `loans.payout_way` IN_RUN. `payout_run_id` is the one run
+  whose payslip carries the loan, so it is on one payslip at most. Each calculation asks `for_run` and says at its end with `hold`
+  which loans it really carries; the others are free for the next run. A sent run only keeps what it had. Delete and month skip call
+  `release`. The loan is paid when the payment of that salary is recorded (`paid`, called by `payroll::payments`) and runs from the first
+  open month after the run; the payment taken back (`unpaid`) makes it wait on the same payslip, refused once something was repaid.
+  By hand (`disburse`) and a correction are refused for it. Who leaves gets none, from the decided exit (also an approved resignation or contract end that HR has not confirmed) or the sent settlement on
+  (`run_payout::leaves`, `payroll::Leavers`): the settlement waits while an unpaid payslip carries
+  a loan, and turns the waiting ones to OUTSIDE.
 - **Cap** (`loans.max_wage_multiple`): times the full contract wage, or the basic wage when `loans.wage_basis` says so. The consent
   limit always counts the full wage.
 - **Before the payout** nothing is outstanding: the amount is `awaiting_payout_amount` / `awaiting_payout_total`.

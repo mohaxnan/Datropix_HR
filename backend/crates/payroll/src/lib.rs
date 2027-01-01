@@ -10,6 +10,7 @@
 //! - [`run_attendance`] — the attendance block of a run page (T-0149);
 //! - [`calc`] — the pure arithmetic of one employee's month (proration, absence, late rule, unpaid
 //!   leave, overtime Art. 107, one-off entries, GOSI);
+//! - [`formula`] — pay formulas as data: read, checked, worked out exactly, in words (ADR-0018, T-0280 S3a);
 //! - [`runs`] — the monthly run per legal entity: DRAFT → CALCULATED → REVIEWED (sent to the
 //!   approvals engine, request type `payroll_run`) → APPROVED (a human decision, applied by the job
 //!   in [`decision`]) → LOCKED (a manual human click). One-off entries live on the run;
@@ -24,6 +25,8 @@
 //! - [`columns`] — one column per named item of a run, adding up to its totals (T-0180);
 //! - [`payslips`] — payslips, run totals and the comparison with the previous month; the
 //!   employee's own payslips of LOCKED runs (T-0126) and the PDF download (HR: any payslip);
+//! - [`item_settings`] — what the company or one pay group sets for a pay item: switch, way of working out, formula (T-0280);
+//! - [`item_rules`] — the formulas a run is calculated with, and what they give for one person (T-0280);
 //! - `inputs` — is a calculated run still what loans, contracts, leave and punches say (T-0217);
 //! - `legal_limits` — hints where a deduction by hand is above a special limit of the law (T-0170);
 //! - [`corrections`] — the correction of one locked payslip: paid, right, difference; paid by the next
@@ -77,11 +80,14 @@ pub mod entry_history;
 pub mod entry_import;
 pub mod entry_names;
 pub mod exclusions;
+pub mod formula;
 pub mod gosi;
 pub mod group_rights;
 pub mod history;
 pub mod holds;
 mod inputs;
+pub mod item_rules;
+pub mod item_settings;
 mod legal_limits;
 pub mod month;
 pub mod month_order;
@@ -131,6 +137,7 @@ use attendance::{AbsenceCalendar, Attendance};
 use chrono::NaiveDate;
 use db::{Database, DbError, TenantTx};
 use kernel::{AppError, Clock, FieldError};
+pub use loans::Leavers;
 use secrets::Keyring;
 
 /// View payroll runs, payslips, comparisons, pay components and GOSI rates.
@@ -236,6 +243,8 @@ pub fn approval_type() -> BuiltinType {
 pub struct Payroll {
     pub attendance: Attendance,
     pub keyring: Option<Arc<Keyring>>,
+    /// Who is known to leave. Without it no run pays a loan out.
+    pub leavers: Option<Arc<dyn Leavers>>,
 }
 
 impl Payroll {
@@ -248,7 +257,14 @@ impl Payroll {
         Payroll {
             attendance: Attendance::new(database, clock, calendar),
             keyring,
+            leavers: None,
         }
+    }
+
+    /// With the port of the end of service: needed wherever a run is calculated.
+    pub fn with_leavers(mut self, leavers: Arc<dyn Leavers>) -> Self {
+        self.leavers = Some(leavers);
+        self
     }
 
     pub fn database(&self) -> &Database {

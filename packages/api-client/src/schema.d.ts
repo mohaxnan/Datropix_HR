@@ -3234,6 +3234,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/loans/{loan_id}/payout-way": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["changeLoanPayoutWay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/loans/{loan_id}/postpone": {
         parameters: {
             query?: never;
@@ -4503,13 +4519,95 @@ export interface paths {
          *     Off (`stopped: true`): offered nowhere, refused for a new entry (`code` / `name_ar` NAME_STOPPED) and for one
          *     more employee. An employee who has the allowance keeps it and is paid it until it is ended in his salary. It is
          *     refused while a run that was not sent has an amount of the item: 409 `stopped` IN_OPEN_RUN, with one more
-         *     detail for each such run (field `open_run:<run id>`, code = its month `YYYY-MM`).
+         *     detail for each such run (field `open_run:<run id>`, code = its month `YYYY-MM`). It is refused too while the
+         *     formula of another item names the allowance: 409 `stopped` IN_FORMULA (deletePayItem: `code` IN_FORMULA), with one
+         *     more detail for each (field `formula_of:<code of that item>`, code = COMPANY or the id of the pay group).
          *
          *     404 unknown item; 400 as createPayItem, and `name_ar` / `legal_basis` NOT_ALLOWED for a ready type of addition or
          *     deduction; 409 `code` CONTRACT_ITEM (changed in the contract) or NAME_JOINED, `expected_version`
          *     STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
          */
         patch: operations["updatePayItem"];
+        trace?: never;
+    };
+    "/v1/payroll/pay-items/{kind}/{code}/formula-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Looks at a formula without saving it: every problem with its place and its text in both languages, and the rule in
+         *     words, also for a formula that is not finished. Needs `payroll.component.manage`. 404 unknown item or pay group; 409
+         *     as listFormulaVariables.
+         */
+        post: operations["checkPayItemFormula"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/pay-items/{kind}/{code}/formula-variables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The variables and the allowances a formula of this item may use, and its largest size. Needs `payroll.run.read`. 404
+         *     unknown item; 409 `code` NO_FORMULA (additions and deductions: their amount is entered each time), CONTRACT_ITEM.
+         */
+        get: operations["listFormulaVariables"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/pay-items/{kind}/{code}/setting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description How the item is set for the company, or for one pay group (T-0280 S3a): switch, payment way, way of working out and
+         *     formula, one setting with one version. What the pay group does not state it takes from the company, and the company
+         *     from the built-in values: on, IN_RUN, FIXED_AMOUNT. `offered_...` and `may_switch` say what can be chosen here
+         *     today. Needs `payroll.run.read`. 404 unknown item or pay group.
+         */
+        get: operations["getPayItemSetting"];
+        /**
+         * @description Replaces what the company, or one pay group, states about the item. Needs `payroll.component.manage`.
+         *
+         *     With a formula an allowance pays everybody who has it what the formula gives; nobody gets it from the formula alone.
+         *     Calculated runs it reaches, not sent and never locked, get `needs_recalculation`; a run that was sent or ever locked
+         *     keeps the formulas it was calculated with. When the formula cannot be worked out for somebody, or gives less than
+         *     zero, he gets no line of it, his payslip has the warning FORMULA_STOPPED, and the run cannot be sent.
+         *
+         *     The switch is the company's and the same as `stopped` of updatePayItem, with its refusals; it raises this version
+         *     too.
+         *
+         *     404 unknown item or pay group. 400 `enabled` REQUIRED (company) or NOT_OFFERED (pay group); `payment_way`,
+         *     `calculation` NOT_OFFERED; `formula` REQUIRED or NOT_ALLOWED. 400 `formula` or `formula.<place of the part, from 0>`
+         *     with a code of FormulaProblemCode; for CIRCLE also `circle:<code>` for each item of it, and `pay_group:<id>` when it
+         *     would arise in a pay group that follows the company. 409 `code` CONTRACT_ITEM or NAME_JOINED, `expected_version`
+         *     STALE_VERSION, `stopped` IN_OPEN_RUN or IN_FORMULA (see updatePayItem). Audited.
+         */
+        put: operations["setPayItemSetting"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/payroll/payslip-corrections": {
@@ -10312,6 +10410,11 @@ export interface components {
         AttendanceRates: {
             /**
              * Format: int64
+             * @description Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is less than `monthly_wage`: in a month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280). Not sent otherwise.
+             */
+            days_wage?: number | null;
+            /**
+             * Format: int64
              * @description Halalas.
              */
             monthly_basic: number;
@@ -13356,6 +13459,11 @@ export interface components {
         Employment: {
             /** @description Only for a month worked in part with the proration DAYS_BEFORE_JOINING (T-0278 S7): the month as 30 days. Not sent otherwise. */
             days_of_thirty?: components["schemas"]["DaysOfThirty"] | null;
+            /**
+             * Format: int64
+             * @description Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is less than `monthly_wage`: in a month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280). Not sent otherwise.
+             */
+            days_wage?: number | null;
             /** @description First day of the month inside the employment. */
             first_day: components["schemas"]["CivilDate"];
             /** @description Last day of the month inside the employment. */
@@ -14074,7 +14182,7 @@ export interface components {
              * @description Send it back with every change (409 STALE_VERSION when another change came first).
              */
             version: number;
-            /** @description NO_CONTRACT, MONTHLY_PAY_ASSUMED, JOB_SEARCH_DAY, NOTICE_PAY_OWED, NOTICE_OWED_BY_EMPLOYEE, RELEASED_BY_CONSENT, NOTICE_AND_COMPENSATION_BOTH, OBJECTION_DATE_MISSING, CONSENT_DATE_MISSING, ART87_CASE_MISSING, PAYMENT_OVERDUE, ONLY_ADMIN (more may come: show an unknown code as it is). */
+            /** @description NO_CONTRACT, MONTHLY_PAY_ASSUMED, JOB_SEARCH_DAY, NOTICE_PAY_OWED, NOTICE_OWED_BY_EMPLOYEE, RELEASED_BY_CONSENT, NOTICE_AND_COMPENSATION_BOTH, OBJECTION_DATE_MISSING, CONSENT_DATE_MISSING, ART87_CASE_MISSING, PAYMENT_OVERDUE, ONLY_ADMIN, LOAN_PAYOUT_IN_PAYROLL (the case is confirmed, and a payroll run that was sent or locked, or whose bank file was exported, pays him a loan: send the run back, or record the payment of that salary, before his settlement is sent) (more may come: show an unknown code as it is). */
             warnings: string[];
             /** @description Art. 79 bis: the last day the worker may withdraw (unless accepted before). Null unless a resignation. */
             withdrawal_open_until: components["schemas"]["CivilDate"] | null;
@@ -14564,6 +14672,151 @@ export interface components {
         };
         /** @enum {string} */
         FormStatus: "DRAFT" | "PUBLISHED";
+        FormulaCheck: {
+            /** @description In the order of the parts. */
+            problems: components["schemas"]["FormulaProblem"][];
+            /** @description What stands there, in words; also for a formula that is not valid. */
+            sentence: components["schemas"]["FormulaSentence"];
+            /** @description It can be saved: `problems` is empty. */
+            valid: boolean;
+        };
+        /** @description A formula to look at without saving it. */
+        FormulaCheckInput: {
+            parts: components["schemas"]["FormulaPart"][];
+            /**
+             * Format: uuid
+             * @description For which pay group; null or left out: the company. A circle is looked for there.
+             */
+            pay_group_id?: string | null;
+        };
+        /**
+         * @description IF(condition, then, otherwise): only the branch it takes is worked out. AND and OR are worked out from the left, and no
+         *     further than the answer is known. ROUND, ROUNDDOWN and ROUNDUP take a number and,
+         *     when wanted, the decimals. MOD(number, divisor). SQRT to 12 decimals.
+         * @enum {string}
+         */
+        FormulaFunction: "IF" | "AND" | "OR" | "NOT" | "MIN" | "MAX" | "ROUND" | "ROUNDDOWN" | "ROUNDUP" | "FLOOR" | "CEIL" | "ABS" | "MOD" | "SQRT";
+        /** @description An allowance a formula may use. */
+        FormulaItem: {
+            /** @description `code` of a part ITEM. */
+            code: string;
+            name_ar: string;
+            name_en: string;
+        };
+        /** @enum {string} */
+        FormulaOperator: "PLUS" | "MINUS" | "TIMES" | "DIVIDED_BY" | "EQUAL" | "LESS" | "LESS_OR_EQUAL" | "MORE" | "MORE_OR_EQUAL";
+        /**
+         * @description One part of a formula; a formula is the list of its parts in order. A variable, a text and a number are sent as texts, so
+         *     that an unknown one is refused with its place and a named error.
+         */
+        FormulaPart: {
+            code: string;
+            /** @enum {string} */
+            type: "ITEM";
+        } | {
+            key: string;
+            /** @enum {string} */
+            type: "VARIABLE";
+        } | {
+            /** @enum {string} */
+            type: "NUMBER";
+            value: string;
+        } | {
+            /** @enum {string} */
+            type: "TEXT";
+            value: string;
+        } | {
+            /** @enum {string} */
+            type: "BOOLEAN";
+            value: boolean;
+        } | {
+            name: components["schemas"]["FormulaOperator"];
+            /** @enum {string} */
+            type: "OPERATOR";
+        } | {
+            /** @enum {string} */
+            type: "OPEN";
+        } | {
+            /** @enum {string} */
+            type: "CLOSE";
+        } | {
+            /** @enum {string} */
+            type: "COMMA";
+        } | {
+            name: components["schemas"]["FormulaFunction"];
+            /** @enum {string} */
+            type: "FUNCTION";
+        };
+        /** @description One thing that is wrong with a formula. */
+        FormulaProblem: {
+            /** @description The part it is about, counted from 0. Null: the formula as a whole. */
+            at: number | null;
+            code: components["schemas"]["FormulaProblemCode"];
+            /** @description CIRCLE: the items of the circle, in the order they use each other. Otherwise empty. */
+            items: string[];
+            text_ar: string;
+            text_en: string;
+        };
+        /**
+         * @description Why a formula cannot be saved. The texts of each are in FormulaProblem.
+         * @enum {string}
+         */
+        FormulaProblemCode: "EMPTY" | "TOO_MANY_PARTS" | "TOO_DEEP" | "STARTS_WITH_OPERATOR" | "ENDS_WITH_OPERATOR" | "OPERATORS_TOGETHER" | "OPERATOR_AFTER_OPEN" | "OPERATOR_BEFORE_CLOSE" | "VALUE_MISSING" | "EMPTY_BRACKETS" | "OPERATOR_MISSING_BEFORE_OPEN" | "OPERATOR_MISSING_AFTER_CLOSE" | "OPERATOR_MISSING_BETWEEN_NUMBERS" | "OPERATOR_MISSING_BETWEEN_VALUES" | "CLOSE_WITHOUT_OPEN" | "OPEN_WITHOUT_CLOSE" | "DIVISION_BY_ZERO" | "INVALID_NUMBER" | "UNKNOWN_VARIABLE" | "VARIABLE_NOT_ALLOWED" | "UNKNOWN_ITEM" | "ITEM_OFF" | "UNKNOWN_TEXT" | "COMMA_OUTSIDE_FUNCTION" | "FUNCTION_WITHOUT_BRACKETS" | "WRONG_NUMBER_OF_VALUES" | "NUMBER_EXPECTED" | "CONDITION_EXPECTED" | "TEXT_ONLY_EQUALS" | "BRANCHES_DIFFER" | "INVALID_DECIMALS" | "RESULT_NOT_NUMBER" | "CIRCLE";
+        /** @description A formula as people read it, in both languages. */
+        FormulaSentence: {
+            ar: string;
+            en: string;
+        };
+        /** @description An allowance whose formula could not be worked out for this person. */
+        FormulaStop: {
+            code: string;
+            name_ar: string;
+            name_en: string;
+            problem: components["schemas"]["FormulaStopReason"];
+            /** @description The problem in words. */
+            text_ar: string;
+            text_en: string;
+        };
+        /**
+         * @description Why the line of one person is stopped: it is never paid as 0 in silence.
+         * @enum {string}
+         */
+        FormulaStopReason: "DIVIDED_BY_ZERO" | "BELOW_ZERO" | "ROOT_BELOW_ZERO" | "TOO_LARGE" | "ABOVE_MAXIMUM" | "VALUE_MISSING" | "USES_STOPPED_ITEM";
+        FormulaText: {
+            name_ar: string;
+            name_en: string;
+            /** @description `value` of a part TEXT. */
+            value: components["schemas"]["FormulaTextValue"];
+        };
+        /** @enum {string} */
+        FormulaTextValue: "WORKING" | "VACATION";
+        /** @description A variable a formula may use. */
+        FormulaVariable: {
+            /** @description `key` of a part VARIABLE. */
+            key: components["schemas"]["FormulaVariableKey"];
+            name_ar: string;
+            name_en: string;
+            /** @description The texts it can be compared with, by `=` only. Empty: it is a number. */
+            texts: components["schemas"]["FormulaText"][];
+        };
+        /**
+         * @description What the calculation itself knows about the month of one person. Which of them an item may use is in FormulaWords. Money
+         *     is in riyals. `DAYS_IN_MONTH` and `WORKING_DAYS` are what every fixed allowance of the month is divided by and
+         *     multiplied with, so `FIXED_AMOUNT / DAYS_IN_MONTH * WORKING_DAYS` pays what the allowance pays without a formula.
+         *     `WORKING_DAYS` are the days of the month in service, absent and leave days too. `VACATION_DAYS` and `DAYS_TYPE` are
+         *     offered to no item yet: a formula that names one is refused (VARIABLE_NOT_ALLOWED).
+         * @enum {string}
+         */
+        FormulaVariableKey: "DAYS_IN_MONTH" | "WORKING_DAYS" | "VACATION_DAYS" | "DAYS_TYPE" | "HOURS_IN_DAY" | "HOURS" | "DAYS" | "VALUE" | "MULTIPLIER" | "RATE" | "FIXED_AMOUNT" | "FULL_PACKAGE" | "BASIC_SALARY";
+        /** @description What a formula of this item may be made of. */
+        FormulaWords: {
+            /** @description The allowances in use, without the item itself: the amount entered for the employee is the variable `FIXED_AMOUNT`. */
+            items: components["schemas"]["FormulaItem"][];
+            /** @description Brackets inside each other, those of functions included. */
+            max_depth: number;
+            max_parts: number;
+            variables: components["schemas"]["FormulaVariable"][];
+        };
         /** @enum {string} */
         Gender: "MALE" | "FEMALE";
         /** @description One rate version. */
@@ -15400,6 +15653,12 @@ export interface components {
             /** @description The roles the person gets on acceptance, sorted. */
             role_codes: string[];
             state: components["schemas"]["InviteState"];
+        };
+        /** @description A formula with its rule in words. */
+        ItemFormula: {
+            parts: components["schemas"]["FormulaPart"][];
+            /** @description With the names the items have today. */
+            sentence: components["schemas"]["FormulaSentence"];
         };
         /**
          * @description How a payslip shows what somebody who joined inside the month is not paid for the days before (T-0278 S7).
@@ -16833,6 +17092,19 @@ export interface components {
              */
             line: number;
         };
+        /** @description How a line came about: the rule and the values used. */
+        LineFormula: {
+            sentence: components["schemas"]["FormulaSentence"];
+            /** @description Each value once, in the order of the formula. */
+            values: components["schemas"]["LineFormulaValue"][];
+        };
+        /** @description A value a formula was worked out with. */
+        LineFormulaValue: {
+            name_ar: string;
+            name_en: string;
+            /** @description Money in riyals, days, hours, or a word (WORKING). At most six decimals, for reading. */
+            value: string;
+        };
         /**
          * @description Kind of a payslip line.
          * @enum {string}
@@ -16887,6 +17159,18 @@ export interface components {
             note: string | null;
             /** @description Still to be repaid: paid-out ACTIVE loans only, 0 otherwise (T-0193). */
             outstanding: components["schemas"]["Money"];
+            /**
+             * Format: uuid
+             * @description Only with `payout_way` IN_RUN: the payroll run whose payslip pays it out. Without `disbursement` that salary is not paid yet. Null while no calculated run has it. Always sent.
+             */
+            payout_run_id?: string | null;
+            /** @description How it is paid out (T-0279 S5); changed with `changeLoanPayoutWay` until it is paid. Always sent. */
+            payout_way?: components["schemas"]["LoanPayoutWay"];
+            /**
+             * @description The ways its type allows now, and its own. OUTSIDE also for an employee who is known to leave, read by who may change
+             *     the way. Always sent.
+             */
+            payout_ways?: components["schemas"]["LoanPayoutWay"][];
             principal: components["schemas"]["Money"];
             /** @description Deducted by payroll or settled. */
             repaid: components["schemas"]["Money"];
@@ -17065,7 +17349,7 @@ export interface components {
             reference: string | null;
         };
         /** @enum {string} */
-        LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "DISBURSEMENT_CORRECTED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED" | "CHANGE_CLOSED" | "MONTH_SKIPPED" | "SKIP_UNDONE" | "AMOUNT_CHANGED";
+        LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "DISBURSEMENT_CORRECTED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED" | "CHANGE_CLOSED" | "MONTH_SKIPPED" | "SKIP_UNDONE" | "AMOUNT_CHANGED" | "PAYOUT_SET_IN_RUN" | "PAYOUT_SET_OUTSIDE" | "PAYOUT_UNDONE";
         /** @description A new loan or advance request. */
         LoanInput: {
             /** @description The employee agrees that his loans take more of his wage than the limit (stored with the time). Counts only when he sends the request himself: for somebody else it is not stored (T-0228). */
@@ -17184,12 +17468,18 @@ export interface components {
             reference: string | null;
         };
         /**
-         * @description How the money of a loan reaches the employee. IN_RUN: added to his next payroll run. OUTSIDE: by hand outside the
-         *     system, and recorded here. NO EFFECT YET (T-0279 S5): the ways of a type are stored and shown, and every loan, also
-         *     one of an IN_RUN type, is still paid by hand and waits for its recorded payment (disburseLoan).
+         * @description How the money of a loan reaches the employee. IN_RUN: with his next payroll run, as the addition LOAN_PAYOUT on that
+         *     payslip; it is no wage, and the loan is paid out when the payment of that salary is recorded (recordRunPayments).
+         *     OUTSIDE: by hand outside the system, and recorded with disburseLoan. Loans from before T-0279 S5 are OUTSIDE, whatever
+         *     their type says.
          * @enum {string}
          */
         LoanPayoutWay: "IN_RUN" | "OUTSIDE";
+        /** @description How the loan is paid out. */
+        LoanPayoutWayInput: {
+            /** @description One of the loan's `payout_ways`. */
+            payout_way: components["schemas"]["LoanPayoutWay"];
+        };
         /** @description What a loan request would be, without writing anything. */
         LoanPreview: {
             checks: components["schemas"]["EligibilityCheck"][];
@@ -17319,7 +17609,7 @@ export interface components {
         };
         /** @description A type of loan of the company (T-0279 S4). */
         LoanType: {
-            /** @description One of `payout_ways`. Stored only, no effect yet. */
+            /** @description One of `payout_ways`: how a new loan of this type is paid out, until somebody changes it on the loan. */
             default_payout: components["schemas"]["LoanPayoutWay"];
             /** @description Null: none. */
             description: string | null;
@@ -17336,7 +17626,7 @@ export interface components {
             name_en: string;
             /** @description A request with it is taken: it is not off, and not an ADVANCE while `loans.advance_enabled` is off. */
             offered: boolean;
-            /** @description The allowed ways, at least one: IN_RUN before OUTSIDE. Stored only, no effect yet. */
+            /** @description The allowed ways, at least one: IN_RUN before OUTSIDE. */
             payout_ways: components["schemas"]["LoanPayoutWay"][];
             /** @description Every company has it: it can be renamed and switched off, not deleted. */
             ready: boolean;
@@ -17357,7 +17647,7 @@ export interface components {
             name_ar: string;
             /** @description 1–100 characters. */
             name_en: string;
-            /** @description Left out: IN_RUN only. Stored only, no effect yet. */
+            /** @description Left out: IN_RUN only. */
             payout_ways?: components["schemas"]["LoanPayoutWay"][] | null;
         };
         /** @description The types of loan of the company. */
@@ -17381,7 +17671,7 @@ export interface components {
             name_ar?: string | null;
             /** @description 1–100 characters. */
             name_en?: string | null;
-            /** @description All the allowed ways, not only the new one. Stored only, no effect yet. */
+            /** @description All the allowed ways, not only the new one. No loan that was asked for before changes. */
             payout_ways?: components["schemas"]["LoanPayoutWay"][] | null;
             /** @description true: switch it off; false: use it again. */
             stopped?: boolean | null;
@@ -18890,7 +19180,8 @@ export interface components {
              *     another spelling), else a new one that no other name has. Sent: `^[A-Z][A-Z0-9_]{0,30}$`, not a
              *     code that the contract or the calculation writes itself (BASIC, ABSENCE, LATE,
              *     LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code` RESERVED_CODE. The code of an allowance with
-             *     another name than `name_ar`: 409 `code` CODE_HAS_OTHER_NAME (nothing is saved).
+             *     another name than `name_ar`: 409 `code` CODE_HAS_OTHER_NAME (nothing is saved). A code that no allowance of the
+             *     company's list has: 400 `code` UNKNOWN_CODE; a new allowance is sent without one.
              */
             code?: string | null;
             effective_from: components["schemas"]["CivilDate"];
@@ -19242,6 +19533,7 @@ export interface components {
         };
         /** @description One pay item of the company (T-0280 S2). */
         PayItem: {
+            /** @description For the company. A pay group may have its own: getPayItemSetting. */
             calculation: components["schemas"]["PayItemCalculation"];
             /** @description Its line code, unique within its kind; never changes, also when the name does. */
             code: string;
@@ -19280,10 +19572,11 @@ export interface components {
             version: number;
         };
         /**
-         * @description How the amount comes about. FIXED_AMOUNT: an amount entered per employee. More ways may be added.
+         * @description How the amount comes about. FIXED_AMOUNT: an amount entered per employee. FORMULA: a formula works it out for
+         *     everybody who has the item (getPayItemSetting). More ways may be added.
          * @enum {string}
          */
-        PayItemCalculation: "FIXED_AMOUNT";
+        PayItemCalculation: "FIXED_AMOUNT" | "FORMULA";
         /** @description A new pay item. */
         PayItemInput: {
             /** @description Up to 500 characters. */
@@ -19348,6 +19641,55 @@ export interface components {
          * @enum {string}
          */
         PayItemSection: "FIXED" | "REMAINING" | "VARIABLE";
+        /** @description The setting of a pay item for the company or for one pay group (T-0280 S3a). */
+        PayItemSetting: {
+            /** @description FORMULA: `formula` works the amount out. */
+            calculation: components["schemas"]["PayItemCalculation"];
+            /** @description Of `calculation` and `formula`. */
+            calculation_inherited: boolean;
+            code: string;
+            /** @description The item is in use. */
+            enabled: boolean;
+            /** @description Not stated here: a pay group follows the company, the company the built-in value. So for the next two. */
+            enabled_inherited: boolean;
+            formula: components["schemas"]["ItemFormula"] | null;
+            kind: components["schemas"]["PayItemKind"];
+            /** @description `enabled` can be changed here. Not for a pay group today: send null. */
+            may_switch: boolean;
+            /** @description As `offered_payment_ways`. */
+            offered_calculations: components["schemas"]["PayItemCalculation"][];
+            /** @description The ways that can be chosen; another one is refused (400 NOT_OFFERED). */
+            offered_payment_ways: components["schemas"]["PaymentWay"][];
+            /**
+             * Format: uuid
+             * @description Null: the company.
+             */
+            pay_group_id: string | null;
+            payment_way: components["schemas"]["PaymentWay"];
+            payment_way_inherited: boolean;
+            /**
+             * Format: int32
+             * @description Sent back as `expected_version`. 0: nothing is stated here yet.
+             */
+            version: number;
+        };
+        /**
+         * @description What the company or the pay group states from now on. It replaces what was stated: a value that is null or left out is
+         *     not stated.
+         */
+        PayItemSettingInput: {
+            calculation?: components["schemas"]["PayItemCalculation"] | null;
+            /** @description The company always says it (REQUIRED); a pay group cannot yet (NOT_OFFERED). */
+            enabled?: boolean | null;
+            /**
+             * Format: int32
+             * @description The `version` that was read.
+             */
+            expected_version: number;
+            /** @description Needed with FORMULA (REQUIRED), NOT_ALLOWED without it. At most 400 parts. */
+            formula?: components["schemas"]["FormulaPart"][] | null;
+            payment_way?: components["schemas"]["PaymentWay"] | null;
+        };
         /**
          * @description CONTRACT: part of every contract, read only here. READY: every company has it, never deleted; an allowance can be
          *     renamed, a type of addition or deduction not. COMPANY: added by the company.
@@ -19371,13 +19713,14 @@ export interface components {
              *     that month changed after its sheet was confirmed; its name carries the month, T-0149), GOSI_EMPLOYEE,
              *     GOSI_EMPLOYER, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED,
              *     CORRECTION_DEDUCTED (the difference of a corrected earlier payslip, one line per correction, T-0203),
-             *     SALARY_HELD (what a court hold keeps back, T-0244), or the
-             *     code of a one-off
+             *     SALARY_HELD (what a court hold keeps back, T-0244), LOAN_PAYOUT (a loan paid out with the run, one line per loan
+             *     with the name of its type; no wage, T-0279 S5), or the code of a one-off
              *     entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
              */
             code: string;
             /** @description Only with CORRECTION_ADDED and CORRECTION_DEDUCTED: whose difference this is (T-0203). Not sent for any other line. */
             correction?: components["schemas"]["CorrectedPayslip"] | null;
+            formula?: components["schemas"]["LineFormula"] | null;
             kind: components["schemas"]["LineKind"];
             /**
              * @description The free name of a one-off entry when the run was calculated (T-0180): it stays when the name
@@ -19428,6 +19771,12 @@ export interface components {
          * @enum {string}
          */
         PaymentMethod: "BANK_TRANSFER" | "NO_BANK_ACCOUNT";
+        /**
+         * @description How an addition, an allowance or a deduction reaches the employee. IN_RUN: with the salary, in the payroll run.
+         *     OUTSIDE_RUN: by hand, outside the run. BOTH: the one or the other, chosen each time. Today only IN_RUN can be chosen.
+         * @enum {string}
+         */
+        PaymentWay: "IN_RUN" | "OUTSIDE_RUN" | "BOTH";
         /** @enum {string} */
         PayoutMethod: "BANK_TRANSFER" | "CASH" | "CHEQUE";
         /** @description Somebody from whom a run takes more than half of the wage due, because a recorded court decision allows it. */
@@ -19928,6 +20277,11 @@ export interface components {
              * @description Loan and advance installments that are free for the next run.
              */
             loan_installments: number;
+            /**
+             * Format: int64
+             * @description Loans this run was to pay out; the next one does (T-0279 S5). Always sent.
+             */
+            loan_payouts?: number;
             /** @description `YYYY-MM` */
             month: string;
             /**
@@ -20022,11 +20376,17 @@ export interface components {
             employee: components["schemas"]["EmployeeRef"];
             /** @description DEDUCTIONS_OVER_HALF: the entries that can be split or moved. CONSENT_MISSING: those without a date. */
             entries: components["schemas"]["PayrollStopEntry"][];
+            /**
+             * @description FORMULA_STOPPED: the allowances whose formula cannot be worked out for him, and why (T-0280). Change the formula or
+             *     his data, and calculate again. A run that was opened again after it was locked keeps the formulas it was approved
+             *     with: there only a change of his data helps. Sent only then.
+             */
+            formula_stops?: components["schemas"]["FormulaStop"][];
             limit: components["schemas"]["Money"] | null;
             over_by: components["schemas"]["Money"] | null;
         };
         /** @enum {string} */
-        PayrollSendingStopCode: "DEDUCTIONS_OVER_HALF" | "CONSENT_MISSING" | "CONTRACT_ENDED";
+        PayrollSendingStopCode: "DEDUCTIONS_OVER_HALF" | "CONSENT_MISSING" | "CONTRACT_ENDED" | "FORMULA_STOPPED";
         /** @description Who stops a run from being sent, and from whom it takes more than half with a court decision. */
         PayrollSendingStops: {
             /** @description By employee code, in every status of the run, so whoever approves it sees them too. The number of the judgment is not here. Empty for a run sent before T-0229. */
@@ -20203,7 +20563,11 @@ export interface components {
              *     ATTENDANCE_DIFFERENCE_NOT_PAID (a difference was added to this salary, but its month was not paid from
              *     the sheet, so nothing was paid or taken for it: settle it by hand),
              *     CUSTODY_CHARGE_WAITS (a charge for a custody item is not taken: the employee was not told of it, or may still
-             *     object until the day in `facts.carried_forward`; nothing is deducted before, T-0154).
+             *     object until the day in `facts.carried_forward`; nothing is deducted before, T-0154),
+             *     LOAN_PAYOUT_WAITS (an approved loan that is to be paid with a payroll run is not on this payslip: he leaves (also an
+             *     exit case that is confirmed, a resignation that was approved, a decided end of his contract or a settlement that was sent), has no contract, his consent is missing or the salary is below zero. The next run tries again, T-0279 S5).
+             *     FORMULA_STOPPED (the formula of an allowance cannot be worked out for this employee: `facts.formula_stops` says
+             *     which and why; the run cannot be sent, T-0280).
              */
             warnings: string[];
             /**
@@ -20568,6 +20932,11 @@ export interface components {
             early_leave_minutes?: number;
             employment?: components["schemas"]["Employment"] | null;
             /**
+             * @description Allowances whose formula could not be worked out for this person (T-0280): they are not paid here, and the run
+             *     cannot be sent (FORMULA_STOPPED). Not sent when there are none, and for payslips calculated before.
+             */
+            formula_stops?: components["schemas"]["FormulaStop"][];
+            /**
              * Format: int64
              * @description The wage the social insurance shares were counted on, in halalas (T-0278 S10). Read `social_insurance` of the payslip
              *     instead. Not sent for payslips calculated before, and without GOSI terms.
@@ -20737,10 +21106,13 @@ export interface components {
             amount: number | null;
             /**
              * @description The code of the line: DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID, DISCIPLINARY_REFUND, LOAN_INSTALLMENT,
-             *     SALARY_ADVANCE, CUSTODY_DAMAGE, UNPAID_LEAVE, SICK_LEAVE_REDUCED.
+             *     ADVANCE_RECOVERY, LOAN_PAYOUT, CUSTODY_DAMAGE, UNPAID_LEAVE, SICK_LEAVE_REDUCED.
              */
             code: string;
-            /** @description Only with LOAN: which type of loan (T-0278 S10). Read from the line code, so also for payslips calculated before. */
+            /**
+             * @description Only with LOAN: the rule its type follows and the name the type had when the payslip was calculated (T-0279 S5); a
+             *     later rename never changes it. Payslips calculated before have the name of the rule, read from the line code.
+             */
             loan_type?: components["schemas"]["PayslipLoanType"] | null;
             /** Format: uuid */
             record_id: string;
@@ -23687,7 +24059,7 @@ export interface components {
              */
             payslip_id: string;
         };
-        /** @description Takes recorded payments back: the amounts are due again where they were and the history keeps both steps. It brings no money back. Refusals as in SalaryPaymentInput; 409 STALE also when nothing is recorded any more, 409 RECEIVED_BY_EMPLOYEE when he confirmed it himself, RECEIPT_RECORDED when a signed sheet must be taken back first. */
+        /** @description Takes recorded payments back: the amounts are due again where they were and the history keeps both steps. It brings no money back. Refusals as in SalaryPaymentInput; 409 STALE also when nothing is recorded any more, 409 RECEIVED_BY_EMPLOYEE when he confirmed it himself, RECEIPT_RECORDED when a signed sheet must be taken back first, LOAN_REPAID when a loan paid out with this salary is repaid already or a run that was sent or locked deducts from it. Any other loan on it waits for its payment again. */
         SalaryPaymentUndoInput: {
             /**
              * Format: uuid
@@ -24047,7 +24419,8 @@ export interface components {
             /** @description Monthly wage the award is based on (the rules' `wage_components` of the last contract). */
             wage_base: components["schemas"]["Money"];
             /**
-             * @description NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
+             * @description LOAN_PAYOUT_IN_PAYROLL (a salary that is not paid yet pays him a loan; blocks sending, T-0279 S5),
+             *     NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
              *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
              *     ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: see `GET /v1/payroll/open-differences?employee_id=`;
              *     they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),
@@ -34772,7 +35145,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Cancels an approved loan that was NOT paid out yet (stage AWAITING_PAYOUT); its installments become CANCELLED. Needs `loans.loan.manage`; never one's own loan. Audited. */
+            /** @description Cancels an approved loan that was NOT paid out yet (stage AWAITING_PAYOUT); its installments become CANCELLED. Needs `loans.loan.manage`; never one's own loan. 409 `status` IN_PAYROLL / BANK_FILE_EXPORTED as for changeLoanPayoutWay. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -35077,7 +35450,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Records that the approved loan was paid to the employee OUTSIDE the system (no money moves). Needs `loans.loan.disburse` on the employee; never on one's own loan. Once only (409 ALREADY_DISBURSED). 409 `consent` CONSENT_REQUIRED while the loan needs the employee's consent and has none (`consent_check`). Installments whose month passed shift by whole months; payroll deducts only paid-out loans. Audited, event `loan.disbursed`, notice LOAN_DISBURSED. */
+            /** @description Records that the approved loan was paid to the employee OUTSIDE the system (no money moves). Needs `loans.loan.disburse` on the employee; never on one's own loan. Once only (409 ALREADY_DISBURSED). 409 `status` PAID_IN_RUN when the loan is paid with the payroll run (`payout_way` IN_RUN). 409 `consent` CONSENT_REQUIRED while the loan needs the employee's consent and has none (`consent_check`). Installments whose month passed shift by whole months; payroll deducts only paid-out loans. Audited, event `loan.disbursed`, notice LOAN_DISBURSED. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -35112,7 +35485,42 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Corrects the date, method or reference of a recorded payout, with a reason. Needs `loans.loan.disburse` on the employee; never on one's own loan. The first entry stays in `disbursement.first_entry`; neither the amount nor the schedule changes. 409 NOT_DISBURSED / STALE; 400 as for the payout, or NOTHING_CHANGED. Audited; the employee is not notified. */
+            /** @description Corrects the date, method or reference of a recorded payout, with a reason. Needs `loans.loan.disburse` on the employee; never on one's own loan. The first entry stays in `disbursement.first_entry`; neither the amount nor the schedule changes. 409 NOT_DISBURSED / STALE / PAID_IN_RUN (paid with the salary: undo that payment instead); 400 as for the payout, or NOTHING_CHANGED. Audited; the employee is not notified. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Loan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    changeLoanPayoutWay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanPayoutWayInput"];
+            };
+        };
+        responses: {
+            /** @description The loan with the way it is paid out (T-0279): IN_RUN = with the employee's next payroll run, as an addition on that payslip; OUTSIDE = by hand, recorded with disburseLoan. Until it is paid. Needs `loans.loan.disburse` or `loans.loan.manage` on the employee; never one's own loan. The way it has already changes nothing. A run that is only calculated lets the loan go and asks for a new calculation. 400 `payout_way` NOT_ALLOWED (the type does not allow it; OUTSIDE is always allowed for an employee who is known to leave); 409 `status` NOT_AWAITING_PAYOUT / IN_PAYROLL (a run that was sent, approved or locked pays it) / BANK_FILE_EXPORTED (that run was reopened after its bank file was exported, so the bank may have paid it), `month` PAYROLL_BUSY (try again). Confirming an exit case of the employee or sending his settlement sets the way to OUTSIDE; while he leaves, no run pays a loan out. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -38130,6 +38538,156 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayItem"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    checkPayItemFormula: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `code` of the item. */
+                code: string;
+                /** @description `kind` of the item: a code is unique within its kind. */
+                kind: "ALLOWANCE" | "ADDITION" | "DEDUCTION";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FormulaCheckInput"];
+            };
+        };
+        responses: {
+            /** @description Every problem of the formula and the rule in words. Nothing is saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormulaCheck"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listFormulaVariables: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `code` of the item. */
+                code: string;
+                /** @description `kind` of the item: a code is unique within its kind. */
+                kind: "ALLOWANCE" | "ADDITION" | "DEDUCTION";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What a formula of this item may be made of. Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormulaWords"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPayItemSetting: {
+        parameters: {
+            query?: {
+                /** @description The setting of this pay group. Left out: the company's. */
+                pay_group_id?: string;
+            };
+            header?: never;
+            path: {
+                /** @description `code` of the item. */
+                code: string;
+                /** @description `kind` of the item: a code is unique within its kind. */
+                kind: "ALLOWANCE" | "ADDITION" | "DEDUCTION";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What is in force there, and which of it is inherited. Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayItemSetting"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setPayItemSetting: {
+        parameters: {
+            query?: {
+                /** @description The setting of this pay group. Left out: the company's. */
+                pay_group_id?: string;
+            };
+            header?: never;
+            path: {
+                /** @description `code` of the item. */
+                code: string;
+                /** @description `kind` of the item: a code is unique within its kind. */
+                kind: "ALLOWANCE" | "ADDITION" | "DEDUCTION";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayItemSettingInput"];
+            };
+        };
+        responses: {
+            /** @description What is in force now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayItemSetting"];
                 };
             };
             /** @description Any error, in the standard error format. */

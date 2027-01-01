@@ -640,6 +640,12 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(payroll_ticket_policy::set_ticket_cost))
         .routes(routes!(
+            payroll_pay_items::get_pay_item_setting,
+            payroll_pay_items::set_pay_item_setting
+        ))
+        .routes(routes!(payroll_pay_items::list_formula_variables))
+        .routes(routes!(payroll_pay_items::check_pay_item_formula))
+        .routes(routes!(
             payroll::preview_company_entry_name_join,
             payroll::join_company_entry_names
         ))
@@ -781,6 +787,7 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(loans::list_loans_missing_consent))
         .routes(routes!(loans::disburse_loan))
         .routes(routes!(loans::correct_loan_disbursement))
+        .routes(routes!(loans::change_loan_payout_way))
         .routes(routes!(loans::postpone_loan_installments))
         .routes(routes!(loans::skip_loan_month))
         .routes(routes!(loans::undo_skipped_loan_month))

@@ -7,6 +7,7 @@
 //!
 //! T-0154: a loan whose payment to the employee is not recorded owes nothing yet: it is not part
 //! of the balance and the settlement never deducts it (HR cancels it or records the payment).
+//! One that waits for a payroll run is then paid by hand or cancelled (T-0279 S5, [`crate::run_payout`]).
 //! Loans from before migration 0036 count as paid out, so every existing balance is unchanged.
 
 use db::TenantTx;
@@ -76,6 +77,7 @@ pub async fn settle_for_eos(
     employee_id: Uuid,
     eos_id: Uuid,
 ) -> Result<i64, AppError> {
+    crate::run_payout::by_hand_for_leaver(tx, employee_id).await?;
     let loans: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM loans WHERE tenant_id = $1 AND employee_id = $2 AND status = 'ACTIVE' \
          AND NOT (payout_required AND disbursed_on IS NULL) FOR UPDATE",

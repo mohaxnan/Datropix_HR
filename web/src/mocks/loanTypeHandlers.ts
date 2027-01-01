@@ -40,6 +40,12 @@ export function seedLoanTypes(db: LoansDb, loan: Loan | null): void {
 export const chosenType = (db: LoansDb, input: Pick<LoanInput, 'kind' | 'loan_type_id'>) =>
   db.types.find((type) => (input.loan_type_id ? type.names.id === input.loan_type_id : type.ready && type.kind === input.kind));
 
+/** The ways of a loan: those its type allows now, and its own. */
+export const waysOf = (db: LoansDb, loan: Loan): LoanPayoutWay[] => {
+  const allowed = db.types.find(({ names }) => names.id === loan.loan_type?.id)?.payout_ways ?? [];
+  return WAYS.filter((way) => allowed.includes(way) || way === (loan.payout_way ?? 'OUTSIDE'));
+};
+
 function refused(status: 400 | 404 | 409, ...details: Array<{ field: string; code: string }>) {
   const code = { 400: 'VALIDATION_FAILED', 404: 'NOT_FOUND', 409: 'CONFLICT' }[status];
   return HttpResponse.json({ error: { code, message: 'mock', request_id: 'mock-request', details } }, { status });

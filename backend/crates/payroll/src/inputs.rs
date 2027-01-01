@@ -340,10 +340,7 @@ fn reasons(old: &Payslip, new: &Payslip) -> Vec<&'static str> {
             days(&["UNPAID_LEAVE", crate::calc::SICK_LEAVE_REDUCED]),
             "LEAVE_CHANGED",
         ),
-        (
-            due(old, loans::payroll::is_line_code) != due(new, loans::payroll::is_line_code),
-            "LOAN_CHANGED",
-        ),
+        (due(old, is_loan) != due(new, is_loan), "LOAN_CHANGED"),
         (
             due(old, is_penalty) != due(new, is_penalty),
             "PENALTY_CHANGED",
@@ -435,6 +432,11 @@ pub(crate) fn is_penalty(code: &str) -> bool {
         || code == discipline::payroll::REFUND_LINE
 }
 
+/// An installment, or the loan itself paid out with the run.
+fn is_loan(code: &str) -> bool {
+    loans::payroll::is_line_code(code) || code == loans::run_payout::LINE_CODE
+}
+
 fn is_gosi(code: &str) -> bool {
     code == "GOSI_EMPLOYEE" || code == "GOSI_EMPLOYER"
 }
@@ -465,6 +467,8 @@ mod tests {
             housing: 250_000,
             other: 0,
             recurring: vec![],
+            by_formula: Default::default(),
+            days_wage: None,
             weekly_hours: 48,
             work_days_per_week: 6,
             absent_days: 1,
@@ -498,6 +502,7 @@ mod tests {
             first_day: CivilDate::from_ymd(2026, 11, 1).unwrap(),
             last_day: CivilDate::from_ymd(2026, 11, 30).unwrap(),
             monthly_wage: month.monthly_wage(),
+            days_wage: month.days_wage,
             days_of_thirty: month.days_of_thirty(),
         };
         Payslip {
@@ -530,6 +535,7 @@ mod tests {
                 deduction_limit: None,
                 sources: Vec::new(),
                 component_names: Vec::new(),
+                formula_stops: Vec::new(),
                 insurable_wage: None,
                 words: 1,
             },

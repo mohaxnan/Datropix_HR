@@ -9,6 +9,7 @@ import { CarriedForwardSection, DamageLineNote } from './CarriedForward';
 import { EntryList, type EntryListProps } from './EntryList';
 import { entriesOfLine, lineSource } from './lineSource';
 import { OvertimeRow } from './OvertimeExplanation';
+import { LineFormulaRow, WarningDetail } from './formula/LineFormula';
 import { PAYROLL_PATHS } from './paths';
 import { PaymentBlock } from './payments/PaymentBlock';
 import { isOpenRun } from './entryMonth';
@@ -182,7 +183,10 @@ export function PayWarnings({ payslip, open }: { payslip: Payslip; /** The run c
     <Section title={t('payslip.warnings')}>
       <ul className="list-disc ps-5 text-sm text-warning-fg">
         {payslip.warnings.map((warning) => (
-          <li key={warning}>{warningText(t, payslip, warning, open)}</li>
+          <li key={warning}>
+            {warningText(t, payslip, warning, open)}
+            <WarningDetail payslip={payslip} code={warning} />
+          </li>
         ))}
       </ul>
     </Section>
@@ -247,7 +251,7 @@ export function Lines({
           ) : null}
           {lines.map((line, index) => (
             <Fragment key={`${line.code}-${index}`}>
-              <tr className={line.overtime ? undefined : 'border-b border-border'}>
+              <tr className={line.overtime || line.formula ? undefined : 'border-b border-border'}>
                 <th scope="row" className="py-2 text-start font-normal wrap-anywhere">
                   {lineLabel(line)}{' '}
                   <span className="block text-xs text-muted-foreground">
@@ -267,6 +271,7 @@ export function Lines({
                 </td>
               </tr>
               <OvertimeRow line={line} columns={2} />
+              <LineFormulaRow line={line} columns={2} />
             </Fragment>
           ))}
         </tbody>

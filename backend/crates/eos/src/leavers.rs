@@ -1,0 +1,44 @@
+//! Who is known to leave, as payroll asks it (T-0279 S5): [`payroll::Leavers`]. Wired in every binary that calculates runs.
+
+use std::collections::HashSet;
+
+use db::TenantTx;
+use loans::MonthsFuture;
+use uuid::Uuid;
+
+use crate::query_failed;
+
+/// The port on this module's own tables.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct KnownLeavers;
+
+impl payroll::Leavers for KnownLeavers {
+    fn among<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employees: &'a [Uuid],
+    ) -> MonthsFuture<'a, HashSet<Uuid>> {
+        Box::pin(async move {
+            let ended = people::contract_reviews::exit_cases_of_ends(tx, employees).await?;
+            // A draft says something only when the exit itself is decided: by an approved resignation (the same rule as
+            // `resignations::approved_on_case`) or by a decision on the end of his contract. One HR opened itself does not.
+            let found: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT employee_id FROM exit_cases WHERE tenant_id = $1 AND employee_id = ANY($2) \
+                   AND status IN ('IN_PROGRESS', 'COMPLETED') \
+                 UNION SELECT c.employee_id FROM exit_cases c WHERE c.tenant_id = $1 AND c.employee_id = ANY($2) \
+                   AND c.status = 'DRAFT' AND (c.id = ANY($3) OR EXISTS (SELECT 1 FROM resignation_requests r \
+                     WHERE r.tenant_id = c.tenant_id AND r.employee_id = c.employee_id AND r.status = 'APPROVED' \
+                       AND (r.exit_case_id = c.id OR (r.case_problem = 'OPEN_CASE' AND c.created_at <= r.updated_at)))) \
+                 UNION SELECT employee_id FROM eos_settlements WHERE tenant_id = $1 AND employee_id = ANY($2) \
+                   AND status IN ('PENDING_APPROVAL', 'CONFIRMED')",
+            )
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(employees)
+            .bind(&ended)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(query_failed("read who leaves"))?;
+            Ok(found.into_iter().collect())
+        })
+    }
+}

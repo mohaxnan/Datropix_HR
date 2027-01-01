@@ -322,6 +322,9 @@ export function isBothLinesUnconfirmed(failure: Refusal): boolean {
   return failure.details.some((detail) => detail.code === 'NOTICE_AND_COMPENSATION_BOTH');
 }
 
+/** A salary that is not paid yet pays him a loan (409 `loans`, T-0279 S5): what he owes is not final. */
+export const isLoanPayoutInPayroll = (failure: Refusal): boolean => failure.details.some((detail) => detail.code === 'LOAN_PAYOUT_IN_PAYROLL');
+
 /** The settlement was sent or cancelled by somebody else meanwhile (409 `status: NOT_DRAFT`). */
 export function isNotDraft(failure: Refusal): boolean {
   return failure.details.some((detail) => detail.code === 'NOT_DRAFT');
