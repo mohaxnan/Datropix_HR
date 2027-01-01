@@ -64,6 +64,7 @@ async fn rule(w: &World, code: &str, scope: Option<Uuid>, formula: Option<&str>)
         expected_version: now.version,
         enabled: scope.is_none().then_some(now.enabled),
         payment_way: None,
+        default_payment_way: None,
         calculation: Some(if formula.is_some() {
             PayItemCalculation::Formula
         } else {

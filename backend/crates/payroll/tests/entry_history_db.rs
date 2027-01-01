@@ -161,8 +161,6 @@ fn deduction(employee_id: Uuid, name: &str, amount: i64, reason: Option<&str>) -
         idempotency_key: None,
         consent_on: None,
         reason: reason.map(str::to_owned),
-    }
-    payment_way: None,
         payment_way: None,
     }
 }

@@ -393,8 +393,6 @@ fn entry(
         idempotency_key: None,
         consent_on: None,
         reason: None,
-    }
-    payment_way: None,
         payment_way: None,
     }
 }
@@ -3462,10 +3460,15 @@ async fn names_are_remembered_and_suggested_per_kind() {
     );
 
     // Only who may enter: the officer reads runs, he does not manage them.
-    let denied =
-        payroll::entry_names::suggest(&w.module, &caller(&w.officer), EntryKind::Deduction, None, None)
-            .await
-            .unwrap_err();
+    let denied = payroll::entry_names::suggest(
+        &w.module,
+        &caller(&w.officer),
+        EntryKind::Deduction,
+        None,
+        None,
+    )
+    .await
+    .unwrap_err();
     assert_eq!(denied.code, ErrorCode::Forbidden);
     payroll::columns::run_columns(&w.module, &caller(&w.officer), run)
         .await
@@ -5532,8 +5535,6 @@ fn for_all(
         note: like.note,
         idempotency_key: key,
         reason: None,
-    }
-    payment_way: None,
         payment_way: None,
     }
 }

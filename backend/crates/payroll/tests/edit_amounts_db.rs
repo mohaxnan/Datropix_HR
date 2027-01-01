@@ -199,8 +199,6 @@ fn bonus(employee_id: Uuid, halalas: i64) -> RunEntryInput {
         idempotency_key: None,
         consent_on: None,
         reason: None,
-    }
-    payment_way: None,
         payment_way: None,
     }
 }
@@ -218,8 +216,6 @@ fn bulk_bonus(employee_ids: Vec<Uuid>, halalas: i64) -> RunEntriesInput {
         note: None,
         idempotency_key: None,
         reason: None,
-    }
-    payment_way: None,
         payment_way: None,
     }
 }
@@ -287,9 +283,10 @@ async fn every_entry_write_fails(
         assert_eq!(error.code, code, "{error:?}");
     }
     if code == ErrorCode::Forbidden {
-        let names = payroll::entry_names::suggest(module, &as_him, EntryKind::Addition, Some("مك"), None)
-            .await
-            .unwrap_err();
+        let names =
+            payroll::entry_names::suggest(module, &as_him, EntryKind::Addition, Some("مك"), None)
+                .await
+                .unwrap_err();
         assert_eq!(names.code, ErrorCode::Forbidden);
     }
 }

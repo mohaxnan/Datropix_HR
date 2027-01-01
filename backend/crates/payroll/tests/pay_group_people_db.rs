@@ -778,8 +778,6 @@ fn bonus(employee: Uuid) -> RunEntryInput {
         idempotency_key: None,
         consent_on: None,
         reason: None,
-    }
-    payment_way: None,
         payment_way: None,
     }
 }
