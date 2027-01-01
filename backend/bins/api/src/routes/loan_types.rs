@@ -2,7 +2,9 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use loans::types::{self, LoanType, LoanTypeInput, LoanTypeList, LoanTypePatch};
+use loans::types::{
+    self, LoanType, LoanTypeEntityInput, LoanTypeInput, LoanTypeList, LoanTypePatch,
+};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -11,9 +13,10 @@ use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
 use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
+use crate::routes::loan_policy::LoanScopeQuery;
 use crate::routes::loans::module;
 
-fn caller(state: &AppState, principal: access::Principal) -> access::Caller<'_> {
+pub(crate) fn caller(state: &AppState, principal: access::Principal) -> access::Caller<'_> {
     access::Caller {
         principal,
         access: state.access.as_ref(),
@@ -39,6 +42,7 @@ pub struct DeleteLoanTypeQuery {
     path = "/v1/loan-types",
     tag = "loans",
     operation_id = "listLoanTypes",
+    params(LoanScopeQuery),
     responses(
         (status = 200, description = "The types of loan of the company, the ones that are off too.", body = LoanTypeList),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
@@ -47,9 +51,12 @@ pub struct DeleteLoanTypeQuery {
 pub async fn list_loan_types(
     State(state): State<AppState>,
     Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<LoanScopeQuery>,
 ) -> Result<ApiJson<LoanTypeList>, ApiError> {
     let caller = caller(&state, principal);
-    Ok(ApiJson(types::list(&module(&state), &caller).await?))
+    Ok(ApiJson(
+        types::list(&module(&state), &caller, query.legal_entity_id).await?,
+    ))
 }
 
 #[utoipa::path(
@@ -129,4 +136,38 @@ pub async fn delete_loan_type(
     )
     .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct LoanTypeEntityPath {
+    pub loan_type_id: Uuid,
+    pub legal_entity_id: Uuid,
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/loan-types/{loan_type_id}/legal-entities/{legal_entity_id}",
+    tag = "loans",
+    operation_id = "setLegalEntityLoanType",
+    params(LoanTypeEntityPath),
+    request_body = LoanTypeEntityInput,
+    responses(
+        (status = 200, description = "The type as the legal entity has it after the change.", body = LoanType),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn set_legal_entity_loan_type(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LoanTypeEntityPath>,
+    ApiJson(input): ApiJson<LoanTypeEntityInput>,
+) -> Result<ApiJson<LoanType>, ApiError> {
+    let caller = caller(&state, principal);
+    let module = module(&state);
+    let (id, entity) = (path.loan_type_id, path.legal_entity_id);
+    Ok(ApiJson(
+        types::set_of_entity(&module, &caller, &meta, id, entity, &input).await?,
+    ))
 }

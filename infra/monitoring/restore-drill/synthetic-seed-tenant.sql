@@ -437,6 +437,13 @@ VALUES (:'tenant'::uuid, 'DEDUCTION', 'TRAFFIC_FINE', now());
 INSERT INTO payroll_ticket_policies (tenant_id, pays, includes_family, max_family_members, version)
 VALUES (:'tenant'::uuid, 'YEARLY', true, 3, 2);
 INSERT INTO payroll_ticket_costs (tenant_id, nationality, amount) VALUES (:'tenant'::uuid, 'EGY', 90000);
+-- T-0280 S4c (migration 0137): what a legal entity states of the loan policy and of a type of loan.
+INSERT INTO loan_entity_policies (tenant_id, legal_entity_id, max_wage_multiple)
+SELECT :'tenant'::uuid, id, 3 FROM legal_entities WHERE tenant_id = :'tenant'::uuid LIMIT 1;
+INSERT INTO loan_types (tenant_id, kind, name_ar, name_en) VALUES (:'tenant'::uuid, 'LOAN', 'سلفة فرع', 'Branch loan');
+INSERT INTO loan_type_entities (tenant_id, loan_type_id, legal_entity_id, stopped)
+SELECT :'tenant'::uuid, t.id, l.id, false FROM loan_types t, legal_entities l
+WHERE t.tenant_id = :'tenant'::uuid AND l.tenant_id = :'tenant'::uuid LIMIT 1;
 -- T-0180 (migration 0041): a remembered entry name.
 INSERT INTO payroll_entry_names (tenant_id, kind, name_ar, match_key)
 VALUES (:'tenant'::uuid, 'DEDUCTION', 'عجز تجريبي', 'عجز تجريبي');

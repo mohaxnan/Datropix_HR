@@ -2994,6 +2994,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/loan-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The part of the loan policy that a legal entity can have of its own (T-0280): the largest loan as a number of wages, the
+         *     wage that number counts, one open loan or several. With `legal_entity_id` the values its employees are checked with and
+         *     which of them follow the company; without it the company's, which are changed as the settings `loans.max_wage_multiple`,
+         *     `loans.wage_basis` and `loans.one_active`. Every other rule of the policy is the company's. Needs
+         *     `loans.loan.manage` (for the company, or for this legal entity), `platform.settings.read` or `platform.settings.update`.
+         *     404 unknown entity.
+         */
+        get: operations["getLoanPolicy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loan-policy/legal-entities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The legal entities whose loan settings the caller may read, for the picker (T-0280): all of them for who may read the
+         *     company's, else those he holds `loans.loan.manage` for. `may_change` says which he may change. 403 when there is none.
+         */
+        get: operations["listLoanPolicyEntities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loan-policy/legal-entities/{legal_entity_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description What one legal entity states of the loan policy (T-0280); what is null or left out follows the company. New requests of
+         *     its employees read it from the next moment on; a loan that was asked for keeps its terms, also when the employee moves to
+         *     another entity. Needs `loans.loan.manage`, for the company or for this legal entity, or `platform.settings.update`. 404
+         *     unknown entity; 400 `max_wage_multiple` OUT_OF_RANGE (1 to 25; "no limit" is only the company's); 409 `expected_version`
+         *     STALE_VERSION. Audited.
+         */
+        put: operations["setLegalEntityLoanPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/loan-types": {
         parameters: {
             query?: never;
@@ -3007,6 +3074,9 @@ export interface paths {
          *     `loans.loan.request_on_behalf`), see one (`loans.loan.read`) or read the loan settings; 403 for others.
          *     `may_change` says whether the caller may change them, as the loan policy: `loans.loan.manage` or
          *     `platform.settings.update`. Offer for a new request only what is `offered`.
+         *     With `legal_entity_id` (T-0280) as that legal entity has them: `of_entity` says what it states itself, and `may_change` is
+         *     about that; who asks for an employee sends his legal entity. Somebody who may not read the loan settings gets, without
+         *     it, the list of his own legal entity, and another one only when he may ask for or see loans of others. 404 unknown entity.
          */
         get: operations["listLoanTypes"];
         put?: never;
@@ -3049,6 +3119,31 @@ export interface paths {
          *     404 unknown type; 400 and 409 as createLoanType; 409 `expected_version` STALE_VERSION. Audited.
          */
         patch: operations["updateLoanType"];
+        trace?: never;
+    };
+    "/v1/loan-types/{loan_type_id}/legal-entities/{legal_entity_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description What one legal entity states of a type of loan (T-0280): on or off, and the ways of payout. What it states wins over the
+         *     company's type; what is null or left out follows it. All null: as if it was never edited. `stopped: false` keeps the
+         *     type in use in this entity also when the company's is off; an ADVANCE stays held back while `loans.advance_enabled` is
+         *     off. New requests of employees of the entity read it; no loan that was asked for changes. Needs `loans.loan.manage`, for
+         *     the company or for this legal entity, or `platform.settings.update`. 404 unknown type or entity; 400 `payout_ways`
+         *     REQUIRED (an empty list), `default_payout` NOT_ALLOWED (not one of the ways, or sent without them); 409
+         *     `expected_version` STALE_VERSION (`of_entity.version`, 0 when never edited). Audited.
+         */
+        put: operations["setLegalEntityLoanType"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/loans": {
@@ -17378,6 +17473,21 @@ export interface components {
             recorded_at: components["schemas"]["Timestamp"];
             reference: string | null;
         };
+        /** @description What the legal entity states from now on, all of it: a value that is null or left out follows the company. */
+        LoanEntityPolicyInput: {
+            /**
+             * Format: int32
+             * @description The `version` that was read.
+             */
+            expected_version: number;
+            /**
+             * Format: int32
+             * @description 1 to 25.
+             */
+            max_wage_multiple?: number | null;
+            one_active?: boolean | null;
+            wage_basis?: components["schemas"]["LoanWageBasis"] | null;
+        };
         /** @enum {string} */
         LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "DISBURSEMENT_CORRECTED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED" | "CHANGE_CLOSED" | "MONTH_SKIPPED" | "SKIP_UNDONE" | "AMOUNT_CHANGED" | "PAYOUT_SET_IN_RUN" | "PAYOUT_SET_OUTSIDE" | "PAYOUT_UNDONE";
         /** @description A new loan or advance request. */
@@ -17510,6 +17620,22 @@ export interface components {
             /** @description One of the loan's `payout_ways`. */
             payout_way: components["schemas"]["LoanPayoutWay"];
         };
+        /** @description A legal entity whose loan settings the caller may read. */
+        LoanPolicyEntity: {
+            /** @description It states something of its own, of the policy or of a type of loan. */
+            edited: boolean;
+            /** Format: uuid */
+            id: string;
+            may_change: boolean;
+            name_ar: string;
+            name_en: string;
+        };
+        LoanPolicyEntityList: {
+            /** @description By English name. */
+            items: components["schemas"]["LoanPolicyEntity"][];
+            /** @description The caller may read the company's own values too. */
+            reads_company: boolean;
+        };
         /** @description What a loan request would be, without writing anything. */
         LoanPreview: {
             checks: components["schemas"]["EligibilityCheck"][];
@@ -17545,6 +17671,32 @@ export interface components {
             principal: components["schemas"]["Money"];
             /** @description Deducted by payroll or settled. */
             repaid: components["schemas"]["Money"];
+        };
+        /** @description The loan policy as a request of this legal entity reads it, or the company's (T-0280). */
+        LoanScopePolicy: {
+            /**
+             * Format: uuid
+             * @description Null: the company.
+             */
+            legal_entity_id: string | null;
+            /**
+             * Format: int64
+             * @description The largest loan as a number of monthly wages, 1 to 25; 0 = no limit (only when the company has none).
+             */
+            max_wage_multiple: number;
+            /** @description The entity does not state it: it follows the company. False for the company. */
+            max_wage_multiple_inherited: boolean;
+            may_change: boolean;
+            /** @description No new loan while one is open. False: several at a time. */
+            one_active: boolean;
+            one_active_inherited: boolean;
+            /**
+             * Format: int32
+             * @description Sent back as `expected_version`; 0 = nobody edited this entity yet. Null for the company.
+             */
+            version: number | null;
+            wage_basis: components["schemas"]["LoanWageBasis"];
+            wage_basis_inherited: boolean;
         };
         /** @description A month of the schedule that takes 0 (T-0279): the payroll officer or the company skipped it, or it was postponed. */
         LoanSkippedMonth: {
@@ -17654,6 +17806,8 @@ export interface components {
             loan_count: number | null;
             name_ar: string;
             name_en: string;
+            /** @description The list of one legal entity: what of this answer is its own. Left out in the company's list. */
+            of_entity?: components["schemas"]["LoanTypeOfEntity"];
             /** @description A request with it is taken: it is not off, and not an ADVANCE while `loans.advance_enabled` is off. */
             offered: boolean;
             /** @description The allowed ways, at least one: IN_RUN before OUTSIDE. */
@@ -17666,6 +17820,18 @@ export interface components {
              * @description Sent back as `expected_version`.
              */
             version: number;
+        };
+        /** @description What the legal entity states of the type from now on, all of it: what is null or left out follows the company's type. */
+        LoanTypeEntityInput: {
+            default_payout?: components["schemas"]["LoanPayoutWay"] | null;
+            /**
+             * Format: int32
+             * @description The `of_entity.version` that was read.
+             */
+            expected_version: number;
+            payout_ways?: components["schemas"]["LoanPayoutWay"][] | null;
+            /** @description true: off in this entity; false: in use in it, also when the company's type is off. */
+            stopped?: boolean | null;
         };
         /** @description A new type of loan. */
         LoanTypeInput: {
@@ -17684,8 +17850,22 @@ export interface components {
         LoanTypeList: {
             /** @description The ready ones (LOAN, ADVANCE), then the company's, oldest first. */
             items: components["schemas"]["LoanType"][];
-            /** @description The caller may add, change and delete. */
+            /** @description The caller may add, change and delete; in the list of a legal entity: change what this entity states. */
             may_change: boolean;
+        };
+        /** @description What a legal entity states of a type of loan (T-0280). */
+        LoanTypeOfEntity: {
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `payout_ways` and `default_payout` follow the company's type. */
+            payout_inherited: boolean;
+            /** @description `stopped_at` follows the company's type. */
+            switch_inherited: boolean;
+            /**
+             * Format: int32
+             * @description Sent back as `expected_version` of a change for this entity; 0 = never edited.
+             */
+            version: number;
         };
         /** @description What changes; a field that is not sent stays as it is. */
         LoanTypePatch: {
@@ -17713,6 +17893,12 @@ export interface components {
             name_ar: string;
             name_en: string;
         };
+        /**
+         * @description The wage the largest loan is a number of. FULL_WAGE = basic + housing + other allowances of the contract; BASIC_WAGE =
+         *     the basic wage.
+         * @enum {string}
+         */
+        LoanWageBasis: "FULL_WAGE" | "BASIC_WAGE";
         /**
          * @description Inside or outside a fence; NOT_CHECKED for HR entry and imports.
          * @enum {string}
@@ -34963,9 +35149,108 @@ export interface operations {
             };
         };
     };
-    listLoanTypes: {
+    getLoanPolicy: {
+        parameters: {
+            query?: {
+                /** @description The legal entity. Left out: the company. */
+                legal_entity_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The policy of the legal entity, or of the company. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanScopePolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLoanPolicyEntities: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The legal entities whose loan settings the caller may read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanPolicyEntityList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setLegalEntityLoanPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                legal_entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanEntityPolicyInput"];
+            };
+        };
+        responses: {
+            /** @description The policy of the legal entity after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanScopePolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLoanTypes: {
+        parameters: {
+            query?: {
+                /** @description The legal entity. Left out: the company. */
+                legal_entity_id?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -35073,6 +35358,42 @@ export interface operations {
         };
         responses: {
             /** @description The type after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setLegalEntityLoanType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                legal_entity_id: string;
+                loan_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanTypeEntityInput"];
+            };
+        };
+        responses: {
+            /** @description The type as the legal entity has it after the change. */
             200: {
                 headers: {
                     [name: string]: unknown;

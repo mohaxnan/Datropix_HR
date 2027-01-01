@@ -22,6 +22,7 @@ pub mod health;
 pub mod invitations;
 pub mod leave;
 pub mod letters;
+pub mod loan_policy;
 pub mod loan_types;
 pub mod loans;
 pub mod me;
@@ -784,6 +785,10 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             loan_types::update_loan_type,
             loan_types::delete_loan_type
         ))
+        .routes(routes!(loan_types::set_legal_entity_loan_type))
+        .routes(routes!(loan_policy::get_loan_policy))
+        .routes(routes!(loan_policy::list_loan_policy_entities))
+        .routes(routes!(loan_policy::set_legal_entity_loan_policy))
         .routes(routes!(loans::list_loans_missing_consent))
         .routes(routes!(loans::disburse_loan))
         .routes(routes!(loans::correct_loan_disbursement))
