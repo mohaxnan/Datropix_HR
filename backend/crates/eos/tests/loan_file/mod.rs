@@ -1,0 +1,343 @@
+//! T-0279 S3, migration 0142: the loans in the employee's file against a real PostgreSQL. Guarantors and description are sent once
+//! and only added to; an early payment keeps its notes, its files and who recorded it; a new plan says what a month took before and
+//! after. Synthetic data only.
+
+use super::*;
+use loans::additions::{self, LoanAdditionField, LoanAdditionInput};
+use loans::settlements::{self, LoanSettlementFiles, SETTLEMENT_OWNER_TYPE};
+use loans::timeline::LoanTimelineEntry;
+
+fn adds(guarantors: Option<&str>, note: Option<&str>) -> LoanAdditionInput {
+    LoanAdditionInput {
+        guarantor_names: guarantors.map(str::to_owned),
+        note: note.map(str::to_owned),
+    }
+}
+
+async fn with_guarantors(w: &World) -> Loan {
+    let wanted = LoanInput {
+        guarantor_names: Some("  Synthetic Guarantor One, Synthetic Guarantor Two ".into()),
+        note: Some("Synthetic description".into()),
+        ..input(None, 300_000, 3, "2027-03")
+    };
+    loans::loans::request(&w.loans, &caller(&w.staff), &meta(), &wanted)
+        .await
+        .unwrap()
+}
+
+async fn add(
+    w: &World,
+    who: &Principal,
+    loan: Uuid,
+    input: &LoanAdditionInput,
+) -> Result<Loan, kernel::AppError> {
+    additions::add(&w.loans, &caller(who), &meta(), loan, input).await
+}
+
+fn first(error: &kernel::AppError) -> (ErrorCode, &str) {
+    (error.code, error.details[0].code.as_str())
+}
+
+async fn history(w: &World, who: &Principal, loan: Uuid) -> Vec<LoanTimelineEntry> {
+    loans::timeline::timeline(&w.loans, &caller(who), loan)
+        .await
+        .unwrap()
+        .items
+}
+
+/// What was sent stays; the additions stand beside it with who and when, for HR by name and for the employee without.
+#[tokio::test]
+async fn guarantors_and_description_are_sent_once_and_only_added_to() {
+    let w = world().await;
+    let loan = with_guarantors(&w).await;
+    let sent = Some("Synthetic Guarantor One, Synthetic Guarantor Two");
+    assert_eq!(loan.guarantor_names.as_deref(), sent);
+    assert!(loan.additions.is_empty());
+
+    let more = adds(Some("Synthetic Guarantor Three"), Some("More of it"));
+    let after = add(&w, &w.hr, loan.id, &more).await.unwrap();
+    assert_eq!(after.guarantor_names.as_deref(), sent);
+    assert_eq!(after.note.as_deref(), Some("Synthetic description"));
+    let texts: Vec<_> = after
+        .additions
+        .iter()
+        .map(|a| (a.field, a.text.as_str()))
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            (LoanAdditionField::Guarantors, "Synthetic Guarantor Three"),
+            (LoanAdditionField::Description, "More of it"),
+        ]
+    );
+    let by: Vec<_> = after.additions.iter().map(|a| a.added_by.clone()).collect();
+    assert!(by.iter().all(|who| who.as_ref().unwrap().id == w.junior));
+
+    // The same text again, and what was sent with the request: nothing is written twice.
+    for again in [&more, &adds(sent, None)] {
+        let refused = add(&w, &w.hr, loan.id, again).await.unwrap_err();
+        assert_eq!(first(&refused), (ErrorCode::Conflict, "ALREADY_ADDED"));
+    }
+    // The employee himself and the officer do not add; HR not to his own loan.
+    for who in [&w.staff, &w.officer] {
+        let refused = add(&w, who, loan.id, &adds(None, Some("x"))).await;
+        assert_eq!(refused.unwrap_err().code, ErrorCode::Forbidden);
+    }
+    let own = input(None, 100_000, 1, "2027-03");
+    let own = loans::loans::request(&w.loans, &caller(&w.hr), &meta(), &own)
+        .await
+        .unwrap();
+    let refused = add(&w, &w.hr, own.id, &adds(None, Some("x"))).await;
+    assert!(refused.is_err());
+    let elsewhere = stranger(&w).await;
+    let refused = add(&w, &elsewhere, loan.id, &adds(None, Some("x"))).await;
+    assert_eq!(refused.unwrap_err().code, ErrorCode::NotFound);
+
+    // The list has them too; the employee sees the texts and no name.
+    let page = kernel::PageRequest::new(None, None).unwrap();
+    let filter = LoanFilter {
+        employee_id: Some(w.senior),
+        ..LoanFilter::default()
+    };
+    let listed = loans::loans::list(&w.loans, &caller(&w.staff), filter, &page)
+        .await
+        .unwrap();
+    let seen = &listed.items[0];
+    assert_eq!(seen.additions.len(), 2);
+    assert!(seen.additions.iter().all(|a| a.added_by.is_none()));
+    for (who, named) in [(&w.hr, true), (&w.staff, false)] {
+        let added: Vec<_> = history(&w, who, loan.id)
+            .await
+            .into_iter()
+            .filter(|e| e.text.is_some())
+            .map(|e| (e.kind, e.actor.is_some()))
+            .collect();
+        assert_eq!(
+            added,
+            [
+                (LoanEventKind::GuarantorsAdded, named),
+                (LoanEventKind::DescriptionAdded, named)
+            ]
+        );
+    }
+
+    // The audit row names the fields, never a text.
+    let mut conn = w.db.migrator().acquire().await.unwrap();
+    let audited: Vec<String> = sqlx::query_scalar(
+        "SELECT coalesce(before_data::text, '') || coalesce(after_data::text, '') FROM audit_events \
+         WHERE entity_id = $1",
+    )
+    .bind(loan.id)
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap();
+    assert!(audited.iter().any(|row| row.contains("GUARANTORS")));
+    assert!(audited.iter().all(|row| !row.contains("Synthetic")));
+    drop(conn);
+    w.db.drop_database().await;
+}
+
+/// The database refuses it for every user, the owner of the tables too; an addition has no UPDATE and no DELETE.
+#[tokio::test]
+async fn the_database_refuses_another_guarantor_or_description() {
+    let w = world().await;
+    let loan = with_guarantors(&w).await;
+    add(&w, &w.hr, loan.id, &adds(None, Some("More of it")))
+        .await
+        .unwrap();
+    for change in [
+        "UPDATE loans SET guarantor_names = 'Somebody else' WHERE id = $1",
+        "UPDATE loans SET guarantor_names = NULL WHERE id = $1",
+        "UPDATE loans SET note = 'Something else' WHERE id = $1",
+        "UPDATE loans SET note = NULL WHERE id = $1",
+    ] {
+        let refused = sqlx::query(change)
+            .bind(loan.id)
+            .execute(w.db.migrator())
+            .await
+            .unwrap_err();
+        let code = refused.as_database_error().and_then(|e| e.code());
+        assert_eq!(code.as_deref(), Some("23514"), "{change}");
+    }
+    for change in [
+        "UPDATE loan_additions SET body = 'Something else' WHERE loan_id = $1",
+        "DELETE FROM loan_additions WHERE loan_id = $1",
+    ] {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let refused = sqlx::query(change)
+            .bind(loan.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+        let code = refused.as_database_error().and_then(|e| e.code());
+        assert_eq!(code.as_deref(), Some("42501"), "{change}");
+        tx.rollback().await.unwrap();
+    }
+    w.db.drop_database().await;
+}
+
+async fn rights(w: &World, who: &Principal, payment: Uuid) -> [Result<(), ErrorCode>; 3] {
+    let mut answers = [Ok(()); 3];
+    for (answer, action) in
+        answers
+            .iter_mut()
+            .zip([FileAction::Open, FileAction::Attach, FileAction::Remove])
+    {
+        let mut tx = w.db.app_user().begin_tenant(&who.tenant).await.unwrap();
+        *answer = LoanSettlementFiles
+            .authorize(&mut tx, &caller(who), payment, action)
+            .await
+            .map_err(|error| error.code);
+    }
+    answers
+}
+
+/// A part and then the rest: each keeps its notes, its files and who recorded it, and the history says what a month took before and
+/// after. The second one closes the loan and still takes its receipt; the loan is no longer added to.
+#[tokio::test]
+async fn a_settlement_keeps_its_notes_its_file_and_who_recorded_it() {
+    let w = world().await;
+    let loan = march_loan(&w).await;
+    assert_eq!(loan.monthly_amount.unwrap().halalas(), 100_000);
+    let months = |loan: &Loan| {
+        let (first, last) = (&loan.first_deduction_month, &loan.last_deduction_month);
+        (first.clone().unwrap(), last.clone().unwrap())
+    };
+    assert_eq!(months(&loan), ("2027-03".into(), "2027-05".into()));
+    let part = SettleInput {
+        effect: Some(SettleEffect::SmallerInstallments),
+        note: Some(" Synthetic notes ".into()),
+        ..payment(&loan, 150_000, None)
+    };
+    let part = loans::lifecycle::settle(&w.loans, &caller(&w.hr), &meta(), loan.id, Some(&part))
+        .await
+        .unwrap();
+    assert_eq!(part.loan.monthly_amount.unwrap().halalas(), 50_000);
+    // The money of the payment is no month of the schedule.
+    assert_eq!(months(&part.loan), ("2027-03".into(), "2027-05".into()));
+    let rest = payment(&part.loan, 150_000, None);
+    let rest = loans::lifecycle::settle(&w.loans, &caller(&w.hr), &meta(), loan.id, Some(&rest))
+        .await
+        .unwrap();
+    assert_eq!(rest.loan.status, LoanStatus::Completed);
+    assert_eq!(rest.loan.monthly_amount.unwrap().halalas(), 50_000);
+
+    let receipt = rest.payment_id.unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
+         uploaded_by_membership_id) VALUES ($1, $2, $3, 'synthetic-receipt.pdf', 'application/pdf', 10, \
+         sha256('synthetic'::bytea), $4)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(SETTLEMENT_OWNER_TYPE)
+    .bind(receipt)
+    .bind(w.hr.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE files SET status = 'QUARANTINED', uploaded_at = now() WHERE tenant_id = $1 AND owner_id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(receipt)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    for (who, named) in [(&w.hr, true), (&w.staff, false)] {
+        let kept = settlements::list(&w.loans, &caller(who), loan.id)
+            .await
+            .unwrap()
+            .items;
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept[0].id, part.payment_id.unwrap());
+        assert_eq!(kept[0].note.as_deref(), Some("Synthetic notes"));
+        assert_eq!(kept[0].effect, Some(SettleEffect::SmallerInstallments));
+        assert_eq!(kept[0].file_count, 0);
+        assert_eq!((kept[1].id, kept[1].effect), (receipt, None));
+        assert_eq!(kept[1].amount.halalas(), 150_000);
+        assert_eq!(kept[1].file_count, 1);
+        let by: Vec<_> = kept
+            .iter()
+            .filter_map(|one| one.recorded_by.as_ref())
+            .collect();
+        assert_eq!(by.len(), if named { 2 } else { 0 });
+        assert!(by.iter().all(|one| one.id == w.junior));
+
+        let settled: Vec<_> = history(&w, who, loan.id)
+            .await
+            .into_iter()
+            .filter(|e| e.kind == LoanEventKind::SettledEarly)
+            .map(|e| {
+                let amount = |money: Option<Money>| money.map(Money::halalas);
+                (
+                    amount(e.installment_before),
+                    amount(e.installment_after),
+                    e.actor.is_some(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            settled,
+            [
+                (Some(100_000), Some(50_000), named),
+                (Some(50_000), None, named)
+            ]
+        );
+    }
+
+    let elsewhere = stranger(&w).await;
+    let (yes, no, nothing) = (Ok(()), Err(ErrorCode::Forbidden), Err(ErrorCode::NotFound));
+    // Open, add, remove. The loan is closed.
+    for (who, wanted, name) in [
+        (&w.staff, [yes, no, no], "the employee"),
+        (&w.officer, [yes, no, no], "HR officer"),
+        (&w.hr, [yes; 3], "HR administrator"),
+        (&elsewhere, [nothing; 3], "another company"),
+    ] {
+        assert_eq!(rights(&w, who, receipt).await, wanted, "{name}");
+    }
+    let refused = add(&w, &w.hr, loan.id, &adds(None, Some("Too late"))).await;
+    assert_eq!(
+        first(&refused.unwrap_err()),
+        (ErrorCode::Conflict, "LOAN_CLOSED")
+    );
+    w.db.drop_database().await;
+}
+
+/// A new plan changes what a month takes: the history has both amounts, and who did it.
+#[tokio::test]
+async fn a_new_plan_says_what_a_month_took_before_and_after() {
+    let w = world().await;
+    let loan = march_loan(&w).await;
+    let plan = RescheduleInput {
+        from_month: "2027-04".to_owned(),
+        installment_count: Some(6),
+        monthly_amount: None,
+        reason: "Synthetic reschedule reason".to_owned(),
+        schedule_version: loan.schedule_version,
+    };
+    let after = loans::lifecycle::reschedule(&w.loans, &caller(&w.hr), &meta(), loan.id, &plan)
+        .await
+        .unwrap();
+    assert_eq!(after.monthly_amount.unwrap().halalas(), 50_000);
+    assert_eq!(after.first_month, "2027-03");
+    assert_eq!(after.first_deduction_month.as_deref(), Some("2027-04"));
+    assert_eq!(after.last_deduction_month.as_deref(), Some("2027-09"));
+    let events = history(&w, &w.hr, loan.id).await;
+    let planned = events
+        .iter()
+        .find(|e| e.kind == LoanEventKind::Rescheduled)
+        .unwrap();
+    assert_eq!(planned.installment_before.unwrap().halalas(), 100_000);
+    assert_eq!(planned.installment_after.unwrap().halalas(), 50_000);
+    assert_eq!(planned.actor.as_ref().unwrap().id, w.junior);
+    let paid = events
+        .iter()
+        .find(|e| e.kind == LoanEventKind::Disbursed)
+        .unwrap();
+    assert!(paid.actor.is_some() && paid.installment_before.is_none());
+    w.db.drop_database().await;
+}

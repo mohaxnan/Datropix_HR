@@ -43,6 +43,7 @@ use payroll::runs::{PayrollRunInput, RunStatus};
 use uuid::Uuid;
 
 mod loan_entity;
+mod loan_file;
 mod loan_months;
 mod loan_payout;
 mod loan_types;
@@ -307,6 +308,7 @@ fn input(employee: Option<Uuid>, principal: i64, count: i32, first: &str) -> Loa
         installment_count: count,
         first_month: first.to_owned(),
         note: None,
+        guarantor_names: None,
         consent: None,
     }
 }

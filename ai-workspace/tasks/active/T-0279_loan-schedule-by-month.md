@@ -192,7 +192,7 @@ Decided:
 
 State:
 - [x] `contracts/openapi.yaml` and the generated client (web can start).
-- [ ] Migration 0142, code, tests, registry and seed of the new table, permission matrix.
+- [x] Migration 0142, code, tests (`eos/tests/loan_file/mod.rs`), registry and seed of the new table, permission matrix. Written without a build.
 - [ ] Build and suites (no build slot yet).
 - [ ] Afterwards, in this order: the monthly amount instead of the number of months in the request; the due date of a payout by hand; the
       employee's money movements as one list (loan payouts, settlements, salaries, one-off entries) with its export.

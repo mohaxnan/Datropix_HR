@@ -13,6 +13,7 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use kernel::{PageRequest, SystemClock};
 use loans::Loans;
+use loans::additions::{self, LoanAdditionInput};
 use loans::changes::{
     CloseLoanChangeInput, LoanChangeInput, LoanChangeRequest, LoanChangeRequestList,
     WithdrawLoanChangeInput,
@@ -32,6 +33,7 @@ use loans::month_changes::{
 };
 use loans::policy::LoanPreview;
 use loans::run_payout::{self, LoanPayoutWayInput};
+use loans::settlements::{self, LoanSettlements};
 use loans::statement::StatementLanguage;
 use loans::timeline::LoanTimeline;
 use serde::Deserialize;
@@ -751,6 +753,53 @@ pub async fn withdraw_loan_change_request(
     let (loan, request) = (path.loan_id, path.request_id);
     Ok(ApiJson(
         loans::changes::withdraw(&module, &caller, &meta, loan, request, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/loans/{loan_id}/additions",
+    tag = "loans",
+    operation_id = "addToLoan",
+    params(LoanPath),
+    request_body = LoanAdditionInput,
+    responses(
+        (status = 200, description = "The loan with what was added to its guarantors or its description (T-0279 S3). What was sent with the request stays as it is; an addition is never changed or taken away, and it says who added it and when. Needs `loans.loan.manage` on the employee; never one's own loan. 400 `guarantor_names` / `note` TOO_LONG, `guarantor_names` REQUIRED when both are left out; 409 `loan_id` LOAN_CLOSED (repaid, refused or cancelled), ALREADY_ADDED (the same text is there), TOO_MANY (50). Audited without the text.", body = Loan),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn add_to_loan(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LoanPath>,
+    ApiJson(input): ApiJson<LoanAdditionInput>,
+) -> Result<ApiJson<Loan>, ApiError> {
+    let (caller, module) = (caller(&state, principal), module(&state));
+    Ok(ApiJson(
+        additions::add(&module, &caller, &meta, path.loan_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/loans/{loan_id}/settlements",
+    tag = "loans",
+    operation_id = "listLoanSettlements",
+    params(LoanPath),
+    responses(
+        (status = 200, description = "The early payments recorded for the loan, with their notes, their files and who recorded them (T-0279 S3). Needs `loans.loan.read` on the employee.", body = LoanSettlements),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_loan_settlements(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<LoanPath>,
+) -> Result<ApiJson<LoanSettlements>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        settlements::list(&module(&state), &caller, path.loan_id).await?,
     ))
 }
 

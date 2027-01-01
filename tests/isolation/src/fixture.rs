@@ -834,6 +834,18 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("skipped loan month");
+    // T-0279 S3: a text added to it.
+    sqlx::query(
+        "INSERT INTO loan_additions (tenant_id, loan_id, field, body, added_by_membership_id) \
+         VALUES ($1, $2, 'GUARANTORS', $3, $4)",
+    )
+    .bind(id)
+    .bind(tenant.loan)
+    .bind(&tenant.marker)
+    .bind(tenant.owner_membership)
+    .execute(&mut *tx)
+    .await
+    .expect("loan addition");
     tenant.file = sqlx::query_scalar(
         "INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
          uploaded_by_membership_id) VALUES ($1, 'qa_record', gen_random_uuid(), $2, 'application/pdf', 10, \

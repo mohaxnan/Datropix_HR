@@ -328,6 +328,7 @@ fn loan_input(employee: Option<Uuid>, kind: LoanKind, principal: i64, count: i32
         installment_count: count,
         first_month: "2026-12".to_owned(),
         note: Some("synthetic".to_owned()),
+        guarantor_names: None,
         consent: None,
     }
 }
