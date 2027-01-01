@@ -411,6 +411,14 @@ way HOUSING is worked out is set here (next section).
 - Lock order: allowance codes, open runs, the item, the setting.
 - Not built: the payslip PDF does not print the rule; the salary page shows the amount entered, not the result.
 
+## The annual ticket policy (src/ticket_policy.rs, T-0282, migration 0133)
+`/v1/payroll/ticket-policy` (read `payroll.run.read`, change `payroll.component.manage`): one policy per company (`payroll_ticket_policies`) and a
+cost per nationality (`payroll_ticket_costs`).
+- **Stored only.** Nothing in a run, a payslip or a settlement reads it; paying a ticket is its own slice.
+- `GET` lists every nationality of an active employee and every one with a cost, with the number of employees. No cost = null, never 0.
+- `PUT` saves the policy, `PUT …/costs/{nationality}` one cost. A cost can come before the policy: `pays` is null until it is chosen.
+- One version for both (409 STALE_VERSION); 0 = nothing was ever saved. Without family 0 members are stored.
+
 ## The company's names, put in order (src/company_names.rs, T-0170, migration 0044)
 `GET /v1/payroll/company-entry-names` and `PATCH …/{code}` (`payroll.run.manage`): rename, stop, use again; never delete.
 - A rename keeps the line code. Runs sent for approval or locked keep the old name: payslip lines carry it and are frozen, and

@@ -32,6 +32,8 @@ import type {
   RunEntryUpdate,
   RunStatus,
   RunTableInput,
+  TicketCostInput,
+  TicketPolicyInput,
   WpsFile,
   WpsFileInput,
 } from './payrollTypes';
@@ -228,6 +230,11 @@ export const payrollApi = {
   /** What is wrong with a formula, without saving it. */
   checkFormula: (client: ApiClient, kind: PayItemKind, code: string, body: FormulaCheckInput) =>
     client.POST('/v1/payroll/pay-items/{kind}/{code}/formula-check', { params: { path: { kind, code } }, body }),
+  /** The annual ticket policy with the cost per nationality (T-0282). */
+  ticketPolicy: (client: ApiClient) => client.GET('/v1/payroll/ticket-policy'),
+  setTicketPolicy: (client: ApiClient, body: TicketPolicyInput) => client.PUT('/v1/payroll/ticket-policy', { body }),
+  setTicketCost: (client: ApiClient, nationality: string, body: TicketCostInput) =>
+    client.PUT('/v1/payroll/ticket-policy/costs/{nationality}', { params: { path: { nationality } }, body }),
   /** What joining `code` into `into` would do now; its `check` goes back with {@link joinNames}. */
   previewNameJoin: (client: ApiClient, code: string, into: string) =>
     client.GET('/v1/payroll/company-entry-names/{code}/join', { params: { path: { code }, query: { into } } }),
