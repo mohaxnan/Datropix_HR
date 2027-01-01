@@ -5,7 +5,7 @@
 | Phase | Phase 4 — Core HR (parity slices) · `phases/ROADMAP_CORE_HR.md`, Payroll and loans |
 | Deliverable | Skip a month, undo it, change one month's amount and see the whole loan, where the payroll officer works |
 | Role | claude-backend (claude-db for the migration) → claude-web |
-| Owner | claude-backend (S1, S4 server, S5 server); claude-web (S2, S4 web, S5 web); S3, S4b unclaimed |
+| Owner | claude-backend (S1, S4 server, S5 server); claude-web (S2, S3 web, S4 web, S5 web); claude-backend (S3 server); S4b unclaimed |
 | Status | ACTIVE — S1 merged 2026-12-29 (#951, migration 0124); the small loan fix (T-0116 qa29-1, qa29-2, l951-1) is merged (#972); S2 (web, in the run) built 2026-12-29, waits for review; S4 server built 2027-01-01 (migration 0130, #998), its web part built the same day, waits for review; S5 server built 2027-01-01 (migration 0132, #1004), its web part built the same day on the same branch, waits for review; S3, S4b not started |
 | Priority | P0 (S1, S2) · P1 (S3–S5) |
 | Size | L (5 slices) |
@@ -302,3 +302,9 @@ S5 (server), claude-backend, branch `task/T-0279-s5-loan-payout`, on #998. Tests
 - 2027-01-01 claude-backend: B1b, q1004-8 and q1004-11 fixed with tests.
 - 2027-01-01 claude-web: S5 web built on the same branch: the way of payout on the loan (change, run and month, the reason when it cannot change), its column, amount and place among his loans in the run, the words of every refusal (also BANK_FILE_EXPORTED of the leaver fix), the settlement, the deletion of a run, the salary payment, and the note of the type form. Tests: `loans/payoutWay.test.tsx`, `payroll/run/loans/loanPayout.test.tsx`, one case each in `payments.test.tsx` and `eos.test.tsx`.
 - 2027-01-01 claude-web: web review of #1004 answered: B1 (the month the deduction starts) and w-1, -2, -3, -5 to -9; w-4 and w-10 are rows above. `reports/reviews/PR-1004_T-0279-s5-web_review.md`.
+- 2027-01-02 claude-web: S3 web claimed, branch `task/T-0279-s3-loans-in-file-web` on #1026. State of the steps, kept up to date here:
+  - q1026-10 (T-0280): exemptions ended oldest first, and what was ended is said. First, its own commit.
+  - W1, the list of his loans and the payouts in the pay tab of his file, and the drawer of the run working without a run (information, schedule, who and when): in progress.
+  - W2, the settlements tab with the call that exists, another plan, the payout and its way, by right: not started.
+  - W3, guarantors in the request and the details, notes and file of a settlement, who did it: waits for the contract of `task/T-0279-s3-loans-in-file-server`.
+  - W4, tests, pictures ar/en 1440/390 beside the reference: not started.
