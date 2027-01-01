@@ -28,7 +28,8 @@ use crate::query_failed;
 use crate::rules::{WageComponent, mul_div};
 use crate::settlements::service_period;
 
-/// The wage of the notice and Art. 77 lines: the actual wage (Arts. 2, 76, 77).
+/// The wage of the notice and Art. 77 lines: the actual wage (Arts. 2, 76, 77), with the recurring allowances beyond the
+/// contract that [`crate::rules::ContractWage::of`] always counts.
 pub const EXIT_WAGE_COMPONENTS: [WageComponent; 3] = [
     WageComponent::Basic,
     WageComponent::Housing,
@@ -181,7 +182,7 @@ pub struct SettlementExit {
     /// The worker left early with his written consent on the case: the missing days are no debt of
     /// his (Q-E5).
     pub released_by_consent: bool,
-    /// The monthly wage of the notice lines (the actual wage: basic + housing + other), halalas; a
+    /// The monthly wage of the notice lines (the actual wage: basic + housing + other + recurring allowances), halalas; a
     /// day is 1/30 of it.
     pub wage_base: Money,
     /// Art. 76: what the worker owes for the notice he did not keep (halalas), whether it is

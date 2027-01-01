@@ -80,7 +80,7 @@ formula can raise housing and never lower it. Written by claude-backend with T-0
 | The run | The formula's result, at least the contract's amount for the days paid. A lower result is raised to it and the line says so (point 6). Who has no housing in his contract gets none from a formula |
 | Full wage: day, hour, overtime, absence, unpaid leave, the limits measured on it | The result of the same formula for a full month, at least the contract's amount |
 | Social insurance | The contract's amount. A formula does not move the insured wage |
-| End of service, leave balance, notice, Art. 77 | The result for a full month: our law check says the last actual wage is the lowest base. **Known gap, not a decision:** until the end-of-service change reads it (T-0280 S4a, `payroll::full_month`), the code takes the contract's amount |
+| End of service, leave balance, notice, Art. 77 | The result for a full month: our law check says the last actual wage is the lowest base. At least the contract's amount. Done with T-0280 S4a (`eos::wage`, `payroll::full_month`) |
 | Loans: the wage that the limit of a loan is measured on | The contract's amount |
 | Leave taken inside employment | Nothing of its own: the month goes on being paid, housing by the first row |
 | A formula that cannot be worked out, or gives less than zero | Stops the line and the sending, as for every allowance. It is not raised in silence |

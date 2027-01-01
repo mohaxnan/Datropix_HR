@@ -37,7 +37,8 @@ pub struct EosLiabilityRow {
     /// award + leave encashment; null when the wage is missing.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub total: Option<Money>,
-    /// NO_CONTRACT (wage missing: amounts null, left out of the totals), NO_ANNUAL_LEAVE_TYPE.
+    /// NO_CONTRACT (wage missing: amounts null, left out of the totals), NO_ANNUAL_LEAVE_TYPE, FORMULA_STOPPED
+    /// (a formula of his wage cannot be worked out for him: counted with the amount entered).
     pub warnings: Vec<String>,
 }
 
@@ -164,6 +165,7 @@ fn warning_label(code: &str) -> &str {
             "لا يوجد عقد سارٍ في هذا التاريخ: الأجر غير متوفر، والموظف غير محسوب في الإجمالي"
         }
         "NO_ANNUAL_LEAVE_TYPE" => "لا يوجد نوع إجازة سنوية",
+        "FORMULA_STOPPED" => "تعذر حساب معادلة في أجره: احتُسب المبلغ المُدخل بدلاً منها",
         other => other,
     }
 }

@@ -656,7 +656,7 @@ pub(crate) async fn list_of(
 
 /// (code, monthly amount) of the recurring components of each employee valid on the given day
 /// (`(employee, day)` pairs), by code.
-pub(crate) async fn recurring_on(
+pub async fn recurring_on(
     tx: &mut TenantTx,
     days: &[(Uuid, NaiveDate)],
 ) -> Result<HashMap<Uuid, Vec<(String, i64)>>, AppError> {
@@ -682,7 +682,7 @@ pub(crate) async fn recurring_on(
 }
 
 /// The names the company gives its allowances now: what the calculation writes on the payslips it makes (T-0280 S2).
-pub(crate) async fn current_names(
+pub async fn current_names(
     tx: &mut TenantTx,
 ) -> Result<HashMap<String, PayComponentName>, AppError> {
     let rows: Vec<(String, String, String)> = sqlx::query_as(
@@ -707,7 +707,7 @@ pub(crate) async fn current_names(
 
 /// (person, last paid day) of a month that ends on `to`: the day whose recurring allowances count. As the contract's own pay
 /// (`people::payroll::employees_for_period`): never one that starts after his contract (q970-10).
-pub(crate) fn last_paid_days(
+pub fn last_paid_days(
     employees: &[people::payroll::PayrollEmployee],
     to: NaiveDate,
 ) -> Vec<(Uuid, NaiveDate)> {
