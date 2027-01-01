@@ -996,6 +996,42 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              ON CONFLICT (tenant_id, nationality) DO UPDATE SET amount = EXCLUDED.amount"
         ),
     },
+    // T-0283 (0136): a trip city and policy; a destination and a new employee, each of a policy of its own.
+    TenantTable {
+        name: "public.payroll_trip_cities",
+        insert: with_params!(
+            " INSERT INTO payroll_trip_cities (tenant_id, name, name_key) \
+             SELECT tenant_id, left(marker, 100), 'qa ' || tag FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.payroll_trip_policies",
+        insert: with_params!(
+            " INSERT INTO payroll_trip_policies (tenant_id, name, name_key) \
+             SELECT tenant_id, left(marker, 100), 'qa ' || tag FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.payroll_trip_policy_destinations",
+        insert: with_params!(
+            ", t AS (INSERT INTO payroll_trip_policies (tenant_id, name, name_key) \
+                    SELECT tenant_id, left(marker, 100), 'qa dest ' || tag FROM p RETURNING tenant_id, id), \
+             c AS (INSERT INTO payroll_trip_cities (tenant_id, name, name_key) \
+                    SELECT tenant_id, left(marker, 100), 'qa dest ' || tag FROM p RETURNING id) \
+             INSERT INTO payroll_trip_policy_destinations (tenant_id, policy_id, city_id, position, travel_days, \
+                    accommodation, transport, food) SELECT t.tenant_id, t.id, c.id, 1, 1, 100, 100, 100 FROM t, c"
+        ),
+    },
+    TenantTable {
+        name: "public.payroll_trip_policy_employees",
+        insert: with_params!(
+            employee_cte!(),
+            ", t AS (INSERT INTO payroll_trip_policies (tenant_id, name, name_key) \
+                    SELECT tenant_id, left(marker, 100), 'qa emp ' || tag FROM p RETURNING tenant_id, id) \
+             INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id) \
+             SELECT t.tenant_id, t.id, e.id FROM t, e"
+        ),
+    },
     TenantTable {
         name: "public.payroll_gosi_rates",
         insert: with_params!(
@@ -1393,6 +1429,28 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         insert: with_params!(
             "INSERT INTO loan_types (tenant_id, kind, name_ar, name_en, description) \
              SELECT tenant_id, 'LOAN', 'QA ' || left(md5(tag), 12), 'QA ' || left(md5(tag), 12), marker FROM p"
+        ),
+    },
+    // T-0280 S4c (0137): what a new legal entity states of the loan policy and of a new type of loan.
+    TenantTable {
+        name: "public.loan_entity_policies",
+        insert: with_params!(
+            ", l AS (INSERT INTO legal_entities (tenant_id, name_ar, name_en) \
+                     SELECT tenant_id, 'منشأة ' || tag, marker FROM p RETURNING tenant_id, id) \
+             INSERT INTO loan_entity_policies (tenant_id, legal_entity_id, max_wage_multiple) \
+             SELECT tenant_id, id, 3 FROM l"
+        ),
+    },
+    TenantTable {
+        name: "public.loan_type_entities",
+        insert: with_params!(
+            ", l AS (INSERT INTO legal_entities (tenant_id, name_ar, name_en) \
+                     SELECT tenant_id, 'منشأة ' || tag, marker FROM p RETURNING tenant_id, id), \
+             t AS (INSERT INTO loan_types (tenant_id, kind, name_ar, name_en) \
+                   SELECT tenant_id, 'LOAN', 'QA ' || left(md5(tag), 12), 'QA ' || left(md5(tag), 12) FROM p \
+                   RETURNING tenant_id, id) \
+             INSERT INTO loan_type_entities (tenant_id, loan_type_id, legal_entity_id, stopped) \
+             SELECT t.tenant_id, t.id, l.id, false FROM t, l"
         ),
     },
     TenantTable {
@@ -1885,6 +1943,9 @@ pub enum FkTarget {
     PayrollRun,
     /// A loan of B (T-0122).
     Loan,
+    /// A trip policy and a trip city of B (T-0283).
+    TripPolicy,
+    TripCity,
     /// A type of loan of B, of the kind LOAN (T-0279 S4).
     LoanType,
     /// A letter template of B (T-0123).
@@ -2936,6 +2997,37 @@ pub const FK_PROBES: &[FkProbe] = &[
                     created_by_membership_id) SELECT $2, g.id, $3, 'RUN_VIEWER', $1::uuid FROM payroll_pay_groups g \
                     WHERE g.tenant_id = $2 ORDER BY g.id LIMIT 1",
     },
+    // T-0283: a destination of B's trip policy and in B's city; an employee in B's policy, and B's employee. The employee
+    // next to B's policy is a new one: nobody has two policies.
+    FkProbe {
+        constraint: "public.payroll_trip_policy_destinations.payroll_trip_policy_destinations_policy_fk",
+        target: FkTarget::TripPolicy,
+        statement: "INSERT INTO payroll_trip_policy_destinations (tenant_id, policy_id, city_id, position, travel_days, \
+                    accommodation, transport, food) SELECT $2, $1::uuid, c.id, 1, 0, 0, 0, 0 FROM payroll_trip_cities c \
+                    WHERE c.tenant_id = $2 AND $3::uuid IS NOT NULL ORDER BY c.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_trip_policy_destinations.payroll_trip_policy_destinations_city_fk",
+        target: FkTarget::TripCity,
+        statement: "INSERT INTO payroll_trip_policy_destinations (tenant_id, policy_id, city_id, position, travel_days, \
+                    accommodation, transport, food) SELECT $2, t.id, $1::uuid, 1, 0, 0, 0, 0 FROM payroll_trip_policies t \
+                    WHERE t.tenant_id = $2 AND $3::uuid IS NOT NULL ORDER BY t.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_trip_policy_employees.payroll_trip_policy_employees_policy_fk",
+        target: FkTarget::TripPolicy,
+        statement: "INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id) \
+                    SELECT $2, $1::uuid, e.id FROM employees e WHERE e.tenant_id = $2 AND $3::uuid IS NOT NULL \
+                    AND NOT EXISTS (SELECT 1 FROM payroll_trip_policy_employees m WHERE m.employee_id = e.id) \
+                    ORDER BY e.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_trip_policy_employees.payroll_trip_policy_employees_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id) \
+                    SELECT $2, t.id, $1::uuid FROM payroll_trip_policies t WHERE t.tenant_id = $2 \
+                    AND $3::uuid IS NOT NULL ORDER BY t.id LIMIT 1",
+    },
     // T-0251 S1: calculation settings pointing at B's pay group.
     FkProbe {
         constraint: "public.payroll_calculation_settings.payroll_calculation_settings_pay_group_fk",
@@ -3504,6 +3596,23 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Membership,
         statement: "INSERT INTO loan_types (tenant_id, kind, name_ar, name_en, created_by_membership_id) \
                     VALUES ($2, 'LOAN', 'probe', 'probe', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.loan_entity_policies.loan_entity_policies_entity_fk",
+        target: FkTarget::LegalEntity,
+        statement: "INSERT INTO loan_entity_policies (tenant_id, legal_entity_id, one_active) VALUES ($2, $1::uuid, true)",
+    },
+    FkProbe {
+        constraint: "public.loan_type_entities.loan_type_entities_entity_fk",
+        target: FkTarget::LegalEntity,
+        statement: "INSERT INTO loan_type_entities (tenant_id, loan_type_id, legal_entity_id, stopped) \
+                    SELECT $2, id, $1::uuid, false FROM loan_types WHERE tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.loan_type_entities.loan_type_entities_type_fk",
+        target: FkTarget::LoanType,
+        statement: "INSERT INTO loan_type_entities (tenant_id, loan_type_id, legal_entity_id, stopped) \
+                    SELECT $2, $1::uuid, id, false FROM legal_entities WHERE tenant_id = $2 LIMIT 1",
     },
     FkProbe {
         constraint: "public.loans.loans_requested_by_fk",

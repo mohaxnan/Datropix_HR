@@ -98,7 +98,8 @@ pub struct RunGroupTotals {
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub loan_payouts: Money,
     /// Installments of loans and advances taken back (LOAN_INSTALLMENT, ADVANCE_RECOVERY), part of `deductions`; they do not
-    /// lower the cost. Always sent.
+    /// lower the cost. An advance that HR gave as an ordinary addition is not known as a loan: it counts as cost when it is
+    /// given, and its ADVANCE_RECOVERY does not take it out again. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub loan_installments: Money,
 }

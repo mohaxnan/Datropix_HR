@@ -452,6 +452,14 @@ cost per nationality (`payroll_ticket_costs`).
 - `PUT` saves the policy, `PUT …/costs/{nationality}` one cost. A cost can come before the policy: `pays` is null until it is chosen.
 - One version for both (409 STALE_VERSION); 0 = nothing was ever saved. Without family 0 members are stored.
 
+## The business trip policies (src/trip_policies.rs, T-0283, migration 0136)
+`/v1/payroll/trip-policies` and `/v1/payroll/trip-cities` (read `payroll.run.read`, change and list of candidates `payroll.component.manage`).
+- **Stored only**, as the ticket policy. T-0270 is the large model of trips. PER_DAY / PER_NIGHT says how days of stay will be counted; no total changes by it.
+- A policy is saved whole, with destinations and employees under one version (409 STALE_VERSION). `total` of a destination = its three amounts added.
+- One trip policy per employee: 409 IN_OTHER_POLICY at `employee_ids[n]`; `GET …/candidates` names the other policy. Only active employees can be added;
+  whoever leaves stays until he is taken out.
+- One change of policies and cities per company at a time (advisory lock). Cities are added and listed, not renamed or deleted.
+
 ## The company's names, put in order (src/company_names.rs, T-0170, migration 0044)
 `GET /v1/payroll/company-entry-names` and `PATCH …/{code}` (`payroll.run.manage`): rename, stop, use again; never delete.
 - A rename keeps the line code. Runs sent for approval or locked keep the old name: payslip lines carry it and are frozen, and
@@ -536,7 +544,8 @@ nothing else is known about how a person is paid. Never a bank number.
 
 **In the run, cost, one calculation (T-0278 S0).** `rows[].left_out` is the reason of `payroll_run_exclusions`; `totals_in_run` sums the rows without
 one, so `totals_in_run` + the left-out rows = `totals`. The summary's `in_run` and `previous.in_run` are the same sums, and
-`net_plus_employer` is their cost: net + the employer's share, calculated in one place (`RunGroupTotals::net_plus_employer`); a party to the approval without the payroll right gets neither. The payslips, the
+`net_plus_employer` is their cost: net + the employer's share − the loans paid out with the run + the installments taken back (money lent and
+returned is no cost, T-0280 s3w-12), calculated in one place (`RunGroupTotals::net_plus_employer`); a party to the approval without the payroll right gets neither. The payslips, the
 left-out people and `calculated_at` are read by `one_calculation.rs`: `calculated_at` before and after the figures, again when it moved, 409 `run`
 PAYROLL_BUSY after five attempts. Whoever reads figures of a run in several statements uses it.
 

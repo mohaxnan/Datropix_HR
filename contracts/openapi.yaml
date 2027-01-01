@@ -12784,6 +12784,250 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/trip-policies:
+    get:
+      tags:
+        - payroll
+      operationId: listTripPolicies
+      responses:
+        "200":
+          description: "The business trip policies of the company with their destinations and the number of their employees; getTripPolicy has their names (T-0283). Stored only: nothing pays from them yet. Needs payroll.run.read."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripPolicyList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - payroll
+      operationId: createTripPolicy
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TripPolicyInput"
+        required: true
+      responses:
+        "201":
+          description: The new policy. An employee has one trip policy at most. 400 `name` REQUIRED, TOO_LONG, INVALID_VALUE; `destinations`, `employee_ids` TOO_MANY; `destinations[n].city_id` DUPLICATE, NOT_FOUND; `destinations[n].travel_days`, `.accommodation`, `.transport`, `.food` OUT_OF_RANGE; `employee_ids[n]` DUPLICATE, NOT_FOUND (no active employee of the company). 409 `name` NAME_TAKEN; `employee_ids[n]` IN_OTHER_POLICY (the candidates say which). Needs payroll.component.manage. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripPolicy"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/trip-policies/candidates:
+    get:
+      tags:
+        - payroll
+      operationId: listTripPolicyCandidates
+      parameters:
+        - name: policy_id
+          in: query
+          description: "The policy that is being changed: its own employees can be chosen, also those who left. Left out: a new policy."
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: q
+          in: query
+          description: Part of the name or the employee number, at most 100 characters.
+          required: false
+          schema:
+            type: string
+        - name: work_location_id
+          in: query
+          description: Needs people.employee.read.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: Exactly this unit, without the units below it.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: grade_id
+          in: query
+          description: Needs people.employee.read.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: position_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: Items per page (1-200, default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "Who can be chosen for a trip policy: the active employees by name, number and job title, and what the list can be filtered by. Whoever has another trip policy is listed with its name and cannot be chosen. 404 unknown `policy_id`; 400 `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). Needs payroll.component.manage; `work_location_id` and `grade_id` also need people.employee.read, and their options are null without it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripCandidatePage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/trip-policies/{policy_id}:
+    get:
+      tags:
+        - payroll
+      operationId: getTripPolicy
+      parameters:
+        - name: policy_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: One trip policy. 404 unknown policy. Needs payroll.run.read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripPolicy"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - payroll
+      operationId: replaceTripPolicy
+      parameters:
+        - name: policy_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TripPolicyUpdate"
+        required: true
+      responses:
+        "200":
+          description: The policy after the change; the whole policy is replaced, its destinations and employees included. Somebody who left the company and has the policy may stay in it. 404 unknown policy; 409 `expected_version` STALE_VERSION; else as createTripPolicy. Needs payroll.component.manage. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripPolicy"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - payroll
+      operationId: deleteTripPolicy
+      parameters:
+        - name: policy_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: expected_version
+          in: query
+          description: The `version` that was read.
+          required: true
+          schema:
+            type: integer
+            format: int32
+      responses:
+        "204":
+          description: Deleted. Its employees are free for another policy; the cities stay. 404 unknown policy; 409 `expected_version` STALE_VERSION. Needs payroll.component.manage. Audited.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/trip-cities:
+    get:
+      tags:
+        - payroll
+      operationId: listTripCities
+      responses:
+        "200":
+          description: The cities a trip policy can name, by name. Needs payroll.run.read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripCityList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - payroll
+      operationId: createTripCity
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TripCityInput"
+        required: true
+      responses:
+        "201":
+          description: The new city; it stays for every policy of the company. 400 `name` REQUIRED, TOO_LONG, INVALID_VALUE; 409 `name` NAME_TAKEN, in any spelling. Needs payroll.component.manage. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripCity"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/pay-items:
     get:
       tags:
@@ -16342,6 +16586,29 @@ paths:
         `loans.loan.request_on_behalf`), see one (`loans.loan.read`) or read the loan settings; 403 for others.
         `may_change` says whether the caller may change them, as the loan policy: `loans.loan.manage` or
         `platform.settings.update`. Offer for a new request only what is `offered`.
+        Per legal entity (T-0280), `of_entity` says what it states itself, and `may_change` is about that. Send one of two, both
+        together are 400 `employee_id` NOT_ALLOWED:
+        `employee_id`, for the request of that employee: the types as his legal entity has them. Needs
+        `loans.loan.request_on_behalf` on him, for oneself `loans.loan.request`; 404 unknown employee.
+        `legal_entity_id`, for the settings of an entity: for who may read its loan settings, whose grant of `loans.loan.read` or
+        `loans.loan.request_on_behalf` covers the whole entity, and who works in it; 403 for others, also who has only a team in
+        it; 404 unknown entity.
+        Without both: the company's list, or that of his own legal entity for who may not read the company's loan settings.
+      parameters:
+        - name: employee_id
+          in: query
+          description: "For a request: as the legal entity of this employee has them."
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: legal_entity_id
+          in: query
+          description: "For the settings: as this legal entity has them. Left out: the company."
+          required: false
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: The types of loan of the company, the ones that are off too.
@@ -16445,6 +16712,142 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/LoanType"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loan-types/{loan_type_id}/legal-entities/{legal_entity_id}:
+    put:
+      tags:
+        - loans
+      operationId: setLegalEntityLoanType
+      description: |-
+        What one legal entity states of a type of loan (T-0280): on or off, and the ways of payout. What it states wins over the
+        company's type; what is null or left out follows it. All null: as if it was never edited. `stopped: false` keeps the
+        type in use in this entity also when the company's is off; an ADVANCE stays held back while `loans.advance_enabled` is
+        off. New requests of employees of the entity read it; no loan that was asked for changes. Needs `loans.loan.manage`, for
+        the company or for this legal entity, or `platform.settings.update`. 404 unknown type or entity; 400 `payout_ways`
+        REQUIRED (an empty list), `default_payout` NOT_ALLOWED (not one of the ways, or sent without them); 409
+        `expected_version` STALE_VERSION (`of_entity.version`, 0 when never edited). Audited.
+      parameters:
+        - name: loan_type_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: legal_entity_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoanTypeEntityInput"
+        required: true
+      responses:
+        "200":
+          description: The type as the legal entity has it after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanType"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loan-policy:
+    get:
+      tags:
+        - loans
+      operationId: getLoanPolicy
+      description: |-
+        The part of the loan policy that a legal entity can have of its own (T-0280): the largest loan as a number of wages, the
+        wage that number counts, one open loan or several. With `legal_entity_id` the values its employees are checked with and
+        which of them follow the company; without it the company's, which are changed as the settings `loans.max_wage_multiple`,
+        `loans.wage_basis` and `loans.one_active`. Every other rule of the policy is the company's. Needs
+        `loans.loan.manage` (for the company, or for this legal entity), `platform.settings.read` or `platform.settings.update`.
+        404 unknown entity.
+      parameters:
+        - name: legal_entity_id
+          in: query
+          description: "The legal entity. Left out: the company."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The policy of the legal entity, or of the company.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanScopePolicy"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loan-policy/legal-entities:
+    get:
+      tags:
+        - loans
+      operationId: listLoanPolicyEntities
+      description: |-
+        The legal entities whose loan settings the caller may read, for the picker (T-0280): all of them for who may read the
+        company's, else those he holds `loans.loan.manage` for. `may_change` says which he may change. 403 when there is none.
+      responses:
+        "200":
+          description: The legal entities whose loan settings the caller may read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanPolicyEntityList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loan-policy/legal-entities/{legal_entity_id}:
+    put:
+      tags:
+        - loans
+      operationId: setLegalEntityLoanPolicy
+      description: |-
+        What one legal entity states of the loan policy (T-0280); what is null or left out follows the company. New requests of
+        its employees read it from the next moment on; a loan that was asked for keeps its terms, also when the employee moves to
+        another entity. Needs `loans.loan.manage`, for the company or for this legal entity, or `platform.settings.update`. 404
+        unknown entity; 400 `max_wage_multiple` OUT_OF_RANGE (1 to 25; "no limit" is only the company's); 409 `expected_version`
+        STALE_VERSION. Audited.
+      parameters:
+        - name: legal_entity_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoanEntityPolicyInput"
+        required: true
+      responses:
+        "200":
+          description: The policy of the legal entity after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanScopePolicy"
         default:
           description: Any error, in the standard error format.
           content:
@@ -40524,6 +40927,354 @@ components:
           format: int32
           description: The `version` of the policy the caller read.
       additionalProperties: false
+    TripStayBasis:
+      type: string
+      description: "How the days of stay of a trip are counted. PER_DAY: as many as the trip has. PER_NIGHT: one less."
+      enum:
+        - PER_DAY
+        - PER_NIGHT
+    TripCity:
+      type: object
+      description: A city a trip policy can name.
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    TripCityList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          description: By name.
+          items:
+            $ref: "#/components/schemas/TripCity"
+    TripCityInput:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          description: 1 to 100 characters; once per company, in any spelling.
+      additionalProperties: false
+    TripDestination:
+      type: object
+      description: What a policy pays for a trip to one city.
+      required:
+        - city_id
+        - city_name
+        - travel_days
+        - accommodation
+        - transport
+        - food
+        - total
+      properties:
+        city_id:
+          type: string
+          format: uuid
+        city_name:
+          type: string
+        travel_days:
+          type: integer
+          format: int32
+        accommodation:
+          $ref: "#/components/schemas/Money"
+        transport:
+          $ref: "#/components/schemas/Money"
+        food:
+          $ref: "#/components/schemas/Money"
+        total:
+          $ref: "#/components/schemas/Money"
+          description: The three amounts added; not multiplied by days.
+    TripPolicyEmployee:
+      type: object
+      description: An employee of a trip policy.
+      required:
+        - employee
+        - active
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        active:
+          type: boolean
+          description: "false: he left the company. He stays here until he is taken out."
+    TripPolicy:
+      type: object
+      description: "A business trip policy (T-0283). Stored only: nothing pays from it yet."
+      required:
+        - id
+        - name
+        - stay_basis
+        - version
+        - destinations
+        - employees
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        stay_basis:
+          $ref: "#/components/schemas/TripStayBasis"
+        version:
+          type: integer
+          format: int32
+          description: Of the policy with its destinations and employees; sent back as `expected_version`.
+        destinations:
+          type: array
+          description: In the order they were saved.
+          items:
+            $ref: "#/components/schemas/TripDestination"
+        employees:
+          type: array
+          description: By employee number.
+          items:
+            $ref: "#/components/schemas/TripPolicyEmployee"
+    TripPolicySummary:
+      type: object
+      description: "A trip policy in the list: how many employees it has, without their names (`GET` of the policy has them)."
+      required:
+        - id
+        - name
+        - stay_basis
+        - version
+        - destinations
+        - employee_count
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        stay_basis:
+          $ref: "#/components/schemas/TripStayBasis"
+        version:
+          type: integer
+          format: int32
+          description: Of the policy with its destinations and employees; sent back as `expected_version`.
+        destinations:
+          type: array
+          description: In the order they were saved.
+          items:
+            $ref: "#/components/schemas/TripDestination"
+        employee_count:
+          type: integer
+          format: int64
+    TripPolicyList:
+      type: object
+      required:
+        - items
+        - may_change
+      properties:
+        items:
+          type: array
+          description: Oldest first.
+          items:
+            $ref: "#/components/schemas/TripPolicySummary"
+        may_change:
+          type: boolean
+          description: The caller may add, change and delete them, and add cities.
+    TripDestinationInput:
+      type: object
+      required:
+        - city_id
+        - travel_days
+        - accommodation
+        - transport
+        - food
+      properties:
+        city_id:
+          type: string
+          format: uuid
+          description: A city of the company, once per policy.
+        travel_days:
+          type: integer
+          format: int32
+          description: 0 to 365.
+        accommodation:
+          $ref: "#/components/schemas/Money"
+          description: "Each amount: 0 to 10,000,000 SAR."
+        transport:
+          $ref: "#/components/schemas/Money"
+        food:
+          $ref: "#/components/schemas/Money"
+      additionalProperties: false
+    TripPolicyInput:
+      type: object
+      description: A whole trip policy, as it is to be from now on.
+      required:
+        - name
+        - stay_basis
+        - destinations
+        - employee_ids
+      properties:
+        name:
+          type: string
+          description: 1 to 100 characters; once per company, in any spelling.
+        stay_basis:
+          $ref: "#/components/schemas/TripStayBasis"
+        destinations:
+          type: array
+          description: At most 200; may be empty.
+          items:
+            $ref: "#/components/schemas/TripDestinationInput"
+        employee_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Everybody who has this policy, at most 10,000; may be empty. Nobody who has another trip policy.
+      additionalProperties: false
+    TripPolicyUpdate:
+      type: object
+      description: A whole trip policy in place of the one that was read.
+      required:
+        - name
+        - stay_basis
+        - destinations
+        - employee_ids
+        - expected_version
+      properties:
+        name:
+          type: string
+          description: 1 to 100 characters; once per company, in any spelling.
+        stay_basis:
+          $ref: "#/components/schemas/TripStayBasis"
+        destinations:
+          type: array
+          description: At most 200; may be empty. Whatever is not in the list is removed.
+          items:
+            $ref: "#/components/schemas/TripDestinationInput"
+        employee_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Everybody who has this policy, at most 10,000; may be empty. Nobody who has another trip policy.
+        expected_version:
+          type: integer
+          format: int32
+          description: The `version` the caller read.
+      additionalProperties: false
+    TripFilterOption:
+      type: object
+      description: Something the list can be filtered by.
+      required:
+        - id
+        - name_ar
+        - name_en
+      properties:
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+    TripCandidateOptions:
+      type: object
+      description: What the whole list, without any filter, can be filtered by; each only when somebody has it.
+      required:
+        - work_locations
+        - org_units
+        - grades
+        - positions
+        - legal_entities
+      properties:
+        work_locations:
+          type:
+            - array
+            - "null"
+          description: "Null = the caller may not filter by it: who works where is for readers with `people.employee.read`."
+          items:
+            $ref: "#/components/schemas/TripFilterOption"
+        org_units:
+          type: array
+          items:
+            $ref: "#/components/schemas/TripFilterOption"
+        grades:
+          type:
+            - array
+            - "null"
+          description: "Null = the caller may not filter by it: the grades are for readers with `people.employee.read`."
+          items:
+            $ref: "#/components/schemas/TripFilterOption"
+        positions:
+          type: array
+          items:
+            $ref: "#/components/schemas/TripFilterOption"
+        legal_entities:
+          type: array
+          items:
+            $ref: "#/components/schemas/TripFilterOption"
+    TripPolicyRef:
+      type: object
+      description: The name of a trip policy.
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    TripCandidate:
+      type: object
+      description: Somebody who can be chosen for a trip policy, or who has another one.
+      required:
+        - employee
+        - active
+        - job_title_ar
+        - job_title_en
+        - other_policy
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        active:
+          type: boolean
+          description: "false: he left, and is listed because the policy has him."
+        job_title_ar:
+          type:
+            - string
+            - "null"
+        job_title_en:
+          type:
+            - string
+            - "null"
+        other_policy:
+          oneOf:
+            - $ref: "#/components/schemas/TripPolicyRef"
+              description: Another trip policy has him, so he cannot be chosen (409 IN_OTHER_POLICY). Null = he can.
+            - type: "null"
+    TripCandidatePage:
+      type: object
+      required:
+        - total
+        - items
+        - options
+        - page
+      properties:
+        total:
+          type: integer
+          format: int64
+          description: How many match, on all pages.
+        items:
+          type: array
+          description: By employee number.
+          items:
+            $ref: "#/components/schemas/TripCandidate"
+        options:
+          $ref: "#/components/schemas/TripCandidateOptions"
+        page:
+          $ref: "#/components/schemas/PageInfo"
     PayItemKind:
       type: string
       description: |-
@@ -45973,7 +46724,8 @@ components:
           $ref: "#/components/schemas/Money"
           description: |-
             Installments of loans and advances taken back (LOAN_INSTALLMENT, ADVANCE_RECOVERY), part of `deductions`; they do not
-            lower the cost. Always sent.
+            lower the cost. An advance that HR gave as an ordinary addition is not known as a loan: it counts as cost when it is
+            given, and its ADVANCE_RECOVERY does not take it out again. Always sent.
         loan_payouts:
           $ref: "#/components/schemas/Money"
           description: Loans paid out with the salary (LOAN_PAYOUT), part of `additions` and no cost. Always sent.
@@ -48608,7 +49360,12 @@ components:
             - integer
             - "null"
           format: int64
-          description: "The loans of this type, in every state: with one, it cannot be deleted. Null for a reader who may not read the loan settings."
+          description: "The loans of this type in the whole company, in every state: with one, it cannot be deleted. Null for who may not read the company's loan settings."
+        of_entity:
+          oneOf:
+            - $ref: "#/components/schemas/LoanTypeOfEntity"
+              description: "The list of one legal entity: what of this answer is its own. Left out in the company's list."
+            - type: "null"
     LoanTypeList:
       type: object
       description: The types of loan of the company.
@@ -48623,7 +49380,169 @@ components:
           description: The ready ones (LOAN, ADVANCE), then the company's, oldest first.
         may_change:
           type: boolean
-          description: The caller may add, change and delete.
+          description: "The caller may add, change and delete; in the list of a legal entity: change what this entity states."
+    LoanTypeOfEntity:
+      type: object
+      description: What a legal entity states of a type of loan (T-0280).
+      required:
+        - legal_entity_id
+        - switch_inherited
+        - payout_inherited
+        - version
+      properties:
+        legal_entity_id:
+          type: string
+          format: uuid
+        switch_inherited:
+          type: boolean
+          description: "`stopped_at` follows the company's type."
+        payout_inherited:
+          type: boolean
+          description: "`payout_ways` and `default_payout` follow the company's type."
+        version:
+          type: integer
+          format: int32
+          description: Sent back as `expected_version` of a change for this entity; 0 = never edited.
+    LoanTypeEntityInput:
+      type: object
+      description: "What the legal entity states of the type from now on, all of it: what is null or left out follows the company's type."
+      required:
+        - expected_version
+      properties:
+        expected_version:
+          type: integer
+          format: int32
+          description: The `of_entity.version` that was read.
+        stopped:
+          type:
+            - boolean
+            - "null"
+          description: "true: off in this entity; false: in use in it, also when the company's type is off."
+        payout_ways:
+          type:
+            - array
+            - "null"
+          items:
+            $ref: "#/components/schemas/LoanPayoutWay"
+        default_payout:
+          oneOf:
+            - $ref: "#/components/schemas/LoanPayoutWay"
+              description: "Only with `payout_ways`. Left out: the only way, or IN_RUN when both are allowed."
+            - type: "null"
+      additionalProperties: false
+    LoanWageBasis:
+      type: string
+      description: |-
+        The wage the largest loan is a number of. FULL_WAGE = basic + housing + other allowances of the contract; BASIC_WAGE =
+        the basic wage.
+      enum:
+        - FULL_WAGE
+        - BASIC_WAGE
+    LoanScopePolicy:
+      type: object
+      description: The loan policy as a request of this legal entity reads it, or the company's (T-0280).
+      required:
+        - legal_entity_id
+        - max_wage_multiple
+        - max_wage_multiple_inherited
+        - wage_basis
+        - wage_basis_inherited
+        - one_active
+        - one_active_inherited
+        - version
+        - may_change
+      properties:
+        legal_entity_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "Null: the company."
+        max_wage_multiple:
+          type: integer
+          format: int64
+          description: The largest loan as a number of monthly wages, 1 to 25; 0 = no limit (only when the company has none).
+        max_wage_multiple_inherited:
+          type: boolean
+          description: "The entity does not state it: it follows the company. False for the company."
+        wage_basis:
+          $ref: "#/components/schemas/LoanWageBasis"
+        wage_basis_inherited:
+          type: boolean
+        one_active:
+          type: boolean
+          description: "No new loan while one is open. False: several at a time."
+        one_active_inherited:
+          type: boolean
+        version:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: Sent back as `expected_version`; 0 = nobody edited this entity yet. Null for the company.
+        may_change:
+          type: boolean
+    LoanEntityPolicyInput:
+      type: object
+      description: "What the legal entity states from now on, all of it: a value that is null or left out follows the company."
+      required:
+        - expected_version
+      properties:
+        expected_version:
+          type: integer
+          format: int32
+          description: The `version` that was read.
+        max_wage_multiple:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: 1 to 25.
+        wage_basis:
+          oneOf:
+            - $ref: "#/components/schemas/LoanWageBasis"
+            - type: "null"
+        one_active:
+          type:
+            - boolean
+            - "null"
+      additionalProperties: false
+    LoanPolicyEntity:
+      type: object
+      description: A legal entity whose loan settings the caller may read.
+      required:
+        - id
+        - name_ar
+        - name_en
+        - edited
+        - may_change
+      properties:
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        edited:
+          type: boolean
+          description: It states something of its own, of the policy or of a type of loan.
+        may_change:
+          type: boolean
+    LoanPolicyEntityList:
+      type: object
+      required:
+        - items
+        - reads_company
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanPolicyEntity"
+          description: By English name.
+        reads_company:
+          type: boolean
+          description: The caller may read the company's own values too.
     LoanTypeInput:
       type: object
       description: A new type of loan.
