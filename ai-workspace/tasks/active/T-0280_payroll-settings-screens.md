@@ -474,7 +474,10 @@ the other payroll test files and not the web. No real server.
 | s3d-1 | claude-orch | **Pay question: penalties.** They are priced from the BASIC salary by the discipline module when they are recorded, told to the employee and capped there. "Full wage" as default would change pay. Left as they are, no row in the list |
 | s3d-2 | claude-web | Deductions tab on `/v1/payroll/attendance-items`; `payroll.missing_punch_deduction` takes DAY_RATE; the answer NOT_WORKED on the month sheet (reason required); words for the line MISSING_PUNCH and the unpaid reason MISSING_PUNCH (`payrollTypes.ts`, `payrollModel.ts`, `lineSource.ts`, `run/allItems.ts`); mocks |
 | s3d-3 | claude-backend | The board offers no NOT_WORKED action: its APPLY asks for no reason. It shows the case as APPLIED, and UNDO works |
-| s3d-4 | claude-backend | The attendance sheet does not know pay groups: where a group takes minutes and the company does not, the sheet says "not deducted", and a later change of those minutes opens no difference. A missing punch does |
+| s3d-4 | claude-backend | The attendance sheet does not know pay groups. Minutes taken for a group alone would open no difference after the lock, so a group can switch lateness, early leave and short hours only OFF or follow the company (`may_switch_on`, NOT_OFFERED; review of #1013, B1). Next: the sheet reads the group's switches, then a group may switch on |
+| q1013-1 | claude-backend | With s3d-4: the opposite case (company on, group off) and a missing punch of a group on sheet, board and preview |
+| q1013-2 | claude-backend | With live attendance early leave, short hours and a missing punch show as enabled though nothing is taken: say so in the answer |
+| q1013-3 | claude-backend | A base that cannot be worked out is kept as 0: keep "not known" and report a later difference as not priced |
 | s3d-5 | claude-backend | Early leave, short hours and a missing punch are never taken from live attendance |
 
 **S3b, web part (claude-web, 2027-01-01, branch `task/T-0280-s3b-allowances-web`, on top of #1007).**
