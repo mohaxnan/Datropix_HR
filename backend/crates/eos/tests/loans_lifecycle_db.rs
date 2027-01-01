@@ -42,6 +42,7 @@ use payroll::Payroll;
 use payroll::runs::{PayrollRunInput, RunStatus};
 use uuid::Uuid;
 
+mod loan_entity;
 mod loan_months;
 mod loan_payout;
 mod loan_types;

@@ -12,12 +12,16 @@
 //! **Payout.** A new loan starts with the default way of its type and can change to another allowed one until it is paid
 //! ([`crate::run_payout`]). A change of the type changes no loan that was asked for before.
 //!
+//! **Per legal entity** (T-0280 S4c, `loan_type_entities`). An entity can state its own switch and its own ways of payout for a
+//! type ([`set_of_entity`]); what it states wins, the rest follows the type. Names, kind and deleting are the company's. A request
+//! reads the entity of the employee; a loan keeps the way it has, and the ways it can change to are those of his entity now.
+//!
 //! Rights: change as the loan policy (`loans.loan.manage` or `platform.settings.update`). Everybody who may ask for a loan or see
 //! one reads the list. Every change is audited.
 
 use std::collections::HashMap;
 
-use access::Caller;
+use access::{Caller, Target};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Utc};
 use db::TenantTx;
@@ -27,7 +31,8 @@ use serde_json::{Value, json};
 use tenancy::settings::{SettingGroup, SettingRights};
 use uuid::Uuid;
 
-use crate::loans::{Loan, LoanInput, LoanKind};
+use crate::entity_policy::{PolicyRights, begin_entity_change, known, same_version};
+use crate::loans::{Loan, LoanInput, LoanKind, resolve_employee};
 use crate::{
     LOAN_MANAGE, LOAN_READ, LOAN_REQUEST, LOAN_REQUEST_ON_BEHALF, Loans, conflict, field_error,
     invalid, query_failed,
@@ -36,6 +41,7 @@ use crate::{
 pub const LOAN_TYPE_CREATED: Action = Action::new("loans.type.create");
 pub const LOAN_TYPE_UPDATED: Action = Action::new("loans.type.update");
 pub const LOAN_TYPE_DELETED: Action = Action::new("loans.type.delete");
+pub const LOAN_TYPE_ENTITY_UPDATED: Action = Action::new("loans.type_entity.update");
 
 /// 409 detail code of a request (field `loan_type_id`): the type is switched off.
 pub const TYPE_STOPPED: &str = "TYPE_STOPPED";
@@ -101,9 +107,42 @@ pub struct LoanType {
     pub default_payout: LoanPayoutWay,
     /// Sent back as `expected_version`.
     pub version: i32,
-    /// The loans of this type, in every state. Null for a reader who may not read the loan settings.
+    /// The loans of this type in the whole company, in every state. Null for who may not read the company's loan settings.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub loan_count: Option<i64>,
+    /// The list of one legal entity: what of this answer is its own. Left out in the company's list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub of_entity: Option<LoanTypeOfEntity>,
+}
+
+/// What a legal entity states of a type of loan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LoanTypeOfEntity {
+    pub legal_entity_id: Uuid,
+    /// `stopped_at` follows the company's type.
+    pub switch_inherited: bool,
+    /// `payout_ways` and `default_payout` follow the company's type.
+    pub payout_inherited: bool,
+    /// Sent back as `expected_version` of a change for this entity; 0 = never edited.
+    pub version: i32,
+}
+
+/// What the legal entity states of the type from now on, all of it: what is null or left out follows the company's type.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct LoanTypeEntityInput {
+    /// The `of_entity.version` that was read.
+    pub expected_version: i32,
+    /// true: off in this entity; false: in use in it, also when the company's type is off.
+    #[serde(default)]
+    pub stopped: Option<bool>,
+    #[serde(default)]
+    pub payout_ways: Option<Vec<LoanPayoutWay>>,
+    /// Only with `payout_ways`. Left out: the only way, or IN_RUN when both are allowed.
+    #[serde(default)]
+    pub default_payout: Option<LoanPayoutWay>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -111,7 +150,7 @@ pub struct LoanType {
 pub struct LoanTypeList {
     /// The ready ones (LOAN, ADVANCE), then the company's, oldest first.
     pub items: Vec<LoanType>,
-    /// The caller may add, change and delete.
+    /// The caller may add, change and delete; in the list of a legal entity: change what this entity states.
     pub may_change: bool,
 }
 
@@ -180,11 +219,15 @@ pub(crate) async fn ensure_ready(tx: &mut TenantTx) -> Result<(), AppError> {
 
 /// The type a request is for, held until the transaction ends so that nobody deletes it meanwhile. Without `loan_type_id`:
 /// the ready type of `kind`. 400 `loan_type_id` NOT_FOUND, `kind` OTHER_KIND (the type follows another rule); 409
-/// `loan_type_id` [`TYPE_STOPPED`].
-pub(crate) async fn chosen(tx: &mut TenantTx, input: &LoanInput) -> Result<Uuid, AppError> {
+/// `loan_type_id` [`TYPE_STOPPED`], as the employee's legal entity has it.
+pub(crate) async fn chosen(
+    tx: &mut TenantTx,
+    input: &LoanInput,
+    entity: Uuid,
+) -> Result<Uuid, AppError> {
     ensure_ready(tx).await?;
-    let found: Option<(Uuid, String, bool)> = sqlx::query_as(
-        "SELECT id, kind, stopped_at IS NOT NULL FROM loan_types \
+    let found: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, kind FROM loan_types \
          WHERE tenant_id = $1 AND CASE WHEN $2::uuid IS NULL THEN is_ready AND kind = $3 ELSE id = $2 END \
          FOR KEY SHARE",
     )
@@ -194,10 +237,23 @@ pub(crate) async fn chosen(tx: &mut TenantTx, input: &LoanInput) -> Result<Uuid,
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("find the type of a request"))?;
-    let (id, kind, stopped) = found.ok_or_else(|| invalid("loan_type_id", "NOT_FOUND"))?;
+    let (id, kind) = found.ok_or_else(|| invalid("loan_type_id", "NOT_FOUND"))?;
     if kind != input.kind.db_value() {
         return Err(invalid("kind", "OTHER_KIND"));
     }
+    // Read once the type is held: a change of the switch that held it before has ended, and a statement sees what was
+    // committed before it began.
+    let stopped: bool = sqlx::query_scalar(
+        "SELECT COALESCE(e.stopped, t.stopped_at IS NOT NULL) FROM loan_types t LEFT JOIN loan_type_entities e \
+           ON e.tenant_id = t.tenant_id AND e.loan_type_id = t.id AND e.legal_entity_id = $3 \
+         WHERE t.tenant_id = $1 AND t.id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(entity)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read the switch of a type"))?;
     if stopped {
         return Err(conflict(
             "This type of loan is switched off.",
@@ -241,13 +297,22 @@ pub async fn of_loans(
         .collect())
 }
 
-/// Puts the type on `loans`, and the ways it allows.
+/// Puts the type on `loans`, and the ways it allows in the legal entity the employee is in now.
 pub(crate) async fn fill(tx: &mut TenantTx, loans: &mut [Loan]) -> Result<(), AppError> {
     let ids: Vec<Uuid> = loans.iter().map(|loan| loan.id).collect();
     let mut types = of_loans(tx, &ids).await?;
     let used: Vec<Uuid> = types.values().map(|one| one.id).collect();
-    let ways: Vec<(Uuid, bool, bool)> = sqlx::query_as(
-        "SELECT id, pays_in_run, pays_outside FROM loan_types WHERE tenant_id = $1 AND id = ANY($2)",
+    let people: Vec<Uuid> = loans.iter().map(|loan| loan.employee_id).collect();
+    let entity_of: HashMap<Uuid, Uuid> = people::directory::employee_facts_of(tx, &people)
+        .await?
+        .into_iter()
+        .map(|facts| (facts.id, facts.legal_entity_id))
+        .collect();
+    // Each type as the company has it (no entity), and as each entity has it that states its own ways.
+    let ways: Vec<(Uuid, Option<Uuid>, bool, bool)> = sqlx::query_as(
+        "SELECT id, NULL::uuid, pays_in_run, pays_outside FROM loan_types WHERE tenant_id = $1 AND id = ANY($2) \
+         UNION ALL SELECT loan_type_id, legal_entity_id, pays_in_run, pays_outside FROM loan_type_entities \
+         WHERE tenant_id = $1 AND loan_type_id = ANY($2) AND default_payout IS NOT NULL",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(&used)
@@ -257,8 +322,14 @@ pub(crate) async fn fill(tx: &mut TenantTx, loans: &mut [Loan]) -> Result<(), Ap
     for loan in loans {
         loan.loan_type = types.remove(&loan.id);
         let of_type = loan.loan_type.as_ref().map(|one| one.id);
-        let allowed = ways.iter().find(|(id, ..)| Some(*id) == of_type);
-        let (in_run, outside) = allowed.map_or((false, false), |way| (way.1, way.2));
+        let entity = entity_of.get(&loan.employee_id).copied();
+        let find = |of: Option<Uuid>| {
+            let mut ways = ways.iter();
+            ways.find(|(id, entity, ..)| Some(*id) == of_type && *entity == of)
+        };
+        let own = entity.and_then(|id| find(Some(id)));
+        let allowed = own.or_else(|| find(None));
+        let (in_run, outside) = allowed.map_or((false, false), |way| (way.2, way.3));
         let allows = |way| match way {
             LoanPayoutWay::InRun => in_run,
             LoanPayoutWay::Outside => outside,
@@ -271,29 +342,146 @@ pub(crate) async fn fill(tx: &mut TenantTx, loans: &mut [Loan]) -> Result<(), Ap
     Ok(())
 }
 
-/// Everybody who may ask for a loan, see one or read the loan settings; 403 for the others.
-pub async fn list(module: &Loans, caller: &Caller<'_>) -> Result<LoanTypeList, AppError> {
+/// Whose list of types is read. Nothing stated: the company's for who may read its loan settings, else the caller's own legal
+/// entity.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LoanTypeScope {
+    /// As this entity has them: for its settings.
+    pub legal_entity_id: Option<Uuid>,
+    /// As the legal entity of this employee has them: for a request.
+    pub employee_id: Option<Uuid>,
+}
+
+/// The types as the company has them, or as one legal entity does. Everybody who may ask for a loan, see one or read the loan
+/// settings; 403 for the others.
+/// - An employee: the rights of a request for him (`loans::resolve_employee`), whatever the reach of the grant.
+/// - A legal entity: who may read its loan settings, whose grant of `loans.loan.read` or `loans.loan.request_on_behalf` covers
+///   the whole entity, and who works in it. A team in it is not enough. 404 unknown entity.
+/// - Both: 400 `employee_id` NOT_ALLOWED.
+pub async fn list(
+    module: &Loans,
+    caller: &Caller<'_>,
+    scope: LoanTypeScope,
+) -> Result<LoanTypeList, AppError> {
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let rights = SettingRights::of(&mut tx, caller).await?;
-    let reads_settings = rights.can_read(SettingGroup::Loans);
-    if !reads_settings {
-        refuse_outsider(&mut tx, caller).await?;
+    let rights = PolicyRights::of(&mut tx, caller).await?;
+    let entity = match (scope.legal_entity_id, scope.employee_id) {
+        (Some(_), Some(_)) => return Err(invalid("employee_id", "NOT_ALLOWED")),
+        (None, Some(employee)) => {
+            let facts = resolve_employee(&mut tx, caller, Some(employee)).await?;
+            Some(facts.legal_entity_id)
+        }
+        (stated, None) if rights.can_read(caller, stated) => stated,
+        (stated, None) => {
+            let covered = reach(&mut tx, caller, stated).await?;
+            let own = own_entity(&mut tx, caller).await?;
+            if stated.is_some() && stated != own && !covered {
+                return Err(access::AccessDenied.into());
+            }
+            stated.or(own)
+        }
+    };
+    if let Some(id) = entity {
+        known(&mut tx, id).await?;
     }
     ensure_ready(&mut tx).await?;
-    let mut items = read(&mut tx, None).await?;
+    let mut items = read(&mut tx, None, entity).await?;
     tx.commit().await?;
-    if !reads_settings {
-        for item in &mut items {
-            item.loan_count = None;
-        }
+    for item in &mut items {
+        rights.hide_count(caller, item);
     }
     Ok(LoanTypeList {
         items,
-        may_change: rights.can_change(SettingGroup::Loans),
+        may_change: rights.can_change(caller, entity),
     })
+}
+
+/// The legal entity of the caller's own employee record.
+async fn own_entity(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<Option<Uuid>, AppError> {
+    let me = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
+    let Some(me) = me else {
+        return Ok(None);
+    };
+    let facts = people::directory::employee_facts(tx, me).await?;
+    Ok(facts.map(|facts| facts.legal_entity_id))
+}
+
+/// On or off, and the ways with their default; `None` = not stated.
+type StatedOfType = (Option<bool>, Option<(Vec<LoanPayoutWay>, LoanPayoutWay)>);
+
+/// What one legal entity states of a type from now on. Changes no loan. 404 unknown type or entity; 400 `payout_ways` REQUIRED (an
+/// empty list), `default_payout` NOT_ALLOWED (not one of the ways, or without them); 409 `expected_version` STALE_VERSION. Audited.
+pub async fn set_of_entity(
+    module: &Loans,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    entity: Uuid,
+    input: &LoanTypeEntityInput,
+) -> Result<LoanType, AppError> {
+    let mut tx = begin_entity_change(module, caller, entity).await?;
+    let rights = PolicyRights::of(&mut tx, caller).await?;
+    let payout = match (&input.payout_ways, input.default_payout) {
+        (None, None) => None,
+        (None, Some(_)) => return Err(invalid("default_payout", "NOT_ALLOWED")),
+        (Some(ways), default) => {
+            Some(ways_checked(ways, default).map_err(|one| AppError::validation(vec![one]))?)
+        }
+    };
+    ensure_ready(&mut tx).await?;
+    // Nobody asks for a loan of it meanwhile.
+    lock(&mut tx, id).await?;
+    let mut before = one(&mut tx, id, Some(entity)).await?;
+    rights.hide_count(caller, &mut before);
+    let own = before.of_entity.ok_or_else(AppError::internal)?;
+    same_version(own.version, input.expected_version)?;
+    let stated: StatedOfType = (
+        (!own.switch_inherited).then_some(before.stopped_at.is_some()),
+        (!own.payout_inherited).then(|| (before.payout_ways.clone(), before.default_payout)),
+    );
+    let wanted = (input.stopped, payout);
+    if stated == wanted {
+        return Ok(before);
+    }
+    let shown = |(stopped, payout): &StatedOfType| {
+        json!({
+            "legal_entity_id": entity, "stopped": stopped,
+            "payout_ways": payout.as_ref().map(|(ways, _)| ways),
+            "default_payout": payout.as_ref().map(|(_, default)| default),
+        })
+    };
+    let allows = |way| wanted.1.as_ref().map(|(ways, _)| ways.contains(&way));
+    sqlx::query(
+        "INSERT INTO loan_type_entities (tenant_id, loan_type_id, legal_entity_id, stopped, stopped_at, pays_in_run, \
+           pays_outside, default_payout) VALUES ($1, $2, $3, $4, CASE WHEN $4 THEN now() END, $5, $6, $7) \
+         ON CONFLICT ON CONSTRAINT loan_type_entities_scope DO UPDATE SET stopped = EXCLUDED.stopped, \
+           stopped_at = CASE WHEN EXCLUDED.stopped THEN COALESCE(loan_type_entities.stopped_at, EXCLUDED.stopped_at) END, \
+           pays_in_run = EXCLUDED.pays_in_run, pays_outside = EXCLUDED.pays_outside, \
+           default_payout = EXCLUDED.default_payout",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(entity)
+    .bind(wanted.0)
+    .bind(allows(LoanPayoutWay::InRun))
+    .bind(allows(LoanPayoutWay::Outside))
+    .bind(wanted.1.as_ref().map(|(_, default)| default.db_value()))
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("write what a legal entity states of a loan type"))?;
+    let change = (
+        LOAN_TYPE_ENTITY_UPDATED,
+        Some(shown(&stated)),
+        Some(shown(&wanted)),
+    );
+    record(&mut tx, caller, meta, id, change).await?;
+    let mut after = one(&mut tx, id, Some(entity)).await?;
+    rights.hide_count(caller, &mut after);
+    tx.commit().await?;
+    Ok(after)
 }
 
 /// 400 `name_ar` / `name_en` REQUIRED, INVALID_VALUE, TOO_LONG; `description` INVALID_VALUE, TOO_LONG; `payout_ways` REQUIRED
@@ -335,7 +523,7 @@ pub async fn create(
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("insert loan type"))?;
-    let created = one(&mut tx, id).await?;
+    let created = one(&mut tx, id, None).await?;
     let change = (LOAN_TYPE_CREATED, None, Some(shown(&created)));
     record(&mut tx, caller, meta, id, change).await?;
     tx.commit().await?;
@@ -386,7 +574,7 @@ pub async fn update(
     .execute(&mut *tx)
     .await
     .map_err(query_failed("write loan type"))?;
-    let after = one(&mut tx, id).await?;
+    let after = one(&mut tx, id, None).await?;
     let change = (LOAN_TYPE_UPDATED, Some(shown(&before)), Some(shown(&after)));
     record(&mut tx, caller, meta, id, change).await?;
     tx.commit().await?;
@@ -438,17 +626,35 @@ pub async fn delete(
 
 // --- rights --------------------------------------------------------------------------------------
 
-async fn refuse_outsider(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<(), AppError> {
-    for permission in [LOAN_REQUEST, LOAN_REQUEST_ON_BEHALF] {
+impl PolicyRights {
+    /// The number of loans counts the whole company, so it is for who may read the company's loan settings.
+    fn hide_count(&self, caller: &Caller<'_>, item: &mut LoanType) {
+        if !self.can_read(caller, None) {
+            item.loan_count = None;
+        }
+    }
+}
+
+/// 403 for who may neither ask for a loan nor see one. True: a grant to see loans or to ask for others covers all of `entity`.
+async fn reach(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    entity: Option<Uuid>,
+) -> Result<bool, AppError> {
+    let (mut may, mut covered) = (false, false);
+    for permission in [LOAN_REQUEST, LOAN_REQUEST_ON_BEHALF, LOAN_READ] {
         let grants = caller
             .access
             .grants(tx, &caller.principal, permission)
             .await?;
-        if !grants.is_empty() {
-            return Ok(());
-        }
+        may |= !grants.is_empty();
+        covered |= permission != LOAN_REQUEST
+            && entity.is_some_and(|id| grants.covers(&caller.principal, &Target::LegalEntity(id)));
     }
-    caller.grants(tx, LOAN_READ).await.map(|_| ())
+    if !may {
+        caller.grants(tx, LOAN_READ).await?;
+    }
+    Ok(covered)
 }
 
 /// The right of the loan policy; one change of the list at a time, so that no name is given twice.
@@ -526,14 +732,11 @@ impl Wanted {
                 problems.push(field_error("description", "INVALID_VALUE"));
             }
         }
-        let chosen = chosen_ways(ways, default_payout).map_err(|problem| {
-            problems.push(match problem {
-                WayProblem::DefaultNotAllowed => field_error("default_payout", "NOT_ALLOWED"),
-                WayProblem::NoWay => field_error("payout_ways", "REQUIRED"),
-            });
-        });
-        match chosen {
-            Ok((ways, default_payout)) if problems.is_empty() => Ok(Wanted {
+        let payout = ways_checked(ways, default_payout)
+            .map_err(|problem| problems.push(problem))
+            .ok();
+        match payout {
+            Some((ways, default_payout)) if problems.is_empty() => Ok(Wanted {
                 name_ar,
                 name_en,
                 description: description.map(str::to_owned),
@@ -572,6 +775,17 @@ pub fn chosen_ways<W: Copy + Ord>(
     }
 }
 
+/// [`chosen_ways`] for the fields of a loan type: `payout_ways` REQUIRED, `default_payout` NOT_ALLOWED.
+fn ways_checked(
+    ways: &[LoanPayoutWay],
+    default_payout: Option<LoanPayoutWay>,
+) -> Result<(Vec<LoanPayoutWay>, LoanPayoutWay), kernel::FieldError> {
+    chosen_ways(ways, default_payout).map_err(|problem| match problem {
+        WayProblem::NoWay => field_error("payout_ways", "REQUIRED"),
+        WayProblem::DefaultNotAllowed => field_error("default_payout", "NOT_ALLOWED"),
+    })
+}
+
 fn one_space(name: &str) -> String {
     name.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -582,7 +796,7 @@ async fn refuse_taken(
     wanted: &Wanted,
     own: Option<&LoanType>,
 ) -> Result<(), AppError> {
-    let others = read(tx, None).await?;
+    let others = read(tx, None, None).await?;
     let others: Vec<&LoanType> = others
         .iter()
         .filter(|item| own.is_none_or(|own| own.id != item.id))
@@ -649,15 +863,21 @@ async fn record(
 
 // --- reading -------------------------------------------------------------------------------------
 
-/// The type as it stands, held until this transaction ends: nobody asks for a loan of it meanwhile.
-async fn hold(tx: &mut TenantTx, id: Uuid, expected_version: i32) -> Result<LoanType, AppError> {
+/// Holds the row of the type until this transaction ends: nobody asks for a loan of it meanwhile.
+async fn lock(tx: &mut TenantTx, id: Uuid) -> Result<(), AppError> {
     sqlx::query("SELECT 1 FROM loan_types WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(id)
         .execute(&mut **tx)
         .await
         .map_err(query_failed("hold loan type"))?;
-    let item = one(tx, id).await?;
+    Ok(())
+}
+
+/// The type as it stands, held ([`lock`]).
+async fn hold(tx: &mut TenantTx, id: Uuid, expected_version: i32) -> Result<LoanType, AppError> {
+    lock(tx, id).await?;
+    let item = one(tx, id, None).await?;
     if item.version != expected_version {
         return Err(conflict(
             "Somebody else changed this type. Read it again.",
@@ -668,8 +888,8 @@ async fn hold(tx: &mut TenantTx, id: Uuid, expected_version: i32) -> Result<Loan
     Ok(item)
 }
 
-async fn one(tx: &mut TenantTx, id: Uuid) -> Result<LoanType, AppError> {
-    read(tx, Some(id))
+async fn one(tx: &mut TenantTx, id: Uuid, entity: Option<Uuid>) -> Result<LoanType, AppError> {
+    read(tx, Some(id), entity)
         .await?
         .pop()
         .ok_or_else(AppError::not_found)
@@ -689,18 +909,34 @@ struct TypeRow {
     default_payout: String,
     version: i32,
     loan_count: i64,
+    own_switch: bool,
+    own_payout: bool,
+    own_version: i32,
 }
 
-async fn read(tx: &mut TenantTx, id: Option<Uuid>) -> Result<Vec<LoanType>, AppError> {
+/// As the company has them, or with what `entity` states in its place.
+async fn read(
+    tx: &mut TenantTx,
+    id: Option<Uuid>,
+    entity: Option<Uuid>,
+) -> Result<Vec<LoanType>, AppError> {
     let rows: Vec<TypeRow> = sqlx::query_as(
-        "SELECT t.id, t.kind, t.is_ready, t.name_ar, t.name_en, t.description, t.stopped_at, t.pays_in_run, \
-                t.pays_outside, t.default_payout, t.version, \
-                (SELECT count(*) FROM loans l WHERE l.tenant_id = t.tenant_id AND l.loan_type_id = t.id) AS loan_count \
-         FROM loan_types t WHERE t.tenant_id = $1 AND ($2::uuid IS NULL OR t.id = $2) \
+        "SELECT t.id, t.kind, t.is_ready, t.name_ar, t.name_en, t.description, \
+                CASE WHEN e.stopped IS NULL THEN t.stopped_at ELSE e.stopped_at END AS stopped_at, \
+                COALESCE(e.pays_in_run, t.pays_in_run) AS pays_in_run, \
+                COALESCE(e.pays_outside, t.pays_outside) AS pays_outside, \
+                COALESCE(e.default_payout, t.default_payout) AS default_payout, t.version, \
+                (SELECT count(*) FROM loans l WHERE l.tenant_id = t.tenant_id AND l.loan_type_id = t.id) AS loan_count, \
+                e.stopped IS NOT NULL AS own_switch, e.default_payout IS NOT NULL AS own_payout, \
+                COALESCE(e.version, 0) AS own_version \
+         FROM loan_types t LEFT JOIN loan_type_entities e \
+           ON e.tenant_id = t.tenant_id AND e.loan_type_id = t.id AND e.legal_entity_id = $3 \
+         WHERE t.tenant_id = $1 AND ($2::uuid IS NULL OR t.id = $2) \
          ORDER BY t.is_ready DESC, CASE WHEN t.is_ready THEN t.kind END DESC, t.created_at, t.id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(id)
+    .bind(entity)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list loan types"))?;
@@ -729,6 +965,12 @@ async fn read(tx: &mut TenantTx, id: Option<Uuid>) -> Result<Vec<LoanType>, AppE
                     .ok_or_else(AppError::internal)?,
                 version: row.version,
                 loan_count: Some(row.loan_count),
+                of_entity: entity.map(|legal_entity_id| LoanTypeOfEntity {
+                    legal_entity_id,
+                    switch_inherited: !row.own_switch,
+                    payout_inherited: !row.own_payout,
+                    version: row.own_version,
+                }),
             })
         })
         .collect()

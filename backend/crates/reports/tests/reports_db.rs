@@ -1819,3 +1819,39 @@ async fn private_leave_types_stay_out_of_the_managers_reports() {
         }
     }
 }
+
+/// q1010-6: a formula keeps no dates, so the liability of a past day says that it reads those of today.
+#[tokio::test]
+async fn the_liability_of_a_past_day_says_it_reads_the_formulas_of_today() {
+    let db = TestDb::create().await;
+    let c = company(&db).await;
+    let module = reports_module(&db);
+    let hr = caller(&c.hr);
+    let today = reports::eos::get(&module, &hr, &ReportFilter::default())
+        .await
+        .unwrap()
+        .as_of;
+    let yesterday = CivilDate::from_naive(today.as_naive().pred_opt().unwrap());
+    let said = async |as_of: CivilDate| {
+        let filter = ReportFilter {
+            as_of: Some(as_of),
+            ..ReportFilter::default()
+        };
+        let report = reports::eos::get(&module, &hr, &filter).await.unwrap();
+        report.formulas_of_today
+    };
+    assert!(!said(yesterday).await, "the company has no formula");
+    let mut tx = db.app_user().begin_tenant(&c.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_item_settings (tenant_id, item_kind, item_code, calculation, formula) \
+         VALUES ($1, 'ALLOWANCE', 'HOUSING', 'FORMULA', '[{\"type\": \"VARIABLE\", \"key\": \"FIXED_AMOUNT\"}]')",
+    )
+    .bind(c.tenant.tenant_id.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert!(said(yesterday).await);
+    assert!(!said(today).await);
+    db.drop_database().await;
+}

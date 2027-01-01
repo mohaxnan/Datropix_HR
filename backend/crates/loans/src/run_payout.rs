@@ -61,14 +61,23 @@ pub struct LoanPayoutWayInput {
     pub payout_way: LoanPayoutWay,
 }
 
-/// The way a new loan of the type starts with.
-pub(crate) async fn start_way(tx: &mut TenantTx, loan_type: Uuid) -> Result<String, AppError> {
-    sqlx::query_scalar("SELECT default_payout FROM loan_types WHERE tenant_id = $1 AND id = $2")
-        .bind(tx.tenant().tenant_id.as_uuid())
-        .bind(loan_type)
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(query_failed("read the payout way of a type"))
+/// The way a new loan of the type starts with for somebody of the legal entity.
+pub(crate) async fn start_way(
+    tx: &mut TenantTx,
+    loan_type: Uuid,
+    entity: Uuid,
+) -> Result<String, AppError> {
+    sqlx::query_scalar(
+        "SELECT COALESCE(e.default_payout, t.default_payout) FROM loan_types t LEFT JOIN loan_type_entities e \
+           ON e.tenant_id = t.tenant_id AND e.loan_type_id = t.id AND e.legal_entity_id = $3 \
+         WHERE t.tenant_id = $1 AND t.id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(loan_type)
+    .bind(entity)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read the payout way of a type"))
 }
 
 /// Changes how a loan that is not paid out yet reaches the employee. Needs `loans.loan.disburse` or `loans.loan.manage` on the
