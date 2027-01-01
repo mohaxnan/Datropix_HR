@@ -280,6 +280,7 @@ mod tests {
             false,
             &[
                 "principal",
+                "monthly_amount",
                 "installment_share_bp",
                 "installment_share_band",
             ],

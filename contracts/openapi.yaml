@@ -50810,6 +50810,7 @@ components:
         - PAYOUT_SET_IN_RUN
         - PAYOUT_SET_OUTSIDE
         - PAYOUT_UNDONE
+        - PAYOUT_DUE_CHANGED
         - GUARANTORS_ADDED
         - DESCRIPTION_ADDED
     LoanNextInstallment:
@@ -51148,6 +51149,16 @@ components:
             - type: "null"
             - $ref: "#/components/schemas/Money"
           description: "The same after it. Left out when no open installment is left."
+        due_before:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: "PAYOUT_DUE_CHANGED: the due date before. Left out when there was none."
+        due_after:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: "PAYOUT_DUE_CHANGED: the due date after. Left out when there is none any more, also because the loan is now paid with the run."
         text:
           type:
             - string

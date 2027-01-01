@@ -781,7 +781,7 @@ pub async fn request(
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("insert loan"))?;
-    for planned in planned {
+    for planned in &planned {
         sqlx::query(
             "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) VALUES ($1, $2, $3, $4, $5)",
         )
@@ -800,6 +800,8 @@ pub async fn request(
     let mut facts = json!({
         "kind": input.kind.db_value(), "principal": principal,
         "installment_count": count, "first_month": format_month(first_month),
+        // The largest installment: the count alone hides that the last month can take less.
+        "monthly_amount": planned.iter().map(|row| row.amount).max(),
     });
     if let Some(share) = preview.installment_share_bp {
         facts["installment_share_bp"] = json!(share);

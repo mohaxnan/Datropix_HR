@@ -7,7 +7,7 @@ use loans::additions::{self, LoanAdditionField, LoanAdditionInput};
 use loans::run_payout::{self, LoanPayoutWayInput};
 use loans::settlements::{self, LoanSettlementFiles, SETTLEMENT_OWNER_TYPE};
 use loans::timeline::LoanTimelineEntry;
-use loans::types::LoanPayoutWay;
+use loans::types::{self, LoanPayoutWay, LoanTypeInput};
 
 fn adds(guarantors: Option<&str>, note: Option<&str>) -> LoanAdditionInput {
     LoanAdditionInput {
@@ -291,16 +291,42 @@ async fn a_settlement_keeps_its_notes_its_file_and_who_recorded_it() {
     }
 
     let elsewhere = stranger(&w).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let branch: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'فرع تجريبي', 'Synthetic Branch') \
+         RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let with = async |role: &str, scope: DataScope| {
+        member(w.db.migrator(), w.db.app_user(), w.tenant, &[(role, scope)]).await
+    };
+    // HR of another legal entity; somebody who holds loans.loan.read alone.
+    let other_hr = with("hr_admin", DataScope::LegalEntity(branch)).await;
+    let reader = with("manager", DataScope::All).await;
     let (yes, no, nothing) = (Ok(()), Err(ErrorCode::Forbidden), Err(ErrorCode::NotFound));
     // Open, add, remove. The loan is closed.
     for (who, wanted, name) in [
         (&w.staff, [yes, no, no], "the employee"),
         (&w.officer, [yes, no, no], "HR officer"),
         (&w.hr, [yes; 3], "HR administrator"),
+        (&reader, [no; 3], "who only reads loans"),
+        (&other_hr, [nothing; 3], "HR of another legal entity"),
         (&elsewhere, [nothing; 3], "another company"),
     ] {
         assert_eq!(rights(&w, who, receipt).await, wanted, "{name}");
     }
+    let seen = settlements::list(&w.loans, &caller(&reader), loan.id).await;
+    assert_eq!(seen.unwrap().items[1].file_count, 1);
+    for who in [&other_hr, &elsewhere] {
+        let unseen = settlements::list(&w.loans, &caller(who), loan.id).await;
+        assert_eq!(unseen.unwrap_err().code, ErrorCode::NotFound);
+    }
+    let refused = add(&w, &other_hr, loan.id, &adds(None, Some("x"))).await;
+    assert_eq!(refused.unwrap_err().code, ErrorCode::NotFound);
     let refused = add(&w, &w.hr, loan.id, &adds(None, Some("Too late"))).await;
     assert_eq!(
         first(&refused.unwrap_err()),
@@ -381,6 +407,31 @@ async fn a_request_may_state_the_monthly_amount() {
         .await
         .unwrap();
     assert_eq!(heavy.consent_check.unwrap().state, LoanConsentState::Given);
+    // The approver reads the 2,000.00, not only "2 installments" (q1030-1).
+    let request = heavy.approval_request_id.unwrap();
+    let detail = approvals::requests::get(&w.loans.approvals, &caller(&w.owner), request)
+        .await
+        .unwrap();
+    assert_eq!(detail.request.facts["monthly_amount"], 200_000);
+    assert_eq!(detail.request.facts["installment_count"], 2);
+
+    // More months than the company allows: the monthly amount is what has to change.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO tenant_settings (tenant_id, key, value_type, value) \
+         VALUES ($1, 'loans.max_installments', 'integer', '6')",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let small = by_amount(70_000, 10_000);
+    let refused = loans::loans::request(&w.loans, &caller(&w.staff), &meta(), &small)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.details[0].field, "monthly_amount");
+    assert_eq!(first(&refused), (ErrorCode::ValidationFailed, "TOO_SMALL"));
     w.db.drop_database().await;
 }
 
@@ -388,7 +439,25 @@ async fn a_request_may_state_the_monthly_amount() {
 #[tokio::test]
 async fn a_payout_by_hand_has_its_due_date() {
     let w = world().await;
-    let loan = with_guarantors(&w).await;
+    let both = LoanTypeInput {
+        kind: None,
+        name_ar: "سلفة تجريبية".into(),
+        name_en: "Synthetic loan".into(),
+        description: None,
+        payout_ways: Some(vec![LoanPayoutWay::Outside, LoanPayoutWay::InRun]),
+        default_payout: Some(LoanPayoutWay::Outside),
+    };
+    let both = types::create(&w.loans, &caller(&w.hr), &meta(), &both)
+        .await
+        .unwrap();
+    let wanted = LoanInput {
+        kind: both.kind,
+        loan_type_id: Some(both.id),
+        ..input(None, 300_000, 3, "2027-03")
+    };
+    let loan = loans::loans::request(&w.loans, &caller(&w.staff), &meta(), &wanted)
+        .await
+        .unwrap();
     assert_eq!(
         (loan.payout_way, loan.payout_due_on),
         (LoanPayoutWay::Outside, None)
@@ -413,6 +482,31 @@ async fn a_payout_by_hand_has_its_due_date() {
     ] {
         let refused = set(way, Some(Some(due))).await.unwrap_err();
         assert_eq!(first(&refused), (ErrorCode::ValidationFailed, wanted));
+    }
+    // With the run there is none, and back by hand it does not come again.
+    let later = civil(2026, 12, 27);
+    assert_eq!(set(by_hand, Some(Some(day))).await.unwrap(), Some(day));
+    assert_eq!(set(by_hand, Some(Some(later))).await.unwrap(), Some(later));
+    assert_eq!(set(LoanPayoutWay::InRun, None).await.unwrap(), None);
+    assert_eq!(set(by_hand, None).await.unwrap(), None);
+    // Every change stands in the history with both dates and who (q1030-4); the same date again wrote nothing.
+    for (who, named) in [(&w.hr, true), (&w.staff, false)] {
+        let changed: Vec<_> = history(&w, who, loan.id)
+            .await
+            .into_iter()
+            .filter(|e| e.kind == LoanEventKind::PayoutDueChanged)
+            .map(|e| (e.due_before, e.due_after, e.actor.is_some()))
+            .collect();
+        assert_eq!(
+            changed,
+            [
+                (None, Some(day), named),
+                (Some(day), None, named),
+                (None, Some(day), named),
+                (Some(day), Some(later), named),
+                (Some(later), None, named),
+            ]
+        );
     }
     w.db.drop_database().await;
 }

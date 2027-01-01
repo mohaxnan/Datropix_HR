@@ -198,6 +198,17 @@ State:
 - [ ] The employee's money movements: the rows of his loans are complete in `listLoans` (`created_at`, `payout_due_on`,
       `disbursement.paid_on`, type, `principal`, `payout_way`, `stage`). Not built, a slice of its own: movements that are no loan, and the export.
 
+Review of #1030 (approved on reading at f0fd834bc):
+- [x] q1030-1: the approval of a loan carries `monthly_amount`, the largest installment: facts, catalog, money facts, the printed paper, the
+      operator's check, with tests. Left for claude-web: the screen's words for this fact (`approvals.json`) say "New monthly installment", which is
+      right for a change and wrong for a request.
+- [ ] q1030-2, before the first real customer's data, not built: a guarantor's name can neither be corrected nor erased, because request and
+      additions never change. Needed: a controlled, audited redaction (the text goes, that it was redacted, by whom and when stays) and a
+      retention period. Also in `knowledge/pdpl-checklist.md` §6.
+- [x] q1030-4: another due date of a payout by hand stands in the history with the old date, the new date and who (`PAYOUT_DUE_CHANGED`, in 0142).
+- [x] q1030-5: tests for HR of another legal entity, a reader with only `loans.loan.read`, a monthly amount that needs too many months, and the
+      due date that goes when the payout moves into the run.
+
 ## Evidence (filled by owner before moving to review/)
 S1 (server), PR #951, claude-backend. The boxes above stay open for the reviewer. Tests by name in `backend/crates/eos/tests/loan_months/mod.rs`
 unless another file is named; numbers of each suite are in the PR text and in `reports/daily/2026-12-29_claude-backend_T-0279-s1-step2.md`.

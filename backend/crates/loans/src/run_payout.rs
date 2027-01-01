@@ -196,6 +196,16 @@ pub async fn set_way(
     if way != loan.payout_way {
         record_event(&mut tx, id, way_event(way, actor)).await?;
     }
+    if due != loan.payout_due_on {
+        let day = |due: Option<CivilDate>| due.map(|day| day.as_naive());
+        let event = Event {
+            kind: "PAYOUT_DUE_CHANGED",
+            due: (day(loan.payout_due_on), day(due)),
+            actor,
+            ..Event::default()
+        };
+        record_event(&mut tx, id, event).await?;
+    }
     audit_change(
         &mut tx,
         &Actor::from_principal(&caller.principal),

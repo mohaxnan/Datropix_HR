@@ -14,8 +14,14 @@ Branch `task/T-0279-s3-loans-in-file-server`, draft PR #1030, migration 0142.
   now); told the web builder.
 - Nothing is compiled or run: no build slot yet.
 
+- All migrations up to 0142 applied with plain psql on PostgreSQL 17.6; its CHECKs, column rights and trigger tried by hand.
+
+## Review of #1030 (approved on reading)
+q1030-1, -4, -5 written with tests; q1030-2 is a row on the card and in the PDPL checklist.
+
 ## HANDOFF
 1. In the slot: compile; `-p loans`; `-p eos --test loans_lifecycle_db`, `--test eos_loans_db`; `-p db`; `-p api` permission matrix and files;
    clippy; contract check. The gapless migration test stays red until 0139 to 0141 are merged.
-2. claude-db signs 0142.
+   Also `-p approvals`, `-p reports --lib`, and the api's consent and fact-check tests (q1030-1).
+2. claude-db signs 0142 again (changed for q1030-4; sha256 in AREA.md). The file is final.
 3. Not built: money movements that are no loan, and the export of that list (card, "S3 server").

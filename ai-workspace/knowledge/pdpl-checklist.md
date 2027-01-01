@@ -124,6 +124,7 @@ As processor we do not decide DSRs. We give the controller tools and forward any
 | Terminated employee: data stays only for legal periods | L 18 | Offboarding job schedules destruction dates per category | 4 |
 | End of tenant contract: return then destroy | DPA (IR 17(1)(c)) | Tenant export + verified destruction certificate | 2, 7 |
 | Connector caches (Jisr pulls, Drive files) count as copies | IR 8(2)(c) | Caches carry TTLs. Raw connector payloads are not kept after parsing beyond the debug TTL | 3 |
+| Names of a loan's guarantors (`loans.guarantor_names`, `loan_additions`) and the description: people who are often not our users. Request and additions never change (Owner's rule, kept by the database), so correction and destruction need their own controlled way | L 4(4)-(5), 18; IR 8 | Audited redaction: the text goes, who redacted it and when stays; a retention period after the loan is closed. **Open (T-0279 q1030-2), before real customer data** | 6 |
 
 ## 7. Sensitive data in HR (البيانات الحساسة)
 

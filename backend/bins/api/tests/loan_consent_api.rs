@@ -377,6 +377,7 @@ async fn request_facts(db: &TestDb, who: Principal, request: Uuid, exact: bool, 
     );
     let expected = if exact { json!(2_000) } else { Value::Null };
     assert_eq!(facts["installment_share_bp"], expected, "{label}: {facts}");
+    assert_eq!(facts["monthly_amount"], 100_000, "{label}: {facts}");
 }
 
 /// T-0233: what a reader of the consent question sees depends ONLY on his own rights, never on the kind of

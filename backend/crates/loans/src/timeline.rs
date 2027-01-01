@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use access::Caller;
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
-use kernel::{AppError, EmployeeRef, Money, Timestamp};
+use kernel::{AppError, CivilDate, EmployeeRef, Money, Timestamp};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -48,6 +48,8 @@ pub enum LoanEventKind {
     PayoutSetOutside,
     /// The payment of the salary it was paid with was taken back: it waits again.
     PayoutUndone,
+    /// Another due date of the payout by hand (T-0279 S3): `due_before`, `due_after`.
+    PayoutDueChanged,
     /// More guarantors after the request (T-0279 S3).
     GuarantorsAdded,
     DescriptionAdded,
@@ -72,6 +74,7 @@ impl LoanEventKind {
             "PAYOUT_SET_IN_RUN" => Some(LoanEventKind::PayoutSetInRun),
             "PAYOUT_SET_OUTSIDE" => Some(LoanEventKind::PayoutSetOutside),
             "PAYOUT_UNDONE" => Some(LoanEventKind::PayoutUndone),
+            "PAYOUT_DUE_CHANGED" => Some(LoanEventKind::PayoutDueChanged),
             _ => None,
         }
     }
@@ -115,6 +118,12 @@ pub struct LoanTimelineEntry {
     /// The same after it. Left out when no open installment is left.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub installment_after: Option<Money>,
+    /// PAYOUT_DUE_CHANGED: the due date before. Left out when there was none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub due_before: Option<CivilDate>,
+    /// PAYOUT_DUE_CHANGED: the due date after. Left out when there is none any more, also because the loan is now paid with the run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub due_after: Option<CivilDate>,
     /// GUARANTORS_ADDED and DESCRIPTION_ADDED: what was added.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
@@ -140,6 +149,8 @@ fn entry(at: DateTime<Utc>, kind: LoanEventKind) -> LoanTimelineEntry {
         actor: None,
         installment_before: None,
         installment_after: None,
+        due_before: None,
+        due_after: None,
         text: None,
     }
 }
@@ -223,11 +234,13 @@ async fn events_of(
         Option<Uuid>,
         Option<i64>,
         Option<i64>,
+        Option<NaiveDate>,
+        Option<NaiveDate>,
     );
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT at, kind, month, to_month, amount, count, reason, change_request_id, amount_before, \
            CASE WHEN kind NOT IN ('CHANGE_REQUESTED', 'CHANGE_DECIDED', 'CHANGE_CLOSED') AND NOT $3 \
-             THEN actor_membership_id END, installment_before, installment_after \
+             THEN actor_membership_id END, installment_before, installment_after, due_before, due_after \
          FROM loan_events \
          WHERE tenant_id = $1 AND loan_id = $2 ORDER BY at, id",
     )
@@ -255,7 +268,22 @@ async fn events_of(
     });
     rows.into_iter()
         .map(
-            |(at, kind, month, to_month, amount, count, reason, change, before, actor, was, is)| {
+            |(
+                at,
+                kind,
+                month,
+                to_month,
+                amount,
+                count,
+                reason,
+                change,
+                before,
+                actor,
+                was,
+                is,
+                due,
+                moved,
+            )| {
                 Ok(LoanTimelineEntry {
                     at: Timestamp::from_datetime(at),
                     kind: LoanEventKind::from_db(&kind).ok_or_else(AppError::internal)?,
@@ -269,6 +297,8 @@ async fn events_of(
                     actor: actor.and_then(|id| people.get(&id).cloned()),
                     installment_before: was.map(Money::from_halalas),
                     installment_after: is.map(Money::from_halalas),
+                    due_before: due.map(CivilDate::from_naive),
+                    due_after: moved.map(CivilDate::from_naive),
                     text: None,
                 })
             },
