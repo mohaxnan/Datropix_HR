@@ -3,7 +3,7 @@
 > Only claude-orch edits this file (after every phase change, assignment change, or Owner decision).
 > Every other file links here instead of repeating the current phase.
 
-**Last updated:** 2026-12-30 by claude-orch (merged since 12-29: people and amounts, entry history #966, loans in the run #971, #972, #975, #979, landing page #973, run tools #974, salary from a date #970, payroll settings menu and groups #976, #977, edit salary from the run #978, joiner difference #980, side menu #981, payroll settings and pay groups #983 to #993)
+**Last updated:** 2027-01-02 by claude-orch (merged since 12-30: #994 to #1019 without gaps in the migrations, 0130 to 0137; see item 0)
 **Project location:** `~/dev/Datropix_HR` on the Owner's Mac since 2026-12-27 (before: `C:\dev\Datropix_HR`) (outside any cloud-synced folder). Private companion repo: see PRIVATE-REPO.md.
 
 ---
@@ -95,15 +95,25 @@ First of all, check item 1 (CI on main).
    Also merged that day: screen of the pay items (#992), details of the run table (#993). Closed on the Owner's word on 2026-12-30 in the evening.
    **Way of working from 2027-01-02:** one page of the reference at a time, copied whole (screen and server together, every form, menu and rule), then a side-by-side table and a
    real-server save; only then the next page, and only then "ready". First read everything claude-jisr has delivered (private repo) and account for each point as built or not.
-   - **Page 1, pay components, all five tabs:** formulas (amend ADR-0018 first: the reference uses a condition and day variables), editing the housing allowance, loan types with the
-     way of paying out, attendance rules per group, other expenses. Build sheet: private, named in orch's notes.
-   - **Page 2, run table:** server part T-0278 S10 is draft PR #994 (no migration, next free is 0130). Before merge: its CI in full (most payroll
-     database tests were not run on the Mac), an independent review, and claude-security on the masked account and ID. Then its web part.
+   **State on 2027-01-02, 02:20 (the Owner let us use the whole week's balance before the reset at 08:00):**
+   - **Page 1, pay components, all five tabs.** Merged: all columns of the run (#994, #997), loan types and paying a loan out in the run (#998, #1002, #1004; 0130, 0132), formulas
+     (#996, #999, #1003; 0131), ticket policy (#1005; 0133), allowances (#1007, #1008, #1009; 0134), wage of the end of service (#1006), additions and deductions pages (#1010, #1011),
+     settlement page (#1012), small rows (#1018), deductions from attendance per pay group (#1013, #1015; 0135), trip policy (#1014; 0136), loan policy per legal entity (#1019; 0137).
+     Open, merge in this order: #1016 loan policy (web) · #1017 how an addition is paid (0138) · #1020 and #1021 base of overtime and penalties, group switches on the attendance
+     sheet (0139, 0140) · #1024 how an addition is paid (web), after #1022 and #1023 · overtime page (web, branch `task/T-0280-s3j-overtime-web`).
+     Not started: the full overtime editor, paying a ticket or a trip in the run, expense claims. The page is not "ready" before the side-by-side comparison.
+   - **Page 2, run table.** Open: #1025 (web, part 1) · #1022 (server: notes, bank, filters, old names; 0141) · #1023 (printed papers, PDF of the table, files of notes) · part 2 (web).
+   - **Pay group settings:** #1026 (web) · #1027 (T-0289 and filters of the member list, on #1022). Slices that change pay have cards T-0284 to T-0288; T-0284 goes first.
+   - Small rows still open: q1014-8 (ask claude-jisr what the insurance filter of the trip page means), q1014-9 (trip page on the real server), q1019-4, q1017-5, s3i-1, q1015-6, s3e-3.
+   - **Deploy conditions.** 0138: an addition paid outside the run, and 0140: a group switch turned ON over the company, are saved only after the last api and worker of the release
+     before are gone.
+   - Method for a merge: migrations in number order, no gaps; a stacked pull request holds the ones before it and main, so its CI tests the tree that lands.
    - **Page 3, pay group settings:** cut-off day (T-0250 S2) with money tests, pictures, filter; `reports/issues/2026-12-30_group-roles-server-parts.md`.
    - **Page 4, settlements and end of service.**
    - Beside them, small and first when they touch the page in work: q979-7; q980-2 and q980-3 (nobody sets OWN_LINES before both are merged); T-0279 S3 loans in the employee file;
      q974-10, -11; the phone table (rr30-2); joiner back pay and the raise inside a month (q970-10, -15); q953-2 with its corrections.
-   Demo: main at 2ae2263f7, migration 0129. Tested there with real saves on 2026-12-30 and set back: pay day, approvers in order with a refusal, an accountant who sees only his
+   Demo: main at 4847d87df (#1012), migration 0134, checked on 2027-01-02: 85 of 86 pages, run totals unchanged, a housing formula changed and put back, one settlement recalculated.
+   Tested before, at 2ae2263f7, with real saves on 2026-12-30 and set back: pay day, approvers in order with a refusal, an accountant who sees only his
    group, moving people with a saved move, the loan cap, a pay item added, edited, stopped and deleted. Not tested there: deduction switches, a new insurance rate, the chip of an
    ended person. The December run of Jeddah shows a refusal by an approver: that is from the test.
    Scope = the acceptance list named in the cards. A slice gets a run against the real server before the Owner sees it in the demo. Items 1–8 follow, or run beside it only where
@@ -121,7 +131,7 @@ First of all, check item 1 (CI on main).
 7. T-0151 S3: completeness per employee and the filter "what is missing" (server, then web).
 8. Row q942-2: cancelling somebody else's request. T-0265 mobile part.
 
-**Migration numbers:** 0127 (#984), 0128 (#987) and 0129 (#990) are merged · next free 0130 (T-0264 S5 and T-0253 S2 part B take a number when they are close to merging). A number never goes to a slice nobody has started.
+**Migration numbers:** merged to 0137 · given: 0138 (#1017), 0139 (#1020), 0140 (#1021), 0141 (#1022) · next free 0142 (T-0264 S5 and T-0253 S2 part B take a number when they are close to merging). A number never goes to a slice nobody has started.
 
 Building follows `phases/ROADMAP_CORE_HR.md`. Owner questions #36 and #37 are still open.
 
