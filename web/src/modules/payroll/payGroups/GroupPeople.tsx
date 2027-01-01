@@ -1,14 +1,17 @@
-import { ArrowRightLeftIcon, DeleteIcon, PlusIcon } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowRightLeftIcon, BanknoteIcon, DeleteIcon, IdCardIcon, PlusIcon } from 'lucide-react';
+import { Suspense, lazy, useState } from 'react';
+import { Link } from '@/app/router';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FormDialog, TableRegion } from '@/modules/approvals/approvalsUi';
 import { shiftMonth } from '@/modules/leave/leaveModel';
+import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { SettingsCard } from '../paySettings/SettingsHead';
 import { isMonth } from '../paths';
+import { isOpenRun } from '../entryMonth';
 import type { PayrollRun } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import type { PayGroup } from './payGroupsModel';
@@ -18,6 +21,8 @@ import { MorePeople, PeopleSearch, PeopleShown, PersonCell, cellClasses, headCla
 import { PlacingResults, usePlacing } from './placing';
 import { SavedMovesQuestion, type Seen, useSavedMoves } from './savedMoves';
 import { type GroupPerson, type MemberPages, latestOf, useMemberPages } from './useMemberPages';
+
+const EditSalary = lazy(() => import('../run/salary/EditSalary').then((module) => ({ default: module.EditSalary })));
 
 /** The second part: whom the group pays in a month, the one it runs next to begin with. Adding and removing count from a month on. */
 export function GroupPeople({ group, groups, runs, entity, onOpen, onPlaced }: { group: PayGroup; groups: readonly PayGroup[]; /** Those of this group. */ runs: readonly PayrollRun[]; entity: string; /** A panel opens. */ onOpen: () => void; onPlaced: (message: string, complete: boolean) => void }) {
@@ -32,10 +37,16 @@ export function GroupPeople({ group, groups, runs, entity, onOpen, onPlaced }: {
   const picked: ReadonlyMap<string, GroupPerson> = chosen.month === list.month ? chosen.people : new Map();
   const [none, setNone] = useState(false);
   // Moving somebody, and the list of who could be moved, need the right of the company: no role of a group gives it.
-  const mayManage = usePermissions().can(PERMISSION.payrollRunManage);
+  const { can } = usePermissions();
+  const mayManage = can(PERMISSION.payrollRunManage);
+  // The drawer of the run says what a new salary does to the open month; without an open run it is changed in his file.
+  const open = runs.find((run) => run.month === list.month && !run.is_trial && isOpenRun(run)) ?? null;
+  const maySalary = can(PERMISSION.employeeWrite) && can(PERMISSION.payrollRunRead);
+  const [salaryOf, setSalaryOf] = useState<GroupPerson | null>(null);
   const others = groups.filter((one) => one.id !== group.id && one.legal_entity_id === group.legal_entity_id && one.active);
   const home = others.find((one) => one.is_default) ?? null;
   const mayMove = mayManage && others.length > 0;
+  const { nameOf } = usePersonWords(groups);
   const last = runs.reduce((latest, run) => (run.month > latest ? run.month : latest), '');
 
   /** Whoever is chosen goes to one of these groups. */
@@ -107,10 +118,26 @@ export function GroupPeople({ group, groups, runs, entity, onOpen, onPlaced }: {
         // For the members of the default group the server says no month: it depends on the group they go to.
         anyone={group.is_default}
         none={none}
+        mayFile={can(PERMISSION.employeeRead)}
+        salary={!maySalary ? null : open ? (person) => { onOpen(); setSalaryOf(person); } : 'file'}
         // Out of a group is into the default one of the legal entity; out of that one only into another group.
         onRemove={mayManage && home ? () => leave([home]) : null}
       />
       {group.is_default ? <p className="text-sm text-muted-foreground">{t('paySettings.people.defaultHint')}</p> : null}
+      {salaryOf && open ? (
+        <Suspense fallback={null}>
+          <EditSalary
+            person={{ id: salaryOf.employee.id, name: nameOf(salaryOf), code: salaryOf.employee.employee_code, job: null }}
+            run={open}
+            onClose={() => setSalaryOf(null)}
+            onSaved={(message) => {
+              setSalaryOf(null);
+              onPlaced(message, true);
+            }}
+            onStale={list.reload}
+          />
+        </Suspense>
+      ) : null}
       {adding ? <PeoplePicker group={group} groups={groups} entity={entity} onClose={() => setAdding(false)} onPlaced={placed} /> : null}
       {leaving ? <LeaveDialog {...leaving} from={group} groups={groups} after={last ? shiftMonth(last, 1) : ''} onClose={() => setLeaving(null)} onPlaced={placed} /> : null}
     </SettingsCard>
@@ -126,6 +153,8 @@ function MembersTable({
   onPick,
   anyone,
   none,
+  mayFile,
+  salary,
   onRemove,
 }: {
   list: MemberPages;
@@ -140,11 +169,17 @@ function MembersTable({
   anyone: boolean;
   /** Something was asked for with nobody chosen. */
   none: boolean;
+  /** His file may be opened. */
+  mayFile: boolean;
+  /** Opens the drawer over the page; 'file' = the pay in his file; null = no right. */
+  salary: ((person: GroupPerson) => void) | 'file' | null;
   onRemove: (() => void) | null;
 }) {
   const { t } = usePayrollTranslation();
   const { nameOf, unitOf, labelOf, nextMoveOf } = usePersonWords(groups);
   const { state, people } = list;
+  const toFile = salary === 'file' && mayFile;
+  const acts = mayFile || typeof salary === 'function';
   const isFixed = (person: GroupPerson) => onPick !== null && !anyone && person.movable_from === null;
   const movable = people.filter((person) => !isFixed(person));
 
@@ -220,6 +255,11 @@ function MembersTable({
                   ) : null}
                   <th scope="col" className={headClasses}>{t('paySettings.people.name')}</th>
                   <th scope="col" className={headClasses}>{t('paySettings.people.unit')}</th>
+                  {acts ? (
+                    <th scope="col" className="w-24">
+                      <span className="sr-only">{t('paySettings.people.actions')}</span>
+                    </th>
+                  ) : null}
                 </tr>
               </thead>
               <tbody>
@@ -243,6 +283,28 @@ function MembersTable({
                       ) : null}
                       <PersonCell name={nameOf(person)} code={person.employee.employee_code} note={next ?? (fixed ? t('paySettings.people.fixed') : null)} noteId={`note-${person.employee.id}`} />
                       <td className={cellClasses}>{unitOf(person) || '—'}</td>
+                      {acts ? (
+                        <td className="pe-2 text-end whitespace-nowrap">
+                          {mayFile ? (
+                            <Button asChild size="icon" variant="ghost" className="max-md:size-11">
+                              <Link href={PEOPLE_PATHS.employee(person.employee.id)} aria-label={t('paySettings.people.profile', { name: nameOf(person) })} title={t('paySettings.people.profile', { name: nameOf(person) })}>
+                                <IdCardIcon aria-hidden="true" />
+                              </Link>
+                            </Button>
+                          ) : null}
+                          {typeof salary === 'function' ? (
+                            <Button type="button" size="icon" variant="ghost" className="max-md:size-11" aria-haspopup="dialog" aria-label={t('paySettings.people.salary', { name: nameOf(person) })} title={t('paySettings.people.salary', { name: nameOf(person) })} onClick={() => salary(person)}>
+                              <BanknoteIcon aria-hidden="true" />
+                            </Button>
+                          ) : toFile ? (
+                            <Button asChild size="icon" variant="ghost" className="max-md:size-11">
+                              <Link href={PEOPLE_PATHS.employeePay(person.employee.id)} aria-label={t('paySettings.people.salary', { name: nameOf(person) })} title={t('paySettings.people.salary', { name: nameOf(person) })}>
+                                <BanknoteIcon aria-hidden="true" />
+                              </Link>
+                            </Button>
+                          ) : null}
+                        </td>
+                      ) : null}
                     </tr>
                   );
                 })}

@@ -11,8 +11,8 @@ import type { GroupPerson, MemberPages } from './useMemberPages';
 export const headClasses = 'h-13 px-3.5 text-start text-sm font-semibold';
 export const cellClasses = 'px-3.5 py-1.5 text-start align-middle';
 
-/** A person in a table of the pay group settings: the first letter, the name, and his number under it. `note`: what is particular about him. */
-export function PersonCell({ name, code, note, noteId }: { name: string; code: string; note?: string | null; noteId?: string }) {
+/** A person in a table of the pay group settings: the first letter, the name, and his number under it. `about`: a fact of the list; `note`: what is particular about him. */
+export function PersonCell({ name, code, about, note, noteId }: { name: string; code: string; about?: string; note?: string | null; noteId?: string }) {
   return (
     <th scope="row" className={`${cellClasses} font-normal`}>
       <span className="flex items-center gap-2.5">
@@ -24,6 +24,7 @@ export function PersonCell({ name, code, note, noteId }: { name: string; code: s
           <span className="block text-control text-muted-foreground">
             <Ltr>#{code}</Ltr>
           </span>
+          {about ? <span className="block min-w-44 text-xs text-muted-foreground">{about}</span> : null}
           {note ? (
             <span id={noteId} className="block text-xs text-warning-fg">
               {note}

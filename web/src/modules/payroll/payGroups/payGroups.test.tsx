@@ -480,6 +480,43 @@ describe('placing an employee in a pay group (T-0250 S1)', () => {
     expect(screen.getByText('عرض 1 من 1')).toBeInTheDocument();
   });
 
+  describe('the file and the salary of a person in the list (T-0280 S6)', () => {
+    const FILE = { name: /^فتح ملف / };
+    const PAY = { name: /^تعديل راتب / };
+    const rights = (...codes: string[]) => grantedPermissions([PERMISSION.payrollRunRead, ...codes]);
+
+    it('each is offered by its own right', async () => {
+      const api = setup();
+      const { factory } = factoryMember(api);
+      const view = await openGroup(api, factory.id, 'people', rights());
+      await screen.findByText('عرض 1 من 1');
+      expect(screen.queryByRole('link', FILE)).toBeNull();
+      expect(screen.queryByRole('link', PAY)).toBeNull();
+      view.unmount();
+      await openGroup(api, factory.id, 'people', rights(PERMISSION.employeeRead));
+      expect(await screen.findByRole('link', FILE)).toBeInTheDocument();
+      expect(screen.queryByRole('link', PAY)).toBeNull();
+    });
+
+    it('without an open run of the month the salary is changed in his file', async () => {
+      const api = setup();
+      const { factory, person } = factoryMember(api);
+      await openGroup(api, factory.id, 'people', rights(PERMISSION.employeeRead, PERMISSION.employeeWrite));
+      expect(await screen.findByRole('link', FILE)).toHaveAttribute('href', `/people/employees/${person.id}`);
+      expect(screen.getByRole('link', PAY)).toHaveAttribute('href', `/people/employees/${person.id}?tab=pay`);
+    });
+
+    it('with one, the drawer of the run opens over the page', async () => {
+      const api = setup();
+      const { factory, person } = factoryMember(api);
+      await groupRun(api, factory.id, api.lastMonth);
+      const { user } = await openGroup(api, factory.id, 'people', rights(PERMISSION.employeeRead, PERMISSION.employeeWrite));
+      await user.click(await screen.findByRole('button', PAY));
+      expect(await screen.findByRole('dialog')).toHaveTextContent(person.employee_code);
+      expect(window.location.pathname).toBe(PAYROLL_PATHS.payGroup(factory.id));
+    });
+  });
+
   it('from the default group they are moved into the group that is chosen, from the first month without a run on', async () => {
     const api = setup();
     const factory = factoryOf(api);
