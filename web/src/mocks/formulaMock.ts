@@ -41,7 +41,7 @@ export const VARIABLES: Variable[] = [
       { value: 'VACATION', name_ar: 'إجازة صُرف راتبها مقدمًا', name_en: 'Leave paid ahead' },
     ],
   },
-  { key: 'HOURS_IN_DAY', name_ar: 'ساعات اليوم', name_en: 'Hours of the day', description_ar: null, description_en: null, texts: [] },
+  { key: 'HOURS_IN_DAY', name_ar: 'ساعات اليوم', name_en: 'Hours of a day', description_ar: null, description_en: null, texts: [] },
 ];
 /** What stands in the formulas of attendance only: the base of a day or an hour, and the fixed part around it. */
 const variable = (key: Variable['key'], name_ar: string, name_en: string): Variable => ({ key, name_ar, name_en, description_ar: null, description_en: null, texts: [] });

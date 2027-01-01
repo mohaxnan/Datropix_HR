@@ -243,7 +243,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
             <Field label={t('paySettings.items.form.nameAr')}>{(control) => <Input {...control} lang="ar" dir="rtl" disabled value={names.name_ar} />}</Field>
           </div>
           <p className="text-sm">{t(`paySettings.items.what.${code}`)}</p>
-          <p className="text-sm text-muted-foreground">{t('paySettings.items.form.readyName')}</p>
+          <p className="text-sm text-muted-foreground">{t('paySettings.items.amount.fixedName')}</p>
         </SettingsCard>
         <SettingsCard id="item-amount" title={t('paySettings.items.amount.title')} about={t('paySettings.items.amount.about')}>
           <p className="text-sm font-medium">{group ? t('paySettings.items.amount.forGroup', { name: groups.nameOf(group) ?? t('paySettings.items.amount.unknownGroup') }) : t('paySettings.items.amount.forCompany')}</p>

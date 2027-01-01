@@ -4571,7 +4571,8 @@
         "rulesAbout": "When this is deducted and what is allowed is set in the attendance settings.",
         "rulesLink": "The attendance settings of this deduction",
         "gone": "The pay group is not there any more, so nothing was saved.",
-        "stale": "Nothing was saved, because someone else changed this deduction before you. Saved now: {{now}}. What you changed is still here: check it, then save if you still want it."
+        "stale": "Nothing was saved, because someone else changed this deduction before you. Saved now: {{now}}. What you changed is still here: check it, then save if you still want it.",
+        "fixedName": "This name is the same for every company, so it is not changed."
       }
     },
     "loans": {
