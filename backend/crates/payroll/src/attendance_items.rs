@@ -27,11 +27,12 @@ use serde_json::json;
 use tenancy::settings::{SheetPolicy, sheet_policy};
 use uuid::Uuid;
 
+use crate::calc::{EARLY_LEAVE, SHORT_HOURS};
 use crate::company_names::lock_open_runs;
 use crate::components::hold_allowance_codes;
 use crate::entry_names::label;
 use crate::formula::{Formula, Limits, Part, Problem, Variable, Vocabulary};
-use crate::item_base::{self, ABSENCE, BASE_ITEMS, PENALTY, kind_of};
+use crate::item_base::{self, ABSENCE, BASE_ITEMS, LATE, PENALTY, kind_of};
 use crate::item_settings::{
     self, FormulaCheck, FormulaWords, ITEM_SETTING_UPDATED, ItemFormula, NOT_OFFERED, Names,
     Stated, allowances, known_group, mark_runs, names_of,
@@ -68,6 +69,9 @@ pub struct AttendanceItem {
     /// `enabled` can be sent here. Never for unpaid leave, sick days, penalties and overtime. Of the minutes and of a missing
     /// punch the company's switch is a company setting: `setting_key`.
     pub may_switch: bool,
+    /// `enabled: true` can be sent here as well. False with `may_switch`: a pay group can only send false, or null to follow the
+    /// company. So it is for LATE, EARLY_LEAVE and SHORT_HOURS: the attendance sheet counts minutes by the company's switch.
+    pub may_switch_on: bool,
     /// Only for LATE, EARLY_LEAVE, SHORT_HOURS and MISSING_PUNCH: the key of the company setting that is the company's switch, changed like every
     /// setting. A month whose attendance sheet is confirmed keeps the value of that time, unless the pay group states its own.
     /// Early leave, short hours and a missing punch are only ever taken from a confirmed or open sheet, never from live
@@ -100,7 +104,7 @@ pub struct AttendanceItemList {
 pub struct AttendanceItemInput {
     /// The `version` that was read.
     pub expected_version: i32,
-    /// Null or left out: not stated here. NOT_OFFERED where `may_switch` is false.
+    /// Null or left out: not stated here. NOT_OFFERED where `may_switch` is false, and true where `may_switch_on` is.
     #[serde(default)]
     pub enabled: Option<bool>,
     /// At most 60 parts. Null or left out: not stated here, so the base of the company, or the built-in one, is in force.
@@ -141,6 +145,12 @@ fn may_switch(code: &str, pay_group_id: Option<Uuid>) -> bool {
     code == ABSENCE || (pay_group_id.is_some() && setting_key(code).is_some())
 }
 
+/// The sheet reconciles the minutes by the company's policy only. Were they taken for a group alone, a punch corrected after the
+/// lock would open no difference, and nobody would be paid back.
+fn may_switch_on(code: &str, pay_group_id: Option<Uuid>) -> bool {
+    may_switch(code, pay_group_id) && !matches!(code, LATE | EARLY_LEAVE | SHORT_HOURS)
+}
+
 fn answer(
     code: &str,
     pay_group_id: Option<Uuid>,
@@ -179,6 +189,7 @@ fn answer(
         enabled: own.enabled.unwrap_or(of_company),
         enabled_inherited: own.enabled.is_none(),
         may_switch: may_switch(code, pay_group_id),
+        may_switch_on: may_switch_on(code, pay_group_id),
         setting_key: setting_key(code).map(str::to_owned),
         base,
         base_inherited: own.formula.is_none(),
@@ -276,7 +287,12 @@ pub async fn set(
             "STALE_VERSION",
         ));
     }
-    if input.enabled.is_some() && !may_switch(code, pay_group_id) {
+    let offered = match input.enabled {
+        Some(true) => may_switch_on(code, pay_group_id),
+        Some(false) => may_switch(code, pay_group_id),
+        None => true,
+    };
+    if !offered {
         return Err(invalid("enabled", NOT_OFFERED));
     }
     let allowances = allowances(module, &mut tx).await?;

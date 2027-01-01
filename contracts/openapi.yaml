@@ -40853,6 +40853,7 @@ components:
         - enabled
         - enabled_inherited
         - may_switch
+        - may_switch_on
         - setting_key
         - base
         - base_inherited
@@ -40893,6 +40894,11 @@ components:
           description: |-
             `enabled` can be sent here. Never for unpaid leave, sick days, penalties and overtime. Of the minutes and of a missing
             punch the company's switch is a company setting: `setting_key`.
+        may_switch_on:
+          type: boolean
+          description: |-
+            `enabled: true` can be sent here as well. False with `may_switch`: a pay group can only send false, or null to follow the
+            company. So it is for LATE, EARLY_LEAVE and SHORT_HOURS: the attendance sheet counts minutes by the company's switch.
         setting_key:
           type:
             - string
@@ -40945,7 +40951,7 @@ components:
           type:
             - boolean
             - "null"
-          description: "Null or left out: not stated here. NOT_OFFERED where `may_switch` is false."
+          description: "Null or left out: not stated here. NOT_OFFERED where `may_switch` is false, and true where `may_switch_on` is."
         base:
           type:
             - array

@@ -7,6 +7,7 @@
 //! **Where the company's switch is.** Of the minutes and of a missing punch it is the company setting the attendance sheet is confirmed with
 //! ([`setting_key`]), so a confirmed month keeps it. Of absence it is the company's row in `payroll_item_settings`, on without
 //! one. A pay group states its own there and wins, also over a sheet that is confirmed: the sheet does not know pay groups.
+//! For that reason a group can switch minutes off, not on ([`crate::attendance_items`]).
 //!
 //! **Kept.** A run that was sent, or was ever locked, keeps what its pay group and the company stated then
 //! (`payroll_runs.item_switches`), and every payslip keeps it for later differences ([`crate::attendance_month::AttendanceRates`]).
