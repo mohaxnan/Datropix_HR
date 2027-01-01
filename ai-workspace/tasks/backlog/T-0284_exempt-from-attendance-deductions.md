@@ -17,13 +17,14 @@
 
 ## Goal
 A company can say of an employee: his attendance is recorded and judged as for everybody, and the run takes nothing for it. Today the only exemption leaves
-the day unjudged, so the exempt employee also loses his overtime. That one stays, as a second choice with its own clear name.
+the day unjudged, so the exempt employee also loses his overtime, except for work on a public holiday when his schedule counts overtime. That one stays, as a second choice with its own clear name.
 
 ## Scope
 - In: a third kind of special case, `deduction_exempt`, beside `punch_exempt` and `ramadan_reduced`, with dates and a reason.
 - In: the sheet, the confirmed sheet, the run, the pay estimate and the settlement treat it in the same way.
 - In: adding and ending the exemption for several employees in one request.
 - In: web: the tab of exempt employees offers the two kinds by name, this one first; the page of special cases and the employee's own sheet show which one holds.
+- In: the list of today stops at 1,000 rules, ended ones included. The page reads the new filter; until then it gets a line when exactly 1,000 come back.
 - Out: exemption by department or job title; exemption from one sort of deduction only.
 
 ## Contract draft
@@ -34,7 +35,7 @@ the day unjudged, so the exempt employee also loses his overtime. That one stays
 |---|---|
 | `GET`, `POST`, `PUT`, `DELETE /v1/time/employee-rules` | as today, with the new field; list rows also carry `org_unit`, `job_title`, `work_location` |
 | `POST /v1/time/employee-rules/batch` | `{ employee_ids[1..200], rule }` → one answer per employee: created, or the code of its refusal. One refusal does not stop the others |
-| `GET /v1/time/employee-rules?effective_on=&kind=` | who is exempt on a day, by kind, paged |
+| `GET /v1/time/employee-rules?effective_on=&kind=` | who is exempt on a day, by kind, filtered on the server and paged |
 
 The day of a sheet keeps its result (late, early leave, absent, missing punch) and carries `deduction_exempt: true`. Read `time.attendance.read`, change
 `time.exemption.manage`; a day before today also needs `time.roster.change_past`; 409 `SHEET_CONFIRMED` as today.
@@ -52,7 +53,7 @@ The day of a sheet keeps its result (late, early leave, absent, missing punch) a
 
 ## Acceptance and tests
 - [ ] An employee with lateness, an early leave, an absence, a missing punch and two hours of overtime in one month: exempt → only the overtime changes his pay; not exempt → all five.
-- [ ] The same month with `punch_exempt` → no overtime, as today.
+- [ ] The same month with `punch_exempt` → no overtime, except for work on a public holiday when his schedule counts overtime, as today.
 - [ ] A rule that starts or ends in the middle of the month exempts only its own days.
 - [ ] The estimate, the run and the settlement give the same amount for the same days.
 - [ ] Batch: 3 employees, one of them outside the caller's scope → two created, one refused, and the answer names him by id only.

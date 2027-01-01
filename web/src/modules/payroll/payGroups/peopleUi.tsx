@@ -19,7 +19,7 @@ export function PersonCell({ name, code, about, note, noteId }: { name: string; 
         <span className="flex size-7.5 shrink-0 items-center justify-center rounded-badge bg-chip-neutral text-control" aria-hidden="true">
           {[...name.trim()][0]}
         </span>
-        <span className="min-w-0">
+        <span className="min-w-0 max-md:min-w-36">
           <span className="block font-semibold wrap-anywhere">{name}</span>
           <span className="block text-control text-muted-foreground">
             <Ltr>#{code}</Ltr>

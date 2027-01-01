@@ -7,6 +7,7 @@ import { scheduleApi } from '@/modules/time/scheduleApi';
 import { refusalOf } from '@/modules/time/scheduleModel';
 import type { EmployeeRule, EmployeeRuleInput } from '@/modules/time/scheduleTypes';
 import { callNoContent } from '@/modules/time/scheduleUi';
+import { isUnsure } from '../items/itemChanges';
 
 /** An exemption that runs now or begins later, with whose it is; null = the reader may not see his record. */
 export interface Exemption {
@@ -52,7 +53,6 @@ export interface Outcome {
   why?: string;
 }
 
-const isLost = (failure: ApiFailure) => failure.kind === 'error' && (failure.code === 'NETWORK' || failure.code === 'INTERNAL');
 const WORDED: readonly string[] = ['PAST_DATE', 'PAYROLL_LOCKED', 'SHEET_CONFIRMED'];
 
 /** The key under `paySettings.exempt.err` that says why. */
@@ -81,7 +81,7 @@ export async function runEach<T extends { id: string; label: string }>(
       all.push({ id, label, result: 'done' });
       continue;
     }
-    if (!isLost(failure)) {
+    if (!isUnsure(failure)) {
       all.push({ id, label, result: 'refused', why: reasonOf(failure) });
       continue;
     }
@@ -97,23 +97,48 @@ export async function runEach<T extends { id: string; label: string }>(
   return all;
 }
 
-const rulesOf = async (client: ApiClient, employeeId: string): Promise<EmployeeRule[] | null> => {
-  const answer = await callApi(() => scheduleApi.listRules(client, employeeId));
-  return answer.ok ? answer.data.items : null;
-};
+const rulesOf = (client: ApiClient, employeeId: string) => callApi(() => scheduleApi.listRules(client, employeeId));
 
-export const exempt = (client: ApiClient, employeeId: string, details: Omit<EmployeeRuleInput, 'employee_id'>) => async (): Promise<ApiFailure | null> => {
+type Details = Omit<EmployeeRuleInput, 'employee_id'>;
+const holds = (rules: readonly EmployeeRule[], { effective_from: from, effective_to: to }: Details) => rules.some((rule) => rule.punch_exempt && rule.effective_from === from && rule.effective_to === (to ?? null));
+
+/** `again`: he was tried before, so it is asked first whether he is exempt already. A second rule over the same days would stand beside the first. */
+export async function exempt(client: ApiClient, employeeId: string, details: Details, again: boolean): Promise<ApiFailure | null> {
+  if (again) {
+    const now = await rulesOf(client, employeeId);
+    if (!now.ok) return now.failure;
+    if (holds(now.data.items, details)) return null;
+  }
   const outcome = await callApi(() => scheduleApi.createRule(client, { employee_id: employeeId, ...details }));
   return outcome.ok ? null : outcome.failure;
-};
-
-export async function isExempted(client: ApiClient, employeeId: string, { effective_from: from, effective_to: to }: { effective_from: string; effective_to?: string | null }): Promise<boolean | null> {
-  const rules = await rulesOf(client, employeeId);
-  return rules && rules.some((rule) => rule.punch_exempt && rule.effective_from === from && rule.effective_to === (to ?? null));
 }
 
-/** From today on he is judged again. His earlier days stay exempt: the rule ends yesterday, and only one that has not begun before today is deleted. */
-export async function endExemption(client: ApiClient, rule: EmployeeRule, today: string): Promise<ApiFailure | null> {
+/** null = it is not known. */
+export async function isExempted(client: ApiClient, employeeId: string, details: Details): Promise<boolean | null> {
+  const now = await rulesOf(client, employeeId);
+  return now.ok ? holds(now.data.items, details) : null;
+}
+
+/**
+ * From today on he is judged again: every exemption of his that is listed ends, for one that is left would keep him exempt.
+ * His earlier days stay: a rule ends yesterday, and only one that has not begun before today is deleted. `again`: he was
+ * tried before, so only what still stands is sent.
+ */
+export async function endExemptions(client: ApiClient, employeeId: string, rules: readonly EmployeeRule[], today: string, again: boolean): Promise<ApiFailure | null> {
+  let left = rules;
+  if (again) {
+    const now = await rulesOf(client, employeeId);
+    if (!now.ok) return now.failure;
+    left = rules.filter(({ id }) => now.data.items.some((one) => one.id === id && isCurrent(one, today)));
+  }
+  for (const rule of left) {
+    const failure = await endOne(client, rule, today);
+    if (failure) return failure;
+  }
+  return null;
+}
+
+async function endOne(client: ApiClient, rule: EmployeeRule, today: string): Promise<ApiFailure | null> {
   if (rule.effective_from >= today) return callNoContent(() => scheduleApi.deleteRule(client, rule.id));
   const { punch_exempt, ramadan_reduced, effective_from, reason_code, reason_text } = rule;
   const ended = { punch_exempt, ramadan_reduced, effective_from, reason_code, reason_text, effective_to: addDays(today, -1) };
@@ -121,7 +146,8 @@ export async function endExemption(client: ApiClient, rule: EmployeeRule, today:
   return outcome.ok ? null : outcome.failure;
 }
 
-export async function isEnded(client: ApiClient, rule: EmployeeRule, today: string): Promise<boolean | null> {
-  const rules = await rulesOf(client, rule.employee_id);
-  return rules && !rules.some((one) => one.id === rule.id && isCurrent(one, today));
+/** null = it is not known. */
+export async function areEnded(client: ApiClient, employeeId: string, rules: readonly EmployeeRule[], today: string): Promise<boolean | null> {
+  const now = await rulesOf(client, employeeId);
+  return now.ok ? !now.data.items.some((one) => rules.some(({ id }) => id === one.id) && isCurrent(one, today)) : null;
 }

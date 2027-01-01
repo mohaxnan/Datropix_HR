@@ -12,12 +12,20 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { FormDialog, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
 import { TIME_PATHS } from '@/modules/time/paths';
+import type { EmployeeRule } from '@/modules/time/scheduleTypes';
 import { PersonCell, cellClasses, headClasses } from '../../payGroups/peopleUi';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { SettingsCard } from '../SettingsHead';
 import { AddExemptions } from './AddExemptions';
-import { type Exemption, type Outcome, endExemption, isEnded, loadExemptions, runEach } from './exemptModel';
+import { type Exemption, type Outcome, areEnded, endExemptions, loadExemptions, runEach } from './exemptModel';
 import { Outcomes } from './Outcomes';
+
+interface Leaving {
+  /** The employee. */
+  id: string;
+  label: string;
+  rules: readonly EmployeeRule[];
+}
 
 const NOBODY: readonly Exemption[] = [];
 
@@ -42,7 +50,7 @@ export function ExemptTab({ head }: { head: ReactNode }) {
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [none, setNone] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<readonly Exemption[] | null>(null);
+  const [removing, setRemoving] = useState<readonly string[] | null>(null);
   const [said, setSaid] = useState<{ text: string; complete: boolean } | null>(null);
   const saidRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -58,9 +66,16 @@ export function ExemptTab({ head }: { head: ReactNode }) {
   const shown = all.filter(
     (one) => (!unit || unitOf(one) === unit) && (!place || placeOf(one) === place) && [one.person?.full_name_ar, one.person?.full_name_en, one.person?.employee_code].some((word) => (word ?? '').toLowerCase().includes(wanted)),
   );
-  const free = shown.filter(({ rule }) => !rule.ramadan_reduced);
-  const picked = all.filter(({ rule }) => chosen.has(rule.id));
+  // A case that also holds reduced Ramadan hours is not ended here, and with it he would stay exempt whatever else ends.
+  const held = new Set(all.filter(({ rule }) => rule.ramadan_reduced).map(({ rule }) => rule.employee_id));
+  const free = shown.filter(({ rule }) => !held.has(rule.employee_id));
+  // People are chosen, not exemptions: two over the same days go together.
+  const picked = [...chosen].filter((id) => all.some(({ rule }) => rule.employee_id === id));
 
+  function leavingOf(id: string): Leaving {
+    const his = all.filter(({ rule }) => rule.employee_id === id);
+    return { id, label: his[0] ? labelOf(his[0]) : t('paySettings.exempt.unknown'), rules: his.map(({ rule }) => rule) };
+  }
   function noteOf({ rule }: Exemption): string {
     const period = rule.effective_from > today ? t('paySettings.exempt.starts', { from: dates.civil(rule.effective_from) }) : t('paySettings.exempt.since', { from: dates.civil(rule.effective_from) });
     return [period, rule.effective_to ? t('paySettings.exempt.until', { to: dates.civil(rule.effective_to) }) : ''].filter(Boolean).join(' · ');
@@ -70,8 +85,8 @@ export function ExemptTab({ head }: { head: ReactNode }) {
     setChosen((before) => {
       const next = new Set(before);
       for (const { rule } of some) {
-        if (on) next.add(rule.id);
-        else next.delete(rule.id);
+        if (on) next.add(rule.employee_id);
+        else next.delete(rule.employee_id);
       }
       return next;
     });
@@ -159,7 +174,7 @@ export function ExemptTab({ head }: { head: ReactNode }) {
                       <tr>
                         {mayManage ? (
                           <th scope="col" className="w-12 px-3.5 text-start">
-                            <input type="checkbox" className="block size-4 accent-primary" aria-label={t('paySettings.people.chooseAll')} disabled={free.length === 0} checked={free.length > 0 && free.every(({ rule }) => chosen.has(rule.id))} onChange={(event) => choose(free, event.target.checked)} />
+                            <input type="checkbox" className="block size-4 accent-primary" aria-label={t('paySettings.people.chooseAll')} disabled={free.length === 0} checked={free.length > 0 && free.every(({ rule }) => chosen.has(rule.employee_id))} onChange={(event) => choose(free, event.target.checked)} />
                           </th>
                         ) : null}
                         {(['people.name', 'exempt.job', 'exempt.unit', 'exempt.location', 'exempt.area'] as const).map((key) => (
@@ -175,23 +190,23 @@ export function ExemptTab({ head }: { head: ReactNode }) {
                     <tbody>
                       {shown.map((one) => {
                         const { rule, person } = one;
-                        const held = rule.ramadan_reduced;
+                        const isHeld = held.has(rule.employee_id);
                         return (
                           <tr key={rule.id} className="border-t border-border">
                             {mayManage ? (
                               <td className={cellClasses}>
-                                <input type="checkbox" className="block size-4 accent-primary disabled:opacity-50" aria-label={labelOf(one)} aria-describedby={held ? `exempt-${rule.id}` : undefined} disabled={held} checked={chosen.has(rule.id)} onChange={(event) => choose([one], event.target.checked)} />
+                                <input type="checkbox" className="block size-4 accent-primary disabled:opacity-50" aria-label={labelOf(one)} aria-describedby={isHeld ? `exempt-${rule.id}` : undefined} disabled={isHeld} checked={chosen.has(rule.employee_id)} onChange={(event) => choose([one], event.target.checked)} />
                               </td>
                             ) : null}
-                            <PersonCell name={nameOf(one)} code={person?.employee_code ?? '—'} about={noteOf(one)} note={held && mayManage ? t('paySettings.exempt.both') : null} noteId={`exempt-${rule.id}`} />
+                            <PersonCell name={nameOf(one)} code={person?.employee_code ?? '—'} about={noteOf(one)} note={isHeld && mayManage ? t('paySettings.exempt.both') : null} noteId={`exempt-${rule.id}`} />
                             <td className={cellClasses}>{pick(person?.position_title_ar ?? '', person?.position_title_en ?? '') || '—'}</td>
                             <td className={cellClasses}>{unitOf(one) || '—'}</td>
                             <td className={cellClasses}>{placeOf(one) || '—'}</td>
                             <td className={cellClasses}>{pick(person?.area_name_ar ?? '', person?.area_name_en ?? '') || '—'}</td>
                             {mayManage ? (
                               <td className="pe-2 text-end">
-                                {held ? null : (
-                                  <Button type="button" size="icon" variant="ghost" className="max-md:size-11" aria-haspopup="dialog" aria-label={t('paySettings.exempt.removeOne', { name: nameOf(one) })} onClick={() => open(() => setRemoving([one]))}>
+                                {isHeld ? null : (
+                                  <Button type="button" size="icon" variant="ghost" className="max-md:size-11" aria-haspopup="dialog" aria-label={t('paySettings.exempt.removeOne', { name: nameOf(one) })} onClick={() => open(() => setRemoving([rule.employee_id]))}>
                                     <Trash2Icon aria-hidden="true" />
                                   </Button>
                                 )}
@@ -211,7 +226,7 @@ export function ExemptTab({ head }: { head: ReactNode }) {
       {adding ? (
         <AddExemptions exempted={new Set(all.map(({ rule }) => rule.employee_id))} onClose={() => setAdding(false)} onDone={(count, complete) => done(t('paySettings.exempt.added', { count }), complete)} />
       ) : null}
-      {removing ? <RemoveDialog people={removing} today={today} labelOf={labelOf} onClose={() => setRemoving(null)} onDone={(count, complete) => done(t('paySettings.exempt.removed', { count }), complete)} /> : null}
+      {removing ? <RemoveDialog people={removing.map(leavingOf)} today={today} onClose={() => setRemoving(null)} onDone={(count, complete) => done(t('paySettings.exempt.removed', { count }), complete)} /> : null}
     </>
   );
 }
@@ -231,17 +246,23 @@ function Filter({ label, every, choices, value, onChange }: { label: string; eve
 }
 
 /** The question before they are judged again, and what became of each when the server did not take them all. */
-function RemoveDialog({ people, today, labelOf, onClose, onDone }: { people: readonly Exemption[]; today: string; labelOf: (one: Exemption) => string; onClose: () => void; onDone: (count: number, complete: boolean) => void }) {
+function RemoveDialog({ people, today, onClose, onDone }: { people: readonly Leaving[]; today: string; onClose: () => void; onDone: (count: number, complete: boolean) => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
-  const [left, setLeft] = useState(() => people.map(({ rule, ...rest }) => ({ id: rule.id, label: labelOf({ rule, ...rest }), rule })));
+  const [left, setLeft] = useState(people);
   const [at, setAt] = useState<number | null>(null);
   const [outcomes, setOutcomes] = useState<readonly Outcome[]>([]);
   const [gone, setGone] = useState(0);
 
   async function submit() {
     setAt(0);
-    const after = await runEach(left, ({ rule }) => endExemption(client, rule, today), ({ rule }) => isEnded(client, rule, today), setAt);
+    const tried = new Set(outcomes.map(({ id }) => id));
+    const after = await runEach(
+      left,
+      ({ id, rules }) => endExemptions(client, id, rules, today, tried.has(id)),
+      ({ id, rules }) => areEnded(client, id, rules, today),
+      setAt,
+    );
     setAt(null);
     const now = gone + after.filter(({ result }) => result === 'done').length;
     if (after.every(({ result }) => result === 'done')) {
@@ -262,13 +283,14 @@ function RemoveDialog({ people, today, labelOf, onClose, onDone }: { people: rea
       savingLabel={at === null ? undefined : t('paySettings.exempt.saving', { at, of: left.length })}
       failure={null}
       hasErrors={false}
-      onClose={() => (gone > 0 || outcomes.some(({ result }) => result === 'unknown') ? onDone(gone, false) : onClose())}
+      // Of somebody with two exemptions one may have ended: after a try the list is read again.
+      onClose={() => (outcomes.length > 0 ? onDone(gone, false) : onClose())}
       onSubmit={submit}
       submitLabel={t('paySettings.exempt.remove')}
       submitVariant="destructive"
       dismissLabel={outcomes.length > 0 ? t('common.close') : undefined}
     >
-      <Outcomes of={outcomes} />
+      <Outcomes of={outcomes} ending />
       {outcomes.length === 0 ? (
         <ul aria-label={t('paySettings.exempt.removeList')} className="max-h-48 list-disc overflow-y-auto rounded-input bg-muted py-3 ps-8 pe-3 text-sm">
           {left.map(({ id, label }) => (

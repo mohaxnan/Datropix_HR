@@ -46,7 +46,8 @@ function StepsForm({ entities }: { entities: ReturnType<typeof useLegalEntities>
   const withTeam = can(PERMISSION.approvalsTypeManage) || can(PERMISSION.roleAssign);
   const [group, setGroup] = useState<PayGroup | null>(null);
   const [step, setStep] = useState<'info' | 'people' | 'team'>('info');
-  const company = useCompanySource(mayChoose);
+  const before = usePayGroups();
+  const company = useCompanySource(mayChoose ? before.groups[0]?.id : undefined);
   const [choices, setChoices] = useState<FirstChoices>({ payDay: null, attendance: null });
   const [finishing, setFinishing] = useState(false);
   /** The group is there; what was chosen with it perhaps not. */
@@ -57,6 +58,7 @@ function StepsForm({ entities }: { entities: ReturnType<typeof useLegalEntities>
   const form = useGroupForm({
     entities: entities.list.map(({ id }) => ({ id, name: entities.name(id) })),
     defaultEntity: '',
+    known: before.load.state.status === 'ready' ? before.groups : null,
     onSaved: (after) => void made(after),
   });
 
@@ -149,10 +151,9 @@ function StepsForm({ entities }: { entities: ReturnType<typeof useLegalEntities>
 const NOTHING: ClientResult<GroupSettings | null> = { data: null, response: new Response() };
 
 /** What a group without a choice of its own takes from attendance, read from a group there is; null = not known. */
-function useCompanySource(asked: boolean): AttendanceSource | null {
+function useCompanySource(groupId: string | undefined): AttendanceSource | null {
   const client = useApiClient();
-  const first = usePayGroups().groups[0]?.id;
-  const { state } = useApiLoad<GroupSettings | null>(() => (asked && first ? payGroupsApi.settings(client, first) : Promise.resolve(NOTHING)), [client, asked, first]);
+  const { state } = useApiLoad<GroupSettings | null>(() => (groupId ? payGroupsApi.settings(client, groupId) : Promise.resolve(NOTHING)), [client, groupId]);
   return state.status === 'ready' ? (state.data?.company_attendance_source ?? null) : null;
 }
 

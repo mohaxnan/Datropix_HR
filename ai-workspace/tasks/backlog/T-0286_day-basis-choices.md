@@ -20,13 +20,13 @@ A company can choose what the wage of one day is: the month divided by 30 (today
 fixed days. The last three are options that somebody chooses; none of them is ever the value a company starts with or is moved to.
 
 ## Scope
-- In: `CALENDAR` offered once every place that prices a day outside the run follows the setting: corrections of an earlier payslip, the sick leave review, attendance differences of an earlier month, the days shown on the payslip.
+- In: `CALENDAR_DAYS` offered once every place that prices a day outside the run follows the setting: corrections of an earlier payslip, the sick leave review, attendance differences of an earlier month, the days shown on the payslip.
 - In: 24 and 26 fixed days, after the lawyer row below is answered.
 - In: web: the choice on the calculation settings page, for the company and for one group, with a worked example and the warning below.
 - Out: how a part month is paid (T-0287); any other number of days.
 
 ## Contract draft
-`day_basis` of the calculation settings gets `DAYS_24` and `DAYS_26` beside `DAYS_30` and `CALENDAR`. The list of offered values comes from the server, as today;
+`day_basis` of the calculation settings gets `DAYS_24` and `DAYS_26` beside `DAYS_30` and `CALENDAR_DAYS`. The list of offered values comes from the server, as today;
 a value that is not offered stays 400 `NOT_OFFERED`.
 
 Each offered value carries `day_cost { deducted_above_thirtieth: boolean, months: int[] }`, worked out by the calculation itself, so the page does not

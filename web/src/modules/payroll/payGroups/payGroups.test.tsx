@@ -304,7 +304,7 @@ describe('the pay groups screen (T-0250 S1)', () => {
       ['الذهاب إلى الإعدادات البدلات', '/admin/settings/pay-components?tab=allowances'],
       ['الذهاب إلى الإعدادات السلف', '/admin/settings/pay-components?tab=loans'],
       ['الذهاب إلى الإعدادات الأجور المتغيرة', '/admin/settings/pay-components?tab=additions'],
-      ['الذهاب إلى الإعدادات الخصومات', '/admin/settings/pay-components?tab=deductions'],
+      ['الذهاب إلى الإعدادات الخصومات', `/admin/settings/pay-components?tab=deductions&group=${factory.id}`],
       ['الذهاب إلى الإعدادات مخالصة الإجازة', '/admin/settings/eos?tab=leave'],
       ['الذهاب إلى الإعدادات تسوية نهاية الخدمة', '/admin/settings/eos?tab=eos'],
     ]);

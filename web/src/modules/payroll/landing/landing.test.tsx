@@ -561,6 +561,35 @@ describe('a new group', () => {
     expect(screen.getByRole('link', { name: 'إعدادات المجموعة' })).toHaveAttribute('href', PAYROLL_PATHS.payGroup(group.id, 'data'));
   });
 
+  it('a group whose answer was lost is found again and gets what was chosen with it (q1026-6)', async () => {
+    let posts = 0;
+    const api = setup([
+      http.post('*/v1/payroll/pay-groups', async ({ request }) => {
+        posts += 1;
+        addPayGroup(api.payroll, (await request.json()) as { legal_entity_id: string; name_ar: string });
+        return HttpResponse.error();
+      }),
+    ]);
+    const user = await named(api, SETTER);
+    await user.selectOptions(screen.getByRole('combobox', PAY_DAY), '27');
+    await user.click(screen.getByRole('button', NEXT));
+    await screen.findByRole('heading', { level: 2, name: `أضف موظفي «${FACTORY}»` });
+    expect(settingsOfNew(api)).toMatchObject({ pay_day: 27 });
+    expect(posts).toBe(1);
+  });
+
+  it('a group of that name that was there before is never taken for the new one', async () => {
+    const api = setup([http.post('*/v1/payroll/pay-groups', () => HttpResponse.error())]);
+    const old = addPayGroup(api.payroll, { legal_entity_id: FRESH.id, name_ar: FACTORY });
+    const user = await named(api, SETTER);
+    await user.selectOptions(screen.getByRole('combobox', PAY_DAY), '27');
+    await user.click(screen.getByRole('button', NEXT));
+    await waitFor(() => expect(screen.getByRole('button', NEXT)).not.toHaveAttribute('aria-busy'));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /الاسم بالعربية/ })).toHaveValue(FACTORY);
+    expect(payGroupsOf(api.payroll).settings.get(old.id)?.pay_day ?? null).toBeNull();
+  });
+
   it('ends with the approvers and managers for who may choose them, and asks before an unsaved choice is left', async () => {
     const api = setup();
     const user = await named(api, grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.employeeRead, PERMISSION.approvalsTypeManage]));

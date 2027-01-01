@@ -74,12 +74,11 @@ export function AddExemptions({ exempted, onClose, onDone }: { exempted: Readonl
     setErrors(next);
     if (Object.keys(next).length > 0) return;
     const details = { punch_exempt: true, ramadan_reduced: false, effective_from: from, effective_to: to || null, reason_code: reason, reason_text: note || null };
-    const wasUnknown = new Set(outcomes.filter(({ result }) => result === 'unknown').map(({ id }) => id));
+    const tried = new Set(outcomes.map(({ id }) => id));
     setAt(0);
     const after = await runEach(
       [...chosen].map(([id, label]) => ({ id, label })),
-      // Whose answer was lost before may be exempt already: a second rule over the same days would stand beside the first.
-      async ({ id }) => (wasUnknown.has(id) && (await isExempted(client, id, details)) ? null : exempt(client, id, details)()),
+      ({ id }) => exempt(client, id, details, tried.has(id)),
       ({ id }) => isExempted(client, id, details),
       setAt,
     );

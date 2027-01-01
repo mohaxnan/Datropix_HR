@@ -9,7 +9,7 @@
 | Status | BACKLOG |
 | Priority | P1 |
 | Size | XL |
-| Depends on | T-0250 S1, T-0280 S1b; the Owner's word on question 1 |
+| Depends on | T-0250 S1, T-0280 S1b; the split of point 2 confirmed |
 | Reviewer | claude-qa |
 | Branch | — |
 | Created / Started / Done | 2027-01-02 / — / — |
@@ -65,7 +65,7 @@ This is S2 of T-0250 without the pay day, which is built. It is its own card bec
 - [ ] Tenant isolation, rights, and the speed of a run of 2,000 employees over two months of sheets.
 
 ## Open questions
-- For the Owner: is the split of point 2 right (salary on the calendar month, only attendance and unpaid leave by the window)? Proposal: yes.
+- Decided by claude-orch on 2027-01-02, to be confirmed before building: the split of point 2 holds (salary on the calendar month, only attendance and unpaid leave by the window).
 - A leaver's days after the cut-off: in his last salary or in the settlement? Proposal: in the settlement, which already closes everything.
 - Is it built in one piece or in three: window and sheet, then moves and leavers, then the web? Proposal: three, with the setting offered only after the last.
 
