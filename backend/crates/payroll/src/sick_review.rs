@@ -20,8 +20,11 @@ use leave::payroll::SickSpan;
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::calc::{DAYS_PER_MONTH_BASIS, PayLine, SICK_LEAVE_REDUCED, mul_div};
+use crate::calc::{
+    DAYS_PER_MONTH_BASIS, LineKind, LineUnit, PayLine, SICK_LEAVE_REDUCED, counted, mul_div,
+};
 use crate::corrections::{PayslipCorrectionWaitsFor, month_text, waits_for};
+use crate::item_base::{ItemBase, days_at_their_base};
 use crate::payslips::PayslipFacts;
 use crate::work_days::Employment;
 use crate::{Payroll, RUN_READ, query_failed};
@@ -92,7 +95,12 @@ fn taken(lines: &[PayLine]) -> Taken {
 
 /// What the right tiers would have taken; `None` when it is not less than what was taken. The wage is the
 /// one of the payslip; a payslip from before it was stored is scaled from its own amount.
-fn right_amount(paid: Taken, right: &[PayTier], wage: Option<i64>) -> Option<i64> {
+fn right_amount(
+    paid: Taken,
+    right: &[PayTier],
+    wage: Option<i64>,
+    base: Option<&ItemBase>,
+) -> Option<i64> {
     let weight_of = |tier: &PayTier| i64::from(tier.days) * i64::from(FULL_PAY_BP - tier.pay_bp);
     let weight: i64 = right.iter().map(weight_of).sum();
     if weight >= paid.weight {
@@ -102,11 +110,23 @@ fn right_amount(paid: Taken, right: &[PayTier], wage: Option<i64>) -> Option<i64
         Some(wage) => right
             .iter()
             .map(|tier| {
-                mul_div(
+                let amount = mul_div(
                     i128::from(wage),
                     i128::from(weight_of(tier)),
                     DAYS_PER_MONTH_BASIS * i128::from(FULL_PAY_BP),
-                )
+                );
+                let Some(base) = base else { return amount };
+                let line = PayLine {
+                    rate_bp: Some(FULL_PAY_BP - tier.pay_bp),
+                    ..counted(
+                        SICK_LEAVE_REDUCED,
+                        LineKind::Deduction,
+                        amount,
+                        i64::from(tier.days),
+                        LineUnit::Days,
+                    )
+                };
+                days_at_their_base(line, base).amount
             })
             .sum(),
         None => mul_div(
@@ -170,6 +190,9 @@ pub async fn list(
             .max();
         let lines: Vec<PayLine> =
             serde_json::from_value(lines).map_err(|_| AppError::internal())?;
+        // The base of that run (T-0280 S3d).
+        let rates = facts.attendance.and_then(|used| used.rates);
+        let base = rates.and_then(|mut rates| rates.bases.remove(SICK_LEAVE_REDUCED));
         let employment = facts.employment;
         spans.push(SickSpan {
             employee_id,
@@ -178,14 +201,14 @@ pub async fn list(
             closed_at: Some(confirmed_at.unwrap_or(closed_at)),
         });
         let wage = wage.or(employment.as_ref().map(Employment::wage_of_days));
-        paid.push((run_id, employee_id, from, taken(&lines), wage));
+        paid.push((run_id, employee_id, from, taken(&lines), wage, base));
     }
     let tiers = leave::payroll::sick_reduced_in(&mut tx, &spans).await?;
     let found: Vec<(Uuid, Uuid, NaiveDate, i64, i64)> = paid
         .into_iter()
         .zip(&tiers)
-        .filter_map(|((run_id, employee_id, from, paid, wage), right)| {
-            let right = right_amount(paid, right, wage)?;
+        .filter_map(|((run_id, employee_id, from, paid, wage, base), right)| {
+            let right = right_amount(paid, right, wage, base.as_ref())?;
             Some((run_id, employee_id, from, paid.amount, right))
         })
         .collect();
@@ -240,18 +263,24 @@ mod tests {
             amount: 50_000,
         };
         let wage = Some(600_000);
-        assert_eq!(right_amount(paid, &[], wage), Some(0));
-        assert_eq!(right_amount(paid, &[tier(4, 7_500)], wage), Some(20_000));
+        assert_eq!(right_amount(paid, &[], wage, None), Some(0));
+        assert_eq!(
+            right_amount(paid, &[tier(4, 7_500)], wage, None),
+            Some(20_000)
+        );
         // Without the wage: the same, from the payslip's own amount.
-        assert_eq!(right_amount(paid, &[tier(4, 7_500)], None), Some(20_000));
+        assert_eq!(
+            right_amount(paid, &[tier(4, 7_500)], None, None),
+            Some(20_000)
+        );
         // The same or more is no case for HR: nothing is taken back.
-        assert_eq!(right_amount(paid, &[tier(10, 7_500)], wage), None);
-        assert_eq!(right_amount(paid, &[tier(10, 0)], wage), None);
+        assert_eq!(right_amount(paid, &[tier(10, 7_500)], wage, None), None);
+        assert_eq!(right_amount(paid, &[tier(10, 0)], wage, None), None);
         // Typed by hand: no days on the line.
         let typed = Taken {
             weight: 0,
             amount: 0,
         };
-        assert_eq!(right_amount(typed, &[], wage), None);
+        assert_eq!(right_amount(typed, &[], wage, None), None);
     }
 }

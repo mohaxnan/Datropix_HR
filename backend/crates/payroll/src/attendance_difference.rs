@@ -27,6 +27,7 @@ use uuid::Uuid;
 
 use crate::attendance_month::{AttendanceRates, deducted_minutes, late_rule_of, within_the_day};
 use crate::calc::{EmployeeMonth, PayLine, SickReduction, calculate};
+use crate::item_switches::Switches;
 use crate::payslip_pdf::{PayslipLanguage, month_name};
 use crate::payslips::{CarryReason, payslips_of};
 use crate::query_failed;
@@ -234,9 +235,18 @@ async fn priced(
         }
     }
     let (lost_before, lost_after) = sick_shares(tx, employee, &corrected, unpaid_types).await?;
-    let policy = corrected.policy;
-    let before = Taken::of(&policy, &corrected.before, unpaid_types, &lost_before);
-    let after = Taken::of(&policy, &corrected.after, unpaid_types, &lost_after);
+    // As that month was paid, also where its pay group stated something else than the sheet.
+    let switches = Switches(rates.switches.clone());
+    let policy = switches.over(corrected.policy);
+    let taken = |days: &Days, lost: &Shares| {
+        let mut taken = Taken::of(&policy, days, unpaid_types, lost);
+        if !switches.absence() {
+            taken.absent = 0;
+        }
+        taken
+    };
+    let before = taken(&corrected.before, &lost_before);
+    let after = taken(&corrected.after, &lost_after);
     Ok(Some(Priced {
         policy,
         rates,
@@ -263,6 +273,8 @@ type Days = HashMap<NaiveDate, SheetDayValue>;
 #[derive(Debug, Default)]
 struct Taken {
     absent: i64,
+    /// Days of a missing punch, settled as not worked and deducted.
+    not_worked: i64,
     unpaid_leave: i64,
     /// Sick days by the share of the wage they lose (basis points).
     sick: BTreeMap<i32, i64>,
@@ -289,6 +301,7 @@ impl Taken {
                 }
                 _ => {}
             }
+            taken.not_worked += i64::from(day.takes_the_day(policy));
             taken.minutes.push(deducted_minutes(policy, day));
             taken.overtime += day.overtime_accepted_minutes;
         }
@@ -297,7 +310,7 @@ impl Taken {
 
     /// Days without any pay.
     fn days(&self) -> i64 {
-        self.absent + self.unpaid_leave
+        self.absent + self.not_worked + self.unpaid_leave
     }
 
     /// What a full month with these days pays: the arithmetic of every payslip.
@@ -313,10 +326,12 @@ impl Taken {
             other: rates.monthly_wage - rates.monthly_basic,
             recurring: Vec::new(),
             by_formula: BTreeMap::new(),
+            bases: rates.bases.clone(),
             days_wage: rates.days_wage,
             weekly_hours: rates.weekly_hours,
             work_days_per_week: rates.work_days_per_week,
             absent_days: self.absent,
+            not_worked_days: self.not_worked,
             late_minutes,
             unpaid_leave_days: self.unpaid_leave,
             days_x100: None,
@@ -631,6 +646,8 @@ mod tests {
         work_days_per_week: 5,
         overtime_day: OvertimeDayRule::EightOrContract,
         overtime_premium_bp: crate::calc::LEGAL_OVERTIME_PREMIUM_BP,
+        bases: BTreeMap::new(),
+        switches: BTreeMap::new(),
     };
 
     fn pay(days: &[SheetDayValue]) -> i64 {
@@ -645,6 +662,40 @@ mod tests {
         let unpaid = HashSet::from(["unpaid".to_owned()]);
         let policy = policy(SheetDeductionRule::MinuteRate);
         Taken::of(&policy, &days, &unpaid, &HashMap::new()).pay(&policy, &RATES)
+    }
+
+    /// A month priced from the basic salary: a day given back is the 166.67 that were taken, not the 200.00 of the full wage.
+    #[test]
+    fn a_difference_is_priced_from_the_base_of_its_month() {
+        use crate::formula::{Exact, Sentence};
+        use crate::item_base::{ABSENCE, ItemBase};
+        use crate::item_rules::LineFormula;
+        let base = ItemBase {
+            monthly: Exact::whole(5_000),
+            rule: LineFormula {
+                sentence: Sentence {
+                    ar: String::new(),
+                    en: String::new(),
+                },
+                values: Vec::new(),
+                raised_to: None,
+                lowered_to: None,
+            },
+        };
+        let rates = AttendanceRates {
+            bases: BTreeMap::from([(ABSENCE.to_owned(), base)]),
+            ..RATES
+        };
+        // As the payslip keeps it.
+        let kept = serde_json::from_value(serde_json::to_value(&rates).unwrap()).unwrap();
+        assert_eq!(rates, kept);
+        let taken = |status: DayStatus| {
+            let days = Days::from([(NaiveDate::from_ymd_opt(2026, 11, 1).unwrap(), day(status))]);
+            let policy = policy(SheetDeductionRule::MinuteRate);
+            Taken::of(&policy, &days, &HashSet::new(), &HashMap::new()).pay(&policy, &kept)
+        };
+        let gap = taken(DayStatus::Present) - taken(DayStatus::Absent);
+        assert_eq!(gap, 16_667);
     }
 
     #[test]
