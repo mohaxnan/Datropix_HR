@@ -4407,6 +4407,7 @@
         },
         "fixedAbout": "The amount written in the pay details of each employee is paid.",
         "companyFixed": "The company pays a fixed amount per employee.",
+        "onlyShown": "This formula has functions or conditions, so it is shown here and not changed. You can choose “Fixed amount” in place of it.",
         "companyFormula": "The formula of the company",
         "formulaAbout": "The formula is used for every employee who has this allowance in his pay details. Nobody else is paid anything by it.",
         "itemAdded": "“{{name}}” was added.",

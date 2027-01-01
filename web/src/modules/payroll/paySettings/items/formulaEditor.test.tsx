@@ -269,6 +269,35 @@ describe('the form', () => {
     expect(api.writes().slice(1).map(({ method }) => method)).toEqual(['PATCH']);
   });
 
+  it('only shows a stored formula with a condition, whole, and sends it nowhere', async () => {
+    const api = setup();
+    await set(api, 'TRANSPORT', [number('5')]);
+    const stored: FormulaPart[] = [{ type: 'FUNCTION', name: 'MAX' }, { type: 'OPEN' }, fixed, { type: 'COMMA' }, number('5'), { type: 'CLOSE' }];
+    api.db.payItems.settings.get('TRANSPORT')!.get('')!.formula = stored;
+    const { user } = await open(api);
+    const form = await edit(user, 'TRANSPORT');
+    expect(words()).toMatch(/MAX.*المبلغ المحدد للموظف.*5\)/);
+    expect(form.getByText(/فتُعرض هنا ولا تُعدَّل/)).toBeInTheDocument();
+    expect(form.queryByRole('textbox', { name: /^المعادلة/ })).toBeNull();
+    await user.type(form.getByLabelText(/^الوصف/), 'شهري');
+    await user.click(form.getByRole('button', { name: 'حفظ التغييرات' }));
+    await screen.findByText('حُفظ «بدل النقل».');
+    expect(api.writes().slice(1)).toEqual([expect.objectContaining({ method: 'PATCH', body: { description: 'شهري', expected_version: expect.any(Number) } })]);
+    expect(api.db.payItems.settings.get('TRANSPORT')!.get('')!.formula).toEqual(stored);
+  });
+
+  it('locks both names of a ready allowance, not those of the company', async () => {
+    const api = setup();
+    const { user } = await open(api);
+    const form = await edit(user, 'TRANSPORT');
+    expect(form.getByLabelText(/^الاسم بالعربية/)).toBeDisabled();
+    expect(form.getByLabelText(/^الاسم بالإنجليزية/)).toBeDisabled();
+    expect(form.getByLabelText(/^الوصف/)).toBeEnabled();
+    await user.click(form.getByRole('button', { name: 'إلغاء' }));
+    const own = await edit(user, 'PHONE');
+    expect(own.getByLabelText(/^الاسم بالعربية/)).toBeEnabled();
+  });
+
   it('offers only the ways the server offers', async () => {
     const other = setup();
     const api = setup([

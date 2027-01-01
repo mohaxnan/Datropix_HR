@@ -170,6 +170,7 @@ function sentence(_db: PayrollDb, own: string, parts: readonly FormulaPart[], na
         : part.type === 'CLOSE' ? ')'
         : part.type === 'VARIABLE' ? (VARIABLES.find(({ key }) => key === part.key)?.[language] ?? part.key)
         : part.type === 'ITEM' ? (part.code === own ? VARIABLES[0]![language] : nameOf(part.code)[language])
+        : part.type === 'FUNCTION' ? part.name
         : 'value' in part ? String(part.value)
         : ',';
       return `${before}${at === 0 || part.type === 'CLOSE' || parts[at - 1]!.type === 'OPEN' ? '' : ' '}${word}`;

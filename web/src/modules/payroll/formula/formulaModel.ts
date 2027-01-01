@@ -230,6 +230,10 @@ const isText = (part: FormulaPart, { variables }: FormulaWords) => part.type ===
 /** The variables the list offers: one that is compared with a text needs signs this field does not have. */
 export const offeredVariables = ({ variables }: FormulaWords) => variables.filter(({ texts }) => texts.length === 0);
 
+/** It has a function, a condition or a text: the field cannot write such a formula, so it is only shown. */
+export const isBeyondField = (parts: readonly FormulaPart[]) =>
+  parts.some((part) => (part.type === 'OPERATOR' ? COMPARES.has(part.name) : part.type === 'FUNCTION' || part.type === 'TEXT' || part.type === 'BOOLEAN' || part.type === 'COMMA'));
+
 export const sameParts = (a: readonly FormulaPart[], b: readonly FormulaPart[]) => {
   const plain = (parts: readonly FormulaPart[]) => JSON.stringify(parts.map((part) => Object.entries(part).sort(([one], [other]) => (one < other ? -1 : 1))));
   return plain(a) === plain(b);

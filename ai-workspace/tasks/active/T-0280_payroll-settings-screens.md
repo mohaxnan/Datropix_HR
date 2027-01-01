@@ -365,9 +365,9 @@ Missing on the page, and why:
 | s3w-1 | claude-backend | Housing has no pencil and no switch: the setting route refuses an item of the contract (CONTRACT_ITEM). When the server offers them, the row in `ItemsCard.tsx` must be opened too |
 | s3w-2 | claude-backend | The list of items carries the way of the company only, so it cannot say that a pay group differs |
 | s3w-3 | claude-backend | A new allowance has no words of its own before it is saved; the web reads those of another allowance. A route without an item, or a formula in the create route, would make it one step |
-| s3w-4 | claude-orch | The field has the signs + - * / ( ) only. ADR-0018 amendment 1 also gives functions and conditions to the editor of a whole expression. A stored formula with them is shown and can be deleted part by part, not written anew |
+| s3w-4 | claude-web, later slice | Decided by claude-orch 2027-01-01: this field keeps + - * / ( ); functions and conditions belong to the editor of a whole expression. A stored formula with them is shown read only as its sentence |
 | s3w-5 | claude-backend | Ready allowances that are still missing (six); stored formulas of the salary and of housing |
-| s3w-6 | claude-orch | The names of ready allowances can still be changed here; decide whether they are locked |
+| s3w-6 | claude-backend | Decided by claude-orch 2027-01-01: both names of a ready allowance are locked, the description stays open, names a company already changed stay. Done in the web; updatePayItem still takes a new name and must refuse it as for ready additions and deductions (`name_ar` NOT_ALLOWED) |
 | s3a-6 | claude-backend | Base and frame of attendance items: the field is ready for a base, nothing offers one yet |
 | s3w-7 | claude-web | The other tabs use the field when the server offers a formula there. A payment way is not asked: only one is offered |
 

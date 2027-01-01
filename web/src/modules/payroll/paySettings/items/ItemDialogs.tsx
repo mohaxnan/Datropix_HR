@@ -162,11 +162,11 @@ function ItemForm({
   const trouble = useTrouble(items);
 
   const most = kind === 'ALLOWANCE' ? MAX_ALLOWANCE_NAME : MAX_ENTRY_NAME;
-  // A ready addition or deduction is called the same in every company; a ready allowance can be renamed.
-  const named = !item || item.source === 'COMPANY' || kind === 'ALLOWANCE';
+  // A ready item keeps its name, also one the company changed before that was so.
+  const named = !item || item.source === 'COMPANY';
   const withBasis = kind === 'DEDUCTION' && named;
   /** A new allowance is named in both languages, and one that has both keeps both. */
-  const englishNeeded = kind === 'ALLOWANCE' && (!item || item.name_en !== null);
+  const englishNeeded = named && kind === 'ALLOWANCE' && (!item || item.name_en !== null);
   /** A new deduction needs a basis, and one that has a basis keeps one. */
   const basisNeeded = withBasis && (!item || item.legal_basis !== null);
 
@@ -312,13 +312,13 @@ function ItemForm({
   const error = (field: keyof Values) => (errors[field] ? t(errors[field]) : undefined);
 
   const arabicName = (
-    <Field label={t('paySettings.items.form.field.name_ar')} required hint={kind === 'ALLOWANCE' ? t('paySettings.items.form.exampleAr') : undefined} error={error('name_ar')}>
-      {(control) => <Input {...control} lang="ar" dir="rtl" value={values.name_ar} onChange={({ target }) => change({ name_ar: target.value })} />}
+    <Field label={t('paySettings.items.form.field.name_ar')} required={named} hint={named && kind === 'ALLOWANCE' ? t('paySettings.items.form.exampleAr') : undefined} error={error('name_ar')}>
+      {(control) => <Input {...control} lang="ar" dir="rtl" disabled={!named} value={values.name_ar} onChange={({ target }) => change({ name_ar: target.value })} />}
     </Field>
   );
   const englishName = (
-    <Field label={t(englishNeeded ? 'paySettings.items.form.field.name_en' : 'names.nameEnLabel')} required={englishNeeded} hint={t(kind === 'ALLOWANCE' ? 'paySettings.items.form.exampleEn' : 'entries.nameEnHint')} error={error('name_en')}>
-      {(control) => <Input {...control} lang="en" dir="ltr" value={values.name_en} onChange={({ target }) => change({ name_en: target.value })} />}
+    <Field label={t(kind === 'ALLOWANCE' ? 'paySettings.items.form.field.name_en' : 'names.nameEnLabel')} required={englishNeeded} hint={named ? t(kind === 'ALLOWANCE' ? 'paySettings.items.form.exampleEn' : 'entries.nameEnHint') : undefined} error={error('name_en')}>
+      {(control) => <Input {...control} lang="en" dir="ltr" disabled={!named} value={values.name_en} onChange={({ target }) => change({ name_en: target.value })} />}
     </Field>
   );
 
@@ -336,7 +336,7 @@ function ItemForm({
     >
       {trouble.message}
       {kind === 'ALLOWANCE' ? <h3 className="text-base font-semibold">{t('paySettings.items.form.details')}</h3> : null}
-      {named ? (
+      {named || kind === 'ALLOWANCE' ? (
         <>
           {kind === 'ALLOWANCE' ? (
             <div className="grid items-start gap-4 sm:grid-cols-2">
@@ -361,6 +361,7 @@ function ItemForm({
       ) : (
         <p className="text-sm text-muted-foreground">{t('paySettings.items.form.readyName')}</p>
       )}
+      {!named && kind === 'ALLOWANCE' ? <p className="-mt-2 text-sm text-muted-foreground">{t('paySettings.items.form.readyName')}</p> : null}
       <Field label={t('paySettings.items.form.description')} error={error('description')}>
         {(control) => <textarea {...control} rows={3} dir="auto" className={cn(controlClasses, 'h-auto py-2')} value={values.description} onChange={({ target }) => change({ description: target.value })} />}
       </Field>

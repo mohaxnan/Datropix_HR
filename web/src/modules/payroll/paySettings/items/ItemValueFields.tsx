@@ -1,13 +1,13 @@
 import { useId } from 'react';
+import { currentLocale } from '@/app/i18n';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Select } from '@/components/ui/field';
 import { FormulaField, FormulaSentence } from '../../formula/FormulaField';
-import { useFormulaNames } from '../../formula/useFormulaNames';
-import type { Vocabulary } from '../../formula/formulaModel';
+import { isBeyondField, withLatinApart } from '../../formula/formulaModel';
 import { useGroupName, usePayGroups } from '../../payGroups/PayGroupUi';
 import { type PayGroup, hasOwnGroups } from '../../payGroups/payGroupsModel';
-import type { PayItem } from '../../payrollTypes';
+import type { PayItem, PayItemSetting } from '../../payrollTypes';
 import { useLegalEntities } from '../../payrollUi';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { type ItemValue, type Way, WHOLE_COMPANY } from './itemValue';
@@ -37,10 +37,10 @@ export function useSettableGroups() {
 }
 export type SettableGroups = ReturnType<typeof useSettableGroups>;
 
-/** What the company has for the item, where a pay group follows it. */
-function CompanyFormula({ known, formula }: { known: Vocabulary; formula: NonNullable<NonNullable<ItemValue['now']['setting']>['formula']> }) {
-  const { t } = usePayrollTranslation();
-  return <FormulaSentence title={t('paySettings.items.value.companyFormula')} text={useFormulaNames(known).sentence(formula.parts)} />;
+/** A stored formula that is only shown, in the words of the server: they name also what this page does not offer. */
+function StoredFormula({ title, formula }: { title?: string; formula: NonNullable<PayItemSetting['formula']> }) {
+  const { i18n } = usePayrollTranslation();
+  return <FormulaSentence title={title} text={currentLocale(i18n) === 'ar' ? withLatinApart(formula.sentence.ar) : formula.sentence.en} />;
 }
 
 export function ItemValueFields({ item, value, groups }: { item: PayItem | null; value: ItemValue; groups: SettableGroups }) {
@@ -52,6 +52,7 @@ export function ItemValueFields({ item, value, groups }: { item: PayItem | null;
   // Only what the server takes here; the way an item has now stays in the list, or it would look like another one.
   const offered = new Set<Way>([...(now.setting?.offered_calculations ?? (item ? [] : (['FIXED_AMOUNT', 'FORMULA'] as const))), ...(way === 'FORMULA' || way === 'FIXED_AMOUNT' ? [way] : [])]);
   const ways: Way[] = [...(forGroup ? (['AS_COMPANY'] as const) : []), ...(['FIXED_AMOUNT', 'FORMULA'] as const).filter((one) => offered.has(one))];
+  const stored = now.setting?.formula && isBeyondField(parts) ? now.setting.formula : null;
   const following = way === 'AS_COMPANY' ? now.setting : null;
   const scopeText = (id: string) => {
     const name = groups.nameOf(id) ?? t('paySettings.items.value.wholeCompany');
@@ -109,13 +110,17 @@ export function ItemValueFields({ item, value, groups }: { item: PayItem | null;
           </Field>
           {way === 'FIXED_AMOUNT' ? <p className="text-sm text-muted-foreground">{t('paySettings.items.value.fixedAbout')}</p> : null}
           {following?.calculation === 'FIXED_AMOUNT' ? <p className="text-sm text-muted-foreground">{t('paySettings.items.value.companyFixed')}</p> : null}
-          {way === 'FORMULA' || following?.formula ? (
+          {following?.formula ? <StoredFormula title={t('paySettings.items.value.companyFormula')} formula={following.formula} /> : null}
+          {way === 'FORMULA' && stored ? (
+            <>
+              <StoredFormula formula={stored} />
+              <p className="text-sm text-muted-foreground">{t('paySettings.items.value.onlyShown')}</p>
+            </>
+          ) : way === 'FORMULA' ? (
             value.wordsFailure ? (
               <ApiFailureState failure={value.wordsFailure} onRetry={value.reloadWords} headingLevel={3} />
             ) : !known ? (
               <LoadingState lines={2} />
-            ) : following?.formula ? (
-              <CompanyFormula known={known} formula={following.formula} />
             ) : (
               <>
                 <FormulaField

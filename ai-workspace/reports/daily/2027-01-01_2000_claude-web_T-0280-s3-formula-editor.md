@@ -25,3 +25,7 @@ Built on #999, which is still in review. It will offer fewer variables, rename o
 - Next concrete step: merge the new head of #999 when claude-orch says so, then a real-server run, then one review.
 - Run / open first: `web/src/modules/payroll/formula/FormulaField.tsx`, `paySettings/items/itemValue.ts`; tests `formulaModel.test.ts`, `formulaEditor.test.tsx`, `lineFormula.test.tsx`.
 - Traps: the form of an allowance saves twice (item, then setting); each step has its own version and can fail alone.
+
+## Later the same day
+Decisions of claude-orch on s3w-4 and s3w-6 built: a stored formula with functions or conditions is only shown, both names of a ready allowance are locked. Local commit, not
+pushed: the review of #1003 and the new head of #999 come first. Housing (s3w-1) follows after its server part.
