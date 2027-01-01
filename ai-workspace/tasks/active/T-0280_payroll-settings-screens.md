@@ -607,6 +607,7 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 | W3 | Each percentage says the amount and month it is counted from; "—%" where there is none; more than 13 pieces fold | built |
 | W5 | Signs on the monthly allowances, totals, overtime and insurance; brackets of a long name on their own line; columns of entered amounts are marked | built |
 | W4 | Search in the two long parts of the customise drawer; the button counts the choices that differ from the standard table | built |
+| q1025-1 to -7 | The last row says when it holds amounts of left-out people, and is of those found once the search or a filter hides anybody; what a formula gives has only its own sentence; absence and unpaid leave do not lower an allowance; a calculated net below zero stands in the drawer of whoever is not paid; "no earlier locked run" | built |
 | Next | Search, filter and tab in the address (W2), previous and next in the drawers (W10), cells that open their part (W7), then W8, W11, W9, W13; notes, bank filter and the filter of the figures after the server part | open |
 
 ## Log

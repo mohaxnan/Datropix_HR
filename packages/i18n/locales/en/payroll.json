@@ -3197,7 +3197,7 @@
       "newer": "The run was calculated again since you opened this page. Refresh to see all the new figures.",
       "refresh": "Refresh the figures",
       "beforeAmount": "In the {{month}} run: SAR {{amount}}",
-      "noBefore": "There is no earlier run to compare with.",
+      "noBefore": "There is no earlier locked run to compare with.",
       "unknownBefore": "This amount is not known for the {{month}} run.",
       "showMore": "Show more ({{n}})",
       "showLess": "Show less"
@@ -3257,6 +3257,8 @@
       "people_other": "{{count}} employees",
       "total": "Total amount",
       "shown": "Total of those shown",
+      "shownLeftOut_one": "with the calculated amounts of {{count}} left out",
+      "shownLeftOut_other": "with the calculated amounts of {{count}} left out",
       "run": "total of the run",
       "wholeOnly": "Whole run",
       "whole_one": "Whole run, 1 of them left out",
@@ -3714,6 +3716,7 @@
     "nothing": "None",
     "data": "Employee data",
     "more": "More about this month’s pay",
+    "calculatedNet": "Calculated net:",
     "fact": {
       "job": "Job title",
       "hired": "Joining date",
@@ -4969,7 +4972,7 @@
     "allowance": {
       "full": "The monthly amount of the item, as on the last paid day of the month.",
       "ownColumn": "For somebody who joined in the month the allowance stands here as if he had been there from the first day. What he is not paid for the days before joining has a column of its own.",
-      "formula": "An item with a formula pays what its formula gives."
+      "formula": "The amount is what the formula of this item gives for each employee."
     },
     "total": {
       "allowances": "All monthly allowances together, after what is taken off for the days before joining.",

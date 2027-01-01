@@ -102,6 +102,39 @@ describe('who is shown', () => {
     expect(within(await table()).getAllByRole('row').at(-1)!).toHaveTextContent(formatSar(api.slips().reduce((sum, one) => sum + one.net_amount, 0)));
   });
 
+  it('the last row says whose amounts it holds: of those found, also the left-out ones, and only them in their tab', async () => {
+    const api = setup();
+    const out = api.slips()[1]!;
+    leaveOut(api.db, api.run.id, out.employee_id, 'NO_CONTRACT');
+    const { user } = api.show();
+    await table();
+    const last = async () => within(await table()).getAllByRole('row').at(-1)!;
+    await waitFor(async () => expect(await last()).toHaveTextContent('للمسير كله، ومنهم مستبعد واحد'));
+    await user.type(screen.getByRole('searchbox'), api.nameOf(out.employee_id));
+    await waitFor(() => expect(shownPeople()).toEqual([out.employee_id]));
+    for (const which of [0, 2]) {
+      await user.click(tabs()[which]!);
+      const row = await last();
+      expect(row).toHaveTextContent('موظف واحد • إجمالي الظاهرين');
+      expect(row).toHaveTextContent('منها المبالغ المحسوبة لمستبعد واحد');
+      expect(row).not.toHaveTextContent('للمسير كله');
+      expect(row).toHaveTextContent(formatSar(out.net_amount));
+    }
+  });
+
+  it('a calculated net below zero is said in the drawer of whoever is not paid', async () => {
+    const api = setup();
+    const out = api.slips()[1]!;
+    out.deduction_amount = out.gross_amount + 12_300;
+    out.net_amount = -12_300;
+    leaveOut(api.db, api.run.id, out.employee_id, 'NO_CONTRACT');
+    const { user } = api.show();
+    await table();
+    await waitFor(() => expect(cellOf(out.employee_id, 'net')).toHaveTextContent('مستبعد'));
+    await user.click(document.getElementById(`run-row-name-${out.employee_id}`)!);
+    expect((await screen.findByRole('dialog')).querySelector('[data-calculated-net]')).toHaveTextContent(`الصافي المحسوب: ${formatSar(-12_300)}`);
+  });
+
   it('an empty tab says why it is empty', async () => {
     const api = setup({ count: 3 });
     const { user } = api.show();
@@ -142,7 +175,7 @@ describe('the figures against the last run', () => {
     await table();
     await showNet(user);
     const net = await change('net');
-    expect(net).toHaveTextContent('—% لا يوجد مسير سابق للمقارنة.');
+    expect(net).toHaveTextContent('—% لا يوجد مسير سابق مقفل للمقارنة.');
     expect(net.querySelector('[aria-hidden]')).toHaveTextContent('—%');
   });
 });
@@ -150,8 +183,10 @@ describe('the figures against the last run', () => {
 describe('the columns', () => {
   it('the monthly allowances and the totals say how they come about; an entered item has nothing to say', () => {
     const rules = { day_basis: 'DAYS_30', proration: 'CALENDAR_DAYS', joiner_difference: 'IN_PAY' } as const;
-    expect(columnRule('EARNING:HOUSING', rules, true)).toEqual(['allowance.full', 'part.calendar', 'allowance.formula']);
-    expect(columnRule('EARNING:HOUSING', { ...rules, joiner_difference: 'OWN_LINES' }, true)).toEqual(['allowance.full', 'allowance.ownColumn', 'leaver.calendar', 'allowance.formula']);
+    expect(columnRule('EARNING:HOUSING', rules, 'amount')).toEqual(['allowance.full', 'part.calendar', 'basic.unpaidDays']);
+    expect(columnRule('EARNING:HOUSING', { ...rules, joiner_difference: 'OWN_LINES' }, 'amount')).toEqual(['allowance.full', 'allowance.ownColumn', 'leaver.calendar', 'basic.unpaidDays']);
+    // What a formula gives follows none of these sentences.
+    expect(columnRule('EARNING:HOUSING', rules, 'formula')).toEqual(['allowance.formula']);
     expect(columnRule('additionTotal', rules)).toEqual(['total.additions', 'total.payouts']);
     expect(columnRule('employer', rules)).toEqual(['insurance.employer']);
     expect(columnRule('EARNING:BONUS', rules)).toEqual([]);
