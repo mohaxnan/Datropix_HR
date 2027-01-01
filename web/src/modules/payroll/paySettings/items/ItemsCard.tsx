@@ -16,10 +16,10 @@ import { SettingsCard } from '../SettingsHead';
 import { ItemDeleteDialog, ItemSwitchDialog } from './ItemDialogs';
 import { type ItemRow, ItemsTable, RowSwitch } from './itemsUi';
 import { usePayItems } from './itemChanges';
-import { useItemName } from './itemName';
+import { useItemAbout, useItemName } from './itemName';
 import { NEW_ITEM, itemHref } from './itemPaths';
 import { isHousing } from './itemValue';
-import type { FormProps } from './useItemForm';
+import type { FormProps, HalfSaved } from './useItemForm';
 
 /** With more items of the company than this the card has a search. */
 const FEW_ITEMS = 8;
@@ -27,6 +27,12 @@ const FEW_ITEMS = 8;
 type Section = PayItem['section'];
 type Task = { what: 'off' | 'on' | 'delete'; item: PayItem } | { what: 'join'; item: PayItem; /** The one that is meant already. */ into?: string };
 type Said = { tone: 'success' | 'warning'; text: string };
+
+/** What is said of a form that was left in the middle: never "not saved" when nobody knows. */
+function halfText({ saved, unknown }: HalfSaved) {
+  if (unknown) return ({ added: 'paySettings.items.done.unknownNew', part: 'paySettings.items.done.unknownHalf', none: 'paySettings.items.done.unknown' } as const)[saved];
+  return saved === 'added' ? 'paySettings.items.done.halfNew' : 'paySettings.items.done.half';
+}
 
 /** How the last change ended. It may open with the list: an item is changed on a page of its own. */
 function SaidMessage({ said }: { said: Said | null }) {
@@ -99,8 +105,8 @@ export function usePayItemTasks(kind: PayItemKind) {
     onClose: close,
     onGone: item ? onGone(item) : close,
     onSaved: (after, recalculate) => finish(again(after, recalculate) ?? t(item ? 'paySettings.items.done.saved' : 'paySettings.items.done.added', { name: nameOf(after) }), put(after)),
-    onHalf: (after, recalculate, isNew) =>
-      finish([t(isNew ? 'paySettings.items.done.halfNew' : 'paySettings.items.done.half', { name: nameOf(after) }), again(after, recalculate, true)].filter(Boolean).join(' '), put(after), 'warning'),
+    onHalf: (after, how) =>
+      finish([t(halfText(how), { name: nameOf(after) }), again(after, how.recalculate, true)].filter(Boolean).join(' '), put(after), 'warning'),
   });
   let dialog: ReactNode = null;
   if (task?.what === 'off' || task?.what === 'on') {
@@ -161,6 +167,7 @@ export function ItemsCard({ tasks, kind, section, add = false, children }: { tas
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const nameOf = useItemName();
+  const aboutItem = useItemAbout();
   const { can } = usePermissions();
   const { state, reload, items, mayChange, mayJoin, open } = tasks;
   const [search, setSearch] = useState('');
@@ -200,7 +207,7 @@ export function ItemsCard({ tasks, kind, section, add = false, children }: { tas
         </span>
       </Link>
     );
-    const about = contract ? t(`paySettings.items.what.${code as 'BASIC' | 'HOUSING' | 'OTHER'}`) : item.description;
+    const about = aboutItem.of(item) ?? (contract ? t(`paySettings.items.what.${code as 'BASIC' | 'HOUSING' | 'OTHER'}`) : null);
     const line = use(item);
     const basis = itemKind === 'DEDUCTION' && source === 'COMPANY' && !item.joined_into ? (item.legal_basis ? t('basis.is', { basis: t(`basis.name.${item.legal_basis}`) }) : t('basis.missing')) : null;
     return {

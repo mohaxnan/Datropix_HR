@@ -51,8 +51,15 @@ pub struct PayslipHeader {
     pub component_names: Vec<(String, String, String)>,
     /// The names of the company's allowances frozen on the payslip (T-0280 S2): they win.
     pub frozen_names: Vec<PayComponentName>,
-    /// The payslip was calculated when our word for a deduction was «حسم»: it stays as it was printed (T-0278 S10).
-    pub old_words: bool,
+    /// [`crate::payslips::PayslipFacts::words`]: the payslip stays as it was printed.
+    pub words: u8,
+}
+
+impl PayslipHeader {
+    /// Calculated when our word for a deduction was «حسم» (T-0278 S10).
+    pub(crate) const fn old_words(&self) -> bool {
+        self.words == 0
+    }
 }
 
 /// The printed name of a line: a built-in label, else the employee's component name, else the code.
@@ -64,7 +71,12 @@ fn label_of(code: &str, header: &PayslipHeader, language: PayslipLanguage) -> St
         };
     }
     let own = |code: &str| header.component_names.iter().any(|(own, _, _)| own == code);
-    if header.old_words && language == PayslipLanguage::Ar {
+    if header.words < 2
+        && let Some(name) = pick_label(OLD_NAMES, code, language)
+    {
+        return name;
+    }
+    if header.old_words() && language == PayslipLanguage::Ar {
         let old = OLD_WORDS.iter().find(|(old, _)| *old == code);
         // As ever, a component of the company keeps its own name before an entry type.
         if let Some((_, name)) = old.filter(|_| code != OTHER_DEDUCTION || !own(code)) {
@@ -73,6 +85,13 @@ fn label_of(code: &str, header: &PayslipHeader, language: PayslipLanguage) -> St
     }
     label_with(code, &header.component_names, language)
 }
+
+/// What payslips calculated before T-0280 S3c call the lines that were renamed then. Never add to it.
+const OLD_NAMES: &[(&str, &str, &str)] = &[
+    ("BASIC", "الراتب الأساسي", "Basic salary"),
+    ("HOUSING", "بدل السكن", "Housing allowance"),
+    ("TRANSPORT", "بدل النقل", "Transport allowance"),
+];
 
 /// What payslips calculated before T-0278 S10 call the lines whose Arabic name changed. Never add to it.
 const OLD_WORDS: &[(&str, &str)] = &[
@@ -214,8 +233,8 @@ pub(crate) const ENTRY_LABELS: &[(&str, &str, &str)] = &[
 
 /// Lines the system writes (calculation, loans, discipline); they win over a company's names.
 pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
-    ("BASIC", "الراتب الأساسي", "Basic salary"),
-    ("HOUSING", "بدل السكن", "Housing allowance"),
+    ("BASIC", "الراتب الأساسي", "Basic Salary"),
+    ("HOUSING", "بدل سكن", "Housing"),
     ("OTHER", "بدلات أخرى", "Other allowances"),
     // What a joiner is not paid of the full month, when the company shows it on lines of its own (T-0278 S7).
     (
@@ -296,7 +315,7 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
         "خصم تلف أو فقد عهدة",
         "Charge for a damaged or lost custody item",
     ),
-    ("TRANSPORT", "بدل النقل", "Transport allowance"),
+    ("TRANSPORT", "بدل مواصلات", "Transportation"),
 ];
 
 /// Hundredths of a day as days: 50 = `0.5`, 150 = `1.5`, 125 = `1.25`, 200 = `2`.
@@ -481,7 +500,7 @@ pub fn layout_inputs(
 ) -> Value {
     let ar = language == PayslipLanguage::Ar;
     let pick = |a: &str, e: &str| if ar { a.to_owned() } else { e.to_owned() };
-    let word = |new: &'static str, old: &'static str| if header.old_words { old } else { new };
+    let word = |new: &'static str, old: &'static str| if header.old_words() { old } else { new };
     let money = documents::format_money;
     let rows = |kind: LineKind| -> Vec<Value> {
         payslip
@@ -941,7 +960,7 @@ async fn header_of(
         job_title_en: facts.job_title_en,
         component_names: component_names(tx, payslip.employee_id).await?,
         frozen_names: payslip.facts.component_names.clone(),
-        old_words: payslip.facts.words == 0,
+        words: payslip.facts.words,
     })
 }
 
@@ -1122,7 +1141,7 @@ mod tests {
                 "Phone allowance".to_owned(),
             )],
             frozen_names: vec![],
-            old_words: false,
+            words: crate::payslips::PRINTED_WORDS,
         }
     }
 
@@ -1167,7 +1186,7 @@ mod tests {
 
     #[test]
     fn labels_and_details() {
-        assert_eq!(line_label("BASIC", PayslipLanguage::En), "Basic salary");
+        assert_eq!(line_label("BASIC", PayslipLanguage::En), "Basic Salary");
         assert_eq!(
             line_label("GOSI_EMPLOYEE", PayslipLanguage::Ar),
             "التأمينات الاجتماعية (حصة الموظف)"
@@ -1254,7 +1273,11 @@ mod tests {
         let day = NaiveDate::from_ymd_opt(2027, 1, 5).unwrap();
         let text = |old_words| {
             let header = PayslipHeader {
-                old_words,
+                words: if old_words {
+                    0
+                } else {
+                    crate::payslips::PRINTED_WORDS
+                },
                 ..header()
             };
             let run = run(RunStatus::Locked);
@@ -1268,6 +1291,20 @@ mod tests {
         ] {
             assert!(old.contains(was) && !old.contains(is), "{was}");
             assert!(new.contains(is) && !new.contains(was), "{is}");
+        }
+        // The names of T-0280 S3c: a payslip from before, with either word for a deduction, keeps the old ones.
+        for (words, housing, basic, transport) in [
+            (0, "Housing allowance", "Basic salary", "بدل النقل"),
+            (1, "Housing allowance", "Basic salary", "بدل النقل"),
+            (2, "Housing", "Basic Salary", "بدل مواصلات"),
+        ] {
+            let header = PayslipHeader { words, ..header() };
+            let en = |code| label_of(code, &header, PayslipLanguage::En);
+            assert_eq!((en("HOUSING"), en("BASIC")), (housing.into(), basic.into()));
+            assert_eq!(
+                label_of("TRANSPORT", &header, PayslipLanguage::Ar),
+                transport
+            );
         }
         for (code, name) in OLD_WORDS {
             let now = line_label(code, PayslipLanguage::Ar);
@@ -1599,13 +1636,13 @@ mod tests {
             (
                 PayslipLanguage::Ar,
                 "فرق الأيام قبل المباشرة: الراتب الأساسي",
-                "فرق الأيام قبل المباشرة: بدل السكن",
+                "فرق الأيام قبل المباشرة: بدل سكن",
                 "15 يوم",
             ),
             (
                 PayslipLanguage::En,
                 "Days before joining: basic salary",
-                "Days before joining: Housing allowance",
+                "Days before joining: Housing",
                 "15 days",
             ),
         ] {

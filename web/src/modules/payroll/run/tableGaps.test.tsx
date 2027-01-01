@@ -171,7 +171,7 @@ describe('the columns', () => {
     await table();
     const head = await screen.findByRole('columnheader', { name: 'مكافأة' });
     expect(head).toHaveAccessibleDescription('مخصص');
-    expect(screen.getByRole('columnheader', { name: 'بدل السكن' })).not.toHaveAccessibleDescription();
+    expect(screen.getByRole('columnheader', { name: 'بدل سكن' })).not.toHaveAccessibleDescription();
   });
 
   it('are found by name in the drawer, or by the name of their group, and the search chooses nothing', async () => {
@@ -179,8 +179,8 @@ describe('the columns', () => {
     await table();
     const drawer = await customise(user);
     const pay = drawer.getByRole('searchbox', { name: /بيانات راتب الموظف$/ });
-    await user.type(pay, 'السكن');
-    expect(drawer.getByRole('checkbox', { name: 'بدل السكن' })).toBeInTheDocument();
+    await user.type(pay, 'سكن');
+    expect(drawer.getByRole('checkbox', { name: 'بدل سكن' })).toBeInTheDocument();
     expect(drawer.queryByRole('checkbox', { name: 'الراتب الأساسي' })).toBeNull();
     await user.clear(pay);
     await user.type(pay, 'لا عمود كهذا');
@@ -193,7 +193,7 @@ describe('the columns', () => {
     await table();
     expect(screen.getByRole('button', { name: 'تخصيص العرض' })).toBeInTheDocument();
     const drawer = await customise(user);
-    await user.click(drawer.getByRole('checkbox', { name: 'بدل السكن' }));
+    await user.click(drawer.getByRole('checkbox', { name: 'بدل سكن' }));
     await user.click(drawer.getByRole('checkbox', { name: 'صفوف متقاربة' }));
     await saveView(user);
     expect(screen.getByRole('button', { name: 'تخصيص العرض تغييران' })).toHaveTextContent('(2)');

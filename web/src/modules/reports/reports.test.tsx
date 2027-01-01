@@ -242,6 +242,7 @@ describe('report pages', () => {
     expect(within(table).getAllByText('10,000.00').length).toBeGreaterThan(0);
     expect(screen.getByText(/awaiting legal verification/)).toBeInTheDocument();
     expect(within(table).getByText('No annual leave type')).toBeInTheDocument();
+    expect(within(table).getByText('A formula in the pay cannot be worked out: counted with the amount entered')).toBeInTheDocument();
     expect(within(table).getAllByText('6 years, 9 months, 11 days').length).toBeGreaterThan(0);
   });
 

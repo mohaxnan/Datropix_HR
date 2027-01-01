@@ -143,6 +143,10 @@ describe('the parts of an amount', () => {
     const line = (code: string, amount: number) => ({ code, kind: 'DEDUCTION', amount }) as PayLine;
     const slips = [{ lines: [line('LATE', 33), line('LATE', 34)] }, { lines: [line('LATE', 1)] }];
     expect(itemSums(slips, (lines) => [...lines])).toMatchObject([{ people: 2, amount: 68 }]);
+    // The days before joining of two allowances in one row are not those of the first one (q1009-8).
+    const before = (of_code: string) => ({ ...line('JOINER_DIFFERENCE_ALLOWANCE', -10), kind: 'EARNING' as const, of_code });
+    expect(itemSums([{ lines: [before('HOUSING'), before('TRANSPORT')] }], (lines) => [...lines])).toMatchObject([{ amount: -20, line: { of_code: null } }]);
+    expect(itemSums([{ lines: [before('HOUSING')] }], (lines) => [...lines])).toMatchObject([{ line: { of_code: 'HOUSING' } }]);
   });
 });
 
