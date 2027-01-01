@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-30 (T-0280 S2: settings home and pay components)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2027-01-02 (T-0280 S6: group settings)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -9,6 +9,9 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, T-0280 S6 and review of #1016: create page with three steps (`payroll/landing/firstChoices.ts`), exempt employees (`payroll/paySettings/exempt/`, `runEach` = one call per person with an
+  answer each, a lost answer is asked for). Lessons: a new group has no settings to read before it exists, so the company's attendance source is read from another group; "remove" of a dated rule ends it
+  yesterday, a delete would judge past days again; a page with an unsaved guard is left by a link, never by `navigate`.
 - 2026-12-30, T-0280 S2, PR #985, review answered: settings menu on every settings page, pay components in four tabs (`payroll/paySettings/items/`), new insurance rate version. Lesson: a sentence on what a pay setting reaches is written from the server code that reads it (request, approval, payout, postponement, lock), never from the comment beside the key.
   Company settings have no version: save them with `saveSettings` there (reads again before, and after a lost answer). A deduction that is
   turned on may still take nothing: early leave and short hours need the source CONFIRMED_SHEET. Text in two languages in one cell: `<span class="block"><bdi>`,
@@ -1365,7 +1368,6 @@
 - T-0236 lock on approvals/** was idle (no active web agent) → noted in its card and went ahead.
 - Review claude-ux APPROVE (u664-1..8 → T-0116).
 
-
 ## 2026-12-26 — T-0252 S2 screen: annual availability (IN REVIEW, PR #666, branch `task/T-0252-s2-web` from 03ffd7ec)
 - Setting `leave.annual_availability` (ACCRUED | FULL_YEAR) = CHOICES `annual_availability` + AFFECTS + key/value/key_syn/
   affects strings in admin.json; mock + `adminFixtures` rows (the settings label test reads every fixture key).
@@ -1391,7 +1393,6 @@
   `accrualBalanceOf` removed.
 - Mock `mocks/leaveBalanceYearHandlers.ts` (`db.sent`, `db.next`, `db.me`, `yearEndLine()`, `yearAround()`).
 - Review claude-ux APPROVE (8072532366, records #676); u675-1..11 → T-0116.
-
 
 ## 2026-12-25 — T-0263 S1 screen: structure overview (IN REVIEW, PR #677, branch `task/T-0263-s1-web` from f417543f)
 - `people/structure/`: `StructurePage` (`/people/structure`, tiles; company-only numbers hidden on `limited`), `StructureGapPage`
@@ -1508,7 +1509,6 @@
   head office → Central, Jeddah → Western; `presentPlace`, `placeAreaRefusal`, `applyPlaceArea` used by jobChangeHandlers);
   `createCatalogueDb(manager, areaDb)`; `namesRefusal` exported from catalogueHandlers.
 - Server: empty zone = fixed Saudi offset (not `general.timezone`) → copy says «توقيت الشركة (توقيت السعودية)». Label «التوقيت».
-
 
 ## 2026-12-26 — T-0264 S1 screens: the new hire fills his own file (IN REVIEW, branch `task/T-0264-s1-web` from 378ee034)
 - Module `web/src/modules/prehire/`: `prehireApi.ts`, `prehireModel.ts` (catalogue, progress, refusals, `toPrehireData`
@@ -1746,7 +1746,6 @@
   only `entity_type=payroll_run`, everything else falls through.
 - RUN_SETTLED_DEDUCTIONS sentence names the court-ordered salary hold as the orch asked; the server list gets SALARY_HELD with
   #779 (q779-B1), not on main yet.
-
 
 ## 2026-12-27 T-0244 S8 + S9a web (branch task/T-0244-s8-web)
 - Bank file naming: always «ملف البنك (حماية الأجور)» / "Bank file (WPS)", never a Mudad file. The run page opens `BankFileDialog`
@@ -2338,6 +2337,12 @@
 - The head of an entered column has the word as its description (`aria-describedby`), not in its name; in tests read heads with `headText`.
 - Inside a flex button a leading space in a nested span is lost in the accessible name: put `{' '}` directly in the button.
 - The month of the mock is not calculated at first: press "calculate" before a picture of the table.
+## 2027-01-02 — T-0280 S4c web: loan policy per legal entity (branch `task/T-0280-s4c-loan-policy-web`)
+- A save sends all that the entity states (`statedWith`, `statedAfter`): a value nobody touched goes as null and stays with the company. The same for a type, or its other half is lost.
+- `scopesOf` decides who sees the picker, once as the page opens; the search of the settings opens the company's values.
+- Two siblings with the same `key` leave the old one on the page, with only a console warning: give each its own prefix.
+- `SettingsHistory` takes a `source` for a log that is kept under another entity type.
+- The loans mock has one legal entity; `seedLoanEntities` adds the second.
 
 ## 2027-01-02 — T-0280 S5 run table, part 2 (branch `task/T-0280-s5-run-table-web-2`)
 - What a person leaves in the browser and must not outlive his session goes through `lib/untilSignOut.ts` (per person and company, cleared in `logout`).
