@@ -347,9 +347,10 @@ describe('names of payslip lines (q398-3)', () => {
     expect(system.filter(({ code }) => !isKnownLineCode(code))).toEqual([]);
     const screen = { ar: payrollResources.ar.line as Record<string, string>, en: payrollResources.en.line as Record<string, string> };
     const all = [...entries, ...system];
-    // The screen says «خصم» and «بدل مواصلات», the approved words (T-0278 S8); the printed payslip follows with the server.
-    const approved = ({ code, ar, en }: (typeof all)[number]) => ({ code, ar: code === 'TRANSPORT' ? 'بدل مواصلات' : ar.replace(/^حسم /, 'خصم '), en });
-    expect(all.map(({ code }) => ({ code, ar: screen.ar[code], en: screen.en[code] }))).toEqual(all.map(approved));
+    expect(all.map(({ code }) => ({ code, ar: screen.ar[code], en: screen.en[code] }))).toEqual(all);
+    // What a payslip from before keeps (T-0280 S3c).
+    const old = { ar: payrollResources.ar.oldLine as Record<string, string>, en: payrollResources.en.oldLine as Record<string, string> };
+    expect(Object.keys(old.ar).map((code) => ({ code, ar: old.ar[code], en: old.en[code] }))).toEqual(printed('OLD_NAMES'));
   });
 });
 

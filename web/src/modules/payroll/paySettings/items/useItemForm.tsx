@@ -9,9 +9,9 @@ import { MAX_ENTRY_NAME, nameProblem } from '../../entryName';
 import type { PayItem, PayItemInput, PayItemKind } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { type ItemOutcome, type ReadItems, addItem, changeItem, cleanName } from './itemChanges';
-import { useItemName } from './itemName';
+import { useItemAbout, useItemName } from './itemName';
 import { useTrouble } from './itemTrouble';
-import type { ItemValue } from './itemValue';
+import { type ItemValue, isHousing } from './itemValue';
 
 // What the form of a pay item holds, checks and saves (T-0280 S2, S3). Each has a page for it (`ItemFormPage`).
 
@@ -49,6 +49,15 @@ const valuesOf = (item: PayItem | null): Values => ({
 });
 type Errors = Partial<Record<keyof Values, string>>;
 
+export interface HalfSaved {
+  /** What was calculated before is not right any more, or may not be. */
+  recalculate: boolean;
+  /** `added`: it is new, with the fixed value every item starts with. `part`: some of the change. `none`: nothing for certain. */
+  saved: 'added' | 'part' | 'none';
+  /** No answer came for the way of working out: it may be saved or not. */
+  unknown: boolean;
+}
+
 export interface FormProps extends Omit<DialogProps, 'item' | 'onSaved'> {
   kind: PayItemKind;
   item: PayItem | null;
@@ -56,8 +65,8 @@ export interface FormProps extends Omit<DialogProps, 'item' | 'onSaved'> {
   sameNamed: (typed: string) => PayItem | undefined;
   /** Leads to joining this item into the other one; absent when they cannot be joined. */
   onJoin?: (item: PayItem, into: string) => void;
-  /** The form is left after only a part was saved. */
-  onHalf?: (item: PayItem, recalculate: boolean, /** It was added, with the fixed value every item starts with. */ isNew: boolean) => void;
+  /** The form is left after only a part was saved, or without knowing what was. */
+  onHalf?: (item: PayItem, how: HalfSaved) => void;
   /** `recalculate`: what was calculated before is not right any more. */
   onSaved: (item: PayItem, recalculate: boolean) => void;
 }
@@ -81,6 +90,7 @@ export function useItemForm({
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const nameOf = useItemName();
+  const aboutItem = useItemAbout();
   const [known] = useState(() => new Set(items.map(({ code }) => code)));
   const [values, setValues] = useState(() => valuesOf(item));
   const [errors, setErrors] = useState<Errors>({});
@@ -147,12 +157,20 @@ export function useItemForm({
     return true;
   }
 
-  /** Somebody else was faster: his values are shown, and what was typed in the others stays. */
-  function rebase(now: PayItem) {
-    const [before, after] = [valuesOf(item), valuesOf(now)];
+  /** The form goes on from `now`: what somebody else changed since `from` is shown, and what was typed in the others stays. */
+  function takeOver(from: PayItem | null, now: PayItem) {
+    const [before, after] = [valuesOf(from), valuesOf(now)];
     const changed = (Object.keys(after) as Array<keyof Values>).filter((field) => after[field] !== before[field]);
     setValues((typed) => ({ ...typed, ...Object.fromEntries(changed.map((field) => [field, after[field]])) }));
     setItem(now);
+    return changed;
+  }
+
+  /** Somebody else was faster. */
+  function rebase(now: PayItem) {
+    const changed = takeOver(item, now);
+    // The version of housing also counts how it is worked out.
+    value?.refresh();
     const names = [...changed.map((field) => t(`paySettings.items.form.field.${field}`)), ...((now.stopped_at === null) !== (item?.stopped_at === null) ? [t('paySettings.items.col.state')] : [])];
     trouble.setNotice(names.length > 0 ? t('paySettings.items.save.stale', { names: names.join(t('paySettings.items.form.and')) }) : t('paySettings.items.refused.stale'));
   }
@@ -229,11 +247,12 @@ export function useItemForm({
   /** The second step, for an item that is saved. What of the two was saved is said, and the form goes on from there. */
   async function saveValue(now: PayItem, first: boolean, renamed: boolean): Promise<boolean> {
     const outcome = value ? await value.save(now, (id) => groupName?.(id)) : null;
+    const fresh = outcome?.reread ? (await read())?.find(({ code }) => code === now.code) : undefined;
     if (outcome?.kind !== 'missing') setSaving(false);
     const recalculate = renamed || before?.recalculate === true;
     if (!outcome || outcome.kind === 'saved') {
       const changed = outcome?.changed === true;
-      if (first || changed || before) onSaved(outcome?.item ?? now, recalculate || changed);
+      if (first || changed || before) onSaved(fresh ?? outcome?.item ?? now, recalculate || changed);
       else onClose();
       return false;
     }
@@ -247,12 +266,15 @@ export function useItemForm({
       }
     }
     if (first || outcome.changed) {
-      setItem(now);
+      // Housing has one version with its setting, which a part of this may have raised.
+      // Without the list nobody knows his description: with the old version a change of it is refused, and then shows it.
+      if (fresh) takeOver(now, fresh);
+      else setItem(outcome.reread ? { ...outcome.after, version: now.version } : outcome.after);
       setBefore({ recalculate: recalculate || outcome.changed, value: outcome.changed || before?.value === true });
       if (!item) setAdded(true);
       void read();
     }
-    const part = first ? `${t(item ? 'paySettings.items.value.namesSaved' : 'paySettings.items.value.itemAdded', { name: nameOf(now) })} ` : '';
+    const part = first ? `${t(isHousing(now) ? 'paySettings.items.value.descriptionSaved' : item ? 'paySettings.items.value.namesSaved' : 'paySettings.items.value.itemAdded', { name: nameOf(now) })} ` : '';
     if (outcome.kind === 'refused' || outcome.kind === 'missing') {
       trouble.setFailure(outcome.failure);
       if (part) trouble.setNotice(part.trim());
@@ -288,8 +310,9 @@ export function useItemForm({
     </Field>
   );
 
+  const ready = item ? aboutItem.ready(item) : null;
   const description = (
-    <Field label={t('paySettings.items.form.field.description')} error={error('description')}>
+    <Field label={t('paySettings.items.form.field.description')} hint={ready ? t('paySettings.items.form.descriptionReady', { text: ready }) : undefined} error={error('description')}>
       {(control) => <textarea {...control} rows={3} dir="auto" className={cn(controlClasses, 'h-auto py-2')} value={values.description} onChange={({ target }) => change({ description: target.value })} />}
     </Field>
   );
@@ -304,8 +327,12 @@ export function useItemForm({
     hasErrors: Object.keys(errors).length > 0 || value?.isBad === true,
     /** Something is typed or chosen here that is not saved. */
     unsaved,
-    /** Left now, only a part of it is saved: that is said where the reader goes. */
-    sayHalf: () => (item && before ? onHalf?.(item, before.recalculate, added && !before.value) : undefined),
+    /** Left now, only a part of it is saved, or nobody knows: that is said where the reader goes. */
+    sayHalf: () => {
+      const unknown = value?.unknown === true;
+      if (!item || (!before && !unknown)) return;
+      onHalf?.(item, { recalculate: unknown || before?.recalculate === true, saved: !before ? 'none' : added && !before.value ? 'added' : 'part', unknown });
+    },
     /** The company gave the name, and may change it. */
     named,
     withBasis,
