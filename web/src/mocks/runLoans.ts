@@ -13,6 +13,7 @@ export interface RunLoans {
   deduct(run: PayrollRun): void;
 }
 
+const TYPE = { LOAN: { kind: 'LOAN', name_ar: 'سلفة', name_en: 'Loan' }, ADVANCE: { kind: 'ADVANCE', name_ar: 'سلفة على الراتب', name_en: 'Salary advance' } } as const;
 const CODE = { LOAN: 'LOAN_INSTALLMENT', ADVANCE: 'ADVANCE_RECOVERY' } as const;
 
 export function linkRunLoans(payroll: PayrollDb, loans: LoansDb): void {
@@ -35,7 +36,7 @@ export function linkRunLoans(payroll: PayrollDb, loans: LoansDb): void {
         // A trial takes nothing out of the loans.
         if (!run.is_trial) for (const item of due) item.payroll_run_id = run.id;
         refresh(loans, loan);
-        return due.map((item): PayslipSource => ({ code: CODE[loan.kind], record_kind: 'LOAN', record_id: loan.id, amount: item.amount }));
+        return due.map((item): PayslipSource => ({ code: CODE[loan.kind], record_kind: 'LOAN', record_id: loan.id, amount: item.amount, loan_type: TYPE[loan.kind] }));
       });
     },
     free(runId) {

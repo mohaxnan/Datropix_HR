@@ -29,6 +29,8 @@ const MAX_SUGGESTIONS: i64 = 50;
 /// How often one save tries a new name: the database draws a random code each time, and a drawn code
 /// that the company has already is drawn again (q412-3).
 const CODE_ATTEMPTS: u32 = 3;
+/// The name of a line the calculation writes itself.
+const RESERVED_NAME: &str = "RESERVED_NAME";
 /// The codes of remembered names; no other code may start like this.
 const REMEMBERED_PREFIX: &str = "NAME_";
 
@@ -237,12 +239,15 @@ pub(crate) enum EntryItem {
     },
 }
 
-/// Reads `code` / `name_ar` / `name_en` of a new entry. The name of a listed type is that type.
+/// Reads `code` / `name_ar` / `name_en` of a new entry. The name of a listed type is that type, unless it is `own`: the company
+/// has a name of exactly this spelling ([`has_own`]), from before the type was called so. Then it is the company's name, and no
+/// rule younger than it refuses it.
 pub(crate) fn item_of(
     kind: EntryKind,
     code: Option<&str>,
     name_ar: Option<&str>,
     name_en: Option<&str>,
+    own: bool,
 ) -> Result<EntryItem, Vec<FieldError>> {
     let code = code.map(str::trim).filter(|c| !c.is_empty());
     let name_en = name_en.map(clean).filter(|n| !n.is_empty());
@@ -280,11 +285,13 @@ pub(crate) fn item_of(
             return Ok(EntryItem::Code(other.to_owned()));
         }
     };
-    if let Some(code) = listed_named(kind, &name_ar) {
+    if let Some(code) = listed_named(kind, &name_ar).filter(|_| !own) {
         return Ok(EntryItem::Code(code.to_owned()));
     }
     let mut problems: Vec<FieldError> = Vec::new();
-    problems.extend(name_problem("name_ar", &name_ar));
+    problems.extend(
+        name_problem("name_ar", &name_ar).filter(|problem| !own || problem.code != RESERVED_NAME),
+    );
     if let Some(name) = &name_en {
         problems.extend(name_problem("name_en", name));
     }
@@ -331,7 +338,7 @@ fn name_problem(field: &str, name: &str) -> Option<FieldError> {
     } else if !match_key(name).chars().any(char::is_alphanumeric) {
         "INVALID_VALUE"
     } else if is_reserved_name(name) {
-        "RESERVED_NAME"
+        RESERVED_NAME
     } else {
         return None;
     };
@@ -596,6 +603,26 @@ pub(crate) async fn all_remembered(tx: &mut TenantTx) -> Result<Vec<KnownName>, 
         .collect())
 }
 
+/// The company has a name with exactly this key, stopped and joined ones too: it is looked for before the listed types.
+pub(crate) async fn has_own(
+    tx: &mut TenantTx,
+    kind: EntryKind,
+    name_ar: Option<&str>,
+) -> Result<bool, AppError> {
+    let Some(key) = name_ar.map(match_key).filter(|key| !key.is_empty()) else {
+        return Ok(false);
+    };
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM payroll_entry_names WHERE tenant_id = $1 AND kind = $2 AND match_key = $3)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(kind.db_value())
+    .bind(key)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("find the company's own name"))
+}
+
 /// The key a new name is saved under: that of the name the company has with the other word for a deduction, held until the
 /// transaction ends, else its own. The typed word wins when the company has both.
 async fn key_for(tx: &mut TenantTx, kind: EntryKind, name_ar: &str) -> Result<String, AppError> {
@@ -713,12 +740,32 @@ mod tests {
         assert_eq!(spellings("مكافأة").len(), 1);
         assert_ne!(same_item_key("خصمان"), same_item_key("حسمان"));
         for name in ["حسم آخر", "خصم آخر"] {
-            let item = item_of(Deduction, None, Some(name), None).unwrap();
+            let item = item_of(Deduction, None, Some(name), None, false).unwrap();
             assert_eq!(item, EntryItem::Code(OTHER_DEDUCTION.to_owned()));
         }
         for name in ["حسم الغياب", "خصم الغياب"] {
             assert!(is_reserved_name(name));
         }
+    }
+
+    /// q994-5: a name the company has from before wins over a listed type and over a reserved name; its other checks stay.
+    #[test]
+    fn the_own_name_of_the_company_comes_first() {
+        for name in ["خصم آخر", "خصم الغياب"] {
+            let item = item_of(Deduction, None, Some(name), None, true);
+            let expected = EntryItem::Name {
+                name_ar: name.to_owned(),
+                name_en: None,
+            };
+            assert_eq!(item, Ok(expected));
+        }
+        let error = item_of(Deduction, None, Some("خصم آخر"), Some("Absence"), true).unwrap_err();
+        assert_eq!(
+            (error[0].field.as_str(), error[0].code.as_str()),
+            ("name_en", RESERVED_NAME)
+        );
+        let long = "ا".repeat(MAX_NAME + 1);
+        assert!(item_of(Deduction, None, Some(&long), None, true).is_err());
     }
 
     #[test]
@@ -837,7 +884,7 @@ mod tests {
     }
 
     fn refused(kind: EntryKind, code: Option<&str>, ar: Option<&str>, en: Option<&str>) -> String {
-        item_of(kind, code, ar, en)
+        item_of(kind, code, ar, en, false)
             .unwrap_err()
             .iter()
             .map(|p| format!("{}:{}", p.field, p.code))
@@ -849,7 +896,7 @@ mod tests {
     fn an_entry_is_a_type_or_a_name() {
         let code = |code: &str| EntryItem::Code(code.to_owned());
         assert_eq!(
-            item_of(Deduction, None, Some(" Till  shortage "), Some(" ")),
+            item_of(Deduction, None, Some(" Till  shortage "), Some(" "), false),
             Ok(EntryItem::Name {
                 name_ar: "Till shortage".into(),
                 name_en: None
@@ -858,35 +905,35 @@ mod tests {
         // The name of a listed type, in any spelling or language, is that type.
         for name in ["مخالفة مرورية", "مخالفه مروريه", "traffic fine"] {
             assert_eq!(
-                item_of(Deduction, None, Some(name), None),
+                item_of(Deduction, None, Some(name), None, false),
                 Ok(code("TRAFFIC_FINE"))
             );
         }
         // A deduction's name typed for an addition is a name of its own.
         assert!(matches!(
-            item_of(Addition, None, Some("Traffic fine"), None),
+            item_of(Addition, None, Some("Traffic fine"), None, false),
             Ok(EntryItem::Name { .. })
         ));
         // An older client sends an empty name next to the code.
         assert_eq!(
-            item_of(Addition, Some("BONUS"), Some(""), None),
+            item_of(Addition, Some("BONUS"), Some(""), None, false),
             Ok(code("BONUS"))
         );
         assert_eq!(
-            item_of(Deduction, Some("ADVANCE_RECOVERY"), None, None),
+            item_of(Deduction, Some("ADVANCE_RECOVERY"), None, None, false),
             Ok(code("ADVANCE_RECOVERY"))
         );
         assert_eq!(
-            item_of(Deduction, None, None, None),
+            item_of(Deduction, None, None, None, false),
             Ok(code(OTHER_DEDUCTION))
         );
         assert_eq!(
-            item_of(Overtime, Some("X"), None, None),
+            item_of(Overtime, Some("X"), None, None, false),
             Ok(code("OVERTIME"))
         );
 
         let long = "ا".repeat(MAX_NAME + 1);
-        assert!(item_of(Deduction, None, Some(&"ا".repeat(MAX_NAME)), None).is_ok());
+        assert!(item_of(Deduction, None, Some(&"ا".repeat(MAX_NAME)), None, false).is_ok());
         for (got, expected) in [
             (
                 refused(Deduction, None, Some("  "), None),

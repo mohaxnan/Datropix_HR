@@ -331,6 +331,10 @@ First CI run (94ab5bbd1): contract check, isolation suite, restore drill, lint, 
 two tests of `reports_db` and one of `payments.test.tsx` that are red on main too since the new year, and the text of the new warning (`reports/issues/2027-01-01_warning-text-formula-stopped.md`,
 claude-web). Red by a doubled row in the fixture of the db crate: corrected after that run, not run locally. No real server.
 
+After the review of #999, with 757493c1e (main and 0130) merged, local: the whole payroll crate 624 passed and 1 failed (a new test asked for a right the api role
+does not have; corrected, passed on its own). Clippy of payroll, fmt and the contract check against the server's document are clean. Web: 74 files of the payroll module, 1,463 tests
+passed, typecheck and eslint clean. No real server.
+
 Differs from ADR-0018: a formula names an item by its `code`, not by an id (claude-orch, 2027-01-01: accepted if a code never changes and never goes to another item after a
 delete). State of that condition:
 - **Never changes: held by the database** for api and worker: `GRANT UPDATE` of `payroll_allowances` (0129) does not name `code`; unique per company (`payroll_allowances_code`).

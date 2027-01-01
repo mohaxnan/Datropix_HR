@@ -26,7 +26,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::entry_names::{EntryItem, item_of, match_key, spellings};
+use crate::entry_names::{EntryItem, clean, item_of, match_key, spellings};
 use crate::name_join::is_joined;
 use crate::payslips::payslips_of;
 use crate::runs::{EntryKind, RunEntry};
@@ -310,7 +310,7 @@ pub(crate) async fn change_in(
     if !renamed && same_basis && stopped == before.stopped_at.is_some() {
         return Ok(None);
     }
-    if name_ar != before.name_ar {
+    if match_key(&name_ar) != match_key(&before.name_ar) {
         // The same name with the other word for a deduction (T-0278 S10); the unique key refuses the same word.
         let taken: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM payroll_entry_names \
@@ -385,8 +385,16 @@ fn new_names(
     }
     let name_ar = patch.name_ar.as_deref().unwrap_or(&before.name_ar);
     let name_en = patch.name_en.as_deref().or(before.name_en.as_deref());
-    match item_of(before.kind, None, Some(name_ar), name_en).map_err(AppError::validation)? {
-        EntryItem::Name { name_ar, name_en } => Ok((name_ar, name_en)),
+    let same_ar = match_key(name_ar) == match_key(&before.name_ar);
+    let same_en = name_en.map(clean) == before.name_en;
+    let checked_en = name_en.filter(|_| !same_en);
+    match item_of(before.kind, None, Some(name_ar), checked_en, same_ar)
+        .map_err(AppError::validation)?
+    {
+        EntryItem::Name { name_ar, name_en } => {
+            let kept = before.name_en.clone().filter(|_| same_en);
+            Ok((name_ar, kept.or(name_en)))
+        }
         EntryItem::Code(_) => Err(conflict(
             "This is the name of a type every company has.",
             "name_ar",

@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use crate::loans::LoanKind;
 use crate::query_failed;
+use crate::types::LoanTypeRef;
 
 /// An ACTIVE loan or advance and how much of it is still open.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,6 +17,8 @@ pub struct LoanPosition {
     pub loan_id: Uuid,
     pub employee_id: Uuid,
     pub kind: LoanKind,
+    /// The company's type, by the names it has today.
+    pub loan_type: Option<LoanTypeRef>,
     /// Halalas.
     pub principal: i64,
     pub installment_count: i32,
@@ -63,6 +66,8 @@ pub async fn active_loans(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list active loans"))?;
+    let ids: Vec<Uuid> = rows.iter().map(|row| row.0).collect();
+    let mut types = crate::types::of_loans(tx, &ids).await?;
     rows.into_iter()
         .map(
             |(
@@ -81,6 +86,7 @@ pub async fn active_loans(
                     loan_id,
                     employee_id,
                     kind: LoanKind::from_db(&kind).ok_or_else(AppError::internal)?,
+                    loan_type: types.remove(&loan_id),
                     principal,
                     installment_count: count,
                     repaid,

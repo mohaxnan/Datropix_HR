@@ -2994,6 +2994,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/loan-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The types of loan of the company (T-0279 S4): the two ready ones every company has, then its own, oldest first;
+         *     the ones that are off too. For everybody who may ask for a loan (`loans.loan.request`,
+         *     `loans.loan.request_on_behalf`), see one (`loans.loan.read`) or read the loan settings; 403 for others.
+         *     `may_change` says whether the caller may change them, as the loan policy: `loans.loan.manage` or
+         *     `platform.settings.update`. Offer for a new request only what is `offered`.
+         */
+        get: operations["listLoanTypes"];
+        put?: never;
+        /**
+         * @description Adds a type, in use at once. Needs `loans.loan.manage` or `platform.settings.update`. 400 `name_ar` / `name_en`
+         *     REQUIRED, INVALID_VALUE, TOO_LONG; `description` INVALID_VALUE, TOO_LONG; `payout_ways` REQUIRED (an empty list);
+         *     `default_payout` NOT_ALLOWED (not one of the ways). 409 `name_ar` / `name_en` NAME_TAKEN: another type of the
+         *     company has it in this language, maybe one that is off. Audited.
+         */
+        post: operations["createLoanType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loan-types/{loan_type_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * @description Deletes a type no loan ever had, a refused or cancelled one included. Needs `loans.loan.manage` or
+         *     `platform.settings.update`. 404 unknown type; 409 `loan_type_id` TYPE_USED (switch it off instead) or READY_TYPE;
+         *     409 `expected_version` STALE_VERSION. Audited.
+         */
+        delete: operations["deleteLoanType"];
+        options?: never;
+        head?: never;
+        /**
+         * @description Changes the names, the description or the ways of payout of a type, ready ones too, and switches it off or on.
+         *     Needs `loans.loan.manage` or `platform.settings.update`. No loan changes: every loan of the type shows its new
+         *     name, and keeps its amount, its schedule and the payslip line of its `kind`. Off (`stopped: true`): a new
+         *     request with it is refused (409 `loan_type_id` TYPE_STOPPED); requests already sent and running loans go on.
+         *     404 unknown type; 400 and 409 as createLoanType; 409 `expected_version` STALE_VERSION. Audited.
+         */
+        patch: operations["updateLoanType"];
+        trace?: never;
+    };
     "/v1/loans": {
         parameters: {
             query?: never;
@@ -3003,6 +3060,13 @@ export interface paths {
         };
         get: operations["listLoans"];
         put?: never;
+        /**
+         * @description For oneself `loans.loan.request`, for somebody else `loans.loan.request_on_behalf` on him. The type: 400
+         *     `loan_type_id` NOT_FOUND, `kind` OTHER_KIND (not the kind of the type); 409 `loan_type_id` TYPE_STOPPED. The
+         *     company's loan policy: 400 `principal` BELOW_MIN / ABOVE_MAX, `installment_count` ABOVE_MAX; 409 `eligibility`
+         *     with one code for each rule that is not met (an ADVANCE while `loans.advance_enabled` is off: ADVANCE_DISABLED).
+         *     Audited.
+         */
         post: operations["requestLoan"];
         delete?: never;
         options?: never;
@@ -12375,7 +12439,7 @@ export interface components {
             outcome: components["schemas"]["CheckOutcome"];
         };
         /**
-         * @description SERVICE_MONTHS (months, limit = minimum), ONE_ACTIVE (open loans), MIN_AMOUNT / MAX_AMOUNT / MAX_WAGE_MULTIPLE (halalas), MAX_INSTALLMENTS (count), INSTALLMENT_SHARE (basis points of the monthly wage, warn only — Art. 92 «to confirm»), EXIT_DATE (an end-of-service date is set), PROBATION, ADVANCE_DISABLED, WAGE_UNKNOWN (no contract wage: share and multiple cannot be checked).
+         * @description SERVICE_MONTHS (months, limit = minimum), ONE_ACTIVE (open loans), MIN_AMOUNT / MAX_AMOUNT / MAX_WAGE_MULTIPLE (halalas; limit = the multiple of the full contract wage, or of the basic wage when the setting `loans.wage_basis` is BASIC_WAGE; its default is FULL_WAGE), MAX_INSTALLMENTS (count), INSTALLMENT_SHARE (basis points of the monthly wage, warn only — Art. 92 «to confirm»), EXIT_DATE (an end-of-service date is set), PROBATION, ADVANCE_DISABLED, WAGE_UNKNOWN (no contract wage: share and multiple cannot be checked).
          * @enum {string}
          */
         EligibilityCode: "SERVICE_MONTHS" | "ONE_ACTIVE" | "MIN_AMOUNT" | "MAX_AMOUNT" | "MAX_WAGE_MULTIPLE" | "MAX_INSTALLMENTS" | "INSTALLMENT_SHARE" | "EXIT_DATE" | "PROBATION" | "ADVANCE_DISABLED" | "WAGE_UNKNOWN";
@@ -17042,6 +17106,7 @@ export interface components {
             installments: components["schemas"]["LoanInstallment"][];
             kind: components["schemas"]["LoanKind"];
             last_month_change?: null | components["schemas"]["LoanMonthChange"];
+            loan_type?: components["schemas"]["LoanTypeRef"] | null;
             next_installment: components["schemas"]["LoanNextInstallment"] | null;
             note: string | null;
             /** @description Still to be repaid: paid-out ACTIVE loans only, 0 otherwise (T-0193). */
@@ -17190,6 +17255,7 @@ export interface components {
             kind: components["schemas"]["LoanKind"];
             /** Format: uuid */
             loan_id: string;
+            loan_type?: components["schemas"]["LoanTypeRef"] | null;
         };
         /** @description The question of one loan and the answers so far. */
         LoanConsentQuestion: {
@@ -17240,7 +17306,13 @@ export interface components {
              * @description 1–120 monthly installments.
              */
             installment_count: number;
+            /** @description The `kind` of the chosen type. */
             kind: components["schemas"]["LoanKind"];
+            /**
+             * Format: uuid
+             * @description A type of `/v1/loan-types` that is `offered`. Left out: the ready type of `kind`.
+             */
+            loan_type_id?: string | null;
             /** @description Up to 500 characters. */
             note?: string | null;
             /** @description Halalas, 100 … 1 000 000 000. */
@@ -17292,6 +17364,7 @@ export interface components {
             kind: components["schemas"]["LoanKind"];
             /** Format: uuid */
             loan_id: string;
+            loan_type?: components["schemas"]["LoanTypeRef"] | null;
             /** @description The installments not deducted yet. */
             open_amount: components["schemas"]["Money"];
             /** @description AWAITING_PAYOUT (its payout is refused) or REPAYING (it goes on as it is). */
@@ -17334,6 +17407,13 @@ export interface components {
             paid_on: components["schemas"]["CivilDate"];
             reference: string | null;
         };
+        /**
+         * @description How the money of a loan reaches the employee. IN_RUN: added to his next payroll run. OUTSIDE: by hand outside the
+         *     system, and recorded here. NO EFFECT YET (T-0279 S5): the ways of a type are stored and shown, and every loan, also
+         *     one of an IN_RUN type, is still paid by hand and waits for its recorded payment (disburseLoan).
+         * @enum {string}
+         */
+        LoanPayoutWay: "IN_RUN" | "OUTSIDE";
         /** @description What a loan request would be, without writing anything. */
         LoanPreview: {
             checks: components["schemas"]["EligibilityCheck"][];
@@ -17360,6 +17440,7 @@ export interface components {
             kind: components["schemas"]["LoanKind"];
             /** Format: uuid */
             loan_id: string;
+            loan_type?: components["schemas"]["LoanTypeRef"] | null;
             /** @description `YYYY-MM` of the next scheduled installment. */
             next_due_month: string | null;
             /** Format: int32 */
@@ -17459,6 +17540,82 @@ export interface components {
             reason: string | null;
             /** @description `YYYY-MM` it moved to (POSTPONED, SHIFTED, RESCHEDULED, MONTH_SKIPPED); SKIP_UNDONE: the added month that went; AMOUNT_CHANGED: the month that took the difference. */
             to_month: string | null;
+        };
+        /** @description A type of loan of the company (T-0279 S4). */
+        LoanType: {
+            /** @description One of `payout_ways`. Stored only, no effect yet. */
+            default_payout: components["schemas"]["LoanPayoutWay"];
+            /** @description Null: none. */
+            description: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description The rule it follows; never changes. Sent as `kind` of a request. ADVANCE: held back while `loans.advance_enabled` is off, and its installments have their own payslip line. */
+            kind: components["schemas"]["LoanKind"];
+            /**
+             * Format: int64
+             * @description The loans of this type, in every state: with one, it cannot be deleted. Null for a reader who may not read the loan settings.
+             */
+            loan_count: number | null;
+            name_ar: string;
+            name_en: string;
+            /** @description A request with it is taken: it is not off, and not an ADVANCE while `loans.advance_enabled` is off. */
+            offered: boolean;
+            /** @description The allowed ways, at least one: IN_RUN before OUTSIDE. Stored only, no effect yet. */
+            payout_ways: components["schemas"]["LoanPayoutWay"][];
+            /** @description Every company has it: it can be renamed and switched off, not deleted. */
+            ready: boolean;
+            stopped_at: components["schemas"]["Timestamp"] | null;
+            /**
+             * Format: int32
+             * @description Sent back as `expected_version`.
+             */
+            version: number;
+        };
+        /** @description A new type of loan. */
+        LoanTypeInput: {
+            default_payout?: components["schemas"]["LoanPayoutWay"] | null;
+            /** @description Up to 500 characters. */
+            description?: string | null;
+            kind?: components["schemas"]["LoanKind"] | null;
+            /** @description 1–100 characters. */
+            name_ar: string;
+            /** @description 1–100 characters. */
+            name_en: string;
+            /** @description Left out: IN_RUN only. Stored only, no effect yet. */
+            payout_ways?: components["schemas"]["LoanPayoutWay"][] | null;
+        };
+        /** @description The types of loan of the company. */
+        LoanTypeList: {
+            /** @description The ready ones (LOAN, ADVANCE), then the company's, oldest first. */
+            items: components["schemas"]["LoanType"][];
+            /** @description The caller may add, change and delete. */
+            may_change: boolean;
+        };
+        /** @description What changes; a field that is not sent stays as it is. */
+        LoanTypePatch: {
+            default_payout?: components["schemas"]["LoanPayoutWay"] | null;
+            /** @description An empty text removes it. */
+            description?: string | null;
+            /**
+             * Format: int32
+             * @description The `version` that was read.
+             */
+            expected_version: number;
+            /** @description 1–100 characters. */
+            name_ar?: string | null;
+            /** @description 1–100 characters. */
+            name_en?: string | null;
+            /** @description All the allowed ways, not only the new one. Stored only, no effect yet. */
+            payout_ways?: components["schemas"]["LoanPayoutWay"][] | null;
+            /** @description true: switch it off; false: use it again. */
+            stopped?: boolean | null;
+        };
+        /** @description The type of a loan. */
+        LoanTypeRef: {
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
         };
         /**
          * @description Inside or outside a fence; NOT_CHECKED for HR entry and imports.
@@ -18431,6 +18588,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["LoanKind"];
+            loan_type?: components["schemas"]["LoanTypeRef"] | null;
             /** @description The next open installment. */
             monthly_amount: components["schemas"]["Money"];
             outstanding: components["schemas"]["Money"];
@@ -20614,7 +20772,11 @@ export interface components {
             /** Format: uuid */
             employee_id: string;
             employment_kind?: components["schemas"]["EmploymentKind"] | null;
-            /** @description The last day of his employment, when it is recorded (T-0278 S10); null without one. */
+            /**
+             * @description The last day of his employment, when it is recorded (T-0278 S10); null without one. Only in the payslips of a run;
+             *     every other list sends null. One after the end of the run's month is sent only to a reader with company-wide
+             *     `people.employee.read`; for others it is null as well.
+             */
             end_date?: components["schemas"]["CivilDate"] | null;
             /** @description His name: the list of employees is read in pages, so a larger run must not depend on it. */
             full_name_ar?: string;
@@ -20625,10 +20787,13 @@ export interface components {
              */
             hire_date?: components["schemas"]["CivilDate"];
             /**
-             * @description Only in the payslips of a run, and only for a reader with company-wide `people.employee.read`, who sees the same in
-             *     the employee file (T-0278 S10); left out for everybody else, managers of a pay group included.
+             * @description Only in the payslips of a run, only when asked for (`with_identity`), and only for a reader with company-wide
+             *     `people.employee.read`, who sees the same in the employee file (T-0278 S10); left out for everybody else, managers of a
+             *     pay group included. Every such answer is recorded in the audit log, without the values.
              */
             identity?: components["schemas"]["PayslipEmployeeIdentity"] | null;
+            /** @description true: `identity` was asked for and may be seen, but what is stored could not be read, so it is left out. Else not sent. */
+            identity_unreadable?: boolean;
             /** @description The job title; null when none is set. */
             job_title_ar: string | null;
             job_title_en: string | null;
@@ -20648,8 +20813,19 @@ export interface components {
         PayslipEmployeeIdentity: {
             /** @description The IBAN, payroll card or foreign account of `salary_destination`; null for CASH or when it is missing. */
             account_masked: string | null;
-            /** @description The name (else the BIC) of the bank of a foreign account; null for the others, whose bank is not recorded. */
+            /**
+             * @description The name (else the BIC) of the bank of a foreign account, as it was typed; null for the others, whose bank is not
+             *     recorded.
+             */
             bank_name: string | null;
+            /**
+             * @description The bank of a Saudi IBAN, read from the number (T-0278 S12); null for every other account, when the bank is not known
+             *     from the number, and when only its English name is confirmed. Always sent (not required in the contract, for older
+             *     mocks).
+             */
+            bank_name_ar?: string | null;
+            /** @description As `bank_name_ar`; null only when the bank is not known from the number, or for another kind of account. */
+            bank_name_en?: string | null;
             /** @description The national ID, else the iqama number; null when none is recorded. */
             id_number_masked: string | null;
         };
@@ -20840,7 +21016,8 @@ export interface components {
             employer_share: components["schemas"]["Money"];
             /**
              * @description The wage both shares are counted on: basic + housing within the bounds, for the days employed. Null when a payslip
-             *     calculated before T-0278 S10 does not show it (a part month, or a wage outside the bounds).
+             *     calculated before T-0278 S10 does not show it (a part month, a wage outside the bounds, or one whose rate is no
+             *     longer on file).
              */
             insurable_wage: components["schemas"]["Money"] | null;
             /** @description Both shares together. */
@@ -23143,7 +23320,10 @@ export interface components {
             additions: components["schemas"]["Money"];
             /** @description `fixed_pay` without the basic wage (BASIC, JOINER_DIFFERENCE_BASIC): the total allowances (T-0278 S10). Always sent. */
             allowances?: components["schemas"]["Money"];
-            /** @description What it costs the company: `net` + `employer` (T-0278 S10). Always sent. */
+            /**
+             * @description Earnings + additions − deductions + the employer's share, which is `net` + `employer` (T-0278 S10). The employee's own
+             *     social insurance share is among the deductions, so it is not in it although the company pays it over too. Always sent.
+             */
             cost?: components["schemas"]["Money"];
             /** @description Every deduction: the payslip's `deduction_amount`. */
             deductions: components["schemas"]["Money"];
@@ -34572,6 +34752,135 @@ export interface operations {
             };
         };
     };
+    listLoanTypes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The types of loan of the company, the ones that are off too. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanTypeList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createLoanType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanTypeInput"];
+            };
+        };
+        responses: {
+            /** @description The new type, in use. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteLoanType: {
+        parameters: {
+            query: {
+                /** @description The `version` that was read. */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                loan_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateLoanType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanTypePatch"];
+            };
+        };
+        responses: {
+            /** @description The type after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listLoans: {
         parameters: {
             query?: {
@@ -34586,6 +34895,8 @@ export interface operations {
                 legal_entity_id?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
+                /** @description Loans of this type (`/v1/loan-types`). */
+                loan_type_id?: string;
                 /** @description Loans of employees of this organisation unit. */
                 org_unit_id?: string;
                 stage?: "AWAITING_APPROVAL" | "AWAITING_PAYOUT" | "REPAYING" | "REPAID" | "REJECTED" | "CANCELLED";
@@ -35374,7 +35685,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Eligibility lines (company loan policy, T-0154) and the schedule the request would get, with the employee's other open loans. Nothing is written. Same permissions as a request. */
+            /** @description Eligibility lines (company loan policy, T-0154) and the schedule the request would get, with the employee's other open loans. No loan is written. Same permissions as a request, and the same refusals of its type (`loan_type_id`, `kind`). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -35404,6 +35715,8 @@ export interface operations {
                 kind?: "LOAN" | "ADVANCE";
                 /** @description Loans of employees of this legal entity. */
                 legal_entity_id?: string;
+                /** @description Loans of this type (`/v1/loan-types`). */
+                loan_type_id?: string;
                 /** @description Loans of employees of this organisation unit. */
                 org_unit_id?: string;
                 stage?: "AWAITING_APPROVAL" | "AWAITING_PAYOUT" | "REPAYING" | "REPAID" | "REJECTED" | "CANCELLED";
@@ -39470,8 +39783,12 @@ export interface operations {
             query?: {
                 /** @description `page.next_cursor` of the previous page; omit for the first page. */
                 cursor?: string;
+                /** @description Only this person of the run. */
+                employee_id?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
+                /** @description true: also `identity` of each person, masked, for a reader who may see it. Such a read is recorded in the audit log. */
+                with_identity?: boolean;
             };
             header?: never;
             path: {

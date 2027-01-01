@@ -43,6 +43,9 @@
   the scratchpad folder is shared by parallel agents, so logs go in a subfolder; look at `df` before each cargo run.
   Days and minutes are priced from `EmployeeMonth::wage_of_days`, never from `monthly_wage`; a variable is offered only when a run has a real value for it; a code
   of an allowance is random and only the server gives it (tests that need a fixed code insert the item by SQL).
+- 2027-01-01 T-0279 S4 own types of loan, server (branch `task/T-0279-s4-loan-types-server`, migration 0130). Traps: the rule of a loan is its `kind`,
+  never its type's name or id; a raw `INSERT INTO loans` needs no type (trigger `loans_give_type`); the payout ways are stored and read by nobody
+  until S5; the policy of loans is one row per key in `tenant_settings`, so "per legal entity" is its own slice (S4b in the card).
 - 2026-12-30 T-0280 S2 pay items (branch `task/T-0280-s2-pay-items-server`, migration 0129, stacked on #987). One list, one store per kind
   (`payroll/src/pay_items.rs`). Traps: an allowance name must not go on `line.name_ar` (the web reads that as "entered by hand"), it is frozen in
   `PayslipFacts::component_names`; every row of `payroll_pay_components` has its item through a trigger, so a read may JOIN `payroll_allowances`; a child that makes

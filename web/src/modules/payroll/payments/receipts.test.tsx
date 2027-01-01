@@ -156,18 +156,18 @@ describe('a correction against him while the month is unpaid (spec 16 §6.2)', (
     const slip = api.slips[4]!;
     const draft = { start_from: 'PAID' as const, keep: [], lines: [{ code: 'WORK_DAYS_DEDUCTED', days: 1 }] };
     const preview = await payrollApi.previewCorrection(api.client, api.run.id, slip.employee_id, draft);
-    await payrollApi.createCorrection(api.client, api.run.id, slip.employee_id, { draft, check: preview.data!.check, reason: 'يوم غياب لم يُحسم', consent_on: api.db.today });
+    await payrollApi.createCorrection(api.client, api.run.id, slip.employee_id, { draft, check: preview.data!.check, reason: 'يوم غياب لم يُخصم', consent_on: api.db.today });
     const owed = formatSar(-preview.data!.figures.net_difference);
     const view = api.open();
     const row = within(await screen.findByRole('row', { name: new RegExp(api.nameOf(4)) }, { timeout: 10_000 }));
-    expect(await row.findByText(`لهذه القسيمة تصحيح بمبلغ ${owed} ر.س على الموظف، ويُحسم في مسير لاحق. المبلغ هنا لم يتغير.`)).toBeInTheDocument();
+    expect(await row.findByText(`لهذه القسيمة تصحيح بمبلغ ${owed} ر.س على الموظف، ويُخصم في مسير لاحق. المبلغ هنا لم يتغير.`)).toBeInTheDocument();
     expect(row.getByText(formatSar(slip.net_amount))).toBeInTheDocument();
     expect(screen.getAllByText(/تصحيح بمبلغ/)).toHaveLength(1);
     view.unmount();
 
     api.db.people.employees.find(({ id }) => id === slip.employee_id)!.status = 'INACTIVE';
     api.open();
-    expect(await screen.findByText(/وقد انتهت خدمته فلن يحسمه مسير قادم/, {}, { timeout: 10_000 })).toBeInTheDocument();
+    expect(await screen.findByText(/وقد انتهت خدمته فلن يخصمه مسير قادم/, {}, { timeout: 10_000 })).toBeInTheDocument();
   });
 
   it('corrections of one payslip are added up, others are left out', () => {

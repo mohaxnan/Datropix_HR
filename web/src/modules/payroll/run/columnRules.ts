@@ -40,6 +40,12 @@ export function columnRule(id: ColumnId, rules: DayRules): string[] {
     // `calculate` in calc.rs; what a legal limit moves on: `carried_forward`.
     case 'net':
       return ['net.sum', 'net.employer', 'net.carried'];
+    // `RunGroupTotals.cost` in columns.rs.
+    case 'cost':
+      return ['cost.sum', 'cost.employee'];
+    // `GosiShares` in calc.rs.
+    case 'insurableWage':
+      return ['insurable.wage'];
     default:
       return [];
   }

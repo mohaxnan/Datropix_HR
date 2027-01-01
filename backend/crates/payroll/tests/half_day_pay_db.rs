@@ -660,14 +660,6 @@ async fn formulas_beside_absence_leave_and_a_part_month() {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     for (statement, who) in [
         (
-            "DELETE FROM time_punches WHERE employee_id = $1 AND punched_at < TIMESTAMPTZ '2026-11-15 00:00:00+03'",
-            joiner,
-        ),
-        (
-            "DELETE FROM time_punches WHERE employee_id = $1 AND punched_at > TIMESTAMPTZ '2026-11-21 00:00:00+03'",
-            leaver,
-        ),
-        (
             "UPDATE employees SET hire_date = DATE '2026-11-15' WHERE id = $1",
             joiner,
         ),

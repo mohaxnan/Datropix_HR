@@ -881,13 +881,13 @@ pub async fn add_entry_from(
     input: &RunEntryInput,
     source: EntrySource,
 ) -> Result<RunEntry, AppError> {
-    let item = check_entry(input)?;
     check_consent_date(input.consent_on, module.today())?;
     let mut tx = module
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
     on_run(&mut tx, caller, GroupRight::EditAmounts, run_id).await?;
+    let item = check_entry(&mut tx, input).await?;
     let run = lock_status(&mut tx, run_id).await?;
     if let Some(key) = input.idempotency_key {
         if let Some(mut stored) = entry_with_key(&mut tx, key).await? {
@@ -1032,7 +1032,7 @@ pub async fn add_entries(
             reason: input.reason.clone(),
         })
         .collect();
-    let item = check_entry(&wanted[0])?;
+    let item = check_entry(&mut tx, &wanted[0]).await?;
     let run = lock_status(&mut tx, run_id).await?;
     if let Some(keys) = &keys {
         let mut stored = Vec::with_capacity(keys.len());
@@ -1295,25 +1295,29 @@ fn one_problem(problem: FieldError) -> AppError {
     AppError::validation(vec![problem])
 }
 
-/// What a valid entry is; its amount fits its kind.
-fn check_entry(input: &RunEntryInput) -> Result<EntryItem, AppError> {
-    entry_problems(input).map_err(AppError::validation)
+/// What a valid entry is; its amount fits its kind. The names of the company come before the listed types.
+async fn check_entry(tx: &mut TenantTx, input: &RunEntryInput) -> Result<EntryItem, AppError> {
+    let own = entry_names::has_own(tx, input.kind, input.name_ar.as_deref()).await?;
+    entry_problems(input, own).map_err(AppError::validation)
 }
 
-/// [`check_entry`] with every problem as a list; the file of entries (T-0170) checks its rows with it.
-pub(crate) fn entry_problems(input: &RunEntryInput) -> Result<EntryItem, Vec<FieldError>> {
+/// [`check_entry`] with every problem as a list; the file of entries (T-0170) checks its rows with it. `own`: the company has
+/// a name of exactly this spelling.
+pub(crate) fn entry_problems(
+    input: &RunEntryInput,
+    own: bool,
+) -> Result<EntryItem, Vec<FieldError>> {
     let mut problems = Vec::new();
-    let read = if input.days.is_some() {
-        entry_names::days_item
-    } else {
-        entry_names::item_of
-    };
-    let item = read(
-        input.kind,
+    let (code, name_ar, name_en) = (
         input.code.as_deref(),
         input.name_ar.as_deref(),
         input.name_en.as_deref(),
-    )
+    );
+    let item = if input.days.is_some() {
+        entry_names::days_item(input.kind, code, name_ar, name_en)
+    } else {
+        entry_names::item_of(input.kind, code, name_ar, name_en, own)
+    }
     .map_err(|found| problems.extend(found));
     match input.kind {
         EntryKind::Overtime => {
@@ -1486,6 +1490,22 @@ fn changed(stored: &RunEntry, change: &RunEntryUpdate) -> RunEntryInput {
     }
 }
 
+/// The name of the entry sent back as it is changes nothing: then the entry keeps its item, like one whose name was not sent,
+/// also when the company stopped using it.
+fn keep_same_name(stored: &RunEntry, wanted: &mut RunEntryInput) {
+    let key = |name: &Option<String>| name.as_deref().map(entry_names::match_key);
+    let same = entry_names::is_remembered(&stored.code)
+        && wanted.code.is_none()
+        && wanted.days.is_none()
+        && wanted.name_ar.is_some()
+        && key(&wanted.name_ar) == key(&stored.name_ar)
+        && (wanted.name_en.is_none() || key(&wanted.name_en) == key(&stored.name_en));
+    if same {
+        wanted.code = Some(stored.code.clone());
+        (wanted.name_ar, wanted.name_en) = (None, None);
+    }
+}
+
 /// What an audit row says about an entry: no name and no note text.
 fn audited(entry: &RunEntry) -> serde_json::Value {
     json!({
@@ -1534,8 +1554,9 @@ pub async fn update_entry_from(
         .await?
         .ok_or_else(AppError::not_found)?;
     count_files(&mut tx, std::slice::from_mut(&mut stored)).await?;
-    let wanted = changed(&stored, change);
-    let item = check_entry(&wanted)?;
+    let mut wanted = changed(&stored, change);
+    keep_same_name(&stored, &mut wanted);
+    let item = check_entry(&mut tx, &wanted).await?;
     let (code, name_ar, name_en) = match item {
         // The entry keeps its name: also one the company stopped using, which only new entries may not take.
         EntryItem::Code(code) if code == stored.code && entry_names::is_remembered(&code) => {
@@ -2991,6 +3012,11 @@ mod tests {
 
     fn code(code: &str) -> EntryItem {
         EntryItem::Code(code.to_owned())
+    }
+
+    /// Of a company without names of its own.
+    fn check_entry(input: &RunEntryInput) -> Result<EntryItem, AppError> {
+        entry_problems(input, false).map_err(AppError::validation)
     }
 
     #[test]

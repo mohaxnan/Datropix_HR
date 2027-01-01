@@ -43,6 +43,7 @@ use payroll::runs::{PayrollRunInput, RunStatus};
 use uuid::Uuid;
 
 mod loan_months;
+mod loan_types;
 
 /// T-0244 S5: `payroll::runs::create`, also behind an earlier month that is still open (409 PREVIOUS_UNCLOSED) or
 /// before the latest month (409 EARLIER_THAN_LATEST). These tests need several open months at once, or build months
@@ -297,6 +298,7 @@ fn input(employee: Option<Uuid>, principal: i64, count: i32, first: &str) -> Loa
     LoanInput {
         employee_id: employee,
         kind: LoanKind::Loan,
+        loan_type_id: None,
         principal: Money::from_halalas(principal),
         installment_count: count,
         first_month: first.to_owned(),
@@ -936,6 +938,7 @@ async fn nobody_acts_on_his_own_loan_and_payout_happens_once() {
         &w.hr,
         &LoanInput {
             kind: LoanKind::Advance,
+            loan_type_id: None,
             // 15 % of his wage: his own yes (T-0228).
             consent: Some(true),
             ..input(None, 200_000, 1, "2027-01")

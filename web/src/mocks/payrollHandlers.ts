@@ -2,6 +2,7 @@ import type { Schemas } from '@datropix/api-client';
 import { todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
+import { isAllowance } from '@/modules/payroll/groupedTable';
 import { ENTRY_TYPES, OTHER_ENTRY_CODE, isOtherEntryCode } from '@/modules/payroll/payrollModel';
 import type {
   CarriedLine,
@@ -46,7 +47,8 @@ import { createPayrollExportHandlers, paidTo, peopleShares } from './payrollExpo
 import { createSalaryChangeHandlers, payOn } from './salaryChangeMock';
 import { createSkipHandlers } from './payrollSkipHandlers';
 import type { RunLoans } from './runLoans';
-import { type PayItemsMock, allowanceNamed, allowanceStopped, createPayItemsMock, hasAllowanceCode, payItemHandlers, readyStopped } from './payItemHandlers';
+import { mask, storedDetails } from './payrollDetailsMock';
+import { type PayItemsMock, allowanceNamed, allowanceStopped, createPayItemsMock, hasAllowanceCode, itemsNobodyHas, payItemHandlers, readyStopped } from './payItemHandlers';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import { type ApprovalsDb, submitMockRequest } from './approvalsHandlers';
@@ -90,6 +92,10 @@ export interface PayrollDb {
   /** Where the runs take attendance from, and what the sheet pays (T-0149). */
   attendance: AttendanceMock;
   payslips: Map<string, Payslip[]>;
+  /** The reader does not see the employee files of the whole company: no masked numbers are sent (T-0278 S11). */
+  hidesIdentity?: boolean;
+  /** Employees whose stored numbers cannot be read. */
+  damagedIdentity?: ReadonlySet<string>;
   /** Locked runs whose payments are followed, and the payment of each payslip (T-0150, `paymentsMock`). */
   tracked: Set<string>;
   places: Map<string, MockPlace>;
@@ -209,7 +215,9 @@ export function createPayrollDb({
   const previous = newRun(db, entity, shiftMonth(monthOf(today), -1));
   db.runs.push(previous);
   calculate(db, previous);
-  Object.assign(previous, { status: 'LOCKED', reviewed_at: T0, approved_at: T0, locked_at: T0, approval_request_id: uuid('92000000', 1) });
+  // Locked on the last day of its own month, whatever today is: a fixed day is wrong as soon as the month changes.
+  const lockedAt = `${previous.period_end}T07:00:00Z`;
+  Object.assign(previous, { status: 'LOCKED', reviewed_at: lockedAt, approved_at: lockedAt, locked_at: lockedAt, approval_request_id: uuid('92000000', 1) });
   // This month: one raise (the 2nd employee) so the comparison has a change to show.
   const second = people.employees[1];
   if (second) {
@@ -395,7 +403,8 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     }
     const saudi = employee.nationality === 'SAU';
     const gosiWage = Math.min(contract.basic_salary + contract.housing_allowance, GOSI_CAP);
-    if (saudi) lines.push({ code: 'GOSI_EMPLOYEE', kind: 'DEDUCTION', amount: round((gosiWage * 975) / 10_000), quantity: null, unit: null, rate_bp: 975 });
+    const ownShare = saudi ? round((gosiWage * 975) / 10_000) : 0;
+    if (saudi) lines.push({ code: 'GOSI_EMPLOYEE', kind: 'DEDUCTION', amount: ownShare, quantity: null, unit: null, rate_bp: 975 });
     lines.push({
       code: 'GOSI_EMPLOYER',
       kind: 'EMPLOYER',
@@ -433,6 +442,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
       deduction_amount: deductions,
       net_amount: gross - deductions,
       employer_contribution: employer,
+      social_insurance: { insurable_wage: gosiWage, employee_share: ownShare, employer_share: employer, total: ownShare + employer },
       ...heldAmountField(lines),
       lines,
       facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, carried_forward: carried, attendance: attended.facts, ...(sources.length > 0 ? { sources } : {}) },
@@ -597,12 +607,15 @@ function groupOf(db: PayrollDb, { code, kind }: Pick<RunColumn, 'code' | 'kind'>
 }
 
 /** The sums of the groups of one payslip, from its stored totals and its lines, as the server adds them. */
-function groupTotals(db: PayrollDb, slip: Payslip): RunGroupTotals {
+function groupTotals(db: PayrollDb, slip: Payslip): Required<RunGroupTotals> {
   const fixed = slip.lines
     .filter((line) => line.kind === 'EARNING' && groupOf(db, line) === 'FIXED_PAY')
     .reduce((sum, line) => sum + line.amount, 0);
+  const basic = slip.lines.filter((line) => line.kind === 'EARNING' && !isAllowance(line)).reduce((sum, line) => sum + line.amount, 0);
   return {
     fixed_pay: fixed,
+    allowances: fixed - basic,
+    cost: slip.net_amount + slip.employer_contribution,
     additions: slip.gross_amount - fixed,
     gross: slip.gross_amount,
     deductions: slip.deduction_amount,
@@ -614,18 +627,21 @@ function groupTotals(db: PayrollDb, slip: Payslip): RunGroupTotals {
 /** `GET …/columns` as a whole: the columns, the run's sums by group and each payslip's, by employee code. */
 export function runColumnsOf(db: PayrollDb, runId: string, slips: readonly Payslip[]) {
   const rows = [...slips].sort((a, b) => a.employee_code.localeCompare(b.employee_code)).map((slip) => ({ employee_id: slip.employee_id, totals: groupTotals(db, slip) }));
-  const totals = rows.reduce<RunGroupTotals>(
+  const totals = rows.reduce<Required<RunGroupTotals>>(
     (sum, { totals: row }) => ({
       fixed_pay: sum.fixed_pay + row.fixed_pay,
+      allowances: sum.allowances + row.allowances,
+      cost: sum.cost + row.cost,
       additions: sum.additions + row.additions,
       gross: sum.gross + row.gross,
       deductions: sum.deductions + row.deductions,
       net: sum.net + row.net,
       employer: sum.employer + row.employer,
     }),
-    { fixed_pay: 0, additions: 0, gross: 0, deductions: 0, net: 0, employer: 0 },
+    { fixed_pay: 0, allowances: 0, cost: 0, additions: 0, gross: 0, deductions: 0, net: 0, employer: 0 },
   );
-  return { run_id: runId, columns: runColumns(db, slips), totals, rows };
+  const columns = runColumns(db, slips);
+  return { run_id: runId, columns, items_nobody_has: itemsNobodyHas(db, columns), totals, rows };
 }
 
 const SUMMARY_METHODS: ReadonlyArray<Schemas['PaymentMethod']> = ['BANK_TRANSFER', 'NO_BANK_ACCOUNT'];
@@ -870,11 +886,22 @@ function notAmong(ids: readonly string[], allowed: readonly string[]) {
   return ids.flatMap((id, n) => (allowed.includes(id) ? [] : [{ field: `employee_ids[${n}]`, code: 'NOT_IN_RUN' }]));
 }
 
+/** Some of the banks the server reads from a Saudi IBAN (T-0278 S12); one of them has no confirmed Arabic name. */
+const BANKS: Record<string, [ar: string | null, en: string]> = { 80: ['مصرف الراجحي', 'Al Rajhi Bank'], 20: ['بنك الرياض', 'Riyad Bank'], 95: [null, 'Emirates NBD'] };
+const bankOfIban = (iban: string | null | undefined) => {
+  const [bank_name_ar, bank_name_en] = BANKS[iban?.slice(4, 6) ?? ''] ?? [null, null];
+  return { bank_name_ar, bank_name_en };
+};
+
 /** `employees[]` of the payslip list: what is recorded today (T-0198 item 5). */
-function rowFacts(db: PayrollDb, slip: Payslip): PayslipEmployee {
+function rowFacts(db: PayrollDb, slip: Payslip, withIdentity = false): PayslipEmployee {
   const employee = db.people.employees.find((candidate) => candidate.id === slip.employee_id);
   const unit = db.people.orgUnits.find((candidate) => candidate.id === employee?.org_unit_id);
   const position = db.people.positions.find((candidate) => candidate.id === employee?.position_id);
+  const business = db.people.catalogues.units.find((candidate) => candidate.id === employee?.business_unit_id);
+  const details = storedDetails(db.people, slip.employee_id);
+  const account = { BANK_ACCOUNT_KSA: employee?.iban, PAYROLL_CARD: details.payroll_card_number, FOREIGN_BANK_ACCOUNT: details.foreign_account, CASH: null }[details.salary_destination];
+  const idNumber = employee?.national_id ?? employee?.iqama_number;
   return {
     employee_id: slip.employee_id,
     employee_code: slip.employee_code,
@@ -891,6 +918,22 @@ function rowFacts(db: PayrollDb, slip: Payslip): PayslipEmployee {
     work_location_name_ar: 'المكتب الرئيسي',
     work_location_name_en: 'Head office',
     employment_kind: contractOf(db, slip.employee_id)?.employment_kind ?? 'FULL_TIME',
+    business_unit_name_ar: business?.name_ar ?? null,
+    business_unit_name_en: business?.name_en ?? null,
+    // Only the payslip list fills it in.
+    end_date: null,
+    ...(!withIdentity || db.hidesIdentity
+      ? {}
+      : db.damagedIdentity?.has(slip.employee_id)
+        ? { identity_unreadable: true }
+        : {
+            identity: {
+              id_number_masked: idNumber ? mask(idNumber) : null,
+              account_masked: account ? mask(account) : null,
+              bank_name: details.salary_destination === 'FOREIGN_BANK_ACCOUNT' ? (details.foreign_bank_name ?? details.foreign_bank_bic) : null,
+              ...bankOfIban(details.salary_destination === 'BANK_ACCOUNT_KSA' ? employee?.iban : null),
+            },
+          }),
   };
 }
 
@@ -1156,9 +1199,17 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       return HttpResponse.json({ ...runSummaryOf(db, run, slips), ...peopleShares(db, run, slips) });
     }),
     http.get('*/v1/payroll/runs/:runId/payslips', ({ params, request }) => {
-      if (!findRun(String(params.runId))) return error(404, 'NOT_FOUND');
-      const page = paged(db.payslips.get(String(params.runId)) ?? [], new URL(request.url), (slip) => slip.employee_code);
-      return HttpResponse.json({ ...page, employees: page.items.map((slip) => rowFacts(db, slip)) });
+      const run = findRun(String(params.runId));
+      if (!run) return error(404, 'NOT_FOUND');
+      const url = new URL(request.url);
+      const only = url.searchParams.get('employee_id');
+      const page = paged((db.payslips.get(run.id) ?? []).filter((slip) => !only || slip.employee_id === only), url, (slip) => slip.employee_code);
+      const { id, name_ar, name_en } = MOCK_LEGAL_ENTITIES.find((entity) => entity.id === run.legal_entity_id)!;
+      return HttpResponse.json({
+        ...page,
+        employees: page.items.map((slip) => ({ ...rowFacts(db, slip, url.searchParams.get('with_identity') === 'true'), end_date: db.people.employees.find(({ id }) => id === slip.employee_id)?.end_date ?? null })),
+        establishment: { legal_entity_id: id, name_ar, name_en, gosi_registration_no: '900000001' },
+      });
     }),
     http.post('*/v1/payroll/runs/:runId/table/xlsx', async ({ params, request }) => {
       const run = findRun(String(params.runId));

@@ -195,7 +195,7 @@ describe('work days', () => {
     await waitFor(() => expect(days).toHaveFocus());
     expect(form.queryByRole('combobox', { name: /^النوع/ })).toBeNull();
     await user.type(days, '2');
-    expect(form.getByText(/سيُحسم من راتب .* أجر: يومان/)).toBeInTheDocument();
+    expect(form.getByText(/سيُخصم من راتب .* أجر: يومان/)).toBeInTheDocument();
     await confirmWith(user, form, 'احفظ الخصم');
     expect(await form.findByText('اكتب في الملاحظة سبب إضافة الأيام أو خصمها.')).toBeInTheDocument();
     expect(sent).toEqual([]);
@@ -277,7 +277,7 @@ describe('work days', () => {
     await api.calculate();
     const { user } = api.show();
     const row = await screen.findByRole('row', { name: new RegExp(api.name) });
-    expect(await rowNote(user, row)).toHaveTextContent(/^قد يُحسم اليوم نفسه مرتين/);
+    expect(await rowNote(user, row)).toHaveTextContent(/^قد يُخصم اليوم نفسه مرتين/);
     expect(document.querySelectorAll('[data-row-note="money"]')).toHaveLength(1);
     await user.keyboard('{Escape}');
 
@@ -291,7 +291,7 @@ describe('work days', () => {
     await user.click(screen.getByRole('button', { name: 'إرسال المسير للموافقة' }));
     const doubt = await within(await screen.findByRole('dialog')).findByRole('alert');
     expect(doubt).toHaveTextContent('راجع هؤلاء قبل الإرسال');
-    await waitFor(() => expect(within(doubt).getByRole('listitem')).toHaveTextContent(`${api.name}: قد يُحسم اليوم نفسه مرتين`));
+    await waitFor(() => expect(within(doubt).getByRole('listitem')).toHaveTextContent(`${api.name}: قد يُخصم اليوم نفسه مرتين`));
   });
 
   it('an entry in days can become one with an amount and a name', async () => {

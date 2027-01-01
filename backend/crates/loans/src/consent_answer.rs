@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use crate::consent::{self, LoanConsentCheck, LoanConsentState};
 use crate::loans::{Loan, LoanKind, format_month, load, lock, lock_employee, parse_month};
+use crate::types::LoanTypeRef;
 use crate::{
     LOAN_READ, LOAN_REQUEST, LOAN_REQUEST_ON_BEHALF, Loans, conflict, notices, query_failed,
     require_on_employee,
@@ -61,6 +62,9 @@ impl LoanConsentAnswerKind {
 pub struct LoanConsentPart {
     pub loan_id: Uuid,
     pub kind: LoanKind,
+    /// The company's type, by the names it had when this was read; an answer from before T-0279 S4 has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loan_type: Option<LoanTypeRef>,
     pub amount: Money,
 }
 

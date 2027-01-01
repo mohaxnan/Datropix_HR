@@ -82,8 +82,8 @@ describe('the loans of a person', () => {
   it('without the right to loans the amount opens as it did before', async () => {
     const api = await setup();
     const { user } = api.show(grantedPermissions(READ));
-    await user.click((await api.row()).getByRole('button', { name: /\(قسط سلفة/ }));
-    const panel = await drawer('قسط سلفة');
+    await user.click((await api.row()).getByRole('button', { name: /\(سلفة،/ }));
+    const panel = await drawer('سلفة');
     expect(panel.queryByRole('button', { name: 'السلف' })).toBeNull();
     expect(screen.queryByRole('dialog', { name: 'خصومات القروض' })).toBeNull();
   });
@@ -92,7 +92,7 @@ describe('the loans of a person', () => {
     let fail = true;
     const api = await setup({ extra: () => [http.get('*/v1/loans', () => (fail ? HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: 'r-1', details: [] } }, { status: 500 }) : undefined))] });
     const { user } = api.show();
-    await user.click((await api.row()).getByRole('button', { name: /\(قسط سلفة/ }));
+    await user.click((await api.row()).getByRole('button', { name: /\(سلفة،/ }));
     const panel = await drawer('خصومات القروض');
     fail = false;
     await user.click(await panel.findByRole('button', { name: /أعد المحاولة|حاول مرة أخرى|إعادة المحاولة/ }));
@@ -706,7 +706,7 @@ describe('who may change it, and when', () => {
     const api = await setup();
     const { user } = api.show();
     const me = api.people.employees[0]!.id;
-    await user.click((await api.row(me)).getByRole('button', { name: /\(قسط سلفة/ }));
+    await user.click((await api.row(me)).getByRole('button', { name: /\(سلفة،/ }));
     expect(await (await drawer('خصومات القروض')).findByText(/هذه سلفتك أنت/)).toBeInTheDocument();
     nothingToPress();
   });

@@ -1370,6 +1370,14 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT n.tenant_id, n.id, 100, DATE '2027-01-15', 'CASH', 'FULL', p.marker, p.membership_id FROM n, p"
         ),
     },
+    // T-0279 S4 (0130): a type of loan of the company.
+    TenantTable {
+        name: "public.loan_types",
+        insert: with_params!(
+            "INSERT INTO loan_types (tenant_id, kind, name_ar, name_en, description) \
+             SELECT tenant_id, 'LOAN', 'QA ' || left(md5(tag), 12), 'QA ' || left(md5(tag), 12), marker FROM p"
+        ),
+    },
     TenantTable {
         name: "public.loans",
         insert: with_params!(
@@ -1860,6 +1868,8 @@ pub enum FkTarget {
     PayrollRun,
     /// A loan of B (T-0122).
     Loan,
+    /// A type of loan of B, of the kind LOAN (T-0279 S4).
+    LoanType,
     /// A letter template of B (T-0123).
     LetterTemplate,
     /// The code of a company letter kind of B (T-0176; a text key, not an id).
@@ -3456,6 +3466,20 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Employee,
         statement: "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
                     VALUES ($2, $1::uuid, 'LOAN', 1000, 1, DATE '2027-01-01')",
+    },
+    FkProbe {
+        constraint: "public.loans.loans_loan_type_fk",
+        target: FkTarget::LoanType,
+        statement: "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, \
+                    loan_type_id) \
+                    SELECT $2, e.id, 'LOAN', 1000, 1, DATE '2027-01-01', $1::uuid FROM employees e \
+                    WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.loan_types.loan_types_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO loan_types (tenant_id, kind, name_ar, name_en, created_by_membership_id) \
+                    VALUES ($2, 'LOAN', 'probe', 'probe', $1::uuid)",
     },
     FkProbe {
         constraint: "public.loans.loans_requested_by_fk",

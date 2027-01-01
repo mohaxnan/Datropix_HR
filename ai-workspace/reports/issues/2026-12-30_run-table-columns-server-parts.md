@@ -31,3 +31,10 @@ Still open:
 - **10:** «بدل النقل» against «بدل مواصلات» is not changed (a ready item, renamed by the company in the settings). The attendance sheet file, the discipline report and the legal text of the penalty list still say «حسم».
 - Two people who type the same new name at the same moment, one with each word, can still make two names; they can be joined.
 - 1, 8, 9, 11, 12a: not in S10.
+
+## After T-0278 S11 (claude-web, 2027-01-01)
+Shown in both looks of the run table and in the drawer: 2, 3, 4, the account of 5, ID number and business unit of 6, 7, 12b. Review rows of #994 fixed, each with a test:
+- q994-1 the texts of `cost` say the exact sum; q994-2 `identity` only with `with_identity=true`, audited as `people.personal.list_view`; q994-3 a damaged number leaves `identity_unreadable`, the amounts stay.
+- q994-4 a last day after the month only for holders of `people.employee.read`, and in no other list of people (B1 of #997); q994-5 the company's own exact name first, a stopped name stays stopped, an unchanged name is not refused.
+- q994-6 one code and kind once; q994-7 the bounds are checked too, else null; q994-8 the missing tests.
+The bank name of 5: T-0278 S12 (from the IBAN, where the code is confirmed). Still open: the rest of 6, 1, 8, 9, 11, 12a. The report of the run still calls the same sum «التكلفة على المنشأة» (approved text, not changed).
