@@ -639,6 +639,26 @@ pub async fn row_facts(
         .map_err(query_failed("decode payroll row facts"))
 }
 
+/// Whether the company has every one of these org units, and every one of these work locations (T-0280 S6).
+pub async fn places_known(
+    tx: &mut TenantTx,
+    org_units: &[Uuid],
+    work_locations: &[Uuid],
+) -> Result<(bool, bool), AppError> {
+    sqlx::query_as(
+        "SELECT NOT EXISTS (SELECT 1 FROM unnest($2::uuid[]) AS asked(id) WHERE NOT EXISTS \
+                (SELECT 1 FROM org_units o WHERE o.tenant_id = $1 AND o.id = asked.id)), \
+            NOT EXISTS (SELECT 1 FROM unnest($3::uuid[]) AS asked(id) WHERE NOT EXISTS \
+                (SELECT 1 FROM work_locations l WHERE l.tenant_id = $1 AND l.id = asked.id))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(org_units)
+    .bind(work_locations)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("find org units and work locations"))
+}
+
 /// What the payroll reads of a person as kinds and yes / no (T-0244 S8): never a number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PayFacts {

@@ -2238,3 +2238,4 @@
   the parts, not only who may see the sum. (2) Whether an item is fixed pay is judged over the whole run, so read the groups before filtering. (3) A list of names beside payslips
   takes the words of those payslips. (4) The matrix test stops at its first wrong row: after a fix, later rows are unproven until it runs again. (5) The first loan makes its loan
   type by trigger (0130): a seed that adds one makes two.
+- 2027-01-02 T-0289 and filters of the group people (branch `task/T-0289-small-server`, on #1022, no migration): written, not compiled. An update is checked on the days it changes (`rules::changed_days`), never on the whole range of the record.
