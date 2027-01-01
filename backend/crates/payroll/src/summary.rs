@@ -22,7 +22,7 @@ use kernel::{AppError, Money, Timestamp};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::columns::{self, RunColumn, RunGroupTotals, columns_with, totals_with};
+use crate::columns::{self, RunColumn, RunGroupTotals, RunOutsideItem, columns_with, totals_with};
 use crate::group_rights::{GroupRight, may_on_run};
 use crate::one_calculation::{Calculation, being_calculated};
 use crate::payslips::{ComparisonChange, PaymentDestination, PaymentMethod, Payslip, compare};
@@ -141,6 +141,9 @@ pub struct RunSummary {
     /// `breakdown_withheld`. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub outside_run: Option<Money>,
+    /// The items of `outside_run`, by code. Empty when there is none and when `breakdown_withheld`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub outside_run_items: Vec<RunOutsideItem>,
     /// Of `outside_run`, what belongs to the people the run leaves out (`counts.left_out`). Leaving somebody out stops his
     /// salary only: these amounts are outside the run, so nothing here holds them back. Null when `breakdown_withheld`. Always
     /// sent.
@@ -320,6 +323,11 @@ pub(crate) async fn build(
         in_run,
         net_plus_employer: in_run.map(|paid| paid.net_plus_employer()),
         outside_run: (!breakdown_withheld).then_some(columns.outside_run_total),
+        outside_run_items: if breakdown_withheld {
+            Vec::new()
+        } else {
+            columns.outside_run
+        },
         outside_run_left_out: (!breakdown_withheld).then_some(columns.outside_run_left_out),
         by_item: if breakdown_withheld {
             Vec::new()

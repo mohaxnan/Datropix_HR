@@ -191,7 +191,7 @@ pub struct EntryNameQuery {
     pub kind: EntryKind,
     /// The letters typed so far (at most 60 characters); spelling variants find the same names. Omit for all.
     pub q: Option<String>,
-    /// The pay group of the run: `payment_way` of each name is then the one of this group. Omit for the company's.
+    /// The pay group of the run: the names in use and the `payment_way` of each are then those of this group. Omit for the company's.
     pub pay_group_id: Option<Uuid>,
 }
 
@@ -1258,6 +1258,30 @@ pub async fn create_payroll_run_table(
     let file =
         payroll::run_table::xlsx(&module(&state), &caller, &meta, path.run_id, &input).await?;
     xlsx_attachment(&file.file_name, file.bytes)
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/runs/{run_id}/table/pdf",
+    tag = "payroll",
+    operation_id = "createPayrollRunTablePdf",
+    params(PayrollRunPath),
+    request_body = RunTableInput,
+    responses(
+        (status = 200, description = "The same table as a PDF (T-0280 S5; A4 landscape, Arabic right to left, attachment, not cached).", content_type = "application/pdf", body = crate::routes::letters::PdfDocument),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_payroll_run_table_pdf(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiJson(input): ApiJson<RunTableInput>,
+) -> Result<axum::response::Response, ApiError> {
+    let caller = caller(&state, principal);
+    let pdf = payroll::run_table::pdf(&module(&state), &caller, &meta, path.run_id, &input).await?;
+    crate::routes::me::pdf_response(pdf)
 }
 
 #[utoipa::path(

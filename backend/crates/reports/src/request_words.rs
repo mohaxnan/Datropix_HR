@@ -33,6 +33,8 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("earlier_salary_total", "مجموعها، وليس ضمن الصافي", "Their total, not part of the net", Kind::Money),
     ("above_half_count", "موظفون يُخصم منهم أكثر من نصف الأجر بحكم محكمة", "Employees deducted above half of the wage, by a court decision", Kind::Count),
     ("above_half_total", "مجموع الزيادة على النصف", "Total above the half", Kind::Money),
+    ("outside_run_people", "لهم إضافات تُصرف يدويًا خارج المسير", "Employees with additions to pay by hand outside the run", Kind::Count),
+    ("outside_run_total", "مجموع الإضافات خارج المسير، وليس ضمن الصافي", "Total outside the run, not part of the net", Kind::Money),
     ("letter_type", "نوع الخطاب", "Letter type", Kind::Code),
     ("language", "لغة الخطاب", "Letter language", Kind::Code),
     ("leave_type_code", "نوع الإجازة", "Leave type", Kind::LeaveType),

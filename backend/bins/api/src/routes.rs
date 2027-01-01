@@ -742,6 +742,8 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll_run_notes::update_payroll_run_note,
             payroll_run_notes::delete_payroll_run_note
         ))
+        .routes(routes!(payroll_run_notes::download_payroll_run_notes))
+        .routes(routes!(payroll_run_notes::download_payroll_run_notes_pdf))
         .routes(routes!(
             payroll::delete_payroll_entry,
             payroll::update_payroll_entry
@@ -774,6 +776,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::download_payslip_pdf))
         .routes(routes!(payroll::create_payslips_pdf))
         .routes(routes!(payroll::create_payroll_run_table))
+        .routes(routes!(payroll::create_payroll_run_table_pdf))
         .routes(routes!(payroll::get_payroll_run_columns))
         .routes(routes!(payroll::get_payroll_comparison))
         .routes(routes!(payroll::get_payroll_run_summary))

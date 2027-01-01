@@ -4,7 +4,9 @@
 // array of {title, company, draft, facts (array of [label, value]), sections (array of {title, rows:
 // array of [label, detail, amount], total_label, total}), net_label, net, currency, notes (array of
 // strings), footer, and only with unpaid salaries of earlier months: earlier = {rows: array of [label,
-// amount], total_label, total}, under the net and not part of it (T-0150)}. An overtime row may have a fourth item, {title, steps, notes}: how it was
+// amount], total_label, total}, under the net and not part of it (T-0150), and only with additions to be paid by hand
+// outside the run: outside = {title, rows: array of [label, amount], total_label, total, note}, apart from the net
+// and from what is paid out with the run (T-0280)}. An overtime row may have a fourth item, {title, steps, notes}: how it was
 // calculated (T-0218). Each payslip starts a new page.
 #let rtl-text = sys.inputs.lang == "ar"
 
@@ -89,6 +91,19 @@
       )
     }
   ]
+
+  #if "outside" in d {
+    block(above: 1em, width: 100%, breakable: false, inset: 8pt, stroke: (paint: luma(150), thickness: 0.5pt, dash: "dashed"))[
+      #text(size: 10.5pt, d.outside.title)
+      #grid(
+        columns: (1fr, auto),
+        row-gutter: 0.7em,
+        ..d.outside.rows.map(r => (r.at(0), [#r.at(1) #d.currency])).flatten(),
+        ..if d.outside.rows.len() > 1 { (d.outside.total_label, [#d.outside.total #d.currency]) },
+      )
+      #text(size: 9pt, fill: luma(70), d.outside.note)
+    ]
+  }
 
   #if d.notes.len() > 0 {
     v(0.6em)

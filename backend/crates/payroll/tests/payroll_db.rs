@@ -5402,6 +5402,34 @@ async fn the_salary_table_downloads_as_it_was_asked_for() {
     assert_eq!(error.code, ErrorCode::Forbidden);
 
     // A table read before another calculation.
+    // The same table as a PDF (T-0280 S5): the same right, the same refusals, one audit row.
+    let pdf = async |who: &Principal, people: Vec<Uuid>, language: &str| {
+        let calculated_at = payroll::runs::get(&w.module, &caller(&w.hr), run)
+            .await
+            .unwrap()
+            .calculated_at;
+        let input = serde_json::from_value(serde_json::json!({
+            "calculated_at": calculated_at, "employee_ids": people, "columns": columns, "language": language,
+        }))
+        .unwrap();
+        payroll::run_table::pdf(&w.module, &caller(who), &meta(), run, &input).await
+    };
+    for language in ["AR", "EN"] {
+        let file = pdf(&w.officer, vec![w.expat, w.saudi], language)
+            .await
+            .unwrap();
+        assert!(file.bytes.starts_with(b"%PDF"));
+        assert_eq!(file.file_name, "payroll-2026-11-2.pdf");
+    }
+    assert_eq!(
+        pdf(&w.staff, vec![w.saudi], "AR").await.unwrap_err().code,
+        ErrorCode::Forbidden
+    );
+    assert_eq!(
+        refusal_of(pdf(&w.hr, vec![Uuid::now_v7()], "AR").await.unwrap_err()).1,
+        [detail("employee_ids[0]", "NOT_IN_RUN")]
+    );
+
     let old = payroll::run_table::RunTableInput {
         calculated_at: kernel::Timestamp::from_datetime(Utc.timestamp_opt(0, 0).unwrap()),
         employee_ids: vec![w.saudi],
@@ -5425,8 +5453,15 @@ async fn the_salary_table_downloads_as_it_was_asked_for() {
     .await
     .unwrap();
     tx.rollback().await.unwrap();
-    // The two files that were made (the first and the one with the groups), none of those refused.
-    assert_eq!(audits.len(), 2, "only the files that were made");
+    // The files that were made (the first, the one with the groups and the two PDFs), none of those refused.
+    assert_eq!(audits.len(), 4, "only the files that were made");
+    let formats = |format: &str| {
+        audits
+            .iter()
+            .filter(|audit| audit["format"] == format)
+            .count()
+    };
+    assert_eq!((formats("XLSX"), formats("PDF")), (2, 2));
     let first = audits
         .iter()
         .find(|audit| audit["employee_ids"] == serde_json::json!([w.expat, w.saudi]))

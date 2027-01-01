@@ -5281,6 +5281,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/notes/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description As downloadPayrollRunNotes, as a PDF (A4 landscape). It takes less text than the Excel file before it answers 409 `notes`
+         *     TOO_MANY; 429 `employee_ids` BUSY while another file of the company is being made.
+         */
+        get: operations["downloadPayrollRunNotesPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/notes/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Every note of the payroll team in this run (T-0280 S5): employee number, name, note, who wrote it and when, who changed it
+         *     last and when (Saudi time). By employee number, his oldest note first. A run without notes gives a file that says so.
+         *     Needs `payroll.run.read`, or a role in the run's pay group. 404 unknown run; 409 `notes` TOO_MANY (20,000 notes). Audited
+         *     with the number of people and notes, without a text.
+         */
+        get: operations["downloadPayrollRunNotes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/payments": {
         parameters: {
             query?: never;
@@ -5655,6 +5697,29 @@ export interface paths {
         get: operations["downloadPayrollRunSummaryPdf"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/table/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description The same table as createPayrollRunTable as a PDF: the people and the columns named, in their order, with their total.
+         *     As many columns beside the employee as fit on a page; the rest follows in further parts, each with the employee, the
+         *     headings and the total again. A run that is not approved yet says DRAFT on every page, a trial run TRIAL. Rights,
+         *     refusals and audit as createPayrollRunTable; also 400 `columns` TOO_MANY_TO_PRINT when people and columns are more than
+         *     one PDF takes (the Excel file takes them), and 429 `employee_ids` BUSY while another file of the company is being made.
+         */
+        post: operations["createPayrollRunTablePdf"];
         delete?: never;
         options?: never;
         head?: never;
@@ -20188,8 +20253,8 @@ export interface components {
             formula: components["schemas"]["ItemFormula"] | null;
             kind: components["schemas"]["PayItemKind"];
             /**
-             * @description `enabled` can be changed here. Not for a pay group today: send null. Not for housing either, which the contract owes:
-             *     the company sends true.
+             * @description `enabled` can be changed here: by the company, and for an addition or a deduction by a pay group too. Where a pay
+             *     group cannot, send null. Not for housing, which the contract owes: the company sends true.
              */
             may_switch: boolean;
             /** @description As `offered_payment_ways`. */
@@ -20218,7 +20283,11 @@ export interface components {
             calculation?: components["schemas"]["PayItemCalculation"] | null;
             /** @description Goes with `payment_way` and is one of its ways (else NOT_ALLOWED). Left out with BOTH: in the run. */
             default_payment_way?: components["schemas"]["EntryPaymentWay"] | null;
-            /** @description The company always says it (REQUIRED); a pay group cannot yet (NOT_OFFERED). */
+            /**
+             * @description The company always says it (REQUIRED). A pay group says it for an addition or a deduction, or null to follow the
+             *     company; for an allowance it cannot (NOT_OFFERED). Switching off: 409 `stopped` IN_OPEN_RUN while an open run it
+             *     reaches has an amount of the item.
+             */
             enabled?: boolean | null;
             /**
              * Format: int32
@@ -21566,8 +21635,8 @@ export interface components {
             missing_punch_days?: number;
             /**
              * @description Additions recorded in the run and paid by hand outside it (T-0280), one per entry: for information only. They are
-             *     in no line and no total of this payslip, are not printed on it, and nothing says that they were handed over. Not
-             *     sent when there are none, and for payslips calculated before.
+             *     in no line and no total of this payslip, are printed apart on its PDF, and nothing says that they were handed over.
+             *     Not sent when there are none, and for payslips calculated before.
              */
             outside_run?: components["schemas"]["OutsideRunAmount"][];
             /**
@@ -24247,6 +24316,8 @@ export interface components {
              *     `breakdown_withheld`. Always sent.
              */
             outside_run?: components["schemas"]["Money"] | null;
+            /** @description The items of `outside_run`, by code. Empty when there is none and when `breakdown_withheld`. Always sent. */
+            outside_run_items?: components["schemas"]["RunOutsideItem"][];
             /**
              * @description Of `outside_run`, what belongs to the people the run leaves out (`counts.left_out`). Leaving somebody out stops his
              *     salary only: these amounts are outside the run, so nothing here holds them back. Null when `breakdown_withheld`.
@@ -38723,7 +38794,7 @@ export interface operations {
             query: {
                 /** @description ADDITION or DEDUCTION; OVERTIME has no names (`kind` NOT_ALLOWED). */
                 kind: "ADDITION" | "DEDUCTION" | "OVERTIME";
-                /** @description The pay group of the run: `payment_way` of each name is then the one of this group. Omit for the company's. */
+                /** @description The pay group of the run: the names in use and the `payment_way` of each are then those of this group. Omit for the company's. */
                 pay_group_id?: string;
                 /** @description The letters typed so far (at most 60 characters); spelling variants find the same names. Omit for all. */
                 q?: string;
@@ -40979,6 +41050,74 @@ export interface operations {
             };
         };
     };
+    downloadPayrollRunNotesPdf: {
+        parameters: {
+            query?: {
+                /** @description The PDF language (default `AR`). */
+                language?: "AR" | "EN";
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notes of the run as a PDF (attachment, not cached). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": components["schemas"]["PdfDocument"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadPayrollRunNotes: {
+        parameters: {
+            query?: {
+                /** @description The PDF language (default `AR`). */
+                language?: "AR" | "EN";
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notes of the run as an Excel workbook (attachment, not cached). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listRunPayments: {
         parameters: {
             query?: never;
@@ -41839,6 +41978,41 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description The run summary as a PDF (T-0244 S9; Arabic or English; A4, attachment, not cached): the totals by group, one line per item, the people and net per payment method, salary destination and kind of employment, the people left out per reason, and the latest LOCKED run of the same legal entity before this month with the change. Totals and counts only, no employee named. Any calculated run; a run not locked yet says DRAFT on every page, a trial run TRIAL. Needs payroll.run.export. 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run. Audited (`payroll.run.export_summary`). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": components["schemas"]["PdfDocument"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPayrollRunTablePdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunTableInput"];
+            };
+        };
+        responses: {
+            /** @description The same table as a PDF (T-0280 S5; A4 landscape, Arabic right to left, attachment, not cached). */
             200: {
                 headers: {
                     [name: string]: unknown;

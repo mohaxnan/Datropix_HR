@@ -2,6 +2,8 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::response::Response;
+use payroll::run_note_files;
 use payroll::run_notes::{
     self, NotePlace, PayrollRunNote, PayrollRunNoteInput, PayrollRunNoteList, PayrollRunNotePatch,
 };
@@ -13,7 +15,10 @@ use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
 use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
-use crate::routes::payroll::{PayrollRunEmployeePath, caller, module};
+use crate::routes::letters::PdfDocument;
+use crate::routes::me::{PdfQuery, pdf_response};
+use crate::routes::payroll::{PayrollRunEmployeePath, PayrollRunPath, caller, module};
+use crate::routes::reports::{XlsxWorkbook, xlsx_attachment};
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Path)]
@@ -144,4 +149,52 @@ pub async fn delete_payroll_run_note(
     let version = query.expected_version;
     run_notes::delete(&module, &caller, &meta, path.place(), path.note_id, version).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/notes/xlsx",
+    tag = "payroll",
+    operation_id = "downloadPayrollRunNotes",
+    params(PayrollRunPath, PdfQuery),
+    responses(
+        (status = 200, description = "The notes of the run as an Excel workbook (attachment, not cached).", content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", body = XlsxWorkbook),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn download_payroll_run_notes(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiQuery(query): ApiQuery<PdfQuery>,
+) -> Result<Response, ApiError> {
+    let caller = caller(&state, principal);
+    let language = query.language.unwrap_or_default();
+    let file = run_note_files::xlsx(&module(&state), &caller, &meta, path.run_id, language).await?;
+    xlsx_attachment(&file.file_name, file.bytes)
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/notes/pdf",
+    tag = "payroll",
+    operation_id = "downloadPayrollRunNotesPdf",
+    params(PayrollRunPath, PdfQuery),
+    responses(
+        (status = 200, description = "The notes of the run as a PDF (attachment, not cached).", content_type = "application/pdf", body = PdfDocument),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn download_payroll_run_notes_pdf(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiQuery(query): ApiQuery<PdfQuery>,
+) -> Result<Response, ApiError> {
+    let caller = caller(&state, principal);
+    let language = query.language.unwrap_or_default();
+    let file = run_note_files::pdf(&module(&state), &caller, &meta, path.run_id, language).await?;
+    pdf_response(file)
 }

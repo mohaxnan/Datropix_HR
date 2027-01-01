@@ -10,6 +10,8 @@ use group_world::{World, caller, forbidden, locked, member, meta, refused, world
 use kernel::{AppError, ErrorCode};
 use payroll::group_rights::{GroupRight, GroupRole};
 use payroll::month_order::PayrollRunSkipInput;
+use payroll::payslip_pdf::PayslipLanguage;
+use payroll::run_note_files;
 use payroll::run_notes::{
     self, NotePlace, PayrollRunNote, PayrollRunNoteInput, PayrollRunNoteList, PayrollRunNotePatch,
 };
@@ -94,6 +96,101 @@ async fn group_member(w: &World, group: Uuid, role: GroupRole) -> Principal {
     .unwrap();
     tx.commit().await.unwrap();
     who
+}
+
+/// What the audit log says about the files of the notes, the first one first.
+async fn files(w: &World) -> Vec<serde_json::Value> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query_scalar(
+        "SELECT after_data FROM audit_events WHERE tenant_id = $1 AND action = 'payroll.run.download_notes' \
+         ORDER BY occurred_at, id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap()
+}
+
+/// The two files: who reads the run, every note once by employee, as text, and audited without it.
+#[tokio::test]
+async fn the_notes_are_taken_as_excel_and_pdf_by_who_reads_the_run() {
+    use calamine::Reader;
+    let w = world().await;
+    w.link(w.people[2], &w.hr).await;
+    let group = w.default_group().await;
+    let run = w.open(group, "2027-01").await;
+    let by = caller(&w.hr);
+    let (module, meta) = (&w.module, meta());
+    // Before the first calculation and without a note: a file that says so.
+    let empty = run_note_files::xlsx(module, &by, &meta, run, PayslipLanguage::En)
+        .await
+        .unwrap();
+    assert_eq!(empty.file_name, "payroll-notes-2027-01.xlsx");
+    let first = write(&w, &w.hr, place(&w, run, 0), "=1+1").await.unwrap();
+    change(&w, &w.owner, place(&w, run, 0), &first, "=1+2")
+        .await
+        .unwrap();
+    write(&w, &w.hr, place(&w, run, 0), "Second\nline")
+        .await
+        .unwrap();
+    write(&w, &w.owner, place(&w, run, 1), TEXT).await.unwrap();
+
+    let viewer = group_member(&w, group, GroupRole::RunViewer).await;
+    let file = run_note_files::xlsx(module, &caller(&viewer), &meta, run, PayslipLanguage::En)
+        .await
+        .unwrap();
+    let mut book: calamine::Xlsx<_> =
+        calamine::Xlsx::new(std::io::Cursor::new(file.bytes)).unwrap();
+    let rows: Vec<Vec<String>> = book
+        .worksheet_range("Notes")
+        .unwrap()
+        .rows()
+        .map(|row| row.iter().map(ToString::to_string).collect())
+        .collect();
+    assert_eq!(
+        rows[0][0],
+        "Payroll run notes · January 2027 · Synthetic Main · notes: 3, employees: 2"
+    );
+    assert_eq!(rows[1][..3], ["Employee number", "Employee", "Note"]);
+    let texts: Vec<(&str, &str)> = rows[2..]
+        .iter()
+        .map(|row| (row[0].as_str(), row[2].as_str()))
+        .collect();
+    assert_eq!(
+        texts,
+        [("E1", "=1+2"), ("E1", "Second\nline"), ("E2", TEXT)]
+    );
+    assert_eq!(rows[2][3], "Synthetic Employee");
+    assert!(
+        !rows[2][5].is_empty() && rows[3][5].is_empty(),
+        "only the first was changed"
+    );
+    assert_eq!(rows[4][3], "", "the owner has no employee record");
+
+    for language in [PayslipLanguage::Ar, PayslipLanguage::En] {
+        let pdf = run_note_files::pdf(module, &by, &meta, run, language)
+            .await
+            .unwrap();
+        assert!(pdf.bytes.starts_with(b"%PDF"));
+    }
+    let audited = files(&w).await;
+    assert_eq!(audited.len(), 4);
+    assert_eq!(
+        audited[3],
+        serde_json::json!({ "format": "PDF", "language": "EN", "employee_count": 2, "note_count": 3 })
+    );
+
+    let outsider = member(&w, DefaultRole::Manager).await;
+    let answer =
+        run_note_files::xlsx(module, &caller(&outsider), &meta, run, PayslipLanguage::Ar).await;
+    forbidden(answer, "no right and no role in the group");
+    let (migrator, app) = (w.db.migrator(), w.db.app_user());
+    let other = tenant_with_roles(migrator, app, &group_world::REGISTRY).await;
+    let stranger = member_with_role(migrator, app, other, DefaultRole::HrAdmin).await;
+    let answer =
+        run_note_files::pdf(module, &caller(&stranger), &meta, run, PayslipLanguage::Ar).await;
+    assert_eq!(answer.unwrap_err().code, ErrorCode::NotFound);
+    w.db.drop_database().await;
 }
 
 #[tokio::test]

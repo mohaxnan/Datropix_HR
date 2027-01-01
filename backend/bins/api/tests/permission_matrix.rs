@@ -2504,6 +2504,30 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             })),
             HR,
         ),
+        // T-0280 S5: as a PDF, and the notes of the run as files, with the right of the table too.
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/table/pdf",
+            format!("/v1/payroll/runs/{calculated}/table/pdf"),
+            Some(json!({
+                "calculated_at": calculated_at, "employee_ids": [employee], "columns": [{"column": "NET"}],
+            })),
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/notes/xlsx",
+            format!("/v1/payroll/runs/{calculated}/notes/xlsx"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/notes/pdf",
+            format!("/v1/payroll/runs/{calculated}/notes/pdf?language=EN"),
+            None,
+            HR,
+        ),
         case(
             "GET",
             "/v1/payroll/pay-items",

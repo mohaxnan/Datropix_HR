@@ -13808,7 +13808,7 @@ paths:
             type: string
         - name: pay_group_id
           in: query
-          description: "The pay group of the run: `payment_way` of each name is then the one of this group. Omit for the company's."
+          description: "The pay group of the run: the names in use and the `payment_way` of each are then those of this group. Omit for the company's."
           required: false
           schema:
             type: string
@@ -15095,6 +15095,84 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PayrollEntryHistory"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/notes/xlsx:
+    get:
+      tags:
+        - payroll
+      operationId: downloadPayrollRunNotes
+      description: |-
+        Every note of the payroll team in this run (T-0280 S5): employee number, name, note, who wrote it and when, who changed it
+        last and when (Saudi time). By employee number, his oldest note first. A run without notes gives a file that says so.
+        Needs `payroll.run.read`, or a role in the run's pay group. 404 unknown run; 409 `notes` TOO_MANY (20,000 notes). Audited
+        with the number of people and notes, without a text.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: language
+          in: query
+          description: The PDF language (default `AR`).
+          required: false
+          schema:
+            type: string
+            description: The language of a payslip PDF (same codes as the letters).
+            enum:
+              - AR
+              - EN
+      responses:
+        "200":
+          description: "The notes of the run as an Excel workbook (attachment, not cached)."
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/notes/pdf:
+    get:
+      tags:
+        - payroll
+      operationId: downloadPayrollRunNotesPdf
+      description: |-
+        As downloadPayrollRunNotes, as a PDF (A4 landscape). It takes less text than the Excel file before it answers 409 `notes`
+        TOO_MANY; 429 `employee_ids` BUSY while another file of the company is being made.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: language
+          in: query
+          description: The PDF language (default `AR`).
+          required: false
+          schema:
+            type: string
+            description: The language of a payslip PDF (same codes as the letters).
+            enum:
+              - AR
+              - EN
+      responses:
+        "200":
+          description: "The notes of the run as a PDF (attachment, not cached)."
+          content:
+            application/pdf:
+              schema:
+                $ref: "#/components/schemas/PdfDocument"
         default:
           description: Any error, in the standard error format.
           content:
@@ -16470,6 +16548,43 @@ paths:
       responses:
         "200":
           description: "The run summary as a PDF (T-0244 S9; Arabic or English; A4, attachment, not cached): the totals by group, one line per item, the people and net per payment method, salary destination and kind of employment, the people left out per reason, and the latest LOCKED run of the same legal entity before this month with the change. Totals and counts only, no employee named. Any calculated run; a run not locked yet says DRAFT on every page, a trial run TRIAL. Needs payroll.run.export. 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run. Audited (`payroll.run.export_summary`)."
+          content:
+            application/pdf:
+              schema:
+                $ref: "#/components/schemas/PdfDocument"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/table/pdf:
+    post:
+      tags:
+        - payroll
+      operationId: createPayrollRunTablePdf
+      description: |-
+        The same table as createPayrollRunTable as a PDF: the people and the columns named, in their order, with their total.
+        As many columns beside the employee as fit on a page; the rest follows in further parts, each with the employee, the
+        headings and the total again. A run that is not approved yet says DRAFT on every page, a trial run TRIAL. Rights,
+        refusals and audit as createPayrollRunTable; also 400 `columns` TOO_MANY_TO_PRINT when people and columns are more than
+        one PDF takes (the Excel file takes them), and 429 `employee_ids` BUSY while another file of the company is being made.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunTableInput"
+        required: true
+      responses:
+        "200":
+          description: "The same table as a PDF (T-0280 S5; A4 landscape, Arabic right to left, attachment, not cached)."
           content:
             application/pdf:
               schema:
@@ -41781,8 +41896,8 @@ components:
         may_switch:
           type: boolean
           description: |-
-            `enabled` can be changed here. Not for a pay group today: send null. Not for housing either, which the contract owes:
-            the company sends true.
+            `enabled` can be changed here: by the company, and for an addition or a deduction by a pay group too. Where a pay
+            group cannot, send null. Not for housing, which the contract owes: the company sends true.
         offered_payment_ways:
           type: array
           items:
@@ -41829,7 +41944,10 @@ components:
           type:
             - boolean
             - "null"
-          description: The company always says it (REQUIRED); a pay group cannot yet (NOT_OFFERED).
+          description: |-
+            The company always says it (REQUIRED). A pay group says it for an addition or a deduction, or null to follow the
+            company; for an allowance it cannot (NOT_OFFERED). Switching off: 409 `stopped` IN_OPEN_RUN while an open run it
+            reaches has an amount of the item.
         payment_way:
           oneOf:
             - $ref: "#/components/schemas/PaymentWay"
@@ -45650,8 +45768,8 @@ components:
             $ref: "#/components/schemas/OutsideRunAmount"
           description: |-
             Additions recorded in the run and paid by hand outside it (T-0280), one per entry: for information only. They are
-            in no line and no total of this payslip, are not printed on it, and nothing says that they were handed over. Not
-            sent when there are none, and for payslips calculated before.
+            in no line and no total of this payslip, are printed apart on its PDF, and nothing says that they were handed over.
+            Not sent when there are none, and for payslips calculated before.
         insurable_wage:
           type:
             - integer
@@ -47117,6 +47235,12 @@ components:
           description: |-
             Additions recorded in the run and paid by hand outside it (T-0280): in no other figure of this answer. Null when
             `breakdown_withheld`. Always sent.
+        outside_run_items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunOutsideItem"
+          description: |-
+            The items of `outside_run`, by code. Empty when there is none and when `breakdown_withheld`. Always sent.
         outside_run_left_out:
           oneOf:
             - $ref: "#/components/schemas/Money"

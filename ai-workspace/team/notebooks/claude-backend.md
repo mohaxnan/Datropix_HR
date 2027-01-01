@@ -2249,3 +2249,6 @@
   the parts, not only who may see the sum. (2) Whether an item is fixed pay is judged over the whole run, so read the groups before filtering. (3) A list of names beside payslips
   takes the words of those payslips. (4) The matrix test stops at its first wrong row: after a fix, later rows are unproven until it runs again. (5) The first loan makes its loan
   type by trigger (0130): a seed that adds one makes two.
+- 2027-01-02 T-0280 S5 printed papers and the switch per pay group (branch `task/T-0280-s5-run-print-server`, no migration). Lessons: (1) an English name of a company item can be the name of a later
+  ready type too; only the types that came later give way, the old ones were always found first, and turning that round would save a file twice. (2) A list of ids in an audit entry needs parts of 500.
+  (3) A switch with two levels changes every place that reads `stopped_at` of a name: offered, typed, chosen, file, and who blocks the switch. NEXT: web row s5p-1.
