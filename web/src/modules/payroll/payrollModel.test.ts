@@ -341,12 +341,16 @@ describe('names of payslip lines (q398-3)', () => {
     const entries = printed('ENTRY_LABELS');
     const system = printed('SYSTEM_LABELS');
     expect(system.length).toBeGreaterThanOrEqual(19);
+    // The ready additions have their names where they are offered (T-0280 S3f).
+    const names = readFileSync(resolve(__dirname, '../../../../backend/crates/payroll/src/entry_names.rs'), 'utf8');
+    const ready = [...names.matchAll(/\bready\(\s*"([A-Z_]+)",\s*"([^"]+)",\s*"([^"]+)",?\s*\)/g)].map(([, code, ar, en]) => ({ code: code!, ar: ar!, en: en! }));
+    expect(ready).toHaveLength(8);
     // The recovery of an advance is a line of the loans module too, so the server has it among its own.
-    expect([...entries.map(({ code }) => code), 'ADVANCE_RECOVERY'].sort()).toEqual([...ENTRY_TYPES.ADDITION, ...ENTRY_TYPES.DEDUCTION].sort());
+    expect([...[...entries, ...ready].map(({ code }) => code), 'ADVANCE_RECOVERY'].sort()).toEqual([...ENTRY_TYPES.ADDITION, ...ENTRY_TYPES.DEDUCTION].sort());
     // A code that is not in the list shows raw, whatever the text files say (T-0203: CORRECTION_ADDED).
     expect(system.filter(({ code }) => !isKnownLineCode(code))).toEqual([]);
     const screen = { ar: payrollResources.ar.line as Record<string, string>, en: payrollResources.en.line as Record<string, string> };
-    const all = [...entries, ...system];
+    const all = [...entries, ...ready, ...system];
     expect(all.map(({ code }) => ({ code, ar: screen.ar[code], en: screen.en[code] }))).toEqual(all);
     // What a payslip from before keeps (T-0280 S3c).
     const old = { ar: payrollResources.ar.oldLine as Record<string, string>, en: payrollResources.en.oldLine as Record<string, string> };

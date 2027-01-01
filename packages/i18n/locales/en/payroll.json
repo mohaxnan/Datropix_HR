@@ -327,7 +327,15 @@
     "TRAFFIC_FINE": "Traffic fine",
     "PHONE_BILL": "Phone bill",
     "PRIOR_OVERPAYMENT": "Overpaid in an earlier month",
-    "OTHER_DEDUCTION": "Other deduction"
+    "OTHER_DEDUCTION": "Other deduction",
+    "ADD_READY_SPECIAL_ALLOWANCE": "Special allowance",
+    "ADD_READY_SALES_INCENTIVE": "Sales incentive",
+    "ADD_READY_PERFORMANCE": "Performance bonus",
+    "ADD_READY_KPI": "KPI bonus",
+    "ADD_READY_RETENTION": "Retention bonus",
+    "ADD_READY_RAMADAN": "Ramadan bonus",
+    "ADD_READY_EID": "Eid bonus",
+    "ADD_READY_TRIP_EXPENSES": "Business trip expenses"
   },
   "pay": {
     "contractTitle": "Contract components",
@@ -4596,6 +4604,40 @@
         "groupsLoading": "Loading the pay groups…",
         "badBase": "The change was not saved, because the stored formula of this deduction is no longer accepted. Correct it in its form, then try again.",
         "openForm": "Open the form of “{{name}}”"
+      },
+      "pay": {
+        "title": "Payment way",
+        "question": "Choose how the amount of this addition reaches the employee.",
+        "ways": "Ways that can be used",
+        "scopeHint": "Choose a pay group to pay it this addition in another way than the rest of the company.",
+        "forGroup": "Payment way of this group",
+        "own": "Its own",
+        "note": "Your choice is for amounts entered after you save it. What was entered before keeps its way; change it by editing that entry while the run is open.",
+        "way": {
+          "IN_RUN": "In the payroll run",
+          "OUTSIDE_RUN": "By hand, outside the run"
+        },
+        "about": {
+          "IN_RUN": "The amount is added to the salary of the employee in the run.",
+          "OUTSIDE_RUN": "The amount is recorded in the run and is not in the net salary. The company pays it itself, and nothing here says that it was paid."
+        },
+        "companyOne": "The way of the company: {{way}}.",
+        "companyBoth": "The company allows both ways. Default: {{way}}.",
+        "stale": "The payment way was not saved, because someone else changed it before you. What you chose is still here: check it, then save if you still want it.",
+        "notSaved": "The payment way is not saved so far. Try again.",
+        "unknown": "No answer came from the server, so we do not know whether the payment way was saved. Try again: saving twice does no harm.",
+        "left": {
+          "not": {
+            "added": "“{{name}}” is in the list now and is paid in the run. The payment way you chose was not saved.",
+            "part": "A part of what you changed in “{{name}}” was saved, but not all of its payment way.",
+            "none": "The payment way of “{{name}}” was not saved."
+          },
+          "unknown": {
+            "added": "“{{name}}” is in the list now, but no answer came from the server, so we do not know whether its payment way was saved. Open it and check.",
+            "part": "A part of what you changed in “{{name}}” was saved. No answer came for the rest, so we do not know whether all of its payment way was saved. Open it and check.",
+            "none": "No answer came from the server, so we do not know whether the payment way of “{{name}}” was saved. Open it and check."
+          }
+        }
       }
     },
     "loans": {

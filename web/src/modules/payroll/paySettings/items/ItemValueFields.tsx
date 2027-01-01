@@ -47,6 +47,42 @@ function StoredFormula({ title, formula }: { title?: string; formula: NonNullabl
   return <FormulaSentence title={title} text={withNamesApart(formula.sentence[language], language)} />;
 }
 
+/** For whom it is set: the whole company or one pay group. Each keeps what was chosen for it while another one is shown. */
+export function ScopeField({ value, groups, disabled, hint }: { value: ItemValue; groups: SettableGroups; disabled: boolean; hint: string }) {
+  const { t } = usePayrollTranslation();
+  const { scope } = value;
+  const scopeText = (id: string) => {
+    const name = groups.nameOf(id) ?? t('paySettings.items.value.wholeCompany');
+    return value.changedScopes.includes(id) ? t('paySettings.items.value.changed', { name }) : name;
+  };
+
+  return (
+    <>
+      {groups.failed ? (
+        <InlineMessage tone="warning">
+          <p>{t('paySettings.items.value.groupsFailed')}</p>
+          <Button type="button" size="sm" variant="outline" className="mt-2 max-md:h-11" onClick={groups.reload}>
+            {t('landing.retry')}
+          </Button>
+        </InlineMessage>
+      ) : null}
+      {groups.groups.length > 0 ? (
+        <Field label={t('paySettings.items.value.scope')} hint={hint}>
+          {(control) => (
+            <Select {...control} disabled={disabled} className="max-md:h-11" value={scope} onChange={({ target }) => value.setScope(target.value)}>
+              {[WHOLE_COMPANY, ...groups.groups.map(({ id }) => id)].map((id) => (
+                <option key={id} value={id}>
+                  {scopeText(id)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      ) : null}
+    </>
+  );
+}
+
 export function ItemValueFields({ item, value, groups, disabled }: { item: PayItem | null; value: ItemValue; groups: SettableGroups; /** While it is being saved. */ disabled: boolean }) {
   const { t } = usePayrollTranslation();
   const housing = item !== null && isHousing(item);
@@ -63,34 +99,10 @@ export function ItemValueFields({ item, value, groups, disabled }: { item: PayIt
     value.choose({ parts: [] });
     requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-formula] input')?.focus());
   }
-  const scopeText = (id: string) => {
-    const name = groups.nameOf(id) ?? t('paySettings.items.value.wholeCompany');
-    return value.changedScopes.includes(id) ? t('paySettings.items.value.changed', { name }) : name;
-  };
 
   return (
     <SettingsCard id="allowance-value" title={t('paySettings.items.value.title')} about={t(housing ? 'paySettings.items.value.housing.about' : 'paySettings.items.value.about')}>
-      {item && groups.failed ? (
-        <InlineMessage tone="warning">
-          <p>{t('paySettings.items.value.groupsFailed')}</p>
-          <Button type="button" size="sm" variant="outline" className="mt-2 max-md:h-11" onClick={groups.reload}>
-            {t('landing.retry')}
-          </Button>
-        </InlineMessage>
-      ) : null}
-      {item && groups.groups.length > 0 ? (
-        <Field label={t('paySettings.items.value.scope')} hint={t('paySettings.items.value.scopeHint')}>
-          {(control) => (
-            <Select {...control} disabled={disabled} className="max-md:h-11" value={scope} onChange={({ target }) => value.setScope(target.value)}>
-              {[WHOLE_COMPANY, ...groups.groups.map(({ id }) => id)].map((id) => (
-                <option key={id} value={id}>
-                  {scopeText(id)}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
-      ) : null}
+      {item ? <ScopeField value={value} groups={groups} disabled={disabled} hint={t('paySettings.items.value.scopeHint')} /> : null}
       {now.status === 'loading' ? (
         <LoadingState lines={2} />
       ) : now.status === 'failed' && now.failure ? (

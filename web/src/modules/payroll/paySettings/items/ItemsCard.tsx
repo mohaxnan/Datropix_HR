@@ -29,7 +29,8 @@ type Task = { what: 'off' | 'on' | 'delete'; item: PayItem } | { what: 'join'; i
 export type Said = { tone: 'success' | 'warning'; text: string };
 
 /** What is said of a form that was left in the middle: never "not saved" when nobody knows. */
-function halfText({ saved, unknown }: HalfSaved) {
+function halfText({ saved, unknown }: HalfSaved, kind: PayItemKind) {
+  if (kind === 'ADDITION') return `paySettings.items.pay.left.${unknown ? 'unknown' : 'not'}.${saved}` as const;
   if (unknown) return ({ added: 'paySettings.items.done.unknownNew', part: 'paySettings.items.done.unknownHalf', none: 'paySettings.items.done.unknown' } as const)[saved];
   return saved === 'added' ? 'paySettings.items.done.halfNew' : 'paySettings.items.done.half';
 }
@@ -106,7 +107,7 @@ export function usePayItemTasks(kind: PayItemKind) {
     onGone: item ? onGone(item) : close,
     onSaved: (after, recalculate) => finish(again(after, recalculate) ?? t(item ? 'paySettings.items.done.saved' : 'paySettings.items.done.added', { name: nameOf(after) }), put(after)),
     onHalf: (after, how) =>
-      finish([t(halfText(how), { name: nameOf(after) }), again(after, how.recalculate, true)].filter(Boolean).join(' '), put(after), 'warning'),
+      finish([t(halfText(how, kind), { name: nameOf(after) }), again(after, how.recalculate, true)].filter(Boolean).join(' '), put(after), 'warning'),
   });
   let dialog: ReactNode = null;
   if (task?.what === 'off' || task?.what === 'on') {

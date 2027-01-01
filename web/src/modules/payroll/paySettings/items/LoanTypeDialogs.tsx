@@ -4,11 +4,11 @@ import { useApiClient } from '@/lib/api';
 import type { ApiFailure } from '@/lib/apiResult';
 import { cn } from '@/lib/utils';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
-import type { LoanType } from '@/modules/loans/loanTypes';
+import type { LoanPayoutWay, LoanType } from '@/modules/loans/loanTypes';
 import type { SettingView } from '@/modules/settings/settingsModel';
 import { nameProblem } from '../../entryName';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
-import { PayoutCard } from './PayoutCard';
+import { WaysFields } from './WaysFields';
 import { saveSettings } from './companySettings';
 import { cleanName } from './itemChanges';
 import { useItemName } from './itemName';
@@ -39,6 +39,7 @@ interface DialogProps {
 }
 
 const NEW: TypeValues = { name_ar: '', name_en: '', description: '', payout_ways: ['IN_RUN'], default_payout: 'IN_RUN' };
+const PAYOUT_WAYS: readonly LoanPayoutWay[] = ['IN_RUN', 'OUTSIDE'];
 type Errors = Partial<Record<TypeField, string>>;
 const NAME_ERRORS: Record<string, string> = { NAME_TAKEN: 'paySettings.loans.types.taken', REQUIRED: 'form.required', TOO_LONG: 'form.tooLong', INVALID_VALUE: 'entries.error.nameSymbols' };
 
@@ -157,7 +158,19 @@ export function LoanTypeFormDialog({ type: opened, types, read, onClose, onSaved
       <Field label={t('paySettings.items.form.description')} error={error('description')}>
         {(control) => <textarea {...control} name="description" rows={3} dir="auto" className={cn(controlClasses, 'h-auto py-2')} value={values.description} onChange={({ target }) => change({ description: target.value }, 'description')} />}
       </Field>
-      <PayoutCard values={values} error={error('payout')} onChange={(next) => change(next, 'payout')} />
+      <WaysFields
+        offered={PAYOUT_WAYS}
+        value={{ ways: values.payout_ways, default: values.default_payout }}
+        text={{
+          title: t('paySettings.loans.types.payout.title'),
+          question: t('paySettings.loans.types.payout.question'),
+          note: t('paySettings.loans.types.payout.note'),
+          name: (way) => t(`paySettings.loans.types.payout.way.${way}`),
+          about: (way) => t(`paySettings.loans.types.payout.about.${way}`),
+        }}
+        error={error('payout')}
+        onChange={(next) => change({ payout_ways: [...next.ways], default_payout: next.default }, 'payout')}
+      />
       <p className="text-sm text-muted-foreground">{t(type ? 'paySettings.loans.types.renameEffect' : 'paySettings.loans.types.next')}</p>
     </FormDialog>
   );
