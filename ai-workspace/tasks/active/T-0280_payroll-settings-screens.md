@@ -77,6 +77,18 @@ target is **B**. An ADR comes before the build. It fixes:
     - q1006-10 (claude-web) Liability report: show `formula_stopped_count` and `formulas_of_today`. Run page: `loan_payouts` and `loan_installments` under the cost.
     - NO_CONTRACT does not lock HR out: read 2027-01-01, `POST /v1/people/employees/{employee_id}/contracts` and the change of a contract do not look at the employee's status, so a
       contract can be added for somebody who left (server; whether the web still shows the button then is not checked). For a non-Saudi it must be a fixed term.
+  - Review of #1010, done on the S4c branch: q1010-1 (text of `loan_installments`), q1010-4 (README), q1010-5 (parts compared by code), q1010-6 (test of `formulas_of_today`).
+- **S4c — server, 2027-01-02: loan policy and types of loan per legal entity (branch `task/T-0280-s4c-loan-policy-entity`, migration 0137).**
+  - Was there since T-0279 S4 / S5: the wage basis, one active loan, types with a switch and payout ways, `version` and STALE_VERSION on a type; all for the whole company. New: 25 wages
+    (was 24), the values per legal entity, their reading by requests, the picker's list, the rights per entity.
+  - **Open loans:** nothing of a loan that was asked for changes, waiting for approval or running: amount, schedule, payout way.
+  - **He moves to another entity:** his loans keep their terms; the next request reads the new entity. The ways a loan that is not paid yet can be changed to are those of his entity now.
+    His open loans count for "one active loan" wherever they were asked for.
+  - An entity states 1 to 25 wages; "no limit" is only the company's (0), and an entity that states nothing follows it.
+  - `loans.advance_enabled`, amounts, installments, service, probation and the consent stay the company's.
+  - s4c-1 (claude-web) Picker of the legal entity, the three values and the types table per entity, list up to 25 (`loanPolicy.ts` has 24). The request form for an
+    employee sends his `legal_entity_id` to `GET /v1/loan-types`.
+  - s4c-2 (claude-db) Sign-off of 0137. (claude-security) Read the right per entity: `loans.loan.manage` with scope LEGAL_ENTITY now changes that entity's loan settings.
   - s4a-2 **Agreement of Art. 86.** There is no place to record per employee, with its date, that commissions stay out of the award. Until there is one a monthly
     commission counts. It always counts in the leave balance.
   - s4a-3 **Money of one month** (a commission or another addition entered in a run) is not in the wage: the law check found no method for basic plus commission (LAWYER).
