@@ -14033,6 +14033,13 @@ export interface components {
         EosLiabilityReport: {
             as_of: components["schemas"]["CivilDate"];
             award_total: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description Rows with FORMULA_STOPPED: in the totals with the amount entered. Always sent.
+             */
+            formula_stopped_count?: number;
+            /** @description `as_of` is in the past and the company has formulas of pay: they keep no dates, so those of today are used. Always sent. */
+            formulas_of_today?: boolean;
             /** @description By employee code. */
             items: components["schemas"]["EosLiabilityRow"][];
             leave_encashment_total: components["schemas"]["Money"];
@@ -14062,7 +14069,10 @@ export interface components {
             service_days: number;
             total: components["schemas"]["Money"] | null;
             wage_base: components["schemas"]["Money"] | null;
-            /** @description NO_CONTRACT (wage missing — the amounts are null and left out of the totals), NO_ANNUAL_LEAVE_TYPE. */
+            /**
+             * @description NO_CONTRACT (wage missing — the amounts are null and left out of the totals), NO_ANNUAL_LEAVE_TYPE, FORMULA_STOPPED
+             *     (a formula of his wage cannot be worked out for him: counted with the amount entered).
+             */
             warnings: string[];
         };
         /** @description One self-describing settlement line (ADR-0005). */
@@ -14128,11 +14138,17 @@ export interface components {
              * @description The day wage of the leave encashment = monthly wage / this (default 30).
              */
             leave_days_per_month: number;
-            /** @description The wage the unused annual leave is paid at (default basic + housing + other). */
+            /**
+             * @description The wage the unused annual leave is paid at (default basic + housing + other). Recurring allowances beyond
+             *     the contract always count as well.
+             */
             leave_wage_components: components["schemas"]["WageComponent"][];
             /** @description Art. 85, ascending by `min_years`; the first tier must start at 0. */
             resignation_tiers: components["schemas"]["ResignationTier"][];
-            /** @description The wage base of the award (default the last actual wage: basic + housing + other). */
+            /**
+             * @description The wage base of the award (default the last actual wage: basic + housing + other). Recurring allowances beyond the
+             *     contract always count as well.
+             */
             wage_components: components["schemas"]["WageComponent"][];
         };
         /** @description A new rules version. */
@@ -23644,8 +23660,10 @@ export interface components {
             /** @description `fixed_pay` without the basic wage (BASIC, JOINER_DIFFERENCE_BASIC): the total allowances (T-0278 S10). Always sent. */
             allowances?: components["schemas"]["Money"];
             /**
-             * @description Earnings + additions − deductions + the employer's share, which is `net` + `employer` (T-0278 S10). The employee's own
-             *     social insurance share is among the deductions, so it is not in it although the company pays it over too. Always sent.
+             * @description What the month costs the company (T-0278 S10, T-0280): earnings + additions without `loan_payouts` − deductions without
+             *     `loan_installments` + the employer's share. Money lent and money that comes back are no cost, so
+             *     `cost` = `net` + `employer` − `loan_payouts` + `loan_installments`. The employee's own social insurance share is among
+             *     the deductions, so it is not in it although the company pays it over too. Always sent.
              */
             cost?: components["schemas"]["Money"];
             /** @description Every deduction: the payslip's `deduction_amount`. */
@@ -23656,6 +23674,13 @@ export interface components {
             fixed_pay: components["schemas"]["Money"];
             /** @description Every earning: the payslip's `gross_amount`. */
             gross: components["schemas"]["Money"];
+            /**
+             * @description Installments of loans and advances taken back (LOAN_INSTALLMENT, ADVANCE_RECOVERY), part of `deductions`; they do not
+             *     lower the cost. Always sent.
+             */
+            loan_installments?: components["schemas"]["Money"];
+            /** @description Loans paid out with the salary (LOAN_PAYOUT), part of `additions` and no cost. Always sent. */
+            loan_payouts?: components["schemas"]["Money"];
             /** @description The payslip's `net_amount` (may be negative). */
             net: components["schemas"]["Money"];
         };
@@ -23824,8 +23849,8 @@ export interface components {
             /** @description `YYYY-MM`. */
             month: string;
             /**
-             * @description The cost of the people the run pays (T-0278), of `in_run`: `fixed_pay` + `additions` − `deductions` + `employer`,
-             *     that is `net` + `employer`. The employee's own share of the social insurance is one of the deductions, so it is
+             * @description The cost of the people the run pays (T-0278), of `in_run`: its `cost`, without the loans paid out and not lowered by
+             *     the installments taken back (T-0280). The employee's own share of the social insurance is one of the deductions, so it is
              *     not in this figure although the company pays it to the insurance. Null when `breakdown_withheld`. Always sent.
              */
             net_plus_employer?: components["schemas"]["Money"] | null;
@@ -24688,17 +24713,29 @@ export interface components {
             status: components["schemas"]["SettlementStatus"];
             submitted_at: components["schemas"]["Timestamp"] | null;
             termination_type: components["schemas"]["TerminationType"];
-            /** @description Monthly wage the award is based on (the rules' `wage_components` of the last contract). */
+            /**
+             * @description Monthly wage the award is based on: the rules' `wage_components` of the last contract and every recurring
+             *     allowance of the employee valid on the last working day.
+             */
             wage_base: components["schemas"]["Money"];
             /**
+             * @description What the wage is made of, as calculated. Absent when calculated before the allowances beyond the contract
+             *     counted; a draft gets it with its next calculation.
+             */
+            wage_parts?: components["schemas"]["SettlementWagePart"][] | null;
+            /**
              * @description LOAN_PAYOUT_IN_PAYROLL (a salary that is not paid yet pays him a loan; blocks sending, T-0279 S5),
-             *     NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
+             *     NO_CONTRACT (blocks sending), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
              *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
              *     ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: see `GET /v1/payroll/open-differences?employee_id=`;
              *     they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),
              *     NOTICE_CONFIRMATION_TAKEN_BACK (HR had confirmed that deduction and its amount changed: blocks sending while a
              *     debt is left, until HR deducts it or not on the exit lines), NOTICE_AND_COMPENSATION_BOTH (blocks sending until
-             *     HR confirmed it), PAID_BEFORE_LAST_DAY (the recorded payment is dated before the last working day).
+             *     HR confirmed it), PAID_BEFORE_LAST_DAY (the recorded payment is dated before the last working day),
+             *     FORMULA_STOPPED (a formula of his wage cannot be worked out for him: the amount entered stands in for it, blocks sending),
+             *     WAGE_CHANGED (not confirmed yet, and the wage of the last working day is not the one it was calculated with:
+             *     recalculate. Once sent only an amount entered in the contract or the allowances counts, not a formula changed since;
+             *     its approval then sends it back to DRAFT; said by the settlement and its document, not in the list).
              */
             warnings: string[];
         };
@@ -24752,7 +24789,7 @@ export interface components {
             notice_shortfall_days: number;
             /** @description The worker left early with his written consent on the case: the missing days are no debt of his. */
             released_by_consent: boolean;
-            /** @description The monthly wage of the notice lines (the actual wage: basic + housing + other); a day is 1/30 of it. */
+            /** @description The monthly wage of the notice lines (the actual wage: basic + housing + other + recurring allowances); a day is 1/30 of it. */
             wage_base: components["schemas"]["Money"];
         };
         /** @description What HR says about the exit lines of a draft settlement. Replaces what was said before. */
@@ -24872,6 +24909,24 @@ export interface components {
         };
         /** @enum {string} */
         SettlementStatus: "DRAFT" | "PENDING_APPROVAL" | "CONFIRMED" | "CANCELLED";
+        /** @description One part of the monthly wage on the last working day, as calculated. */
+        SettlementWagePart: {
+            /** @description A month. Of an item with a formula what it gives for a full month; of housing never less than the contract. */
+            amount: components["schemas"]["Money"];
+            /** @description BASIC, HOUSING or OTHER of the contract, else the code of an allowance of the company's list. */
+            code: string;
+            /** @description What the contract or the allowance says, before its formula. */
+            entered: components["schemas"]["Money"];
+            /** @description The formula could not be worked out for him: the amount is only what was entered, and the settlement is not sent. */
+            formula_stopped?: boolean;
+            /** @description It counts in `wage_base`, the wage of the award. */
+            in_award: boolean;
+            /** @description It counts in the wage of the leave balance. */
+            in_leave: boolean;
+            /** @description The names of the allowance when calculated; null for the three parts of the contract. */
+            name_ar: string | null;
+            name_en: string | null;
+        };
         /**
          * @description A step of the company setup checklist (spec 08 §3), in order.
          * @enum {string}
@@ -33109,7 +33164,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT. */
+            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT. */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -11,7 +11,11 @@ End-of-service settlements per Saudi Labour Law, as DATA-driven rules.
     DEATH, FORCE_MAJEURE, and since T-0152 RESIGNATION_ART_87, ART_77_UNLAWFUL, MUTUAL_AGREEMENT, CLOSURE → FULL;
     ART_80_DISMISSAL, PROBATION → NONE; RESIGNATION → RESIGNATION_TIERS (`TerminationType::default_policy`). A
     version stored before a type existed is completed with that policy when read and flagged `needs_verification`;
-  - wage base = the last contract's BASIC + HOUSING + OTHER, the actual wage (configurable `wage_components`);
+  - wage base = the last contract's BASIC + HOUSING + OTHER, the actual wage (configurable `wage_components`) and always every
+    recurring allowance of the employee valid on the last working day (`wage::last_wages`, shared with the liability report; T-0280 S4a).
+    An amount with a formula, housing too, counts what it gives for a full month (`payroll::full_month`); one that cannot be worked out
+    stops the sending (FORMULA_STOPPED), and so does a last day that no contract covers (NO_CONTRACT). Once sent, a settlement
+    keeps the formulas it was calculated with (ADR-0018, point 7); only another amount entered sends it back to DRAFT;
   - Art. 111 leave encashment: unused ANNUAL balance on the last working day × (BASIC + HOUSING + OTHER) / 30
     (configurable `leave_wage_components`, `leave_days_per_month`).
 - **Settlement** (`/v1/eos/settlements`): DRAFT (calculated: award, leave encashment, outstanding loans
@@ -63,7 +67,7 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
 
 ## Settlement exit lines and the payment record (T-0152 slice 2, migration 0118)
 
-- `exit_lines` (pure): one notice day = 1/30 of the actual wage (BASIC + HOUSING + OTHER, `EXIT_WAGE_COMPONENTS`);
+- `exit_lines` (pure): one notice day = 1/30 of the actual wage (BASIC + HOUSING + OTHER, `EXIT_WAGE_COMPONENTS`, and the recurring allowances);
   the Art. 77 compensation = the amount the contract fixes when HR typed it, else 15 days' wage per year of service
   (indefinite) or the wage of the rest of the term (fixed term: calendar months × 30 + days), at least two months' wage.
 - The settlement of an exit case carries `notice_pay` (line NOTICE_PAY: the days the employer did not give),

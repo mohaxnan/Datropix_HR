@@ -13,8 +13,9 @@ import { Sar } from '../payrollUi';
 import type { RunSummaryData } from '../RunSummary';
 import type { TableDesign } from '../tableView';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { LoansApart } from './LoansApart';
 import { LineButton, RunLine } from './RunLine';
-import { type Part, type RunCost, type Segment, costOf, differsFromRun, inPayOrder, partTotal, percentChange, segmentsOf } from './runPageModel';
+import { type Part, type RunCost, type Segment, costItems, costOf, costTotals, differsFromRun, inPayOrder, partTotal, percentChange, segmentsOf } from './runPageModel';
 
 // Tells TypeScript about the one runtime CSS variable of this file: the length of a piece of the bar.
 declare module 'react' {
@@ -140,6 +141,7 @@ export function RunFigures({
         />
       )}
       {showsCost ? <p className="mt-3 text-sm text-muted-foreground">{t('runPage.figures.costOf', { count: cost.people })}</p> : null}
+      {showsCost ? <LoansApart loans={cost.loans} className="mt-1" /> : null}
       {leftOut > 0 && !showsCost ? <p className="mt-3 text-sm text-muted-foreground">{t('runPage.figures.withLeftOut', { count: leftOut })}</p> : null}
       {/* The month is said only where it is not the one before, which everybody expects. */}
       {!old && previous && previous.month !== shiftMonth(run.month, -1) ? (
@@ -157,7 +159,7 @@ export function RunFigures({
   );
 }
 
-/** Earnings + additions − deductions + the employer's share = the cost, all of the people the run pays. */
+/** Earnings + additions − deductions + the employer's share = the cost, all of the people the run pays and without the loans. */
 const costFigures = ({ totals, amount, before }: RunCost): Figure[] => [
   ...(['earnings', 'additions', 'deductions', 'employer'] as const).map((key) => ({ key, amount: partTotal(key, totals), before: before ? partTotal(key, before.totals) : undefined })),
   { key: 'cost', amount, before: before?.amount },
@@ -167,10 +169,11 @@ const costFigures = ({ totals, amount, before }: RunCost): Figure[] => [
  * What the parts of the cost are made of. The server adds the items over the whole run: with somebody left out they are
  * not the items of this part, and null says so.
  */
-const costSegments =
-  ({ totals }: RunCost, summary: RunSummaryData) =>
-  (part: Part): readonly Segment[] | null =>
-    part === 'cost' || part === 'net' || partTotal(part, totals) === partTotal(part, summary.totals) ? segmentsOf(part, { columns: inPayOrder(summary.by_item) }, totals) : null;
+const costSegments = ({ totals }: RunCost, summary: RunSummaryData) => {
+  const whole = costTotals(summary.totals);
+  const columns = costItems(inPayOrder(summary.by_item), summary.totals);
+  return (part: Part): readonly Segment[] | null => (part === 'cost' || part === 'net' || partTotal(part, totals) === partTotal(part, whole) ? segmentsOf(part, { columns }, totals) : null);
+};
 
 /** What the equation leads to: the cost for the company, or what the people are paid. */
 function FigureSwitch({ wanted, onWanted }: { wanted: 'cost' | 'net'; onWanted: (next: 'cost' | 'net') => void }) {

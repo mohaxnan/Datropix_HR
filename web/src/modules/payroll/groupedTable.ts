@@ -146,6 +146,7 @@ const GROUP_OF: Readonly<Record<Exclude<TotalColumn, 'allowanceTotal' | 'cost' |
  * made of: an older server does not send the allowances, which follow from them.
  */
 export function groupTotal(id: Exclude<TotalColumn, OfPayslip>, totals: RunGroupTotals, lines?: ReadonlyArray<Pick<PayLine, 'code' | 'kind' | 'amount'>>): number | undefined {
+  // An older server sends neither the cost nor the sums of the loans: its cost was this.
   if (id === 'cost') return totals.cost ?? totals.net + totals.employer;
   if (id !== 'allowanceTotal') return totals[GROUP_OF[id]];
   if (totals.allowances !== undefined) return totals.allowances;

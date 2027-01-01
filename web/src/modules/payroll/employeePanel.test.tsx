@@ -144,6 +144,10 @@ describe("the employee's panel", () => {
     expect(lineSource(line('PHONE_BILL'), [])).toBe('entered');
     expect(lineSource(line('N_1', 'EARNING', 'مكافأة موقع'), [])).toBe('entered');
     expect(lineSource(line('ABSENCE'), [])).toBe('attendance');
+    const formula = { sentence: { ar: 'س', en: 'x' }, values: [] };
+    expect(lineSource({ ...line('HOUSING', 'EARNING'), formula }, [])).toBe('formula');
+    expect(lineSource({ ...line('HOUSING', 'EARNING'), formula: { ...formula, raised_to: 1 } }, [])).toBe('contract');
+    expect(lineSource(line('HOUSING', 'EARNING'), [])).toBe('contract');
     expect(lineSource(line('SICK_LEAVE_REDUCED'), [])).toBe('leave');
     expect(lineSource(line('DISCIPLINARY_DEDUCTION'), [])).toBe('penalty');
     expect(lineSource(line('CUSTODY_DAMAGE'), [])).toBe('custody');

@@ -88,22 +88,32 @@ pub struct RunGroupTotals {
     /// `fixed_pay` without the basic wage (BASIC, JOINER_DIFFERENCE_BASIC): the total allowances (T-0278 S10). Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub allowances: Money,
-    /// Earnings + additions − deductions + the employer's share, which is `net` + `employer` (T-0278 S10). The employee's own
-    /// social insurance share is among the deductions, so it is not in it although the company pays it over too. Always sent.
+    /// What the month costs the company (T-0278 S10, T-0280 s3w-12): earnings + additions without `loan_payouts` − deductions
+    /// without `loan_installments` + the employer's share. Money lent and money that comes back are no cost, so
+    /// `cost` = `net` + `employer` − `loan_payouts` + `loan_installments`. The employee's own social insurance share is among
+    /// the deductions, so it is not in it although the company pays it over too. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub cost: Money,
+    /// Loans paid out with the salary (LOAN_PAYOUT), part of `additions` and no cost. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub loan_payouts: Money,
+    /// Installments of loans and advances taken back (LOAN_INSTALLMENT, ADVANCE_RECOVERY), part of `deductions`; they do not
+    /// lower the cost. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub loan_installments: Money,
 }
 
 /// The fixed pay that is no allowance.
 const BASIC_CODES: [&str; 2] = ["BASIC", JOINER_DIFFERENCE_BASIC];
 
 impl RunGroupTotals {
-    /// The cost (T-0278): earnings + additions − deductions + the employer's share, without the employee's own social insurance
-    /// share (it is a deduction). The one place it is calculated.
+    /// The cost, see [`RunGroupTotals::cost`]. The one place it is calculated.
     pub(crate) fn net_plus_employer(&self) -> Money {
         Money::from_halalas(
             self.fixed_pay.halalas() + self.additions.halalas() - self.deductions.halalas()
-                + self.employer.halalas(),
+                + self.employer.halalas()
+                - self.loan_payouts.halalas()
+                + self.loan_installments.halalas(),
         )
     }
 }
@@ -403,6 +413,11 @@ impl Groups {
             .map(|line| line.amount)
             .sum();
         let fixed_pay = earnings_of(RunColumnGroup::FixedPay);
+        let loans = |kind: LineKind, is: fn(&str) -> bool| -> Money {
+            let lines = slip.lines.iter();
+            let of = lines.filter(|line| line.kind == kind && is(&line.code));
+            Money::from_halalas(of.map(|line| line.amount).sum())
+        };
         let mut totals = RunGroupTotals {
             fixed_pay: Money::from_halalas(fixed_pay),
             allowances: Money::from_halalas(fixed_pay - basic),
@@ -412,6 +427,10 @@ impl Groups {
             net: slip.net_amount,
             employer: slip.employer_contribution,
             cost: Money::from_halalas(0),
+            loan_payouts: loans(LineKind::Earning, |code| {
+                code == loans::run_payout::LINE_CODE
+            }),
+            loan_installments: loans(LineKind::Deduction, loans::payroll::is_line_code),
         };
         totals.cost = totals.net_plus_employer();
         totals
@@ -466,6 +485,8 @@ fn sum_of_rows<'a>(rows: impl IntoIterator<Item = &'a RunRowTotals>) -> RunGroup
         employer: sum(|t| t.employer),
         allowances: sum(|t| t.allowances),
         cost: sum(|t| t.cost),
+        loan_payouts: sum(|t| t.loan_payouts),
+        loan_installments: sum(|t| t.loan_installments),
     }
 }
 
@@ -766,6 +787,45 @@ mod tests {
         assert_eq!(
             earnings,
             ["BASIC", "HOUSING", "TRANSPORT", "OVERTIME", "BONUS"]
+        );
+    }
+
+    /// s3w-12: 10,000 + a loan of 3,000 paid out − 500 and 200 taken back − 100 absence + 1,175 of the employer.
+    #[test]
+    fn money_lent_and_returned_is_no_cost() {
+        use LineKind::{Deduction, Earning, Employer};
+        let slips = [stored(
+            &[
+                ("BASIC", Earning, 1_000_000),
+                ("LOAN_PAYOUT", Earning, 300_000),
+                ("LOAN_INSTALLMENT", Deduction, 50_000),
+                ("ADVANCE_RECOVERY", Deduction, 20_000),
+                ("ABSENCE", Deduction, 10_000),
+                ("GOSI_EMPLOYER", Employer, 117_500),
+            ],
+            &["BASIC"],
+        )];
+        let t = Groups::of(&slips, &HashSet::new()).totals_of(&slips[0]);
+        assert_eq!(t.cost.halalas(), 1_000_000 - 10_000 + 117_500);
+        assert_eq!(t.loan_payouts.halalas(), 300_000);
+        assert_eq!(t.loan_installments.halalas(), 70_000);
+        // The rest is as before, and the two sums lead from the cost to the net.
+        assert_eq!(t.additions.halalas(), 300_000);
+        assert_eq!(t.deductions.halalas(), 80_000);
+        assert_eq!(t.net.halalas(), 1_220_000);
+        assert_eq!(
+            t.cost.halalas() - t.employer.halalas() + t.loan_payouts.halalas()
+                - t.loan_installments.halalas(),
+            t.net.halalas()
+        );
+        let row = RunRowTotals {
+            employee_id: slips[0].employee_id,
+            left_out: None,
+            totals: t,
+        };
+        assert_eq!(
+            sum_of_rows([&row, &row]).cost.halalas(),
+            2 * t.cost.halalas()
         );
     }
 

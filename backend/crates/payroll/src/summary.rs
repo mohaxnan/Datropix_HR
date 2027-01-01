@@ -131,8 +131,8 @@ pub struct RunSummary {
     /// people it leaves out: a held salary keeps its gross there. Null when `breakdown_withheld`. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub in_run: Option<RunGroupTotals>,
-    /// The cost of the people the run pays (T-0278), of `in_run`: `fixed_pay` + `additions` − `deductions` + `employer`,
-    /// that is `net` + `employer`. The employee's own share of the social insurance is one of the deductions, so it is
+    /// The cost of the people the run pays (T-0278), of `in_run`: its `cost`, without the loans paid out and not lowered by
+    /// the installments taken back (T-0280). The employee's own share of the social insurance is one of the deductions, so it is
     /// not in this figure although the company pays it to the insurance. Null when `breakdown_withheld`. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub net_plus_employer: Option<Money>,

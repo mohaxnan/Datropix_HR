@@ -5,8 +5,9 @@ import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
-import { ATTENDANCE_SOURCE_KEY, OVERTIME_DAY_KEY, type SettingView } from '@/modules/settings/settingsModel';
+import { ATTENDANCE_SOURCE_KEY, type SettingView } from '@/modules/settings/settingsModel';
 import { sectionDef } from '@/modules/settings/settingsSections';
+import { TIME_PATHS } from '@/modules/time/paths';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { SettingsCard } from '../SettingsHead';
 import { mayReadSettings, useCompanySettings } from './companySettings';
@@ -45,9 +46,9 @@ function effectsOf(t: ReturnType<typeof usePayrollTranslation>['t'], kind: Switc
 }
 
 /** The pencil of a row that is changed on another page: it leads to that setting. */
-function EditLink({ href, name }: { href: string; name: string }) {
+function EditLink({ href, name, label: own }: { href: string; name: string; /** Another word for where it leads. */ label?: string }) {
   const { t } = usePayrollTranslation();
-  const label = t('paySettings.items.editSetting', { name });
+  const label = own ?? t('paySettings.items.editSetting', { name });
   return (
     <Button asChild variant="ghost" size="icon" className="max-md:size-11">
       <Link href={href} title={label}>
@@ -58,18 +59,41 @@ function EditLink({ href, name }: { href: string; name: string }) {
   );
 }
 
+/** The amount comes from a formula of ours; its words say what it does. */
+function Formula({ words }: { words: string }) {
+  const { t } = usePayrollTranslation();
+  return (
+    <>
+      <span className="block">{t('paySettings.items.basis.FORMULA')}</span>
+      <span className="block text-muted-foreground">{words}</span>
+    </>
+  );
+}
+
+/** It always counts: the law or the contract gives it, or a page of its own says when. Who turns nothing on or off here sees no switch. */
+function LockedSwitch({ name }: { name: string }) {
+  const { t } = usePayrollTranslation();
+  const { can } = usePermissions();
+  if (!can(PERMISSION.settingsUpdate) && !can(PERMISSION.payrollComponentManage)) return null;
+  return <RowSwitch on label={t('paySettings.items.useLocked', { name })} />;
+}
+
 /** What attendance adds to a wage. */
 export function AttendanceAdditions() {
   const { t } = usePayrollTranslation();
   const { can } = usePermissions();
-  const payroll = sectionDef('PAYROLL');
   const row: ItemRow = {
     key: 'OVERTIME',
     ...lineNames('OVERTIME'),
     state: 'on',
-    basis: t('paySettings.items.basis.OVERTIME'),
+    basis: <Formula words={t('paySettings.items.basis.OVERTIME')} />,
     about: t('paySettings.items.what.OVERTIME'),
-    actions: payroll?.readCodes.some(can) ? <EditLink href={`${payroll.href}?focus=${OVERTIME_DAY_KEY}`} name={t('line.OVERTIME')} /> : undefined,
+    actions: (
+      <>
+        {can(PERMISSION.timeAttendanceRead) ? <EditLink href={TIME_PATHS.policies} name={t('line.OVERTIME')} label={t('paySettings.items.openPolicy')} /> : null}
+        <LockedSwitch name={t('line.OVERTIME')} />
+      </>
+    ),
   };
   return (
     <SettingsCard id="pay-attendance-additions" title={t('paySettings.items.fromAttendance')} about={t('paySettings.items.fromAttendanceAdds')}>
@@ -146,11 +170,12 @@ function Frame({
   const source = settingOf(ATTENDANCE_SOURCE_KEY)?.value;
   const edit = (key: string, name: string) => (attendance?.readCodes.some(can) ? <EditLink href={`${attendance.href}?focus=${key}`} name={name} /> : null);
 
+  const wordsOf = (code: Parameters<typeof lineNames>[0]) => t(`paySettings.items.basis.${code}`, { defaultValue: '' });
   const row = (code: Parameters<typeof lineNames>[0], state: ItemState, actions?: ReactNode, note?: string): ItemRow => ({
     key: code,
     ...lineNames(code),
     state,
-    basis: t(`paySettings.items.basis.${code}`, { defaultValue: '' }) || undefined,
+    basis: wordsOf(code) ? <Formula words={wordsOf(code)} /> : undefined,
     about: (
       <>
         <span className="block">{t(`paySettings.items.what.${code}`)}</span>
@@ -185,8 +210,8 @@ function Frame({
           label={t('paySettings.items.fromAttendance')}
           basis
           rows={[
-            row('UNPAID_LEAVE', 'on'),
-            row('SICK_LEAVE_REDUCED', 'on'),
+            row('UNPAID_LEAVE', 'on', <LockedSwitch name={t('line.UNPAID_LEAVE')} />),
+            row('SICK_LEAVE_REDUCED', 'on', <LockedSwitch name={t('line.SICK_LEAVE_REDUCED')} />),
             {
               key: 'MISSING_PUNCH',
               ...missingPunchNames,
@@ -201,7 +226,10 @@ function Frame({
             row(
               'DISCIPLINARY_DEDUCTION',
               'on',
-              can(PERMISSION.disciplineRuleManage) ? <EditLink href="/discipline/table" name={t('line.DISCIPLINARY_DEDUCTION')} /> : undefined,
+              <>
+                {can(PERMISSION.disciplineRuleManage) ? <EditLink href="/discipline/table" name={t('line.DISCIPLINARY_DEDUCTION')} /> : null}
+                <LockedSwitch name={t('line.DISCIPLINARY_DEDUCTION')} />
+              </>,
             ),
           ]}
         />

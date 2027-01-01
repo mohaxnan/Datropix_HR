@@ -183,7 +183,7 @@ function List({ run, entries, editable, onEdited, onDeleted, onStale, halves, it
             {stop.code === 'CONTRACT_ENDED' ? (
               <ContractEnded stop={stop} />
             ) : stop.code === 'FORMULA_STOPPED' ? (
-              <FormulaStopped stop={stop} />
+              <FormulaStopped stop={stop} reopened={(run.reopen_count ?? 0) > 0} />
             ) : (
               <>
                 {stop.code === 'DEDUCTIONS_OVER_HALF' ? <OverHalf stop={stop} /> : <p>{t('stops.consent')}</p>}
@@ -346,14 +346,15 @@ function OverHalf({ stop }: { stop: SendingStop }) {
   );
 }
 
-function FormulaStopped({ stop }: { stop: SendingStop }) {
+/** A reopened run keeps the formula it was approved with: changing it does not help there. */
+function FormulaStopped({ stop, reopened }: { stop: SendingStop; reopened: boolean }) {
   const { t } = usePayrollTranslation();
   const { can } = usePermissions();
   return (
     <>
-      <p>{t('stops.formula')}</p>
+      <p>{t(reopened ? 'stops.formulaReopened' : 'stops.formula')}</p>
       <FormulaStops stops={stop.formula_stops ?? []} />
-      {can(PERMISSION.payrollComponentManage) ? (
+      {can(PERMISSION.payrollComponentManage) && !reopened ? (
         <p>
           <Link href="/admin/settings/pay-components?tab=allowances" className="inline-flex min-h-11 items-center text-primary underline underline-offset-4 sm:min-h-0">
             {t('stops.openFormula')}

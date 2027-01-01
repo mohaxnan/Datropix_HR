@@ -140,7 +140,7 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
     text: circleText(problem) ?? t(`formula.problem.${problem.code}`),
   }));
   const variables: PickerChoice[] = [
-    ...offeredVariables(known.words).map((one) => ({ key: `v-${one.key}`, part: { type: 'VARIABLE', key: one.key } as const, name: names.pick(one), also: `${one.name_ar} ${one.name_en}` })),
+    ...offeredVariables(known.words).map((one) => ({ key: `v-${one.key}`, part: { type: 'VARIABLE', key: one.key } as const, name: names.pick(one), about: names.aboutOf(one), also: `${one.name_ar} ${one.name_en}` })),
     ...known.words.items.map((one) => ({ key: `i-${one.code}`, part: { type: 'ITEM', code: one.code } as const, name: names.pick(one), also: `${one.name_ar} ${one.name_en}` })),
   ];
   const signs: PickerChoice[] = OFFERED_SIGNS.map(({ key, part }) => ({ key, part, name: names.spoken(part), sign: signText(part)!, also: key }));
@@ -222,7 +222,24 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
         <p className="text-xs text-muted-foreground">{checking}</p>
       ) : null}
       {sentence ? <FormulaSentence id={`${id}-sentence`} text={sentence} /> : null}
+      <FormulaNotes known={known} parts={value} />
     </div>
+  );
+}
+
+/** What the variables of a formula mean where their names could mislead. */
+export function FormulaNotes({ known, parts }: { known: Vocabulary; parts: readonly FormulaPart[] }) {
+  const notes = useFormulaNames(known).notes(parts);
+  if (notes.length === 0) return null;
+  return (
+    <dl className="flex flex-col gap-1.5 text-xs text-muted-foreground" data-formula-notes="">
+      {notes.map(({ key, name, about }) => (
+        <div key={key}>
+          <dt className="font-medium text-foreground">{name}</dt>
+          <dd>{about}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 

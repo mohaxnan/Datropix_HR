@@ -17,6 +17,8 @@ export function SettingsHead({
   title,
   about,
   first = false,
+  above,
+  pinned = false,
   actions,
   tabs = [],
   tab,
@@ -25,6 +27,10 @@ export function SettingsHead({
   about?: ReactNode;
   /** The first page of the payroll settings: there is no path to it. */
   first?: boolean;
+  /** The page this one belongs to. */
+  above?: { title: string; href: string };
+  /** A form longer than the screen: its head stays in view, and on a phone its actions do, at the bottom. */
+  pinned?: boolean;
   actions?: ReactNode;
   tabs?: readonly HeadTab[];
   /** The key of the tab that is open. */
@@ -33,17 +39,19 @@ export function SettingsHead({
   const { t } = usePayrollTranslation();
   const strip = useCurrentInView<HTMLElement>(tab);
   return (
-    <header className="-mx-4 mb-6 border-b border-border bg-card px-4 md:-mx-8 md:-mt-5 md:px-8">
+    <header className={cn('-mx-4 mb-6 border-b border-border bg-card px-4 md:-mx-8 md:-mt-5 md:px-8', pinned && 'md:sticky md:top-0 md:z-10')}>
       <div className={cn('flex flex-col gap-1.5 pt-3 pb-5', first ? 'md:pt-7' : 'md:pt-5')}>
         {first ? null : (
           <nav aria-label={t('paySettings.path')}>
             <ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-              <li className="flex items-center gap-2 text-muted-foreground">
-                <Link href="/admin/settings" className={cn('rounded-input hover:underline', focusRingClasses)}>
-                  {t('paySettings.menu.title')}
-                </Link>
-                <ChevronLeftIcon className="size-3.5 shrink-0 text-foreground ltr:rotate-180" aria-hidden="true" />
-              </li>
+              {[{ title: t('paySettings.menu.title'), href: '/admin/settings' }, ...(above ? [above] : [])].map((page) => (
+                <li key={page.href} className="flex items-center gap-2 text-muted-foreground">
+                  <Link href={page.href} className={cn('rounded-input hover:underline', focusRingClasses)}>
+                    {page.title}
+                  </Link>
+                  <ChevronLeftIcon className="size-3.5 shrink-0 text-foreground ltr:rotate-180" aria-hidden="true" />
+                </li>
+              ))}
               <li aria-current="page" className="min-w-0 text-muted-foreground wrap-anywhere">
                 {title}
               </li>
@@ -55,7 +63,9 @@ export function SettingsHead({
             <h1 className="text-2xl font-semibold wrap-anywhere">{title}</h1>
             {about ? <div className="max-w-prose text-sm text-muted-foreground">{about}</div> : null}
           </div>
-          {actions ? <div className="flex flex-wrap items-center gap-3">{actions}</div> : null}
+          {actions ? (
+            <div className={cn('flex flex-wrap items-center gap-3', pinned && 'max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-10 max-md:border-t max-md:border-border max-md:bg-card max-md:px-4 max-md:py-3')}>{actions}</div>
+          ) : null}
         </div>
       </div>
       {tabs.length > 1 ? (
