@@ -59,7 +59,7 @@ export function EditEntryDialog({
       fixedKind
       editing={entry}
       title={() => t('edit.title', { type: lineLabel(entry) })}
-      description={run.status === 'DRAFT' ? undefined : t('edit.hint')}
+      description={(pays) => (run.status === 'DRAFT' || pays === 'OUTSIDE' ? undefined : t('edit.hint'))}
       submitLabel={() => t('edit.save')}
       source={source}
       name={name}

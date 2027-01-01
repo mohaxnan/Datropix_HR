@@ -111,6 +111,9 @@ function changesOf(entry: RunEntry, next: RunEntryInput, valueOnly: boolean): Om
 
 type Employees = Parameters<typeof EmployeeSelect>[0]['employees'];
 
+/** What a form may say of the net: the amount enters it, stays outside it, moves between the two, or nobody knows yet. */
+export type EntryPays = 'RUN' | 'OUTSIDE' | 'MOVES' | 'UNKNOWN';
+
 /**
  * Add one addition / deduction / overtime to a run. Used on the run page (any employee of the run)
  * and in the employee's file (`EmployeeEntryDialog`: fixed employee, chosen month). What was typed
@@ -155,10 +158,11 @@ export function EntryDialog({
   /** The button that was pressed said which kind: do not ask again. */
   fixedKind?: boolean;
   title: (kind: EntryKind) => string;
-  description?: ReactNode;
+  /** The line under the title; it may depend on how the item is paid: an amount outside the run never enters the net. */
+  description?: ReactNode | ((pays: EntryPays) => ReactNode);
   submitLabel?: (kind: EntryKind) => string;
   /** Shown first in the form; gets the reason when the server refused this month. */
-  monthField?: (refusal: EntryRefusal | null) => ReactNode;
+  monthField?: (refusal: EntryRefusal | null, pays: EntryPays) => ReactNode;
   onMissingRun?: () => void;
   onRefused?: (refusal: EntryRefusal) => void;
   /** `unsure`: a save got no answer, so the screen behind must read the entries again. */
@@ -253,6 +257,9 @@ export function EntryDialog({
   const kept = had && code === editing?.code ? had : null;
   const wayOptions = ways ? ALL_WAYS.filter((one) => ways.ways.includes(one) || one === kept) : [];
   const way = !ways ? kept : ([values.way, had].find((one) => one && wayOptions.includes(one)) ?? ways.default);
+  // Work days are always in the run; while the ways cannot be read an entry keeps its own on the server.
+  const paidBy = asksWay ? (way ?? had) : 'IN_RUN';
+  const pays: EntryPays = !paidBy ? (waysFailed ? 'UNKNOWN' : 'RUN') : editing && paidBy !== (editing.payment_way ?? 'IN_RUN') ? 'MOVES' : paidBy === 'OUTSIDE_RUN' ? 'OUTSIDE' : 'RUN';
   // The English name is only useful beside a new Arabic one; a hidden field is never sent.
   const asksEnglish = !overtime && !inDays && !code && /\p{Script=Arabic}/u.test(values.name);
 
@@ -402,7 +409,8 @@ export function EntryDialog({
     const reason = values.reason.trim();
     // Of a named item only the reason is asked; where the entry must also say what it is, the reason says it.
     const says = item && !values.note.trim() ? { note: reasonIsNote ? reason : '' } : {};
-    return validateEntry({ ...values, ...says, code, name_en: asksEnglish ? values.name_en : '', way: asksWay && (editing || wayOptions.length > 1 || way === 'OUTSIDE_RUN') ? way : null });
+    // What is shown is sent, also a single way: the server refuses it when the setting changed meanwhile.
+    return validateEntry({ ...values, ...says, code, name_en: asksEnglish ? values.name_en : '', way: asksWay ? way : null });
   }
   // The server keeps no reason of a change that changes nothing: then there is nothing to save (q966-6).
   const wouldBe = editing ? check().body : undefined;
@@ -496,8 +504,8 @@ export function EntryDialog({
   else if (run && days !== null) preview = t(`pre.days.${values.kind}`, { days: t('payslip.days', { count: days }), month });
   else if (run && !overtime && shownName && amount !== null) {
     // Until the server says how the item is paid nothing is promised of the salary.
-    const sentence = values.kind === 'DEDUCTION' ? 'pre.deduction' : way === 'OUTSIDE_RUN' ? 'pre.outside' : way ? 'pre.addition' : waysFailed ? 'pre.additionUnknown' : null;
-    if (sentence) preview = t(sentence, { amount: formatSar(amount), month, type: asTyped(shownName) });
+    const sentence = values.kind === 'DEDUCTION' ? 'pre.deduction' : way === 'OUTSIDE_RUN' ? 'pre.outside' : way ? 'pre.addition' : !waysFailed ? null : had ? 'pre.additionKept' : 'pre.additionUnknown';
+    if (sentence) preview = t(sentence, { amount: formatSar(amount), month, type: asTyped(shownName), ...(had ? { way: t(`paySettings.items.pay.way.${had}`) } : {}) });
   }
   const sameFor = (employee_id: string) =>
     findSameEntry(
@@ -533,7 +541,7 @@ export function EntryDialog({
   return (
     <Form
       title={title(values.kind)}
-      description={saved ? undefined : description}
+      description={saved ? undefined : typeof description === 'function' ? description(pays) : description}
       saving={saving || uploading}
       savingLabel={uploading ? t('files.uploading') : undefined}
       failure={failure}
@@ -607,7 +615,7 @@ export function EntryDialog({
               {t('trial.noEntries')}
             </InlineMessage>
           ) : null}
-          {monthField?.(notInRun ? 'notInRun' : null)}
+          {monthField?.(notInRun ? 'notInRun' : null, pays)}
           {notInRun && !monthField && !employees ? (
             <InlineMessage tone="danger" role="alert">
               {t('err.notInRun', { month })}

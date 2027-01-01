@@ -968,7 +968,8 @@
       "DEDUCTION": "Save deduction",
       "ADDITION": "Save addition",
       "OVERTIME": "Save hours"
-    }
+    },
+    "outside": "It is recorded in this month and does not enter the net."
   },
   "pre": {
     "deduction": "SAR {{amount}} will be deducted from the {{month}} salary as “{{type}}”. It counts in the run's “Deductions” column and appears by name on the payslip.",
@@ -980,7 +981,8 @@
     "overtime": "Overtime ({{hours}}) will be added to the {{month}} salary. The system prices it when the run is calculated.",
     "dup": "This month already has an item with the same type and amount. Save only if this is another one.",
     "outside": "{{amount}} SAR will be recorded in the {{month}} run as “{{type}}”, to be paid by hand outside the run. It is not part of the net pay or the bank file.",
-    "additionUnknown": "{{amount}} SAR will be recorded in the {{month}} run as “{{type}}”, paid in the default way of this item. That way could not be read just now."
+    "additionUnknown": "{{amount}} SAR will be recorded in the {{month}} run as “{{type}}”, paid in the default way of this item. That way could not be read just now.",
+    "additionKept": "{{amount}} SAR will be recorded in the {{month}} run as “{{type}}” and keeps its payment way: {{way}}. The ways of this item could not be read just now."
   },
   "err": {
     "closed": "The run's status changed before saving, and the item wasn't saved. Choose the month again; what you typed is still here.",
@@ -1004,7 +1006,8 @@
     "many_one": "Item saved for 1 employee.",
     "many_other": "Item saved for {{count}} employees.",
     "outside": "Item saved. It is to be paid by hand outside the run and isn't in the net.",
-    "nowOutside": "Change saved. The item is to be paid by hand outside the run and isn't in the net."
+    "nowOutside": "Change saved. The item is to be paid by hand outside the run and isn't in the net.",
+    "manyOutside": "It is to be paid by hand outside the run and isn't in the net."
   },
   "recalc": {
     "need": "Something that affects pay changed after the {{month}} run was calculated. Recalculate to include it; the run can't be sent for approval before that.",
@@ -1054,7 +1057,7 @@
     "runClosedSaved": "The run is no longer open, so it takes no new items now. What was saved before is still in it.",
     "again": "Check the file again",
     "alreadyIn": "The items of this file are saved in the run, and none was saved twice.",
-    "nextDraft": "Next step: calculate the run so that the items enter the salaries.",
+    "nextDraft": "Next step: calculate the run so that the items show in it.",
     "nextStale": "Next step: recalculate the run. Until then the net and the totals don't include these items.",
     "nextRefused": "Correct and add them before you calculate, or calculate now, add them later and recalculate.",
     "file": {
@@ -1477,7 +1480,9 @@
     "willBe": "will be",
     "draftCaption": "This month's items per employee before the run is calculated (SAR)",
     "truncated": "Only the first {{n}} employees of the company are shown. To add an item for anyone else, calculate the run first: the table then shows everyone in it.",
-    "entriesFailed": "This month's items couldn't be loaded, so items that aren't calculated yet may be missing from the table."
+    "entriesFailed": "This month's items couldn't be loaded, so items that aren't calculated yet may be missing from the table.",
+    "outside": "{{month}} salary. The amount is recorded and does not enter the net.",
+    "month": "{{month}} salary."
   },
   "cell": {
     "title": {

@@ -99,7 +99,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('the way in the form of an entry', () => {
-  it('is not asked while the item has the usual way only, and nothing is sent about it', async () => {
+  it('is not asked while the item has the usual way only; that way is sent, so a setting that changed meanwhile is noticed', async () => {
     const api = setup();
     const { user } = api.show();
     const form = await openAdd(api, user);
@@ -109,7 +109,7 @@ describe('the way in the form of an entry', () => {
     expect(api.asked.every((query) => (api.run.pay_group_id ? query.includes(`pay_group_id=${api.run.pay_group_id}`) : !query.includes('pay_group_id')))).toBe(true);
     await submit(user, form);
     await waitFor(() => expect(api.sent).toHaveLength(1));
-    expect(api.sent[0]!.body).not.toHaveProperty('payment_way');
+    expect(api.sent[0]!.body).toHaveProperty('payment_way', 'IN_RUN');
   });
 
   it('with both ways the default is chosen first, and what is said follows the choice', async () => {
@@ -185,6 +185,69 @@ describe('the way in the form of an entry', () => {
     expect(list.queryByText('خارج المسير')).toBeNull();
   });
 
+  /** The form of the stored entry. */
+  async function openEdit(user: User) {
+    await openEntries(user);
+    await user.click(within(await screen.findByRole('table', { name: 'الإضافات والخصومات والعمل الإضافي لهذا الشهر' })).getByRole('button', { name: /^تعديل/ }));
+    return within(await screen.findByRole('dialog'));
+  }
+
+  it('the form of an entry outside says nothing of the net, until it is moved into the run', async () => {
+    const api = setup();
+    await api.ways({ payment_way: 'BOTH' });
+    await api.add({ payment_way: 'OUTSIDE_RUN' });
+    await api.calculate();
+    const { user } = api.show();
+    const form = await openEdit(user);
+    expect(await form.findByRole('radio', { name: OUT })).toBeChecked();
+    expect(form.queryByText(/يدخل التعديل الصافي/)).toBeNull();
+    await user.click(form.getByRole('radio', { name: IN }));
+    expect(form.getByText('يدخل التعديل الصافي بعد إعادة الحساب.')).toBeInTheDocument();
+  });
+
+  it('and one in the run says it also when it is moved out', async () => {
+    const api = setup();
+    await api.ways({ payment_way: 'BOTH' });
+    await api.add();
+    await api.calculate();
+    const { user } = api.show();
+    const form = await openEdit(user);
+    await user.click(await form.findByRole('radio', { name: OUT }));
+    expect(form.getByText('يدخل التعديل الصافي بعد إعادة الحساب.')).toBeInTheDocument();
+  });
+
+  it('another item while the ways cannot be read: the entry keeps its own way, and the form says that', async () => {
+    let down = false;
+    const api = setup([http.get('*/v1/payroll/entry-names', () => (down ? HttpResponse.json({ error: { code: 'SERVICE_UNAVAILABLE', message: 'x', request_id: 'r', details: [] } }, { status: 503 }) : undefined))]);
+    await api.ways({ payment_way: 'BOTH' });
+    await api.add({ payment_way: 'OUTSIDE_RUN' });
+    const { user } = api.show();
+    await openEntries(user);
+    down = true;
+    await user.click(within(await screen.findByRole('table', { name: 'الإضافات والخصومات والعمل الإضافي لهذا الشهر' })).getByRole('button', { name: /^تعديل/ }));
+    const form = within(await screen.findByRole('dialog'));
+    const type = form.getByRole('combobox', { name: /^النوع/ });
+    await user.clear(type);
+    await user.type(type, 'عمولة');
+    expect(await form.findByText(/وتبقى طريقة دفعه كما هي: صرف يدوي خارج المسير/)).toBeInTheDocument();
+    expect(form.queryByText(/بطريقة الدفع الافتراضية/)).toBeNull();
+  });
+
+  it.each([false, true])('from the row of an employee (calculated: %s): the line under the title follows the way', async (calculated) => {
+    const api = setup();
+    await api.ways({ payment_way: 'BOTH', default_payment_way: 'OUTSIDE_RUN' });
+    if (calculated) await api.calculate();
+    const { user } = api.show();
+    await user.click((await screen.findAllByRole('button', { name: `أضف: إضافة (${api.person.full_name_ar})` }))[0]!);
+    const form = within(await screen.findByRole('dialog'));
+    await user.type(await form.findByRole('combobox', { name: /^النوع/ }), 'مكافأة');
+    expect(await form.findByRole('radio', { name: OUT })).toBeChecked();
+    expect(form.getByText(/يُسجَّل المبلغ ولا يدخل الصافي\.$/)).toBeInTheDocument();
+    expect(form.queryByText(/بعد إعادة الحساب|يدخل عند حساب/)).toBeNull();
+    await user.click(form.getByRole('radio', { name: IN }));
+    expect(form.getByText(calculated ? /يدخل الصافي بعد إعادة الحساب/ : /يدخل عند حساب المسير/)).toBeInTheDocument();
+  });
+
   it("in the employee's file too, and his list marks it", async () => {
     const api = setup();
     await api.ways({ payment_way: 'BOTH', default_payment_way: 'OUTSIDE_RUN' });
@@ -194,6 +257,7 @@ describe('the way in the form of an entry', () => {
     const form = within(await screen.findByRole('dialog'));
     await user.type(await form.findByRole('combobox', { name: /^النوع/ }), 'مكافأة');
     expect(await form.findByRole('radio', { name: OUT })).toBeChecked();
+    expect(form.getByText('يُسجَّل في هذا الشهر ولا يدخل الصافي.')).toBeInTheDocument();
     await user.type(form.getByLabelText(/^المبلغ/), '500');
     await user.type(form.getByLabelText(/^السبب/), 'طلب الإدارة');
     await submit(user, form);
