@@ -1584,9 +1584,9 @@
     "removed_one": "1 deleted item",
     "removed_other": "{{count}} deleted items",
     "stale": "The net and the totals don't include what changed. Recalculate before sending the run for approval.",
-    "draft": "They enter the salaries when the run is calculated.",
+    "draft": "They show in the run once it is calculated.",
     "staleOther": "Net and totals do not include what changed. Somebody who may manage payroll runs recalculates it before it goes for approval.",
-    "draftOther": "The salaries change when somebody who may manage payroll runs calculates the run.",
+    "draftOther": "They show in the run once somebody who may manage payroll runs calculates it.",
     "about": "(not calculated yet)"
   },
   "closed": {

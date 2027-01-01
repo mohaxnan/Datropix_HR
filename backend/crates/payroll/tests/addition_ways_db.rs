@@ -236,6 +236,18 @@ async fn an_addition_outside_the_run_is_shown_and_counted_nowhere() {
     );
     let slip = &slips(&w, run).await[0];
     assert_eq!(slip.facts.outside_run.len(), 1);
+    // Who approved it was told of what is left outside (q1017-5), apart from the net.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let facts: serde_json::Value =
+        sqlx::query_scalar("SELECT facts FROM approval_requests WHERE id = $1")
+            .bind(last.approval_request_id.unwrap())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(facts["outside_run_people"], 2);
+    assert_eq!(facts["outside_run_total"], 20_001);
+    assert_eq!(facts["net_total"], last.net_total.halalas());
     assert_eq!(
         slip.lines
             .iter()

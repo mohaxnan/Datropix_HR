@@ -19,6 +19,7 @@ use payroll::entry_names::match_key;
 use payroll::group_rights::GroupRole;
 use payroll::pay_items::{self, PayItemKind, PayItemPatch};
 use payroll::payslips::{PayslipListing, PayslipPage};
+use payroll::run_people::{RunPeople, RunPeopleText};
 use payroll::runs::{EntryKind, RunEntryInput};
 use secrets::{FieldRef, Keyring, LocalKek};
 use uuid::Uuid;
@@ -110,7 +111,7 @@ async fn filled() -> World {
 async fn list(w: &World, who: &Principal, run: Uuid) -> PayslipPage {
     let listing = PayslipListing {
         with_identity: true,
-        employee_id: None,
+        ..Default::default()
     };
     list_as(w, who, run, listing).await
 }
@@ -265,6 +266,7 @@ async fn masked_numbers_only_for_who_reads_the_employee_file() {
     let one = PayslipListing {
         with_identity: true,
         employee_id: Some(w.people[1]),
+        ..Default::default()
     };
     let page = list_as(&w, &w.hr, run, one).await;
     let ids: Vec<Uuid> = page.employees.iter().map(|one| one.employee_id).collect();
@@ -810,5 +812,207 @@ async fn the_own_name_of_the_company_comes_before_the_ready_type() {
         (edited.code, edited.amount),
         (code, Some(Money::from_halalas(200)))
     );
+    w.db.drop_database().await;
+}
+
+async fn summary(w: &World, run: Uuid, text: RunPeopleText) -> payroll::summary::RunSummary {
+    let people = RunPeople::read(&text).unwrap();
+    payroll::summary::summary(&w.module, &caller(&w.hr), run, &people)
+        .await
+        .unwrap()
+}
+
+/// T-0280 S5: the figures of some of the people are the sums of their payslips, in the run before too.
+#[tokio::test]
+async fn the_summary_of_some_people_is_the_sum_of_their_payslips() {
+    let w = filled().await;
+    let t = *w.tenant.tenant_id.as_uuid();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let department: Uuid = sqlx::query_scalar(
+        "INSERT INTO org_units (tenant_id, name_ar, name_en) VALUES ($1, 'قسم', 'Synthetic Unit') RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    for (person, sql) in [
+        (1, "UPDATE employees SET nationality = 'EGY' WHERE id = $1"),
+        (
+            2,
+            "UPDATE employees SET salary_destination = 'CASH' WHERE id = $1",
+        ),
+    ] {
+        sqlx::query(sql)
+            .bind(w.people[person])
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    sqlx::query("UPDATE employees SET org_unit_id = $2 WHERE id = $1")
+        .bind(w.people[0])
+        .bind(department)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let group = w.default_group().await;
+    let january = locked(&w, w.open(group, "2027-01").await).await.id;
+    // E1 left in January: he is in the run before only.
+    let run = w.open(group, "2027-02").await;
+    w.calculate(run).await;
+    let page = list_as(&w, &w.hr, run, PayslipListing::default()).await;
+    let before = list_as(&w, &w.hr, january, PayslipListing::default()).await;
+
+    let all = summary(&w, run, RunPeopleText::default()).await;
+    assert_eq!(all.counts.included, page.items.len() as i64);
+    let one = |field: &str, value: String| {
+        let mut text = RunPeopleText::default();
+        *match field {
+            "department_id" => &mut text.department_id,
+            "nationality" => &mut text.nationality,
+            "payment" => &mut text.payment,
+            other => panic!("{other}"),
+        } = Some(value);
+        text
+    };
+    let (e1, e2, e3) = (w.people[0], w.people[1], w.people[2]);
+    let cases = [
+        (one("department_id", department.to_string()), vec![e1]),
+        (one("department_id", "NONE".into()), vec![e2, e3]),
+        (one("nationality", "EGY".into()), vec![e2]),
+        (one("nationality", "NON_SAUDI".into()), vec![e2]),
+        (one("nationality", "SAU".into()), vec![e1, e3]),
+        (one("nationality", "SAU,EGY".into()), vec![e1, e2, e3]),
+        (one("payment", "BANK_TRANSFER".into()), vec![e1]),
+        (one("payment", "NO_BANK_ACCOUNT".into()), vec![e2]),
+        (one("payment", "CASH".into()), vec![e3]),
+        (one("payment", "CASH,NO_BANK_ACCOUNT".into()), vec![e2, e3]),
+    ];
+    for (text, people) in cases {
+        let found = summary(&w, run, text.clone()).await;
+        let sum = |page: &PayslipPage| -> (i64, i64, i64) {
+            let of = page
+                .items
+                .iter()
+                .filter(|s| people.contains(&s.employee_id));
+            of.fold((0, 0, 0), |(n, gross, net), slip| {
+                (
+                    n + 1,
+                    gross + slip.gross_amount.halalas(),
+                    net + slip.net_amount.halalas(),
+                )
+            })
+        };
+        let got = |included: i64, totals: &payroll::columns::RunGroupTotals| {
+            (included, totals.gross.halalas(), totals.net.halalas())
+        };
+        assert_eq!(
+            got(found.counts.included, &found.totals),
+            sum(&page),
+            "{text:?}"
+        );
+        let previous = found.previous.as_ref().unwrap();
+        assert_eq!(previous.run_id, january);
+        assert_eq!(
+            got(previous.included, &previous.totals),
+            sum(&before),
+            "{text:?}"
+        );
+        let change = found.change.as_ref().unwrap();
+        assert_eq!(
+            change.net.halalas(),
+            sum(&page).2 - sum(&before).2,
+            "{text:?}"
+        );
+        let items: i64 = found
+            .by_item
+            .iter()
+            .filter(|item| item.kind == LineKind::Earning)
+            .map(|item| item.amount.halalas())
+            .sum();
+        assert_eq!(items, sum(&page).1, "{text:?}");
+    }
+    // Two filters hold together, and nobody is a whole answer too.
+    let both = RunPeopleText {
+        payment: Some("CASH".into()),
+        ..one("nationality", "EGY".into())
+    };
+    let nobody = summary(&w, run, both).await;
+    assert_eq!(
+        (nobody.counts.included, nobody.totals.net.halalas()),
+        (0, 0)
+    );
+    assert!(nobody.by_item.is_empty());
+    w.db.drop_database().await;
+}
+
+/// T-0280 S5: the bank is a name and a code for who reads every employee file, and never a number.
+#[tokio::test]
+async fn the_bank_is_told_without_the_number_and_only_to_who_reads_the_employee_file() {
+    let w = filled().await;
+    let group = w.default_group().await;
+    let run = w.open(group, "2027-01").await;
+    w.calculate(run).await;
+    let asked = || PayslipListing {
+        with_bank: true,
+        ..Default::default()
+    };
+    let page = list_as(&w, &w.hr, run, asked()).await;
+    let bank = page.employees[0].bank.unwrap().unwrap();
+    assert_eq!(
+        (bank.code, bank.name_ar, bank.name_en),
+        ("80", Some("مصرف الراجحي"), "Al Rajhi Bank")
+    );
+    assert_eq!(
+        page.employees[1].bank,
+        Some(None),
+        "asked, and there is none"
+    );
+    let text = serde_json::to_string(&page).unwrap();
+    for hidden in [IBAN, "7519", "***", NATIONAL_ID, "\"identity\""] {
+        assert!(!text.contains(hidden), "{hidden}");
+    }
+    assert!(
+        openings(&w).await.is_empty(),
+        "no number was opened for him"
+    );
+
+    let has_bank = |page: &PayslipPage| serde_json::to_string(page).unwrap().contains("\"bank\"");
+    assert!(has_bank(&page));
+    assert!(!has_bank(&list(&w, &w.hr, run).await), "nobody asked");
+    for role in GroupRole::ALL {
+        let who = group_member(&w, group, role).await;
+        assert!(
+            !has_bank(&list_as(&w, &who, run, asked()).await),
+            "{role:?}"
+        );
+    }
+    take(&w, "people.employee.read").await;
+    assert!(!has_bank(&list_as(&w, &w.hr, run, asked()).await));
+    w.db.drop_database().await;
+}
+
+/// q1009-2: the table and the summary of an old month call its lines what its payslips call them.
+#[tokio::test]
+async fn an_old_month_keeps_its_words_in_the_table_and_the_summary() {
+    let w = world().await;
+    let run = w.open(w.default_group().await, "2027-01").await;
+    let run = locked(&w, run).await.id;
+    let basic = async || {
+        let table = columns(&w, &w.hr, run).await.columns;
+        let summary = summary(&w, run, RunPeopleText::default()).await.by_item;
+        let name = |items: Vec<payroll::columns::RunColumn>| {
+            let item = items.into_iter().find(|item| item.code == "BASIC").unwrap();
+            (item.name_ar, item.name_en)
+        };
+        let (table, summary) = (name(table), name(summary));
+        assert_eq!(table, summary);
+        table
+    };
+    let now = basic().await;
+    assert_eq!(now.1, "Basic Salary");
+    forget_what_s10_keeps(&w, run).await;
+    let old = basic().await;
+    assert_eq!(old, ("الراتب الأساسي".to_owned(), "Basic salary".to_owned()));
     w.db.drop_database().await;
 }

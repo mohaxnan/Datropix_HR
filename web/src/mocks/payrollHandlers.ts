@@ -714,7 +714,7 @@ const SUMMARY_METHODS: ReadonlyArray<Schemas['PaymentMethod']> = ['BANK_TRANSFER
  * this month with the change. `left_out` = the run's exclusions (S7, `salaryHoldsMock`).
  */
 export function runSummaryOf(db: PayrollDb, run: PayrollRun, slips: readonly Payslip[]): Schemas['RunSummary'] {
-  const { columns, totals, outside_run_total: outside_run, outside_run_left_out } = runColumnsOf(db, run.id, slips);
+  const { columns, totals, outside_run: outside_run_items, outside_run_total: outside_run, outside_run_left_out } = runColumnsOf(db, run.id, slips);
   const methodOf = (slip: Payslip) => rowFacts(db, slip).payment_method;
   const by_payment_method = SUMMARY_METHODS.map((method) => {
     const paid = slips.filter((slip) => methodOf(slip) === method);
@@ -730,7 +730,7 @@ export function runSummaryOf(db: PayrollDb, run: PayrollRun, slips: readonly Pay
     const in_run = runColumnsOf(db, one.id, all.filter((slip) => !out.has(slip.employee_id))).totals;
     return { in_run, net_plus_employer: in_run.cost };
   };
-  const base = { run_id: run.id, month: run.month, status: run.status, breakdown_withheld: false, totals, outside_run, outside_run_left_out, by_item: columns, by_payment_method, calculated_at: run.calculated_at, ...paidOf(run, slips) };
+  const base = { run_id: run.id, month: run.month, status: run.status, breakdown_withheld: false, totals, outside_run, outside_run_items, outside_run_left_out, by_item: columns, by_payment_method, calculated_at: run.calculated_at, ...paidOf(run, slips) };
   if (!previousRun) return { ...base, counts, previous: null, change: null };
   const before = db.payslips.get(previousRun.id) ?? [];
   const then = runColumnsOf(db, previousRun.id, before).totals;

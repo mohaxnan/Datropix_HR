@@ -251,8 +251,8 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
           </p>
         ) : null}
 
-        {/* Not part of the net either, and not on the printed payslip (T-0280 S3f). */}
-        <OutsideRunSection facts={slip.facts} heading="h2" className="print:hidden" />
+        {/* Not part of the net either; on paper as in the server's PDF (T-0280 S3f). */}
+        <OutsideRunSection facts={slip.facts} heading="h2" />
 
         {/* Under the net and not part of it: unpaid salaries of earlier months that are handed over with this one. */}
         <EarlierSalaries net={slip.net_amount} earlier={slip.payment?.earlier} />

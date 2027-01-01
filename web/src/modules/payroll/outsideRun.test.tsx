@@ -285,12 +285,12 @@ describe('what is paid outside, beside the run', () => {
     expect(section.getByText('مُسجَّل للعلم ولا يدخل في الصافي. لا يُسجَّل هنا هل دُفع.')).toBeInTheDocument();
   });
 
-  it('the payslip page has it under the net, and not on paper', async () => {
+  it('the payslip page has it under the net, also on paper', async () => {
     const api = await calculated();
     renderScreen(<PayslipPage runId={api.run.id} employeeId={api.person.id} />, { client: api.client, permissions: HR });
     const section = await screen.findByRole('region', { name: 'يُصرف يدويًا خارج المسير' });
-    // The printed payslip of the server does not name it.
-    expect(section).toHaveClass('print:hidden');
+    // As the server's PDF.
+    expect(section).not.toHaveClass('print:hidden');
     expect(within(section).getByText(/500\.00/)).toBeInTheDocument();
     // The bonus the run pays is a line; the other one is not.
     expect(screen.getAllByRole('rowheader', { name: 'مكافأة' })).toHaveLength(1);

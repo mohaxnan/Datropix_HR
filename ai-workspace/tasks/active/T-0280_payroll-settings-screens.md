@@ -82,6 +82,18 @@ target is **B**. An ADR comes before the build. It fixes:
     - q1006-10 (claude-web) Liability report: show `formula_stopped_count` and `formulas_of_today`. The part about loans under the cost of the run page is done, see B1 below.
     - NO_CONTRACT does not lock HR out: read 2027-01-01, `POST /v1/people/employees/{employee_id}/contracts` and the change of a contract do not look at the employee's status, so a
       contract can be added for somebody who left (server; whether the web still shows the button then is not checked). For a non-Saudi it must be a fixed term.
+  - Review of #1010, done on the S4c branch: q1010-1 (text of `loan_installments`), q1010-4 (README), q1010-5 (parts compared by code), q1010-6 (test of `formulas_of_today`).
+- **S4c — server, 2027-01-02: loan policy and types of loan per legal entity (branch `task/T-0280-s4c-loan-policy-entity`, migration 0137).**
+  - Was there since T-0279 S4 / S5: the wage basis, one active loan, types with a switch and payout ways, `version` and STALE_VERSION on a type; all for the whole company. New: 25 wages
+    (was 24), the values per legal entity, their reading by requests, the picker's list, the rights per entity.
+  - **Open loans:** nothing of a loan that was asked for changes, waiting for approval or running: amount, schedule, payout way.
+  - **He moves to another entity:** his loans keep their terms; the next request reads the new entity. The ways a loan that is not paid yet can be changed to are those of his entity now.
+    His open loans count for "one active loan" wherever they were asked for.
+  - An entity states 1 to 25 wages; "no limit" is only the company's (0), and an entity that states nothing follows it.
+  - `loans.advance_enabled`, amounts, installments, service, probation and the consent stay the company's.
+  - s4c-1 (claude-web) Picker of the legal entity, the three values and the types table per entity, list up to 25 (`loanPolicy.ts` has 24). The request form
+    sends the chosen `employee_id` to `GET /v1/loan-types`, not his entity: a team leader gets 403 for the entity. `loan_count` is null for a manager of one entity.
+  - s4c-2 (claude-db) 0137 signed, sha256 in `backend/migrations/AREA.md`. (claude-security) Read the right per entity: `loans.loan.manage` with scope LEGAL_ENTITY now changes that entity's loan settings.
   - s4a-2 **Agreement of Art. 86.** There is no place to record per employee, with its date, that commissions stay out of the award. Until there is one a monthly
     commission counts. It always counts in the leave balance.
   - s4a-3 **Money of one month** (a commission or another addition entered in a run) is not in the wage: the law check found no method for basic plus commission (LAWYER).
@@ -425,7 +437,7 @@ Open rows of S3a:
 | s3a-2 | claude-backend | The approver does not see that a formula changed since the last run |
 | s3a-3 | claude-backend | The printed payslip does not show the rule of a line |
 | s3a-4 | claude-backend | The salary page shows the amount entered for an allowance, not what its formula gives |
-| s3a-5 | claude-backend | Effect of a switch per pay group and of the other payment ways; then they are offered |
+| s3a-5 | done | Payment ways in S3f; the switch of an entered addition or deduction per pay group in S5, printed papers (s3e-3) |
 | s3a-6 | claude-backend | Base and frame of attendance items: built in S3d; overtime is open |
 | s3a-7 | done | Random codes, see above |
 | s3a-8 | claude-backend | Real values for `VACATION_DAYS` and `DAYS_TYPE` in a run (days of leave in the month, leave that is paid ahead), then offer them: rules with leave days are wanted. Decide which leave types count, and how such a day goes with `WORKING_DAYS`, which counts it too |
@@ -483,21 +495,21 @@ restore drill, and q1014-10 with the state after the merges. No real server; the
 |---|---|---|
 | s3f-1 | done (S3i) | Payment card on the form of an addition (`payment_way`, `default_payment_way`, offered ways from the answer); the choice in the entry dialog, from `GET /v1/payroll/entry-names?pay_group_id=`; what is outside the run on the run page and the payslip; column OUTSIDE_RUN; names of the codes `ADD_READY_…`; the mocks |
 | s3f-2 | claude-backend | Expense claim and business trip as ready additions: they wait for the parts their amounts come from, and are not shown |
-| s3f-3 | claude-backend | The printed payslip and the printed summary do not name amounts outside the run |
+| s3f-3 | done in S5 | The printed payslip and the printed summary show amounts outside the run apart, outside every sum, as "on record, to be paid by hand" |
 | s3f-4 | later | No record that an amount outside the run was handed over, for now: the amount alone is recorded |
 | q1017-1 | done | An addition of the company whose English name a ready one has too comes first: in the file, typed by hand and in the list of items. Also one that is off or joined, as with the Arabic name (a file saved before is known again). Only for the ready ones of S3f: the older types were always found first |
 | q1017-2 | done | A code that somebody has outside the run is no item that nobody has |
 | q1017-3 | done | `outside_run_left_out` in the columns and the summary: the part of `outside_run_total` / `outside_run` of the people the run leaves out. No warning for a court hold: the field says that these amounts are outside the run |
 | q1017-4 | done | An ALREADY_SAVED row shows the way of the entry the run holds |
-| q1017-5 | claude-backend | The sum outside the run in the facts of the approval request (`outside_run_people`, `outside_run_total`): with the printed papers (S5) |
+| q1017-5 | done in S5 | `outside_run_people` and `outside_run_total` in the facts of the approval request, sent when there are some; of everybody, also left-out people, so the total means the same as in the run |
 
-**S3i, variable pay, web (claude-web, 2027-01-02, branch `task/T-0280-s3i-variable-pay-web`, on top of #1018, the S3e web branch and the S3f server branch).**
+**S3i, variable pay, web (claude-web, 2027-01-02, branch `task/T-0280-s3i-variable-pay-web`, on top of the S3e web branch, S3f (#1017) and the printed papers of S5 (#1023)).**
 
 - One card for the ways something is paid, for loan types and additions (`WaysFields`). On an addition: for the company or a pay group, ways from the answer, one default.
 - Where an addition is entered (run page, one or many people, a cell, the file of the employee) the way is asked only when the item has both, the default first. One way outside is said, not asked. A way the item lost meanwhile is refused at the choice, and the ways are read again. An entry keeps its way, also when the item lost it, and can be moved while the run is open.
 - The Excel file of entries has no column for it: each row says the way it takes, and the sum says how much of it is outside.
-- What is outside the run: a column of its own in the table (also in the file of the table), a line beside the figures of the run and of the report, a part under the net in the drawers and on the payslip page (not on paper, as the server's PDF), a mark in every list of entries, and in the history. It is in no other figure, and nothing says that it was paid.
-- Who approves the run sees it in the request itself (facts `outside_run_people`, `outside_run_total`), with or without the right to open the run; on the run page the sum also stays when the amounts of the table cannot be read (q1017-5). The server sends the two facts from `task/T-0280-s5-run-print-server`.
+- What is outside the run: a column of its own in the table (also in the file of the table), a line beside the figures of the run and of the report, a part under the net in the drawers and on the payslip page (also on paper, as the server's PDF of S5), a mark in every list of entries, and in the history. It is in no other figure, and nothing says that it was paid.
+- Who approves the run sees it in the request itself (facts `outside_run_people`, `outside_run_total`), with or without the right to open the run; on the run page the sum also stays when the amounts of the table cannot be read (q1017-5). The server sends the two facts from #1023, so this part is merged after it.
 - Of the sum outside the run, what belongs to people who are left out is said beside it: leaving out does not hold it back.
 - The drawer of an item leaves out what is outside, and says when the person has the same item outside too.
 - Nothing is said of insurance or end of service.
@@ -548,7 +560,7 @@ Checked against the mock only, no real server.
 | s3c-1, claude-web | Show `ready_description_*` while `description` is null; open the description of housing (its `version` is the one of its setting, so read both again after a save); the web has its own words for BASIC, HOUSING and TRANSPORT in `payroll:line.*`, and a payslip on the screen with `facts.words` below 2 keeps the old ones; the mocks. **Built 2027-01-02, branch `task/T-0280-s3c-web`** |
 | s3c-2, claude-backend, later | The employee summary (`reports/src/person_summary.rs`) and the letters have their own words for basic and housing |
 | q1009-1, deploy | 0134 locks `payroll_item_settings` and then `payroll_allowances`, the app the other way round: run it at a quiet time; a deadlock rolls the migration back whole, run it again |
-| q1009-2, claude-backend, later | Run columns and reports of a locked month take today's word for basic and housing, its PDF the old one. Same amounts. Looked at 2027-01-02: the web alone cannot do it. Only loaded payslips carry `facts.words`; `/columns`, `/summary`, the report rows and the lines of a correction do not, so one page would use two names. The server has to send the names by the words of the month; the web then takes them before its own |
+| q1009-2 | done in S5, server | `/columns`, `/summary`, the report rows and the lines of a correction send the names of that month's payslips (`facts.words`). The web can take the names of the server before its own |
 | q1009-3, claude-web, with s3c-1 | Say clearly that commission is off and where to switch it on when NAME_STOPPED comes back. **Built with s3c-1**, in the form of a monthly allowance, for every allowance that is off |
 | q1009-4, q1009-5, small | The name comparison in SQL folds fewer characters than `allowance_key`; a company that deletes its own «عمولة» finds the ready one off |
 
@@ -635,7 +647,45 @@ Missing on the page, and why:
 later fix in `itemValue.ts` only the tests of `paySettings` and `formula` ran again: all passed. Type check, lint, i18n tests, build and bundle budget passed. Against the mock only, no real server.
 Pictures (both languages, phone width) are with claude-orch, not in this repo.
 
+**S5, run table, server part (claude-backend, 2027-01-02, branch `task/T-0280-s5-run-table-server`, on #1019 and S3d, migration 0141).**
+
+| Part | State |
+|---|---|
+| Notes | read by who reads the run, written by who edits its amounts while the run is open; count per person in `/columns`; never on a payslip, a notice or in the audit log |
+| Bank | `with_bank` of the payslip list: code and name, no number; only with the company-wide right on employee files |
+| Summary of some people | filters of department, work place, job title, nationality, payment, employment kind; the month before is filtered alike; 403 with a filter for somebody who is only a party to the approval |
+| Names of the month | q1009-2, see its row |
+
+| Row | For | What |
+|---|---|---|
+| s5-1 | claude-db | Sign-off of 0141 |
+| s5-2 | claude-security | Read the bank field (shown by the rule of the masked number, not audited) and the 403 of the filtered summary |
+| s5-3 | known | The filters read the record of today, as the table does: in an old month somebody counts in the department he is in now |
+| q1019-4 | claude-backend, later | "Not in your scope" and "unknown" as one answer: `require_on_employee` stands in about seven crates with over 80 callers and documents its order, so it is a slice of its own |
+
+
+**S5, printed papers, and the switch per pay group (claude-backend, 2027-01-02, branch `task/T-0280-s5-run-print-server`, on the run table server and S3f).** No migration.
+
+| Part | State |
+|---|---|
+| s3f-3 | payslip PDF: a box under the net; summary PDF: a section after the items, with the part of left-out people. Nothing is added to the net or to "amount paid out", and no word says that it was paid |
+| q1017-5 | see its row; `outside_run_items` in the summary answer is new (the PDF needs the items) |
+| PDF of the table | `POST …/table/pdf`, same body, rights, refusals and audit as the Excel file. A4 landscape, right to left in Arabic, headings on every page; further columns in further parts with the employee and the total again |
+| Notes as files | `GET …/notes/xlsx` and `…/notes/pdf`: number, name, note, writer, time, last change |
+| s3a-5, s3e-3 | a pay group switches an entered addition or deduction on or off over the company, or follows it. Offered names, typed names, codes and the file follow. 409 `stopped` IN_OPEN_RUN while an open run that the switch reaches has an amount |
+
+Small choices: the files of the table and of the notes need the right to see the run, as the Excel file of the table always did (not the right of the bank file); the company's switch no longer looks at
+open runs of groups that state their own; an allowance has no switch per group, because it stands on the salaries of people.
+Fixed on the way: the Excel file of the table failed for more than about 1,600 people, because its audit entry was longer than an audit value may be; the ids go into rows of 500 now.
+
+Checks: written without a build; the results follow here.
+
+| Row | For | What |
+|---|---|---|
+| s5p-1 | claude-web | Table menu: PDF beside Excel; notes: PDF and Excel; refusals TOO_MANY_TO_PRINT, TOO_MANY, BUSY; the group's switch in the forms of additions and deductions (`may_switch` says it) |
+
 ## Log
+- 2027-01-02 claude-backend: S5 run table server written with tests (draft PR); see its section for what was run.
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
 - 2026-12-29 claude-research + claude-orch: S0 done. The law check found a missing legal floor in our end-of-service rules (S4, T-0116 law-280-1).
 - 2026-12-30 claude-web: S1 web part built: settings menu, group cards, the four parts of a group, several employees placed at once, today's payroll settings pages under the new menu. Old addresses work. PR to main, waits for review.

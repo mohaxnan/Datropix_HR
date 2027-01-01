@@ -319,7 +319,7 @@ async fn left_out(w: &World, run: Uuid) -> (Vec<(PayrollExclusionReason, Vec<Uui
 }
 
 async fn summary_left_out(w: &World, run: Uuid) -> i64 {
-    payroll::summary::summary(&w.module, &caller(&w.hr), run)
+    payroll::summary::summary(&w.module, &caller(&w.hr), run, &Default::default())
         .await
         .unwrap()
         .counts

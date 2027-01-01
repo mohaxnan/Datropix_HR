@@ -14,6 +14,8 @@
 //! - [`runs`] — the monthly run per legal entity: DRAFT → CALCULATED → REVIEWED (sent to the
 //!   approvals engine, request type `payroll_run`) → APPROVED (a human decision, applied by the job
 //!   in [`decision`]) → LOCKED (a manual human click). One-off entries live on the run;
+//! - [`run_notes`] — notes of the payroll team on a person in a run (T-0280 S5);
+//! - [`run_people`] — which people of a run its summary is about (T-0280 S5);
 //! - [`entry_files`] — who may attach, open and remove the files of an entry (T-0111 F3);
 //! - [`entry_history`] — who added, changed or deleted the entries of a person, and why, from the log (T-0278);
 //! - [`company_names`] — the company's own entry names: rename, stop, use again, legal basis (T-0170);
@@ -83,6 +85,7 @@ pub mod entry_files;
 pub mod entry_history;
 pub mod entry_import;
 pub mod entry_names;
+mod entry_switches;
 pub mod entry_ways;
 pub mod exclusions;
 pub mod formula;
@@ -115,12 +118,16 @@ pub mod payments;
 pub mod payslip_files;
 pub mod payslip_pdf;
 pub mod payslips;
+mod print_table;
 pub mod receipts;
 pub mod reopen;
 pub mod reporting;
 pub mod run_attendance;
 pub mod run_delete;
+pub mod run_note_files;
+pub mod run_notes;
 pub mod run_operations;
+pub mod run_people;
 pub mod run_table;
 pub mod runs;
 pub mod salary;

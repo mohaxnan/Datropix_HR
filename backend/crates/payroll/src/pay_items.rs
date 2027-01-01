@@ -370,8 +370,15 @@ pub async fn create(
                 return Err(name_taken());
             }
             let by = caller.principal.membership_id;
-            let (code, _, _) =
-                entry_names::remember(&mut tx, kind, &name_ar, name_en.as_deref(), by).await?;
+            let (code, _, _) = entry_names::remember(
+                &mut tx,
+                kind,
+                &name_ar,
+                name_en.as_deref(),
+                by,
+                &Default::default(),
+            )
+            .await?;
             sqlx::query(
                 "UPDATE payroll_entry_names SET description = $3, legal_basis = $4, legal_basis_note = $5 \
                  WHERE tenant_id = $1 AND code = $2",
@@ -427,7 +434,7 @@ pub(crate) async fn update_in(
     }
     let wanted = Wanted::of(&before, patch)?;
     if wanted.stopped && before.stopped_at.is_none() {
-        refuse_in_open_run(&before)?;
+        refuse_in_open_run(tx, &before, None).await?;
         refuse_in_formula(tx, &before, "stopped").await?;
     }
     let ready_type = before.source == PayItemSource::Ready && kind != PayItemKind::Allowance;
@@ -637,8 +644,14 @@ impl Wanted {
     }
 }
 
-fn refuse_in_open_run(item: &PayItem) -> Result<(), AppError> {
-    if item.open_runs.is_empty() {
+/// 409 [`IN_OPEN_RUN`] while an open run that the switch of the company, or of one pay group, reaches has an amount of the item.
+pub(crate) async fn refuse_in_open_run(
+    tx: &mut TenantTx,
+    item: &PayItem,
+    pay_group_id: Option<Uuid>,
+) -> Result<(), AppError> {
+    let reached = crate::entry_switches::reached(tx, item, pay_group_id).await?;
+    if reached.is_empty() {
         return Ok(());
     }
     let mut error = conflict(
@@ -649,6 +662,7 @@ fn refuse_in_open_run(item: &PayItem) -> Result<(), AppError> {
     error.details.extend(
         item.open_runs
             .iter()
+            .filter(|run| reached.contains(&run.run_id))
             .map(|run| field_error(format!("open_run:{}", run.run_id), &run.month)),
     );
     Err(error)

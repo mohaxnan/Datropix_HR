@@ -35,6 +35,7 @@ use crate::company_names::{self, EntryLegalWarning};
 use crate::deduction_limit::{self, Consents, PayslipDeductionLimit, hold_differences};
 use crate::entry_files::{ENTRY_OWNER_TYPE, count_files};
 use crate::entry_names::{self, EntryItem, KnownName};
+use crate::entry_switches::EntrySwitches;
 use crate::entry_ways::{EntryPaymentWay, OutsideRunAmount, Ways};
 use crate::gosi::{GosiRegime, terms_on};
 use crate::group_rights::{GroupRight, groups_with, on_run};
@@ -921,7 +922,8 @@ pub async fn add_entry_from(
     if paid.is_empty() {
         return Err(invalid("employee_id", "NOT_IN_RUN"));
     }
-    let item = stored_item(&mut tx, caller, input.kind, item).await?;
+    let switches = EntrySwitches::read(&mut tx, Some(run.pay_group_id)).await?;
+    let item = stored_item(&mut tx, caller, input.kind, item, &switches).await?;
     // Under the run's row lock, which a change of the setting takes too.
     let ways = Ways::read(&mut tx, Some(run.pay_group_id)).await?;
     let way = ways.choose(input.kind, &item.0, input.payment_way)?;
@@ -1092,7 +1094,8 @@ pub async fn add_entries(
     if !refused.is_empty() {
         return Err(AppError::validation(refused));
     }
-    let item = stored_item(&mut tx, caller, input.kind, item).await?;
+    let switches = EntrySwitches::read(&mut tx, Some(run.pay_group_id)).await?;
+    let item = stored_item(&mut tx, caller, input.kind, item, &switches).await?;
     let ways = Ways::read(&mut tx, Some(run.pay_group_id)).await?;
     let way = ways.choose(input.kind, &item.0, input.payment_way)?;
     let item = (&item, way);
@@ -1157,6 +1160,7 @@ pub(crate) async fn stored_item(
     caller: &Caller<'_>,
     kind: EntryKind,
     item: EntryItem,
+    switches: &EntrySwitches,
 ) -> Result<StoredItem, AppError> {
     Ok(match item {
         EntryItem::Name { name_ar, name_en } => {
@@ -1166,18 +1170,19 @@ pub(crate) async fn stored_item(
                 &name_ar,
                 name_en.as_deref(),
                 caller.principal.membership_id,
+                switches,
             )
             .await?;
             (code, Some(name_ar), name_en)
         }
         EntryItem::Code(code) if entry_names::is_remembered(&code) => {
-            let (code, name_ar, name_en) = entry_names::find(tx, kind, &code)
+            let (code, name_ar, name_en) = entry_names::find(tx, kind, &code, switches)
                 .await?
                 .ok_or_else(|| invalid("code", "NOT_FOUND"))?;
             (code, Some(name_ar), name_en)
         }
         EntryItem::Code(code) => {
-            entry_names::refuse_stopped_type(tx, kind, &code).await?;
+            entry_names::refuse_stopped_type(tx, kind, &code, switches).await?;
             (code, None, None)
         }
     })
@@ -1609,7 +1614,10 @@ pub async fn update_entry_from(
         }
         // So does one of a ready type the company switched off (T-0280 S2).
         EntryItem::Code(code) if code == stored.code => (code, None, None),
-        item => stored_item(&mut tx, caller, stored.kind, item).await?,
+        item => {
+            let switches = EntrySwitches::read(&mut tx, Some(run.pay_group_id)).await?;
+            stored_item(&mut tx, caller, stored.kind, item, &switches).await?
+        }
     };
     let way = wanted.payment_way.unwrap_or_default();
     if code != stored.code || way != stored.payment_way {
@@ -2905,10 +2913,19 @@ async fn review_once(
         facts["earlier_salary_total"] = json!(earlier.amount);
     }
     // Somebody is deducted more than half of his wage, with a court decision: the approver is told (s538-1).
-    let (above, above_total) = crate::sending::above_half_of_run(&mut tx, run_id).await?;
+    let payslips = crate::payslips::payslips_of(&mut tx, run_id, None).await?;
+    let (above, above_total) = crate::sending::above_half_of_run(&payslips);
     if above > 0 {
         facts["above_half_count"] = json!(above);
         facts["above_half_total"] = json!(above_total);
+    }
+    // Additions to pay by hand outside the run are in none of the totals above (T-0280, q1017-5): the approver is told, also of
+    // those of people the run leaves out, as `RunColumns::outside_run_total`.
+    let outside = payslips.iter().map(crate::columns::outside_run_of);
+    let outside: Vec<i64> = outside.filter(|amount| *amount > 0).collect();
+    if !outside.is_empty() {
+        facts["outside_run_people"] = json!(outside.len());
+        facts["outside_run_total"] = json!(outside.iter().sum::<i64>());
     }
     let engine = &module.attendance.approvals;
     let request = SubmitInput {

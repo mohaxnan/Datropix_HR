@@ -2242,3 +2242,13 @@
 - 2027-01-02 T-0280 S3f payment way of additions (branch `task/T-0280-s3f-variable-pay`, migration 0138, on #1013). Lessons: (1) "counts nowhere" is one place: `runs::months_of` leaves the entry
   out before anything is calculated, and the run and the corrections both read it there. (2) A ready name that arrives later can be a company's own name already: the own one wins and the ready one
   is not offered. (3) A script that inserts a field after a type name also hits function signatures: look at the diff before the format. NEXT: web part, row s3f-1.
+- 2027-01-02 T-0280 S4c loan policy and types per legal entity (branch `task/T-0280-s4c-loan-policy-entity`, migration 0137). Lessons: (1) "wider than himself" is not a right on an
+  entity: ask `Grants::covers(Target::LegalEntity(id))`, and for a request take the employee and check the right on him. (2) A number that counts the whole company needs the company's right,
+  also in an answer about one entity. (3) `FOR KEY SHARE OF t` with a LEFT JOIN locks t only and can read the joined row as it was before the wait: lock first, read in a second statement.
+- 2027-01-02 T-0280 S5 run table server (branch `task/T-0280-s5-run-table-server`, migration 0141). Lessons: (1) a filter on totals can show one person's pay: ask who may see
+  the parts, not only who may see the sum. (2) Whether an item is fixed pay is judged over the whole run, so read the groups before filtering. (3) A list of names beside payslips
+  takes the words of those payslips. (4) The matrix test stops at its first wrong row: after a fix, later rows are unproven until it runs again. (5) The first loan makes its loan
+  type by trigger (0130): a seed that adds one makes two.
+- 2027-01-02 T-0280 S5 printed papers and the switch per pay group (branch `task/T-0280-s5-run-print-server`, no migration). Lessons: (1) an English name of a company item can be the name of a later
+  ready type too; only the types that came later give way, the old ones were always found first, and turning that round would save a file twice. (2) A list of ids in an audit entry needs parts of 500.
+  (3) A switch with two levels changes every place that reads `stopped_at` of a name: offered, typed, chosen, file, and who blocks the switch. NEXT: web row s5p-1.

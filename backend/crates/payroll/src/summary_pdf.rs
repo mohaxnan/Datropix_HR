@@ -53,7 +53,7 @@ pub async fn pdf(
         .find(|(id, _, _)| *id == run.legal_entity_id)
         .map(|(_, ar, en)| (ar, en))
         .ok_or_else(AppError::internal)?;
-    let summary = build(&mut tx, run.clone(), false).await?;
+    let summary = build(&mut tx, run.clone(), false, &Default::default()).await?;
     let left_out = crate::exclusions::counts_by_reason(&mut tx, run_id).await?;
     tx.commit().await?;
     // No connection is held while it is typeset, and only a file that was made is audited (T-0156).
@@ -278,6 +278,7 @@ impl Paper<'_> {
                 ])).collect::<Vec<_>>(),
             }),
         ];
+        sections.extend(outside_section(s, ar));
         let head =
             |first: &str, first_en: &str| [pick(ar, first, first_en), people.clone(), net.clone()];
         sections.push(section(
@@ -362,6 +363,48 @@ impl Paper<'_> {
         }
         sections
     }
+}
+
+/// What was recorded in the run and is to be paid by hand outside it (T-0280, s3f-3), after the items and in none of the
+/// totals; `None` when there is none. Nothing says that it was handed over.
+fn outside_section(summary: &RunSummary, ar: bool) -> Option<Value> {
+    let total = summary.outside_run.filter(|sum| sum.halalas() > 0)?;
+    let mut rows: Vec<Value> = summary
+        .outside_run_items
+        .iter()
+        .map(|item| {
+            json!([
+                if ar { &item.name_ar } else { &item.name_en },
+                item.employee_count.to_string(),
+                money(item.amount),
+            ])
+        })
+        .collect();
+    let mut sum = |label: String, amount: Money| rows.push(json!([label, "", money(amount)]));
+    sum(pick(ar, "المجموع", "Total"), total);
+    if let Some(left_out) = summary.outside_run_left_out.filter(|sum| sum.halalas() > 0) {
+        sum(
+            pick(
+                ar,
+                "منها لموظفين لا يصرف لهم المسير",
+                "Of it, for people the run leaves out",
+            ),
+            left_out,
+        );
+    }
+    Some(section(
+        pick(
+            ar,
+            "إضافات مسجلة تُصرف يدويًا خارج المسير، وليست ضمن أي مجموع في هذا الملخص",
+            "Additions on record, to be paid by hand outside the run; in no total of this summary",
+        ),
+        [
+            pick(ar, "البند", "Item"),
+            pick(ar, "الموظفون", "People"),
+            pick(ar, "المبلغ", "Amount"),
+        ],
+        rows,
+    ))
 }
 
 fn totals_section(totals: &RunGroupTotals, ar: bool) -> Value {
@@ -481,6 +524,7 @@ mod tests {
             in_run: Some(totals(1_000_000, 100_000)),
             net_plus_employer: Some(halalas(1_020_000)),
             outside_run: Some(halalas(0)),
+            outside_run_items: Vec::new(),
             outside_run_left_out: Some(halalas(0)),
             by_item: vec![
                 item(
@@ -630,6 +674,44 @@ mod tests {
             PayslipLanguage::En,
         );
         assert_eq!(locked["banner"], "");
+    }
+
+    /// s3f-3: after the items, in none of the totals, and no word that somebody was paid.
+    #[test]
+    fn what_is_paid_outside_the_run_stands_apart() {
+        let mut found = summary(false);
+        found.outside_run = Some(halalas(70_001));
+        found.outside_run_items = vec![crate::columns::RunOutsideItem {
+            code: "BONUS".to_owned(),
+            name_ar: "مكافأة".to_owned(),
+            name_en: "Bonus".to_owned(),
+            amount: halalas(70_001),
+            employee_count: 2,
+        }];
+        let run = run(RunStatus::Locked, false);
+        let paper = inputs(&run, &found, PayslipLanguage::En);
+        let outside = &paper["sections"][2];
+        assert_eq!(
+            outside["title"],
+            "Additions on record, to be paid by hand outside the run; in no total of this summary"
+        );
+        let amount = "\u{2066}700.01\u{2069}";
+        assert_eq!(
+            outside["rows"],
+            json!([["Bonus", "2", amount], ["Total", "", amount]])
+        );
+        // Nothing else of the paper changes.
+        let mut others = paper["sections"].as_array().unwrap().clone();
+        others.remove(2);
+        let without = inputs(&run, &summary(false), PayslipLanguage::En);
+        assert_eq!(json!(others), without["sections"]);
+
+        found.outside_run_left_out = Some(halalas(1));
+        let paper = inputs(&run, &found, PayslipLanguage::Ar);
+        let rows = paper["sections"][2]["rows"].as_array().unwrap();
+        assert_eq!(rows[2][0], "منها لموظفين لا يصرف لهم المسير");
+        assert_eq!(rows[2][2], "\u{2066}0.01\u{2069}");
+        assert!(documents::render_pdf(LAYOUT, &paper).is_ok());
     }
 
     #[test]
