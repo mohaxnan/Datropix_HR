@@ -474,10 +474,10 @@ the other payroll test files and not the web. No real server.
 | s3d-1 | done | Penalties: claude-orch decided 2027-01-02: a base per company and pay group, start value BASIC, no switch. Built in S3h |
 | s3d-2 | claude-web | Deductions tab on `/v1/payroll/attendance-items`; `payroll.missing_punch_deduction` takes DAY_RATE; the answer NOT_WORKED on the month sheet (reason required); words for the line MISSING_PUNCH and the unpaid reason MISSING_PUNCH (`payrollTypes.ts`, `payrollModel.ts`, `lineSource.ts`, `run/allItems.ts`); mocks |
 | s3d-3 | claude-backend | The board offers no NOT_WORKED action: its APPLY asks for no reason. It shows the case as APPLIED, and UNDO works |
-| s3d-4 | claude-backend | The attendance sheet does not know pay groups. Minutes taken for a group alone would open no difference after the lock, so a group can switch lateness, early leave and short hours only OFF or follow the company (`may_switch_on`, NOT_OFFERED; review of #1013, B1). Next: the sheet reads the group's switches, then a group may switch on |
-| q1013-1 | claude-backend | With s3d-4: the opposite case (company on, group off) and a missing punch of a group on sheet, board and preview |
-| q1013-2 | claude-backend | With live attendance early leave, short hours and a missing punch show as enabled though nothing is taken: say so in the answer |
-| q1013-3 | claude-backend | A base that cannot be worked out is kept as 0: keep "not known" and report a later difference as not priced |
+| s3d-4 | done | The sheet reads the group's switches, and a group may switch minutes on. Built in S3i |
+| q1013-1 | done | The opposite case and a missing punch of a group on sheet, board and preview. Built in S3i |
+| q1013-2 | done | `has_effect` in the answer. Built in S3i |
+| q1013-3 | done | `ItemBase.problem`; a later difference of it is not priced. Built in S3i |
 | s3d-5 | claude-backend | Early leave, short hours and a missing punch are never taken from live attendance |
 
 **S3h, what overtime and a penalty are priced from, server (claude-backend, 2027-01-02, branch `task/T-0280-s3h-overtime-base`, on top of #1013).** Migration 0139. Step 3 of the S3d order and s3d-1.
@@ -490,6 +490,15 @@ the other payroll test files and not the web. No real server.
 | s3h-1 | lawyer | On which wage are the caps of penalties measured (one violation: 5 days' wage; one month: 5 days' wage)? Built: days of one violation are counted in days of the chosen base, the month is capped at 5 days of the BASIC salary (the strictest reading), so with the full wage as base a part may wait for the next month |
 | s3h-2 | lawyer | Where the company divides the overtime hour by the contract's day (9.6 h), the built-in full wage pays less than with a day of 8 hours. Left as it was (T-0218); every other base has the floor of 8 hours |
 | s3h-3 | claude-web | Rows OVERTIME (`kind` ADDITION) and DISCIPLINARY_DEDUCTION on the tabs; `raised_to` on an overtime line; words for the warning PENALTY_BASE_NOT_WORKED_OUT |
+
+**S3i, the attendance sheet knows the pay group's switches, server (claude-backend, 2027-01-02, branch `task/T-0280-s3i-sheet-group-switches`, on top of #1020).** Migration 0140. Rows s3d-4, q1013-1, q1013-2, q1013-3.
+- Sheet, board, differences and the preview of a short absence count minutes and missing punches by the company's policy with the pay group's over it. A confirmation keeps both, so a group's change reaches a confirmed month only when its sheet is opened again.
+- A group may switch lateness, early leave and short hours on over the company.
+- Months confirmed before 0140 are paid as before: no calculated or locked run changes.
+
+| Row | For | What |
+|---|---|---|
+| s3i-1 | claude-web | `may_switch_on` is true for every switch of a group; the sentence on confirmed months changes (a confirmed month keeps the group's switch of that time); `has_effect: false` is said beside the switch; `ItemBase.problem` |
 
 **S3b, web part (claude-web, 2027-01-01, branch `task/T-0280-s3b-allowances-web`, on top of #1007).**
 

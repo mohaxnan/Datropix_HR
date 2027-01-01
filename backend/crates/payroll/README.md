@@ -426,9 +426,14 @@ way HOUSING is worked out is set here (next section).
 - **Kept.** Formulas in `payroll_runs.item_rules`, the result per person in `facts.attendance.rates.bases`: later attendance differences, corrections that start from what was paid and the
   review of sick days read it there. A second correction of a month whose wage was read anew does not know the base: WAGE_UNKNOWN, start from the data.
 - Below zero or a division by zero: FORMULA_STOPPED, only for who has such a line.
-- **Switches** (`src/item_switches.rs`): absence for the company and a group; lateness, early leave, short hours (a group only OFF, `may_switch_on`) and a missing punch for a group, over the company settings (`setting_key`), which stay the company's
-  switch and are frozen in a confirmed sheet. Off: the facts stay on sheet and payslip, no line. `payroll_runs.item_switches` and `facts.attendance.rates.switches` keep what was stated. The sheet itself
-  does not know pay groups: it shows and compares minutes by the company's policy only.
+- **Switches** (`src/item_switches.rs`): absence for the company and a group; lateness, early leave, short hours and a missing punch for a group, over the company settings (`setting_key`), which stay the company's
+  switch and are frozen in a confirmed sheet. Off: the facts stay on sheet and payslip, no line. `payroll_runs.item_switches` and `facts.attendance.rates.switches` keep what was stated.
+- **The sheet knows them** (T-0280 S3i, migration 0140): `LockedMonths::sheet_switches` gives the attendance sheet what each person's group states, over the company's policy. A confirmation keeps it with
+  the version, so a month is paid, and a later difference priced, by what both stated then; a change reaches it only when the sheet is opened again. A version from before 0140 has none: the company's
+  policy judges its differences, the group's switch of now stands over it in an open run, but minutes it switches ON are not taken there (`Switches::without_minutes_on`).
+- **No effect** (`AttendanceItem.has_effect`): from live attendance only absence and lateness are deducted, without attendance neither. `enabled` alone does not say it.
+- **A base that cannot be worked out** is kept as `ItemBase.problem`, never as a base of 0: a later difference of such a day is not priced (warning ATTENDANCE_DIFFERENCE_NOT_PAID), and a correction that starts from what was
+  paid answers WAGE_UNKNOWN.
 - **Missing punch** (MISSING_PUNCH, one day a case): only a case settled as NOT_WORKED on the attendance sheet, and only where `payroll.missing_punch_deduction` = DAY_RATE or the group says so.
   The minutes of such a day are not taken as well. An open or kept case costs nothing; live attendance knows no such answer.
 - Days taken off by hand (WORK_DAYS_DEDUCTED) keep the full wage. 

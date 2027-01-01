@@ -316,17 +316,13 @@ async fn a_switch_is_offered_only_where_it_works_and_an_approved_month_keeps_it(
                     "NOT_OFFERED",
                 );
             }
-            // The sheet counts minutes by the company's switch: a group takes them only where the company does.
-            let minutes = ["LATE", "EARLY_LEAVE", "SHORT_HOURS"].contains(&code);
-            assert_eq!(now.may_switch_on, offered && !minutes, "{code}");
-            if offered && minutes {
-                refused(
-                    switch(code, scope, true).await,
-                    ErrorCode::ValidationFailed,
-                    "enabled",
-                    "NOT_OFFERED",
-                );
-                assert_eq!(item(&w, code, scope).await.version, 0);
+            assert_eq!(now.may_switch_on, offered, "{code}");
+            // This company pays from live attendance.
+            let from_sheets = ["EARLY_LEAVE", "SHORT_HOURS", "MISSING_PUNCH"].contains(&code);
+            assert_eq!(now.has_effect, !from_sheets, "{code}");
+            if ["LATE", "EARLY_LEAVE", "SHORT_HOURS"].contains(&code) && offered {
+                let on = switch(code, scope, true).await.unwrap();
+                assert!(on.enabled && !on.enabled_inherited);
                 let off = switch(code, scope, false).await.unwrap();
                 assert!(!off.enabled && !off.enabled_inherited);
             }

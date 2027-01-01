@@ -40854,6 +40854,7 @@ components:
         - enabled_inherited
         - may_switch
         - may_switch_on
+        - has_effect
         - setting_key
         - base
         - base_inherited
@@ -40896,18 +40897,21 @@ components:
             punch the company's switch is a company setting: `setting_key`.
         may_switch_on:
           type: boolean
+          description: "`enabled: true` can be sent here as well: wherever `may_switch` is true."
+        has_effect:
+          type: boolean
           description: |-
-            `enabled: true` can be sent here as well. False with `may_switch`: a pay group can only send false, or null to follow the
-            company. So it is for LATE, EARLY_LEAVE and SHORT_HOURS: the attendance sheet counts minutes by the company's switch.
+            False: nothing is taken whatever `enabled` says, because of where attendance is taken from here (the pay group's choice,
+            else the company's). From live attendance only absence and lateness are ever deducted; with no attendance neither. Of the
+            company it says so for the company's own choice: a pay group can have another.
         setting_key:
           type:
             - string
             - "null"
           description: |-
             Only for LATE, EARLY_LEAVE, SHORT_HOURS and MISSING_PUNCH: the key of the company setting that is the company's switch, changed like every
-            setting. A month whose attendance sheet is confirmed keeps the value of that time, unless the pay group states its own.
-            Early leave, short hours and a missing punch are only ever taken from a confirmed or open sheet, never from live
-            attendance.
+            setting. A month whose attendance sheet is confirmed keeps the value of that time, and so it keeps what the pay group stated
+            then: a change of either reaches that month only when its sheet is opened and confirmed again.
         base:
           type: array
           items:
@@ -40951,7 +40955,7 @@ components:
           type:
             - boolean
             - "null"
-          description: "Null or left out: not stated here. NOT_OFFERED where `may_switch` is false, and true where `may_switch_on` is."
+          description: "Null or left out: not stated here. NOT_OFFERED where `may_switch` is false."
         base:
           type:
             - array
@@ -44840,7 +44844,7 @@ components:
           type: object
           description: >-
             ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or MISSING_PUNCH → taken or not, where payroll states it over the policy of the attendance sheet
-            (T-0280). Not sent when it states nothing.
+            (T-0280). Of a sheet that kept what his pay group stated, that. Not sent when it states nothing.
           additionalProperties:
             type: boolean
           propertyNames:
@@ -44857,6 +44861,13 @@ components:
           description: "The base for a full month, in riyals and exact: a whole number, or a fraction such as `10000/3`."
         rule:
           $ref: "#/components/schemas/LineFormula"
+        problem:
+          oneOf:
+            - $ref: "#/components/schemas/FormulaStopReason"
+              description: |-
+                The base could not be worked out for this person: `monthly` is 0 and means nothing. A later change of such a day or hour
+                is not priced. Not sent otherwise.
+            - type: "null"
     UnpricedAttendance:
       type: string
       description: Something attendance counted that changed no pay.

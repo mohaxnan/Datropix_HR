@@ -606,29 +606,17 @@ async fn a_missing_punch_costs_the_day_only_when_it_was_settled_as_not_worked() 
     assert!(settle_it(None).await.is_err(), "a reason is required");
     settle_it(Some(REASON)).await.unwrap();
     assert_eq!(taken().await, Some((Some(1), 20_000)));
-    confirm(&w).await;
-    // The confirmed month keeps the rule of that time; its pay group may state its own.
+    // The pay group wins over the company, while the sheet is open as well.
+    group_states(&w, run, PUNCH, Some(false)).await;
+    assert_eq!(taken().await, None);
+    group_states(&w, run, PUNCH, Some(true)).await;
     choose("NONE").await;
     assert_eq!(taken().await, Some((Some(1), 20_000)));
-    let group = payroll::runs::get(&w.module, &caller(&w.hr), run)
-        .await
-        .unwrap()
-        .pay_group_id;
-    let hr = caller(&w.hr);
-    for (version, enabled, expected) in [
-        (0, Some(false), None),
-        (1, None, Some((Some(1), 20_000))),
-        (2, Some(true), Some((Some(1), 20_000))),
-    ] {
-        let input = payroll::attendance_items::AttendanceItemInput {
-            expected_version: version,
-            enabled,
-            base: None,
-        };
-        payroll::attendance_items::set(&w.module, &hr, &meta(), PUNCH, Some(group), &input)
-            .await
-            .unwrap();
-        assert_eq!(taken().await, expected, "{enabled:?}");
+    confirm(&w).await;
+    // The confirmed month keeps what both stated then.
+    for enabled in [Some(false), None] {
+        group_states(&w, run, PUNCH, enabled).await;
+        assert_eq!(taken().await, Some((Some(1), 20_000)), "{enabled:?}");
     }
     send(&w, run).await.unwrap();
     approve_and_lock(&w, run).await.unwrap();
@@ -647,6 +635,173 @@ async fn a_missing_punch_costs_the_day_only_when_it_was_settled_as_not_worked() 
     let december = run_of(&w, "2026-12").await;
     let back = line(&payslip(&w, december, w.absent).await, DIFFERENCE);
     assert_eq!(back.map(|(_, amount)| amount), Some(20_000));
+    w.db.drop_database().await;
+}
+
+/// What the pay group of `run` states about the item from now on.
+async fn group_states(w: &World, run: Uuid, code: &str, enabled: Option<bool>) {
+    let hr = caller(&w.hr);
+    let group = payroll::runs::get(&w.module, &hr, run)
+        .await
+        .unwrap()
+        .pay_group_id;
+    let items = payroll::attendance_items::list(&w.module, &hr, Some(group))
+        .await
+        .unwrap()
+        .items;
+    let now = items.into_iter().find(|item| item.code == code).unwrap();
+    assert!(now.has_effect, "{code}");
+    let input = payroll::attendance_items::AttendanceItemInput {
+        expected_version: now.version,
+        enabled,
+        base: None,
+    };
+    payroll::attendance_items::set(&w.module, &hr, &meta(), code, Some(group), &input)
+        .await
+        .unwrap();
+}
+
+async fn company_takes_early_leave(w: &World, value: &str) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    set(&mut tx, "payroll.early_leave_deduction", value).await;
+    tx.commit().await.unwrap();
+}
+
+/// E5 left at 16:00 on Tue 3; the punch of 17:00 comes later. How many differences wait then.
+async fn he_left_at_five(w: &World) -> usize {
+    let owner = caller(&w.owner);
+    let input = PunchInput {
+        employee_id: w.late,
+        punched_at: Timestamp::from_datetime(instant(3, 17, 0)),
+        direction: PunchDirection::Out,
+        note: None,
+    };
+    attendance::punches::create(&w.time, &owner, &meta(), &input)
+        .await
+        .unwrap();
+    let filter = DifferenceFilter {
+        legal_entity_id: w.entity,
+        status: SheetDifferenceStatus::Pending,
+        month: None,
+        added_to_month: None,
+    };
+    let page = PageRequest::new(None, None).unwrap();
+    sheet::differences(&w.time, &owner, &filter, &page)
+        .await
+        .unwrap()
+        .items
+        .len()
+}
+
+/// The minutes of Tue 3 that the sheet says are deducted from E5: 40 late, 60 left early.
+async fn deducted_on_the_sheet(w: &World) -> i64 {
+    let filter = ItemFilter {
+        employee_id: Some(w.late),
+        item_type: Some(SheetItemType::Policy),
+        ..ItemFilter::default()
+    };
+    let page = PageRequest::new(None, None).unwrap();
+    let items = sheet::items(&w.time, &caller(&w.owner), w.entity, MONTH, &filter, &page)
+        .await
+        .unwrap()
+        .items;
+    assert_eq!(items.len(), 1);
+    items[0].deducted_minutes
+}
+
+/// T-0280 S3i: the group takes minutes that the company does not take. The confirmed sheet knows it, so a punch corrected after the
+/// lock opens a difference and he is paid back, although the group states something else by then.
+#[tokio::test]
+async fn minutes_only_his_group_takes_are_given_back_when_the_day_is_corrected() {
+    const EARLY: &str = "EARLY_LEAVE";
+    let w = world().await;
+    company_takes_early_leave(&w, "NONE").await;
+    let run = run_of(&w, MONTH).await;
+    assert_eq!(deducted_on_the_sheet(&w).await, 40);
+    let taken = async || {
+        calculate(&w, run).await;
+        line(&payslip(&w, run, w.late).await, EARLY)
+    };
+    assert_eq!(taken().await, None);
+    group_states(&w, run, EARLY, Some(true)).await;
+    assert_eq!(taken().await, Some((Some(60), 2_500)));
+    assert_eq!(deducted_on_the_sheet(&w).await, 100);
+    confirm(&w).await;
+    group_states(&w, run, EARLY, Some(false)).await;
+    assert_eq!(taken().await, Some((Some(60), 2_500)));
+    assert_eq!(deducted_on_the_sheet(&w).await, 100);
+    send(&w, run).await.unwrap();
+    approve_and_lock(&w, run).await.unwrap();
+
+    assert_eq!(he_left_at_five(&w).await, 1);
+    add_difference(&w, w.late).await;
+    let december = run_of(&w, "2026-12").await;
+    let back = line(&payslip(&w, december, w.late).await, DIFFERENCE);
+    assert_eq!(back.map(|(_, amount)| amount), Some(2_500));
+    w.db.drop_database().await;
+}
+
+/// The opposite: the company takes them, his group does not. Nothing is taken, and nothing is given back later.
+#[tokio::test]
+async fn minutes_his_group_does_not_take_open_no_difference() {
+    let w = world().await;
+    let run = run_of(&w, MONTH).await;
+    group_states(&w, run, "EARLY_LEAVE", Some(false)).await;
+    confirm(&w).await;
+    calculate(&w, run).await;
+    let slip = payslip(&w, run, w.late).await;
+    assert_eq!(line(&slip, "EARLY_LEAVE"), None);
+    assert!(line(&slip, "LATE").is_some(), "the company's, as before");
+    send(&w, run).await.unwrap();
+    approve_and_lock(&w, run).await.unwrap();
+    assert_eq!(he_left_at_five(&w).await, 0);
+    w.db.drop_database().await;
+}
+
+/// The upgrade: a month confirmed before 0140 does not know the group. A calculated run and a locked one keep their pay, minutes
+/// the group switches on are not taken, and those it switches off are not taken, as before.
+#[tokio::test]
+async fn a_month_confirmed_before_the_sheet_knew_groups_is_paid_as_before() {
+    let w = world().await;
+    company_takes_early_leave(&w, "NONE").await;
+    let run = run_of(&w, MONTH).await;
+    confirm(&w).await;
+    calculate(&w, run).await;
+    let before = payslip(&w, run, w.late).await;
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    sqlx::query("ALTER TABLE time_sheet_versions DISABLE TRIGGER USER")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let old = sqlx::query("UPDATE time_sheet_versions SET switches = NULL WHERE tenant_id = $1 AND switches IS NOT NULL")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(old.rows_affected(), 1);
+    sqlx::query("ALTER TABLE time_sheet_versions ENABLE TRIGGER USER")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    calculate(&w, run).await;
+    let now = payslip(&w, run, w.late).await;
+    assert_eq!((&now.lines, now.net), (&before.lines, before.net));
+    group_states(&w, run, "EARLY_LEAVE", Some(true)).await;
+    calculate(&w, run).await;
+    assert_eq!(payslip(&w, run, w.late).await.lines, before.lines);
+    group_states(&w, run, "LATE", Some(false)).await;
+    calculate(&w, run).await;
+    let paid = payslip(&w, run, w.late).await;
+    assert_eq!(line(&paid, "LATE"), None);
+    send(&w, run).await.unwrap();
+    approve_and_lock(&w, run).await.unwrap();
+    group_states(&w, run, "LATE", Some(true)).await;
+    assert_eq!(payslip(&w, run, w.late).await, paid);
+    assert_eq!(he_left_at_five(&w).await, 0, "nobody took the hour");
     w.db.drop_database().await;
 }
 

@@ -10500,6 +10500,12 @@ export interface components {
              *     hour of overtime pays less than the hour of the full wage and half the hour of the basic salary.
              */
             formula: components["schemas"]["ItemFormula"];
+            /**
+             * @description False: nothing is taken whatever `enabled` says, because of where attendance is taken from here (the pay group's choice,
+             *     else the company's). From live attendance only absence and lateness are ever deducted; with no attendance neither. Of the
+             *     company it says so for the company's own choice: a pay group can have another.
+             */
+            has_effect: boolean;
             /** @description ADDITION for OVERTIME, DEDUCTION for the others. */
             kind: components["schemas"]["PayItemKind"];
             /**
@@ -10507,10 +10513,7 @@ export interface components {
              *     punch the company's switch is a company setting: `setting_key`.
              */
             may_switch: boolean;
-            /**
-             * @description `enabled: true` can be sent here as well. False with `may_switch`: a pay group can only send false, or null to follow the
-             *     company. So it is for LATE, EARLY_LEAVE and SHORT_HOURS: the attendance sheet counts minutes by the company's switch.
-             */
+            /** @description `enabled: true` can be sent here as well: wherever `may_switch` is true. */
             may_switch_on: boolean;
             name_ar: string;
             name_en: string;
@@ -10521,9 +10524,8 @@ export interface components {
             pay_group_id: string | null;
             /**
              * @description Only for LATE, EARLY_LEAVE, SHORT_HOURS and MISSING_PUNCH: the key of the company setting that is the company's switch, changed like every
-             *     setting. A month whose attendance sheet is confirmed keeps the value of that time, unless the pay group states its own.
-             *     Early leave, short hours and a missing punch are only ever taken from a confirmed or open sheet, never from live
-             *     attendance.
+             *     setting. A month whose attendance sheet is confirmed keeps the value of that time, and so it keeps what the pay group stated
+             *     then: a change of either reaches that month only when its sheet is opened and confirmed again.
              */
             setting_key: string | null;
             /**
@@ -10540,7 +10542,7 @@ export interface components {
         AttendanceItemInput: {
             /** @description At most 60 parts. Null or left out: not stated here, so the base of the company, or the built-in one, is in force. */
             base?: components["schemas"]["FormulaPart"][] | null;
-            /** @description Null or left out: not stated here. NOT_OFFERED where `may_switch` is false, and true where `may_switch_on` is. */
+            /** @description Null or left out: not stated here. NOT_OFFERED where `may_switch` is false. */
             enabled?: boolean | null;
             /**
              * Format: int32
@@ -10581,7 +10583,7 @@ export interface components {
              * @description The part of the hourly basic wage paid on top for overtime, from his overtime policy (T-0237); 5000 = 50 %, also for payslips calculated before policies existed.
              */
             overtime_premium_bp?: number;
-            /** @description ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or MISSING_PUNCH → taken or not, where payroll states it over the policy of the attendance sheet (T-0280). Not sent when it states nothing. */
+            /** @description ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or MISSING_PUNCH → taken or not, where payroll states it over the policy of the attendance sheet (T-0280). Of a sheet that kept what his pay group stated, that. Not sent when it states nothing. */
             switches?: {
                 [key: string]: boolean;
             };
@@ -15833,6 +15835,7 @@ export interface components {
         ItemBase: {
             /** @description The base for a full month, in riyals and exact: a whole number, or a fraction such as `10000/3`. */
             monthly: string;
+            problem?: components["schemas"]["FormulaStopReason"] | null;
             rule: components["schemas"]["LineFormula"];
         };
         /** @description A formula with its rule in words. */
