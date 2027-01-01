@@ -211,7 +211,13 @@
     "notCalculatedTitle": "The run isn't calculated yet",
     "notCalculated": "After calculating, each employee's pay and its items appear here.",
     "emptyDraft": "Change the search.",
-    "totalShown": "Total of those shown ({{n}})"
+    "totalShown": "Total of those shown ({{n}})",
+    "nobody": {
+      "in": "Nobody is in this run",
+      "inSay": "Every employee is left out. Open \"Left out\" to see why.",
+      "out": "Nobody is left out",
+      "outSay": "Every employee is paid in this run."
+    }
   },
   "diff": {
     "NEW": "New this month",
@@ -3189,7 +3195,12 @@
       "withLeftOut_one": "These amounts are for the whole run and include 1 left-out employee who isn't paid.",
       "withLeftOut_other": "These amounts are for the whole run and include {{count}} left-out employees who aren't paid.",
       "newer": "The run was calculated again since you opened this page. Refresh to see all the new figures.",
-      "refresh": "Refresh the figures"
+      "refresh": "Refresh the figures",
+      "beforeAmount": "In the {{month}} run: SAR {{amount}}",
+      "noBefore": "There is no earlier locked run to compare with.",
+      "unknownBefore": "This amount is not known for the {{month}} run.",
+      "showMore": "Show more ({{n}})",
+      "showLess": "Show less"
     },
     "table": {
       "title": "Salary details of all employees",
@@ -3204,7 +3215,8 @@
       "back": "Back to the employee table",
       "ended": "Service ended",
       "ending": "Service is ending",
-      "lastDay": "Last day of service: {{date}}"
+      "lastDay": "Last day of service: {{date}}",
+      "own": "Custom"
     },
     "tabs": {
       "label": "Who the table shows",
@@ -3245,6 +3257,8 @@
       "people_other": "{{count}} employees",
       "total": "Total amount",
       "shown": "Total of those shown",
+      "shownLeftOut_one": "with the calculated amounts of {{count}} left out",
+      "shownLeftOut_other": "with the calculated amounts of {{count}} left out",
       "run": "total of the run",
       "wholeOnly": "Whole run",
       "whole_one": "Whole run, 1 of them left out",
@@ -3709,6 +3723,7 @@
     "nothing": "None",
     "data": "Employee data",
     "more": "More about this month’s pay",
+    "calculatedNet": "Calculated net:",
     "fact": {
       "job": "Job title",
       "hired": "Joining date",
@@ -3754,7 +3769,11 @@
       "hideEmptyHint": "An item nobody has an amount of in this run gets no column.",
       "summary": "Salary summary",
       "reset": "Reset the table",
-      "save": "Save changes"
+      "save": "Save changes",
+      "search": "Search columns",
+      "noColumn": "No column has this name.",
+      "changes_one": "{{count}} change",
+      "changes_other": "{{count}} changes"
     },
     "filter": {
       "title": "Filter the run",
@@ -5091,6 +5110,26 @@
     },
     "insurable": {
       "wage": "The basic salary and the housing allowance, between the lowest and the highest wage of social insurance. For part of a month, by the days employed in it."
+    },
+    "allowance": {
+      "full": "The monthly amount of the item, as on the last paid day of the month.",
+      "ownColumn": "For somebody who joined in the month the allowance stands here as if he had been there from the first day. What he is not paid for the days before joining has a column of its own.",
+      "formula": "The amount is what the formula of this item gives for each employee."
+    },
+    "total": {
+      "allowances": "All monthly allowances together, after what is taken off for the days before joining.",
+      "additions": "Everything paid on top of the salary and the allowances in this run, overtime included.",
+      "payouts": "Loans paid out with the salary are part of this total.",
+      "deductions": "Everything taken off in this run, loan installments and the employee's social insurance share included.",
+      "gross": "Salary, allowances and additions, before any deduction."
+    },
+    "overtime": {
+      "pay": "The pay of the overtime hours counted in this run."
+    },
+    "insurance": {
+      "employer": "What the company pays to social insurance for the employee. It is not taken from his pay.",
+      "employee": "The employee's social insurance share. It is taken from his pay.",
+      "both": "The employee's share and the company's share together."
     }
   },
   "formula": {
