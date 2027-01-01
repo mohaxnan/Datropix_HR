@@ -44,6 +44,7 @@ use crate::loans::{
 };
 use crate::policy::{share_bp, stage_from};
 use crate::schedule::Planned;
+use crate::types::LoanTypeRef;
 use crate::{APPROVAL_TYPE_CODE, LOAN_READ, Loans, conflict, query_failed};
 
 /// 409 detail code, field `consent`.

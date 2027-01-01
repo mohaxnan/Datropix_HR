@@ -4,6 +4,7 @@
 
 use super::*;
 use kernel::AppError;
+use kernel::PageRequest;
 use loans::types::{
     self, LoanPayoutWay, LoanType, LoanTypeInput, LoanTypeList, LoanTypePatch, LoanTypeRef,
 };
@@ -65,14 +66,16 @@ async fn ask(w: &World, wanted: &LoanInput) -> Result<Loan, AppError> {
 
 async fn set(w: &World, key: &str, value_type: &str, value: serde_json::Value) {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    sqlx::query("INSERT INTO tenant_settings (tenant_id, key, value_type, value) VALUES ($1, $2, $3, $4)")
-        .bind(w.tenant.tenant_id.as_uuid())
-        .bind(key)
-        .bind(value_type)
-        .bind(value)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO tenant_settings (tenant_id, key, value_type, value) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(key)
+    .bind(value_type)
+    .bind(value)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
 }
 
@@ -150,7 +153,9 @@ async fn every_company_has_the_ready_types_and_adds_its_own() {
         "NOT_ALLOWED",
     );
     // Nothing differs: nothing is written.
-    let same = change(&w, &changed, LoanTypePatch::default()).await.unwrap();
+    let same = change(&w, &changed, LoanTypePatch::default())
+        .await
+        .unwrap();
     assert_eq!(same, changed);
 
     // Names: of this company only once, also of a ready or a stopped type; a type keeps its own.
@@ -222,7 +227,9 @@ async fn a_type_keeps_its_rule_and_its_loans_through_a_rename() {
         ..new_type("سلفة عاجلة", "Urgent advance")
     };
     let urgent = create(&w, &advance).await.unwrap();
-    let car = create(&w, &new_type("سلفة سيارة", "Car loan")).await.unwrap();
+    let car = create(&w, &new_type("سلفة سيارة", "Car loan"))
+        .await
+        .unwrap();
 
     // The kind sent with it is the type's own; a type of nobody is refused.
     let mixed = LoanInput {
@@ -304,7 +311,9 @@ async fn a_type_keeps_its_rule_and_its_loans_through_a_rename() {
     };
     let page = PageRequest::new(None, None).unwrap();
     let by = caller(&w.hr);
-    let found = loans::loans::list(&w.loans, &by, only, &page).await.unwrap();
+    let found = loans::loans::list(&w.loans, &by, only, &page)
+        .await
+        .unwrap();
     assert_eq!(
         found.items.iter().map(|l| l.id).collect::<Vec<_>>(),
         [loans[1].id]
@@ -336,7 +345,9 @@ async fn a_type_keeps_its_rule_and_its_loans_through_a_rename() {
 #[tokio::test]
 async fn a_used_type_is_switched_off_and_not_deleted() {
     let w = world().await;
-    let car = create(&w, &new_type("سلفة سيارة", "Car loan")).await.unwrap();
+    let car = create(&w, &new_type("سلفة سيارة", "Car loan"))
+        .await
+        .unwrap();
     let running = approved(&w, &w.staff, &of_type(&car, 30_000, 1, "2026-12")).await;
     let waiting = ask(&w, &of_type(&car, 40_000, 1, "2027-01")).await.unwrap();
     refused(
@@ -401,7 +412,9 @@ fn sqlstate(error: &sqlx::Error) -> String {
 #[tokio::test]
 async fn who_reads_and_who_changes() {
     let w = world().await;
-    let car = create(&w, &new_type("سلفة سيارة", "Car loan")).await.unwrap();
+    let car = create(&w, &new_type("سلفة سيارة", "Car loan"))
+        .await
+        .unwrap();
     // Everybody who can ask reads the list, without the number of loans.
     let seen = list(&w, &w.staff).await.unwrap();
     assert_eq!(seen.items.len(), 3);
@@ -431,13 +444,8 @@ async fn who_reads_and_who_changes() {
 
     // Another company has its own ready types and finds none of these.
     let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
-    let stranger = member_with_role(
-        w.db.migrator(),
-        w.db.app_user(),
-        other,
-        DefaultRole::Owner,
-    )
-    .await;
+    let stranger =
+        member_with_role(w.db.migrator(), w.db.app_user(), other, DefaultRole::Owner).await;
     let theirs = list(&w, &stranger).await.unwrap().items;
     assert_eq!(theirs.len(), 2);
     let ours = list(&w, &w.hr).await.unwrap().items;
@@ -618,10 +626,7 @@ async fn the_migration_gives_every_loan_its_type_and_changes_nothing_else() {
             ("UPDATE loan_types SET pays_outside = false", "23514"),
         ] {
             let mut tx = db.app_user().begin_tenant(tenant).await.unwrap();
-            let error = sqlx::query(statement)
-                .execute(&mut *tx)
-                .await
-                .unwrap_err();
+            let error = sqlx::query(statement).execute(&mut *tx).await.unwrap_err();
             assert_eq!(sqlstate(&error), wanted, "{statement}");
         }
     }
