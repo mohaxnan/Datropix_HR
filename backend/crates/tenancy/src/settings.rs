@@ -2880,7 +2880,7 @@ mod tests {
 
     #[test]
     fn value_checks() {
-        let cases: [(&str, Value, Result<(), &str>); 86] = [
+        let cases: [(&str, Value, Result<(), &str>); 88] = [
             (LEAVE_HALF_DAY_ENABLED, json!(true), Ok(())),
             (LEAVE_HALF_DAY_ENABLED, json!("on"), Err("INVALID_VALUE")),
             (LEAVE_REQUEST_MAX_PAST_DAYS, json!(-1), Ok(())),
