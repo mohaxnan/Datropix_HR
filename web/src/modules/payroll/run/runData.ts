@@ -4,7 +4,6 @@ import { type LoadState, useApiLoad } from '@/lib/apiResult';
 import { useRunExclusions } from '../holds/RunExclusions';
 import { payrollApi } from '../payrollApi';
 import type { PayrollRun, RunColumns } from '../payrollTypes';
-import { useCompanyItems } from './allItems';
 import { useAllPayslips } from './payslips';
 import { inPayOrder } from './runPageModel';
 
@@ -18,12 +17,13 @@ export function useKept<T>(state: LoadState<T>): LoadState<T> {
 /**
  * What the figures, the table and its tabs are made of (T-0278 S2): one reading for both views. The three answers belong
  * to one calculation and change together: after a new calculation the page keeps the old ones until all of the new ones
- * are there (`refreshing`), and never shows the rows of one beside the totals of the other.
+ * are there (`refreshing`), and never shows the rows of one beside the totals of the other. `masked`: the table shows an
+ * ID number or an account.
  */
-export function useRunData(run: PayrollRun) {
+export function useRunData(run: PayrollRun, masked: boolean) {
   const client = useApiClient();
   const calculatedAt = run.calculated_at;
-  const payslips = useAllPayslips(run.id, calculatedAt);
+  const payslips = useAllPayslips(run.id, calculatedAt, masked);
   const read = useApiLoad<{ at: string | null; columns: RunColumns | null }>(async () => {
     if (!calculatedAt) return { data: { at: null, columns: null }, response: new Response() };
     const answer = await payrollApi.columns(client, run.id);
@@ -34,8 +34,6 @@ export function useRunData(run: PayrollRun) {
     [read.state],
   );
   const exclusions = useRunExclusions(run);
-  const company = useCompanyItems(run);
-  const companyItems = useKept(company.state);
 
   const settled =
     (payslips.state.status === 'failed' || (payslips.state.status === 'ready' && payslips.state.data.calculatedAt === calculatedAt)) &&
@@ -52,10 +50,6 @@ export function useRunData(run: PayrollRun) {
   const payslipsNow: typeof state = state.status === 'ready' && state.data.calculatedAt !== calculatedAt ? { status: 'loading' } : state;
   return {
     ...shown,
-    /** Names without an amount: pay that is loaded never waits for them; their columns come when they are there. */
-    company: companyItems,
-    /** They are being read, also again after a calculation while the ones of before stand. */
-    companyComing: company.state.status === 'loading',
     payslipsNow,
     /** The table waits for all of them: its bands and tabs stand from the start. The figures need only the columns. */
     complete: settled || refreshing,
@@ -63,7 +57,6 @@ export function useRunData(run: PayrollRun) {
     exclusions,
     reloadPayslips: payslips.reload,
     reloadColumns: read.reload,
-    reloadCompany: company.reload,
   };
 }
 
