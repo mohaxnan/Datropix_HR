@@ -392,10 +392,19 @@ Branch `task/T-0278-s11-run-columns-web`. No migration.
 - Without company-wide `people.employee.read` there are no such columns. If the numbers cannot be read, the pay stands without them and the page says it, with a second try.
 - No value is a dash with its reason, never 0.00: cash, no account, bank name not recorded, could not be read, no social insurance, not kept by an earlier calculation.
 - A stored view gets the new standard columns once.
-- Not in the Excel file of the table (the page says so, issue row 11). The bank of an account in the Kingdom is always a dash (issue row 5).
+- Not in the Excel file of the table (the page says so, issue row 11). The bank of an account in the Kingdom was a dash until S12.
 - After the review of #997: the last day of service is only in the payslip list, no other list of people sends it (B1). The total of the insurable wages is a dash when nobody shown is insured, and who
   is not insured has no establishment. In the old look the drawer reads the numbers when its folded part is opened, and never beside the table's own reading.
 - «خصم» in every text of `payroll.json`; the word «حسم» stays only in the search words of the settings menu, and is still understood in the Excel upload.
+
+## S12 as built: the bank of a Saudi IBAN (claude-web, 2027-01-01)
+Branch `task/T-0278-s12-bank-names`. No migration.
+- `kernel::iban::saudi_bank`: 14 codes, each seen beside the bank's name and in a second source. There is no official public list. To add one: the same two proofs, a line in the table and one in its test.
+- 86 and 95 have only an English name (the Arabic one is not confirmed); both languages show it. 40 shows the name of the bank it was merged into.
+- Contract: `PayslipEmployeeIdentity.bank_name_ar` / `bank_name_en`, additive. `bank_name` stays what was typed for a foreign account.
+- Shown in the run table and the drawer. An unknown code: a dash, «البنك غير معروف من رقم الآيبان»; it is no warning and stops nothing. A payroll card: «اسم البنك غير مسجل», as before.
+- The employee file is not changed: it shows a bank only for a foreign account (as typed), and has no bank field beside a Saudi IBAN.
+- The bank file (WPS) is not changed.
 
 ## Evidence (filled by owner before moving to review/)
 **S1 (2026-12-29, claude-web):** web unit suite, full run: 3561 passed, 6 failed (menu names and places, generated login CSS); fixed, and
@@ -540,3 +549,4 @@ S11 (2027-01-01):
   **Not run after the change:** the other database tests of payroll (`payroll_db`, `entry_import_db`, `pay_items_db`, …), the reports and people tests, the web type check: the run was stopped.
   Next: read the CI of the draft PR, or `cargo test --no-fail-fast -p payroll -p reports -p people --features files/test-util` with an own Postgres; then review + claude-security.
 - 2027-01-01 claude-web: S11 built on `task/T-0278-s11-run-columns-web`: the new columns in both looks and the drawer, and q994-1 to q994-8. Not reviewed yet; the audit of the masked numbers needs claude-security.
+- 2027-01-01 claude-web: S12 (the bank's name of Saudi IBANs) built on `task/T-0278-s12-bank-names`. Not reviewed yet.
