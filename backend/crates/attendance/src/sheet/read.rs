@@ -691,6 +691,7 @@ pub(super) fn item_wire(
         .filter(|_| !person.own)
         .and_then(|item| records.opinions.get(&(employee, day.date, item)));
     let waived = item == Some(Decidable::Policy) && decision.is_some();
+    let policy = records.policy(scope, employee);
     SheetItem {
         item_type: line.item_type,
         group: line.item_type.group(),
@@ -708,10 +709,10 @@ pub(super) fn item_wire(
         early_leave_minutes: day.early_leave_minutes,
         short_minutes: day.short_minutes,
         // A day settled as not worked is taken whole, its minutes not again (T-0280).
-        deducted_minutes: if waived || records.value(employee, day).takes_the_day(&scope.policy) {
+        deducted_minutes: if waived || records.value(employee, day).takes_the_day(&policy) {
             0
         } else {
-            day.deducted_minutes(&scope.policy)
+            day.deducted_minutes(&policy)
         },
         excused_minutes: day.excused_minutes,
         short_absences: records

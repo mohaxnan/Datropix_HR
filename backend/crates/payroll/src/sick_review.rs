@@ -94,13 +94,17 @@ fn taken(lines: &[PayLine]) -> Taken {
 }
 
 /// What the right tiers would have taken; `None` when it is not less than what was taken. The wage is the
-/// one of the payslip; a payslip from before it was stored is scaled from its own amount.
+/// one of the payslip; a payslip from before it was stored is scaled from its own amount. None as well when the base of his sick
+/// days could not be worked out.
 fn right_amount(
     paid: Taken,
     right: &[PayTier],
     wage: Option<i64>,
     base: Option<&ItemBase>,
 ) -> Option<i64> {
+    if base.is_some_and(|base| base.problem.is_some()) {
+        return None;
+    }
     let weight_of = |tier: &PayTier| i64::from(tier.days) * i64::from(FULL_PAY_BP - tier.pay_bp);
     let weight: i64 = right.iter().map(weight_of).sum();
     if weight >= paid.weight {

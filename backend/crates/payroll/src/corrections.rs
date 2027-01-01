@@ -824,6 +824,7 @@ impl DayWages {
             return Some(line);
         }
         Some(match self.bases.as_ref()?.get(code) {
+            Some(base) if base.problem.is_some() => return None,
             Some(base) => days_at_their_base(line, base),
             None => line,
         })

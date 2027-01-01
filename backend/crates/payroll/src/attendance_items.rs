@@ -24,7 +24,7 @@ use db::TenantTx;
 use kernel::AppError;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tenancy::settings::{SheetPolicy, sheet_policy};
+use tenancy::settings::{SheetAttendanceSource, SheetPolicy, sheet_policy};
 use uuid::Uuid;
 
 use crate::calc::{EARLY_LEAVE, SHORT_HOURS};
@@ -32,7 +32,7 @@ use crate::company_names::lock_open_runs;
 use crate::components::hold_allowance_codes;
 use crate::entry_names::label;
 use crate::formula::{Formula, Limits, Part, Problem, Variable, Vocabulary};
-use crate::item_base::{self, ABSENCE, BASE_ITEMS, LATE, PENALTY, kind_of};
+use crate::item_base::{self, ABSENCE, BASE_ITEMS, MISSING_PUNCH, PENALTY, kind_of};
 use crate::item_settings::{
     self, FormulaCheck, FormulaWords, ITEM_SETTING_UPDATED, ItemFormula, NOT_OFFERED, Names,
     Stated, allowances, known_group, mark_runs, names_of,
@@ -69,13 +69,15 @@ pub struct AttendanceItem {
     /// `enabled` can be sent here. Never for unpaid leave, sick days, penalties and overtime. Of the minutes and of a missing
     /// punch the company's switch is a company setting: `setting_key`.
     pub may_switch: bool,
-    /// `enabled: true` can be sent here as well. False with `may_switch`: a pay group can only send false, or null to follow the
-    /// company. So it is for LATE, EARLY_LEAVE and SHORT_HOURS: the attendance sheet counts minutes by the company's switch.
+    /// `enabled: true` can be sent here as well: wherever `may_switch` is true.
     pub may_switch_on: bool,
+    /// False: nothing is taken whatever `enabled` says, because of where attendance is taken from here (the pay group's choice,
+    /// else the company's). From live attendance only absence and lateness are ever deducted; with no attendance neither. Of the
+    /// company it says so for the company's own choice: a pay group can have another.
+    pub has_effect: bool,
     /// Only for LATE, EARLY_LEAVE, SHORT_HOURS and MISSING_PUNCH: the key of the company setting that is the company's switch, changed like every
-    /// setting. A month whose attendance sheet is confirmed keeps the value of that time, unless the pay group states its own.
-    /// Early leave, short hours and a missing punch are only ever taken from a confirmed or open sheet, never from live
-    /// attendance.
+    /// setting. A month whose attendance sheet is confirmed keeps the value of that time, and so it keeps what the pay group stated
+    /// then: a change of either reaches that month only when its sheet is opened and confirmed again.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub setting_key: Option<String>,
     /// What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in one:
@@ -104,7 +106,7 @@ pub struct AttendanceItemList {
 pub struct AttendanceItemInput {
     /// The `version` that was read.
     pub expected_version: i32,
-    /// Null or left out: not stated here. NOT_OFFERED where `may_switch` is false, and true where `may_switch_on` is.
+    /// Null or left out: not stated here. NOT_OFFERED where `may_switch` is false.
     #[serde(default)]
     pub enabled: Option<bool>,
     /// At most 60 parts. Null or left out: not stated here, so the base of the company, or the built-in one, is in force.
@@ -145,17 +147,42 @@ fn may_switch(code: &str, pay_group_id: Option<Uuid>) -> bool {
     code == ABSENCE || (pay_group_id.is_some() && setting_key(code).is_some())
 }
 
-/// The sheet reconciles the minutes by the company's policy only. Were they taken for a group alone, a punch corrected after the
-/// lock would open no difference, and nobody would be paid back.
-fn may_switch_on(code: &str, pay_group_id: Option<Uuid>) -> bool {
-    may_switch(code, pay_group_id) && !matches!(code, LATE | EARLY_LEAVE | SHORT_HOURS)
+/// Something of `code` can be taken from this source.
+fn has_effect(code: &str, source: SheetAttendanceSource) -> bool {
+    match source {
+        SheetAttendanceSource::ConfirmedSheet => true,
+        SheetAttendanceSource::Live => !matches!(code, EARLY_LEAVE | SHORT_HOURS | MISSING_PUNCH),
+        SheetAttendanceSource::None => code != ABSENCE && setting_key(code).is_none(),
+    }
+}
+
+/// Where attendance is taken from here now: the pay group's choice, else the company's.
+async fn source_here(
+    tx: &mut TenantTx,
+    pay_group_id: Option<Uuid>,
+    policy: &SheetPolicy,
+) -> Result<SheetAttendanceSource, AppError> {
+    let Some(group) = pay_group_id else {
+        return Ok(policy.attendance_source);
+    };
+    let chosen: Option<String> = sqlx::query_scalar(
+        "SELECT attendance_source FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(group)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read the attendance source of a pay group"))?;
+    let chosen = crate::pay_group_settings::source_from(chosen.as_deref())
+        .map_err(query_failed("decode the attendance source of a pay group"))?;
+    Ok(chosen.unwrap_or(policy.attendance_source))
 }
 
 fn answer(
     code: &str,
     pay_group_id: Option<Uuid>,
     (company, group): &(Stated, Stated),
-    (names, mut policy): (&Names, SheetPolicy),
+    (names, mut policy, source): (&Names, SheetPolicy, SheetAttendanceSource),
 ) -> Result<AttendanceItem, AppError> {
     let own = if pay_group_id.is_some() {
         group
@@ -189,7 +216,8 @@ fn answer(
         enabled: own.enabled.unwrap_or(of_company),
         enabled_inherited: own.enabled.is_none(),
         may_switch: may_switch(code, pay_group_id),
-        may_switch_on: may_switch_on(code, pay_group_id),
+        may_switch_on: may_switch(code, pay_group_id),
+        has_effect: has_effect(code, source),
         setting_key: setting_key(code).map(str::to_owned),
         base,
         base_inherited: own.formula.is_none(),
@@ -215,10 +243,16 @@ pub async fn list(
     let allowances = allowances(module, &mut tx).await?;
     let names = names_of(&allowances);
     let policy = sheet_policy(&mut tx).await?;
+    let source = source_here(&mut tx, pay_group_id, &policy).await?;
     let mut items = Vec::with_capacity(BASE_ITEMS.len());
     for code in BASE_ITEMS {
         let stated = item_settings::read(&mut tx, kind_of(code), code, pay_group_id).await?;
-        items.push(answer(code, pay_group_id, &stated, (&names, policy))?);
+        items.push(answer(
+            code,
+            pay_group_id,
+            &stated,
+            (&names, policy, source),
+        )?);
     }
     tx.commit().await?;
     Ok(AttendanceItemList {
@@ -287,12 +321,7 @@ pub async fn set(
             "STALE_VERSION",
         ));
     }
-    let offered = match input.enabled {
-        Some(true) => may_switch_on(code, pay_group_id),
-        Some(false) => may_switch(code, pay_group_id),
-        None => true,
-    };
-    if !offered {
+    if input.enabled.is_some() && !may_switch(code, pay_group_id) {
         return Err(invalid("enabled", NOT_OFFERED));
     }
     let allowances = allowances(module, &mut tx).await?;
@@ -308,7 +337,9 @@ pub async fn set(
         .as_ref()
         .and_then(|base| item_base::whole(code, base));
     let names = names_of(&allowances);
-    let shown = (&names, sheet_policy(&mut tx).await?);
+    let policy = sheet_policy(&mut tx).await?;
+    let source = source_here(&mut tx, pay_group_id, &policy).await?;
+    let shown = (&names, policy, source);
     let was = answer(code, pay_group_id, &before, shown)?;
     let switched = own.enabled != input.enabled;
     if own.formula == formula && !switched {

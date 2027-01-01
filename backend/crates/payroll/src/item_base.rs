@@ -26,7 +26,7 @@ use crate::calc::{
     WHOLE_DAY_BP,
 };
 use crate::formula::exact::Rounding;
-use crate::formula::{Exact, Formula, Limits, Operator, Part, Variable, in_frame};
+use crate::formula::{Exact, Formula, Limits, LineProblem, Operator, Part, Variable, in_frame};
 use crate::item_rules::{LineFormula, LineFormulaValue};
 use crate::pay_items::PayItemKind;
 
@@ -71,6 +71,10 @@ pub struct ItemBase {
     pub monthly: Exact,
     /// The whole formula in words, with the values that do not depend on how many days or hours are taken off.
     pub rule: LineFormula,
+    /// The base could not be worked out for this person: `monthly` is 0 and means nothing. A later change of such a day or hour
+    /// is not priced. Not sent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<LineProblem>,
 }
 
 /// The frame of an item; None stands for the base. None for an item without one.
@@ -329,6 +333,7 @@ mod tests {
                 raised_to: None,
                 lowered_to: None,
             },
+            problem: None,
         };
         let json = serde_json::to_value(&base).unwrap();
         assert_eq!(json["monthly"], "10000/3");

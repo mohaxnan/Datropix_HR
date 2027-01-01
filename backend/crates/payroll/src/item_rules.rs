@@ -303,8 +303,8 @@ impl SpokenRules<'_> {
     ) {
         let rules = self.rules.bases.iter().zip(&self.of_bases);
         for (rule, words) in rules.filter(|(rule, _)| which(rule)) {
-            let (monthly, used) = match worked.base(&rule.base) {
-                Ok(found) => found,
+            let (monthly, used, problem) = match worked.base(&rule.base) {
+                Ok((monthly, used)) => (monthly, used, None),
                 Err(problem) => {
                     // A penalty is asked for only when there is one.
                     let takes = rule.code == item_base::PENALTY
@@ -313,7 +313,7 @@ impl SpokenRules<'_> {
                         let name = label(&rule.code).map_or_else(|| same(&rule.code), both);
                         stops.push(stop(&rule.code, name, problem));
                     }
-                    (Exact::ZERO, Vec::new())
+                    (Exact::ZERO, Vec::new(), Some(problem))
                 }
             };
             let mut values = shown(used, &self.names);
@@ -334,6 +334,7 @@ impl SpokenRules<'_> {
                     raised_to: None,
                     lowered_to: None,
                 },
+                problem,
             };
             month.bases.insert(rule.code.clone(), base);
         }
