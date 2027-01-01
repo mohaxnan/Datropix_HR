@@ -14,16 +14,19 @@ import type { ItemTasks } from './ItemsCard';
 import { LeaveQuestion } from './LeaveQuestion';
 import { NEW_ITEM, itemsHref } from './itemPaths';
 import { useItemName } from './itemName';
-import { isHousing, useItemValue } from './itemValue';
+import { type ItemValue, isHousing, useItemValue } from './itemValue';
 import { useItemForm } from './useItemForm';
 
-const FORM_ID = 'pay-item-form';
+export const FORM_ID = 'pay-item-form';
 
 /** Is the form of an item of this kind still the address? */
-function isFormAddress(kind: PayItemKind) {
+export function isFormAddress(kind: PayItemKind) {
   const list = new URL(itemsHref(kind), window.location.origin);
   const now = new URLSearchParams(window.location.search);
-  return window.location.pathname === list.pathname && now.get('tab') === list.searchParams.get('tab') && now.has('item');
+  const named = now.get('tab');
+  // As the page reads it: the address of the insurance rates opens the deductions, and one without a tab the allowances.
+  const tab = named === 'insurance' ? 'deductions' : named === 'additions' || named === 'deductions' ? named : 'allowances';
+  return window.location.pathname === list.pathname && tab === list.searchParams.get('tab') && now.has('item');
 }
 
 interface Props {
@@ -44,7 +47,7 @@ export function ItemFormPage({ asked, ...props }: Props & { asked: string }) {
     const found = asked === NEW_ITEM ? null : items.find((item) => item.code === asked && !item.joined_into && (item.source !== 'CONTRACT' || isHousing(item)));
     if (found !== undefined) setOpened(found);
   }
-  if (opened !== undefined) return <ItemForm opened={opened} {...props} />;
+  if (opened !== undefined) return kind === 'ALLOWANCE' ? <AllowanceForm opened={opened} {...props} /> : <EnteredForm opened={opened} {...props} />;
   return (
     <>
       <FormHead kind={kind} title={t(asked === NEW_ITEM ? `paySettings.items.form.add.${kind}` : `paySettings.items.form.editOne.${kind}`)} />
@@ -62,28 +65,38 @@ export function ItemFormPage({ asked, ...props }: Props & { asked: string }) {
   );
 }
 
-function FormHead({ kind, ...props }: { kind: PayItemKind; title: string; actions?: ReactNode }) {
+export function FormHead({ kind, ...props }: { kind: PayItemKind; title: string; actions?: ReactNode }) {
   const { t } = usePayrollTranslation();
   return <SettingsHead {...props} above={{ title: t('paySettings.menu.components'), href: itemsHref(kind) }} pinned />;
 }
 
-function BackLink({ kind }: { kind: PayItemKind }) {
+export function BackLink({ kind, href = itemsHref(kind) }: { kind: PayItemKind; href?: string }) {
   const { t } = usePayrollTranslation();
   return (
-    <Link href={itemsHref(kind)} className="mb-4 inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
+    <Link href={href} className="mb-4 inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
       {t(`paySettings.items.form.back.${kind}`)}
     </Link>
   );
 }
 
-function ItemForm({ kind, opened, tasks, onCode }: Props & { opened: PayItem | null }) {
+type FormOf = Props & { opened: PayItem | null };
+
+/** How an allowance is worked out is chosen with it. */
+function AllowanceForm(props: FormOf) {
+  const [item, setItem] = useState(props.opened);
+  const value = useItemValue(item, props.tasks.items);
+  return <ItemForm {...props} item={item} setItem={setItem} value={value} />;
+}
+
+/** An addition or a deduction is an amount written in the run: there is nothing else to read. */
+function EnteredForm(props: FormOf) {
+  const [item, setItem] = useState(props.opened);
+  return <ItemForm {...props} item={item} setItem={setItem} />;
+}
+
+function ItemForm({ kind, opened, tasks, onCode, item, setItem, value }: FormOf & { /** The state the change starts from: read again when somebody else was faster. */ item: PayItem | null; setItem: (item: PayItem | null) => void; value?: ItemValue }) {
   const { t } = usePayrollTranslation();
   const nameOf = useItemName();
-  /** The state the change starts from: read again when somebody else was faster. */
-  const [item, setItem] = useState(opened);
-  // How it is worked out is chosen for an allowance; the others are amounts written in the run.
-  const calculation = useItemValue(item, tasks.items);
-  const value = kind === 'ALLOWANCE' ? calculation : undefined;
   const groups = useSettableGroups();
   const formRef = useRef<HTMLFormElement>(null);
   const { onClose, onSaved, onGone, onJoin, ...props } = tasks.formOf(opened);

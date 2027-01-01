@@ -1,0 +1,285 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { grantedPermissions } from '@/lib/permissions';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { addPayGroup } from '@/mocks/payGroupsMock';
+import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
+import { MOCK_LEGAL_ENTITIES, createPeopleDb } from '@/mocks/peopleData';
+import { SettingsRoutePage } from '@/modules/settings/SettingsRoutePage';
+import { setting } from '@/test/adminFixtures';
+import { renderScreen } from '@/test/fakeApi';
+import type { FormulaPart } from '../../formula/formulaModel';
+
+// What a day or an hour taken off is priced from, and its switch, for the company and a pay group (T-0280 S3d), against the
+// mock of `attendance_items.rs`.
+vi.setConfig({ testTimeout: 30_000 });
+
+const ALL = ['payroll.run.read', 'payroll.component.manage', 'platform.settings.read', 'platform.settings.update'];
+const LIST = '/admin/settings/pay-components?tab=deductions';
+const ITEM = '*/v1/payroll/attendance-items/:code';
+const BASIC: FormulaPart = { type: 'VARIABLE', key: 'BASIC_SALARY' };
+const FULL: FormulaPart = { type: 'VARIABLE', key: 'FULL_PACKAGE' };
+const plain = (text: string | null | undefined) => (text ?? '').replace(/[\u2066-\u2069]/g, '');
+
+function setup(extra: RequestHandler[] = []) {
+  const db = createPayrollDb({ people: createPeopleDb({ count: 8 }) });
+  const shops = addPayGroup(db, { legal_entity_id: MOCK_LEGAL_ENTITIES[0]!.id, name_ar: 'الفروع', name_en: 'Shops' });
+  const writes: Array<{ path: string; group: string | null; body: unknown }> = [];
+  const spy = http.all('*', async ({ request }) => {
+    const url = new URL(request.url);
+    if (request.method !== 'GET' && !url.pathname.endsWith('base-check')) writes.push({ path: url.pathname.replace('/v1/payroll/attendance-items/', ''), group: url.searchParams.get('pay_group_id'), body: await request.clone().json() });
+    return undefined;
+  });
+  const settings = http.get('*/v1/tenancy/settings', () =>
+    HttpResponse.json({ settings: [setting('payroll.attendance_source', 'ATTENDANCE', 'STRING', 'CONFIRMED_SHEET', 'NONE'), setting('payroll.late_deduction', 'ATTENDANCE', 'STRING', 'MINUTE_RATE', 'NONE'), setting('payroll.early_leave_deduction', 'ATTENDANCE', 'STRING', 'NONE', 'NONE')] }),
+  );
+  return { db, shops, writes, client: createMockApiClient([spy, settings, ...extra, ...createPayrollHandlers(db)]) };
+}
+type Api = ReturnType<typeof setup>;
+const put = (api: Api, code: string, body: { expected_version: number; base?: FormulaPart[] | null; enabled?: boolean | null }, group?: string) =>
+  api.client.PUT('/v1/payroll/attendance-items/{code}', { params: { path: { code }, query: { pay_group_id: group } }, body });
+
+function open(api: Api, query = '', { codes = ALL, locale }: { codes?: string[]; locale?: 'en' } = {}) {
+  window.history.replaceState(null, '', `${LIST}${query}`);
+  return renderScreen(<SettingsRoutePage />, { client: api.client, permissions: grantedPermissions(codes), ...(locale ? { locale } : {}) });
+}
+const row = (code: string) => within(document.querySelector<HTMLElement>(`[data-item="${code}"]`)!);
+const listed = () => waitFor(() => expect(document.querySelector('[data-item="LATE"]')).not.toBeNull());
+const picker = () => screen.findByRole('combobox', { name: 'مجموعة الرواتب' });
+const press = (name: string) => screen.getByRole('button', { name });
+const sentence = () => plain(document.querySelector('[data-formula-sentence]')?.textContent);
+const address = () => window.location.pathname + window.location.search;
+type User = ReturnType<typeof open>['user'];
+async function addVariable(user: User, name: string) {
+  await user.click(press('إضافة متغير'));
+  await user.type(await screen.findByRole('combobox', { name: 'ابحث عن متغير' }), `${name}{Enter}`);
+}
+async function toBasic(user: User) {
+  await user.click(press('إزالة'));
+  await addVariable(user, 'الراتب الأساسي');
+}
+
+afterEach(() => window.history.replaceState(null, '', '/'));
+
+describe('the list for the company and a pay group', () => {
+  it('says what is in force for the group, and which of it is its own', async () => {
+    const api = setup();
+    await put(api, 'LATE', { expected_version: 0, base: [BASIC], enabled: false }, api.shops.id);
+    const { user } = open(api);
+    await listed();
+    expect(plain(row('LATE').getAllByText(/÷/)[0]!.textContent)).toContain('الأجر الكامل');
+    expect(row('LATE').getByText('نشطة')).toBeInTheDocument();
+    await user.selectOptions(await picker(), 'الفروع');
+    await waitFor(() => expect(document.querySelector('[data-item="LATE"]')?.textContent).toContain('الراتب الأساسي'));
+    expect(row('LATE').getByText('غير نشط')).toBeInTheDocument();
+    expect(row('LATE').getAllByText('إعداد خاص بهذه المجموعة').length).toBeGreaterThan(0);
+    expect(row('LATE').getAllByText('التفعيل خاص بهذه المجموعة').length).toBeGreaterThan(0);
+    expect(row('ABSENCE').queryByText('إعداد خاص بهذه المجموعة')).toBeNull();
+    expect(address()).toBe(`${LIST}&group=${api.shops.id}`);
+    expect(screen.getByText('هذه القائمة واحدة لكل مجموعات الرواتب.')).toBeInTheDocument();
+  });
+
+  it('turns lateness off for the group alone and keeps its base', async () => {
+    const api = setup();
+    await put(api, 'LATE', { expected_version: 0, base: [BASIC] }, api.shops.id);
+    api.writes.length = 0;
+    const { user } = open(api, `&group=${api.shops.id}`);
+    await listed();
+    await user.click(row('LATE').getByRole('switch'));
+    const question = within(await screen.findByRole('dialog'));
+    expect(question.getByText(/يسري على مجموعة الرواتب «الفروع» وحدها/)).toBeInTheDocument();
+    await user.click(question.getByRole('button', { name: 'إيقاف' }));
+    await screen.findByText('أُوقف «خصم التأخير».');
+    expect(row('LATE').getByText('غير نشط')).toBeInTheDocument();
+    expect(api.writes).toEqual([{ path: 'LATE', group: api.shops.id, body: { expected_version: 1, base: [BASIC], enabled: false } }]);
+  });
+
+  it('absence has a switch for the company; leave has none that turns', async () => {
+    const api = setup();
+    const { user } = open(api);
+    await listed();
+    expect(row('UNPAID_LEAVE').getByRole('switch')).toBeDisabled();
+    await user.click(row('ABSENCE').getByRole('switch'));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'إيقاف' }));
+    await screen.findByText('أُوقف «خصم الغياب».');
+    expect(api.writes).toEqual([{ path: 'ABSENCE', group: null, body: { expected_version: 0, base: null, enabled: false } }]);
+  });
+
+  it('a switch somebody else turned meanwhile is said, and goes through the second time', async () => {
+    const api = setup();
+    const { user } = open(api, `&group=${api.shops.id}`);
+    await listed();
+    await user.click(row('EARLY_LEAVE').getByRole('switch'));
+    const question = within(await screen.findByRole('dialog'));
+    await put(api, 'EARLY_LEAVE', { expected_version: 0, base: [BASIC] }, api.shops.id);
+    await user.click(question.getByRole('button', { name: 'تفعيل' }));
+    expect(await question.findByRole('alert')).toHaveTextContent('غيّر هذا البند قبلك');
+    await user.click(question.getByRole('button', { name: 'تفعيل' }));
+    await screen.findByText('فُعّل «خصم الخروج المبكر».');
+    expect(api.writes.at(-1)?.body).toEqual({ expected_version: 1, base: [BASIC], enabled: true });
+  });
+
+  it('has no picker in a company without groups of its own, and no form for who only reads', async () => {
+    const api = setup();
+    api.shops.is_default = true;
+    open(api, '', { codes: ['payroll.run.read'] });
+    await listed();
+    expect(screen.getByText('ما في هذه الصفحة يسري على كل مجموعات الرواتب.')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'مجموعة الرواتب' })).toBeNull();
+    expect(row('UNPAID_LEAVE').queryByRole('link')).toBeNull();
+    expect(row('ABSENCE').queryByRole('switch')).toBeNull();
+  });
+
+  it('can be read again when the server did not answer', async () => {
+    let down = true;
+    const api = setup([http.get('*/v1/payroll/attendance-items', () => (down ? HttpResponse.error() : undefined))]);
+    const { user } = open(api);
+    await screen.findByText('تعذّر قراءة طريقة حساب هذه الخصومات.');
+    expect(row('UNPAID_LEAVE').getAllByText('أجر اليوم × عدد الأيام').length).toBeGreaterThan(0);
+    down = false;
+    await user.click(within(screen.getByText('تعذّر قراءة طريقة حساب هذه الخصومات.').parentElement!).getByRole('button'));
+    await waitFor(() => expect(row('UNPAID_LEAVE').getAllByText('معادلة مخصصة').length).toBeGreaterThan(0));
+  });
+});
+
+describe('the form of one', () => {
+  it('writes the base, shows the fixed part around it, and saves for the company', async () => {
+    const api = setup();
+    const { user } = open(api);
+    await listed();
+    await user.click(row('UNPAID_LEAVE').getByRole('link', { name: 'تعديل: إجازة بدون راتب' }));
+    await screen.findByRole('region', { name: 'مبلغ الخصم' });
+    for (const name of screen.getAllByLabelText(/^الاسم/)) expect(name).toBeDisabled();
+    expect(sentence()).toContain('((الأجر الكامل) ÷ أيام الشهر) × عدد الأيام');
+    await toBasic(user);
+    expect(sentence()).toContain('((الراتب الأساسي) ÷ أيام الشهر) × عدد الأيام');
+    await user.click(press('حفظ التغييرات'));
+    await screen.findByText(/^حُفظ «إجازة بدون راتب»/);
+    expect(address()).toBe(LIST);
+    expect(api.writes).toEqual([{ path: 'UNPAID_LEAVE', group: null, body: { expected_version: 0, base: [BASIC] } }]);
+    await waitFor(() => expect(document.querySelector('[data-item="UNPAID_LEAVE"]')?.textContent).toContain('الراتب الأساسي'));
+  });
+
+  it('a group follows the company until it has a base of its own, and can go back to it', async () => {
+    const api = setup();
+    const group = `&group=${api.shops.id}`;
+    const { user } = open(api, `${group}&item=LATE`);
+    const way = await screen.findByRole('combobox', { name: /^يُحسب بناء على/ });
+    expect(way).toHaveDisplayValue('مثل الشركة');
+    expect(screen.getByText('يسري على مجموعة الرواتب: الفروع')).toBeInTheDocument();
+    await user.selectOptions(way, 'معادلة مخصصة');
+    await toBasic(user);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'الخصم' }), 'موقوف');
+    await user.click(press('حفظ التغييرات'));
+    await screen.findByText(/^حُفظ «خصم التأخير»/);
+    expect(address()).toBe(`${LIST}${group}`);
+    expect(api.writes.at(-1)).toEqual({ path: 'LATE', group: api.shops.id, body: { expected_version: 0, base: [BASIC], enabled: false } });
+    await listed();
+    await user.click(row('LATE').getByRole('link'));
+    await user.selectOptions(await screen.findByRole('combobox', { name: /^يُحسب بناء على/ }), 'مثل الشركة');
+    await waitFor(() => expect(sentence()).toContain('الأجر الكامل'));
+    await user.click(press('حفظ التغييرات'));
+    await screen.findByText(/^حُفظ «خصم التأخير»/);
+    expect(api.writes.at(-1)?.body).toEqual({ expected_version: 1, base: null, enabled: false });
+  });
+
+  it('of somebody faster: what is saved now is said, what was typed stays, and the second save goes through', async () => {
+    const api = setup();
+    const { user } = open(api, '&item=ABSENCE');
+    await screen.findByRole('region', { name: 'مبلغ الخصم' });
+    await toBasic(user);
+    await put(api, 'ABSENCE', { expected_version: 0, base: [FULL, { type: 'OPERATOR', name: 'MINUS' }, BASIC], enabled: false });
+    await user.click(press('حفظ التغييرات'));
+    const alert = await screen.findByText(/غيّر هذا الخصم قبلك/);
+    expect(plain(alert.textContent)).toContain('الأجر الكامل − الراتب الأساسي');
+    expect(alert).toHaveTextContent('(موقوف)');
+    expect(sentence()).toContain('((الراتب الأساسي) ÷');
+    await user.click(press('حفظ التغييرات'));
+    await screen.findByText(/^حُفظ «خصم الغياب»/);
+    // The switch he turned stays as he turned it.
+    expect(api.writes.at(-1)?.body).toEqual({ expected_version: 1, base: [BASIC], enabled: false });
+  });
+
+  it('a lost answer is looked up: saved', async () => {
+    let real = false;
+    const api: Api = setup([
+      http.put(ITEM, async () => {
+        if (real) return undefined;
+        real = true;
+        await put(api, 'ABSENCE', { expected_version: 0, base: [BASIC] });
+        return HttpResponse.error();
+      }),
+    ]);
+    const { user } = open(api, '&item=ABSENCE');
+    await screen.findByRole('region', { name: 'مبلغ الخصم' });
+    await toBasic(user);
+    await user.click(press('حفظ التغييرات'));
+    await screen.findByText(/^حُفظ «خصم الغياب»/);
+  });
+
+  it('an empty base is refused at the field, and a problem of the server stands there too', async () => {
+    const api = setup([http.put(ITEM, () => HttpResponse.json({ error: { code: 'VALIDATION_FAILED', message: 'x', request_id: 'r', details: [{ field: 'base.0', code: 'ITEM_OFF' }] } }, { status: 400 }))]);
+    const { user } = open(api, '&item=LATE');
+    await screen.findByRole('region', { name: 'مبلغ الخصم' });
+    await user.click(press('إزالة'));
+    await user.click(press('حفظ التغييرات'));
+    expect(await screen.findByText('المعادلة فارغة.')).toBeInTheDocument();
+    expect(api.writes).toEqual([]);
+    // The field takes the focus a frame later.
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /^المعادلة/ })).toHaveFocus());
+    await new Promise((done) => requestAnimationFrame(done));
+    await addVariable(user, 'الراتب الأساسي');
+    await user.click(press('حفظ التغييرات'));
+    expect(await screen.findByText(/هذا البند موقوف/)).toBeInTheDocument();
+  });
+
+  it('a group that is not there any more: back to the list, and said', async () => {
+    const api = setup([http.put(ITEM, () => HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'x', request_id: 'r', details: [] } }, { status: 404 }))]);
+    const { user } = open(api, `&group=${api.shops.id}&item=ABSENCE`);
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'الخصم' }), 'موقوف');
+    await user.click(press('حفظ التغييرات'));
+    expect(await screen.findByText('مجموعة الرواتب غير موجودة الآن، فلم يُحفظ شيء.')).toBeInTheDocument();
+  });
+
+  it('"cancel" goes back to the same group and pencil without a question, a link asks', async () => {
+    const api = setup();
+    const { user } = open(api, `&group=${api.shops.id}`);
+    await listed();
+    await user.click(row('LATE').getByRole('link'));
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'الخصم' }), 'موقوف');
+    await user.click(screen.getByRole('link', { name: 'العودة إلى الخصومات' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'عندك تغييرات لم تُحفظ' })).getAllByRole('button', { name: 'ابقَ في الصفحة' })[0]!);
+    await user.click(press('إلغاء'));
+    await waitFor(() => expect(row('LATE').getByRole('link')).toHaveFocus());
+    expect(address()).toBe(`${LIST}&group=${api.shops.id}`);
+    expect(api.writes).toEqual([]);
+  });
+
+  it('is not for who may not change it', async () => {
+    open(setup(), '&item=LATE', { codes: ['payroll.run.read'] });
+    expect(await screen.findByRole('heading', { name: /صلاحية/ })).toBeInTheDocument();
+  });
+
+  it('reads in English', async () => {
+    const api = setup();
+    open(api, `&group=${api.shops.id}&item=SICK_LEAVE_REDUCED`, { locale: 'en' });
+    expect(await screen.findByRole('region', { name: 'Deduction amount' })).toBeInTheDocument();
+    expect(screen.getByText('Holds for the pay group: Shops')).toBeInTheDocument();
+    await waitFor(() => expect(sentence()).toContain('(((Full wage) ÷ Days of the month) × Value) × Multiplier'));
+    // Leave has no switch.
+    expect(screen.queryByRole('combobox', { name: 'Deduction' })).toBeNull();
+  });
+});
+
+it('an allowance a base names cannot be turned off, and the deduction is named', async () => {
+  const api = setup();
+  await put(api, 'LATE', { expected_version: 0, base: [{ type: 'ITEM', code: 'PAY_READY_FOOD' }] });
+  window.history.replaceState(null, '', '/admin/settings/pay-components?tab=allowances');
+  const { user } = renderScreen(<SettingsRoutePage />, { client: api.client, permissions: grantedPermissions(ALL) });
+  await waitFor(() => expect(document.querySelector('[data-item="PAY_READY_FOOD"]')).not.toBeNull());
+  await user.click(row('PAY_READY_FOOD').getByRole('switch'));
+  const question = within(await screen.findByRole('dialog'));
+  await user.click(question.getByRole('button', { name: 'إيقاف' }));
+  await waitFor(() => expect(plain(question.getByRole('alert').textContent)).toContain('«خصم التأخير»'));
+});

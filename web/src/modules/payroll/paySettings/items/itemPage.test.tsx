@@ -19,12 +19,14 @@ const LIST = '/admin/settings/pay-components?tab=allowances';
 function setup(extra: RequestHandler[] = []) {
   const db = createPayrollDb({ people: createPeopleDb({ count: 8 }) });
   const writes: Array<{ method: string; path: string; body: unknown }> = [];
+  const reads: string[] = [];
   const spy = http.all('*', async ({ request }) => {
     const text = await request.clone().text();
+    if (request.method === 'GET') reads.push(new URL(request.url).pathname);
     if (request.method !== 'GET' && !request.url.endsWith('formula-check')) writes.push({ method: request.method, path: new URL(request.url).pathname, body: text ? JSON.parse(text) : undefined });
     return undefined;
   });
-  return { db, writes, client: createMockApiClient([spy, ...extra, ...createPayrollHandlers(db)]) };
+  return { db, writes, reads, client: createMockApiClient([spy, ...extra, ...createPayrollHandlers(db)]) };
 }
 
 function open(item: string | null, api = setup(), { codes = ['payroll.run.read', 'payroll.component.manage'], locale }: { codes?: string[]; locale?: 'en' } = {}) {
@@ -201,6 +203,13 @@ describe.each([
     expect(api.writes.map(({ body }) => body)).toEqual([{ description: 'وصف', expected_version: 0 }]);
   });
 
+  it('reads nothing of the way an allowance is worked out (q1011-4)', async () => {
+    const { api } = at(ready);
+    await description();
+    await act(() => new Promise((done) => setTimeout(done, 100)));
+    expect(api.reads.filter((path) => /\/(setting|formula-variables)$/.test(path))).toEqual([]);
+  });
+
   it('says so when there is none at the address', async () => {
     at('NOT_THERE');
     expect(await screen.findByText(words.none)).toBeInTheDocument();
@@ -211,6 +220,22 @@ describe.each([
     expect(await screen.findByRole('region', { name: words.en[1] })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: words.en[0] })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: words.en[2] })).toBeInTheDocument();
+  });
+});
+
+describe('an address that is not written in full (q1011-1)', () => {
+  it.each([
+    ['?item=TRANSPORT', 'tab=allowances'],
+    ['?tab=insurance&item=TRAFFIC_FINE', 'tab=deductions'],
+  ])('%s: the form closes after the save', async (query, tab) => {
+    const api = setup();
+    window.history.replaceState(null, '', `/admin/settings/pay-components${query}`);
+    const { user } = renderScreen(<SettingsRoutePage />, { client: api.client, permissions: grantedPermissions(['payroll.run.read', 'payroll.component.manage']) });
+    await user.type(await description(), 'وصف');
+    await user.click(screen.getByRole('button', { name: 'حفظ التغييرات' }));
+    await screen.findByText(/^حُفظ «/);
+    expect(address()).toBe(`/admin/settings/pay-components?${tab}`);
+    expect(screen.queryByRole('form')).toBeNull();
   });
 });
 

@@ -17,7 +17,7 @@ interface MockSetting {
 export type ItemSettingsMock = Map<string, Map<string, MockSetting>>;
 
 type Variable = FormulaWords['variables'][number];
-const VARIABLES: Variable[] = [
+export const VARIABLES: Variable[] = [
   { key: 'FIXED_AMOUNT', name_ar: 'المبلغ المحدد للموظف', name_en: 'Amount entered for the employee', description_ar: null, description_en: null, texts: [] },
   { key: 'BASIC_SALARY', name_ar: 'الراتب الأساسي', name_en: 'Basic salary', description_ar: null, description_en: null, texts: [] },
   { key: 'DAYS_IN_MONTH', name_ar: 'أيام الشهر', name_en: 'Days of the month', description_ar: null, description_en: null, texts: [] },
@@ -43,9 +43,13 @@ const VARIABLES: Variable[] = [
   },
   { key: 'HOURS_IN_DAY', name_ar: 'ساعات اليوم', name_en: 'Hours of the day', description_ar: null, description_en: null, texts: [] },
 ];
+/** What stands in the formulas of attendance only: the base of a day or an hour, and the fixed part around it. */
+const variable = (key: Variable['key'], name_ar: string, name_en: string): Variable => ({ key, name_ar, name_en, description_ar: null, description_en: null, texts: [] });
+export const FULL_WAGE = variable('FULL_PACKAGE', 'الأجر الكامل', 'Full wage');
+const OF_ATTENDANCE = [FULL_WAGE, variable('DAYS', 'عدد الأيام', 'Number of days'), variable('HOURS', 'عدد الساعات', 'Number of hours'), variable('VALUE', 'القيمة', 'Value'), variable('MULTIPLIER', 'المضاعف', 'Multiplier')];
 const SIGNS: Record<string, string> = { PLUS: '+', MINUS: '−', TIMES: '×', DIVIDED_BY: '÷', EQUAL: '=' };
 type Detail = { field: string; code: string };
-const refused = (status: 400 | 404 | 409, ...details: Detail[]) =>
+export const refused = (status: 400 | 404 | 409, ...details: Detail[]) =>
   HttpResponse.json({ error: { code: { 400: 'VALIDATION_FAILED', 404: 'NOT_FOUND', 409: 'CONFLICT' }[status], message: 'mock', request_id: 'mock-request', details } }, { status });
 
 /** What the salary and housing pay as long as nobody states anything: shown, and never worked out again (`item_rules::built_in`). */
@@ -80,7 +84,8 @@ const takesFormula = ({ kind, source, code }: PayItem) => kind === 'ALLOWANCE' &
 
 /** The items whose formula names this one, as the details of IN_FORMULA. */
 export function usersOf(db: PayrollDb, code: string): Detail[] {
-  return [...db.payItems.settings].flatMap(([user, scopes]) =>
+  const attendance = new Map([...db.payItems.attendance].map(([one, scopes]) => [one, new Map([...scopes].map(([group, { base }]) => [group, { formula: base }]))]));
+  return [...db.payItems.settings, ...attendance].flatMap(([user, scopes]) =>
     user === code ? [] : [...scopes].flatMap(([group, { formula }]) => (formula?.some((part) => part.type === 'ITEM' && part.code === code) ? [{ field: `formula_of:${user}`, code: group || 'COMPANY' }] : [])),
   );
 }
@@ -204,14 +209,14 @@ export function paidAllowances(db: PayrollDb, run: Pick<PayrollRun, 'pay_group_i
   return { paid, stops };
 }
 
-function sentence(_db: PayrollDb, own: string, parts: readonly FormulaPart[], nameOf: (code: string) => { name_ar: string; name_en: string }) {
+export function sentence(_db: PayrollDb, own: string, parts: readonly FormulaPart[], nameOf: (code: string) => { name_ar: string; name_en: string }) {
   const text = (language: 'name_ar' | 'name_en') =>
     parts.reduce((before, part, at) => {
       const word =
         part.type === 'OPERATOR' ? (SIGNS[part.name] ?? part.name)
         : part.type === 'OPEN' ? '('
         : part.type === 'CLOSE' ? ')'
-        : part.type === 'VARIABLE' ? (VARIABLES.find(({ key }) => key === part.key)?.[language] ?? part.key)
+        : part.type === 'VARIABLE' ? ([...VARIABLES, ...OF_ATTENDANCE].find(({ key }) => key === part.key)?.[language] ?? part.key)
         : part.type === 'ITEM' ? (part.code === own ? VARIABLES[0]![language] : nameOf(part.code)[language])
         : part.type === 'FUNCTION' ? (part.name === 'IF' && language === 'name_ar' ? 'إذا' : part.name)
         : part.type === 'TEXT' ? (VARIABLES.flatMap(({ texts }) => texts).find(({ value }) => value === part.value)?.[language] ?? part.value)

@@ -1,0 +1,85 @@
+import { type ReactNode, useEffect, useState } from 'react';
+import { navigate, useLocationSearch } from '@/app/router';
+import { Button } from '@/components/ui/button';
+import { Field, InlineMessage, Select } from '@/components/ui/field';
+import { usePayrollTranslation } from '../../usePayrollTranslation';
+import { AttendanceItemPage } from './AttendanceItemPage';
+import { AttendanceDeductions } from './AttendanceItems';
+import { useSettableGroups } from './ItemValueFields';
+import type { Said } from './ItemsCard';
+import { VariableTab } from './VariableTab';
+import { deductionsHref, isAttendanceItem } from './itemPaths';
+
+/**
+ * The deductions: those attendance works out, for the company or the pay group of `&group=`, and those somebody enters by hand.
+ * `&item=` opens the form of one in their place. A group wins over the company for what is set for it.
+ */
+export function DeductionsTab({ head, first, last }: { head: ReactNode; /** Cards before and after the lists. */ first: ReactNode; last: ReactNode }) {
+  const { t } = usePayrollTranslation();
+  const groups = useSettableGroups();
+  const asked = new URLSearchParams(useLocationSearch());
+  const inAddress = asked.get('group');
+  const item = asked.get('item');
+  // The forms of the other deductions have no group in their address: the one chosen here stays for the way back.
+  const [chosen, setChosen] = useState(inAddress ?? '');
+  if (inAddress !== null && inAddress !== chosen) setChosen(inAddress);
+  const [said, setSaid] = useState<Said | null>(null);
+  const [left, setLeft] = useState<string | null>(null);
+  const opened = isAttendanceItem(item) ? item : null;
+  useEffect(() => {
+    if (!item) return;
+    setSaid(null);
+    setLeft(opened);
+  }, [item, opened]);
+
+  // A form opened straight from its address may come before the groups, and says itself when the group is not there.
+  if (opened) return <AttendanceItemPage key={`${opened} ${inAddress ?? ''}`} code={opened} group={inAddress ?? ''} groups={groups} onSaid={setSaid} />;
+
+  const group = groups.loading || groups.groups.some(({ id }) => id === chosen) ? chosen : '';
+  function choose(id: string) {
+    setSaid(null);
+    setLeft(null);
+    setChosen(id);
+    navigate(deductionsHref(id), { replace: true });
+  }
+
+  const scope = groups.failed ? (
+    <InlineMessage tone="warning">
+      <p>{t('paySettings.items.value.groupsFailed')}</p>
+      <Button type="button" size="sm" variant="outline" className="mt-2 max-md:h-11" onClick={groups.reload}>
+        {t('landing.retry')}
+      </Button>
+    </InlineMessage>
+  ) : groups.groups.length > 0 ? (
+    <div className="max-w-md">
+      <Field label={t('paySettings.items.amount.group')} hint={t('paySettings.items.amount.groupHint')}>
+        {(control) => (
+          <Select {...control} className="max-md:h-11" value={group} onChange={({ target }) => choose(target.value)}>
+            <option value="">{t('paySettings.items.value.wholeCompany')}</option>
+            {groups.groups.map(({ id }) => (
+              <option key={id} value={id}>
+                {groups.nameOf(id)}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+    </div>
+  ) : undefined;
+
+  return (
+    <VariableTab
+      kind="DEDUCTION"
+      head={head}
+      scope={scope}
+      oneList={group !== ''}
+      before={
+        <>
+          {first}
+          <AttendanceDeductions group={group} groupName={groups.nameOf(group) ?? ''} said={said} onSaid={setSaid} returnTo={left} onGone={groups.reload} />
+        </>
+      }
+      after={last}
+    />
+  );
+}

@@ -178,6 +178,9 @@ export type PayItemKind = Schemas['PayItemKind'];
 export type PayItemList = Schemas['PayItemList'];
 export type PayItemInput = Schemas['PayItemInput'];
 export type PayItemPatch = Schemas['PayItemPatch'];
+/** A deduction attendance or leave works out (T-0280 S3d). */
+export type AttendanceItem = Schemas['AttendanceItem'];
+export type AttendanceItemInput = Schemas['AttendanceItemInput'];
 export type PayItemSetting = Schemas['PayItemSetting'];
 export type PayItemSettingInput = Schemas['PayItemSettingInput'];
 export type FormulaCheckInput = Schemas['FormulaCheckInput'];

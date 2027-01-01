@@ -52,6 +52,29 @@ const ITEMS = [
   item('DEDUCTION', 'D1'),
 ];
 
+/** What the server says of the deductions attendance works out; the minutes by the setting of the company. */
+const attendanceItems = (settings: readonly SettingView[]) => {
+  const keys: Record<string, string> = { LATE: 'payroll.late_deduction', EARLY_LEAVE: 'payroll.early_leave_deduction', SHORT_HOURS: 'payroll.short_hours_deduction' };
+  const full = { type: 'VARIABLE', key: 'FULL_PACKAGE' };
+  return {
+    items: ['UNPAID_LEAVE', 'SICK_LEAVE_REDUCED', 'ABSENCE', 'LATE', 'EARLY_LEAVE', 'SHORT_HOURS'].map((code) => ({
+      code,
+      name_ar: code,
+      name_en: code,
+      pay_group_id: null,
+      version: 0,
+      base: [full],
+      base_inherited: true,
+      enabled: keys[code] ? settings.find(({ key }) => key === keys[code])?.value === 'MINUTE_RATE' : true,
+      enabled_inherited: true,
+      may_switch: code === 'ABSENCE',
+      setting_key: keys[code] ?? null,
+      formula: { parts: [{ type: 'OPEN' }, full, { type: 'CLOSE' }], sentence: { ar: 'نص المعادلة', en: `Formula ${code}` } },
+    })),
+    base_words: { variables: [], items: [], max_parts: 60, max_depth: 10 },
+  };
+};
+
 /** A server that keeps the settings: `answers` decide what each save says, in turn. */
 function server(start: SettingView[], answers: Array<'ok' | 'lost' | 'lostSaved' | 'refused'> = [], mayChange = true) {
   let now = start;
@@ -59,6 +82,8 @@ function server(start: SettingView[], answers: Array<'ok' | 'lost' | 'lostSaved'
   const api = fakeApi({
     'GET /v1/tenancy/settings': () => jsonResponse(200, { settings: now }),
     'GET /v1/payroll/pay-items': ({ query }) => jsonResponse(200, { items: ITEMS.filter(({ kind }) => kind === query.get('kind')), may_change: mayChange }),
+    'GET /v1/payroll/pay-groups': () => jsonResponse(200, { items: [] }),
+    'GET /v1/payroll/attendance-items': () => jsonResponse(200, attendanceItems(start)),
     'GET /v1/payroll/gosi-rates': () => jsonResponse(200, { items: [] }),
     'PATCH /v1/tenancy/settings': ({ body }) => {
       const { changes } = body as { changes: Array<{ key: string; value: unknown }> };
@@ -292,8 +317,9 @@ describe('what attendance takes', () => {
     expect(row('UNPAID_LEAVE').getByRole('switch', { name: 'استخدام «إجازة بدون راتب»، لا يُوقف' })).toBeChecked();
     // Each is worked out by a formula, and what the formula does stands under that.
     expect(row('UNPAID_LEAVE').getAllByText('معادلة مخصصة').length).toBeGreaterThan(0);
-    expect(row('UNPAID_LEAVE').getAllByText('أجر اليوم × عدد الأيام').length).toBeGreaterThan(0);
-    expect(row('MISSING_PUNCH').queryByText('معادلة مخصصة')).toBeNull();
+    expect(row('UNPAID_LEAVE').getAllByText('نص المعادلة').length).toBeGreaterThan(0);
+    // Only where it can be changed (q1011-2).
+    for (const key of ['MISSING_PUNCH', 'DISCIPLINARY_DEDUCTION']) expect(row(key).queryByText('معادلة مخصصة')).toBeNull();
     expect(screen.getByText('خصومات تلقائية وفقًا للحضور.')).toBeInTheDocument();
     expect(screen.getByText('خصومات فردية أو مخصصة تُدخل يدويًا.')).toBeInTheDocument();
   });
@@ -366,7 +392,8 @@ describe('what attendance takes', () => {
   it('does not guess for who may not read the settings', async () => {
     const { api } = open(`${PAGE}?tab=deductions`, ['payroll.run.read'], server([], [], false));
     await table();
-    expect(row('LATE').getByText('لا تظهر لك')).toBeInTheDocument();
+    // That it is off is said by the list; whether what is on reaches a run depends on a setting he does not see.
+    expect(row('LATE').getByText('غير نشط')).toBeInTheDocument();
     expect(row('ABSENCE').getByText('لا تظهر لك')).toBeInTheDocument();
     expect(screen.queryByRole('switch')).toBeNull();
     expect(await screen.findByText('اسم D1')).toBeInTheDocument();
@@ -380,6 +407,9 @@ describe('the variable additions', () => {
     await screen.findByText('اسم C1');
     // The page of the policies is not for everybody who reads this one.
     expect(row('OVERTIME').queryByRole('link')).toBeNull();
+    expect(screen.getByText('سياسة العمل الإضافي يغيّرها من يدير الحضور والانصراف في شركتك.')).toBeInTheDocument();
+    expect(row('OVERTIME').queryByText('معادلة مخصصة')).toBeNull();
+    expect(screen.getByRole('link', { name: 'كيف تُحسب الساعة' })).toHaveAttribute('href', '/admin/settings/payroll?focus=payroll.overtime_day_hours');
     unmount();
     open(`${PAGE}?tab=additions`, [...ADMIN, 'time.attendance.read']);
     await screen.findByText('اسم C1');
