@@ -2231,3 +2231,6 @@
   included: order a test accordingly. NEXT: the web part (way control, line, warning, three events, refusals).
   Review of #1004: "he leaves" is known long before `employees.end_date` (set only by the deactivation): an exit case or a settlement says it first. A fact of an upper module reaches a
   lower one through a port that fails closed (`payroll::Leavers`: without it no loan is paid out with a run).
+- 2027-01-02 T-0280 S3f payment way of additions (branch `task/T-0280-s3f-variable-pay`, migration 0138, on #1013). Lessons: (1) "counts nowhere" is one place: `runs::months_of` leaves the entry
+  out before anything is calculated, and the run and the corrections both read it there. (2) A ready name that arrives later can be a company's own name already: the own one wins and the ready one
+  is not offered. (3) A script that inserts a field after a type name also hits function signatures: look at the diff before the format. NEXT: web part, row s3f-1.
