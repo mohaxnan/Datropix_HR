@@ -18,7 +18,7 @@ New tests with a fixed date: the 1st, the 2nd and the last day of a month, and t
 
 ## After the review of #997
 - B1: `end_date` of `PayslipEmployee` is filled only by the payslip list, after its rights check; payments, their history, open payments, exclusions and carried salaries send null. The page used it from the payslip list only.
-- Run after these changes: payroll database tests run_table_server 7, entry_import 10, payments and holds (all passed), clippy of payroll, contract check, and the whole web suite: 4490 passed. The rest of payroll was not run again (CI).
+- Run after these changes: payroll database tests run_table_server 7, entry_import 8, payments 10, holds 15 (all passed), clippy of payroll, contract check, and the whole web suite: 4490 passed. The rest of payroll was not run again (CI).
 - q997-1 to q997-4 done; what changed is in the card ("After the review of #997").
 
 ## HANDOFF

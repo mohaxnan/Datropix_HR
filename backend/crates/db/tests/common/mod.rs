@@ -909,6 +909,12 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) \
                  SELECT tenant_id, id, 1, DATE '2027-01-01', 1000 FROM l",
     },
+    // T-0279 S4: a type of loan of the company.
+    TenantTable {
+        name: "loan_types",
+        insert: "INSERT INTO loan_types (tenant_id, kind, name_ar, name_en) \
+                 VALUES ($1, 'LOAN', 'سلفة ' || $2::text, 'Loan ' || $2::text)",
+    },
     TenantTable {
         name: "loans",
         insert: "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, \

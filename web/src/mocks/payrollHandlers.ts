@@ -886,6 +886,13 @@ function notAmong(ids: readonly string[], allowed: readonly string[]) {
   return ids.flatMap((id, n) => (allowed.includes(id) ? [] : [{ field: `employee_ids[${n}]`, code: 'NOT_IN_RUN' }]));
 }
 
+/** Some of the banks the server reads from a Saudi IBAN (T-0278 S12); one of them has no confirmed Arabic name. */
+const BANKS: Record<string, [ar: string | null, en: string]> = { 80: ['مصرف الراجحي', 'Al Rajhi Bank'], 20: ['بنك الرياض', 'Riyad Bank'], 95: [null, 'Emirates NBD'] };
+const bankOfIban = (iban: string | null | undefined) => {
+  const [bank_name_ar, bank_name_en] = BANKS[iban?.slice(4, 6) ?? ''] ?? [null, null];
+  return { bank_name_ar, bank_name_en };
+};
+
 /** `employees[]` of the payslip list: what is recorded today (T-0198 item 5). */
 function rowFacts(db: PayrollDb, slip: Payslip, withIdentity = false): PayslipEmployee {
   const employee = db.people.employees.find((candidate) => candidate.id === slip.employee_id);
@@ -924,6 +931,7 @@ function rowFacts(db: PayrollDb, slip: Payslip, withIdentity = false): PayslipEm
               id_number_masked: idNumber ? mask(idNumber) : null,
               account_masked: account ? mask(account) : null,
               bank_name: details.salary_destination === 'FOREIGN_BANK_ACCOUNT' ? (details.foreign_bank_name ?? details.foreign_bank_bic) : null,
+              ...bankOfIban(details.salary_destination === 'BANK_ACCOUNT_KSA' ? employee?.iban : null),
             },
           }),
   };

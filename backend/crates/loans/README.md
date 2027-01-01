@@ -36,6 +36,11 @@ Loans and salary advances of employees.
 - **Correcting the payout** (`POST /v1/loans/{id}/disbursement/corrections`, `loans.loan.disburse`): date, method or reference, with a
   reason. `loans.disbursed_*` keeps the first entry; a correction is a row of `loan_disbursement_corrections` and the last one is
   what `load` / `list` show. Read `Loan.disbursement`, not the columns, to show the record. Amount and schedule never move (T-0196).
+- **Types** (T-0279 S4, `types`, table `loan_types`): the company's own, each following one `LoanKind` for good. Every rule in the
+  code asks for the kind, never for the name or the id. Every loan has its type (`loan_type_id`, NOT NULL); a loan written without
+  one gets the ready type of its kind from a trigger. The payout ways of a type are stored and read by nothing until S5.
+- **Cap** (`loans.max_wage_multiple`): times the full contract wage, or the basic wage when `loans.wage_basis` says so. The consent
+  limit always counts the full wage.
 - **Before the payout** nothing is outstanding: the amount is `awaiting_payout_amount` / `awaiting_payout_total`.
 - **Change requests** (`loan_change`): the approval facts say what is asked (months, amounts, new plan), never the
   reason; the record keeps the same facts in `payload.facts`.

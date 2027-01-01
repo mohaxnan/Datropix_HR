@@ -27,6 +27,7 @@ use crate::consent::{self, LoanConsentCheck, LoanConsentState};
 use crate::month_changes::{fill_for_reader, fill_skipped};
 use crate::policy::{self, CheckOutcome, EligibilityCode, LoanPreview};
 use crate::schedule::{month_start, plan};
+use crate::types::{self, LoanTypeRef};
 use crate::{
     APPROVAL_TYPE_CODE, LOAN_MANAGE, LOAN_READ, LOAN_REQUEST, LOAN_REQUEST_ON_BEHALF, Loans,
     conflict, ensure_setup, field_error, invalid, query_failed, require_on_employee,
@@ -448,7 +449,11 @@ pub struct LoanNextInstallment {
 pub struct Loan {
     pub id: Uuid,
     pub employee_id: Uuid,
+    /// The rule its type follows.
     pub kind: LoanKind,
+    /// The company's type, by the names it has today. Always sent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loan_type: Option<LoanTypeRef>,
     pub principal: Money,
     pub installment_count: i32,
     /// `YYYY-MM` of the first installment.
@@ -537,7 +542,11 @@ pub struct LoanPage {
 pub struct LoanInput {
     /// The employee; omit for yourself.
     pub employee_id: Option<Uuid>,
+    /// The `kind` of the chosen type.
     pub kind: LoanKind,
+    /// A type of `/v1/loan-types` that is `offered`. Left out: the ready type of `kind`.
+    #[serde(default)]
+    pub loan_type_id: Option<Uuid>,
     /// Halalas, 100 … 1 000 000 000.
     pub principal: Money,
     /// 1–120 monthly installments.
@@ -561,6 +570,7 @@ pub struct LoanFilter {
     pub status: Option<LoanStatus>,
     pub stage: Option<LoanStage>,
     pub kind: Option<LoanKind>,
+    pub loan_type_id: Option<Uuid>,
     pub legal_entity_id: Option<Uuid>,
     pub org_unit_id: Option<Uuid>,
     /// The first day of the month.
@@ -618,7 +628,8 @@ pub(crate) fn format_month(date: NaiveDate) -> String {
 // --- request ------------------------------------------------------------------------------------
 
 /// Self: `loans.loan.request`; for another employee: `loans.loan.request_on_behalf` with a scope
-/// covering him. The approvals permissions apply as well. The company loan policy is checked
+/// covering him. The approvals permissions apply as well. Its type as [`types`] says: 400 `loan_type_id` NOT_FOUND,
+/// `kind` OTHER_KIND; 409 `loan_type_id` TYPE_STOPPED. The company loan policy is checked
 /// (T-0154): amount limits → 400 `principal` BELOW_MIN / ABOVE_MAX, instalments → 400
 /// `installment_count` ABOVE_MAX, any other FAIL line → 409 NOT_ELIGIBLE with one detail per line
 /// (field `eligibility`). Audited (no note text in the audit row).
@@ -648,6 +659,7 @@ pub async fn request(
     // One request per employee at a time: the one-active rule and the eligibility lines see the
     // other requests of this employee committed.
     lock_employee(&mut tx, employee.id).await?;
+    let loan_type = types::chosen(&mut tx, input).await?;
     let preview = policy::evaluate(&mut tx, &employee, input, first_month, module.today()).await?;
     refuse_ineligible(&preview)?;
     ensure_setup(&mut tx).await?;
@@ -661,7 +673,8 @@ pub async fn request(
             .then(|| module.now());
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, \
-         requested_by_membership_id, note, consent_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
+         requested_by_membership_id, note, consent_at, loan_type_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee.id)
@@ -672,6 +685,7 @@ pub async fn request(
     .bind(caller.principal.membership_id)
     .bind(note)
     .bind(consent_at)
+    .bind(loan_type)
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("insert loan"))?;
@@ -739,7 +753,7 @@ pub async fn request(
             entity_id: Some(id),
             before: None,
             after: Some(json!({
-                "employee_id": employee.id, "kind": input.kind, "principal": principal,
+                "employee_id": employee.id, "kind": input.kind, "loan_type_id": loan_type, "principal": principal,
                 "installment_count": input.installment_count, "first_month": input.first_month,
                 "approval_request_id": approval.id, "consent": consent_at.is_some(),
             })),
@@ -766,7 +780,7 @@ pub async fn request(
 }
 
 /// The eligibility lines and schedule a request would get (T-0154 §3). Same permissions as a
-/// request; nothing is written. Field errors as for a request.
+/// request; no loan is written. Field errors and the refusals of the type as for a request.
 pub async fn preview(
     module: &Loans,
     caller: &Caller<'_>,
@@ -778,6 +792,7 @@ pub async fn preview(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let employee = resolve_employee(&mut tx, caller, input.employee_id).await?;
+    types::chosen(&mut tx, input).await?;
     let mut preview =
         policy::evaluate(&mut tx, &employee, input, first_month, module.today()).await?;
     // HR asking for him sees bands without the payroll right (T-0233b).
@@ -953,7 +968,7 @@ pub async fn list(
            AND ($7::text IS NULL OR ",
         stage_sql!(""),
         " = $7) AND ($8::text IS NULL OR kind = $8) AND ($9::date IS NULL OR first_month = $9) \
-           AND ($10::uuid[] IS NULL OR employee_id = ANY($10)) \
+           AND ($10::uuid[] IS NULL OR employee_id = ANY($10)) AND ($11::uuid IS NULL OR loan_type_id = $11) \
          ORDER BY created_at DESC, id DESC LIMIT $6"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -966,6 +981,7 @@ pub async fn list(
     .bind(filter.kind.map(LoanKind::db_value))
     .bind(filter.first_month)
     .bind(employees.as_deref())
+    .bind(filter.loan_type_id)
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list loans"))?;
@@ -1000,6 +1016,7 @@ pub async fn list(
     };
     show_corrections(&mut tx, &mut items).await?;
     fill_skipped(&mut tx, &mut items).await?;
+    types::fill(&mut tx, &mut items).await?;
     fill_for_reader(module, &mut tx, caller, &mut items).await?;
     crate::paper::count_files(&mut tx, &mut items).await?;
     fill_exit(&mut tx, &mut items).await?;
@@ -1070,7 +1087,7 @@ pub async fn summary(
            AND ($4::text IS NULL OR ",
         stage_sql!("l."),
         " = $4) AND ($5::text IS NULL OR l.kind = $5) AND ($6::date IS NULL OR l.first_month = $6) \
-           AND ($7::uuid[] IS NULL OR l.employee_id = ANY($7)) \
+           AND ($7::uuid[] IS NULL OR l.employee_id = ANY($7)) AND ($8::uuid IS NULL OR l.loan_type_id = $8) \
          GROUP BY l.id"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1080,6 +1097,7 @@ pub async fn summary(
     .bind(filter.kind.map(LoanKind::db_value))
     .bind(filter.first_month)
     .bind(employees.as_deref())
+    .bind(filter.loan_type_id)
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("loan summary"))?;
@@ -1178,6 +1196,7 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<Loan>, Ap
         .map_err(query_failed("decode loan"))?;
     show_corrections(tx, std::slice::from_mut(&mut loan)).await?;
     fill_skipped(tx, std::slice::from_mut(&mut loan)).await?;
+    types::fill(tx, std::slice::from_mut(&mut loan)).await?;
     crate::paper::count_files(tx, std::slice::from_mut(&mut loan)).await?;
     Ok(Some(loan))
 }
@@ -1311,7 +1330,7 @@ fn state_of(row: &InstallmentRow, stage: LoanStage, current_month: NaiveDate) ->
     }
 }
 
-/// Without corrections, papers and skipped months: [`load`] and [`list`] fill them.
+/// Without corrections, papers, skipped months and the type: [`load`] and [`list`] fill them.
 fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loan, sqlx::Error> {
     let kind: String = row.try_get("kind")?;
     let status: String = row.try_get("status")?;
@@ -1395,6 +1414,7 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
         id: row.try_get("id")?,
         employee_id: row.try_get("employee_id")?,
         kind: LoanKind::from_db(&kind).ok_or_else(|| sqlx::Error::Decode("unknown kind".into()))?,
+        loan_type: None,
         principal: Money::from_halalas(row.try_get("principal")?),
         installment_count: row.try_get("installment_count")?,
         first_month: format_month(first),
@@ -1534,6 +1554,7 @@ mod tests {
         LoanInput {
             employee_id: None,
             kind: LoanKind::Loan,
+            loan_type_id: None,
             principal: Money::from_halalas(1_000_000),
             installment_count: 10,
             first_month: "2026-12".to_owned(),
