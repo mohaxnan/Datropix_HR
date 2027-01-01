@@ -1,11 +1,15 @@
-//! The pay items of the company (T-0280 S2, migration 0129): `/v1/payroll/pay-items`. Thin HTTP layer over
-//! `payroll::pay_items`.
+//! The pay items of the company (T-0280 S2, migration 0129) and how each is set for the company or a pay group (S3a,
+//! migration 0131): `/v1/payroll/pay-items`. Thin HTTP layer over `payroll::pay_items` and `payroll::item_settings`.
 
 use axum::extract::State;
 use axum::http::StatusCode;
+use payroll::item_settings::{
+    self, FormulaCheck, FormulaCheckInput, FormulaWords, PayItemSetting, PayItemSettingInput,
+};
 use payroll::pay_items::{self, PayItem, PayItemInput, PayItemKind, PayItemList, PayItemPatch};
 use serde::Deserialize;
 use utoipa::IntoParams;
+use uuid::Uuid;
 
 use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
@@ -147,4 +151,110 @@ pub async fn delete_pay_item(
     )
     .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct PayItemSettingQuery {
+    /// The setting of this pay group. Left out: the company's.
+    pub pay_group_id: Option<Uuid>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/pay-items/{kind}/{code}/setting",
+    tag = "payroll",
+    operation_id = "getPayItemSetting",
+    params(PayItemPath, PayItemSettingQuery),
+    responses(
+        (status = 200, description = "What is in force there, and which of it is inherited. Needs payroll.run.read.", body = PayItemSetting),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_pay_item_setting(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayItemPath>,
+    ApiQuery(query): ApiQuery<PayItemSettingQuery>,
+) -> Result<ApiJson<PayItemSetting>, ApiError> {
+    let caller = caller(&state, principal);
+    let module = module(&state);
+    Ok(ApiJson(
+        item_settings::get(&module, &caller, path.kind, &path.code, query.pay_group_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/payroll/pay-items/{kind}/{code}/setting",
+    tag = "payroll",
+    operation_id = "setPayItemSetting",
+    params(PayItemPath, PayItemSettingQuery),
+    request_body = PayItemSettingInput,
+    responses(
+        (status = 200, description = "What is in force now.", body = PayItemSetting),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn set_pay_item_setting(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayItemPath>,
+    ApiQuery(query): ApiQuery<PayItemSettingQuery>,
+    ApiJson(input): ApiJson<PayItemSettingInput>,
+) -> Result<ApiJson<PayItemSetting>, ApiError> {
+    let caller = caller(&state, principal);
+    let item = (path.kind, path.code.as_str());
+    let module = module(&state);
+    Ok(ApiJson(
+        item_settings::set(&module, &caller, &meta, item, query.pay_group_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/pay-items/{kind}/{code}/formula-variables",
+    tag = "payroll",
+    operation_id = "listFormulaVariables",
+    params(PayItemPath),
+    responses(
+        (status = 200, description = "What a formula of this item may be made of. Needs payroll.run.read.", body = FormulaWords),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_formula_variables(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayItemPath>,
+) -> Result<ApiJson<FormulaWords>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        item_settings::words(&module(&state), &caller, path.kind, &path.code).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/pay-items/{kind}/{code}/formula-check",
+    tag = "payroll",
+    operation_id = "checkPayItemFormula",
+    params(PayItemPath),
+    request_body = FormulaCheckInput,
+    responses(
+        (status = 200, description = "Every problem of the formula and the rule in words. Nothing is saved.", body = FormulaCheck),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn check_pay_item_formula(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayItemPath>,
+    ApiJson(input): ApiJson<FormulaCheckInput>,
+) -> Result<ApiJson<FormulaCheck>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        item_settings::check(&module(&state), &caller, path.kind, &path.code, &input).await?,
+    ))
 }

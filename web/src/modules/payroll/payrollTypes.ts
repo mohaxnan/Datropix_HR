@@ -178,6 +178,9 @@ export type PayItemKind = Schemas['PayItemKind'];
 export type PayItemList = Schemas['PayItemList'];
 export type PayItemInput = Schemas['PayItemInput'];
 export type PayItemPatch = Schemas['PayItemPatch'];
+export type PayItemSetting = Schemas['PayItemSetting'];
+export type PayItemSettingInput = Schemas['PayItemSettingInput'];
+export type FormulaCheckInput = Schemas['FormulaCheckInput'];
 
 /** The items of a run with their printed names, one per code and kind (T-0180). */
 export type RunColumn = Schemas['RunColumn'];
@@ -200,6 +203,8 @@ export interface PayLine {
   /** The free name when the run was calculated (T-0180): it stays when the name changes later. */
   name_ar?: string | null;
   name_en?: string | null;
+  /** The rule and the values used, for an allowance that is worked out by a formula (T-0280 S3). */
+  formula?: Schemas['LineFormula'] | null;
   /** Halalas, ≥ 0 (the kind gives the direction). */
   amount: number;
   quantity: number | null;

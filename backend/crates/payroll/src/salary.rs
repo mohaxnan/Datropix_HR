@@ -38,7 +38,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::components::{
-    self, MAX_AMOUNT, Named, PayComponent, known_allowances, name_problem, valid_on,
+    self, Known, MAX_AMOUNT, Named, PayComponent, known_allowances, name_problem, valid_on,
 };
 use crate::month_order::hold_month_order;
 use crate::runs::RunStatus;
@@ -326,7 +326,7 @@ pub async fn change(
     // The order every other writer keeps: the months of the legal entity, the allowance codes, the person, his runs. A
     // run cannot be opened or move while this is written.
     hold_month_order(&mut tx, entity).await?;
-    let known = known_allowances(&mut tx).await?;
+    let mut known = known_allowances(&mut tx).await?;
     pay_changes::hold(&mut tx, caller, employee_id).await?;
     if legal_entity(&mut tx, employee_id).await? != entity {
         return Err(stale());
@@ -340,7 +340,17 @@ pub async fn change(
         return Err(stale());
     }
     let moves = allowance_moves(&state, &input.allowances, |name_ar, name_en| {
-        components::named(name_ar, name_en, &known)
+        let named = components::named(name_ar, name_en, &known)?;
+        // The same new name twice in one change is one allowance.
+        if known.iter().all(|one| one.code != named.code) {
+            known.push(Known {
+                code: named.code.clone(),
+                name_ar: named.name_ar.clone(),
+                name_en: named.name_en.clone(),
+                stopped: named.stopped,
+            });
+        }
+        Ok(named)
     })?;
     if pay == state.contract.pay && moves.is_empty() {
         return Err(AppError::validation(vec![field_error(
@@ -929,7 +939,7 @@ impl AllowanceMove {
 fn allowance_moves(
     state: &State,
     sent: &[SalaryAllowanceInput],
-    name: impl Fn(&str, Option<String>) -> Named,
+    mut name: impl FnMut(&str, Option<String>) -> Result<Named, AppError>,
 ) -> Result<Vec<AllowanceMove>, AppError> {
     let mut waiting: HashMap<Uuid, &PayComponent> = state.paid().map(|c| (c.id, c)).collect();
     let mut codes: BTreeSet<String> = state.paid().map(|c| c.code.clone()).collect();
@@ -962,7 +972,7 @@ fn allowance_moves(
             (!text.is_empty()).then(|| text.to_owned())
         };
         let name_ar = trimmed(&allowance.name_ar).unwrap_or_default();
-        let named = name(&name_ar, trimmed(&allowance.name_en));
+        let named = name(&name_ar, trimmed(&allowance.name_en))?;
         if named.stopped {
             problems.push(field_error(
                 format!("allowances[{index}].name_ar"),

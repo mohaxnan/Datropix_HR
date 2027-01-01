@@ -13,7 +13,7 @@
 //! leave, punches, penalties, GOSI rates) is checked when the run is sent and when it is locked
 //! ([`crate::inputs`], T-0217, T-0219).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use access::Caller;
 use approvals::requests::{RequestStatus, SubmitInput};
@@ -1992,6 +1992,8 @@ pub(crate) struct Months {
     /// By employee code.
     pub people: Vec<PersonMonth>,
     attendance: RunMonth,
+    /// The formulas of the allowances it was worked out with (T-0280).
+    rules: crate::item_rules::RunRules,
 }
 
 /// What the modules say today about the month of `run`, for everyone it covers or for `only` one person (T-0203),
@@ -2044,6 +2046,11 @@ pub(crate) async fn months_of(
         .await?;
     let last_days = crate::components::last_paid_days(&employees, to);
     let recurring = crate::components::recurring_on(tx, &last_days).await?;
+    // A run that was sent, or was ever locked, keeps its formulas (ADR-0018, point 7).
+    let kept = basis.keep_rules || run.reopen_count > 0;
+    let rules = crate::item_rules::of_run(tx, run.id, run.pay_group_id, kept).await?;
+    let item_names = crate::item_rules::names_of(&crate::components::current_names(tx).await?);
+    let spoken_rules = rules.in_words(item_names);
     let mut people = Vec::with_capacity(employees.len());
     for employee in employees {
         let first = employee.hire_date.max(from);
@@ -2110,6 +2117,7 @@ pub(crate) async fn months_of(
             deduction_limit: None,
             sources: Vec::new(),
             component_names: Vec::new(),
+            formula_stops: Vec::new(),
             insurable_wage: None,
             words: crate::payslips::PRINTED_WORDS,
         };
@@ -2120,7 +2128,7 @@ pub(crate) async fn months_of(
         let (late_minutes, minutes) = employee.contract.map_or_else(Default::default, |contract| {
             attendance.to_deduct(i64::from(contract.weekly_hours), work_days_per_week)
         });
-        let month = employee.contract.map(|contract| EmployeeMonth {
+        let mut month = employee.contract.map(|contract| EmployeeMonth {
             days_in_period,
             employed_days,
             days_before_joining,
@@ -2128,6 +2136,8 @@ pub(crate) async fn months_of(
             housing: contract.housing_allowance,
             other: contract.other_allowances,
             recurring: recurring.get(&employee.id).cloned().unwrap_or_default(),
+            by_formula: BTreeMap::new(),
+            days_wage: None,
             weekly_hours: i64::from(contract.weekly_hours),
             work_days_per_week,
             absent_days: attendance.absent_days,
@@ -2158,10 +2168,14 @@ pub(crate) async fn months_of(
                 .unwrap_or(crate::calc::LEGAL_OVERTIME_PREMIUM_BP),
             rules: run.day_rules,
         });
+        if let Some(month) = &mut month {
+            facts.formula_stops = spoken_rules.apply(month);
+        }
         facts.employment = Some(Employment {
             first_day: CivilDate::from_naive(first),
             last_day: CivilDate::from_naive(last),
             monthly_wage: month.as_ref().map_or(0, EmployeeMonth::monthly_wage),
+            days_wage: month.as_ref().and_then(|month| month.days_wage),
             days_of_thirty: month.as_ref().and_then(EmployeeMonth::days_of_thirty),
         });
         let entered = Entered {
@@ -2186,6 +2200,7 @@ pub(crate) async fn months_of(
     Ok(Months {
         people,
         attendance: month_read,
+        rules,
     })
 }
 
@@ -2210,6 +2225,7 @@ pub(crate) async fn calculate_up_to(
     let Months {
         people: mut prepared,
         attendance: month_read,
+        rules,
     } = months_of(module, tx, &run, &entries, basis, None).await?;
     let ids: Vec<Uuid> = prepared.iter().map(|p| p.employee.id).collect();
     let consents = Consents::read(tx, &ids).await?;
@@ -2485,6 +2501,9 @@ pub(crate) async fn calculate_up_to(
         if body.is_some() && month_read.unrecorded {
             warnings.push("NO_ATTENDANCE_RECORDED");
         }
+        if !facts.formula_stops.is_empty() {
+            warnings.push(crate::item_rules::FORMULA_STOPPED);
+        }
         // T-0169: never hide attendance nobody is charged for; HR decides before approval.
         if body.is_some() && facts.has_unpriced_attendance() {
             warnings.push("ATTENDANCE_NOT_PRICED");
@@ -2535,7 +2554,7 @@ pub(crate) async fn calculate_up_to(
     sqlx::query(
         "UPDATE payroll_runs SET status = 'CALCULATED', employee_count = $3, gross_total = $4, \
          deduction_total = $5, net_total = $6, employer_contribution_total = $7, warning_count = $8, \
-         needs_recalculation = false, calculated_at = now() WHERE tenant_id = $1 AND id = $2",
+         needs_recalculation = false, calculated_at = now(), item_rules = $9 WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
@@ -2545,6 +2564,7 @@ pub(crate) async fn calculate_up_to(
     .bind(net)
     .bind(employer)
     .bind(warned)
+    .bind(rules.as_json()?)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("update run totals"))?;

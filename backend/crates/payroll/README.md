@@ -363,12 +363,41 @@ company changed about them (`payroll_ready_entry_types`). BASIC, HOUSING and OTH
   (`needs_recalculation`) and never reaches a sent or locked one. A payslip calculated before has none: it is printed with the names of the employees' rows,
   which a rename does not touch. The names are no input: `inputs.rs` does not compare them.
 - **One code, one name.** A typed name is matched with the names of the list only: the older name of a renamed item makes a new item. A sent code that
-  has another name: 409 `code: CODE_HAS_OTHER_NAME`. A correction names an allowance the payslip does not have as the list does.
+  has another name: 409 `code: CODE_HAS_OTHER_NAME`. A new allowance gets a random code (`PAY_` + 64 bits, `components::fresh_code`), or the reserved one
+  when it has the name of a ready allowance; never one made from its name, so the code of a deleted item does not come back. A sent code that no allowance
+  has: 400 `code: UNKNOWN_CODE`. Codes from older releases stay. A correction names an allowance the payslip does not have as the list does.
 - **Delete** only what nobody ever used (`ITEM_USED`; the database refuses it too). Ready items are switched off, not deleted (`READY_ITEM`).
 - A new deduction needs its `legal_basis` here. A name typed in a run is remembered as before, without one.
-- `calculation` is FIXED_AMOUNT for all; a formula (T-0251 S5) refers to the item by its id. There is no column for it yet.
+- `calculation`: FIXED_AMOUNT, or FORMULA for an allowance the company works out by one (next section).
+- An allowance that the formula of another item names is neither deleted nor switched off (409 `IN_FORMULA`, and a trigger, 23503).
 - `expected_version`: 409 STALE_VERSION. A ready item nobody changed has version 0 and no row.
 - Lock order: allowance codes, open runs, the item.
+
+## How a pay item is set, and formulas (src/item_settings.rs, src/item_rules.rs, src/formula/, T-0280 S3a, migration 0131)
+`/v1/payroll/pay-items/{kind}/{code}/setting` (`?pay_group_id=`), `…/formula-variables`, `…/formula-check`. ADR-0018 with amendment 1.
+- **One setting, two levels.** `payroll_item_settings`: one row per item and scope (company = `pay_group_id` NULL, or a pay group, which wins, value by
+  value) with switch, payment way, way of working out and formula, under one `version`. No row = built in: on, IN_RUN, FIXED_AMOUNT, so a company that
+  exists is paid as before. The company's switch is `stopped_at` of the item (one truth); a trigger raises the version of this row with it.
+- **Only what has an effect can be chosen** (`offered_…`, 400 NOT_OFFERED): FORMULA for an allowance of the list. Not yet: a switch per pay group, another
+  payment way, formulas of additions, deductions and attendance items.
+- **The engine** (`formula`) knows no database: parts → tree (`read`, every problem with its place) → exact fractions (`exact`, `work`) → one rounding at the
+  end (`work_out_line`). Only the branch an IF takes is worked out; AND and OR stop where the answer is known. At most 400 parts and depth 12 (`Limits`). `sentence` reads it out in both languages.
+- **Items are named by `code`**, not by an id: a ready allowance nobody touched and the allowances of the contract have no row, and a code never
+  changes and never goes to another item. A kept formula that names an item deleted since says «بند محذوف», never the code.
+- **Not offered: `VACATION_DAYS`, `DAYS_TYPE`.** The engine knows them, a run has no real value for them yet (card T-0280, s3a-8).
+- **In a run** (`item_rules::SpokenRules::apply`, called by `runs::months_of` only): who has the allowance is paid the result, nobody gets it from the formula
+  alone. `DAYS_IN_MONTH` / `WORKING_DAYS` are the pair a fixed allowance is prorated with, so `FIXED_AMOUNT / DAYS_IN_MONTH * WORKING_DAYS` is today's amount
+  to the halala. Absence, overtime, unpaid leave and the limits of the law measure the full wage: there the allowance counts with the result of the same
+  formula for a full month. In a month worked in part a day or a minute taken off is priced from `EmployeeMonth::days_wage`: an allowance
+  counts there with no more than its paid days give. Overtime and days added by hand keep the full wage (ADR-0018, amendment 1, row 7). A correction stores only
+  the lower wage, so a second one that starts from what was paid adds no days to such a month (WAGE_UNKNOWN: start from the data). The payslip
+  keeps that wage (`facts.employment`, `facts.attendance.rates`) for corrections and later differences. Without a formula nothing is touched (`tests/formula_pay_db.rs` compares whole payslips).
+- **It cannot be worked out, or is below zero:** no line, `facts.formula_stops`, warning FORMULA_STOPPED, and the run cannot be sent (`sending.rs`).
+- **Versions.** `payroll_runs.item_rules` keeps the formulas of the last calculation. A run that was sent, or was ever locked (`reopen_count > 0`), is read
+  with them, also by a correction later; every other run takes those in force. A change marks the calculated runs it reaches.
+- **Circles** are looked for in the company and in every group that states something, also when a group goes back to the company's formula.
+- Lock order: allowance codes, open runs, the item, the setting.
+- Not built: the payslip PDF does not print the rule; the salary page shows the amount entered, not the result.
 
 ## The company's names, put in order (src/company_names.rs, T-0170, migration 0044)
 `GET /v1/payroll/company-entry-names` and `PATCH …/{code}` (`payroll.run.manage`): rename, stop, use again; never delete.

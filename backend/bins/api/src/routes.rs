@@ -634,6 +634,12 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll_pay_items::delete_pay_item
         ))
         .routes(routes!(
+            payroll_pay_items::get_pay_item_setting,
+            payroll_pay_items::set_pay_item_setting
+        ))
+        .routes(routes!(payroll_pay_items::list_formula_variables))
+        .routes(routes!(payroll_pay_items::check_pay_item_formula))
+        .routes(routes!(
             payroll::preview_company_entry_name_join,
             payroll::join_company_entry_names
         ))

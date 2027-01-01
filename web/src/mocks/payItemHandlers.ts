@@ -3,6 +3,7 @@ import { allowanceKey } from '@/modules/payroll/entryName';
 import { ENTRY_TYPES } from '@/modules/payroll/payrollModel';
 import type { PayItem, PayItemInput, PayItemKind, PayItemPatch, RunColumn } from '@/modules/payroll/payrollTypes';
 import type { MockEntryName } from './companyNameHandlers';
+import { type ItemSettingsMock, bumpSetting, calculationOf, formulaHandlers, usersOf } from './formulaMock';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
 import type { PayrollDb } from './payrollHandlers';
 import { paidIn } from './payrollHandlers';
@@ -16,8 +17,9 @@ export interface PayItemsMock {
   allowances: Map<string, MockAllowance>;
   /** What the company changed about a ready addition or deduction, by code. */
   ready: Map<string, Kept>;
+  settings: ItemSettingsMock;
 }
-export const createPayItemsMock = (): PayItemsMock => ({ allowances: new Map(), ready: new Map() });
+export const createPayItemsMock = (): PayItemsMock => ({ allowances: new Map(), ready: new Map(), settings: new Map() });
 
 const READY_ALLOWANCES: Record<string, { name_ar: string; name_en: string }> = {
   TRANSPORT: { name_ar: 'بدل النقل', name_en: 'Transport allowance' },
@@ -44,6 +46,7 @@ function storedAllowances(db: PayrollDb): Map<string, MockAllowance> {
 
 export const allowanceStopped = (db: PayrollDb, code: string) => Boolean(db.payItems.allowances.get(code)?.stopped_at);
 export const readyStopped = (db: PayrollDb, code: string) => Boolean(db.payItems.ready.get(code)?.stopped_at);
+export const hasAllowanceCode = (db: PayrollDb, code: string) => storedAllowances(db).has(code) || code in READY_ALLOWANCES;
 /** The allowance the company calls so, before or after somebody has it. */
 export const allowanceNamed = (db: PayrollDb, name: string) => [...storedAllowances(db).values()].find((one) => allowanceKey(one.name_ar) === allowanceKey(name));
 
@@ -57,6 +60,7 @@ function allowances(db: PayrollDb): PayItem[] {
       ...blank,
       ...item,
       kind: 'ALLOWANCE',
+      calculation: calculationOf(db, item.code),
       source,
       section: source === 'READY' ? 'FIXED' : 'REMAINING',
       use_count: rows.length,
@@ -159,6 +163,7 @@ function held(db: PayrollDb, kind: PayItemKind, code: string, version: number): 
 export function payItemHandlers(db: PayrollDb) {
   const params = (raw: Record<string, unknown>) => ({ kind: String(raw.kind) as PayItemKind, code: String(raw.code) });
   return [
+    ...formulaHandlers(db, (kind) => itemsOf(db, kind)),
     http.get('*/v1/payroll/pay-items', ({ request }) => {
       const kind = new URL(request.url).searchParams.get('kind') as PayItemKind | null;
       return HttpResponse.json({ items: (['ALLOWANCE', 'ADDITION', 'DEDUCTION'] as const).filter((one) => !kind || one === kind).flatMap((one) => itemsOf(db, one)), may_change: true });
@@ -191,6 +196,8 @@ export function payItemHandlers(db: PayrollDb) {
       if (stopped && !before.stopped_at && before.open_runs.length > 0) {
         return refused(409, { field: 'stopped', code: 'IN_OPEN_RUN' }, ...before.open_runs.map((run) => ({ field: `open_run:${run.run_id}`, code: run.month })));
       }
+      const users = stopped && !before.stopped_at ? usersOf(db, code) : [];
+      if (users.length > 0) return refused(409, { field: 'stopped', code: 'IN_FORMULA' }, ...users);
       const renames = patch.name_ar != null || patch.name_en != null;
       const readyType = before.source === 'READY' && kind !== 'ALLOWANCE';
       if (readyType && renames) return refused(400, { field: 'name_ar', code: 'NOT_ALLOWED' });
@@ -209,6 +216,7 @@ export function payItemHandlers(db: PayrollDb) {
       const same = !renamed && description === before.description && stopped === (before.stopped_at !== null) && legal_basis === before.legal_basis && legal_basis_note === before.legal_basis_note;
       if (same) return HttpResponse.json(before);
       const kept: Kept = { description, stopped_at: stopped ? (before.stopped_at ?? new Date().toISOString()) : null, version: before.version + 1 };
+      if (stopped !== (before.stopped_at !== null)) bumpSetting(db, code);
       if (kind === 'ALLOWANCE') {
         db.payItems.allowances.set(code, { ...kept, code, name_ar, name_en });
         for (const row of db.components.filter((one) => one.code === code)) Object.assign(row, { name_ar, name_en: name_en ?? name_ar });
@@ -228,6 +236,8 @@ export function payItemHandlers(db: PayrollDb) {
       const onPayslip = kind === 'ALLOWANCE' && [...db.payslips.values()].some((slips) => slips.some((slip) => slip.lines.some((line) => line.code === code)));
       const joinedHere = db.entryNames.some((name) => name.joined_into === code);
       if (item.use_count > 0 || onPayslip || joinedHere) return refused(409, { field: 'code', code: 'ITEM_USED' });
+      const users = usersOf(db, code);
+      if (users.length > 0) return refused(409, { field: 'code', code: 'IN_FORMULA' }, ...users);
       if (kind === 'ALLOWANCE') db.payItems.allowances.delete(code);
       else db.entryNames.splice(db.entryNames.findIndex((name) => name.code === code), 1);
       return new HttpResponse(null, { status: 204 });

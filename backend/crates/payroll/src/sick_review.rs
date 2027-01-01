@@ -23,6 +23,7 @@ use uuid::Uuid;
 use crate::calc::{DAYS_PER_MONTH_BASIS, PayLine, SICK_LEAVE_REDUCED, mul_div};
 use crate::corrections::{PayslipCorrectionWaitsFor, month_text, waits_for};
 use crate::payslips::PayslipFacts;
+use crate::work_days::Employment;
 use crate::{Payroll, RUN_READ, query_failed};
 
 /// A locked payslip that would have been higher.
@@ -176,7 +177,7 @@ pub async fn list(
             last: employment.as_ref().map_or(to, |e| e.last_day.as_naive()),
             closed_at: Some(confirmed_at.unwrap_or(closed_at)),
         });
-        let wage = wage.or(employment.map(|e| e.monthly_wage));
+        let wage = wage.or(employment.as_ref().map(Employment::wage_of_days));
         paid.push((run_id, employee_id, from, taken(&lines), wage));
     }
     let tiers = leave::payroll::sick_reduced_in(&mut tx, &spans).await?;

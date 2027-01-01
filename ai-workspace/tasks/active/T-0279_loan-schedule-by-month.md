@@ -170,7 +170,13 @@ Left open by the review of #1004 (S5), nothing built:
 - q1004-10: HR cannot say "the bank did not pay it" for such a loan. Until then the only way out is to pay it with that run. If the person is no longer in that run,
   the loan stays on it and his settlement cannot be sent.
 - Somebody who comes back under the same record after a confirmed settlement: no run pays him a loan, only by hand.
-- q1004-1, q1004-4 to q1004-7: the wording is with claude-orch; claude-backend got only the numbers.
+- q1004-1 (first of these): a salary and its loan for January; February is already sent or locked with an instalment taken, then the bank returns January. Undo of the payment says LOAN_REPAID, so all of January stays "paid" and the loan goes on being collected. Needs a recorded way out: give the instalment back by a correction, or take back the salary part alone.
+- q1004-4: `wps.rs` puts the loan into "other earnings" of the wage file, so it is declared as wage, and it raises the earnings in the "over half" check. Decide with the wage file rules.
+- q1004-5: recording a salary pays the loan without `loans.loan.disburse`; the approval facts of the run do not show the count and sum of loans. Add them.
+- q1004-6: 0132 accepts "paid" with any LOCKED run; it does not check that the run has his payslip or a recorded payment (second layer only, the code does it right).
+- q1004-7: not tested: a carried salary, net below zero, no contract, a last day set after the lock, a late payment.
+- q1004-12: `fill_leaver_ways` (`loans/src/run_payout.rs`) asks for the right anywhere, not on that employee: who may pay loans in one branch and only read in another can tell from the extra way that somebody leaves. Ask for the right on the employee, as `set_way` does.
+- q1004-13 (with q1004-10): the person drops out of a run that was reopened after its bank file, and the bank did pay: nothing can record it. Needs a recorded "the bank paid it / did not pay it".
 
 ## Evidence (filled by owner before moving to review/)
 S1 (server), PR #951, claude-backend. The boxes above stay open for the reviewer. Tests by name in `backend/crates/eos/tests/loan_months/mod.rs`

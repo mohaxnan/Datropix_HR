@@ -12828,7 +12828,9 @@ paths:
         Off (`stopped: true`): offered nowhere, refused for a new entry (`code` / `name_ar` NAME_STOPPED) and for one
         more employee. An employee who has the allowance keeps it and is paid it until it is ended in his salary. It is
         refused while a run that was not sent has an amount of the item: 409 `stopped` IN_OPEN_RUN, with one more
-        detail for each such run (field `open_run:<run id>`, code = its month `YYYY-MM`).
+        detail for each such run (field `open_run:<run id>`, code = its month `YYYY-MM`). It is refused too while the
+        formula of another item names the allowance: 409 `stopped` IN_FORMULA (deletePayItem: `code` IN_FORMULA), with one
+        more detail for each (field `formula_of:<code of that item>`, code = COMPANY or the id of the pay group).
 
         404 unknown item; 400 as createPayItem, and `name_ar` / `legal_basis` NOT_ALLOWED for a ready type of addition or
         deduction; 409 `code` CONTRACT_ITEM (changed in the contract) or NAME_JOINED, `expected_version`
@@ -12863,6 +12865,199 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PayItem"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/pay-items/{kind}/{code}/setting:
+    get:
+      tags:
+        - payroll
+      operationId: getPayItemSetting
+      description: |-
+        How the item is set for the company, or for one pay group (T-0280 S3a): switch, payment way, way of working out and
+        formula, one setting with one version. What the pay group does not state it takes from the company, and the company
+        from the built-in values: on, IN_RUN, FIXED_AMOUNT. `offered_...` and `may_switch` say what can be chosen here
+        today. Needs `payroll.run.read`. 404 unknown item or pay group.
+      parameters:
+        - name: kind
+          in: path
+          description: "`kind` of the item: a code is unique within its kind."
+          required: true
+          schema:
+            type: string
+            enum:
+              - ALLOWANCE
+              - ADDITION
+              - DEDUCTION
+        - name: code
+          in: path
+          description: "`code` of the item."
+          required: true
+          schema:
+            type: string
+        - name: pay_group_id
+          in: query
+          description: "The setting of this pay group. Left out: the company's."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: What is in force there, and which of it is inherited. Needs payroll.run.read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayItemSetting"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - payroll
+      operationId: setPayItemSetting
+      description: |-
+        Replaces what the company, or one pay group, states about the item. Needs `payroll.component.manage`.
+
+        With a formula an allowance pays everybody who has it what the formula gives; nobody gets it from the formula alone.
+        Calculated runs it reaches, not sent and never locked, get `needs_recalculation`; a run that was sent or ever locked
+        keeps the formulas it was calculated with. When the formula cannot be worked out for somebody, or gives less than
+        zero, he gets no line of it, his payslip has the warning FORMULA_STOPPED, and the run cannot be sent.
+
+        The switch is the company's and the same as `stopped` of updatePayItem, with its refusals; it raises this version
+        too.
+
+        404 unknown item or pay group. 400 `enabled` REQUIRED (company) or NOT_OFFERED (pay group); `payment_way`,
+        `calculation` NOT_OFFERED; `formula` REQUIRED or NOT_ALLOWED. 400 `formula` or `formula.<place of the part, from 0>`
+        with a code of FormulaProblemCode; for CIRCLE also `circle:<code>` for each item of it, and `pay_group:<id>` when it
+        would arise in a pay group that follows the company. 409 `code` CONTRACT_ITEM or NAME_JOINED, `expected_version`
+        STALE_VERSION, `stopped` IN_OPEN_RUN or IN_FORMULA (see updatePayItem). Audited.
+      parameters:
+        - name: kind
+          in: path
+          description: "`kind` of the item: a code is unique within its kind."
+          required: true
+          schema:
+            type: string
+            enum:
+              - ALLOWANCE
+              - ADDITION
+              - DEDUCTION
+        - name: code
+          in: path
+          description: "`code` of the item."
+          required: true
+          schema:
+            type: string
+        - name: pay_group_id
+          in: query
+          description: "The setting of this pay group. Left out: the company's."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayItemSettingInput"
+        required: true
+      responses:
+        "200":
+          description: What is in force now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayItemSetting"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/pay-items/{kind}/{code}/formula-variables:
+    get:
+      tags:
+        - payroll
+      operationId: listFormulaVariables
+      description: |-
+        The variables and the allowances a formula of this item may use, and its largest size. Needs `payroll.run.read`. 404
+        unknown item; 409 `code` NO_FORMULA (additions and deductions: their amount is entered each time), CONTRACT_ITEM.
+      parameters:
+        - name: kind
+          in: path
+          description: "`kind` of the item: a code is unique within its kind."
+          required: true
+          schema:
+            type: string
+            enum:
+              - ALLOWANCE
+              - ADDITION
+              - DEDUCTION
+        - name: code
+          in: path
+          description: "`code` of the item."
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: What a formula of this item may be made of. Needs payroll.run.read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FormulaWords"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/pay-items/{kind}/{code}/formula-check:
+    post:
+      tags:
+        - payroll
+      operationId: checkPayItemFormula
+      description: |-
+        Looks at a formula without saving it: every problem with its place and its text in both languages, and the rule in
+        words, also for a formula that is not finished. Needs `payroll.component.manage`. 404 unknown item or pay group; 409
+        as listFormulaVariables.
+      parameters:
+        - name: kind
+          in: path
+          description: "`kind` of the item: a code is unique within its kind."
+          required: true
+          schema:
+            type: string
+            enum:
+              - ALLOWANCE
+              - ADDITION
+              - DEDUCTION
+        - name: code
+          in: path
+          description: "`code` of the item."
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FormulaCheckInput"
+        required: true
+      responses:
+        "200":
+          description: Every problem of the formula and the rule in words. Nothing is saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FormulaCheck"
         default:
           description: Any error, in the standard error format.
           content:
@@ -40069,9 +40264,11 @@ components:
     PayItemCalculation:
       type: string
       description: |-
-        How the amount comes about. FIXED_AMOUNT: an amount entered per employee. More ways may be added.
+        How the amount comes about. FIXED_AMOUNT: an amount entered per employee. FORMULA: a formula works it out for
+        everybody who has the item (getPayItemSetting). More ways may be added.
       enum:
         - FIXED_AMOUNT
+        - FORMULA
     PayItemOpenRun:
       type: object
       description: An open run with an amount of the item.
@@ -40139,6 +40336,7 @@ components:
           description: "Null: none."
         calculation:
           $ref: "#/components/schemas/PayItemCalculation"
+          description: "For the company. A pay group may have its own: getPayItemSetting."
         stopped_at:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
@@ -40198,6 +40396,558 @@ components:
         may_change:
           type: boolean
           description: The caller may add, change and delete.
+    PaymentWay:
+      type: string
+      description: |-
+        How an addition, an allowance or a deduction reaches the employee. IN_RUN: with the salary, in the payroll run.
+        OUTSIDE_RUN: by hand, outside the run. BOTH: the one or the other, chosen each time. Today only IN_RUN can be chosen.
+      enum:
+        - IN_RUN
+        - OUTSIDE_RUN
+        - BOTH
+    PayItemSetting:
+      type: object
+      description: The setting of a pay item for the company or for one pay group (T-0280 S3a).
+      required:
+        - kind
+        - code
+        - pay_group_id
+        - version
+        - enabled
+        - enabled_inherited
+        - payment_way
+        - payment_way_inherited
+        - calculation
+        - calculation_inherited
+        - formula
+        - may_switch
+        - offered_payment_ways
+        - offered_calculations
+      properties:
+        kind:
+          $ref: "#/components/schemas/PayItemKind"
+        code:
+          type: string
+        pay_group_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "Null: the company."
+        version:
+          type: integer
+          format: int32
+          description: "Sent back as `expected_version`. 0: nothing is stated here yet."
+        enabled:
+          type: boolean
+          description: The item is in use.
+        enabled_inherited:
+          type: boolean
+          description: "Not stated here: a pay group follows the company, the company the built-in value. So for the next two."
+        payment_way:
+          $ref: "#/components/schemas/PaymentWay"
+        payment_way_inherited:
+          type: boolean
+        calculation:
+          $ref: "#/components/schemas/PayItemCalculation"
+          description: "FORMULA: `formula` works the amount out."
+        calculation_inherited:
+          type: boolean
+          description: Of `calculation` and `formula`.
+        formula:
+          oneOf:
+            - $ref: "#/components/schemas/ItemFormula"
+              description: The formula in force here, maybe the company's. Null for a fixed amount.
+            - type: "null"
+        may_switch:
+          type: boolean
+          description: "`enabled` can be changed here. Not for a pay group today: send null."
+        offered_payment_ways:
+          type: array
+          items:
+            $ref: "#/components/schemas/PaymentWay"
+          description: The ways that can be chosen; another one is refused (400 NOT_OFFERED).
+        offered_calculations:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayItemCalculation"
+          description: As `offered_payment_ways`.
+    ItemFormula:
+      type: object
+      description: A formula with its rule in words.
+      required:
+        - parts
+        - sentence
+      properties:
+        parts:
+          type: array
+          items:
+            $ref: "#/components/schemas/FormulaPart"
+        sentence:
+          $ref: "#/components/schemas/FormulaSentence"
+          description: With the names the items have today.
+    PayItemSettingInput:
+      type: object
+      description: |-
+        What the company or the pay group states from now on. It replaces what was stated: a value that is null or left out is
+        not stated.
+      required:
+        - expected_version
+      properties:
+        expected_version:
+          type: integer
+          format: int32
+          description: The `version` that was read.
+        enabled:
+          type:
+            - boolean
+            - "null"
+          description: The company always says it (REQUIRED); a pay group cannot yet (NOT_OFFERED).
+        payment_way:
+          oneOf:
+            - $ref: "#/components/schemas/PaymentWay"
+            - type: "null"
+        calculation:
+          oneOf:
+            - $ref: "#/components/schemas/PayItemCalculation"
+            - type: "null"
+        formula:
+          type:
+            - array
+            - "null"
+          items:
+            $ref: "#/components/schemas/FormulaPart"
+          description: Needed with FORMULA (REQUIRED), NOT_ALLOWED without it. At most 400 parts.
+      additionalProperties: false
+    FormulaCheckInput:
+      type: object
+      description: A formula to look at without saving it.
+      required:
+        - parts
+      properties:
+        pay_group_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "For which pay group; null or left out: the company. A circle is looked for there."
+        parts:
+          type: array
+          items:
+            $ref: "#/components/schemas/FormulaPart"
+      additionalProperties: false
+    FormulaCheck:
+      type: object
+      required:
+        - valid
+        - problems
+        - sentence
+      properties:
+        valid:
+          type: boolean
+          description: "It can be saved: `problems` is empty."
+        problems:
+          type: array
+          items:
+            $ref: "#/components/schemas/FormulaProblem"
+          description: In the order of the parts.
+        sentence:
+          $ref: "#/components/schemas/FormulaSentence"
+          description: What stands there, in words; also for a formula that is not valid.
+    FormulaProblem:
+      type: object
+      description: One thing that is wrong with a formula.
+      required:
+        - code
+        - at
+        - text_ar
+        - text_en
+        - items
+      properties:
+        code:
+          $ref: "#/components/schemas/FormulaProblemCode"
+        at:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+          description: "The part it is about, counted from 0. Null: the formula as a whole."
+        text_ar:
+          type: string
+        text_en:
+          type: string
+        items:
+          type: array
+          items:
+            type: string
+          description: "CIRCLE: the items of the circle, in the order they use each other. Otherwise empty."
+    FormulaProblemCode:
+      type: string
+      description: Why a formula cannot be saved. The texts of each are in FormulaProblem.
+      enum:
+        - EMPTY
+        - TOO_MANY_PARTS
+        - TOO_DEEP
+        - STARTS_WITH_OPERATOR
+        - ENDS_WITH_OPERATOR
+        - OPERATORS_TOGETHER
+        - OPERATOR_AFTER_OPEN
+        - OPERATOR_BEFORE_CLOSE
+        - VALUE_MISSING
+        - EMPTY_BRACKETS
+        - OPERATOR_MISSING_BEFORE_OPEN
+        - OPERATOR_MISSING_AFTER_CLOSE
+        - OPERATOR_MISSING_BETWEEN_NUMBERS
+        - OPERATOR_MISSING_BETWEEN_VALUES
+        - CLOSE_WITHOUT_OPEN
+        - OPEN_WITHOUT_CLOSE
+        - DIVISION_BY_ZERO
+        - INVALID_NUMBER
+        - UNKNOWN_VARIABLE
+        - VARIABLE_NOT_ALLOWED
+        - UNKNOWN_ITEM
+        - ITEM_OFF
+        - UNKNOWN_TEXT
+        - COMMA_OUTSIDE_FUNCTION
+        - FUNCTION_WITHOUT_BRACKETS
+        - WRONG_NUMBER_OF_VALUES
+        - NUMBER_EXPECTED
+        - CONDITION_EXPECTED
+        - TEXT_ONLY_EQUALS
+        - BRANCHES_DIFFER
+        - INVALID_DECIMALS
+        - RESULT_NOT_NUMBER
+        - CIRCLE
+    FormulaWords:
+      type: object
+      description: What a formula of this item may be made of.
+      required:
+        - variables
+        - items
+        - max_parts
+        - max_depth
+      properties:
+        variables:
+          type: array
+          items:
+            $ref: "#/components/schemas/FormulaVariable"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/FormulaItem"
+          description: |-
+            The allowances in use, without the item itself: the amount entered for the employee is the variable `FIXED_AMOUNT`.
+        max_parts:
+          type: integer
+          minimum: 0
+        max_depth:
+          type: integer
+          minimum: 0
+          description: Brackets inside each other, those of functions included.
+    FormulaVariable:
+      type: object
+      description: A variable a formula may use.
+      required:
+        - key
+        - name_ar
+        - name_en
+        - texts
+      properties:
+        key:
+          $ref: "#/components/schemas/FormulaVariableKey"
+          description: "`key` of a part VARIABLE."
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        texts:
+          type: array
+          items:
+            $ref: "#/components/schemas/FormulaText"
+          description: "The texts it can be compared with, by `=` only. Empty: it is a number."
+    FormulaVariableKey:
+      type: string
+      description: |-
+        What the calculation itself knows about the month of one person. Which of them an item may use is in FormulaWords. Money
+        is in riyals. `DAYS_IN_MONTH` and `WORKING_DAYS` are what every fixed allowance of the month is divided by and
+        multiplied with, so `FIXED_AMOUNT / DAYS_IN_MONTH * WORKING_DAYS` pays what the allowance pays without a formula.
+        `WORKING_DAYS` are the days of the month in service, absent and leave days too. `VACATION_DAYS` and `DAYS_TYPE` are
+        offered to no item yet: a formula that names one is refused (VARIABLE_NOT_ALLOWED).
+      enum:
+        - DAYS_IN_MONTH
+        - WORKING_DAYS
+        - VACATION_DAYS
+        - DAYS_TYPE
+        - HOURS_IN_DAY
+        - HOURS
+        - DAYS
+        - VALUE
+        - MULTIPLIER
+        - RATE
+        - FIXED_AMOUNT
+        - FULL_PACKAGE
+        - BASIC_SALARY
+    FormulaText:
+      type: object
+      required:
+        - value
+        - name_ar
+        - name_en
+      properties:
+        value:
+          $ref: "#/components/schemas/FormulaTextValue"
+          description: "`value` of a part TEXT."
+        name_ar:
+          type: string
+        name_en:
+          type: string
+    FormulaTextValue:
+      type: string
+      enum:
+        - WORKING
+        - VACATION
+    FormulaItem:
+      type: object
+      description: An allowance a formula may use.
+      required:
+        - code
+        - name_ar
+        - name_en
+      properties:
+        code:
+          type: string
+          description: "`code` of a part ITEM."
+        name_ar:
+          type: string
+        name_en:
+          type: string
+    FormulaPart:
+      description: |-
+        One part of a formula; a formula is the list of its parts in order. A variable, a text and a number are sent as texts, so
+        that an unknown one is refused with its place and a named error.
+      oneOf:
+        - type: object
+          description: |-
+            An allowance, by its `code`, which never changes: its amount for a full month, or what its own formula gives; 0 for
+            an employee who does not have it. In the formula of the item itself: the amount entered for the employee.
+          required:
+            - type
+            - code
+          properties:
+            type:
+              type: string
+              enum:
+                - ITEM
+            code:
+              type: string
+        - type: object
+          description: |-
+            One of the variables listed for the item.
+          required:
+            - type
+            - key
+          properties:
+            type:
+              type: string
+              enum:
+                - VARIABLE
+            key:
+              type: string
+        - type: object
+          description: |-
+            Digits with at most one point, no sign: up to 12 before the point and 6 after it. Money is in riyals.
+          required:
+            - type
+            - value
+          properties:
+            type:
+              type: string
+              enum:
+                - NUMBER
+            value:
+              type: string
+        - type: object
+          description: |-
+            WORKING or VACATION; only to compare with `DAYS_TYPE`.
+          required:
+            - type
+            - value
+          properties:
+            type:
+              type: string
+              enum:
+                - TEXT
+            value:
+              type: string
+        - type: object
+          required:
+            - type
+            - value
+          properties:
+            type:
+              type: string
+              enum:
+                - BOOLEAN
+            value:
+              type: boolean
+        - type: object
+          required:
+            - type
+            - name
+          properties:
+            type:
+              type: string
+              enum:
+                - OPERATOR
+            name:
+              $ref: "#/components/schemas/FormulaOperator"
+        - type: object
+          required:
+            - type
+          properties:
+            type:
+              type: string
+              enum:
+                - OPEN
+        - type: object
+          required:
+            - type
+          properties:
+            type:
+              type: string
+              enum:
+                - CLOSE
+        - type: object
+          description: |-
+            Between the values of a function.
+          required:
+            - type
+          properties:
+            type:
+              type: string
+              enum:
+                - COMMA
+        - type: object
+          description: |-
+            Followed by OPEN.
+          required:
+            - type
+            - name
+          properties:
+            type:
+              type: string
+              enum:
+                - FUNCTION
+            name:
+              $ref: "#/components/schemas/FormulaFunction"
+    FormulaOperator:
+      type: string
+      enum:
+        - PLUS
+        - MINUS
+        - TIMES
+        - DIVIDED_BY
+        - EQUAL
+        - LESS
+        - LESS_OR_EQUAL
+        - MORE
+        - MORE_OR_EQUAL
+    FormulaFunction:
+      type: string
+      description: |-
+        IF(condition, then, otherwise): only the branch it takes is worked out. AND and OR are worked out from the left, and no
+        further than the answer is known. ROUND, ROUNDDOWN and ROUNDUP take a number and,
+        when wanted, the decimals. MOD(number, divisor). SQRT to 12 decimals.
+      enum:
+        - IF
+        - AND
+        - OR
+        - NOT
+        - MIN
+        - MAX
+        - ROUND
+        - ROUNDDOWN
+        - ROUNDUP
+        - FLOOR
+        - CEIL
+        - ABS
+        - MOD
+        - SQRT
+    FormulaSentence:
+      type: object
+      description: A formula as people read it, in both languages.
+      required:
+        - ar
+        - en
+      properties:
+        ar:
+          type: string
+        en:
+          type: string
+    LineFormula:
+      type: object
+      description: "How a line came about: the rule and the values used."
+      required:
+        - sentence
+        - values
+      properties:
+        sentence:
+          $ref: "#/components/schemas/FormulaSentence"
+        values:
+          type: array
+          items:
+            $ref: "#/components/schemas/LineFormulaValue"
+          description: Each value once, in the order of the formula.
+    LineFormulaValue:
+      type: object
+      description: A value a formula was worked out with.
+      required:
+        - name_ar
+        - name_en
+        - value
+      properties:
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        value:
+          type: string
+          description: Money in riyals, days, hours, or a word (WORKING). At most six decimals, for reading.
+    FormulaStop:
+      type: object
+      description: An allowance whose formula could not be worked out for this person.
+      required:
+        - code
+        - name_ar
+        - name_en
+        - problem
+        - text_ar
+        - text_en
+      properties:
+        code:
+          type: string
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        problem:
+          $ref: "#/components/schemas/FormulaStopReason"
+        text_ar:
+          type: string
+          description: The problem in words.
+        text_en:
+          type: string
+    FormulaStopReason:
+      type: string
+      description: "Why the line of one person is stopped: it is never paid as 0 in silence."
+      enum:
+        - DIVIDED_BY_ZERO
+        - BELOW_ZERO
+        - ROOT_BELOW_ZERO
+        - TOO_LARGE
+        - ABOVE_MAXIMUM
+        - VALUE_MISSING
+        - USES_STOPPED_ITEM
     PayItemInput:
       type: object
       description: A new pay item.
@@ -41288,7 +42038,8 @@ components:
             another spelling), else a new one that no other name has. Sent: `^[A-Z][A-Z0-9_]{0,30}$`, not a
             code that the contract or the calculation writes itself (BASIC, ABSENCE, LATE,
             LOAN_INSTALLMENT, …) and not a `NAME_…` code: `code` RESERVED_CODE. The code of an allowance with
-            another name than `name_ar`: 409 `code` CODE_HAS_OTHER_NAME (nothing is saved).
+            another name than `name_ar`: 409 `code` CODE_HAS_OTHER_NAME (nothing is saved). A code that no allowance of the
+            company's list has: 400 `code` UNKNOWN_CODE; a new allowance is sent without one.
           pattern: ^[A-Z][A-Z0-9_]{0,30}$
         effective_from:
           $ref: "#/components/schemas/CivilDate"
@@ -41480,6 +42231,13 @@ components:
             Only with ABSENCE and UNPAID_LEAVE of a month with a half-day leave (T-0253 S2): the days in hundredths,
             50 = half a day, 150 = a day and a half; `quantity` is then rounded down. Not sent for whole days and for
             any other line.
+        formula:
+          oneOf:
+            - $ref: "#/components/schemas/LineFormula"
+              description: |-
+                Only with an allowance that a formula works out (T-0280): the rule and the values of this person when the
+                run was calculated. Not sent for any other line.
+            - type: "null"
         kind:
           $ref: "#/components/schemas/LineKind"
         name_ar:
@@ -42525,6 +43283,8 @@ components:
             object until the day in `facts.carried_forward`; nothing is deducted before, T-0154),
             LOAN_PAYOUT_WAITS (an approved loan that is to be paid with a payroll run is not on this payslip: he leaves (also an
             exit case that is confirmed, a resignation that was approved, a decided end of his contract or a settlement that was sent), has no contract, his consent is missing or the salary is below zero. The next run tries again, T-0279 S5).
+            FORMULA_STOPPED (the formula of an allowance cannot be worked out for this employee: `facts.formula_stops` says
+            which and why; the run cannot be sent, T-0280).
         work_days:
           $ref: "#/components/schemas/WorkDays"
           description: |-
@@ -42553,6 +43313,13 @@ components:
           type: integer
           format: int64
           description: Every fixed component of a full month, in halalas; 0 without a contract.
+        days_wage:
+          type: [integer, "null"]
+          format: int64
+          description: >-
+            Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is less than `monthly_wage`: in a
+            month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280).
+            Not sent otherwise.
     DaysOfThirty:
       type: object
       description: "A month worked in part counted as 30 days (T-0278 S7); the three add up to 30."
@@ -43373,6 +44140,13 @@ components:
             The company's names of the allowances on this payslip on the day it was calculated (T-0280 S2): a later rename
             does not change them. `component_names` of the payslip already uses them. Not sent when there are none, and
             for payslips calculated before.
+        formula_stops:
+          type: array
+          items:
+            $ref: "#/components/schemas/FormulaStop"
+          description: |-
+            Allowances whose formula could not be worked out for this person (T-0280): they are not paid here, and the run
+            cannot be sent (FORMULA_STOPPED). Not sent when there are none, and for payslips calculated before.
         sources:
           type: array
           items:
@@ -43561,6 +44335,13 @@ components:
           type: integer
           format: int64
           description: Halalas.
+        days_wage:
+          type: [integer, "null"]
+          format: int64
+          description: >-
+            Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is less than `monthly_wage`: in a
+            month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280).
+            Not sent otherwise.
         monthly_basic:
           type: integer
           format: int64
@@ -44134,6 +44915,7 @@ components:
         - DEDUCTIONS_OVER_HALF
         - CONSENT_MISSING
         - CONTRACT_ENDED
+        - FORMULA_STOPPED
     PayrollStopEntry:
       type: object
       description: An entry typed by hand that HR can change. The system never does it by itself.
@@ -44212,6 +44994,14 @@ components:
           items:
             $ref: "#/components/schemas/PayrollStopEntry"
           description: "DEDUCTIONS_OVER_HALF: the entries that can be split or moved. CONSENT_MISSING: those without a date."
+        formula_stops:
+          type: array
+          items:
+            $ref: "#/components/schemas/FormulaStop"
+          description: |-
+            FORMULA_STOPPED: the allowances whose formula cannot be worked out for him, and why (T-0280). Change the formula or
+            his data, and calculate again. A run that was opened again after it was locked keeps the formulas it was approved
+            with: there only a change of his data helps. Sent only then.
         limit:
           oneOf:
             - $ref: "#/components/schemas/Money"

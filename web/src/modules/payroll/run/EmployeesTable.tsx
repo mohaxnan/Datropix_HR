@@ -439,6 +439,7 @@ export function EmployeesTable({
     if (byLoan) setLoans(id);
     else setAmount({ id, item, label });
   };
+  const stoppedItems = new Set(all.flatMap((one) => (one.facts.formula_stops ?? []).map(({ code }) => `${one.employee_id} ${itemKey({ kind: 'EARNING', code })}`)));
   const amountOf = (person: Person | null, column: string, label: string, halalas: number, signed = false, zero = false) => (
     <AmountButton
       quiet={grouped}
@@ -674,7 +675,8 @@ export function EmployeesTable({
   const nothing = (payslip: Payslip) => <span className="font-normal text-muted-foreground">{isWithheld(payslip) ? '—' : <Sar halalas={0} />}</span>;
 
   const noAmount = (payslip: Payslip, person: Person, item: string, label: string) =>
-    readsLoans && isLoanItem(item) && payslip.lines.length > 0 ? amountOf(person, item, label, 0, false, true) : nothing(payslip);
+    // Its formula could not be worked out: the 0.00 opens the reason.
+    (stoppedItems.has(`${person.id} ${item}`) && !isWithheld(payslip)) || (readsLoans && isLoanItem(item) && payslip.lines.length > 0) ? amountOf(person, item, label, 0, false, true) : nothing(payslip);
 
   /** The last row: whose amounts it adds up. The whole run stays the whole run on every tab and page, and says so. */
   const footLabel = (

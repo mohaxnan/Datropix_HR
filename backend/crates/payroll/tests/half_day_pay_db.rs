@@ -17,12 +17,16 @@ use attendance::half_leave::{LeaveDayPart, LeaveHalf};
 use audit::RequestMeta;
 use chrono::{Datelike, NaiveDate, NaiveTime, TimeZone, Utc};
 use db::testing::TestDb;
-use kernel::{FakeClock, TenantContext};
+use kernel::{CivilDate, FakeClock, Money, TenantContext};
 use payroll::Payroll;
-use payroll::calc::DaysX100;
+use payroll::calc::{DaysX100, PayLine};
+use payroll::components::PayComponentInput;
+use payroll::item_settings::{self, PayItemSettingInput};
+use payroll::pay_items::{PayItemCalculation, PayItemKind};
 use payroll::payslips::{Payslip, PayslipFacts};
 use payroll::runs::PayrollRunInput;
 use payroll::work_days::UnpaidReason;
+use serde_json::json;
 use uuid::Uuid;
 
 static ACCESS: RoleAccess = RoleAccess;
@@ -604,5 +608,183 @@ async fn a_pay_run_reads_half_day_leaves() {
     );
     assert_eq!(net(&slip), net(&full) - HALF);
 
+    w.db.drop_database().await;
+}
+
+/// Sets the way transport is paid; None: the fixed amount.
+async fn transport_by(w: &World, formula: Option<serde_json::Value>) {
+    let who = caller(&w.hr);
+    let item = (PayItemKind::Allowance, "TRANSPORT");
+    let now = item_settings::get(&w.module, &who, item.0, item.1, None)
+        .await
+        .unwrap();
+    let input = PayItemSettingInput {
+        expected_version: now.version,
+        enabled: Some(true),
+        payment_way: None,
+        calculation: Some(if formula.is_some() {
+            PayItemCalculation::Formula
+        } else {
+            PayItemCalculation::FixedAmount
+        }),
+        formula: formula.map(|parts| serde_json::from_value(parts).unwrap()),
+    };
+    let meta = RequestMeta::default();
+    item_settings::set(&w.module, &who, &meta, item, None, &input)
+        .await
+        .unwrap();
+}
+
+/// Everything that is paid, without the rule on the lines.
+fn figures(slip: &Payslip) -> Vec<PayLine> {
+    let mut lines = slip.lines.clone();
+    for line in &mut lines {
+        line.formula = None;
+    }
+    lines
+}
+
+/// q999-7: formulas beside a day of absence, a day of unpaid leave, a joiner, a leaver and an amount that changes in the month,
+/// all read from attendance and leave. Transport is 600.00, so the full wage is 13 600.00.
+#[tokio::test]
+async fn formulas_beside_absence_leave_and_a_part_month() {
+    let w = world().await;
+    let present = employee(&w, "HERE", Some(((8, 0), (16, 0)))).await;
+    let absent = employee(&w, "ABSENT", None).await;
+    let on_leave = employee(&w, "LEAVE", None).await;
+    leave_on_the_16th(&w, on_leave, "unpaid", None).await;
+    let joiner = employee(&w, "JOINER", None).await;
+    let leaver = employee(&w, "LEAVER", None).await;
+    let changed = employee(&w, "CHANGED", None).await;
+    let everybody = [present, absent, on_leave, joiner, leaver, changed];
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for (statement, who) in [
+        (
+            "UPDATE employees SET hire_date = DATE '2026-11-15' WHERE id = $1",
+            joiner,
+        ),
+        (
+            "UPDATE contracts SET start_date = DATE '2026-11-15' WHERE employee_id = $1",
+            joiner,
+        ),
+        (
+            "UPDATE employees SET status = 'INACTIVE', end_date = DATE '2026-11-20' WHERE id = $1",
+            leaver,
+        ),
+    ] {
+        sqlx::query(statement)
+            .bind(who)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let give = async |who: Uuid, amount: i64, from: NaiveDate, to: Option<NaiveDate>| {
+        let input = PayComponentInput {
+            code: None,
+            name_ar: "بدل نقل".into(),
+            name_en: None,
+            amount: Money::from_halalas(amount),
+            effective_from: CivilDate::from_naive(from),
+            effective_to: to.map(CivilDate::from_naive),
+        };
+        let meta = RequestMeta::default();
+        payroll::components::create(&w.module, &caller(&w.hr), &meta, who, &input)
+            .await
+            .unwrap();
+    };
+    for who in everybody {
+        if who == changed {
+            give(who, 60_000, nov(1), Some(nov(11))).await;
+            give(who, 90_000, nov(12), None).await;
+        } else {
+            give(who, 60_000, nov(1), None).await;
+        }
+    }
+    let run = calculated(&w).await;
+    let mut plain = Vec::new();
+    for who in everybody {
+        plain.push(payslip_of(&w, run, who).await);
+    }
+    let day = |wage: i64| (wage * 2 + 30) / 60;
+    let transport = |slip: &Payslip| days_line(slip, "TRANSPORT").map(|line| line.0);
+    let absence = |slip: &Payslip| days_line(slip, "ABSENCE").map(|line| line.0);
+    // What the cases are: 15 November is the 16th day from the end, 20 November the 20th day.
+    let found: Vec<_> = plain.iter().map(|s| (transport(s), absence(s))).collect();
+    let full = day(1_360_000);
+    assert_eq!(
+        found,
+        [
+            (Some(60_000), None),
+            (Some(60_000), Some(full)),
+            (Some(60_000), None),
+            (Some(32_000), Some(full)),
+            (Some(40_000), Some(full)),
+            (Some(90_000), Some(day(1_390_000))),
+        ]
+    );
+    let unpaid = |slip: &Payslip| days_line(slip, "UNPAID_LEAVE").map(|line| line.0);
+    assert_eq!(unpaid(&plain[2]), Some(full));
+
+    // FIXED_AMOUNT / DAYS_IN_MONTH * WORKING_DAYS is today, to the halala.
+    let variable = |key: &str| json!({"type": "VARIABLE", "key": key});
+    let operator = |name: &str| json!({"type": "OPERATOR", "name": name});
+    let as_today = json!([
+        variable("FIXED_AMOUNT"),
+        operator("DIVIDED_BY"),
+        variable("DAYS_IN_MONTH"),
+        operator("TIMES"),
+        variable("WORKING_DAYS")
+    ]);
+    transport_by(&w, Some(as_today)).await;
+    recalculate(&w, run).await;
+    for (who, before) in everybody.into_iter().zip(&plain) {
+        let now = payslip_of(&w, run, who).await;
+        assert_eq!(figures(&now), figures(before));
+        assert_eq!(now.net_amount, before.net_amount);
+        assert_eq!(now.facts.employment.unwrap().days_wage, None);
+    }
+
+    // IF(WORKING_DAYS < DAYS_IN_MONTH, 0, FIXED_AMOUNT): nothing in a part month, so its absent day is priced without it.
+    let only_full = json!([
+        {"type": "FUNCTION", "name": "IF"},
+        {"type": "OPEN"},
+        variable("WORKING_DAYS"),
+        operator("LESS"),
+        variable("DAYS_IN_MONTH"),
+        {"type": "COMMA"},
+        {"type": "NUMBER", "value": "0"},
+        {"type": "COMMA"},
+        variable("FIXED_AMOUNT"),
+        {"type": "CLOSE"}
+    ]);
+    transport_by(&w, Some(only_full)).await;
+    recalculate(&w, run).await;
+    for (who, before) in everybody.into_iter().zip(&plain) {
+        let now = payslip_of(&w, run, who).await;
+        let wages = now.facts.employment.as_ref().unwrap();
+        let rates = now.facts.attendance.as_ref().unwrap().rates.unwrap();
+        assert_eq!(rates.days_wage, wages.days_wage);
+        assert_eq!(
+            wages.monthly_wage,
+            if who == changed { 1_390_000 } else { 1_360_000 }
+        );
+        if who == joiner || who == leaver {
+            assert_eq!(transport(&now), None);
+            assert_eq!(absence(&now), Some(DAY));
+            assert_eq!(wages.days_wage, Some(1_300_000));
+            let taken = transport(before).unwrap() - (full - DAY);
+            assert_eq!(net(before) - net(&now), taken);
+        } else {
+            assert_eq!(figures(&now), figures(before));
+            assert_eq!(wages.days_wage, None);
+        }
+    }
+
+    transport_by(&w, None).await;
+    recalculate(&w, run).await;
+    for (who, before) in everybody.into_iter().zip(&plain) {
+        assert_eq!(payslip_of(&w, run, who).await.lines, before.lines);
+    }
     w.db.drop_database().await;
 }

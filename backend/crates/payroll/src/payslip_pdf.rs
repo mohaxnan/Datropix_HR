@@ -966,6 +966,7 @@ mod tests {
             overtime: None,
             correction: None,
             of_code: None,
+            formula: None,
         }
     }
 
@@ -1075,6 +1076,7 @@ mod tests {
                 }],
                 sources: Vec::new(),
                 component_names: Vec::new(),
+                formula_stops: Vec::new(),
                 insurable_wage: None,
                 words: 1,
             },

@@ -410,7 +410,9 @@ fn block(reasons: &mut Vec<PayrollCheckReason>, stop: &Stop) {
     let (code, place) = match stop.code {
         PayrollSendingStopCode::ContractEnded => (CONTRACT_ENDED, PayrollCheckPlace::Contract),
         PayrollSendingStopCode::DeductionsOverHalf => (OVER_HALF, PayrollCheckPlace::Run),
-        PayrollSendingStopCode::ConsentMissing => (stop.code.code(), PayrollCheckPlace::Run),
+        PayrollSendingStopCode::ConsentMissing | PayrollSendingStopCode::FormulaStopped => {
+            (stop.code.code(), PayrollCheckPlace::Run)
+        }
     };
     match reasons.iter_mut().find(|reason| reason.code == code) {
         Some(reason) => {

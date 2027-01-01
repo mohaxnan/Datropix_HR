@@ -10,6 +10,7 @@ import { Notice, usePick } from '@/modules/approvals/approvalsUi';
 import { EOS_PATHS } from '@/modules/eos/paths';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { DeleteEntryDialog } from '../EntryDialog';
+import { FormulaStops } from '../formula/LineFormula';
 import { payrollApi } from '../payrollApi';
 import type { AllowedByCourt as Allowed, PayrollRun, RunEntry, SendingStop, StopEntry } from '../payrollTypes';
 import { Sar, useLineLabel } from '../payrollUi';
@@ -181,6 +182,8 @@ function List({ run, entries, editable, onEdited, onDeleted, onStale, halves, it
             </h3>
             {stop.code === 'CONTRACT_ENDED' ? (
               <ContractEnded stop={stop} />
+            ) : stop.code === 'FORMULA_STOPPED' ? (
+              <FormulaStopped stop={stop} />
             ) : (
               <>
                 {stop.code === 'DEDUCTIONS_OVER_HALF' ? <OverHalf stop={stop} /> : <p>{t('stops.consent')}</p>}
@@ -339,6 +342,24 @@ function OverHalf({ stop }: { stop: SendingStop }) {
         {sum(t('stops.overBy'), stop.over_by, true)}
       </dl>
       {stop.entries.length > 0 ? <p>{t('stops.repair')}</p> : <p>{t('stops.noEntries')}</p>}
+    </>
+  );
+}
+
+function FormulaStopped({ stop }: { stop: SendingStop }) {
+  const { t } = usePayrollTranslation();
+  const { can } = usePermissions();
+  return (
+    <>
+      <p>{t('stops.formula')}</p>
+      <FormulaStops stops={stop.formula_stops ?? []} />
+      {can(PERMISSION.payrollComponentManage) ? (
+        <p>
+          <Link href="/admin/settings/pay-components?tab=allowances" className="inline-flex min-h-11 items-center text-primary underline underline-offset-4 sm:min-h-0">
+            {t('stops.openFormula')}
+          </Link>
+        </p>
+      ) : null}
     </>
   );
 }
