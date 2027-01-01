@@ -260,7 +260,9 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
                   ? t('exitLines.bothConfirmed')
                   : warning === 'WAGE_CHANGED' && s.status === 'PENDING_APPROVAL'
                     ? t('warning.wageChangedSent')
-                    : t(`warning.${warning}`, { defaultValue: warning })}
+                    : warning === 'ATTENDANCE_DIFFERENCES_OPEN' && s.status === 'CONFIRMED'
+                      ? t('warning.differencesAfterConfirmed')
+                      : t(`warning.${warning}`, { defaultValue: warning })}
                 {/* The changed days themselves are in payroll's list, for whoever may read payroll (T-0231). */}
                 {warning === 'ATTENDANCE_DIFFERENCES_OPEN' && can(PERMISSION.payrollRunRead) ? (
                   <>

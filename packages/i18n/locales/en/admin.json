@@ -437,7 +437,7 @@
       },
       "loans_max_wage_multiple": {
         "label": "Largest loan in monthly wages",
-        "desc": "A loan is no more than this many of the employee's monthly wages in the contract. Which wage counts is set in “Wage the loan limit is worked out from”. 0 means no limit (0–24)."
+        "desc": "A loan is no more than this many of the employee's monthly wages in the contract. Which wage counts is set in “Wage the loan limit is worked out from”. 0 means no limit (0–25)."
       },
       "loans_wage_basis": {
         "label": "Wage the loan limit is worked out from",

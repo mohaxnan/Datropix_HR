@@ -1,7 +1,8 @@
-import { RotateCcwIcon } from 'lucide-react';
+import { RotateCcwIcon, SearchIcon } from 'lucide-react';
 import { useState } from 'react';
 import { ColumnPanel } from '@/components/common/ColumnPanel';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/field';
 import { type Band, type BandColumns, inBandOf, isPayInfo } from '../groupedTable';
 import { type ColumnId, DEFAULT_VIEW, type ExtraColumn, type ItemColumn, type TableLayout, type TableView, extraOf, isFactColumn, isItemColumn, withoutLostSort } from '../tableView';
 import { usePayrollTranslation } from '../usePayrollTranslation';
@@ -44,6 +45,8 @@ export function CustomiseDrawer({
 }) {
   const { t } = usePayrollTranslation();
   const [draft, setDraft] = useState(() => draftOf(view));
+  /** What is searched for among the columns. Nothing is chosen by it, and it goes with the drawer. */
+  const [query, setQuery] = useState({ facts: '', pay: '' });
   const change = (next: Partial<Draft>) => setDraft((prev) => ({ ...prev, ...next }));
   const amongItems = itemBands.flatMap(({ band }) => inBandOf(band, extraOffered));
   const facts = extraOffered.filter((id) => isFactColumn(id) && !isPayInfo(id) && !amongItems.includes(id));
@@ -57,6 +60,16 @@ export function CustomiseDrawer({
     onView(withoutLostSort({ ...view, ...rest, ...(view.design === 'old' ? { extraOld: extra } : { extra }) }));
     onClose();
   };
+  const facing = facts.filter((id) => matches(query.facts, labelOf(id)));
+  /** A group whose name is searched for stands there whole. */
+  const payBands = itemBands
+    .map(({ band, items: inBand }) => {
+      const whole = matches(query.pay, t(`runPage.band.${band satisfies Band}`));
+      const keep = <Id extends ColumnId>(ids: readonly Id[]) => (whole ? ids : ids.filter((id) => matches(query.pay, labelOf(id))));
+      const beside = inBandOf(band, extraOffered);
+      return { band, before: band === 'salary' ? keep(beside) : [], items: keep(inBand), after: band === 'insurance' ? keep(beside) : [], any: inBand.length > 0 };
+    })
+    .filter(({ before, items: own, after, any }) => any && before.length + own.length + after.length > 0);
   const extraRow = (id: ExtraColumn) => (
     <CheckRow key={id} name={`column-${id}`} label={labelOf(id)} checked={draft.extra.includes(id)} onChange={(on) => change({ extra: toggled(draft.extra, id, on) })} />
   );
@@ -88,22 +101,24 @@ export function CustomiseDrawer({
         <>
           <DrawerSection title={t('runPage.band.employee')} count={counted(1, facts)}>
             <CheckRow name="column-employee" label={t('runPage.table.name')} checked fixed />
-            {facts.map(extraRow)}
+            {facts.length > 0 ? <ColumnSearch name="search-facts" of={t('runPage.band.employee')} value={query.facts} onValue={(next) => setQuery({ ...query, facts: next })} /> : null}
+            {facing.map(extraRow)}
+            {facts.length > 0 && facing.length === 0 ? <NoColumn /> : null}
           </DrawerSection>
           <DrawerSection title={t('tools.customise.pay')} hint={t('tools.customise.payHint')} count={counted(items.filter((id) => !draft.hidden.includes(id)).length, amongItems, items.length)}>
             <CheckRow name="hide-empty" label={t('tools.customise.hideEmpty')} hint={t('tools.customise.hideEmptyHint')} checked={draft.hideEmpty} onChange={(hideEmpty) => change({ hideEmpty })} />
-            {itemBands.map(({ band, items: inBand }) =>
-              inBand.length > 0 ? (
-                <fieldset key={band} className="mt-3">
-                  <legend className="font-semibold">{t(`runPage.band.${band satisfies Band}`)}</legend>
-                  {band === 'salary' ? inBandOf(band, extraOffered).map(extraRow) : null}
-                  {inBand.map((id) => (
-                    <CheckRow key={id} name={`column-${id}`} label={labelOf(id)} checked={!draft.hidden.includes(id)} onChange={(on) => change({ hidden: toggled(draft.hidden, id, !on) })} />
-                  ))}
-                  {band === 'insurance' ? inBandOf(band, extraOffered).map(extraRow) : null}
-                </fieldset>
-              ) : null,
-            )}
+            <ColumnSearch name="search-pay" of={t('tools.customise.pay')} value={query.pay} onValue={(next) => setQuery({ ...query, pay: next })} />
+            {payBands.map(({ band, before, items: inBand, after }) => (
+              <fieldset key={band} className="mt-3">
+                <legend className="font-semibold">{t(`runPage.band.${band}`)}</legend>
+                {before.map(extraRow)}
+                {inBand.map((id) => (
+                  <CheckRow key={id} name={`column-${id}`} label={labelOf(id)} checked={!draft.hidden.includes(id)} onChange={(on) => change({ hidden: toggled(draft.hidden, id, !on) })} />
+                ))}
+                {after.map(extraRow)}
+              </fieldset>
+            ))}
+            {payBands.length === 0 ? <NoColumn /> : null}
             <p className="mt-2 text-sm text-muted-foreground">{t('tools.customise.payTotals')}</p>
           </DrawerSection>
           {payInfo.length > 0 ? (
@@ -136,6 +151,24 @@ export function CustomiseDrawer({
       )}
     </SideDrawer>
   );
+}
+
+/** The label without the small letters' case and the spaces around what was typed. */
+const matches = (query: string, label: string) => label.toLowerCase().includes(query.trim().toLowerCase());
+
+function ColumnSearch({ name, of, value, onValue }: { name: string; /** The part of the drawer it searches in. */ of: string; value: string; onValue: (next: string) => void }) {
+  const { t } = usePayrollTranslation();
+  return (
+    <div className="relative my-2">
+      <SearchIcon className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4" aria-hidden="true" />
+      <Input type="search" name={name} className="ps-9 max-md:h-11" aria-label={`${t('tools.customise.search')}: ${of}`} placeholder={t('tools.customise.search')} value={value} onChange={(event) => onValue(event.target.value)} />
+    </div>
+  );
+}
+
+function NoColumn() {
+  const { t } = usePayrollTranslation();
+  return <p role="status" className="my-2 text-sm text-muted-foreground">{t('tools.customise.noColumn')}</p>;
 }
 
 /** Every item a column, or the short table with the totals (T-0235). */
