@@ -3929,7 +3929,7 @@ export interface paths {
         };
         /**
          * @description The deductions attendance and leave work out, for the company or one pay group (T-0280): what a day or an hour of each
-         *     is priced from, and which of it is inherited. Always all of them. Needs `payroll.run.read`. 404 unknown pay group.
+         *     is priced from, whether it is taken, and which of it is inherited. Always all of them. Needs `payroll.run.read`. 404 unknown pay group.
          */
         get: operations["listAttendanceItems"];
         put?: never;
@@ -3950,8 +3950,8 @@ export interface paths {
         get?: never;
         /**
          * @description What the company, or one pay group, states about the item from now on; it replaces what was stated. The company writes
-         *     the base only, the frame around it stays. Needs `payroll.component.manage`. 404 unknown item or pay group. 400 `base`
-         *     or `base.<place of the part>` with a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
+         *     the base only, the frame around it stays. Needs `payroll.component.manage`. 404 unknown item or pay group. 400 `enabled`
+         *     NOT_OFFERED; `base` or `base.<place of the part>` with a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
          *     reaches have to be calculated again; a run that was sent, or was ever locked, keeps what it was calculated with.
          *     Audited.
          */
@@ -10485,8 +10485,17 @@ export interface components {
             base_inherited: boolean;
             /** @description The code of its payslip line: UNPAID_LEAVE, SICK_LEAVE_REDUCED, ABSENCE, LATE, EARLY_LEAVE or SHORT_HOURS. */
             code: string;
+            /** @description It is deducted. False: what attendance finds stays on the sheet, and no line takes it. */
+            enabled: boolean;
+            /** @description Not stated here: a pay group follows the company, the company the built-in value. */
+            enabled_inherited: boolean;
             /** @description The whole formula, the base in its frame. Nobody is charged more than the same days or minutes at the full wage. */
             formula: components["schemas"]["ItemFormula"];
+            /**
+             * @description `enabled` can be sent here. Never for unpaid leave and sick days. Of the minutes the company's switch is a company
+             *     setting: `setting_key`.
+             */
+            may_switch: boolean;
             name_ar: string;
             name_en: string;
             /**
@@ -10494,6 +10503,12 @@ export interface components {
              * @description Null: the company.
              */
             pay_group_id: string | null;
+            /**
+             * @description Only for LATE, EARLY_LEAVE and SHORT_HOURS: the key of the company setting that is the company's switch, changed like every
+             *     setting. A month whose attendance sheet is confirmed keeps the value of that time, unless the pay group states its own.
+             *     Early leave and short hours are only ever taken from a confirmed or open sheet, never from live attendance.
+             */
+            setting_key: string | null;
             /**
              * Format: int32
              * @description Sent back as `expected_version`. 0: nothing is stated here yet.
@@ -10508,6 +10523,8 @@ export interface components {
         AttendanceItemInput: {
             /** @description At most 60 parts. Null or left out: not stated here, so the base of the company, or the full wage, is in force. */
             base?: components["schemas"]["FormulaPart"][] | null;
+            /** @description Null or left out: not stated here. NOT_OFFERED where `may_switch` is false. */
+            enabled?: boolean | null;
             /**
              * Format: int32
              * @description The `version` that was read.
@@ -10547,6 +10564,10 @@ export interface components {
              * @description The part of the hourly basic wage paid on top for overtime, from his overtime policy (T-0237); 5000 = 50 %, also for payslips calculated before policies existed.
              */
             overtime_premium_bp?: number;
+            /** @description ABSENCE, LATE, EARLY_LEAVE or SHORT_HOURS → taken or not, where payroll states it over the policy of the attendance sheet (T-0280). Not sent when it states nothing. */
+            switches?: {
+                [key: string]: boolean;
+            };
             /** Format: int64 */
             weekly_hours: number;
             /** Format: int64 */
