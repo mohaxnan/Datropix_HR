@@ -530,6 +530,17 @@ returned is no cost, T-0280 s3w-12), calculated in one place (`RunGroupTotals::n
 left-out people and `calculated_at` are read by `one_calculation.rs`: `calculated_at` before and after the figures, again when it moved, 409 `run`
 PAYROLL_BUSY after five attempts. Whoever reads figures of a run in several statements uses it.
 
+**Notes, bank, part of the people, names of the month (T-0280 S5, migration 0141).**
+- `src/run_notes.rs`: notes of the payroll team on a person in a run. Read by who reads the run, written, changed and deleted by who edits its
+  amounts (`GroupRight::EditAmounts`), only while the run is open; gone with a deleted or skipped run. Never on a payslip, in a notice, a file or the
+  audit log (which says who and on whom, not what). `rows[].note_count` of `/columns`.
+- `with_bank` of the payslip list: code and name of the bank of the IBAN (`kernel::iban`), for company-wide `people.employee.read` only, as the masked
+  number. Without the right the field is missing; null = asked, none known. No number is sent, so nothing is audited as an opening.
+- `src/run_people.rs`: the filters of `/summary`. By the record of each person today, as the table; a payslip stores no department. A party to the
+  approval without the payroll right gets 403 with a filter: the totals of few people are their pay. The group of an item is still judged over everybody.
+- Names follow `facts.words` of the payslips (`payslips::words_of`, `payslip_pdf::name_then`) in `/columns`, `/summary`, their files, the reports and the
+  lines of a correction (q1009-2). A new list of names beside payslips hands its words to `printed_names`.
+
 ## The salary table as Excel (src/run_table.rs, T-0201)
 `POST /v1/payroll/runs/{id}/table/xlsx` (`payroll.run.read`): the people and the columns on the screen, in their order, with the total of
 those people. The browser names ids and columns only; every name and amount is read here. All or nothing: a person who is not in the run, an

@@ -41454,7 +41454,7 @@ export interface operations {
                 job_title_id?: string;
                 /** @description Ids of work locations, as `department_id`. */
                 location_id?: string;
-                /** @description ISO 3166-1 alpha-3, comma-separated. */
+                /** @description ISO 3166-1 alpha-3, comma-separated; NON_SAUDI = every recorded one but SAU, NONE = not recorded. */
                 nationality?: string;
                 /** @description BANK_TRANSFER, NO_BANK_ACCOUNT or CASH, comma-separated; CASH = it is paid in cash, NO_BANK_ACCOUNT = the others without an account. */
                 payment?: string;

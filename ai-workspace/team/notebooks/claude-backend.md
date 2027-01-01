@@ -2234,3 +2234,7 @@
 - 2027-01-02 T-0280 S4c loan policy and types per legal entity (branch `task/T-0280-s4c-loan-policy-entity`, migration 0137). Lessons: (1) "wider than himself" is not a right on an
   entity: ask `Grants::covers(Target::LegalEntity(id))`, and for a request take the employee and check the right on him. (2) A number that counts the whole company needs the company's right,
   also in an answer about one entity. (3) `FOR KEY SHARE OF t` with a LEFT JOIN locks t only and can read the joined row as it was before the wait: lock first, read in a second statement.
+- 2027-01-02 T-0280 S5 run table server (branch `task/T-0280-s5-run-table-server`, migration 0141). Lessons: (1) a filter on totals can show one person's pay: ask who may see
+  the parts, not only who may see the sum. (2) Whether an item is fixed pay is judged over the whole run, so read the groups before filtering. (3) A list of names beside payslips
+  takes the words of those payslips. (4) The matrix test stops at its first wrong row: after a fix, later rows are unproven until it runs again. (5) The first loan makes its loan
+  type by trigger (0130): a seed that adds one makes two.

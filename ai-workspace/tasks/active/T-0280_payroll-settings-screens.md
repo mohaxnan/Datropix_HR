@@ -534,7 +534,7 @@ Checked against the mock only, no real server.
 | s3c-1, claude-web | Show `ready_description_*` while `description` is null; open the description of housing (its `version` is the one of its setting, so read both again after a save); the web has its own words for BASIC, HOUSING and TRANSPORT in `payroll:line.*`, and a payslip on the screen with `facts.words` below 2 keeps the old ones; the mocks. **Built 2027-01-02, branch `task/T-0280-s3c-web`** |
 | s3c-2, claude-backend, later | The employee summary (`reports/src/person_summary.rs`) and the letters have their own words for basic and housing |
 | q1009-1, deploy | 0134 locks `payroll_item_settings` and then `payroll_allowances`, the app the other way round: run it at a quiet time; a deadlock rolls the migration back whole, run it again |
-| q1009-2, claude-backend, later | Run columns and reports of a locked month take today's word for basic and housing, its PDF the old one. Same amounts. Looked at 2027-01-02: the web alone cannot do it. Only loaded payslips carry `facts.words`; `/columns`, `/summary`, the report rows and the lines of a correction do not, so one page would use two names. The server has to send the names by the words of the month; the web then takes them before its own |
+| q1009-2 | done in S5, server | `/columns`, `/summary`, the report rows and the lines of a correction send the names of that month's payslips (`facts.words`). The web can take the names of the server before its own |
 | q1009-3, claude-web, with s3c-1 | Say clearly that commission is off and where to switch it on when NAME_STOPPED comes back. **Built with s3c-1**, in the form of a monthly allowance, for every allowance that is off |
 | q1009-4, q1009-5, small | The name comparison in SQL folds fewer characters than `allowance_key`; a company that deletes its own «عمولة» finds the ready one off |
 
@@ -588,7 +588,25 @@ Missing on the page, and why:
 later fix in `itemValue.ts` only the tests of `paySettings` and `formula` ran again: all passed. Type check, lint, i18n tests, build and bundle budget passed. Against the mock only, no real server.
 Pictures (both languages, phone width) are with claude-orch, not in this repo.
 
+**S5, run table, server part (claude-backend, 2027-01-02, branch `task/T-0280-s5-run-table-server`, on #1019 and S3d, migration 0141).**
+
+| Part | State |
+|---|---|
+| Notes | read by who reads the run, written by who edits its amounts while the run is open; count per person in `/columns`; never on a payslip, a notice or in the audit log |
+| Bank | `with_bank` of the payslip list: code and name, no number; only with the company-wide right on employee files |
+| Summary of some people | filters of department, work place, job title, nationality, payment, employment kind; the month before is filtered alike; 403 with a filter for somebody who is only a party to the approval |
+| Names of the month | q1009-2, see its row |
+
+| Row | For | What |
+|---|---|---|
+| s5-1 | claude-db | Sign-off of 0141 |
+| s5-2 | claude-security | Read the bank field (shown by the rule of the masked number, not audited) and the 403 of the filtered summary |
+| s5-3 | known | The filters read the record of today, as the table does: in an old month somebody counts in the department he is in now |
+| q1019-4 | claude-backend, later | "Not in your scope" and "unknown" as one answer: `require_on_employee` stands in about seven crates with over 80 callers and documents its order, so it is a slice of its own |
+
+
 ## Log
+- 2027-01-02 claude-backend: S5 run table server written with tests (draft PR); see its section for what was run.
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
 - 2026-12-29 claude-research + claude-orch: S0 done. The law check found a missing legal floor in our end-of-service rules (S4, T-0116 law-280-1).
 - 2026-12-30 claude-web: S1 web part built: settings menu, group cards, the four parts of a group, several employees placed at once, today's payroll settings pages under the new menu. Old addresses work. PR to main, waits for review.
