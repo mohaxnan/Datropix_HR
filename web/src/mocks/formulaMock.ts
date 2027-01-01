@@ -21,22 +21,62 @@ const VARIABLES: Variable[] = [
   { key: 'FIXED_AMOUNT', name_ar: 'المبلغ المحدد للموظف', name_en: 'Amount entered for the employee', description_ar: null, description_en: null, texts: [] },
   { key: 'BASIC_SALARY', name_ar: 'الراتب الأساسي', name_en: 'Basic salary', description_ar: null, description_en: null, texts: [] },
   { key: 'DAYS_IN_MONTH', name_ar: 'أيام الشهر', name_en: 'Days of the month', description_ar: null, description_en: null, texts: [] },
-  { key: 'WORKING_DAYS', name_ar: 'أيام الخدمة هذا الشهر', name_en: 'Days in service this month', description_ar: null, description_en: null, texts: [] },
+  { key: 'WORKING_DAYS', name_ar: 'أيام الخدمة في الشهر', name_en: 'Days in service this month', description_ar: null, description_en: null, texts: [] },
+  {
+    key: 'VACATION_DAYS',
+    name_ar: 'أيام إجازة صُرف راتبها مقدمًا',
+    name_en: 'Leave days paid ahead',
+    description_ar: 'أيام الإجازة التي يُصرف راتبها مقدمًا. قيمتها 0 في المسير العادي: أيام الإجازة السنوية المأخوذة هذا الشهر محسوبة ضمن أيام الخدمة في الشهر.',
+    description_en: 'Days of leave whose salary is paid ahead. 0 in an ordinary run: the days of annual leave taken this month are in the days in service.',
+    texts: [],
+  },
+  {
+    key: 'DAYS_TYPE',
+    name_ar: 'نوع الأيام',
+    name_en: 'Kind of days',
+    description_ar: 'يحدد هل الراتب لأيام شهر عادي أم لأيام إجازة يُصرف راتبها مقدمًا. في المسير العادي هو دائمًا «أيام عمل»، حتى لمن أخذ إجازة سنوية هذا الشهر.',
+    description_en: 'Whether the salary is for the days of an ordinary month or for a leave that is paid ahead. Always "Working days" in an ordinary run, also for somebody on annual leave this month.',
+    texts: [
+      { value: 'WORKING', name_ar: 'أيام عمل', name_en: 'Working days' },
+      { value: 'VACATION', name_ar: 'إجازة صُرف راتبها مقدمًا', name_en: 'Leave paid ahead' },
+    ],
+  },
   { key: 'HOURS_IN_DAY', name_ar: 'ساعات اليوم', name_en: 'Hours of the day', description_ar: null, description_en: null, texts: [] },
 ];
-const SIGNS: Record<string, string> = { PLUS: '+', MINUS: '−', TIMES: '×', DIVIDED_BY: '÷' };
+const SIGNS: Record<string, string> = { PLUS: '+', MINUS: '−', TIMES: '×', DIVIDED_BY: '÷', EQUAL: '=' };
 type Detail = { field: string; code: string };
 const refused = (status: 400 | 404 | 409, ...details: Detail[]) =>
   HttpResponse.json({ error: { code: { 400: 'VALIDATION_FAILED', 404: 'NOT_FOUND', 409: 'CONFLICT' }[status], message: 'mock', request_id: 'mock-request', details } }, { status });
 
+/** What the salary and housing pay as long as nobody states anything: shown, and never worked out again (`item_rules::built_in`). */
+function builtIn(code: string): FormulaPart[] | null {
+  const key = { BASIC: 'BASIC_SALARY', HOUSING: 'FIXED_AMOUNT' }[code];
+  if (!key) return null;
+  const variable = (one: string) => ({ type: 'VARIABLE', key: one }) as FormulaPart;
+  const sign = (name: string) => ({ type: 'OPERATOR', name }) as FormulaPart;
+  const [open, close, comma] = [{ type: 'OPEN' }, { type: 'CLOSE' }, { type: 'COMMA' }] as [FormulaPart, FormulaPart, FormulaPart];
+  return [
+    ...[open, variable(key), sign('DIVIDED_BY'), variable('DAYS_IN_MONTH'), close, sign('TIMES'), { type: 'FUNCTION', name: 'IF' } as FormulaPart, open],
+    ...[variable('DAYS_TYPE'), sign('EQUAL'), { type: 'TEXT', value: 'VACATION' } as FormulaPart, comma, variable('VACATION_DAYS'), comma, variable('WORKING_DAYS'), close],
+  ];
+}
+
 const settingOf = (db: PayrollDb, code: string, group: string) => db.payItems.settings.get(code)?.get(group);
-/** What counts in this scope: of the pay group, and of the company where the group says nothing. */
-function effective(db: PayrollDb, code: string, group: string): { calculation: PayItemSetting['calculation']; formula: FormulaPart[] | null } {
+/** What is stated for this scope: of the pay group, and of the company where the group says nothing. */
+function inForce(db: PayrollDb, code: string, group: string): { calculation: PayItemSetting['calculation']; formula: FormulaPart[] | null } {
   const own = settingOf(db, code, group);
   const stated = own?.calculation ? own : settingOf(db, code, '');
   return { calculation: stated?.calculation ?? 'FIXED_AMOUNT', formula: stated?.formula ?? null };
 }
+/** What is shown for this scope. */
+function effective(db: PayrollDb, code: string, group: string): ReturnType<typeof inForce> {
+  const formula = settingOf(db, code, group)?.calculation || settingOf(db, code, '')?.calculation ? null : builtIn(code);
+  return formula ? { calculation: 'FORMULA', formula } : inForce(db, code, group);
+}
 export const calculationOf = (db: PayrollDb, code: string) => effective(db, code, '').calculation;
+
+/** As the server: every allowance of the list can have a formula, and of the contract only housing. */
+const takesFormula = ({ kind, source, code }: PayItem) => kind === 'ALLOWANCE' && (source !== 'CONTRACT' || code === 'HOUSING');
 
 /** The items whose formula names this one, as the details of IN_FORMULA. */
 export function usersOf(db: PayrollDb, code: string): Detail[] {
@@ -80,26 +120,29 @@ const STOPPED = {
   USES_STOPPED_ITEM: ['المعادلة تستخدم بندًا توقف حسابه لهذا الموظف.', 'The formula uses a pay item that could not be worked out for this employee.'],
 } as const;
 
-/** The allowances of one person in a month: each by its amount or its formula, and those that could not be worked out. */
+/** Housing and the allowances of one person in a month: each by its amount or its formula, and those that could not be worked out. */
 export function paidAllowances(db: PayrollDb, run: Pick<PayrollRun, 'pay_group_id' | 'period_end'>, contract: { basic_salary: number; housing_allowance: number; other_allowances: number }, entered: ReadonlyMap<string, number>, nameOf: (code: string) => { name_ar: string; name_en: string }) {
   const group = run.pay_group_id ?? '';
   const days = Number(run.period_end.slice(8));
   const done = new Map<string, Paid | keyof typeof STOPPED>();
+  const given = new Map([...(contract.housing_allowance > 0 ? [['HOUSING', contract.housing_allowance] as const] : []), ...entered]);
   const contractual: Record<string, number> = { HOUSING: contract.housing_allowance, OTHER: contract.other_allowances };
 
   function work(code: string): Paid | keyof typeof STOPPED {
     const known = done.get(code);
     if (known) return known;
-    const amount = entered.get(code) ?? contractual[code] ?? 0;
-    const { calculation, formula } = effective(db, code, group);
-    const result = calculation === 'FORMULA' && formula && entered.has(code) ? byFormula(code, amount, formula) : { halalas: amount };
+    const amount = given.get(code) ?? contractual[code] ?? 0;
+    const { calculation, formula } = inForce(db, code, group);
+    let result: Paid | keyof typeof STOPPED = calculation === 'FORMULA' && formula && given.has(code) ? byFormula(code, amount, formula) : { halalas: amount };
+    // What the contract grants is owed: a formula raises housing and never lowers it.
+    if (code === 'HOUSING' && typeof result !== 'string' && result.formula && result.halalas < amount) result = { halalas: amount, formula: { ...result.formula, raised_to: amount } };
     done.set(code, result);
     return result;
   }
 
   function byFormula(code: string, amount: number, parts: readonly FormulaPart[]): Paid | keyof typeof STOPPED {
     const values: NonNullable<PayLine['formula']>['values'] = [];
-    const variables: Record<string, number> = { FIXED_AMOUNT: amount / 100, BASIC_SALARY: contract.basic_salary / 100, DAYS_IN_MONTH: days, WORKING_DAYS: days, HOURS_IN_DAY: 8 };
+    const variables: Record<string, number> = { FIXED_AMOUNT: amount / 100, BASIC_SALARY: contract.basic_salary / 100, DAYS_IN_MONTH: days, WORKING_DAYS: days, VACATION_DAYS: 0, HOURS_IN_DAY: 8 };
     const taken = (names: { name_ar: string; name_en: string }, value: number) => {
       if (!values.some(({ name_ar }) => name_ar === names.name_ar)) values.push({ name_ar: names.name_ar, name_en: names.name_en, value: NUMBER(value) });
       return value;
@@ -152,7 +195,7 @@ export function paidAllowances(db: PayrollDb, run: Pick<PayrollRun, 'pay_group_i
   }
 
   const stops: Stop[] = [];
-  const paid = [...entered.keys()].flatMap((code) => {
+  const paid = [...given.keys()].flatMap((code) => {
     const result = work(code);
     if (typeof result !== 'string') return [{ code, ...result }];
     stops.push({ code, ...nameOf(code), problem: result, text_ar: STOPPED[result][0], text_en: STOPPED[result][1] });
@@ -170,10 +213,11 @@ function sentence(_db: PayrollDb, own: string, parts: readonly FormulaPart[], na
         : part.type === 'CLOSE' ? ')'
         : part.type === 'VARIABLE' ? (VARIABLES.find(({ key }) => key === part.key)?.[language] ?? part.key)
         : part.type === 'ITEM' ? (part.code === own ? VARIABLES[0]![language] : nameOf(part.code)[language])
-        : part.type === 'FUNCTION' ? part.name
+        : part.type === 'FUNCTION' ? (part.name === 'IF' && language === 'name_ar' ? 'إذا' : part.name)
+        : part.type === 'TEXT' ? (VARIABLES.flatMap(({ texts }) => texts).find(({ value }) => value === part.value)?.[language] ?? part.value)
         : 'value' in part ? String(part.value)
-        : ',';
-      return `${before}${at === 0 || part.type === 'CLOSE' || parts[at - 1]!.type === 'OPEN' ? '' : ' '}${word}`;
+        : language === 'name_ar' ? '،' : ',';
+      return `${before}${at === 0 || part.type === 'CLOSE' || part.type === 'COMMA' || parts[at - 1]!.type === 'OPEN' || parts[at - 1]!.type === 'FUNCTION' ? '' : ' '}${word}`;
     }, '');
   return { ar: text('name_ar'), en: text('name_en') };
 }
@@ -214,11 +258,11 @@ export function formulaHandlers(db: PayrollDb, itemsOf: (kind: PayItemKind) => P
       formula: calculation === 'FORMULA' && formula ? { parts: formula, sentence: sentence(db, item.code, formula, nameOf) } : null,
       may_switch: !contract && !group,
       offered_payment_ways: ['IN_RUN'],
-      offered_calculations: contract || item.kind !== 'ALLOWANCE' ? ['FIXED_AMOUNT'] : ['FIXED_AMOUNT', 'FORMULA'],
+      offered_calculations: takesFormula(item) ? ['FIXED_AMOUNT', 'FORMULA'] : builtIn(item.code) ? ['FORMULA'] : ['FIXED_AMOUNT'],
     };
   };
   const groupOf = (request: Request) => new URL(request.url).searchParams.get('pay_group_id') ?? '';
-  const noFormula = (item: PayItem) => (item.kind !== 'ALLOWANCE' ? refused(409, { field: 'code', code: 'NO_FORMULA' }) : item.source === 'CONTRACT' ? refused(409, { field: 'code', code: 'CONTRACT_ITEM' }) : null);
+  const noFormula = (item: PayItem) => (item.kind !== 'ALLOWANCE' ? refused(409, { field: 'code', code: 'NO_FORMULA' }) : takesFormula(item) ? null : refused(409, { field: 'code', code: 'CONTRACT_ITEM' }));
   return [
     http.get('*/v1/payroll/pay-items/:kind/:code/setting', ({ params, request }) => {
       const item = find(params);
@@ -229,7 +273,7 @@ export function formulaHandlers(db: PayrollDb, itemsOf: (kind: PayItemKind) => P
       if (!item) return refused(404);
       const group = groupOf(request);
       const input = (await request.json()) as PayItemSettingInput;
-      if (item.source === 'CONTRACT') return refused(409, { field: 'code', code: 'CONTRACT_ITEM' });
+      if (item.source === 'CONTRACT' && (!takesFormula(item) || input.enabled === false)) return refused(409, { field: 'code', code: 'CONTRACT_ITEM' });
       if (group ? input.enabled != null : input.enabled == null) return refused(400, { field: 'enabled', code: group ? 'NOT_OFFERED' : 'REQUIRED' });
       if (input.calculation === 'FORMULA' ? !input.formula : input.formula) return refused(400, { field: 'formula', code: input.formula ? 'NOT_ALLOWED' : 'REQUIRED' });
       if (input.formula) {

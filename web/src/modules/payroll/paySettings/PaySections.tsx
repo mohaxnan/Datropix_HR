@@ -33,13 +33,13 @@ export function PayComponentsPage({ def }: { def: SectionDef }) {
   const insurance = asked === 'insurance';
   const wanted = insurance ? 'deductions' : asked;
   const tab: ComponentTab | undefined = tabs.find((one) => one === wanted) ?? tabs[0];
+  const head = <SettingsHead title={t('paySettings.menu.components')} tab={tab} tabs={tabs.map((key) => ({ key, label: t(`paySettings.items.tab.${key}`), href: `/admin/settings/pay-components?tab=${key}` }))} />;
+  if (tab === 'allowances') return <AllowancesTab head={head} />;
   return (
     <>
-      <SettingsHead title={t('paySettings.menu.components')} tab={tab} tabs={tabs.map((key) => ({ key, label: t(`paySettings.items.tab.${key}`), href: `/admin/settings/pay-components?tab=${key}` }))} />
+      {head}
       {tab === undefined ? (
         <DeniedState />
-      ) : tab === 'allowances' ? (
-        <AllowancesTab />
       ) : tab === 'loans' ? (
         <LoansTab />
       ) : tab === 'expenses' ? (
