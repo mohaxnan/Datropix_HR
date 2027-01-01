@@ -9,7 +9,7 @@ import { createPeopleDb } from '@/mocks/peopleData';
 import { SettingsRoutePage } from '@/modules/settings/SettingsRoutePage';
 import { renderScreen } from '@/test/fakeApi';
 
-// The form of an allowance as a page of its own (T-0280 S3). What it checks and saves of a formula: `formulaEditor.test.tsx`.
+// The form of a pay item as a page of its own (T-0280 S3, S3d). What it checks and saves of a formula: `formulaEditor.test.tsx`.
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -150,6 +150,67 @@ describe('the page of an allowance that is there', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Edit Transportation' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Allowance details' })).toBeInTheDocument();
     expect(await screen.findByRole('option', { name: 'Fixed value' })).toBeInTheDocument();
+  });
+});
+
+describe.each([
+  ['additions', 'BONUS', { add: 'إضافة: إضافات متغيرة', title: 'إضافات متغيرة', card: 'تفاصيل الإضافة المتغيرة', back: 'العودة إلى الأجور المتغيرة', leave: 'إذا خرجت الآن يضيع ما غيّرته في هذه الإضافة.', none: /لا توجد إضافة بهذا العنوان/, hints: ['أدخل الاسم باللغة الإنجليزية', 'أدخل الاسم باللغة العربية'], en: ['Variable additions', 'Variable addition details', 'Back to variable pay'] }],
+  ['deductions', 'TRAFFIC_FINE', { add: 'إضافة: الخصومات', title: 'الخصومات', card: 'تفاصيل الخصم', back: 'العودة إلى الخصومات', leave: 'إذا خرجت الآن يضيع ما غيّرته في هذا الخصم.', none: /لا يوجد خصم بهذا العنوان/, hints: ['أضرار في الأصول', 'أضرار في الأصول'], en: ['Deductions', 'Deduction details', 'Back to the deductions'] }],
+] as const)('the page of one of the %s', (tab, ready, words) => {
+  const list = `/admin/settings/pay-components?tab=${tab}`;
+  function at(item: string | null, locale?: 'en') {
+    const api = setup();
+    window.history.replaceState(null, '', item ? `${list}&item=${item}` : list);
+    return { api, ...renderScreen(<SettingsRoutePage />, { client: api.client, permissions: grantedPermissions(['payroll.run.read', 'payroll.component.manage']), ...(locale ? { locale } : {}) }) };
+  }
+
+  it('opens in place of the list, asks for both names, and "cancel" goes back without a question', async () => {
+    const { api, user } = at(null);
+    await user.click(await screen.findByRole('link', { name: words.add }));
+    const card = within(await screen.findByRole('region', { name: words.card }));
+    expect(address()).toBe(`${list}&item=new`);
+    expect(screen.getByRole('heading', { level: 1, name: words.title })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: words.back })).toHaveAttribute('href', list);
+    expect(document.querySelector('[data-item]')).toBeNull();
+    // The amount is written in the run: there is no card for it.
+    expect(screen.queryByRole('combobox', { name: /^يُحسب بناء على/ })).toBeNull();
+    const names = card.getAllByLabelText(/^الاسم/);
+    expect(names.map((name) => [name.getAttribute('lang'), name.getAttribute('placeholder')])).toEqual([['en', words.hints[0]], ['ar', words.hints[1]]]);
+    await user.click(screen.getByRole('button', { name: 'إرسال' }));
+    await waitFor(() => expect(names[0]).toHaveFocus());
+    for (const name of names) expect(name).toBeInvalid();
+    await user.type(names[0]!, 'x');
+    await user.click(screen.getByRole('button', { name: 'إلغاء' }));
+    await waitFor(() => expect(screen.getByRole('link', { name: words.add })).toHaveFocus());
+    expect(address()).toBe(list);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.writes).toEqual([]);
+  });
+
+  it('a ready one: the names are locked, the description is saved, and a link asks first', async () => {
+    const { api, user } = at(ready);
+    await user.type(await description(), 'وصف');
+    for (const name of screen.getAllByLabelText(/^الاسم/)) expect(name).toBeDisabled();
+    await user.click(screen.getByRole('link', { name: words.back }));
+    const question = within(await screen.findByRole('dialog', { name: 'عندك تغييرات لم تُحفظ' }));
+    expect(question.getByText(words.leave)).toBeInTheDocument();
+    await user.click(question.getAllByRole('button', { name: 'ابقَ في الصفحة' })[0]!);
+    await user.click(screen.getByRole('button', { name: 'حفظ التغييرات' }));
+    await screen.findByText(/^حُفظ «/);
+    expect(address()).toBe(list);
+    expect(api.writes.map(({ body }) => body)).toEqual([{ description: 'وصف', expected_version: 0 }]);
+  });
+
+  it('says so when there is none at the address', async () => {
+    at('NOT_THERE');
+    expect(await screen.findByText(words.none)).toBeInTheDocument();
+  });
+
+  it('reads in English', async () => {
+    at('new', 'en');
+    expect(await screen.findByRole('region', { name: words.en[1] })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: words.en[0] })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: words.en[2] })).toBeInTheDocument();
   });
 });
 

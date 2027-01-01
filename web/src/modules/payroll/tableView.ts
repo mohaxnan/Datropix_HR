@@ -9,7 +9,7 @@ export type AmountColumn = (typeof AMOUNT_COLUMNS)[number];
 /**
  * The totals of the grouped table (T-0235): the salary and the additions (the server's groups), every earning, every
  * deduction (GOSI too), the employer's share, the allowances (the salary without the basic pay), and the cost (the net and
- * the employer's share). The wage the social insurance is counted on and both shares together are of each payslip
+ * the employer's share, without the loans). The wage the social insurance is counted on and both shares together are of each payslip
  * (T-0278 S11). Every one is an amount the server sent.
  */
 export const TOTAL_COLUMNS = ['fixedPay', 'additionTotal', 'gross', 'deductionTotal', 'employer', 'allowanceTotal', 'cost', 'insurableWage', 'insuranceTotal'] as const;

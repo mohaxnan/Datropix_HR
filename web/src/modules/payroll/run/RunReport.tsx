@@ -13,6 +13,7 @@ import type { PayrollRun } from '../payrollTypes';
 import { RunStatusBadge, Sar } from '../payrollUi';
 import { type LoadedRunSummary, type RunSummaryData, type SummaryGroup, type SummaryItem, groupTotalOf, summaryGroupOf } from '../RunSummary';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { LoansApart } from './LoansApart';
 import { useRunName, useRunPeriod } from './RunHeader';
 import { costOf, inPayOrder, percentChange } from './runPageModel';
 
@@ -201,7 +202,7 @@ function Headline({ summary }: { summary: RunSummaryData }) {
     ...(cost ? [{ key: 'cost', label: t('tools.report.cost'), amount: cost.amount, before: cost.before?.amount }] : []),
     { key: 'net', label: t('tools.report.net'), amount: (cost?.totals ?? summary.totals).net, before: cost ? cost.before?.totals.net : previous?.totals.net },
   ];
-  return (
+  const list = (
     <dl className={cn('grid gap-5', figures.length > 1 && 'sm:grid-cols-2')}>
       {figures.map(({ key, label, amount, before }) => {
         const change = percentChange(amount, before);
@@ -220,6 +221,13 @@ function Headline({ summary }: { summary: RunSummaryData }) {
         );
       })}
     </dl>
+  );
+  // The sections below hold the loans: without this line they would not lead to the cost.
+  return (
+    <div className="flex flex-col gap-3">
+      {list}
+      {cost ? <LoansApart loans={cost.loans} /> : null}
+    </div>
   );
 }
 

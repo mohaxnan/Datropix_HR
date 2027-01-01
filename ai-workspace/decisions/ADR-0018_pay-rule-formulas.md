@@ -27,7 +27,8 @@ rules are in code. A wrong rule pays people wrongly, so the server must be able 
 7. **Versions.** A formula belongs to the company or to one pay group (the group wins). A change marks every run that was not sent for a new
    calculation. A sent run keeps its rules. A run that was ever locked keeps the rules it was locked with, also after a reopen. A run
    returned before locking takes the rules now in force, and the approver sees which ones changed.
-   A settlement takes the rules in force on the last working day, as today, and keeps them from the moment it is sent for approval.
+   A settlement takes the end-of-service rules in force on the last working day. A formula of pay keeps no dates, so the one in force
+   when the settlement is calculated, for the last time at the sending, counts. Both stay from the moment it is sent for approval.
 8. **Explained:** the line on the payslip and in the run shows the sentence of the rule and the values used.
 
 ## Limits decided from the law check

@@ -12,7 +12,7 @@ import { FormDialog, Notice, TableRegion, usePick } from '@/modules/approvals/ap
 import type { PayEmployee } from './EmployeeEntryDialog';
 import { EmployeePaySections } from './EmployeePaySections';
 import { callDelete, payrollApi } from './payrollApi';
-import { ALLOWANCES_HREF } from './paySettings/items/allowancePaths';
+import { itemsHref } from './paySettings/items/itemPaths';
 import { CourtDecisionsSection } from './sending/CourtDecisions';
 import { SalaryHoldsSection } from './holds/SalaryHolds';
 import { type ComponentErrors, type ComponentValues, serverErrors, validateComponent } from './payrollModel';
@@ -215,7 +215,7 @@ function ComponentDialog({
     errors.name_ar === 'entries.error.nameStopped' ? (
       <>
         {t('pay.error.off', { name: values.name_ar.trim() })}{' '}
-        <Link href={ALLOWANCES_HREF} className="underline underline-offset-4">
+        <Link href={itemsHref('ALLOWANCE')} className="underline underline-offset-4">
           {t('pay.error.offLink')}
         </Link>
       </>

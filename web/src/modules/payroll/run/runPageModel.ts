@@ -55,14 +55,44 @@ export function inPayOrder(columns: readonly RunColumn[]): RunColumn[] {
 
 // --- the figures -----------------------------------------------------------------------------------
 
-/** The parts of the equation: earnings + additions − deductions = net, or with the employer's share = cost. */
+/**
+ * The parts of the equation: earnings + additions − deductions = net. With the employer's share they lead to the cost,
+ * but without the loans (`costTotals`).
+ */
 export type Part = 'earnings' | 'additions' | 'deductions' | 'employer' | 'net' | 'cost';
 type Result = 'net' | 'cost';
 
+/** Money lent and money that comes back: part of the additions and deductions, and no cost. */
+export interface RunLoanSums {
+  paidOut: number;
+  takenBack: number;
+}
+
+/** An older server does not send the two sums, and its cost holds the loans: zero then, so its parts still add up. */
+const loansOf = (totals: RunGroupTotals): RunLoanSums => ({ paidOut: totals.loan_payouts ?? 0, takenBack: totals.loan_installments ?? 0 });
+
+/** The sums whose parts add up to the cost: the additions without the loans paid out, the deductions without the installments. */
+export function costTotals(totals: RunGroupTotals): RunGroupTotals {
+  const { paidOut, takenBack } = loansOf(totals);
+  return { ...totals, additions: totals.additions - paidOut, deductions: totals.deductions - takenBack };
+}
+
+/** The lines of loans, as the server adds them up (`loan_payouts` and `loan_installments` in columns.rs). */
+const PAYOUT_ITEMS: ReadonlySet<string> = new Set(['EARNING:LOAN_PAYOUT']);
+const INSTALLMENT_ITEMS: ReadonlySet<string> = new Set(['DEDUCTION:LOAN_INSTALLMENT', 'DEDUCTION:ADVANCE_RECOVERY']);
+
+/** The items of the cost: without those of the loans, where the server's `totals` of the same people name their sums. */
+export function costItems(columns: readonly RunColumn[], totals: RunGroupTotals): RunColumn[] {
+  const { paidOut, takenBack } = loansOf(totals);
+  return columns.filter(({ kind, code }) => !(paidOut !== 0 && PAYOUT_ITEMS.has(`${kind}:${code}`)) && !(takenBack !== 0 && INSTALLMENT_ITEMS.has(`${kind}:${code}`)));
+}
+
 /** What the people the run pays cost the company, as the server added it, now and in the last run. */
 export interface RunCost {
+  /** Without the loans (`costTotals`): these parts add up to `amount`. The net is the server's, loans and all. */
   totals: RunGroupTotals;
   amount: number;
+  loans: RunLoanSums;
   /** How many people that is. */
   people: number;
   before: { totals: RunGroupTotals; amount: number } | null;
@@ -73,10 +103,11 @@ export function costOf(summary: Schemas['RunSummary'] | null): RunCost | null {
   if (!summary?.in_run || summary.net_plus_employer == null) return null;
   const { in_run: totals, net_plus_employer: amount, counts, previous } = summary;
   return {
-    totals,
+    totals: costTotals(totals),
     amount,
+    loans: loansOf(totals),
     people: counts.included - counts.left_out,
-    before: previous?.in_run && previous.net_plus_employer != null ? { totals: previous.in_run, amount: previous.net_plus_employer } : null,
+    before: previous?.in_run && previous.net_plus_employer != null ? { totals: costTotals(previous.in_run), amount: previous.net_plus_employer } : null,
   };
 }
 
@@ -99,7 +130,7 @@ const PARTS = { earnings: ['FIXED_PAY', 'fixed_pay'], additions: ['ADDITION', 'a
 /** The server's sum of a part. */
 export const partTotal = (part: Exclude<Part, Result>, totals: RunGroupTotals): number => totals[PARTS[part][1]];
 
-/** What a part is made of, as the server grouped and added it; an item without an amount is left out. */
+/** What a part is made of, as the server grouped and added it; an item without an amount is left out. For the cost: `costTotals` and `costItems`. */
 export function segmentsOf(part: Part, columns: Pick<RunColumns, 'columns'>, totals: RunGroupTotals): Segment[] {
   if (part === 'net' || part === 'cost') {
     const parts = ['earnings', 'additions', 'deductions', ...(part === 'cost' ? (['employer'] as const) : [])] as const;

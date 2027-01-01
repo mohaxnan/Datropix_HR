@@ -13871,6 +13871,13 @@ export interface components {
         EosLiabilityReport: {
             as_of: components["schemas"]["CivilDate"];
             award_total: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description Rows with FORMULA_STOPPED: in the totals with the amount entered. Always sent.
+             */
+            formula_stopped_count?: number;
+            /** @description `as_of` is in the past and the company has formulas of pay: they keep no dates, so those of today are used. Always sent. */
+            formulas_of_today?: boolean;
             /** @description By employee code. */
             items: components["schemas"]["EosLiabilityRow"][];
             leave_encashment_total: components["schemas"]["Money"];
@@ -23426,8 +23433,10 @@ export interface components {
             /** @description `fixed_pay` without the basic wage (BASIC, JOINER_DIFFERENCE_BASIC): the total allowances (T-0278 S10). Always sent. */
             allowances?: components["schemas"]["Money"];
             /**
-             * @description Earnings + additions − deductions + the employer's share, which is `net` + `employer` (T-0278 S10). The employee's own
-             *     social insurance share is among the deductions, so it is not in it although the company pays it over too. Always sent.
+             * @description What the month costs the company (T-0278 S10, T-0280): earnings + additions without `loan_payouts` − deductions without
+             *     `loan_installments` + the employer's share. Money lent and money that comes back are no cost, so
+             *     `cost` = `net` + `employer` − `loan_payouts` + `loan_installments`. The employee's own social insurance share is among
+             *     the deductions, so it is not in it although the company pays it over too. Always sent.
              */
             cost?: components["schemas"]["Money"];
             /** @description Every deduction: the payslip's `deduction_amount`. */
@@ -23438,6 +23447,13 @@ export interface components {
             fixed_pay: components["schemas"]["Money"];
             /** @description Every earning: the payslip's `gross_amount`. */
             gross: components["schemas"]["Money"];
+            /**
+             * @description Installments of loans and advances taken back (LOAN_INSTALLMENT, ADVANCE_RECOVERY), part of `deductions`; they do not
+             *     lower the cost. Always sent.
+             */
+            loan_installments?: components["schemas"]["Money"];
+            /** @description Loans paid out with the salary (LOAN_PAYOUT), part of `additions` and no cost. Always sent. */
+            loan_payouts?: components["schemas"]["Money"];
             /** @description The payslip's `net_amount` (may be negative). */
             net: components["schemas"]["Money"];
         };
@@ -23588,8 +23604,8 @@ export interface components {
             /** @description `YYYY-MM`. */
             month: string;
             /**
-             * @description The cost of the people the run pays (T-0278), of `in_run`: `fixed_pay` + `additions` − `deductions` + `employer`,
-             *     that is `net` + `employer`. The employee's own share of the social insurance is one of the deductions, so it is
+             * @description The cost of the people the run pays (T-0278), of `in_run`: its `cost`, without the loans paid out and not lowered by
+             *     the installments taken back (T-0280). The employee's own share of the social insurance is one of the deductions, so it is
              *     not in this figure although the company pays it to the insurance. Null when `breakdown_withheld`. Always sent.
              */
             net_plus_employer?: components["schemas"]["Money"] | null;

@@ -126,8 +126,8 @@ describe('the new columns', () => {
     const { totals } = runColumnsOf(db, run.id, slips);
     expect(footOf('cost')).toHaveTextContent(formatSar(totals.cost));
     await user.click(screen.getByRole('button', { name: 'كيف يُحسب عمود التكلفة' }));
-    expect(await screen.findByRole('tooltip')).toHaveTextContent(/ناقص كل الخصومات، زائد حصة المنشأة.*حصة الموظف في التأمينات من الخصومات، فهي ليست في هذا الرقم/);
-    expect(columnRule('cost', undefined)).toHaveLength(2);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(/ناقص الخصومات، زائد حصة المنشأة.*السلف المصروفة وأقساط السلف المخصومة ليست في هذا الرقم.*حصة الموظف في التأمينات من الخصومات، فهي ليست في هذا الرقم/);
+    expect(columnRule('cost', undefined)).toHaveLength(3);
   });
 
   it('sorts by an amount and by a word; who has none is last both ways', async () => {

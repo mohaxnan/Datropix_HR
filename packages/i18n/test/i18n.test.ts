@@ -102,7 +102,7 @@ describe('resources', () => {
   // `digits.WESTERN` is the digit sample itself ("0123", ux spec), the same in every language.
   const allowedLatin = new Set([
     // An example of a name in English, in the field for it.
-    'payroll:paySettings.items.form.exampleEn',
+    'payroll:paySettings.items.form.exampleEn.ALLOWANCE',
     'common:nav.maker',
     // Employee list (T-0243): "name: value", "from – to" and "group (count)" — the words come from other strings.
     'people:list.chips.value',
