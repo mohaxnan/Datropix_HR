@@ -2239,3 +2239,6 @@
 - 2027-01-02 T-0283, review of #1014. Lessons: (1) an audit value takes 65,536 bytes: a list whose limit is in the contract goes into the audit in parts (`trip_policies::audit_parts`), and the
   test uses the largest list the contract allows. (2) A name that is taken after a lost answer is not proof that the record is ours: never go on to a replace. (3) A filter tells what its column
   holds, so it needs the right of the column: 403 for the filter, null for its choices.
+- 2027-01-02 T-0280 S4c loan policy and types per legal entity (branch `task/T-0280-s4c-loan-policy-entity`, migration 0137). Lessons: (1) "wider than himself" is not a right on an
+  entity: ask `Grants::covers(Target::LegalEntity(id))`, and for a request take the employee and check the right on him. (2) A number that counts the whole company needs the company's right,
+  also in an answer about one entity. (3) `FOR KEY SHARE OF t` with a LEFT JOIN locks t only and can read the joined row as it was before the wait: lock first, read in a second statement.

@@ -533,7 +533,8 @@ nothing else is known about how a person is paid. Never a bank number.
 
 **In the run, cost, one calculation (T-0278 S0).** `rows[].left_out` is the reason of `payroll_run_exclusions`; `totals_in_run` sums the rows without
 one, so `totals_in_run` + the left-out rows = `totals`. The summary's `in_run` and `previous.in_run` are the same sums, and
-`net_plus_employer` is their cost: net + the employer's share, calculated in one place (`RunGroupTotals::net_plus_employer`); a party to the approval without the payroll right gets neither. The payslips, the
+`net_plus_employer` is their cost: net + the employer's share − the loans paid out with the run + the installments taken back (money lent and
+returned is no cost, T-0280 s3w-12), calculated in one place (`RunGroupTotals::net_plus_employer`); a party to the approval without the payroll right gets neither. The payslips, the
 left-out people and `calculated_at` are read by `one_calculation.rs`: `calculated_at` before and after the figures, again when it moved, 409 `run`
 PAYROLL_BUSY after five attempts. Whoever reads figures of a run in several statements uses it.
 

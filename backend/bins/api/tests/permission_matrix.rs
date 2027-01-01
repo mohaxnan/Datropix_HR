@@ -3325,6 +3325,42 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             EVERYONE,
         ),
+        // T-0280 S4c: nothing is stated, so nothing changes.
+        case(
+            "PUT",
+            "/v1/loan-types/{loan_type_id}/legal-entities/{legal_entity_id}",
+            format!(
+                "/v1/loan-types/{loan_type}/legal-entities/{}",
+                fixture.legal_entity_id
+            ),
+            Some(json!({"expected_version": 0})),
+            ADMINS,
+        ),
+        // Read with `platform.settings.read` too, as the company's loan settings are; changed by who manages loans.
+        case(
+            "GET",
+            "/v1/loan-policy",
+            format!(
+                "/v1/loan-policy?legal_entity_id={}",
+                fixture.legal_entity_id
+            ),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/loan-policy/legal-entities",
+            "/v1/loan-policy/legal-entities".into(),
+            None,
+            HR,
+        ),
+        case(
+            "PUT",
+            "/v1/loan-policy/legal-entities/{legal_entity_id}",
+            format!("/v1/loan-policy/legal-entities/{}", fixture.legal_entity_id),
+            Some(json!({"expected_version": 0})),
+            ADMINS,
+        ),
         // Nothing differs, so it answers 200 for everybody who may.
         case(
             "PATCH",

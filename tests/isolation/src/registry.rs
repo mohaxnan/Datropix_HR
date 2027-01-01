@@ -1431,6 +1431,28 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, 'LOAN', 'QA ' || left(md5(tag), 12), 'QA ' || left(md5(tag), 12), marker FROM p"
         ),
     },
+    // T-0280 S4c (0137): what a new legal entity states of the loan policy and of a new type of loan.
+    TenantTable {
+        name: "public.loan_entity_policies",
+        insert: with_params!(
+            ", l AS (INSERT INTO legal_entities (tenant_id, name_ar, name_en) \
+                     SELECT tenant_id, 'منشأة ' || tag, marker FROM p RETURNING tenant_id, id) \
+             INSERT INTO loan_entity_policies (tenant_id, legal_entity_id, max_wage_multiple) \
+             SELECT tenant_id, id, 3 FROM l"
+        ),
+    },
+    TenantTable {
+        name: "public.loan_type_entities",
+        insert: with_params!(
+            ", l AS (INSERT INTO legal_entities (tenant_id, name_ar, name_en) \
+                     SELECT tenant_id, 'منشأة ' || tag, marker FROM p RETURNING tenant_id, id), \
+             t AS (INSERT INTO loan_types (tenant_id, kind, name_ar, name_en) \
+                   SELECT tenant_id, 'LOAN', 'QA ' || left(md5(tag), 12), 'QA ' || left(md5(tag), 12) FROM p \
+                   RETURNING tenant_id, id) \
+             INSERT INTO loan_type_entities (tenant_id, loan_type_id, legal_entity_id, stopped) \
+             SELECT t.tenant_id, t.id, l.id, false FROM t, l"
+        ),
+    },
     TenantTable {
         name: "public.loans",
         insert: with_params!(
@@ -3574,6 +3596,23 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Membership,
         statement: "INSERT INTO loan_types (tenant_id, kind, name_ar, name_en, created_by_membership_id) \
                     VALUES ($2, 'LOAN', 'probe', 'probe', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.loan_entity_policies.loan_entity_policies_entity_fk",
+        target: FkTarget::LegalEntity,
+        statement: "INSERT INTO loan_entity_policies (tenant_id, legal_entity_id, one_active) VALUES ($2, $1::uuid, true)",
+    },
+    FkProbe {
+        constraint: "public.loan_type_entities.loan_type_entities_entity_fk",
+        target: FkTarget::LegalEntity,
+        statement: "INSERT INTO loan_type_entities (tenant_id, loan_type_id, legal_entity_id, stopped) \
+                    SELECT $2, id, $1::uuid, false FROM loan_types WHERE tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.loan_type_entities.loan_type_entities_type_fk",
+        target: FkTarget::LoanType,
+        statement: "INSERT INTO loan_type_entities (tenant_id, loan_type_id, legal_entity_id, stopped) \
+                    SELECT $2, $1::uuid, id, false FROM legal_entities WHERE tenant_id = $2 LIMIT 1",
     },
     FkProbe {
         constraint: "public.loans.loans_requested_by_fk",

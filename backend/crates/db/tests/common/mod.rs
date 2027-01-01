@@ -962,6 +962,23 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         insert: "INSERT INTO loan_types (tenant_id, kind, name_ar, name_en) \
                  VALUES ($1, 'LOAN', 'سلفة ' || $2::text, 'Loan ' || $2::text)",
     },
+    // T-0280 S4c (0137): what a new legal entity states of the loan policy and of a type of loan.
+    TenantTable {
+        name: "loan_entity_policies",
+        insert: "WITH l AS (INSERT INTO legal_entities (tenant_id, name_ar, name_en) \
+                 VALUES ($1, 'منشأة ' || $2::text, 'Entity ' || $2::text) RETURNING tenant_id, id) \
+                 INSERT INTO loan_entity_policies (tenant_id, legal_entity_id, max_wage_multiple) \
+                 SELECT tenant_id, id, 3 FROM l",
+    },
+    TenantTable {
+        name: "loan_type_entities",
+        insert: "WITH l AS (INSERT INTO legal_entities (tenant_id, name_ar, name_en) \
+                 VALUES ($1, 'منشأة ' || $2::text, 'Entity ' || $2::text) RETURNING tenant_id, id), \
+                 t AS (INSERT INTO loan_types (tenant_id, kind, name_ar, name_en) \
+                 VALUES ($1, 'LOAN', 'نوع ' || $2::text, 'Type ' || $2::text) RETURNING id) \
+                 INSERT INTO loan_type_entities (tenant_id, loan_type_id, legal_entity_id, stopped) \
+                 SELECT l.tenant_id, t.id, l.id, false FROM l, t",
+    },
     TenantTable {
         name: "loans",
         insert: "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, \
@@ -1739,6 +1756,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO payroll_calculation_settings (tenant_id, day_basis) VALUES ($1, 'DAYS_30')",
         // T-0282: the ticket policy and one cost.
         "INSERT INTO payroll_ticket_policies (tenant_id, pays, version) VALUES ($1, 'YEARLY', 1)",
+        // T-0280 S4c: a legal entity states the largest loan.
+        "INSERT INTO loan_entity_policies (tenant_id, legal_entity_id, max_wage_multiple) \
+         SELECT $1, id, 3 FROM legal_entities WHERE tenant_id = $1 LIMIT 1",
         "INSERT INTO payroll_ticket_costs (tenant_id, nationality, amount) VALUES ($1, 'EGY', 90000)",
         // T-0283: a trip policy with a city and an employee.
         "INSERT INTO payroll_trip_cities (tenant_id, name, name_key) VALUES ($1, 'Synthetic city', 'synthetic city')",
@@ -1758,6 +1778,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         // T-0122 loans + end of service: a loan with its installment held by the run, the rules, a draft.
         "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, \
          requested_by_membership_id) SELECT $1, id, 'LOAN', 120000, 1, DATE '2026-03-01', $3 FROM employees WHERE tenant_id = $1",
+        // T-0280 S4c: a legal entity states the type this loan was given (0130 makes it with the first loan).
+        "INSERT INTO loan_type_entities (tenant_id, loan_type_id, legal_entity_id, stopped) \
+         SELECT $1, t.id, l.id, false FROM loan_types t, legal_entities l WHERE t.tenant_id = $1 AND l.tenant_id = $1 LIMIT 1",
         "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) \
          SELECT $1, id, 1, DATE '2026-03-01', 120000 FROM loans WHERE tenant_id = $1",
         "UPDATE loan_installments SET payroll_run_id = (SELECT id FROM payroll_runs WHERE tenant_id = $1 LIMIT 1) \

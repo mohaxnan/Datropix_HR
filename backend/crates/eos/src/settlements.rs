@@ -16,6 +16,8 @@
 use access::Caller;
 use approvals::requests::SubmitInput;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Datelike, Months, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, Money, PageInfo, PageRequest, Timestamp};
@@ -832,19 +834,26 @@ pub(crate) async fn wage_changed(tx: &mut TenantTx, s: &Settlement) -> Result<bo
     };
     let (_, rules, _) = rules_on(tx, last_day).await?;
     Ok(match &s.wage_parts {
+        // By code, in whatever order and in however many parts an older release kept them.
         Some(then) if sent => {
-            let entered = |parts: &[SettlementWagePart]| -> Vec<(String, Money)> {
-                let parts = parts.iter().filter(|p| p.entered.halalas() > 0);
-                parts.map(|p| (p.code.clone(), p.entered)).collect()
+            let entered = |parts: &[SettlementWagePart]| {
+                let mut of = BTreeMap::<String, i64>::new();
+                for part in parts.iter().filter(|p| p.entered.halalas() > 0) {
+                    *of.entry(part.code.clone()).or_default() += part.entered.halalas();
+                }
+                of
             };
             entered(then) != entered(&last.parts(&rules))
         }
         Some(then) => {
-            let amounts = |parts: &[SettlementWagePart]| -> Vec<(String, Money, bool)> {
-                let parts = parts.iter();
-                parts
-                    .map(|p| (p.code.clone(), p.amount, p.formula_stopped))
-                    .collect()
+            let amounts = |parts: &[SettlementWagePart]| {
+                let mut of = BTreeMap::<String, (i64, bool)>::new();
+                for part in parts {
+                    let one = of.entry(part.code.clone()).or_default();
+                    one.0 += part.amount.halalas();
+                    one.1 |= part.formula_stopped;
+                }
+                of
             };
             amounts(then) != amounts(&last.parts(&rules))
         }
