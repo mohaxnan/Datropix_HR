@@ -5049,7 +5049,7 @@ export interface paths {
         /**
          * @description The notes of the payroll team on this person in this run (T-0280 S5), newest first. Never on a payslip, never in a
          *     notice, and not shown to the employee. Needs `payroll.run.read`, or a role in the run's pay group. 404 unknown run, or a
-         *     person who is not in it.
+         *     person who is not in it. 403 `employee_id` OWN_PAYSLIP for the notes on the caller himself, whatever his right.
          */
         get: operations["listPayrollRunNotes"];
         put?: never;
@@ -5057,7 +5057,7 @@ export interface paths {
          * @description Adds a note. Needs `payroll.run.edit_amounts`, or a role in the run's pay group that gives it, and an open run (DRAFT or
          *     CALCULATED, also one that was reopened): 409 `status` RUN_NOT_OPEN. 404 as the list. 400 `text` REQUIRED, TOO_LONG,
          *     INVALID_VALUE; 409 `text` TOO_MANY (100 notes). Asks for no new calculation. Audited without the text. Deleting or
-         *     skipping the run deletes its notes.
+         *     skipping the run deletes its notes. Nobody writes notes on himself: 403 `employee_id` OWN_PAYSLIP, whatever his right.
          */
         post: operations["createPayrollRunNote"];
         delete?: never;
@@ -24032,7 +24032,7 @@ export interface components {
             left_out?: components["schemas"]["PayrollExclusionReason"] | null;
             /**
              * Format: int64
-             * @description The notes of the payroll team on him in this run (T-0280 S5). Always sent.
+             * @description The notes of the payroll team on him in this run (T-0280 S5); 0 on the caller's own row. Always sent.
              */
             note_count?: number;
             totals: components["schemas"]["RunGroupTotals"];

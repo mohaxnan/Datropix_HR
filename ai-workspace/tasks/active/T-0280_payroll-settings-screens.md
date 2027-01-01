@@ -599,9 +599,11 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 
 | Row | For | What |
 |---|---|---|
-| s5-1 | claude-db | Sign-off of 0141 |
+| s5-1 | done | 0141 is signed (claude-db, review of #1022, sha256 in AREA.md) |
 | s5-2 | claude-security | Read the bank field (shown by the rule of the masked number, not audited) and the 403 of the filtered summary |
 | s5-3 | known | The filters read the record of today, as the table does: in an old month somebody counts in the department he is in now |
+| q1022-1 | done | Nobody reads, writes, changes or deletes the notes on himself (403 `employee_id` OWN_PAYSLIP); his own row in the table says 0 notes |
+| q1022-2 | done | The audit row of a deleted run says how many notes went with it |
 | q1019-4 | claude-backend, later | "Not in your scope" and "unknown" as one answer: `require_on_employee` stands in about seven crates with over 80 callers and documents its order, so it is a slice of its own |
 
 

@@ -128,7 +128,7 @@ pub struct RunRowTotals {
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub left_out: Option<PayrollExclusionReason>,
     pub totals: RunGroupTotals,
-    /// The notes of the payroll team on him in this run (T-0280 S5). Always sent.
+    /// The notes of the payroll team on him in this run (T-0280 S5); 0 on the caller's own row. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub note_count: i64,
 }
@@ -178,7 +178,7 @@ pub async fn run_columns(
     on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     let calculation = Calculation::read(&mut tx, run_id).await?;
     let mut columns = columns_in(&mut tx, &calculation).await?;
-    let notes = crate::run_notes::counts(&mut tx, run_id).await?;
+    let notes = crate::run_notes::counts(&mut tx, caller, run_id).await?;
     for row in &mut columns.rows {
         row.note_count = notes.get(&row.employee_id).copied().unwrap_or(0);
     }

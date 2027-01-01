@@ -532,7 +532,7 @@ PAYROLL_BUSY after five attempts. Whoever reads figures of a run in several stat
 
 **Notes, bank, part of the people, names of the month (T-0280 S5, migration 0141).**
 - `src/run_notes.rs`: notes of the payroll team on a person in a run. Read by who reads the run, written, changed and deleted by who edits its
-  amounts (`GroupRight::EditAmounts`), only while the run is open; gone with a deleted or skipped run. Never on a payslip, in a notice, a file or the
+  amounts (`GroupRight::EditAmounts`), only while the run is open; gone with a deleted or skipped run. Nobody reaches the notes on himself (q1022-1). Never on a payslip, in a notice, a file or the
   audit log (which says who and on whom, not what). `rows[].note_count` of `/columns`.
 - `with_bank` of the payslip list: code and name of the bank of the IBAN (`kernel::iban`), for company-wide `people.employee.read` only, as the masked
   number. Without the right the field is missing; null = asked, none known. No number is sent, so nothing is audited as an opening.
