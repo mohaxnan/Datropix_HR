@@ -848,7 +848,22 @@ pub(crate) async fn wage_changed(tx: &mut TenantTx, s: &Settlement) -> Result<bo
             };
             amounts(then) != amounts(&last.parts(&rules))
         }
-        None => last.stopped() || last.wage.of(&rules.wage_components) != s.wage_base.halalas(),
+        None => {
+            // No parts kept: every wage it was paid on, of the award, the leave balance and the exit lines.
+            let exit = last.wage.of(&exit_lines::EXIT_WAGE_COMPONENTS);
+            let leave = last.wage.of(&rules.leave_wage_components);
+            last.stopped()
+                || last.wage.of(&rules.wage_components) != s.wage_base.halalas()
+                || s.exit.is_some_and(|then| then.wage_base.halalas() != exit)
+                || s.lines.iter().any(|line| {
+                    let now = match line.code.as_str() {
+                        "LEAVE_ENCASHMENT" => leave,
+                        "NOTICE_PAY" | "ART_77_COMPENSATION" => exit,
+                        _ => return false,
+                    };
+                    line.wage_base.is_some_and(|then| then != now)
+                })
+        }
     })
 }
 

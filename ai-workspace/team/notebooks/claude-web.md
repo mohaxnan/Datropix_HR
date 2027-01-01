@@ -2285,6 +2285,10 @@
 - Two cards over one record: each keeps the record its typing began on (`from`) and compares with it; the newest one only gives the version (q1005-1).
 - A delayed focus (`requestAnimationFrame`) in a test: wait one frame before typing on, also when the field already has the focus (q1005-2).
 
+## 2027-01-01 — T-0280 S4b: the cost of a run without loans (branch `task/T-0280-s4b-eos-rows`)
+- The cost view takes its parts from `costOf(summary).totals` (`costTotals`: without the loans) and its items from `costItems`; the net view takes the server's sums as they are. Never mix them.
+- `LoansApart` names both loan sums beside a cost (run page, report). The sign of the column "cost" is `columnRule.cost.*`.
+- A fresh worktree needs `npm run tokens` in `web/` before `vite --mode mock`, else every page is an error of `tokens.css`.
 ## 2027-01-01 — T-0280 S3b: housing by a formula (branch `task/T-0280-s3b-allowances-web`)
 - `isHousing` (`items/itemValue.ts`) is the one item of the contract that opens; BASIC and OTHER stay closed (409 CONTRACT_ITEM). Its setting is sent with `enabled: true`.
 - The list has no `open_runs` for items of the contract, so a text about months cannot be built from it.
