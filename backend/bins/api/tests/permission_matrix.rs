@@ -2460,6 +2460,36 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"expected_version": 0, "stopped": false})),
             ADMINS,
         ),
+        // T-0280 S3a: what is saved is what is in force, so nothing changes for the other rows. The switch of the company is
+        // the item's own, so 200 for everybody who may.
+        case(
+            "GET",
+            "/v1/payroll/pay-items/{kind}/{code}/setting",
+            "/v1/payroll/pay-items/ALLOWANCE/TRANSPORT/setting".to_owned(),
+            None,
+            HR,
+        ),
+        case(
+            "PUT",
+            "/v1/payroll/pay-items/{kind}/{code}/setting",
+            "/v1/payroll/pay-items/ALLOWANCE/TRANSPORT/setting".to_owned(),
+            Some(json!({"expected_version": 0, "enabled": true})),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/pay-items/{kind}/{code}/formula-variables",
+            "/v1/payroll/pay-items/ALLOWANCE/TRANSPORT/formula-variables".to_owned(),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/pay-items/{kind}/{code}/formula-check",
+            "/v1/payroll/pay-items/ALLOWANCE/TRANSPORT/formula-check".to_owned(),
+            Some(json!({"parts": [{"type": "VARIABLE", "key": "FIXED_AMOUNT"}]})),
+            ADMINS,
+        ),
         case(
             "GET",
             "/v1/payroll/company-entry-names",
