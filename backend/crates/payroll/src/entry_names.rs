@@ -173,6 +173,47 @@ fn plain_words(name: &str) -> String {
         .join(" ")
 }
 
+/// The two Arabic words for a deduction: «خصم» is ours, «حسم» was until T-0278 S10 and is typed as well.
+const DEDUCTION_WORDS: [(&str, &str); 2] = [("خصم", "حسم"), ("خصومات", "حسميات")];
+
+/// `key` (a [`match_key`]) with every word for a deduction written the first or the second way.
+fn with_word(key: &str, first: bool) -> String {
+    key.split(' ')
+        .map(|word| {
+            let (article, bare) = match word.strip_prefix("ال") {
+                Some(rest) => ("ال", rest),
+                None => ("", word),
+            };
+            DEDUCTION_WORDS
+                .iter()
+                .find(|(a, b)| [*a, *b].contains(&bare))
+                .map_or_else(
+                    || word.to_owned(),
+                    |(a, b)| format!("{article}{}", if first { a } else { b }),
+                )
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// [`match_key`] with one word for a deduction: equal for «خصم الجوال» and «حسم الجوال». Never stored: the company may
+/// have both as two names from before; then each is found by its own word ([`spellings`]).
+pub(crate) fn same_item_key(name: &str) -> String {
+    with_word(&match_key(name), true)
+}
+
+/// The keys under which the item called `name` may be stored, the typed one first.
+pub(crate) fn spellings(name: &str) -> Vec<String> {
+    let key = match_key(name);
+    let mut keys = vec![key.clone()];
+    for other in [with_word(&key, true), with_word(&key, false)] {
+        if !keys.contains(&other) {
+            keys.push(other);
+        }
+    }
+    keys
+}
+
 fn one_space(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -239,7 +280,7 @@ pub(crate) fn item_of(
             return Ok(EntryItem::Code(other.to_owned()));
         }
     };
-    if let Some(code) = listed_named(kind, &match_key(&name_ar)) {
+    if let Some(code) = listed_named(kind, &name_ar) {
         return Ok(EntryItem::Code(code.to_owned()));
     }
     let mut problems: Vec<FieldError> = Vec::new();
@@ -306,10 +347,11 @@ pub(crate) fn label(code: &str) -> Option<(&'static str, &'static str)> {
         .map(|(_, ar, en)| (*ar, *en))
 }
 
-/// The listed type of `kind` whose Arabic or English name has this key.
-fn listed_named(kind: EntryKind, key: &str) -> Option<&'static str> {
+/// The listed type of `kind` with this Arabic or English name, with either word for a deduction.
+fn listed_named(kind: EntryKind, name: &str) -> Option<&'static str> {
+    let key = same_item_key(name);
     listed(kind).iter().copied().find(|code| {
-        label(code).is_some_and(|(ar, en)| match_key(ar) == key || match_key(en) == key)
+        label(code).is_some_and(|(ar, en)| same_item_key(ar) == key || same_item_key(en) == key)
     })
 }
 
@@ -380,7 +422,7 @@ pub async fn suggest(
     if q.chars().count() > MAX_NAME {
         return Err(invalid("q", "TOO_LONG"));
     }
-    let key = match_key(&q);
+    let keys = spellings(&q);
     let mut tx = module
         .database()
         .begin_tenant(&caller.principal.tenant)
@@ -395,46 +437,47 @@ pub async fn suggest(
         .filter(|code| !is_off(kind, code))
         .filter_map(|code| listed_entry(kind, code))
         .filter(|name| {
-            match_key(&name.name_ar).contains(&key)
-                || name
-                    .name_en
-                    .as_deref()
-                    .is_some_and(|en| match_key(en).contains(&key))
+            let has = |name: &str| {
+                let name = match_key(name);
+                keys.iter().any(|key| name.contains(key))
+            };
+            has(&name.name_ar) || name.name_en.as_deref().is_some_and(has)
         })
         .collect();
     // A name is found by the names that were joined into it too (migration 0054).
     let remembered: Vec<Remembered> = sqlx::query_as(
         "SELECT n.code, n.name_ar, n.name_en FROM payroll_entry_names n \
          CROSS JOIN LATERAL ( \
-             SELECT bool_or(k.match_key = $3 OR k.match_key_en = $3) AS is_same, \
-                    bool_or(starts_with(k.match_key, $3) OR starts_with(k.match_key_en, $3)) AS starts, \
-                    bool_or(position($3 IN k.match_key) > 0 OR position($3 IN k.match_key_en) > 0) AS has \
-             FROM payroll_entry_names k \
+             SELECT bool_or(k.match_key = q.key OR k.match_key_en = q.key) AS is_same, \
+                    bool_or(starts_with(k.match_key, q.key) OR starts_with(k.match_key_en, q.key)) AS starts, \
+                    bool_or(position(q.key IN k.match_key) > 0 OR position(q.key IN k.match_key_en) > 0) AS has \
+             FROM payroll_entry_names k CROSS JOIN UNNEST($3::text[]) AS q (key) \
              WHERE k.tenant_id = n.tenant_id AND (k.code = n.code OR k.joined_into = n.code)) f \
-         WHERE n.tenant_id = $1 AND n.kind = $2 AND n.stopped_at IS NULL AND ($3 = '' OR f.has) \
+         WHERE n.tenant_id = $1 AND n.kind = $2 AND n.stopped_at IS NULL AND ('' = ANY($3) OR f.has) \
          ORDER BY f.is_same DESC, f.starts DESC, n.created_at DESC, n.id LIMIT $4",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(kind.db_value())
-    .bind(&key)
+    .bind(&keys)
     .bind(MAX_SUGGESTIONS)
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("suggest entry names"))?;
     items.extend(remembered.into_iter().map(|r| remembered_entry(kind, r)));
-    let other = if key.is_empty() {
+    let other = if keys.iter().any(String::is_empty) {
         None
-    } else if let Some(code) = listed_named(other_kind, &key) {
+    } else if let Some(code) = listed_named(other_kind, &q) {
         listed_entry(other_kind, code).filter(|_| !is_off(other_kind, code))
     } else {
         sqlx::query_as(
             "SELECT t.code, t.name_ar, t.name_en FROM payroll_entry_names n \
              JOIN payroll_entry_names t ON t.tenant_id = n.tenant_id AND t.code = COALESCE(n.joined_into, n.code) \
-             WHERE n.tenant_id = $1 AND n.kind = $2 AND n.match_key = $3 AND t.stopped_at IS NULL",
+             WHERE n.tenant_id = $1 AND n.kind = $2 AND n.match_key = ANY($3) AND t.stopped_at IS NULL \
+             ORDER BY array_position($3, n.match_key) LIMIT 1",
         )
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(other_kind.db_value())
-        .bind(&key)
+        .bind(&keys)
         .fetch_optional(&mut *tx)
         .await
         .map_err(query_failed("find the name in the other kind"))?
@@ -553,6 +596,27 @@ pub(crate) async fn all_remembered(tx: &mut TenantTx) -> Result<Vec<KnownName>, 
         .collect())
 }
 
+/// The key a new name is saved under: that of the name the company has with the other word for a deduction, held until the
+/// transaction ends, else its own. The typed word wins when the company has both.
+async fn key_for(tx: &mut TenantTx, kind: EntryKind, name_ar: &str) -> Result<String, AppError> {
+    let keys = spellings(name_ar);
+    let own = match_key(name_ar);
+    if keys.len() == 1 {
+        return Ok(own);
+    }
+    let found: Option<String> = sqlx::query_scalar(
+        "SELECT match_key FROM payroll_entry_names WHERE tenant_id = $1 AND kind = $2 AND match_key = ANY($3) \
+         ORDER BY array_position($3, match_key) LIMIT 1 FOR KEY SHARE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(kind.db_value())
+    .bind(&keys)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find entry name by either word"))?;
+    Ok(found.unwrap_or(own))
+}
+
 /// The remembered name for a typed one: the row with the same key, else a new row. One statement on
 /// the unique key, so two people who type the same new name at once get the same code. The first
 /// spelling stays; only a missing English name is filled in. A taken code is drawn again. A name that was
@@ -566,6 +630,7 @@ pub(crate) async fn remember(
     membership_id: Uuid,
 ) -> Result<Remembered, AppError> {
     let key_en = name_en.map(match_key).unwrap_or_default();
+    let key_ar = key_for(tx, kind, name_ar).await?;
     // A refused INSERT would end the whole transaction: the savepoint keeps it usable.
     sqlx::query("SAVEPOINT entry_name")
         .execute(&mut **tx)
@@ -586,7 +651,7 @@ pub(crate) async fn remember(
         .bind(kind.db_value())
         .bind(name_ar)
         .bind(name_en)
-        .bind(match_key(name_ar))
+        .bind(&key_ar)
         .bind(&key_en)
         .bind(membership_id)
         .fetch_one(&mut **tx)
@@ -631,6 +696,30 @@ fn is_taken_code(error: &sqlx::Error) -> bool {
 mod tests {
     use super::*;
     use crate::runs::EntryKind::{Addition, Deduction, Overtime};
+
+    /// T-0278 S10: either word for a deduction finds the same item; other words do not move.
+    #[test]
+    fn either_word_for_a_deduction_is_the_same_item() {
+        for (a, b) in [
+            ("خصم الجوال", "حسم الجوال"),
+            ("الخصم الشهري", "الحسم الشهري"),
+            ("خصومات أخرى", "حسميات أخرى"),
+        ] {
+            assert_eq!(same_item_key(a), same_item_key(b), "{a}");
+            assert_ne!(match_key(a), match_key(b), "{a}");
+            assert_eq!(spellings(a), [match_key(a), match_key(b)]);
+            assert_eq!(spellings(b), [match_key(b), match_key(a)]);
+        }
+        assert_eq!(spellings("مكافأة").len(), 1);
+        assert_ne!(same_item_key("خصمان"), same_item_key("حسمان"));
+        for name in ["حسم آخر", "خصم آخر"] {
+            let item = item_of(Deduction, None, Some(name), None).unwrap();
+            assert_eq!(item, EntryItem::Code(OTHER_DEDUCTION.to_owned()));
+        }
+        for name in ["حسم الغياب", "خصم الغياب"] {
+            assert!(is_reserved_name(name));
+        }
+    }
 
     #[test]
     fn spelling_variants_have_one_key() {
@@ -857,8 +946,8 @@ mod tests {
         for kind in [Addition, Deduction] {
             for code in listed(kind) {
                 let (ar, en) = label(code).unwrap();
-                assert_eq!(listed_named(kind, &match_key(ar)), Some(*code));
-                assert_eq!(listed_named(kind, &match_key(en)), Some(*code));
+                assert_eq!(listed_named(kind, ar), Some(*code));
+                assert_eq!(listed_named(kind, en), Some(*code));
             }
         }
         // The types with a printed name are exactly the listed ones (the advance is a system line).

@@ -277,6 +277,56 @@ pub async fn bank_details(
     Ok(out)
 }
 
+/// Where a salary goes and who the person is, masked to the last 4 characters (T-0278 S10).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MaskedDetails {
+    /// The account of his destination: IBAN, payroll card or foreign account; `None` for CASH or when it is missing.
+    pub account: Option<String>,
+    /// The bank, when it is recorded: only a foreign account has a name or a BIC on file.
+    pub bank_name: Option<String>,
+    /// National id, else the iqama number.
+    pub id_number: Option<String>,
+}
+
+/// [`bank_details`] masked as [`crate::payroll_details::get`] and the list of employees show them. The whole numbers never
+/// leave this function. The caller has checked [`crate::EMPLOYEE_READ`], the right of those two.
+pub async fn masked_details(
+    tx: &mut TenantTx,
+    keyring: Option<&Keyring>,
+    employees: &[Uuid],
+) -> Result<HashMap<Uuid, MaskedDetails>, AppError> {
+    use crate::payroll_details::mask;
+    let details = bank_details(tx, keyring, employees).await?;
+    Ok(details
+        .into_iter()
+        .map(|(id, details)| {
+            let (account, bank_name) = match &details.account {
+                Some(PayAccount::Iban(number) | PayAccount::PayrollCard(number)) => {
+                    (Some(mask(number)), None)
+                }
+                Some(PayAccount::Foreign {
+                    account,
+                    bic,
+                    bank_name,
+                }) => (
+                    Some(mask(account)),
+                    bank_name.clone().or_else(|| bic.clone()),
+                ),
+                None => (None, None),
+            };
+            let id_number = details.id_number.as_deref().map(mask);
+            (
+                id,
+                MaskedDetails {
+                    account,
+                    bank_name,
+                    id_number,
+                },
+            )
+        })
+        .collect())
+}
+
 /// What the bank file needs of a person, as yes or no: never the numbers (T-0202).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BankFacts {
@@ -409,6 +459,10 @@ pub struct PayrollRowFacts {
     /// ISO 3166-1 alpha-3.
     pub nationality: String,
     pub hire_date: NaiveDate,
+    /// The last day of his employment, when it is recorded (T-0278 S10).
+    pub end_date: Option<NaiveDate>,
+    /// (Arabic, English) name of the business unit (T-0278 S10).
+    pub business_unit: Option<(String, String)>,
     /// (Arabic, English) name of the work location (T-0278).
     pub work_location: Option<(String, String)>,
     /// The kind of his latest contract that has started by today; `None` without one (T-0278).
@@ -432,6 +486,7 @@ pub async fn row_facts(
         name_columns!(),
         ", o.name_ar AS unit_ar, o.name_en AS unit_en, p.title_ar, p.title_en, \
                 l.name_ar AS location_ar, l.name_en AS location_en, c.employment_kind, \
+                e.end_date, b.name_ar AS business_ar, b.name_en AS business_en, \
                 e.nationality, e.hire_date, e.iban_enc IS NOT NULL AS has_iban, e.salary_destination, ",
         account_complete_sql!(),
         " AS account_complete \
@@ -439,6 +494,7 @@ pub async fn row_facts(
          LEFT JOIN org_units o ON o.tenant_id = e.tenant_id AND o.id = e.org_unit_id \
          LEFT JOIN positions p ON p.tenant_id = e.tenant_id AND p.id = e.position_id \
          LEFT JOIN work_locations l ON l.tenant_id = e.tenant_id AND l.id = e.work_location_id \
+         LEFT JOIN business_units b ON b.tenant_id = e.tenant_id AND b.id = e.business_unit_id \
          LEFT JOIN LATERAL ( \
              SELECT employment_kind FROM contracts \
              WHERE tenant_id = e.tenant_id AND employee_id = e.id \
@@ -469,6 +525,8 @@ pub async fn row_facts(
                 job_title: pair("title_ar", "title_en")?,
                 nationality: row.try_get("nationality")?,
                 hire_date: row.try_get("hire_date")?,
+                end_date: row.try_get("end_date")?,
+                business_unit: pair("business_ar", "business_en")?,
                 work_location: pair("location_ar", "location_en")?,
                 employment_kind: kind.as_deref().map(EmploymentKind::from_db),
                 has_iban: row.try_get("has_iban")?,

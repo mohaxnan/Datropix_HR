@@ -16,11 +16,12 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::Payroll;
-use crate::calc::{LineKind, LineUnit, PayLine, is_joiner_difference};
+use crate::calc::{JOINER_DIFFERENCE_BASIC, LineKind, LineUnit, PayLine, is_joiner_difference};
 use crate::entry_names::{is_remembered, is_reserved_code};
 use crate::exclusions::PayrollExclusionReason;
 use crate::group_rights::{GroupRight, on_run};
 use crate::one_calculation::Calculation;
+use crate::pay_items::PayItemKind;
 use crate::payslip_pdf::SYSTEM_LABELS;
 use crate::payslips::{PayComponentName, Payslip, free_names};
 use crate::reporting::printed_names;
@@ -84,7 +85,16 @@ pub struct RunGroupTotals {
     pub net: Money,
     /// The employer's share: the payslip's `employer_contribution`.
     pub employer: Money,
+    /// `fixed_pay` without the basic wage (BASIC, JOINER_DIFFERENCE_BASIC): the total allowances (T-0278 S10). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub allowances: Money,
+    /// What it costs the company: `net` + `employer` (T-0278 S10). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub cost: Money,
 }
+
+/// The fixed pay that is no allowance.
+const BASIC_CODES: [&str; 2] = ["BASIC", JOINER_DIFFERENCE_BASIC];
 
 impl RunGroupTotals {
     /// The cost (T-0278): earnings + additions − deductions + the employer's share. The one place it is calculated.
@@ -121,6 +131,11 @@ pub struct RunColumns {
     /// Earnings (FIXED_PAY before ADDITION), then deductions, then the employer's share; in each the system's
     /// own lines first, the others in payslip order.
     pub columns: Vec<RunColumn>,
+    /// The other pay items of the company in use (T-0278 S10), as in listPayItems without those that are off: nobody in this
+    /// calculation has them, so `amount` and `employee_count` are 0. Allowances, additions, deductions. Empty before the
+    /// first calculation. The Excel file of the table refuses them (NOT_IN_RUN). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub items_nobody_has: Vec<RunColumn>,
     /// The sums of the groups over the run (T-0235): equal to the run's totals. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub totals: RunGroupTotals,
@@ -146,9 +161,44 @@ pub async fn run_columns(
         .await?;
     on_run(&mut tx, caller, GroupRight::View, run_id).await?;
     let calculation = Calculation::read(&mut tx, run_id).await?;
-    let columns = columns_in(&mut tx, &calculation).await?;
+    let mut columns = columns_in(&mut tx, &calculation).await?;
+    if columns.calculated_at.is_some() {
+        columns.items_nobody_has = items_nobody_has(module, &mut tx, &columns.columns).await?;
+    }
     tx.commit().await?;
     Ok(columns)
+}
+
+/// The pay items in use that are not among `columns`. Names only: nothing about a person, a basis or its note.
+async fn items_nobody_has(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    columns: &[RunColumn],
+) -> Result<Vec<RunColumn>, AppError> {
+    let mut others = Vec::new();
+    for item in crate::pay_items::in_use(module, tx).await? {
+        let (kind, group) = match item.kind {
+            PayItemKind::Allowance => (LineKind::Earning, RunColumnGroup::FixedPay),
+            PayItemKind::Addition => (LineKind::Earning, RunColumnGroup::Addition),
+            PayItemKind::Deduction => (LineKind::Deduction, RunColumnGroup::Deduction),
+        };
+        if columns
+            .iter()
+            .any(|column| column.code == item.code && column.kind == kind)
+        {
+            continue;
+        }
+        others.push(RunColumn {
+            name_en: item.name_en.unwrap_or_else(|| item.name_ar.clone()),
+            name_ar: item.name_ar,
+            code: item.code,
+            kind,
+            group,
+            amount: Money::from_halalas(0),
+            employee_count: 0,
+        });
+    }
+    Ok(others)
 }
 
 /// The columns of one calculation of a run, in the caller's transaction (no permission check): what [`run_columns`]
@@ -178,6 +228,7 @@ pub(crate) async fn columns_in(
         run_id: calculation.run.id,
         calculated_at: calculation.run.calculated_at,
         columns,
+        items_nobody_has: Vec::new(),
         totals: sum_of_rows(&rows),
         totals_in_run: sum_of_rows(rows.iter().filter(|row| calculation.pays(row))),
         rows,
@@ -274,14 +325,26 @@ impl Groups {
                 .map(|line| line.amount)
                 .sum()
         };
-        RunGroupTotals {
-            fixed_pay: Money::from_halalas(earnings_of(RunColumnGroup::FixedPay)),
+        let basic: i64 = slip
+            .lines
+            .iter()
+            .filter(|line| line.kind == LineKind::Earning)
+            .filter(|line| BASIC_CODES.contains(&line.code.as_str()))
+            .map(|line| line.amount)
+            .sum();
+        let fixed_pay = earnings_of(RunColumnGroup::FixedPay);
+        let mut totals = RunGroupTotals {
+            fixed_pay: Money::from_halalas(fixed_pay),
+            allowances: Money::from_halalas(fixed_pay - basic),
             additions: Money::from_halalas(earnings_of(RunColumnGroup::Addition)),
             gross: slip.gross_amount,
             deductions: slip.deduction_amount,
             net: slip.net_amount,
             employer: slip.employer_contribution,
-        }
+            cost: Money::from_halalas(0),
+        };
+        totals.cost = totals.net_plus_employer();
+        totals
     }
 }
 
@@ -331,6 +394,8 @@ fn sum_of_rows<'a>(rows: impl IntoIterator<Item = &'a RunRowTotals>) -> RunGroup
         deductions: sum(|t| t.deductions),
         net: sum(|t| t.net),
         employer: sum(|t| t.employer),
+        allowances: sum(|t| t.allowances),
+        cost: sum(|t| t.cost),
     }
 }
 
@@ -433,11 +498,14 @@ mod tests {
                 carried_forward: Vec::new(),
                 sources: Vec::new(),
                 component_names: Vec::new(),
+                insurable_wage: None,
+                words: 1,
             },
             warnings: Vec::new(),
             component_names: Vec::new(),
             payment: None,
             held_amount: None,
+            social_insurance: None,
         }
     }
 

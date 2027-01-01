@@ -30,7 +30,9 @@ use serde_json::json;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
-use crate::entry_names::{self, EntryItem, KnownName, Remembered, match_key};
+use crate::entry_names::{
+    self, EntryItem, KnownName, Remembered, match_key, same_item_key, spellings,
+};
 use crate::group_rights::{GroupRight, on_run};
 use crate::runs::{self, EntryKind, EntrySource, PayrollRun, RunEntry, RunEntryInput};
 use crate::{Payroll, conflict, field_error, invalid, name_join};
@@ -51,8 +53,8 @@ const KINDS: [(EntryKind, &str, &[&str]); 3] = [
     (EntryKind::Addition, "إضافة", &["إضافات", "addition"]),
     (
         EntryKind::Deduction,
-        "حسم",
-        &["خصم", "استقطاع", "deduction"],
+        "خصم",
+        &["حسم", "استقطاع", "deduction"],
     ),
     (
         EntryKind::Overtime,
@@ -540,7 +542,7 @@ impl Meaning {
 }
 
 fn typed_item(name_ar: &str) -> String {
-    format!("name:{}", match_key(name_ar))
+    format!("name:{}", same_item_key(name_ar))
 }
 
 /// The entries the run holds, by code and by the name saved with them.
@@ -811,9 +813,9 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
             }
             Ok(item) => {
                 let known = match &item {
-                    EntryItem::Name { name_ar, .. } => {
-                        names.remembered.get(&(kind.db_value(), match_key(name_ar)))
-                    }
+                    EntryItem::Name { name_ar, .. } => spellings(name_ar)
+                        .into_iter()
+                        .find_map(|key| names.remembered.get(&(kind.db_value(), key))),
                     EntryItem::Code(_) => None,
                 };
                 let stopped = match &item {

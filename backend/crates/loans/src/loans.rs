@@ -100,6 +100,21 @@ impl LoanKind {
         }
     }
 
+    /// (Arabic, English) name, as the loan pages call it (T-0278 S10).
+    pub const fn names(self) -> (&'static str, &'static str) {
+        match self {
+            LoanKind::Loan => ("سلفة", "Loan"),
+            LoanKind::Advance => ("سلفة على الراتب", "Salary advance"),
+        }
+    }
+
+    /// The kind whose installments have this line code.
+    pub fn of_line_code(code: &str) -> Option<Self> {
+        [LoanKind::Loan, LoanKind::Advance]
+            .into_iter()
+            .find(|kind| kind.line_code() == code)
+    }
+
     /// The payslip line code of its installments.
     pub const fn line_code(self) -> &'static str {
         match self {

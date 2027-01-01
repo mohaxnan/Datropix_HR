@@ -56,7 +56,7 @@ fn row(line: &PayslipCorrectionLine, ar: bool) -> Value {
     ])
 }
 
-fn totals(figures: &PayslipCorrectionFigures, ar: bool) -> Vec<Value> {
+fn totals(figures: &PayslipCorrectionFigures, ar: bool, old_words: bool) -> Vec<Value> {
     let f = figures;
     let rows = [
         (
@@ -68,7 +68,11 @@ fn totals(figures: &PayslipCorrectionFigures, ar: bool) -> Vec<Value> {
         ),
         // Less deducted is in his favour.
         (
-            "إجمالي الحسميات",
+            if old_words {
+                "إجمالي الحسميات"
+            } else {
+                "إجمالي الخصومات"
+            },
             "Total deductions",
             f.wrong_deductions,
             f.right_deductions,
@@ -140,7 +144,7 @@ fn notes(correction: &PayslipCorrection, language: PayslipLanguage) -> Vec<Strin
     if let Some(day) = correction.consent_on {
         let day = format_date(day.as_naive());
         notes.push(if ar {
-            format!("تاريخ موافقة الموظف الكتابية على الحسم: {day}.")
+            format!("تاريخ موافقة الموظف الكتابية على الخصم: {day}.")
         } else {
             format!("The employee agreed to the deduction in writing on {day}.")
         });
@@ -215,7 +219,7 @@ pub(crate) fn inputs(
             pick("الفرق", "Difference"),
         ],
         "rows": rows,
-        "totals": totals(&correction.figures, ar),
+        "totals": totals(&correction.figures, ar, header.old_words),
         "net_label": net_label,
         "net": format_money(difference.abs()),
         "currency": pick("ريال", "SAR"),
@@ -338,6 +342,7 @@ mod tests {
             job_title_en: None,
             component_names: vec![],
             frozen_names: vec![],
+            old_words: false,
         }
     }
 

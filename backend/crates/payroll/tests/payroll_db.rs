@@ -2743,7 +2743,7 @@ async fn days_by_hand_are_paid_at_the_daily_wage_until_the_run_is_locked() {
         .iter()
         .find(|c| c.code == "WORK_DAYS_DEDUCTED")
         .unwrap();
-    assert_eq!(column.name_ar, "حسم أيام عمل");
+    assert_eq!(column.name_ar, "خصم أيام عمل");
     assert_eq!(column.name_en, "Work days deducted");
     assert_eq!(
         (column.amount.halalas(), column.employee_count),
@@ -7507,6 +7507,12 @@ async fn an_automatic_amount_names_its_record_and_is_no_entry() {
         ),
     ];
     assert_eq!(sources(&slip), expected);
+    // The type of the loan, and of nothing else (S10).
+    for source in &slip.facts.sources {
+        let kind = source.loan_type.as_ref().map(|of| of.kind);
+        let expected = (source.record_id == loan).then_some(loans::loans::LoanKind::Loan);
+        assert_eq!(kind, expected);
+    }
 
     // None of them is an entry of the run.
     let entries = payroll::runs::list_entries(&w.module, &hr, run)
