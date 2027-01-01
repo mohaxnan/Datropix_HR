@@ -40259,9 +40259,9 @@ components:
     PayItemSection:
       type: string
       description: |-
-        Where the item stands on the page; it says nothing about insurance or the end of service. FIXED: the salary and
-        the allowances every company has (BASIC, HOUSING and the ready allowances). REMAINING: the other allowances
-        (OTHER of the contract and the company's own). VARIABLE: additions and deductions of one month.
+        Where the item stands on the page; it says nothing about insurance or the end of service. FIXED: BASIC,
+        HOUSING, TRANSPORT and COMMISSION_ALLOWANCE. REMAINING: the other allowances (OTHER of the contract, the other
+        ready ones and the company's own). VARIABLE: additions and deductions of one month.
       enum:
         - FIXED
         - REMAINING
@@ -40462,7 +40462,9 @@ components:
         formula:
           oneOf:
             - $ref: "#/components/schemas/ItemFormula"
-              description: The formula in force here, maybe the company's. Null for a fixed amount.
+              description: |-
+                The formula in force here, maybe the company's, or the built-in one of BASIC and HOUSING: what they pay
+                when nobody states anything. Null for a fixed amount.
             - type: "null"
         may_switch:
           type: boolean

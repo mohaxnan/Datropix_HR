@@ -1,6 +1,7 @@
 //! What the company, or one pay group, sets for a pay item (T-0280 S3a, migration 0131, ADR-0018 with amendment 1): switch,
 //! payment way, way of working out and formula, as one setting with one version. The pay group wins over the company, value by
-//! value; what neither states is the built-in value: on, in the run, a fixed amount per employee.
+//! value; what neither states is the built-in value: on, in the run, a fixed amount per employee, and for the salary and housing
+//! the formula that says how the run pays them by days ([`crate::item_rules::built_in`]).
 //!
 //! **What can be chosen today** is in every answer (`offered_…`); anything else is refused (400 [`NOT_OFFERED`]), so nothing is
 //! stored that has no effect:
@@ -113,7 +114,8 @@ pub struct PayItemSetting {
     /// FORMULA: `formula` works the amount out. Of both.
     pub calculation: PayItemCalculation,
     pub calculation_inherited: bool,
-    /// The formula in force here, maybe the company's. Null for a fixed amount.
+    /// The formula in force here, maybe the company's, or the built-in one of BASIC and HOUSING: what they pay when nobody
+    /// states anything. Null for a fixed amount.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub formula: Option<ItemFormula>,
     /// `enabled` can be changed here. Not for a pay group today: send null. Not for housing either, which the contract owes:
@@ -317,6 +319,8 @@ async fn read(
 fn offered_calculations(item: &PayItem) -> Vec<PayItemCalculation> {
     if has_formula(item) {
         vec![PayItemCalculation::FixedAmount, PayItemCalculation::Formula]
+    } else if item_rules::built_in(&item.code).is_some() {
+        vec![PayItemCalculation::Formula]
     } else {
         vec![PayItemCalculation::FixedAmount]
     }
@@ -346,6 +350,13 @@ fn answer(
     } else {
         company
     };
+    let (calculation, parts) = match by.calculation {
+        Some(calculation) => (calculation, by.formula.clone()),
+        None => match item_rules::built_in(&item.code) {
+            Some(parts) => (PayItemCalculation::Formula, Some(parts)),
+            None => (PayItemCalculation::FixedAmount, None),
+        },
+    };
     PayItemSetting {
         kind: item.kind,
         code: item.code.clone(),
@@ -358,11 +369,11 @@ fn answer(
             .or(company.payment_way)
             .unwrap_or(PaymentWay::InRun),
         payment_way_inherited: own.payment_way.is_none(),
-        calculation: by.calculation.unwrap_or(PayItemCalculation::FixedAmount),
+        calculation,
         calculation_inherited: own.calculation.is_none(),
-        formula: by.formula.as_ref().map(|parts| ItemFormula {
-            parts: parts.clone(),
-            sentence: sentence(parts, &item.code, names),
+        formula: parts.map(|parts| ItemFormula {
+            sentence: sentence(&parts, &item.code, names),
+            parts,
         }),
         may_switch: pay_group_id.is_none() && item.source != PayItemSource::Contract,
         offered_payment_ways: OFFERED_PAYMENT_WAYS.to_vec(),

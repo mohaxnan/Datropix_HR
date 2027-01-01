@@ -19617,9 +19617,9 @@ export interface components {
             stopped?: boolean | null;
         };
         /**
-         * @description Where the item stands on the page; it says nothing about insurance or the end of service. FIXED: the salary and
-         *     the allowances every company has (BASIC, HOUSING and the ready allowances). REMAINING: the other allowances
-         *     (OTHER of the contract and the company's own). VARIABLE: additions and deductions of one month.
+         * @description Where the item stands on the page; it says nothing about insurance or the end of service. FIXED: BASIC,
+         *     HOUSING, TRANSPORT and COMMISSION_ALLOWANCE. REMAINING: the other allowances (OTHER of the contract, the other
+         *     ready ones and the company's own). VARIABLE: additions and deductions of one month.
          * @enum {string}
          */
         PayItemSection: "FIXED" | "REMAINING" | "VARIABLE";

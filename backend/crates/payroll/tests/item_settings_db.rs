@@ -353,6 +353,23 @@ async fn housing_has_a_formula_and_no_switch() {
     let a = group(&w, "مجموعة أ").await;
     let now = get(&w, "HOUSING", None).await;
     assert!(now.enabled && !now.may_switch && now.version == 0);
+    // What nobody stated is shown as the formula that says how the run pays it, for the salary too.
+    for code in ["BASIC", "HOUSING"] {
+        for scope in [None, Some(a)] {
+            let shown = get(&w, code, scope).await;
+            assert!(shown.calculation_inherited);
+            assert_eq!(shown.calculation, PayItemCalculation::Formula);
+            assert!(!shown.formula.unwrap().sentence.ar.is_empty());
+        }
+        assert_eq!(
+            listed(&w, code).await.calculation,
+            PayItemCalculation::Formula
+        );
+    }
+    assert_eq!(
+        get(&w, "BASIC", None).await.offered_calculations,
+        [PayItemCalculation::Formula]
+    );
     assert_eq!(
         now.offered_calculations,
         [PayItemCalculation::FixedAmount, PayItemCalculation::Formula]
