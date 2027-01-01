@@ -390,14 +390,10 @@ async fn a_sent_settlement_keeps_its_formulas() {
 #[tokio::test]
 async fn without_a_contract_nothing_is_sent() {
     let w = world().await;
-    let worker = two_years(&w, "W1").await;
-    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    sqlx::query("DELETE FROM contracts WHERE employee_id = $1")
-        .bind(worker)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
+    // His only contract starts after the last day, 2026-12-10.
+    let later = ("INDEFINITE", date(2026, 12, 20));
+    let pay = (1_000_000, 250_000, 0);
+    let worker = employee_with(&w, "W1", date(2024, 12, 11), later, pay).await;
     let draft = settle(&w, worker, TerminationType::ContractEnd).await;
     let code = settlements::NO_CONTRACT;
     assert!(warned(&draft, code));
