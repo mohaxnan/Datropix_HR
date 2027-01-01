@@ -5503,6 +5503,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/ticket-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getTicketPolicy"];
+        put: operations["setTicketPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/ticket-policy/costs/{nationality}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setTicketCost"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/trial-runs": {
         parameters: {
             query?: never;
@@ -26736,6 +26768,67 @@ export interface components {
          * @enum {string}
          */
         TerminationType: "CONTRACT_END" | "EMPLOYER_TERMINATION" | "ART_80_DISMISSAL" | "ART_81_EMPLOYEE_EXIT" | "RESIGNATION" | "RETIREMENT" | "DEATH" | "FORCE_MAJEURE" | "RESIGNATION_ART_87" | "ART_77_UNLAWFUL" | "PROBATION" | "MUTUAL_AGREEMENT" | "CLOSURE";
+        /** @description What a ticket costs for the employees of one nationality. */
+        TicketCost: {
+            amount: components["schemas"]["Money"] | null;
+            /**
+             * Format: int64
+             * @description Active employees of this nationality; 0 when only a cost is left of it.
+             */
+            employee_count: number;
+            /** @description ISO 3166-1 alpha-3 code. */
+            nationality: string;
+        };
+        /** @description The cost of a ticket for one nationality. */
+        TicketCostInput: {
+            /** @description 0 to 10,000,000 SAR. */
+            amount: components["schemas"]["Money"];
+            /**
+             * Format: int32
+             * @description The `version` of the policy the caller read.
+             */
+            expected_version: number;
+        };
+        /**
+         * @description When a ticket is paid. YEARLY: every year. BY_CONTRACT: as the contract of the employee says.
+         * @enum {string}
+         */
+        TicketPayment: "YEARLY" | "BY_CONTRACT";
+        /** @description The annual ticket policy of the company (T-0282). Stored only: no run pays a ticket yet. */
+        TicketPolicy: {
+            /** @description Every nationality of an active employee, and every one with a cost; most employees first. */
+            costs: components["schemas"]["TicketCost"][];
+            /** @description Family members get a ticket too. */
+            includes_family: boolean;
+            /**
+             * Format: int32
+             * @description 1-10 with family, 0 without.
+             */
+            max_family_members: number;
+            /** @description The caller may change them. */
+            may_change: boolean;
+            pays: components["schemas"]["TicketPayment"] | null;
+            /**
+             * Format: int32
+             * @description Of the policy and its costs together; sent back as `expected_version`. 0 = nothing was ever saved.
+             */
+            version: number;
+        };
+        /** @description The policy from now on. The costs stay as they are. */
+        TicketPolicyInput: {
+            /**
+             * Format: int32
+             * @description The `version` the caller read.
+             */
+            expected_version: number;
+            includes_family: boolean;
+            /**
+             * Format: int32
+             * @description 1-10 with family; without, 0 is stored whatever is sent.
+             */
+            max_family_members: number;
+            pays: components["schemas"]["TicketPayment"];
+        };
         /** @description A named attendance policy (T-0237). Exactly the rules of its kind are set. */
         TimePolicy: {
             /** @description Covers every employee; then `org_unit_ids`, `group_ids` and `employee_ids` are empty. */
@@ -40621,6 +40714,104 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WpsFile"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTicketPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The annual ticket policy of the company (T-0282): when a ticket is paid, family members, and the cost per nationality with the number of its active employees. Stored only: no run pays a ticket yet. Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketPolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setTicketPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TicketPolicyInput"];
+            };
+        };
+        responses: {
+            /** @description The policy after the change; the costs stay as they are. Without family 0 members are stored. 400 `max_family_members` OUT_OF_RANGE (1-10 with family); 409 `expected_version` STALE_VERSION. Needs payroll.component.manage. Audited with the old and the new values. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketPolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setTicketCost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ISO 3166-1 alpha-3 code. */
+                nationality: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TicketCostInput"];
+            };
+        };
+        responses: {
+            /** @description The policy after the change of one cost. 404 for a code that is no country; 400 `amount` OUT_OF_RANGE; 409 `expected_version` STALE_VERSION. Needs payroll.component.manage. Audited with the old and the new cost. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketPolicy"];
                 };
             };
             /** @description Any error, in the standard error format. */

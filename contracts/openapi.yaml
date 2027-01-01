@@ -12711,6 +12711,78 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/ticket-policy:
+    get:
+      tags:
+        - payroll
+      operationId: getTicketPolicy
+      responses:
+        "200":
+          description: "The annual ticket policy of the company (T-0282): when a ticket is paid, family members, and the cost per nationality with the number of its active employees. Stored only: no run pays a ticket yet. Needs payroll.run.read."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketPolicy"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - payroll
+      operationId: setTicketPolicy
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TicketPolicyInput"
+        required: true
+      responses:
+        "200":
+          description: "The policy after the change; the costs stay as they are. Without family 0 members are stored. 400 `max_family_members` OUT_OF_RANGE (1-10 with family); 409 `expected_version` STALE_VERSION. Needs payroll.component.manage. Audited with the old and the new values."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketPolicy"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/ticket-policy/costs/{nationality}:
+    put:
+      tags:
+        - payroll
+      operationId: setTicketCost
+      parameters:
+        - name: nationality
+          in: path
+          description: ISO 3166-1 alpha-3 code.
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TicketCostInput"
+        required: true
+      responses:
+        "200":
+          description: "The policy after the change of one cost. 404 for a code that is no country; 400 `amount` OUT_OF_RANGE; 409 `expected_version` STALE_VERSION. Needs payroll.component.manage. Audited with the old and the new cost."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketPolicy"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/pay-items:
     get:
       tags:
@@ -40239,6 +40311,104 @@ components:
         monthly_total:
           $ref: "#/components/schemas/Money"
           description: Contract components + recurring components valid today (halalas).
+    TicketPayment:
+      type: string
+      description: "When a ticket is paid. YEARLY: every year. BY_CONTRACT: as the contract of the employee says."
+      enum:
+        - YEARLY
+        - BY_CONTRACT
+    TicketCost:
+      type: object
+      description: What a ticket costs for the employees of one nationality.
+      required:
+        - nationality
+        - employee_count
+        - amount
+      properties:
+        nationality:
+          type: string
+          description: ISO 3166-1 alpha-3 code.
+        employee_count:
+          type: integer
+          format: int64
+          description: Active employees of this nationality; 0 when only a cost is left of it.
+        amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: The cost of one ticket; null = not written, which is not a cost of 0.
+            - type: "null"
+    TicketPolicy:
+      type: object
+      description: "The annual ticket policy of the company (T-0282). Stored only: no run pays a ticket yet."
+      required:
+        - version
+        - pays
+        - includes_family
+        - max_family_members
+        - costs
+        - may_change
+      properties:
+        version:
+          type: integer
+          format: int32
+          description: Of the policy and its costs together; sent back as `expected_version`. 0 = nothing was ever saved.
+        pays:
+          oneOf:
+            - $ref: "#/components/schemas/TicketPayment"
+              description: Null = not chosen yet.
+            - type: "null"
+        includes_family:
+          type: boolean
+          description: Family members get a ticket too.
+        max_family_members:
+          type: integer
+          format: int32
+          description: 1-10 with family, 0 without.
+        costs:
+          type: array
+          description: Every nationality of an active employee, and every one with a cost; most employees first.
+          items:
+            $ref: "#/components/schemas/TicketCost"
+        may_change:
+          type: boolean
+          description: The caller may change them.
+    TicketPolicyInput:
+      type: object
+      description: The policy from now on. The costs stay as they are.
+      required:
+        - pays
+        - includes_family
+        - max_family_members
+        - expected_version
+      properties:
+        pays:
+          $ref: "#/components/schemas/TicketPayment"
+        includes_family:
+          type: boolean
+        max_family_members:
+          type: integer
+          format: int32
+          description: 1-10 with family; without, 0 is stored whatever is sent.
+        expected_version:
+          type: integer
+          format: int32
+          description: The `version` the caller read.
+      additionalProperties: false
+    TicketCostInput:
+      type: object
+      description: The cost of a ticket for one nationality.
+      required:
+        - amount
+        - expected_version
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: 0 to 10,000,000 SAR.
+        expected_version:
+          type: integer
+          format: int32
+          description: The `version` of the policy the caller read.
+      additionalProperties: false
     PayItemKind:
       type: string
       description: |-
