@@ -22,6 +22,7 @@ pub mod health;
 pub mod invitations;
 pub mod leave;
 pub mod letters;
+pub mod loan_policy;
 pub mod loan_types;
 pub mod loans;
 pub mod me;
@@ -30,6 +31,7 @@ pub mod me_punch;
 pub mod memberships;
 pub mod operations;
 pub mod payroll;
+pub mod payroll_attendance_items;
 pub mod payroll_calculation_settings;
 pub mod payroll_corrections;
 pub mod payroll_holds;
@@ -42,6 +44,7 @@ pub mod payroll_pay_items;
 pub mod payroll_payments;
 pub mod payroll_salary;
 pub mod payroll_ticket_policy;
+pub mod payroll_trip_policies;
 pub mod people;
 pub mod people_catalogues;
 pub mod people_chart;
@@ -640,11 +643,30 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(payroll_ticket_policy::set_ticket_cost))
         .routes(routes!(
+            payroll_trip_policies::list_trip_policies,
+            payroll_trip_policies::create_trip_policy
+        ))
+        .routes(routes!(payroll_trip_policies::list_trip_policy_candidates))
+        .routes(routes!(
+            payroll_trip_policies::get_trip_policy,
+            payroll_trip_policies::replace_trip_policy,
+            payroll_trip_policies::delete_trip_policy
+        ))
+        .routes(routes!(
+            payroll_trip_policies::list_trip_cities,
+            payroll_trip_policies::create_trip_city
+        ))
+        .routes(routes!(
             payroll_pay_items::get_pay_item_setting,
             payroll_pay_items::set_pay_item_setting
         ))
         .routes(routes!(payroll_pay_items::list_formula_variables))
         .routes(routes!(payroll_pay_items::check_pay_item_formula))
+        .routes(routes!(payroll_attendance_items::list_attendance_items))
+        .routes(routes!(payroll_attendance_items::set_attendance_item))
+        .routes(routes!(
+            payroll_attendance_items::check_attendance_item_base
+        ))
         .routes(routes!(
             payroll::preview_company_entry_name_join,
             payroll::join_company_entry_names
@@ -784,6 +806,10 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             loan_types::update_loan_type,
             loan_types::delete_loan_type
         ))
+        .routes(routes!(loan_types::set_legal_entity_loan_type))
+        .routes(routes!(loan_policy::get_loan_policy))
+        .routes(routes!(loan_policy::list_loan_policy_entities))
+        .routes(routes!(loan_policy::set_legal_entity_loan_policy))
         .routes(routes!(loans::list_loans_missing_consent))
         .routes(routes!(loans::disburse_loan))
         .routes(routes!(loans::correct_loan_disbursement))

@@ -23,8 +23,8 @@ function shownToLeaver(rules: DayRules): string[] {
 }
 const differenceOf = (rules: DayRules): string[] => partOfMonth(rules).map((part) => part.replace('part.', 'difference.'));
 
-/** The sentences behind the sign of a column, as keys under `columnRule`; empty = the column has no sign. `allowance`: a monthly item that is not the basic pay. */
-export function columnRule(id: ColumnId, rules: DayRules, allowance = false): string[] {
+/** The sentences behind the sign of a column, as keys under `columnRule`; empty = the column has no sign. `allowance`: a monthly item that is not the basic pay, of a fixed amount or worked out by its formula. */
+export function columnRule(id: ColumnId, rules: DayRules, allowance?: 'amount' | 'formula'): string[] {
   switch (id) {
     // `work_days` in work_days.rs.
     case 'workDays':
@@ -66,7 +66,8 @@ export function columnRule(id: ColumnId, rules: DayRules, allowance = false): st
     case 'insuranceTotal':
       return ['insurance.both'];
     default:
-      // The monthly allowances follow the same function as the basic pay.
-      return allowance ? ['allowance.full', ...(rules?.joiner_difference === 'OWN_LINES' ? ['allowance.ownColumn', ...shownToLeaver(rules)] : partOfMonth(rules)), 'allowance.formula'] : [];
+      // The monthly allowances follow the same function as the basic pay, unless a formula gives the amount.
+      if (allowance === 'formula') return ['allowance.formula'];
+      return allowance ? ['allowance.full', ...(rules?.joiner_difference === 'OWN_LINES' ? ['allowance.ownColumn', ...shownToLeaver(rules)] : partOfMonth(rules)), 'basic.unpaidDays'] : [];
   }
 }

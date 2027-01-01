@@ -381,8 +381,8 @@ export function EmployeesTable({
   const page = Math.min(turned?.list === list ? turned.page : pageOfRow(turned ? -1 : rows.findIndex(({ payslip }) => payslip.employee_id === returnTo), pageSize), pages);
   const onPage = pageRows(rows, pageSize, page);
   const onSort = (next: typeof sort) => setView({ ...view, sort: next });
-  /** The search or a filter hides somebody of the list: the last row then adds up those who match. A tab or a page never changes it. */
-  const partial = rows.length < listedPeople.length;
+  /** The search or a filter hides somebody of the run: the last row then adds up those of this tab who match. A tab or a page alone never changes it. */
+  const partial = found.length < everybody.length;
   const clearAll = (then: PeopleTab = tab) => {
     clear(then);
     setChangedOnly(false);
@@ -533,7 +533,8 @@ export function EmployeesTable({
   const monthly = new Set<string>((split?.fixedPay ?? []).filter(isAllowance).map((item) => itemKey(item)));
   /** Amounts are entered in it by hand. */
   const isOwn = (id: ColumnId) => !old && isItemColumn(id) && byHand.has(id);
-  const ruleOf = (id: ColumnId) => (wide ? columnRule(id, run.day_rules, monthly.has(id)) : []);
+  const byFormula = new Set<string>(all.flatMap(({ lines }) => lines.filter((line) => line.formula).map((line) => itemKey(line))));
+  const ruleOf = (id: ColumnId) => (wide ? columnRule(id, run.day_rules, monthly.has(id) ? (byFormula.has(id) ? 'formula' : 'amount') : undefined) : []);
   /** The sign is no part of the name that is read with every cell of the column. */
   const headName = (id: ColumnId) => (ruleOf(id).length > 0 ? labelOf(id) : undefined);
   const explained = (id: ColumnId, name: ReactNode) => {
@@ -706,9 +707,11 @@ export function EmployeesTable({
     (stoppedItems.has(`${person.id} ${item}`) && !isWithheld(payslip)) || (readsLoans && isLoanItem(item) && payslip.lines.length > 0) ? amountOf(person, item, label, 0, false, true) : nothing(payslip);
 
   /** The last row: whose amounts it adds up. The whole run stays the whole run on every tab and page, and says so. */
+  const leftOutSummed = summed.filter(({ payslip }) => isLeftOut(payslip.employee_id)).length;
   const footLabel = (
     <>
       {t('runPage.foot.people', { count: summed.length })} • {t(partial ? 'runPage.foot.shown' : 'runPage.foot.total')}
+      {partial && leftOutSummed > 0 ? <span className="block text-xs font-normal text-muted-foreground">{t('runPage.foot.shownLeftOut', { count: leftOutSummed })}</span> : null}
       {!partial && (leftOutHere > 0 || listedPeople.length < all.length) ? (
         <span className="block text-xs font-normal text-muted-foreground">{leftOutHere > 0 ? t('runPage.foot.whole', { count: leftOutHere }) : t('runPage.foot.wholeOnly')}</span>
       ) : null}
@@ -1238,7 +1241,7 @@ export function EmployeesTable({
   );
 }
 
-/** The amount of somebody whose service ended and who gets nothing in this run: a dash, and with the net the word that says why. */
+/** An amount of somebody the run does not pay: a dash, and with the net the word that says why. */
 const NoPay = ({ children }: { children?: ReactNode }) => (
   <span className="inline-flex items-center gap-2 font-normal text-muted-foreground">
     —{children}

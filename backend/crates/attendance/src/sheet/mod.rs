@@ -292,6 +292,10 @@ impl Records {
             .decision(employee, day, Decidable::Absence)
             .is_some_and(|d| d.code == SheetDecisionCode::Excused);
         value.minutes_waived = self.decision(employee, day, Decidable::Policy).is_some();
+        value.missing_punch_not_worked = day.may_be_not_worked()
+            && self
+                .decision(employee, day, Decidable::MissingPunch)
+                .is_some_and(|d| d.code == SheetDecisionCode::NotWorked);
         if let Some(decision) = self.decision(employee, day, Decidable::Overtime) {
             let accepted = decision.accepted_minutes.unwrap_or(0);
             value.overtime_accepted_minutes = accepted;

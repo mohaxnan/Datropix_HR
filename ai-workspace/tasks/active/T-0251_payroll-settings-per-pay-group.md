@@ -43,6 +43,9 @@ the law value shown.
 - On / off per attendance deduction kind: late, early leave, missing punch, absence. Off = the issue stays on the
   attendance sheet but no line reaches the salary.
 
+- **Server built in T-0280 S3d (2027-01-02, migration 0135)** but for the base of overtime. A missing punch costs a day only when somebody settled it as
+  not worked. Penalties keep the basic salary (T-0280 s3d-1).
+
 ### S3 — retroactive raise and joining-day difference as own lines
 - A raise dated in a closed month produces a "retroactive difference" line in the next run; a joining date corrected
   backwards produces a "joining difference" line. Setting: shown as separate lines or merged into the salary line.
@@ -191,3 +194,4 @@ the law value shown.
   people back in their previous group from that same month (tested on the server by claude-qa). When the runs cannot be
   read, no button is offered. Gap (3) is decided: the next small payroll slice makes `place` refuse a month before the
   new group's latest run (q919-4); creating the older month stays refused. q919-1 comes before a second value is offered.
+- 2027-01-02 claude-backend: S2 server built as T-0280 S3d, without overtime. Details and open rows there.

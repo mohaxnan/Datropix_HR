@@ -17,17 +17,18 @@ import { costTotals, loansOf, partTotal } from './runPageModel';
 /** What stands behind the cells of the table that are no item and no sum of items (T-0280 S5). */
 export type CellSubject = 'payment' | 'insurance' | 'days' | 'cost';
 
-/** A cell of the table as the button that opens what is behind it. */
+/** A cell of the table as the button that opens what is behind it: its name is what the cell says, whose it is describes it. */
 export function CellButton({ about, onOpen, children }: { /** Column and person. */ about: string; onOpen: () => void; children: ReactNode }) {
   return (
     <button
       type="button"
       data-cell-button=""
       aria-haspopup="dialog"
+      aria-description={about}
       className={cn('max-w-full cursor-pointer rounded-input text-start underline-offset-4 hover:underline focus-visible:underline', focusRingClasses)}
       onClick={onOpen}
     >
-      {children} <span className="sr-only">({about})</span>
+      {children}
     </button>
   );
 }

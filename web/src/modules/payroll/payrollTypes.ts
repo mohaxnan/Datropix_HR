@@ -178,6 +178,9 @@ export type PayItemKind = Schemas['PayItemKind'];
 export type PayItemList = Schemas['PayItemList'];
 export type PayItemInput = Schemas['PayItemInput'];
 export type PayItemPatch = Schemas['PayItemPatch'];
+/** A deduction attendance or leave works out (T-0280 S3d). */
+export type AttendanceItem = Schemas['AttendanceItem'];
+export type AttendanceItemInput = Schemas['AttendanceItemInput'];
 export type PayItemSetting = Schemas['PayItemSetting'];
 export type PayItemSettingInput = Schemas['PayItemSettingInput'];
 export type FormulaCheckInput = Schemas['FormulaCheckInput'];
@@ -197,7 +200,7 @@ export type LineKind = 'EARNING' | 'DEDUCTION' | 'EMPLOYER';
 export type LineUnit = 'DAYS' | 'MINUTES';
 
 export interface PayLine {
-  /** BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE, UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, or a one-off entry code. */
+  /** BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE, UNPAID_LEAVE, SICK_LEAVE_REDUCED, MISSING_PUNCH, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, or a one-off entry code. */
   code: string;
   kind: LineKind;
   /** The free name when the run was calculated (T-0180): it stays when the name changes later. */
@@ -249,7 +252,7 @@ export type CarriedLine = Schemas['CarriedLine'];
 export type CarryReason = Schemas['CarryReason'];
 
 /** Why days of the month are not paid, or not in full (T-0198d). */
-export type UnpaidReason = 'JOINED' | 'LEFT' | 'NOT_EMPLOYED' | 'NO_CONTRACT' | 'ABSENCE' | 'UNPAID_LEAVE' | 'SICK_LEAVE';
+export type UnpaidReason = 'JOINED' | 'LEFT' | 'NOT_EMPLOYED' | 'NO_CONTRACT' | 'ABSENCE' | 'MISSING_PUNCH' | 'UNPAID_LEAVE' | 'SICK_LEAVE';
 
 export interface UnpaidDays {
   reason: UnpaidReason;
@@ -401,3 +404,26 @@ export type TicketPolicy = Schemas['TicketPolicy'];
 export type TicketPolicyInput = Schemas['TicketPolicyInput'];
 export type TicketCostInput = Schemas['TicketCostInput'];
 export type TicketPayment = Schemas['TicketPayment'];
+
+/** The business trip policies of the company (T-0283). */
+export type TripPolicy = Schemas['TripPolicy'];
+export type TripPolicySummary = Schemas['TripPolicySummary'];
+export type TripPolicyList = Schemas['TripPolicyList'];
+export type TripPolicyInput = Schemas['TripPolicyInput'];
+export type TripPolicyUpdate = Schemas['TripPolicyUpdate'];
+export type TripDestinationInput = Schemas['TripDestinationInput'];
+export type TripStayBasis = Schemas['TripStayBasis'];
+export type TripCity = Schemas['TripCity'];
+export type TripCandidate = Schemas['TripCandidate'];
+export type TripCandidatePage = Schemas['TripCandidatePage'];
+export interface TripCandidateQuery {
+  policy_id?: string;
+  q?: string;
+  work_location_id?: string;
+  org_unit_id?: string;
+  grade_id?: string;
+  position_id?: string;
+  legal_entity_id?: string;
+  limit?: number;
+  cursor?: string;
+}

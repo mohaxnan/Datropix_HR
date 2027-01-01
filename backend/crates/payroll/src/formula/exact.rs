@@ -10,6 +10,30 @@ pub struct Exact {
     denominator: i128,
 }
 
+/// Written as `7` or `10000/3`: as exact as it is.
+impl serde::Serialize for Exact {
+    fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        if self.denominator == 1 {
+            to.collect_str(&self.numerator)
+        } else {
+            to.collect_str(&format_args!("{}/{}", self.numerator, self.denominator))
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Exact {
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        let text = <String as serde::Deserialize>::deserialize(from)?;
+        let (numerator, denominator) = text.split_once('/').unwrap_or((&text, "1"));
+        numerator
+            .parse()
+            .ok()
+            .zip(denominator.parse().ok())
+            .and_then(|(numerator, denominator)| Exact::new(numerator, denominator))
+            .ok_or_else(|| serde::de::Error::custom("not an exact number"))
+    }
+}
+
 /// How a number is brought to fewer decimals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rounding {

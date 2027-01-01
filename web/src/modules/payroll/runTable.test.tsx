@@ -51,7 +51,7 @@ function setWidth(wide: boolean) {
 const rowOf = async (api: Setup) => within(await screen.findByRole('table', TABLE)).getByRole('row', { name: new RegExp(api.name) });
 const bar = () => screen.queryByRole('region', { name: 'لم يُحسب بعد' });
 /** Buttons of a row other than an amount and the row's ⋮ menu (whose items follow the rights, payRunTable.test.tsx). */
-const readOnlyButtons = (button: HTMLElement) => !button.hasAttribute('data-amount') && button.getAttribute('aria-haspopup') !== 'menu';
+const readOnlyButtons = (button: HTMLElement) => !button.matches('[data-amount], [data-cell-button]') && button.getAttribute('aria-haspopup') !== 'menu';
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/');
