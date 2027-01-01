@@ -181,6 +181,20 @@ function setPayoutWay(db: LoansDb, loan: Loan, { payout_way: way }: Schemas['Loa
   record(db, loan, way === 'IN_RUN' ? 'PAYOUT_SET_IN_RUN' : 'PAYOUT_SET_OUTSIDE');
 }
 
+/** He leaves: his unpaid loans come off the open runs and are paid by hand; one that a sent run carries stays (`leaves`). */
+export function leaves(db: LoansDb, employeeId: string) {
+  for (const loan of db.loans) {
+    if (loan.employee_id !== employeeId || loan.disbursement || loan.payout_way !== 'IN_RUN' || !['PENDING', 'ACTIVE'].includes(loan.status)) continue;
+    if (loan.payout_run_id && db.runs?.closed(loan.payout_run_id)) continue;
+    letGo(db, loan);
+    loan.payout_way = 'OUTSIDE';
+    record(db, loan, 'PAYOUT_SET_OUTSIDE');
+  }
+}
+
+/** A payslip that is not paid yet pays him a loan. */
+export const onUnpaidPayslip = (db: LoansDb, employeeId: string) => db.loans.some((loan) => loan.employee_id === employeeId && loan.status === 'ACTIVE' && loan.payout_run_id && !loan.disbursement);
+
 /** The payment of the salary that carries the loan is recorded: it is paid out and runs from the month after that run on. */
 export function paidWithRun(db: LoansDb, loan: Loan, month: string, payment: Pick<Schemas['DisburseInput'], 'paid_on' | 'method' | 'reference'>) {
   loan.disbursement = { paid_on: payment.paid_on, method: payment.method, reference: payment.reference ?? null, note: null, recorded_at: now() };

@@ -15,6 +15,7 @@ import {
 import type { CustodyDb } from './custodyHandlers';
 import { MOCK_LEGAL_ENTITIES } from './peopleData';
 import { type LoansDb, createLoansDb, outstandingFor } from './loansHandlers';
+import { leaves, onUnpaidPayslip } from './loansRules';
 
 /**
  * MSW handlers for `/v1/eos/*` (paths and shapes of the T-0122 backend `routes/eos.rs` +
@@ -158,7 +159,7 @@ function compute(db: EosDb, input: Pick<SettlementInput, 'employee_id' | 'termin
   if (open) warnings.push(resolution.reason ? 'CUSTODY_WAIVED' : 'CUSTODY_OUTSTANDING');
   warnings.push(...exit.warnings);
   // A payslip that is not paid yet pays him a loan (T-0279 S5).
-  if (db.loans.loans.some((loan) => loan.employee_id === employee.id && loan.status === 'ACTIVE' && loan.payout_run_id && !loan.disbursement)) warnings.push('LOAN_PAYOUT_IN_PAYROLL');
+  if (onUnpaidPayslip(db.loans, employee.id)) warnings.push('LOAN_PAYOUT_IN_PAYROLL');
   // Information only (T-0163, spec 13 §7): the loan balance the settlement does not cover.
   const uncovered = Math.min(result.loan_deduction, Math.max(0, -net));
   return {
@@ -400,9 +401,11 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       }
       Object.assign(settlement, fresh);
       if (settlement.warnings.includes('CUSTODY_OUTSTANDING')) return error(409, 'CONFLICT', [{ field: 'custody', code: 'CUSTODY_OUTSTANDING' }]);
-      if (settlement.warnings.includes('LOAN_PAYOUT_IN_PAYROLL')) return error(409, 'CONFLICT', [{ field: 'loans', code: 'LOAN_PAYOUT_IN_PAYROLL' }]);
+      leaves(db.loans, settlement.employee_id);
+      if (onUnpaidPayslip(db.loans, settlement.employee_id)) return error(409, 'CONFLICT', [{ field: 'loans', code: 'LOAN_PAYOUT_IN_PAYROLL' }]);
       if (db.outdatedConfirmation.has(settlement.id)) return error(409, 'CONFLICT', [{ field: 'exit_lines', code: 'CONFIRMATION_OUTDATED' }]);
       db.frozen.set(settlement.id, outstandingCustody(db, settlement.employee_id).map((item) => item.id));
+      settlement.warnings = settlement.warnings.filter((code) => code !== 'LOAN_PAYOUT_IN_PAYROLL');
       Object.assign(settlement, { status: 'PENDING_APPROVAL', submitted_at: new Date().toISOString(), approval_request_id: uuid('b1000000', ++db.seq) });
       return HttpResponse.json(settlement);
     }),
