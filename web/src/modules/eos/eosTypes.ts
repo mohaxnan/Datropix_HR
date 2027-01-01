@@ -45,3 +45,5 @@ export type SettlementCustodyInput = Schemas['SettlementCustodyInput'];
 /** What a settlement read of its exit case, and what HR says about its exit lines (T-0152 S2). */
 export type SettlementExit = Schemas['SettlementExit'];
 export type SettlementExitLinesInput = Schemas['SettlementExitLinesInput'];
+/** One part of the monthly wage of a settlement (T-0280 S4a). */
+export type SettlementWagePart = Schemas['SettlementWagePart'];

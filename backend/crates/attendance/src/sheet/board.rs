@@ -96,7 +96,10 @@ fn state_of(
         (Decidable::Absence, _, _) => SheetBoardState::Applied,
         (Decidable::Policy, _, Some(_)) => SheetBoardState::Waived,
         (Decidable::Policy, _, None) => SheetBoardState::Applied,
-        // A missing punch never costs anything: kept, or settled on a confirmed sheet.
+        (Decidable::MissingPunch, _, Some(SheetDecisionCode::NotWorked)) => {
+            SheetBoardState::Applied
+        }
+        // Any other missing punch costs nothing: kept, or settled on a confirmed sheet.
         _ => SheetBoardState::Waived,
     }
 }
@@ -328,6 +331,10 @@ fn issue_wire(
     let item = issue.kind.item();
     let decision = records.decision(person.facts.id, day, item);
     let waived = item == Decidable::Policy && decision.is_some();
+    // Settled as not worked: the day is taken whole, its minutes not again (T-0280).
+    let whole_day = records
+        .value(person.facts.id, day)
+        .takes_the_day(&scope.policy);
     SheetBoardIssue {
         kind: issue.kind,
         state: issue.state,
@@ -342,7 +349,7 @@ fn issue_wire(
         late_minutes: day.late_minutes,
         early_leave_minutes: day.early_leave_minutes,
         short_minutes: day.short_minutes,
-        deducted_minutes: if waived || item != Decidable::Policy {
+        deducted_minutes: if waived || item != Decidable::Policy || whole_day {
             0
         } else {
             day.deducted_minutes(&scope.policy)
@@ -367,7 +374,8 @@ fn issue_wire(
 // --- actions --------------------------------------------------------------------------------------
 
 /// The month sheet decision an APPLY or a WAIVE writes on an issue of `kind`; none when the action
-/// does not apply (late / early / short minutes count by themselves; a missing punch never costs).
+/// does not apply (late / early / short minutes count by themselves; that the day of a missing punch was not worked is said on
+/// the month sheet, with a reason).
 const fn decision_for(action: SheetBoardAction, kind: SheetBoardKind) -> Option<SheetDecisionCode> {
     match (action, kind.item()) {
         (SheetBoardAction::Apply, Decidable::Absence) => Some(SheetDecisionCode::Confirmed),
@@ -656,6 +664,10 @@ mod tests {
         assert_eq!(
             state_of(MissingPunch, Decided, Some(SheetDecisionCode::Kept)),
             Waived
+        );
+        assert_eq!(
+            state_of(MissingPunch, Decided, Some(SheetDecisionCode::NotWorked)),
+            Applied
         );
         assert_eq!(state_of(MissingPunch, Settled, None), Waived);
 

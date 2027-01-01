@@ -159,14 +159,14 @@ describe('columns', () => {
     expect(earlier()).toBeDisabled();
     expect(screen.getByRole('checkbox', { name: 'الصافي' })).toHaveFocus();
     // One item of the allowances as a column of its own, not a second time when all are opened.
-    await first.user.click(within(screen.getByRole('group', { name: 'بنود من البدلات والإضافات' })).getByRole('checkbox', { name: 'بدل السكن' }));
+    await first.user.click(within(screen.getByRole('group', { name: 'بنود من البدلات والإضافات' })).getByRole('checkbox', { name: 'بدل سكن' }));
     // The table waits for the button that saves.
     expect(page.heads()).toEqual(standard);
     await saveColumns(first.user);
     expect(page.heads()).toHaveLength(standard.length - 1);
-    expect(page.heads().slice(1, 3).map((head) => head.split(': ').at(-1))).toEqual(['بدل السكن', 'الصافي']);
+    expect(page.heads().slice(1, 3).map((head) => head.split(': ').at(-1))).toEqual(['بدل سكن', 'الصافي']);
     await first.user.click(screen.getByRole('button', { name: 'البدلات والإضافات بندًا بندًا' }));
-    expect(page.heads().filter((head) => head.endsWith('بدل السكن'))).toHaveLength(1);
+    expect(page.heads().filter((head) => head.endsWith('بدل سكن'))).toHaveLength(1);
     const cells = within(screen.getByRole('table')).getAllByRole('row').map((row) => row.children.length);
     expect(new Set(cells).size).toBe(1);
     await first.user.click(screen.getByRole('button', { name: 'البدلات والإضافات بندًا بندًا' }));

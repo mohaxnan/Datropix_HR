@@ -54,7 +54,9 @@ const LISTED_DEDUCTIONS: [&str; 6] = [
 ];
 
 /// Everyday names of the calculation's lines, beside the printed ones ([`SYSTEM_LABELS`]).
-const RESERVED_ALIASES: [&str; 22] = [
+const RESERVED_ALIASES: [&str; 23] = [
+    // What housing was called until T-0280 S3c.
+    "Housing allowance",
     "غياب",
     "تأخير",
     "تأخر",
@@ -839,6 +841,7 @@ mod tests {
             custody::payroll::LINE_CODE,
             "EARLY_LEAVE",
             "SHORT_HOURS",
+            "MISSING_PUNCH",
             "ATTENDANCE_DIFFERENCE_2026_11",
         ] {
             assert!(is_reserved_code(code), "{code}");

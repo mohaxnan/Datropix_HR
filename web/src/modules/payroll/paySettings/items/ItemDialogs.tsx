@@ -3,53 +3,14 @@ import { Link } from '@/app/router';
 import { useApiClient } from '@/lib/api';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
-import { BasisFields } from '../../NameBasis';
 import { PAYROLL_PATHS } from '../../paths';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { changeItem, removeItem } from './itemChanges';
 import { useItemName } from './itemName';
 import { Alert, useTrouble } from './itemTrouble';
-import { type DialogProps, type FormProps, REFUSED, useItemForm } from './useItemForm';
+import { type DialogProps, REFUSED } from './useItemForm';
 
-// The questions of a pay item (T-0280 S2): on / off and delete, and the form of an addition or a deduction.
-
-/** The form of a new addition or deduction (`item` = null) and of one that is there. It asks for what the server keeps, and nothing else. */
-export function ItemFormDialog({ item: opened, ...props }: FormProps) {
-  const { t } = usePayrollTranslation();
-  const nameOf = useItemName();
-  /** The state the change starts from: read again when somebody else was faster. */
-  const [item, setItem] = useState(opened);
-  const { kind, onClose } = props;
-  const form = useItemForm({ ...props, item, setItem });
-  const { values, change, error, trouble, fields } = form;
-  return (
-    <FormDialog
-      title={item ? t('paySettings.items.form.edit', { name: nameOf(item) }) : t(`paySettings.items.form.add.${kind}`)}
-      saving={form.saving}
-      failure={trouble.failure}
-      hasErrors={form.hasErrors}
-      onClose={onClose}
-      onSubmit={form.submit}
-      submitLabel={t(`paySettings.items.form.${item ? 'save' : 'addAction'}`)}
-      stickyActions
-    >
-      {trouble.message}
-      {form.named ? (
-        <>
-          {fields.arabicName}
-          {fields.taking}
-          {fields.englishName}
-        </>
-      ) : (
-        <p className="text-sm text-muted-foreground">{t('paySettings.items.form.readyName')}</p>
-      )}
-      {fields.description}
-      {form.withBasis ? <BasisFields required={form.basisNeeded} values={values} basisError={error('basis')} error={error('note')} onChange={({ basis, note }) => change({ basis, note })} /> : null}
-      {item && form.named ? <p className="text-sm text-muted-foreground">{t('paySettings.items.form.renameEffect')}</p> : null}
-      {!item ? <p className="text-sm text-muted-foreground">{t(`paySettings.items.form.next.${kind}`)}</p> : null}
-    </FormDialog>
-  );
-}
+// The questions of a pay item (T-0280 S2): on / off and delete.
 
 /** Off or on, asked first: what the server does then, or which runs stand in the way. */
 export function ItemSwitchDialog({ item: opened, items, stop, read, onClose, onSaved, onGone }: DialogProps & { stop: boolean }) {

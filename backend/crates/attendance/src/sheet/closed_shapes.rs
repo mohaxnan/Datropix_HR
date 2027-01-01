@@ -143,6 +143,11 @@ pub struct SheetDayValue {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub check_out: Option<Timestamp>,
     pub missing_punch: bool,
+    /// PRESENT with a missing punch: somebody settled that he did not work that day (T-0280). It costs the day only where a
+    /// missing punch is deducted. Always sent.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub missing_punch_not_worked: bool,
     /// ABSENT only: the day is paid.
     pub absence_excused: bool,
     /// The late, early-leave and short minutes are not deducted.

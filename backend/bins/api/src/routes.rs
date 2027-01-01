@@ -31,6 +31,7 @@ pub mod me_punch;
 pub mod memberships;
 pub mod operations;
 pub mod payroll;
+pub mod payroll_attendance_items;
 pub mod payroll_calculation_settings;
 pub mod payroll_corrections;
 pub mod payroll_holds;
@@ -646,6 +647,11 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(payroll_pay_items::list_formula_variables))
         .routes(routes!(payroll_pay_items::check_pay_item_formula))
+        .routes(routes!(payroll_attendance_items::list_attendance_items))
+        .routes(routes!(payroll_attendance_items::set_attendance_item))
+        .routes(routes!(
+            payroll_attendance_items::check_attendance_item_base
+        ))
         .routes(routes!(
             payroll::preview_company_entry_name_join,
             payroll::join_company_entry_names

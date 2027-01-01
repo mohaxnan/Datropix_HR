@@ -16,7 +16,7 @@ export interface ItemRow {
   state: ItemState;
   /** What stands in the place of "on" or "off", when neither says it. */
   stateText?: string;
-  basis?: string;
+  basis?: ReactNode;
   about?: ReactNode;
   actions?: ReactNode;
 }
@@ -55,7 +55,7 @@ export function ItemsTable({ label, rows, basis = false }: { label: string; rows
                   <bdi lang="ar">{row.name_ar}</bdi>
                 </span>
                 <span className="mt-1 block text-control text-muted-foreground lg:hidden">
-                  {row.basis ? <span className="block">{row.basis}</span> : null}
+                  {row.basis ? <span className="mb-1 block">{row.basis}</span> : null}
                   {row.about}
                 </span>
               </th>
@@ -79,16 +79,18 @@ export function ItemsTable({ label, rows, basis = false }: { label: string; rows
   );
 }
 
-/** On or off, at the end of a row. Pressing it asks first: `onPress` opens the question, so it never turns by itself. */
-export function RowSwitch({ on, label, onPress }: { on: boolean; label: string; onPress: () => void }) {
+/** On or off, at the end of a row. Pressing it asks first: `onPress` opens the question, so it never turns by itself. Without it the switch is locked. */
+export function RowSwitch({ on, label, onPress }: { on: boolean; label: string; onPress?: () => void }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={on}
       aria-label={label}
+      title={onPress ? undefined : label}
+      disabled={!onPress}
       onClick={onPress}
-      className="inline-flex size-9 shrink-0 items-center justify-center rounded-input outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:size-11"
+      className="inline-flex size-9 shrink-0 items-center justify-center rounded-input outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 max-md:size-11"
     >
       <span aria-hidden="true" className={cn('flex h-4.5 w-8 items-center rounded-badge border px-0.5', on ? 'justify-end border-primary bg-primary' : 'justify-start border-input bg-muted')}>
         <span className={cn('size-3 rounded-badge', on ? 'bg-primary-foreground' : 'bg-muted-foreground')} />

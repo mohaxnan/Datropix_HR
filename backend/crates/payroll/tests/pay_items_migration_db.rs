@@ -171,8 +171,8 @@ async fn fingerprint(w: &World) -> Vec<(String, String)> {
     for (table, sql) in [
         (
             "runs",
-            // Without the column 0131 adds.
-            "SELECT COALESCE(string_agg((to_jsonb(t) - 'item_rules')::text, '|' ORDER BY id), '') FROM payroll_runs t",
+            // Without the columns 0131 and 0135 add.
+            "SELECT COALESCE(string_agg((to_jsonb(t) - 'item_rules' - 'item_switches')::text, '|' ORDER BY id), '') FROM payroll_runs t",
         ),
         (
             "payslips",
@@ -272,6 +272,141 @@ fn figures_of_the_release_before() -> Vec<(String, String, LineKind, i64)> {
     .collect()
 }
 
+/// 0134, company by company: commission on for who existed, the new name of transport only where the old one stood, and what a
+/// company named itself stays. The locked month of the first one is as it was.
+#[tokio::test]
+async fn the_ready_names_reach_only_what_nobody_named() {
+    let db = TestDb::create_empty().await;
+    db::migrations::MIGRATOR
+        .run_to(133, db.migrator())
+        .await
+        .unwrap();
+    let w = world_in(db).await;
+    seed(&w).await;
+    let run = draft(&w).await;
+    let first_slip = locked_before(&w).await;
+    let mut companies = vec![w.tenant];
+    for _ in 0..2 {
+        companies.push(
+            access::testing::tenant_with_roles(
+                w.db.migrator(),
+                w.db.app_user(),
+                &group_world::REGISTRY,
+            )
+            .await,
+        );
+    }
+    let write = async |who: usize, code: &str, ar: &str, en: Option<&str>, off: bool| {
+        let mut tx = w.db.app_user().begin_tenant(&companies[who]).await.unwrap();
+        sqlx::query(
+            "INSERT INTO payroll_allowances (tenant_id, code, name_ar, name_en, stopped_at) \
+             VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN now() END)",
+        )
+        .bind(*companies[who].tenant_id.as_uuid())
+        .bind(code)
+        .bind(ar)
+        .bind(en)
+        .bind(off)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    };
+    let old = Some("Transport allowance");
+    // Allowances of its own under the new name of transport and under the name of commission.
+    write(1, "TRANSPORT", "بدل النقل", old, false).await;
+    write(1, "PAY_1", "بدل  المواصلات", None, false).await;
+    write(1, "PAY_2", "العمولة", None, false).await;
+    // Names of its own, and commission switched off.
+    write(2, "TRANSPORT", "بدل السيارة", old, false).await;
+    write(2, "COMMISSION_ALLOWANCE", "عمولة المبيعات", None, true).await;
+    let before = fingerprint(&w).await;
+
+    db::migrations::MIGRATOR
+        .run_to(134, w.db.migrator())
+        .await
+        .unwrap();
+    assert_eq!(fingerprint(&w).await, before);
+    db::migrations::MIGRATOR.run(w.db.migrator()).await.unwrap();
+    let stored = async |who: usize| -> Vec<(String, String, Option<String>, bool)> {
+        let mut tx = w.db.app_user().begin_tenant(&companies[who]).await.unwrap();
+        sqlx::query_as(
+            "SELECT code, name_ar, name_en, stopped_at IS NULL FROM payroll_allowances \
+             WHERE code IN ('TRANSPORT', 'COMMISSION_ALLOWANCE') ORDER BY code",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap()
+    };
+    let row = |code: &str, ar: &str, en: Option<&str>, on: bool| {
+        (code.to_owned(), ar.to_owned(), en.map(str::to_owned), on)
+    };
+    let commission = row("COMMISSION_ALLOWANCE", "عمولة", Some("Commission"), true);
+    assert_eq!(
+        stored(0).await,
+        [
+            commission,
+            row("TRANSPORT", "بدل مواصلات", Some("Transportation"), true)
+        ]
+    );
+    assert_eq!(stored(1).await, [row("TRANSPORT", "بدل النقل", old, true)]);
+    assert_eq!(
+        stored(2).await,
+        [
+            row("COMMISSION_ALLOWANCE", "عمولة المبيعات", None, false),
+            row("TRANSPORT", "بدل السيارة", old, true)
+        ]
+    );
+    // FORCE RLS is back.
+    let forced: bool = sqlx::query_scalar(
+        "SELECT relforcerowsecurity FROM pg_class WHERE oid = 'payroll_allowances'::regclass",
+    )
+    .fetch_one(w.db.migrator())
+    .await
+    .unwrap();
+    assert!(forced);
+
+    // The run pays what the release before calculated, and the locked payslip has its old names.
+    w.calculate(run).await;
+    assert_eq!(lines(&w, run).await, figures_of_the_release_before());
+    let slip = payroll::payslips::get(
+        &w.module,
+        &group_world::caller(&w.hr),
+        first_slip,
+        w.people[0],
+    )
+    .await
+    .unwrap();
+    assert_eq!(slip.facts.words, 0);
+    let names: Vec<_> = slip
+        .component_names
+        .iter()
+        .map(|n| n.name_ar.as_str())
+        .collect();
+    assert_eq!(names, ["بدل هاتف", "بدل نقل"]);
+
+    // A row the release before writes for an employee makes its item with the ready names.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, effective_from) \
+         VALUES ($1, $2, 'PAY_READY_EDUCATION', 'تعليم', 'School', 100, DATE '2027-02-01')",
+    )
+    .bind(*w.tenant.tenant_id.as_uuid())
+    .bind(w.people[0])
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let made: (String, String) = sqlx::query_as(
+        "SELECT name_ar, name_en FROM payroll_allowances WHERE code = 'PAY_READY_EDUCATION'",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(made, ("بدل التعليم".into(), "Education allowance".into()));
+    drop(tx);
+    w.db.drop_database().await;
+}
+
 #[tokio::test]
 async fn the_same_run_pays_the_same_before_and_after_the_migration() {
     let db = TestDb::create_empty().await;
@@ -315,11 +450,11 @@ async fn the_same_run_pays_the_same_before_and_after_the_migration() {
         })
         .collect();
     let (ready, own) = (PayItemSource::Ready, PayItemSource::Company);
-    let transport = Some("Transport allowance");
+    let transport = Some("Transportation");
     assert_eq!(
         found,
         [
-            ("TRANSPORT", ready, "بدل النقل", transport, 2, None),
+            ("TRANSPORT", ready, "بدل مواصلات", transport, 2, None),
             ("PHONE", own, "بدل الهاتف", Some("Phone allowance"), 2, None),
             ("FOOD", own, "بدل طعام", Some("Food"), 1, None),
         ]
