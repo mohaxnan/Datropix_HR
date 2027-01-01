@@ -173,8 +173,11 @@ S4 (server), claude-backend, branch `task/T-0279-s4-loan-types-server`. Tests in
 - Used and stopped: `a_used_type_is_switched_off_and_not_deleted`. Rights and another company: `who_reads_and_who_changes`.
 - Wage basis: `the_cap_counts_the_full_wage_until_the_company_says_the_basic_one`.
 - Migration on loans of the release before, and that release writing on: `the_migration_gives_every_loan_its_type_and_changes_nothing_else`.
-- Run on the Mac: all 79 tests of `loans_lifecycle_db` (six new), lint of the changed crates, format, contract check, web type check. The permission
-  matrix, isolation and the other suites were not run there (disk): CI runs them.
+- Run on the Mac: all 79 tests of `loans_lifecycle_db` (six new), `tests/isolation`, lint of the changed crates, format, contract check, web type
+  check. CI at 766b9f50f: all Rust tests pass but two, among them the permission matrix.
+- Red in CI on 2027-01-01 and not from this branch (main 48e1eba6f fails the same lines): two tests of `reports_db.rs` (a violation dated two days
+  ago is in the last year, the report starts on 1 January) and one of `payments.test.tsx` (the first of the month is the day of the lock).
+  With the violation dated today all 14 report tests pass here. Both tests need a date that does not depend on the day; not changed in this PR.
 - Isolation: one table row and two foreign key probes. Permission matrix: two rows, the other two routes in `who_reads_and_who_changes`.
 
 ## Log
