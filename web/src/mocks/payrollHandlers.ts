@@ -43,6 +43,7 @@ import { createPayGroupHandlers, defaultGroupOf, groupIdOfRun, payGroupsOf, refu
 import { createTrialHandlers } from './payrollTrialHandlers';
 import { type EntryHistoryMock, createEntryHistoryMock, entryHistoryHandlers, noteEntry, reasonProblem } from './payrollEntryHistoryMock';
 import { createPayrollExportHandlers, paidTo, peopleShares } from './payrollExportMock';
+import { paidAllowances } from './formulaMock';
 import { createSalaryChangeHandlers, payOn } from './salaryChangeMock';
 import { createSkipHandlers } from './payrollSkipHandlers';
 import type { RunLoans } from './runLoans';
@@ -339,7 +340,16 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     earn('BASIC', contract.basic_salary);
     earn('HOUSING', contract.housing_allowance);
     earn('OTHER', contract.other_allowances);
-    for (const component of componentsIn(db, employee.id, run.period_end, run.period_end)) earn(component.code, component.amount);
+    const entered = new Map<string, number>();
+    for (const { code, amount } of componentsIn(db, employee.id, run.period_end, run.period_end)) entered.set(code, (entered.get(code) ?? 0) + amount);
+    const { paid, stops } = paidAllowances(db, { period_end: run.period_end, pay_group_id: groupIdOfRun(db, run) }, contract, entered, (code) => {
+      const named = db.components.find((one) => one.code === code) ?? printedName(code);
+      return { name_ar: named.name_ar, name_en: named.name_en ?? named.name_ar };
+    });
+    for (const { code, halalas, formula } of paid) {
+      if (formula) lines.push({ code, kind: 'EARNING', amount: halalas, quantity: null, unit: null, rate_bp: null, formula });
+      else earn(code, halalas);
+    }
     const entries = db.entries.filter((entry) => entry.run_id === run.id && entry.employee_id === employee.id);
     let overtimeMinutes = 0;
     const monthly =
@@ -416,6 +426,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     const warnings: string[] = [...(employee.iban ? [] : ['NO_IBAN']), ...attended.warnings];
     const manual = entries.reduce((sum, entry) => sum + (entry.kind === 'DEDUCTION' ? (entry.amount ?? 0) : 0), 0);
     if (!db.attendanceRecorded) warnings.push('NO_ATTENDANCE_RECORDED');
+    if (stops.length > 0) warnings.push('FORMULA_STOPPED');
     if (holdLimited) warnings.push(HOLD_LIMITED);
     if (manual > gross / 2) warnings.push('MANUAL_DEDUCTIONS_OVER_HALF_WAGE');
     if (byHand.DEDUCTION.days > 0 && unpaid.some(({ reason }) => reason === 'ABSENCE' || reason === 'UNPAID_LEAVE')) warnings.push('DEDUCTED_DAYS_MAY_REPEAT');
@@ -435,7 +446,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
       employer_contribution: employer,
       ...heldAmountField(lines),
       lines,
-      facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, carried_forward: carried, attendance: attended.facts, ...(sources.length > 0 ? { sources } : {}) },
+      facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, carried_forward: carried, attendance: attended.facts, ...(sources.length > 0 ? { sources } : {}), ...(stops.length > 0 ? { formula_stops: stops } : {}) },
       work_days: {
         days_in_month: days,
         days_not_paid: notPaid,

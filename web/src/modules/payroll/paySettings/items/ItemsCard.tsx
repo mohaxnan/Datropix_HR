@@ -74,14 +74,14 @@ export function usePayItemTasks(kind: PayItemKind) {
       <ItemFormDialog
         kind={kind}
         item={item}
-        codes={items.map(({ code }) => code)}
+        items={items}
         read={read}
         sameNamed={(typed) => items.find((other) => other.code !== item?.code && keyOf(other.name_ar) === keyOf(typed))}
         onJoin={mayJoinNames ? (from, into) => setTask({ what: 'join', item: from, into }) : undefined}
         onClose={close}
         onGone={item ? onGone(item) : close}
-        onSaved={(after, renamed) => {
-          const months = renamed ? [...new Set(after.open_runs.filter(({ status }) => status === 'CALCULATED').map(({ month }) => monthLabel(month)))] : [];
+        onSaved={(after, recalculate) => {
+          const months = recalculate ? [...new Set(after.open_runs.filter(({ status }) => status === 'CALCULATED').map(({ month }) => monthLabel(month)))] : [];
           finish(
             months.length > 0
               ? t('paySettings.items.done.recalculate', { name: nameOf(after), months: months.join(t('paySettings.items.form.and')) })
@@ -96,6 +96,7 @@ export function usePayItemTasks(kind: PayItemKind) {
     dialog = (
       <ItemSwitchDialog
         item={task.item}
+        items={items}
         stop={stop}
         read={read}
         onClose={close}
@@ -107,6 +108,7 @@ export function usePayItemTasks(kind: PayItemKind) {
     dialog = (
       <ItemDeleteDialog
         item={task.item}
+        items={items}
         read={read}
         onClose={close}
         onGone={onGone(task.item)}
@@ -187,7 +189,7 @@ export function ItemsCard({ tasks, kind, section, add = false, children }: { tas
       name_en: item.name_en,
       state: item.stopped_at ? 'off' : 'on',
       stateText: item.joined_into ? t('paySettings.items.state.joined') : undefined,
-      basis: itemKind !== 'ALLOWANCE' ? undefined : t(contract ? 'paySettings.items.basis.CONTRACT' : 'paySettings.items.basis.FIXED_AMOUNT'),
+      basis: itemKind !== 'ALLOWANCE' ? undefined : t(`paySettings.items.basis.${contract ? 'CONTRACT' : item.calculation}`),
       about: (
         <>
           {about ? <bdi className="block wrap-anywhere whitespace-pre-line">{about}</bdi> : <span className="block max-lg:hidden">-</span>}

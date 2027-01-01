@@ -8,11 +8,13 @@ import type {
   EntryKind,
   EntryNameJoinInput,
   EntrySource,
+  FormulaCheckInput,
   PayComponent,
   PayComponentInput,
   PayItemInput,
   PayItemKind,
   PayItemPatch,
+  PayItemSettingInput,
   PayrollRun,
   PayrollRunInput,
   PayrollRunPage,
@@ -215,6 +217,17 @@ export const payrollApi = {
   /** Only an item of the company that nobody ever used. */
   deletePayItem: (client: ApiClient, kind: PayItemKind, code: string, expectedVersion: number) =>
     client.DELETE('/v1/payroll/pay-items/{kind}/{code}', { params: { path: { kind, code }, query: { expected_version: expectedVersion } } }),
+  /** How the item is set for the company, or for one pay group (T-0280 S3). Reading needs `payroll.run.read`. */
+  payItemSetting: (client: ApiClient, kind: PayItemKind, code: string, payGroupId: string | null) =>
+    client.GET('/v1/payroll/pay-items/{kind}/{code}/setting', { params: { path: { kind, code }, query: { pay_group_id: payGroupId ?? undefined } } }),
+  /** Replaces what the company, or the pay group, states: what is left out is taken from above. */
+  setPayItemSetting: (client: ApiClient, kind: PayItemKind, code: string, payGroupId: string | null, body: PayItemSettingInput) =>
+    client.PUT('/v1/payroll/pay-items/{kind}/{code}/setting', { params: { path: { kind, code }, query: { pay_group_id: payGroupId ?? undefined } }, body }),
+  /** What a formula of this item may name, and how long it may be. */
+  formulaWords: (client: ApiClient, kind: PayItemKind, code: string) => client.GET('/v1/payroll/pay-items/{kind}/{code}/formula-variables', { params: { path: { kind, code } } }),
+  /** What is wrong with a formula, without saving it. */
+  checkFormula: (client: ApiClient, kind: PayItemKind, code: string, body: FormulaCheckInput) =>
+    client.POST('/v1/payroll/pay-items/{kind}/{code}/formula-check', { params: { path: { kind, code } }, body }),
   /** What joining `code` into `into` would do now; its `check` goes back with {@link joinNames}. */
   previewNameJoin: (client: ApiClient, code: string, into: string) =>
     client.GET('/v1/payroll/company-entry-names/{code}/join', { params: { path: { code }, query: { into } } }),

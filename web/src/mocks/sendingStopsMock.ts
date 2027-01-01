@@ -51,7 +51,9 @@ export function sendingStops(db: PayrollDb, run: PayrollRun): SendingStop[] {
     const typed = db.entries.filter((entry) => entry.run_id === run.id && entry.employee_id === id && entry.kind === 'DEDUCTION');
     const limit = limitOf(db, slip);
     const bare = typed.filter((entry) => entry.code === 'PRIOR_OVERPAYMENT' && !entry.consent_on);
+    const stops = slip.facts.formula_stops ?? [];
     return [
+      ...(stops.length > 0 ? [{ ...none, code: 'FORMULA_STOPPED' as const, formula_stops: stops }] : []),
       ...(slip.deduction_amount > limit
         ? [{ ...none, code: 'DEDUCTIONS_OVER_HALF' as const, amount: slip.deduction_amount, limit, over_by: slip.deduction_amount - limit, entries: typed.map(shown(slip)) }]
         : []),

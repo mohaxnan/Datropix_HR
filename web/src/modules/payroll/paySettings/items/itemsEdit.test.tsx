@@ -104,11 +104,11 @@ describe('adding', () => {
     const { user } = await open('allowances', api);
     await user.click(screen.getByRole('button', { name: 'إضافة بدلات' }));
     const form = await dialog();
-    expect(form.queryByRole('combobox')).toBeNull();
     await user.type(form.getByLabelText(/^الاسم بالعربية/), 'بدل  طعام');
     await user.type(form.getByLabelText(/^الاسم بالإنجليزية/), 'Food allowance');
     await user.type(form.getByLabelText(/^الوصف/), 'وجبات العمل');
-    await user.dblClick(form.getByRole('button', { name: 'إضافة' }));
+    await user.selectOptions(form.getByRole('combobox', { name: /^طريقة الحساب/ }), 'مبلغ ثابت');
+    await user.dblClick(form.getByRole('button', { name: 'إرسال' }));
     const said = await screen.findByText('أُضيف «بدل طعام».');
     await waitFor(() => expect(said.closest('[role="status"]')).toHaveFocus());
     expect(screen.getByText('Food allowance')).toBeInTheDocument();

@@ -9,6 +9,7 @@ import { EntryFilesButton, EntryFilesDialog } from '../EntryFiles';
 import type { UncalculatedChanges } from '../runEntries';
 import { entriesOfLine, lineSource } from '../lineSource';
 import { OvertimeSteps } from '../OvertimeExplanation';
+import { LineFormula, StoppedNote } from '../formula/LineFormula';
 import { PRIOR_OVERPAYMENT, formatHours, itemKey } from '../payrollModel';
 import type { PayLine, Payslip, RunEntry } from '../payrollTypes';
 import { CorrectedNote, Sar, entryText } from '../payrollUi';
@@ -128,6 +129,8 @@ export function AmountDrawer({
       <FactRows facts={facts} />
       <DamageLineNote code={line.code} />
       {lines.map((one, index) => (one.overtime ? <OvertimeSteps key={index} line={one} basis={one.overtime} /> : null))}
+      {lines.map((one, index) => (one.formula ? <LineFormula key={index} basis={one.formula} /> : null))}
+      <StoppedNote payslip={payslip} code={line.code} />
       {entries.map((entry) => (
         <div key={entry.id} className="flex flex-col gap-2 text-sm" data-entry={entry.id}>
           {named ? (

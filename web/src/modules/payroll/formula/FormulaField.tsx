@@ -1,0 +1,241 @@
+import { type FocusEvent, type KeyboardEvent, type MouseEvent, useId, useRef, useState } from 'react';
+import { Direction } from 'radix-ui';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import { usePayrollTranslation } from '../usePayrollTranslation';
+import { FormulaPicker, type PickerChoice } from './FormulaPicker';
+import { type Draft, type FormulaPart, type FormulaProblem, OFFERED_SIGNS, type Vocabulary, commit, insert, moveTo, offeredVariables, remove, signText, step, type } from './formulaModel';
+import { useFormulaNames } from './useFormulaNames';
+
+/** From this many characters on the sentence starts folded. */
+const LONG_SENTENCE = 200;
+
+/** While somebody is still writing, these only say that he is not done. */
+const UNFINISHED: ReadonlySet<string> = new Set(['EMPTY', 'ENDS_WITH_OPERATOR', 'OPEN_WITHOUT_CLOSE']);
+
+/**
+ * The formula of a pay item (T-0280 S3), the same field on every tab: the parts stand in a row with a cursor between them.
+ * Digits and signs are typed, names come from the lists. The field decides nothing: `problems` comes from who holds the value.
+ */
+export function FormulaField({ label, known, value, problems, checking, shown, disabled = false, onChange }: { label: string; known: Vocabulary; value: readonly FormulaPart[]; problems: readonly FormulaProblem[]; /** Under the field, e.g. that the server could not be asked. */ checking?: string | null; /** The problems are shown although nobody was in the field yet (after "save"). */ shown: boolean; disabled?: boolean; onChange: (parts: readonly FormulaPart[]) => void }) {
+  const { t } = usePayrollTranslation();
+  const forwardKey = Direction.useDirection() === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+  const names = useFormulaNames(known);
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [place, setPlace] = useState(value.length);
+  const [typed, setTyped] = useState('');
+  const [wasIn, setWasIn] = useState(false);
+  const [inside, setInside] = useState(false);
+  const [said, setSaid] = useState('');
+  const [refused, setRefused] = useState(false);
+  const draft: Draft = { parts: value, at: Math.min(place, value.length), typed };
+
+  function apply(next: Draft, say?: string) {
+    setPlace(next.at);
+    setTyped(next.typed);
+    setRefused(false);
+    if (next.parts !== value) onChange(next.parts);
+    setSaid(say ?? '');
+  }
+  const where = ({ parts, at }: Draft) => {
+    if (parts.length === 0) return t('formula.at.empty');
+    if (at === 0) return t('formula.at.start', { name: names.spoken(parts[0]!) });
+    return at === parts.length ? t('formula.at.end', { name: names.spoken(parts[at - 1]!) }) : t('formula.at.between', { before: names.spoken(parts[at - 1]!), after: names.spoken(parts[at]!) });
+  };
+  const move = (next: Draft) => apply(next, where(next));
+
+  function take(side: 'before' | 'after') {
+    const { draft: next, part } = remove(draft, side);
+    if (part) apply(next, t('formula.removed', { name: names.spoken(part) }));
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    const { selectionStart, selectionEnd } = event.currentTarget;
+    const atStart = selectionStart === 0 && selectionEnd === 0;
+    const atEnd = selectionStart === typed.length;
+    const { key } = event;
+    if (event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (key === 'Enter') {
+      // Turns the number into a part; the form is sent with its own button.
+      event.preventDefault();
+      if (typed) move(commit(draft));
+    } else if (key === 'Backspace' && atStart) {
+      event.preventDefault();
+      take('before');
+    } else if (key === 'Delete' && atEnd) {
+      event.preventDefault();
+      take('after');
+    } else if ((key === 'ArrowLeft' && atStart) || (key === 'ArrowRight' && atEnd)) {
+      // The digits run from left to right on every page: the left side of them is ahead in Arabic.
+      event.preventDefault();
+      move(step(draft, key === forwardKey));
+    } else if ((key === 'Home' || key === 'End') && !typed) {
+      event.preventDefault();
+      move(moveTo(draft, key === 'Home' ? 0 : value.length));
+    }
+  }
+
+  function onText(text: string) {
+    const next = type(draft, text);
+    if (!next) {
+      setRefused(true);
+      return;
+    }
+    apply(next);
+  }
+
+  /** The cursor goes to the side of the part that was pressed, or to the end. */
+  function onPress(event: MouseEvent<HTMLDivElement>) {
+    if (disabled || event.target === input.current) return;
+    // The number that is being typed would become a part first, and every place would be another one.
+    event.preventDefault();
+    input.current?.focus();
+    const chip = (event.target as HTMLElement).closest<HTMLElement>('[data-part]');
+    if (!chip) {
+      move(moveTo(draft, value.length));
+      return;
+    }
+    const box = chip.getBoundingClientRect();
+    const rightHalf = event.clientX > box.x + box.width / 2;
+    move(moveTo(draft, Number(chip.dataset.part) + (rightHalf === (forwardKey === 'ArrowRight') ? 1 : 0)));
+  }
+
+  function onBlur(event: FocusEvent<HTMLDivElement>) {
+    if (typed) apply(commit(draft));
+    if (event.currentTarget.contains(event.relatedTarget)) return;
+    setInside(false);
+    setWasIn(true);
+    setRefused(false);
+  }
+
+  const wrong = wasIn || shown ? problems.filter(({ code }) => !(inside && !shown && UNFINISHED.has(code)) && !(typed && UNFINISHED.has(code))) : [];
+  const badPlaces = new Set(wrong.map(({ at }) => at));
+  const chip = (part: FormulaPart, at: number) => {
+    const sign = signText(part);
+    return (
+      <span
+        key={at}
+        data-part={at}
+        className={cn(
+          'inline-flex min-h-7 cursor-text items-center rounded-input px-1 text-sm select-none',
+          sign || part.type === 'COMMA' ? 'min-w-5 justify-center font-semibold' : 'border border-border bg-muted px-2',
+          badPlaces.has(at) && 'bg-danger-bg text-danger-fg ring-1 ring-danger-border',
+        )}
+      >
+        {/* A bracket follows the page, so that it opens towards what comes after it; a name or a number keeps its own direction. */}
+        {sign ? <span>{sign}</span> : <bdi className="wrap-anywhere">{names.nameOf(part)}</bdi>}
+      </span>
+    );
+  };
+  const sentence = value.length > 0 ? names.sentence(value) : '';
+  const errors = wrong.map((problem) => ({
+    key: `${problem.at}-${problem.code}`,
+    text: problem.code === 'CIRCLE' && problem.names?.length ? t('formula.circle', { names: problem.names.map((name) => `«${name}»`).join(t('paySettings.items.form.and')) }) : t(`formula.problem.${problem.code}`),
+  }));
+  const variables: PickerChoice[] = [
+    ...offeredVariables(known.words).map((one) => ({ key: `v-${one.key}`, part: { type: 'VARIABLE', key: one.key } as const, name: names.pick(one), also: `${one.name_ar} ${one.name_en}` })),
+    ...known.words.items.map((one) => ({ key: `i-${one.code}`, part: { type: 'ITEM', code: one.code } as const, name: names.pick(one), also: `${one.name_ar} ${one.name_en}` })),
+  ];
+  const signs: PickerChoice[] = OFFERED_SIGNS.map(({ key, part }) => ({ key, part, name: names.spoken(part), sign: signText(part)!, also: key }));
+  const choose = ({ part }: PickerChoice) => apply(insert(draft, part), t('formula.added', { name: names.spoken(part) }));
+  const focus = () => input.current?.focus();
+  const blank = value.length === 0 && !typed;
+  const full = value.length >= known.words.max_parts;
+
+  return (
+    <div className="flex flex-col gap-2" onFocus={() => setInside(true)} onBlur={onBlur} data-formula="">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label htmlFor={id} className="text-sm font-medium">
+          {label}
+          <span aria-hidden="true" className="text-danger-fg">
+            {' '}*
+          </span>
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <FormulaPicker label={t('formula.addVariable')} search={t('formula.searchVariable')} empty={t('formula.noVariable')} choices={variables} disabled={disabled || full} onOpen={() => setSaid('')} onChoose={choose} onClosed={focus} />
+          <FormulaPicker label={t('formula.addSign')} search={t('formula.searchSign')} empty={t('formula.noSign')} choices={signs} disabled={disabled || full} onOpen={() => setSaid('')} onChoose={choose} onClosed={focus} />
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="max-md:h-11"
+            disabled={disabled || (value.length === 0 && !typed)}
+            onClick={() => {
+              apply({ parts: [], at: 0, typed: '' }, t('formula.cleared'));
+              focus();
+            }}
+          >
+            {t('formula.clear')}
+          </Button>
+        </div>
+      </div>
+      {/* The keyboard works in the box for typing; pressing a part only moves the cursor there. */}
+      <div
+        onMouseDown={onPress}
+        className={cn(
+          'flex min-h-20 cursor-text flex-wrap content-start items-center gap-x-1 gap-y-1.5 rounded-input border border-input bg-card p-2 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background',
+          errors.length > 0 && 'border-danger-border',
+          disabled && 'cursor-not-allowed opacity-60',
+        )}
+      >
+        {value.slice(0, draft.at).map(chip)}
+        <input
+          ref={input}
+          id={id}
+          type="text"
+          dir={blank ? undefined : 'ltr'}
+          inputMode="decimal"
+          autoComplete="off"
+          disabled={disabled}
+          value={typed}
+          size={Math.max(typed.length, 1)}
+          placeholder={blank ? t('formula.placeholder') : undefined}
+          aria-required="true"
+          aria-invalid={errors.length > 0 || undefined}
+          aria-describedby={[`${id}-hint`, sentence ? `${id}-sentence` : null, errors.length > 0 ? `${id}-error` : null].filter(Boolean).join(' ')}
+          className={cn('h-7 min-w-3 bg-transparent px-0.5 text-sm outline-none placeholder:text-muted-foreground', blank ? 'w-full' : 'field-sizing-content max-w-full')}
+          onChange={({ target }) => onText(target.value)}
+          onKeyDown={onKeyDown}
+        />
+        {value.slice(draft.at).map((part, index) => chip(part, draft.at + index))}
+      </div>
+      <p id={`${id}-hint`} className={cn('text-xs', refused ? 'text-warning-fg' : 'text-muted-foreground')}>
+        {t(refused ? 'formula.onlySigns' : 'formula.hint')}
+      </p>
+      <p role="status" aria-live="polite" className="sr-only">
+        {refused ? t('formula.onlySigns') : said}
+      </p>
+      {errors.length > 0 ? (
+        <ul id={`${id}-error`} role="alert" className="flex flex-col gap-0.5 text-xs font-medium text-danger-fg">
+          {errors.map(({ key, text }) => (
+            <li key={key}>{text}</li>
+          ))}
+        </ul>
+      ) : checking ? (
+        <p className="text-xs text-muted-foreground">{checking}</p>
+      ) : null}
+      {sentence ? <FormulaSentence id={`${id}-sentence`} text={sentence} /> : null}
+    </div>
+  );
+}
+
+/** The formula in words; a long one is folded first. */
+export function FormulaSentence({ id, text, title }: { id?: string; text: string; title?: string }) {
+  const { t } = usePayrollTranslation();
+  const [open, setOpen] = useState(false);
+  const long = text.length >= LONG_SENTENCE;
+  return (
+    <div className="rounded-input border border-info-border bg-info-bg px-3 py-2 text-sm text-info-fg" data-formula-sentence="">
+      <p className="font-medium">{title ?? t('formula.sentence')}</p>
+      <p id={id} className={cn('wrap-anywhere', long && !open && 'line-clamp-2')}>
+        {text}
+      </p>
+      {long ? (
+        <button type="button" aria-expanded={open} className="inline-flex min-h-9 items-center font-medium underline underline-offset-4 max-md:min-h-11" onClick={() => setOpen(!open)}>
+          {t(open ? 'formula.fold' : 'formula.unfold')}
+        </button>
+      ) : null}
+    </div>
+  );
+}

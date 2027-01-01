@@ -1,0 +1,258 @@
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import { type FormulaPart, type FormulaProblem, type FormulaWords, type Vocabulary, problemsOf } from '@/modules/payroll/formula/formulaModel';
+import type { FormulaCheckInput, PayItem, PayItemKind, PayItemSetting, PayItemSettingInput, PayLine, PayrollRun, Payslip } from '@/modules/payroll/payrollTypes';
+import type { PayrollDb } from './payrollHandlers';
+
+/**
+ * Settings and formulas of the allowances in the payroll mock (T-0280 S3, backend `item_settings.rs` and `formula`),
+ * simplified: the four signs and brackets only, in floating point. Synthetic data only.
+ */
+
+interface MockSetting {
+  version: number;
+  calculation: PayItemSetting['calculation'] | null;
+  formula: FormulaPart[] | null;
+}
+/** By the code of the item, then by pay group ('' = the company). */
+export type ItemSettingsMock = Map<string, Map<string, MockSetting>>;
+
+type Variable = FormulaWords['variables'][number];
+const VARIABLES: Variable[] = [
+  { key: 'FIXED_AMOUNT', name_ar: 'المبلغ المحدد للموظف', name_en: 'Amount entered for the employee', texts: [] },
+  { key: 'BASIC_SALARY', name_ar: 'الراتب الأساسي', name_en: 'Basic salary', texts: [] },
+  { key: 'DAYS_IN_MONTH', name_ar: 'أيام الشهر', name_en: 'Days of the month', texts: [] },
+  { key: 'WORKING_DAYS', name_ar: 'أيام الخدمة هذا الشهر', name_en: 'Days in service this month', texts: [] },
+  { key: 'HOURS_IN_DAY', name_ar: 'ساعات اليوم', name_en: 'Hours of the day', texts: [] },
+];
+const SIGNS: Record<string, string> = { PLUS: '+', MINUS: '−', TIMES: '×', DIVIDED_BY: '÷' };
+type Detail = { field: string; code: string };
+const refused = (status: 400 | 404 | 409, ...details: Detail[]) =>
+  HttpResponse.json({ error: { code: { 400: 'VALIDATION_FAILED', 404: 'NOT_FOUND', 409: 'CONFLICT' }[status], message: 'mock', request_id: 'mock-request', details } }, { status });
+
+const settingOf = (db: PayrollDb, code: string, group: string) => db.payItems.settings.get(code)?.get(group);
+/** What counts in this scope: of the pay group, and of the company where the group says nothing. */
+function effective(db: PayrollDb, code: string, group: string): { calculation: PayItemSetting['calculation']; formula: FormulaPart[] | null } {
+  const own = settingOf(db, code, group);
+  const stated = own?.calculation ? own : settingOf(db, code, '');
+  return { calculation: stated?.calculation ?? 'FIXED_AMOUNT', formula: stated?.formula ?? null };
+}
+export const calculationOf = (db: PayrollDb, code: string) => effective(db, code, '').calculation;
+
+/** The items whose formula names this one, as the details of IN_FORMULA. */
+export function usersOf(db: PayrollDb, code: string): Detail[] {
+  return [...db.payItems.settings].flatMap(([user, scopes]) =>
+    user === code ? [] : [...scopes].flatMap(([group, { formula }]) => (formula?.some((part) => part.type === 'ITEM' && part.code === code) ? [{ field: `formula_of:${user}`, code: group || 'COMPANY' }] : [])),
+  );
+}
+
+/** The switch is a part of the setting: turning it raises the version. */
+export function bumpSetting(db: PayrollDb, code: string) {
+  const scopes = db.payItems.settings.get(code) ?? new Map<string, MockSetting>();
+  const before = scopes.get('');
+  scopes.set('', { calculation: null, formula: null, ...before, version: (before?.version ?? 0) + 1 });
+  db.payItems.settings.set(code, scopes);
+}
+
+function circleOf(db: PayrollDb, code: string, parts: readonly FormulaPart[], group: string): string[] | null {
+  const walk = (at: string, path: string[]): string[] | null => {
+    const formula = at === code ? parts : (effective(db, at, group).formula ?? []);
+    for (const part of formula) {
+      if (part.type !== 'ITEM' || part.code === at) continue;
+      if (part.code === code) return path;
+      const found = path.includes(part.code) ? null : walk(part.code, [...path, part.code]);
+      if (found) return found;
+    }
+    return null;
+  };
+  return walk(code, [code]);
+}
+
+const NUMBER = (value: number) => String(Number(value.toFixed(6)));
+
+interface Paid {
+  halalas: number;
+  formula?: PayLine['formula'];
+}
+type Stop = NonNullable<Payslip['facts']['formula_stops']>[number];
+const STOPPED = {
+  DIVIDED_BY_ZERO: ['المعادلة تقسم على صفر لهذا الموظف.', 'The formula divides by zero for this employee.'],
+  BELOW_ZERO: ['نتيجة المعادلة أقل من صفر لهذا الموظف.', 'The result of the formula is below zero for this employee.'],
+  USES_STOPPED_ITEM: ['المعادلة تستخدم بندًا توقف حسابه لهذا الموظف.', 'The formula uses a pay item that could not be worked out for this employee.'],
+} as const;
+
+/** The allowances of one person in a month: each by its amount or its formula, and those that could not be worked out. */
+export function paidAllowances(db: PayrollDb, run: Pick<PayrollRun, 'pay_group_id' | 'period_end'>, contract: { basic_salary: number; housing_allowance: number; other_allowances: number }, entered: ReadonlyMap<string, number>, nameOf: (code: string) => { name_ar: string; name_en: string }) {
+  const group = run.pay_group_id ?? '';
+  const days = Number(run.period_end.slice(8));
+  const done = new Map<string, Paid | keyof typeof STOPPED>();
+  const contractual: Record<string, number> = { HOUSING: contract.housing_allowance, OTHER: contract.other_allowances };
+
+  function work(code: string): Paid | keyof typeof STOPPED {
+    const known = done.get(code);
+    if (known) return known;
+    const amount = entered.get(code) ?? contractual[code] ?? 0;
+    const { calculation, formula } = effective(db, code, group);
+    const result = calculation === 'FORMULA' && formula && entered.has(code) ? byFormula(code, amount, formula) : { halalas: amount };
+    done.set(code, result);
+    return result;
+  }
+
+  function byFormula(code: string, amount: number, parts: readonly FormulaPart[]): Paid | keyof typeof STOPPED {
+    const values: NonNullable<PayLine['formula']>['values'] = [];
+    const variables: Record<string, number> = { FIXED_AMOUNT: amount / 100, BASIC_SALARY: contract.basic_salary / 100, DAYS_IN_MONTH: days, WORKING_DAYS: days, HOURS_IN_DAY: 8 };
+    const taken = (names: { name_ar: string; name_en: string }, value: number) => {
+      if (!values.some(({ name_ar }) => name_ar === names.name_ar)) values.push({ name_ar: names.name_ar, name_en: names.name_en, value: NUMBER(value) });
+      return value;
+    };
+    let next = 0;
+    let stop: keyof typeof STOPPED | null = null;
+    const sign = (...names: string[]) => {
+      const part = parts[next];
+      return part?.type === 'OPERATOR' && names.includes(part.name) ? part.name : null;
+    };
+    const single = (): number => {
+      if (sign('MINUS')) {
+        next += 1;
+        return -single();
+      }
+      const part = parts[next++]!;
+      if (part.type === 'OPEN') {
+        const value = sum();
+        next += 1;
+        return value;
+      }
+      if (part.type === 'NUMBER') return Number(part.value);
+      const key = part.type === 'ITEM' && part.code === code ? 'FIXED_AMOUNT' : part.type === 'VARIABLE' ? part.key : null;
+      if (key) return taken(VARIABLES.find((one) => one.key === key)!, variables[key] ?? 0);
+      const other = part.type === 'ITEM' ? work(part.code) : null;
+      if (typeof other === 'string') stop ??= 'USES_STOPPED_ITEM';
+      return part.type === 'ITEM' ? taken(nameOf(part.code), other && typeof other !== 'string' ? other.halalas / 100 : 0) : 0;
+    };
+    const product = (): number => {
+      let value = single();
+      for (let name = sign('TIMES', 'DIVIDED_BY'); name; name = sign('TIMES', 'DIVIDED_BY')) {
+        next += 1;
+        const right = single();
+        if (name === 'DIVIDED_BY' && right === 0) stop ??= 'DIVIDED_BY_ZERO';
+        value = name === 'TIMES' ? value * right : right === 0 ? 0 : value / right;
+      }
+      return value;
+    };
+    const sum = (): number => {
+      let value = product();
+      for (let name = sign('PLUS', 'MINUS'); name; name = sign('PLUS', 'MINUS')) {
+        next += 1;
+        value += name === 'PLUS' ? product() : -product();
+      }
+      return value;
+    };
+    const halalas = Math.round(sum() * 100);
+    if (stop) return stop;
+    return halalas < 0 ? 'BELOW_ZERO' : { halalas, formula: { sentence: sentence(db, code, parts, nameOf), values } };
+  }
+
+  const stops: Stop[] = [];
+  const paid = [...entered.keys()].flatMap((code) => {
+    const result = work(code);
+    if (typeof result !== 'string') return [{ code, ...result }];
+    stops.push({ code, ...nameOf(code), problem: result, text_ar: STOPPED[result][0], text_en: STOPPED[result][1] });
+    return [];
+  });
+  return { paid, stops };
+}
+
+function sentence(_db: PayrollDb, own: string, parts: readonly FormulaPart[], nameOf: (code: string) => { name_ar: string; name_en: string }) {
+  const text = (language: 'name_ar' | 'name_en') =>
+    parts.reduce((before, part, at) => {
+      const word =
+        part.type === 'OPERATOR' ? (SIGNS[part.name] ?? part.name)
+        : part.type === 'OPEN' ? '('
+        : part.type === 'CLOSE' ? ')'
+        : part.type === 'VARIABLE' ? (VARIABLES.find(({ key }) => key === part.key)?.[language] ?? part.key)
+        : part.type === 'ITEM' ? (part.code === own ? VARIABLES[0]![language] : nameOf(part.code)[language])
+        : 'value' in part ? String(part.value)
+        : ',';
+      return `${before}${at === 0 || part.type === 'CLOSE' || parts[at - 1]!.type === 'OPEN' ? '' : ' '}${word}`;
+    }, '');
+  return { ar: text('name_ar'), en: text('name_en') };
+}
+
+export function formulaHandlers(db: PayrollDb, itemsOf: (kind: PayItemKind) => PayItem[]): RequestHandler[] {
+  const find = (raw: Record<string, unknown>) => itemsOf(String(raw.kind) as PayItemKind).find(({ code }) => code === raw.code);
+  const nameOf = (code: string) => {
+    const item = itemsOf('ALLOWANCE').find((one) => one.code === code);
+    return { name_ar: item?.name_ar ?? code, name_en: item?.name_en ?? item?.name_ar ?? code };
+  };
+  const words = (item: PayItem): FormulaWords => ({
+    variables: VARIABLES,
+    items: itemsOf('ALLOWANCE').filter(({ code, stopped_at }) => code !== item.code && code !== 'BASIC' && !stopped_at).map(({ code }) => ({ code, ...nameOf(code) })),
+    max_parts: 400,
+    max_depth: 12,
+  });
+  const problems = (item: PayItem, parts: readonly FormulaPart[], group: string): (FormulaProblem & { items: string[] })[] => {
+    const known: Vocabulary = { words: words(item), own: item.code, items: new Map(itemsOf('ALLOWANCE').map(({ code }) => [code, nameOf(code)])) };
+    const found = problemsOf(parts, known).map((problem) => ({ ...problem, items: [] }));
+    const circle = found.length === 0 ? circleOf(db, item.code, parts, group) : null;
+    return circle ? [{ code: 'CIRCLE', at: null, items: circle }] : found;
+  };
+  const view = (item: PayItem, group: string): PayItemSetting => {
+    const own = settingOf(db, item.code, group);
+    const { calculation, formula } = effective(db, item.code, group);
+    const contract = item.source === 'CONTRACT';
+    return {
+      kind: item.kind,
+      code: item.code,
+      pay_group_id: group || null,
+      version: own?.version ?? 0,
+      enabled: !item.stopped_at,
+      enabled_inherited: group !== '',
+      payment_way: 'IN_RUN',
+      payment_way_inherited: true,
+      calculation,
+      calculation_inherited: !own?.calculation,
+      formula: calculation === 'FORMULA' && formula ? { parts: formula, sentence: sentence(db, item.code, formula, nameOf) } : null,
+      may_switch: !contract && !group,
+      offered_payment_ways: ['IN_RUN'],
+      offered_calculations: contract || item.kind !== 'ALLOWANCE' ? ['FIXED_AMOUNT'] : ['FIXED_AMOUNT', 'FORMULA'],
+    };
+  };
+  const groupOf = (request: Request) => new URL(request.url).searchParams.get('pay_group_id') ?? '';
+  const noFormula = (item: PayItem) => (item.kind !== 'ALLOWANCE' ? refused(409, { field: 'code', code: 'NO_FORMULA' }) : item.source === 'CONTRACT' ? refused(409, { field: 'code', code: 'CONTRACT_ITEM' }) : null);
+  return [
+    http.get('*/v1/payroll/pay-items/:kind/:code/setting', ({ params, request }) => {
+      const item = find(params);
+      return item ? HttpResponse.json(view(item, groupOf(request))) : refused(404);
+    }),
+    http.put('*/v1/payroll/pay-items/:kind/:code/setting', async ({ params, request }) => {
+      const item = find(params);
+      if (!item) return refused(404);
+      const group = groupOf(request);
+      const input = (await request.json()) as PayItemSettingInput;
+      if (item.source === 'CONTRACT') return refused(409, { field: 'code', code: 'CONTRACT_ITEM' });
+      if (group ? input.enabled != null : input.enabled == null) return refused(400, { field: 'enabled', code: group ? 'NOT_OFFERED' : 'REQUIRED' });
+      if (input.calculation === 'FORMULA' ? !input.formula : input.formula) return refused(400, { field: 'formula', code: input.formula ? 'NOT_ALLOWED' : 'REQUIRED' });
+      if (input.formula) {
+        const found = problems(item, input.formula, group);
+        if (found.length > 0) return refused(400, ...found.flatMap(({ code, at, items }) => [{ field: at === null ? 'formula' : `formula.${at}`, code }, ...items.map((one) => ({ field: `circle:${one}`, code: 'CIRCLE' }))]));
+      }
+      const before = settingOf(db, item.code, group);
+      if ((before?.version ?? 0) !== input.expected_version) return refused(409, { field: 'expected_version', code: 'STALE_VERSION' });
+      const scopes = db.payItems.settings.get(item.code) ?? new Map<string, MockSetting>();
+      scopes.set(group, { version: input.expected_version + 1, calculation: input.calculation ?? null, formula: (input.formula as FormulaPart[] | null | undefined) ?? null });
+      db.payItems.settings.set(item.code, scopes);
+      for (const run of db.runs) if (run.status === 'CALCULATED' && (!group || run.pay_group_id === group)) run.needs_recalculation = true;
+      return HttpResponse.json(view(item, group));
+    }),
+    http.get('*/v1/payroll/pay-items/:kind/:code/formula-variables', ({ params }) => {
+      const item = find(params);
+      return item ? (noFormula(item) ?? HttpResponse.json(words(item))) : refused(404);
+    }),
+    http.post('*/v1/payroll/pay-items/:kind/:code/formula-check', async ({ params, request }) => {
+      const item = find(params);
+      if (!item) return refused(404);
+      const input = (await request.json()) as FormulaCheckInput;
+      const found = problems(item, input.parts, input.pay_group_id ?? '');
+      return noFormula(item) ?? HttpResponse.json({ valid: found.length === 0, problems: found.map((one) => ({ ...one, text_ar: one.code, text_en: one.code })), sentence: sentence(db, item.code, input.parts, nameOf) });
+    }),
+  ];
+}
