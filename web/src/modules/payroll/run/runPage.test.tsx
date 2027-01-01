@@ -556,6 +556,54 @@ describe('the figures', () => {
         expect(report.getByText('أقساط سلف مخصومة', { exact: false, selector: '[data-loans=takenBack]' })).toHaveTextContent(formatSar(70_000));
       });
 
+      /** One more line of his payslip, and its sums. */
+      const give = (api: ReturnType<typeof setup>, at: number, kind: 'EARNING' | 'DEDUCTION', code: string, amount: number) => {
+        const slip = api.slips()[at]!;
+        slip.lines.push({ quantity: null, unit: null, rate_bp: null, code, kind, amount });
+        slip[kind === 'EARNING' ? 'gross_amount' : 'deduction_amount'] += amount;
+        slip.net_amount += kind === 'EARNING' ? amount : -amount;
+        api.run[kind === 'EARNING' ? 'gross_total' : 'deduction_total'] += amount;
+        api.run.net_total += kind === 'EARNING' ? amount : -amount;
+      };
+      const addsUp = async () => {
+        const shown = async (key: string) => halalasOf(await tile(key));
+        expect((await shown('earnings')) + (await shown('additions')) - (await shown('deductions')) + (await shown('employer'))).toBe(await shown('cost'));
+      };
+
+      it('left out with a loan payout as his only addition: the additions of the cost are all of the paid people, so their items are shown (q1010-7)', async () => {
+        const api = setup();
+        const out = api.slips()[1]!;
+        expect(runColumnsOf(api.db, api.run.id, [out]).totals.additions).toBe(0);
+        give(api, 0, 'EARNING', 'BONUS', 40_000);
+        give(api, 1, 'EARNING', 'LOAN_PAYOUT', 300_000);
+        leaveOut(api.db, api.run.id, out.employee_id, 'NO_CONTRACT');
+        const { user } = api.show();
+        await user.click(await tile('additions'));
+        await addsUp();
+        const { by_item, in_run: paid } = summaryOf(api);
+        const items = by_item.filter(({ group, code, amount }) => group === 'ADDITION' && code !== 'LOAN_PAYOUT' && amount !== 0);
+        expect(items.reduce((sum, { amount }) => sum + amount, 0)).toBe(paid!.additions);
+        expect(listed()).toHaveLength(items.length);
+        // His loan is not paid out by this run.
+        expect(apart()).toBeNull();
+      });
+
+      it('left out with an installment and an absence: the items hold his absence, so they are not shown (q1010-7)', async () => {
+        const api = setup();
+        // Nothing else is taken from him: the absence alone makes the difference.
+        const out = api.slips()[1]!;
+        for (const line of out.lines.filter(({ kind }) => kind === 'DEDUCTION')) give(api, 1, 'DEDUCTION', line.code, -line.amount);
+        give(api, 1, 'DEDUCTION', 'LOAN_INSTALLMENT', 70_000);
+        give(api, 1, 'DEDUCTION', 'ABSENCE', 25_000);
+        leaveOut(api.db, api.run.id, out.employee_id, 'NO_CONTRACT');
+        const { user } = api.show();
+        await user.click(await tile('deductions'));
+        await addsUp();
+        expect(listed()).toEqual([]);
+        expect(screen.getByText(/^بنود هذا الجزء معروفة للمسير كله/)).toBeInTheDocument();
+        expect(apart()).toBeNull();
+      });
+
       it('only the sum that is not zero is named, and no line without loans', async () => {
         const api = setup();
         lend(api, api.run.id, 0, 0, 70_000);

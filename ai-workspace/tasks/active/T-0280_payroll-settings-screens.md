@@ -74,6 +74,7 @@ target is **B**. An ADR comes before the build. It fixes:
     `loan_installments`, for this run and the last one, so the shown parts add up to the shown cost; both sums stand in a line below (only when not zero) and their items are
     not in the breakdown; the net view is as before. The report of the run (screen and print) names them under its cost too (the loan part of q1006-10). q1010-2 done: the
     sentence under the cost, and the sign of the column "cost", which said "less every deduction". q1010-3 done: the mock counts as the server does and sends both sums.
+    q1010-7 done 2027-01-02: two tests of a person left out of a run with loans (only a loan payout: items shown; an installment and an absence: not shown).
   - Open, with owner:
     - q1006-5 (server, letters) The letters name basic + housing + other as the total and leave out the allowances of the list.
     - q1006-6 (LAWYER) A formula amount ÷ 30 × days in service gives 560 of 600 in February, and so lowers the last wage: may it?
