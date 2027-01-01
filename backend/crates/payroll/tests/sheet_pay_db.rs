@@ -444,6 +444,7 @@ fn by_hand(
         idempotency_key: None,
         consent_on: None,
         reason: None,
+        payment_way: None,
     }
 }
 
@@ -557,6 +558,97 @@ async fn paid_november(w: &World) -> Uuid {
     send(w, run).await.unwrap();
     approve_and_lock(w, run).await.unwrap();
     run
+}
+
+/// T-0280: an open case costs nothing. Settled as not worked it costs the day where the company, or the pay group over it, takes
+/// it; the month keeps what its sheet was confirmed with, and a punch that comes later gives the day back.
+#[tokio::test]
+async fn a_missing_punch_costs_the_day_only_when_it_was_settled_as_not_worked() {
+    const PUNCH: &str = "MISSING_PUNCH";
+    let w = world().await;
+    let owner = caller(&w.owner);
+    let choose = async |value: &str| {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        set(&mut tx, "payroll.missing_punch_deduction", value).await;
+        tx.commit().await.unwrap();
+    };
+    choose("DAY_RATE").await;
+    let run = run_of(&w, MONTH).await;
+    let taken = async || {
+        calculate(&w, run).await;
+        line(&payslip(&w, run, w.absent).await, PUNCH)
+    };
+    assert_eq!(taken().await, None, "nobody settled it");
+
+    let filter = ItemFilter {
+        employee_id: Some(w.absent),
+        item_type: Some(SheetItemType::MissingPunch),
+        ..ItemFilter::default()
+    };
+    let page = PageRequest::new(None, None).unwrap();
+    let items = sheet::items(&w.time, &owner, w.entity, MONTH, &filter, &page)
+        .await
+        .unwrap()
+        .items;
+    assert_eq!(items.len(), 1);
+    let settle_it = async |reason: Option<&str>| {
+        let input = SheetDecisionsInput {
+            decisions: vec![SheetDecisionInput {
+                employee_id: w.absent,
+                work_date: items[0].work_date,
+                decision: SheetDecisionCode::NotWorked,
+                accepted_minutes: None,
+                reason: reason.map(str::to_owned),
+                facts_key: items[0].facts_key.clone(),
+            }],
+        };
+        sheet::decide(&w.time, &owner, &meta(), w.entity, MONTH, &input).await
+    };
+    assert!(settle_it(None).await.is_err(), "a reason is required");
+    settle_it(Some(REASON)).await.unwrap();
+    assert_eq!(taken().await, Some((Some(1), 20_000)));
+    confirm(&w).await;
+    // The confirmed month keeps the rule of that time; its pay group may state its own.
+    choose("NONE").await;
+    assert_eq!(taken().await, Some((Some(1), 20_000)));
+    let group = payroll::runs::get(&w.module, &caller(&w.hr), run)
+        .await
+        .unwrap()
+        .pay_group_id;
+    let hr = caller(&w.hr);
+    for (version, enabled, expected) in [
+        (0, Some(false), None),
+        (1, None, Some((Some(1), 20_000))),
+        (2, Some(true), Some((Some(1), 20_000))),
+    ] {
+        let input = payroll::attendance_items::AttendanceItemInput {
+            expected_version: version,
+            enabled,
+            base: None,
+        };
+        payroll::attendance_items::set(&w.module, &hr, &meta(), PUNCH, Some(group), &input)
+            .await
+            .unwrap();
+        assert_eq!(taken().await, expected, "{enabled:?}");
+    }
+    send(&w, run).await.unwrap();
+    approve_and_lock(&w, run).await.unwrap();
+
+    // He was there until 17:00: the day is given back with the next salary.
+    let input = PunchInput {
+        employee_id: w.absent,
+        punched_at: Timestamp::from_datetime(instant(9, 17, 0)),
+        direction: PunchDirection::Out,
+        note: None,
+    };
+    attendance::punches::create(&w.time, &owner, &meta(), &input)
+        .await
+        .unwrap();
+    add_difference(&w, w.absent).await;
+    let december = run_of(&w, "2026-12").await;
+    let back = line(&payslip(&w, december, w.absent).await, DIFFERENCE);
+    assert_eq!(back.map(|(_, amount)| amount), Some(20_000));
+    w.db.drop_database().await;
 }
 
 /// Spec ux/15 §19: the numbers of the sheet are the numbers of the payslips, and the run waits for it.

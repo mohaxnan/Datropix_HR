@@ -161,6 +161,7 @@ fn deduction(employee_id: Uuid, name: &str, amount: i64, reason: Option<&str>) -
         idempotency_key: None,
         consent_on: None,
         reason: reason.map(str::to_owned),
+        payment_way: None,
     }
 }
 
@@ -374,6 +375,7 @@ async fn every_kind_of_amount_and_the_entry_for_several_people() {
         note: Some("Synthetic note".into()),
         idempotency_key: None,
         reason: Some("Synthetic reason for both".into()),
+        payment_way: None,
     };
     payroll::runs::add_entries(&w.module, &caller(&w.hr), &meta(), w.run, &both)
         .await

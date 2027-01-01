@@ -2507,6 +2507,28 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"parts": [{"type": "VARIABLE", "key": "FIXED_AMOUNT"}]})),
             ADMINS,
         ),
+        // T-0280 S3d: nothing stated before, nothing stated now.
+        case(
+            "GET",
+            "/v1/payroll/attendance-items",
+            "/v1/payroll/attendance-items".to_owned(),
+            None,
+            HR,
+        ),
+        case(
+            "PUT",
+            "/v1/payroll/attendance-items/{code}",
+            "/v1/payroll/attendance-items/ABSENCE".to_owned(),
+            Some(json!({"expected_version": 0})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/attendance-items/{code}/base-check",
+            "/v1/payroll/attendance-items/ABSENCE/base-check".to_owned(),
+            Some(json!({"base": [{"type": "VARIABLE", "key": "BASIC_SALARY"}]})),
+            ADMINS,
+        ),
         case(
             "GET",
             "/v1/payroll/ticket-policy",
@@ -2853,6 +2875,7 @@ async fn payroll_ids(
             idempotency_key: None,
             consent_on: None,
             reason: None,
+            payment_way: None,
         };
         let entry = payroll::runs::add_entry(&module, &as_owner, &meta, draft.id, &input)
             .await

@@ -30,6 +30,7 @@ use uuid::Uuid;
 use crate::attendance_difference;
 use crate::attendance_month::Basis;
 use crate::calc::{EARLY_LEAVE, LineKind, LineUnit, SHORT_HOURS, WORK_DAYS_ADDED};
+use crate::item_base::MISSING_PUNCH;
 use crate::payslips::{CarryReason, Payslip, payslips_of};
 use crate::runs::{PayrollRun, calculate_up_to};
 use crate::{Payroll, field_error, query_failed};
@@ -327,7 +328,7 @@ fn reasons(old: &Payslip, new: &Payslip) -> Vec<&'static str> {
         .is_some_and(|(old, new)| old != new)
         || (!dates && fixed_pay(old) != fixed_pay(new));
     let days = |codes: &[&str]| quantities(old, codes) != quantities(new, codes);
-    let attendance = days(&["ABSENCE", "LATE", EARLY_LEAVE, SHORT_HOURS])
+    let attendance = days(&["ABSENCE", MISSING_PUNCH, "LATE", EARLY_LEAVE, SHORT_HOURS])
         || due(old, attendance_difference::is_line_code)
             != due(new, attendance_difference::is_line_code);
     let gosi = gosi_rates(old) != gosi_rates(new)
@@ -468,10 +469,12 @@ mod tests {
             other: 0,
             recurring: vec![],
             by_formula: Default::default(),
+            bases: Default::default(),
             days_wage: None,
             weekly_hours: 48,
             work_days_per_week: 6,
             absent_days: 1,
+            not_worked_days: 0,
             late_minutes: 0,
             unpaid_leave_days: 0,
             days_x100: None,
@@ -537,6 +540,7 @@ mod tests {
                 component_names: Vec::new(),
                 formula_stops: Vec::new(),
                 insurable_wage: None,
+                outside_run: Vec::new(),
                 words: 1,
             },
             warnings: vec![],

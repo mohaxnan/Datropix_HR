@@ -1908,7 +1908,8 @@ paths:
         `leave.half_day_enabled` true | false (default: whole days only; with true, a leave type whose
         `half_day_allowed` is true takes a request for the first or second half of one work day; T-0253. Until
         attendance and payroll read the half, true is refused: 400 `changes[i].value` HALF_DAY_NEEDS_S2) ·
-        `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
+        `payroll.missing_punch_deduction` `UNSET` | `NONE` | `DAY_RATE` (the day, only when it was settled as NOT_WORKED on the
+        attendance sheet; T-0280) · `payroll.attendance_difference_recovery`
         `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_review_by_chain` `false`
         (default) | `true` (confirming a monthly sheet sends it to the company's approval chain; pay reads it as
         confirmed once the chain approved, T-0244 S6) · `time.sheet_close_day` `MONTH_END`
@@ -13141,6 +13142,113 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/attendance-items:
+    get:
+      tags:
+        - payroll
+      operationId: listAttendanceItems
+      description: |-
+        The deductions attendance and leave work out, for the company or one pay group (T-0280): what a day or an hour of each
+        is priced from, whether it is taken, and which of it is inherited. Always all of them. Needs `payroll.run.read`. 404 unknown pay group.
+      parameters:
+        - name: pay_group_id
+          in: query
+          description: "What is set for this pay group. Left out: for the company."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: What is in force there, and which of it is inherited. Needs payroll.run.read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttendanceItemList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/attendance-items/{code}:
+    put:
+      tags:
+        - payroll
+      operationId: setAttendanceItem
+      description: |-
+        What the company, or one pay group, states about the item from now on; it replaces what was stated. The company writes
+        the base only, the frame around it stays. Needs `payroll.component.manage`. 404 unknown item or pay group. 400 `enabled`
+        NOT_OFFERED; `base` or `base.<place of the part>` with a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
+        reaches have to be calculated again; a run that was sent, or was ever locked, keeps what it was calculated with.
+        Audited.
+      parameters:
+        - name: code
+          in: path
+          description: "`code` of the item."
+          required: true
+          schema:
+            type: string
+        - name: pay_group_id
+          in: query
+          description: "What is set for this pay group. Left out: for the company."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AttendanceItemInput"
+        required: true
+      responses:
+        "200":
+          description: What is in force now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttendanceItem"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/attendance-items/{code}/base-check:
+    post:
+      tags:
+        - payroll
+      operationId: checkAttendanceItemBase
+      description: |-
+        Looks at a base without saving it: every problem with its place in `base`, and the whole formula with it in words.
+        Needs `payroll.component.manage`. 404 unknown item.
+      parameters:
+        - name: code
+          in: path
+          description: "`code` of the item."
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AttendanceItemCheckInput"
+        required: true
+      responses:
+        "200":
+          description: Every problem of the base, each placed in `base`, and the whole formula in words. Nothing is saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FormulaCheck"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/company-entry-names:
     get:
       tags:
@@ -13454,6 +13562,13 @@ paths:
           required: false
           schema:
             type: string
+        - name: pay_group_id
+          in: query
+          description: "The pay group of the run: `payment_way` of each name is then the one of this group. Omit for the company's."
+          required: false
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: "What an addition or a deduction may be called: the listed types, then the company's remembered names. Needs payroll.run.edit_amounts."
@@ -35076,8 +35191,10 @@ components:
       enum: [CONFIRMED_SHEET, LIVE, NONE]
     SheetDeductionRule:
       type: string
-      description: UNSET = the company has not chosen (deducts nothing); NONE = no deduction; MINUTE_RATE = the wage of the minutes.
-      enum: [UNSET, NONE, MINUTE_RATE]
+      description: >-
+        UNSET = the company has not chosen (deducts nothing); NONE = no deduction; MINUTE_RATE = the wage of the minutes;
+        DAY_RATE = missing punch only, the wage of a day that was settled as not worked (T-0280).
+      enum: [UNSET, NONE, MINUTE_RATE, DAY_RATE]
     SheetOpenExceptionsRule:
       type: string
       description: WARN = confirming is allowed with a warning; STOP = it is refused.
@@ -35112,7 +35229,7 @@ components:
           $ref: "#/components/schemas/SheetDeductionRule"
         missing_punch_deduction:
           $ref: "#/components/schemas/SheetDeductionRule"
-          description: UNSET or NONE.
+          description: UNSET, NONE or DAY_RATE.
         open_exceptions:
           $ref: "#/components/schemas/SheetOpenExceptionsRule"
         close_day:
@@ -35574,8 +35691,8 @@ components:
       enum: [OPEN, DECIDED, SETTLED]
     SheetDecisionCode:
       type: string
-      description: ABSENCE and LEAVE_PENDING rows take CONFIRMED or EXCUSED; MISSING_PUNCH takes KEPT; OVERTIME takes ACCEPTED or REFUSED; NO_PATTERN takes NOT_A_WORK_DAY; POLICY takes WAIVED. CORRECTION_PENDING is decided in its approval request.
-      enum: [CONFIRMED, EXCUSED, KEPT, ACCEPTED, REFUSED, NOT_A_WORK_DAY, WAIVED]
+      description: ABSENCE and LEAVE_PENDING rows take CONFIRMED or EXCUSED; MISSING_PUNCH takes KEPT or NOT_WORKED (he did not work that day, T-0280; a reason is required; NOT_APPLICABLE unless the day is PRESENT without a leave); OVERTIME takes ACCEPTED or REFUSED; NO_PATTERN takes NOT_A_WORK_DAY; POLICY takes WAIVED. CORRECTION_PENDING is decided in its approval request.
+      enum: [CONFIRMED, EXCUSED, KEPT, NOT_WORKED, ACCEPTED, REFUSED, NOT_A_WORK_DAY, WAIVED]
     SheetItem:
       type: object
       description: One day of one person that needs a look.
@@ -36014,6 +36131,11 @@ components:
             - type: "null"
         missing_punch:
           type: boolean
+        missing_punch_not_worked:
+          type: boolean
+          description: >-
+            PRESENT with a missing punch: somebody settled that he did not work that day (T-0280). It costs the day only where a
+            missing punch is deducted. Always sent.
         absence_excused:
           type: boolean
           description: "ABSENT only: the day is paid."
@@ -40513,7 +40635,7 @@ components:
           type:
             - string
             - "null"
-          description: "What a ready allowance or housing is for, in our words: shown while `description` is null. Not sent for other items."
+          description: "What a ready allowance, housing or a ready addition is for, in our words: shown while `description` is null. Not sent for other items."
         ready_description_en:
           type:
             - string
@@ -40580,11 +40702,60 @@ components:
         may_change:
           type: boolean
           description: The caller may add, change and delete.
+    EntryPaymentWay:
+      type: string
+      description: |-
+        The way one entry takes (T-0280). IN_RUN: with the salary, in the payroll run. OUTSIDE_RUN: by hand, outside the run:
+        recorded, in no total.
+      enum:
+        - IN_RUN
+        - OUTSIDE_RUN
+    OutsideRunAmount:
+      type: object
+      description: |-
+        An addition that was recorded in the run and is paid outside it (T-0280). Not part of the payslip: in no line and no
+        total.
+      required: [ code, name_ar, name_en, amount ]
+      properties:
+        code:
+          type: string
+          description: The code of the addition.
+        name_ar:
+          type: string
+          description: Its name when the run was calculated.
+        name_en:
+          type: string
+          description: The Arabic name when there is no English one.
+        amount:
+          type: integer
+          format: int64
+          description: Halalas, > 0.
+    RunOutsideItem:
+      type: object
+      description: |-
+        An addition recorded in the run and paid by hand outside it (T-0280), over all its payslips. It is no column of the run:
+        no total, cost or net has it.
+      required: [ code, name_ar, name_en, amount, employee_count ]
+      properties:
+        code:
+          type: string
+        name_ar:
+          type: string
+        name_en:
+          type: string
+          description: The Arabic name when there is no English one.
+        amount:
+          $ref: "#/components/schemas/Money"
+        employee_count:
+          type: integer
+          format: int64
+          description: The people who have it.
     PaymentWay:
       type: string
       description: |-
         How an addition, an allowance or a deduction reaches the employee. IN_RUN: with the salary, in the payroll run.
-        OUTSIDE_RUN: by hand, outside the run. BOTH: the one or the other, chosen each time. Today only IN_RUN can be chosen.
+        OUTSIDE_RUN: by hand, outside the run. BOTH: the one or the other, chosen each time. The last two only for an
+        addition.
       enum:
         - IN_RUN
         - OUTSIDE_RUN
@@ -40608,6 +40779,10 @@ components:
         - offered_payment_ways
         - offered_calculations
       properties:
+        default_payment_way:
+          $ref: "#/components/schemas/EntryPaymentWay"
+          description: |-
+            The way a new entry takes when none is chosen: with BOTH the one that was set, else the only one. Always sent.
         kind:
           $ref: "#/components/schemas/PayItemKind"
         code:
@@ -40632,6 +40807,7 @@ components:
           $ref: "#/components/schemas/PaymentWay"
         payment_way_inherited:
           type: boolean
+          description: Of `default_payment_way` too.
         calculation:
           $ref: "#/components/schemas/PayItemCalculation"
           description: "FORMULA: `formula` works the amount out."
@@ -40682,6 +40858,12 @@ components:
       required:
         - expected_version
       properties:
+        default_payment_way:
+          oneOf:
+            - $ref: "#/components/schemas/EntryPaymentWay"
+            - type: "null"
+          description: |-
+            Goes with `payment_way` and is one of its ways (else NOT_ALLOWED). Left out with BOTH: in the run.
         expected_version:
           type: integer
           format: int32
@@ -40695,6 +40877,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/PaymentWay"
             - type: "null"
+          description: For an addition also OUTSIDE_RUN or BOTH. Entries that exist keep their way.
         calculation:
           oneOf:
             - $ref: "#/components/schemas/PayItemCalculation"
@@ -40720,6 +40903,125 @@ components:
           format: uuid
           description: "For which pay group; null or left out: the company. A circle is looked for there."
         parts:
+          type: array
+          items:
+            $ref: "#/components/schemas/FormulaPart"
+      additionalProperties: false
+    AttendanceItem:
+      type: object
+      description: A deduction that attendance or leave works out, for the company or for one pay group.
+      required:
+        - code
+        - name_ar
+        - name_en
+        - pay_group_id
+        - version
+        - enabled
+        - enabled_inherited
+        - may_switch
+        - setting_key
+        - base
+        - base_inherited
+        - formula
+      properties:
+        code:
+          type: string
+          description: |-
+            The code of its payslip line: UNPAID_LEAVE, SICK_LEAVE_REDUCED, ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or
+            MISSING_PUNCH. Of a missing punch only the days that somebody settled as not worked on the attendance sheet are taken;
+            every other one costs nothing.
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        pay_group_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "Null: the company."
+        version:
+          type: integer
+          format: int32
+          description: "Sent back as `expected_version`. 0: nothing is stated here yet."
+        enabled:
+          type: boolean
+          description: "It is deducted. False: what attendance finds stays on the sheet, and no line takes it."
+        enabled_inherited:
+          type: boolean
+          description: "Not stated here: a pay group follows the company, the company the built-in value."
+        may_switch:
+          type: boolean
+          description: |-
+            `enabled` can be sent here. Never for unpaid leave and sick days. Of the minutes and of a missing punch the company's switch is a company
+            setting: `setting_key`.
+        setting_key:
+          type:
+            - string
+            - "null"
+          description: |-
+            Only for LATE, EARLY_LEAVE, SHORT_HOURS and MISSING_PUNCH: the key of the company setting that is the company's switch, changed like every
+            setting. A month whose attendance sheet is confirmed keeps the value of that time, unless the pay group states its own.
+            Early leave, short hours and a missing punch are only ever taken from a confirmed or open sheet, never from live
+            attendance.
+        base:
+          type: array
+          items:
+            $ref: "#/components/schemas/FormulaPart"
+          description: |-
+            What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in full
+            wage.
+        base_inherited:
+          type: boolean
+          description: "Not stated here: a pay group follows the company, the company the built-in base."
+        formula:
+          $ref: "#/components/schemas/ItemFormula"
+          description: The whole formula, the base in its frame. Nobody is charged more than the same days or minutes at the full wage.
+    AttendanceItemList:
+      type: object
+      required:
+        - items
+        - base_words
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AttendanceItem"
+          description: Always all of them, in the order to show them.
+        base_words:
+          $ref: "#/components/schemas/FormulaWords"
+          description: "What a base may be made of: the same for every item."
+    AttendanceItemInput:
+      type: object
+      description: What the company or the pay group states about the item from now on. It replaces what was stated.
+      required:
+        - expected_version
+      properties:
+        expected_version:
+          type: integer
+          format: int32
+          description: The `version` that was read.
+        enabled:
+          type:
+            - boolean
+            - "null"
+          description: "Null or left out: not stated here. NOT_OFFERED where `may_switch` is false."
+        base:
+          type:
+            - array
+            - "null"
+          items:
+            $ref: "#/components/schemas/FormulaPart"
+          description: |-
+            At most 60 parts. Null or left out: not stated here, so the base of the company, or the full wage, is in force.
+      additionalProperties: false
+    AttendanceItemCheckInput:
+      type: object
+      description: A base to look at without saving it.
+      required:
+        - base
+      properties:
+        base:
           type: array
           items:
             $ref: "#/components/schemas/FormulaPart"
@@ -41105,6 +41407,14 @@ components:
           description: |-
             Halalas. Only with housing, when the formula gives less than the contract does for the days of this month: what the
             contract gives, which is the amount of the line. Not sent otherwise.
+        lowered_to:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: |-
+            Halalas. Only with a deduction, when the formula gives more than the law allows for the same days or minutes (those at
+            the full wage): what the law allows, which is the amount of the line. Not sent otherwise.
     LineFormulaValue:
       type: object
       description: A value a formula was worked out with.
@@ -41359,6 +41669,10 @@ components:
         - ready_deductions
         - check
       properties:
+        ready_outside_run:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            Of `ready_additions`, what is paid by hand outside the run (T-0280). Always sent.
         already_saved:
           type: integer
           format: int64
@@ -41408,6 +41722,11 @@ components:
         - same_name_in_run
         - problems
       properties:
+        payment_way:
+          $ref: "#/components/schemas/EntryPaymentWay"
+          description: |-
+            The way the entry takes: the default of the addition in the run's pay group (T-0280); the file has no column
+            for it. Always sent.
         amount:
           oneOf:
             - $ref: "#/components/schemas/Money"
@@ -41652,6 +41971,15 @@ components:
         - name_en
         - listed
       properties:
+        payment_way:
+          $ref: "#/components/schemas/PaymentWay"
+          description: |-
+            The ways the entry can take (T-0280), in the pay group that was asked for, else as the company states them.
+            Anything but an addition: IN_RUN. Always sent.
+        default_payment_way:
+          $ref: "#/components/schemas/EntryPaymentWay"
+          description: |-
+            The way it takes when none is sent. Always sent.
         code:
           type: string
           description: Send it as `code` of the entry.
@@ -42419,7 +42747,7 @@ components:
             JOINER_DIFFERENCE_ALLOWANCE (the days before joining, one line for the basic salary and one for each
             allowance, `of_code` says which; only in a run whose `day_rules.joiner_difference` is OWN_LINES, T-0278 S7),
             OVERTIME, ABSENCE,
-            UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, ATTENDANCE_DIFFERENCE_yyyy_mm (a day of
+            UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, MISSING_PUNCH, ATTENDANCE_DIFFERENCE_yyyy_mm (a day of
             that month changed after its sheet was confirmed; its name carries the month, T-0149), GOSI_EMPLOYEE,
             GOSI_EMPLOYER, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED,
             CORRECTION_DEDUCTED (the difference of a corrected earlier payslip, one line per correction, T-0203),
@@ -42442,8 +42770,9 @@ components:
           oneOf:
             - $ref: "#/components/schemas/LineFormula"
               description: |-
-                Only with an allowance that a formula works out (T-0280): the rule and the values of this person when the
-                run was calculated. Not sent for any other line.
+                Only with an allowance that a formula works out, and with absence, unpaid leave, sick days and minutes taken
+                off that are not priced from the full wage (T-0280): the rule and the values of this person when the run was
+                calculated. Not sent for any other line.
             - type: "null"
         kind:
           $ref: "#/components/schemas/LineKind"
@@ -43551,7 +43880,8 @@ components:
         Why days of the month are not paid, or not paid in full: JOINED = days before the employee joined in
         this month; LEFT = days after he left in this month; NOT_EMPLOYED = days outside the employment of a
         payslip calculated before T-0198d, which did not keep whether he joined or left; NO_CONTRACT = no
-        contract covers the month, the payslip pays nothing; ABSENCE; UNPAID_LEAVE; SICK_LEAVE = sick days
+        contract covers the month, the payslip pays nothing; ABSENCE; MISSING_PUNCH = days with a missing punch
+        that were settled as not worked (T-0280); UNPAID_LEAVE; SICK_LEAVE = sick days
         below full pay (Art. 117), one entry per tier.
       enum:
         - JOINED
@@ -43559,6 +43889,7 @@ components:
         - NOT_EMPLOYED
         - NO_CONTRACT
         - ABSENCE
+        - MISSING_PUNCH
         - UNPAID_LEAVE
         - SICK_LEAVE
     UnpaidDays:
@@ -44324,6 +44655,14 @@ components:
         - overtime_minutes
         - attendance_computed_to
       properties:
+        outside_run:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutsideRunAmount"
+          description: |-
+            Additions recorded in the run and paid by hand outside it (T-0280), one per entry: for information only. They are
+            in no line and no total of this payslip, are not printed on it, and nothing says that they were handed over. Not
+            sent when there are none, and for payslips calculated before.
         insurable_wage:
           type:
             - integer
@@ -44567,6 +44906,36 @@ components:
           description: >-
             The part of the hourly basic wage paid on top for overtime, from his overtime policy (T-0237); 5000 = 50 %,
             also for payslips calculated before policies existed.
+        bases:
+          type: object
+          description: >-
+            What a day or an hour of an item is priced from when it is not `days_wage` or `monthly_wage`, by the code of its line:
+            ABSENCE, UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, MISSING_PUNCH (T-0280). Not sent when there is none.
+          additionalProperties:
+            $ref: "#/components/schemas/ItemBase"
+          propertyNames:
+            type: string
+        switches:
+          type: object
+          description: >-
+            ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or MISSING_PUNCH → taken or not, where payroll states it over the policy of the attendance sheet
+            (T-0280). Not sent when it states nothing.
+          additionalProperties:
+            type: boolean
+          propertyNames:
+            type: string
+    ItemBase:
+      type: object
+      description: What one person's day or hour of an item is priced from.
+      required:
+        - monthly
+        - rule
+      properties:
+        monthly:
+          type: string
+          description: "The base for a full month, in riyals and exact: a whole number, or a fraction such as `10000/3`."
+        rule:
+          $ref: "#/components/schemas/LineFormula"
     UnpricedAttendance:
       type: string
       description: Something attendance counted that changed no pay.
@@ -45590,6 +45959,17 @@ components:
         - run_id
         - columns
       properties:
+        outside_run:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunOutsideItem"
+          description: |-
+            What was recorded in the run and is paid by hand outside it (T-0280), by code: shown beside the run, in none of its
+            figures. Nothing says that it was handed over. Empty when there is none. Always sent.
+        outside_run_total:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            The sum of `outside_run`. Always sent.
         items_nobody_has:
           type: array
           items:
@@ -45701,6 +46081,10 @@ components:
         - employee_id
         - totals
       properties:
+        outside_run:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            His additions paid by hand outside the run (T-0280): in none of `totals`. Always sent.
         employee_id:
           type: string
           format: uuid
@@ -45727,6 +46111,13 @@ components:
         - change
         - breakdown_withheld
       properties:
+        outside_run:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: |-
+            Additions recorded in the run and paid by hand outside it (T-0280): in no other figure of this answer. Null when
+            `breakdown_withheld`. Always sent.
         by_employment_kind:
           type: array
           items:
@@ -45947,6 +46338,12 @@ components:
         - employee_ids
         - kind
       properties:
+        payment_way:
+          oneOf:
+            - $ref: "#/components/schemas/EntryPaymentWay"
+            - type: "null"
+          description: |-
+            As in RunEntryInput, for every entry.
         reason:
           type:
             - string
@@ -46030,6 +46427,10 @@ components:
         - file_count
         - created_at
       properties:
+        payment_way:
+          $ref: "#/components/schemas/EntryPaymentWay"
+          description: |-
+            OUTSIDE_RUN: recorded here and paid by hand (T-0280); in no payslip amount, total or bank file. Always sent.
         consent_on:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
@@ -46110,6 +46511,14 @@ components:
         - employee_id
         - kind
       properties:
+        payment_way:
+          oneOf:
+            - $ref: "#/components/schemas/EntryPaymentWay"
+            - type: "null"
+          description: |-
+            An ADDITION with an amount: in the run or outside it (T-0280), one of the ways the item has in the run's pay group
+            (else 409 `payment_way` PAYMENT_WAY_NOT_ALLOWED). Without it the entry takes the default of the item. OUTSIDE_RUN
+            for anything else: NOT_ALLOWED.
         reason:
           type:
             - string
@@ -46209,6 +46618,14 @@ components:
       required:
         - expected_version
       properties:
+        payment_way:
+          oneOf:
+            - $ref: "#/components/schemas/EntryPaymentWay"
+            - type: "null"
+          description: |-
+            An ADDITION with an amount: the other way, as in RunEntryInput. Without it the entry keeps its way, also when the
+            item lost it since; with another item or in `days` the way has to fit (409 PAYMENT_WAY_NOT_ALLOWED, 400
+            NOT_ALLOWED).
         reason:
           type:
             - string
@@ -46376,6 +46793,10 @@ components:
       description: "What an entry said at one time. `amount`, `overtime_minutes` and `days`: exactly one is set."
       required: [ code, name_ar, name_en, amount, overtime_minutes, days, consent_on ]
       properties:
+        payment_way:
+          $ref: "#/components/schemas/EntryPaymentWay"
+          description: |-
+            OUTSIDE_RUN: paid by hand (T-0280). Always sent.
         code:
           type: string
         name_ar:
@@ -46452,7 +46873,9 @@ components:
         deduction but the GOSI share; GOSI = the employee's GOSI share; DIFFERENCE = net of this month less the
         net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`;
         FIXED_PAY_TOTAL / ADDITIONS_TOTAL = the earnings of group FIXED_PAY / ADDITION (T-0235); GROSS = every
-        earning; DEDUCTIONS_TOTAL = every deduction. Above the header the file has a row of the groups.
+        earning; DEDUCTIONS_TOTAL = every deduction; OUTSIDE_RUN = the additions paid by hand outside the run (T-0280), in no
+        other column (a note above the table names their sum also without this column). Above the header the file has a row of the
+        groups.
       enum:
         - DEPARTMENT
         - JOB_TITLE
@@ -46471,6 +46894,7 @@ components:
         - ADDITIONS_TOTAL
         - GROSS
         - DEDUCTIONS_TOTAL
+        - OUTSIDE_RUN
     RunTableInput:
       type: object
       description: |-

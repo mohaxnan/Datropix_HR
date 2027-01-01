@@ -526,22 +526,14 @@ impl Wanted {
                 problems.push(field_error("description", "INVALID_VALUE"));
             }
         }
-        let mut ways = ways.to_vec();
-        ways.sort_unstable();
-        ways.dedup();
-        let default_payout = match (default_payout.or_else(|| ways.first().copied()), &ways[..]) {
-            (Some(way), allowed) if allowed.contains(&way) => Some(way),
-            (Some(_), [_, ..]) => {
-                problems.push(field_error("default_payout", "NOT_ALLOWED"));
-                None
-            }
-            _ => {
-                problems.push(field_error("payout_ways", "REQUIRED"));
-                None
-            }
-        };
-        match default_payout {
-            Some(default_payout) if problems.is_empty() => Ok(Wanted {
+        let chosen = chosen_ways(ways, default_payout).map_err(|problem| {
+            problems.push(match problem {
+                WayProblem::DefaultNotAllowed => field_error("default_payout", "NOT_ALLOWED"),
+                WayProblem::NoWay => field_error("payout_ways", "REQUIRED"),
+            });
+        });
+        match chosen {
+            Ok((ways, default_payout)) if problems.is_empty() => Ok(Wanted {
                 name_ar,
                 name_en,
                 description: description.map(str::to_owned),
@@ -551,6 +543,32 @@ impl Wanted {
             }),
             _ => Err(AppError::validation(problems)),
         }
+    }
+}
+
+/// What is wrong with the payment ways somebody chose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WayProblem {
+    NoWay,
+    /// The default is not one of the ways.
+    DefaultNotAllowed,
+}
+
+/// The ways in their order, each once, and the default: the first way when none is named. One rule for the types of loans and
+/// for the additions of payroll (T-0280).
+pub fn chosen_ways<W: Copy + Ord>(
+    ways: &[W],
+    default: Option<W>,
+) -> Result<(Vec<W>, W), WayProblem> {
+    let mut ways = ways.to_vec();
+    ways.sort_unstable();
+    ways.dedup();
+    let first = *ways.first().ok_or(WayProblem::NoWay)?;
+    let default = default.unwrap_or(first);
+    if ways.contains(&default) {
+        Ok((ways, default))
+    } else {
+        Err(WayProblem::DefaultNotAllowed)
     }
 }
 

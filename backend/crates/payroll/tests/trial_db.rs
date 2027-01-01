@@ -261,6 +261,7 @@ async fn a_trial_run_is_calculated_and_exported_never_sent_and_deleted() {
         idempotency_key: None,
         consent_on: None,
         reason: None,
+        payment_way: None,
     };
     let error = payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), run.id, &entry)
         .await
@@ -278,6 +279,7 @@ async fn a_trial_run_is_calculated_and_exported_never_sent_and_deleted() {
         note: Some("synthetic".into()),
         idempotency_key: None,
         reason: None,
+        payment_way: None,
     };
     let error = payroll::runs::add_entries(&w.module, &caller(&w.hr), &meta(), run.id, &bulk)
         .await

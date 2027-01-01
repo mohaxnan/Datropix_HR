@@ -187,6 +187,14 @@ pub struct PayslipPdf {
 pub fn line_label(code: &str, language: PayslipLanguage) -> String {
     pick_label(SYSTEM_LABELS, code, language)
         .or_else(|| pick_label(ENTRY_LABELS, code, language))
+        .or_else(|| {
+            let ready = crate::entry_names::ready_addition(code)?;
+            let name = match language {
+                PayslipLanguage::Ar => ready.name_ar,
+                PayslipLanguage::En => ready.name_en,
+            };
+            Some(name.to_owned())
+        })
         .unwrap_or_else(|| code.replace('_', " "))
 }
 
@@ -275,6 +283,8 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
     // Minutes the attendance sheet deducts, when the company chose it (T-0149).
     ("EARLY_LEAVE", "خصم الخروج المبكر", "Early leave"),
     ("SHORT_HOURS", "خصم نقص الساعات", "Short hours"),
+    // A day with a missing punch, settled as not worked (T-0280).
+    ("MISSING_PUNCH", "خصم البصمة الناقصة", "Missing punch"),
     (
         "GOSI_EMPLOYEE",
         "التأمينات الاجتماعية (حصة الموظف)",
@@ -1097,6 +1107,7 @@ mod tests {
                 component_names: Vec::new(),
                 formula_stops: Vec::new(),
                 insurable_wage: None,
+                outside_run: Vec::new(),
                 words: 1,
             },
             warnings: vec![],

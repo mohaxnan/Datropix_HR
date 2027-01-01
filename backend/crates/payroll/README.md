@@ -386,8 +386,8 @@ way HOUSING is worked out is set here (next section).
 - **One setting, two levels.** `payroll_item_settings`: one row per item and scope (company = `pay_group_id` NULL, or a pay group, which wins, value by
   value) with switch, payment way, way of working out and formula, under one `version`. No row = built in: on, IN_RUN, FIXED_AMOUNT, so a company that
   exists is paid as before. The company's switch is `stopped_at` of the item (one truth); a trigger raises the version of this row with it.
-- **Only what has an effect can be chosen** (`offered_…`, 400 NOT_OFFERED): FORMULA for an allowance of the list and for HOUSING of the contract. Not yet: a switch per pay group, another
-  payment way, formulas of additions, deductions and attendance items.
+- **Only what has an effect can be chosen** (`offered_…`, 400 NOT_OFFERED): FORMULA for an allowance of the list and for HOUSING of the contract; OUTSIDE_RUN and BOTH for an addition (next section). Not yet: a switch per pay group,
+  formulas of additions. Deductions of attendance and leave: next section.
 - **The engine** (`formula`) knows no database: parts → tree (`read`, every problem with its place) → exact fractions (`exact`, `work`) → one rounding at the
   end (`work_out_line`). Only the branch an IF takes is worked out; AND and OR stop where the answer is known. At most 400 parts and depth 12 (`Limits`). `sentence` reads it out in both languages.
 - **Items are named by `code`**, not by an id: a ready allowance nobody touched and the allowances of the contract have no row, and a code never
@@ -414,6 +414,35 @@ way HOUSING is worked out is set here (next section).
 - **Circles** are looked for in the company and in every group that states something, also when a group goes back to the company's formula.
 - Lock order: allowance codes, open runs, the item, the setting.
 - Not built: the payslip PDF does not print the rule; the salary page shows the amount entered, not the result.
+
+## An addition in the run or outside it (src/entry_ways.rs, T-0280 S3f, migration 0138)
+- **The item** has one way or both with a default (`payment_way`, `default_payment_way` of its setting), for the company or a pay group; the group's pair wins as a whole. Built in: in the
+  run. The rule on ways and default is the one of the loan types (`loans::types::chosen_ways`). Allowances and deductions: in the run only.
+- **The entry** keeps its own `payment_way`. New without one: the default in force for the run's pay group, also from a file. A way the item does not have: 409 `payment_way`
+  PAYMENT_WAY_NOT_ALLOWED. A later change of the setting moves no entry and marks no run; only a change of the entry's way or item is checked again.
+- **Outside the run** = recorded, in nothing that is calculated: `runs::months_of` leaves it out, which the run and the corrections both use. So it is not in a line, gross, net, the bank file,
+  the cost, the reports, the half-wage limit, the wage of the social insurance or of the end of service. It is in `facts.outside_run`, `RunColumns.outside_run`, the summary and the
+  Excel table (column OUTSIDE_RUN and a note). Nowhere does it say that it was paid: nobody records that yet.
+- A new reader of `payroll_run_entries` that adds amounts must leave OUTSIDE_RUN out.
+- **Ready additions** (`entry_names::READY_ADDITIONS`): codes `ADD_READY_…`, which no company can have. A company that has one of these names as its own keeps it, and is not offered the ready one.
+
+## What a day or an hour taken off is priced from (src/attendance_items.rs, src/item_base.rs, T-0280 S3d, migration 0135)
+`GET /v1/payroll/attendance-items` (`?pay_group_id=`), `PUT …/{code}`, `POST …/{code}/base-check`. Unpaid leave, sick days below full pay, absence, lateness, early leave, short hours.
+- **Frame and base.** The frame belongs to the program (`item_base::frame`), the company or a pay group writes the base: full wage, basic salary, allowances in use. Stored is the WHOLE
+  formula, as a DEDUCTION row of `payroll_item_settings`; `base_in` finds the base in it again. Changing a frame later means that the old one must still be read: runs keep it.
+- **Built in: the full wage.** It is never kept or worked out (`item_rules::in_force`), so a company that states nothing is charged and shown exactly what it was.
+- **In a run.** `SpokenRules::apply` works out the monthly base of each person into `EmployeeMonth::bases`; `calc::calculate` writes every line at the full wage as always, then
+  `at_its_base` prices it from the base and takes the LOWER of the two (`LineFormula::lowered_to`). So no base can take more than today, sick days never more than Art. 117 leaves unpaid.
+- In a month worked in part an allowance counts in a base with what its paid days give, like `days_wage`.
+- **Kept.** Formulas in `payroll_runs.item_rules`, the result per person in `facts.attendance.rates.bases`: later attendance differences, corrections that start from what was paid and the
+  review of sick days read it there. A second correction of a month whose wage was read anew does not know the base: WAGE_UNKNOWN, start from the data.
+- Below zero or a division by zero: FORMULA_STOPPED, only for who has such a line.
+- **Switches** (`src/item_switches.rs`): absence for the company and a group; lateness, early leave, short hours and a missing punch for a group, over the company settings (`setting_key`), which stay the company's
+  switch and are frozen in a confirmed sheet. Off: the facts stay on sheet and payslip, no line. `payroll_runs.item_switches` and `facts.attendance.rates.switches` keep what was stated. The sheet itself
+  does not know pay groups: it shows and compares minutes by the company's policy only.
+- **Missing punch** (MISSING_PUNCH, one day a case): only a case settled as NOT_WORKED on the attendance sheet, and only where `payroll.missing_punch_deduction` = DAY_RATE or the group says so.
+  The minutes of such a day are not taken as well. An open or kept case costs nothing; live attendance knows no such answer.
+- Days taken off by hand (WORK_DAYS_DEDUCTED) keep the full wage. Penalties are not here: the discipline module fixes their amount.
 
 ## The annual ticket policy (src/ticket_policy.rs, T-0282, migration 0133)
 `/v1/payroll/ticket-policy` (read `payroll.run.read`, change `payroll.component.manage`): one policy per company (`payroll_ticket_policies`) and a

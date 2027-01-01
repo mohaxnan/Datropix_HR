@@ -262,6 +262,7 @@ async fn add(w: &World, employee_id: Uuid, name: &str, amount: i64, note: &str) 
         idempotency_key: None,
         consent_on: None,
         reason: None,
+        payment_way: None,
     };
     payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), w.run, &input)
         .await
@@ -584,6 +585,50 @@ async fn the_own_name_in_a_file_comes_before_the_ready_type() {
     let stored = entries(&w).await;
     assert_eq!(stored.len(), 3);
     assert_eq!(stored.iter().filter(|e| e.code == code).count(), 1);
+    w.db.drop_database().await;
+}
+
+/// T-0280 S3f: the file has no column for the way, so each addition takes the default of its item, and the check shows it. A
+/// default that changed since is a change of what was shown.
+#[tokio::test]
+async fn an_addition_in_a_file_takes_the_way_of_its_item() {
+    use payroll::entry_ways::EntryPaymentWay::{InRun, OutsideRun};
+    use payroll::item_settings::{self, PayItemSettingInput, PaymentWay};
+    use payroll::pay_items::PayItemKind;
+    let w = world().await;
+    let set = async |version: i32, way: PaymentWay| {
+        let input = PayItemSettingInput {
+            expected_version: version,
+            enabled: Some(true),
+            payment_way: Some(way),
+            ..Default::default()
+        };
+        let item = (PayItemKind::Addition, "BONUS");
+        item_settings::set(&w.module, &caller(&w.hr), &meta(), item, None, &input)
+            .await
+            .unwrap()
+    };
+    let upload = file(&[
+        ["E001", "إضافة", "مكافأة", "150", "", NOTE],
+        ["E002", "إضافة", "عمولة", "20", "", NOTE],
+    ]);
+    let old = check(&w, &upload).await;
+    assert_eq!(old.ready_outside_run.halalas(), 0);
+    set(0, PaymentWay::OutsideRun).await;
+    assert!(save(&w, &upload, &old.check.unwrap()).await.is_err());
+    let shown = check(&w, &upload).await;
+    let ways: Vec<_> = shown.rows.iter().map(|row| row.payment_way).collect();
+    assert_eq!(ways, [OutsideRun, InRun]);
+    assert_eq!(
+        (
+            shown.ready_additions.halalas(),
+            shown.ready_outside_run.halalas()
+        ),
+        (17_000, 15_000)
+    );
+    save(&w, &upload, &shown.check.unwrap()).await.unwrap();
+    let saved: Vec<_> = entries(&w).await.iter().map(|e| e.payment_way).collect();
+    assert_eq!(saved, [OutsideRun, InRun]);
     w.db.drop_database().await;
 }
 
