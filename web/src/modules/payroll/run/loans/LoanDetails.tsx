@@ -365,6 +365,7 @@ function Info({ loan, own }: { loan: Loan; own: boolean }) {
     { label: t('runLoans.kind'), value: typeName(loan) },
     { label: t('runLoans.info.status'), value: tLoans(`stage.${loan.stage}`) },
     { label: t('runLoans.info.amount'), value: <Sar halalas={loan.principal} unit /> },
+    ...(loan.payout_way ? [{ label: t('runLoans.info.way'), value: tLoans(`payout.way.${loan.payout_way}`) }] : []),
     { label: t('runLoans.info.repaid'), value: <Sar halalas={loan.repaid} unit /> },
     { label: t('runLoans.left'), value: <Sar halalas={loan.outstanding} unit /> },
     ...(next

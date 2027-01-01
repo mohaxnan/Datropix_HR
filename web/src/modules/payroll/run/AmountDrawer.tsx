@@ -96,8 +96,12 @@ export function AmountDrawer({
   const mayTrail = usePermissions().can(PERMISSION.payrollRunRead);
   const outdated = byHand && (entries.some(isNew) || gone || (entries.length === 0 && !unread && run.needs_recalculation));
   const quantity = lines.length === 1 ? lines[0]! : null;
+  // The column stands for every type of loan; his own has its name.
+  const title = quantity?.code === 'LOAN_PAYOUT' ? lineLabel(quantity) : label;
   const facts: Fact[] = [
     { label: t('drawer.amount'), value: <Sar halalas={amount} unit /> },
+    // Several loans paid out in one run: each with the name of its type.
+    ...(lines.length > 1 && line.code === 'LOAN_PAYOUT' ? lines.map((one) => ({ label: lineLabel(one), value: <Sar halalas={one.amount} unit /> })) : []),
     ...(quantity?.quantity != null && quantity.unit
       ? [
           {
@@ -114,7 +118,7 @@ export function AmountDrawer({
   const named = entries.length > 1 || entries.some(isNew) || source === 'sheetAndEntered';
 
   return (
-    <SideDrawer title={label} back={back} onClose={onClose}>
+    <SideDrawer title={title} back={back} onClose={onClose}>
       <PersonHead name={person.name} code={person.code} job={person.job}>
         <Steps onPrevious={before ? () => onPerson(before) : null} onNext={after ? () => onPerson(after) : null} />
       </PersonHead>
@@ -127,6 +131,7 @@ export function AmountDrawer({
       {outdated ? <InlineMessage tone="warning">{t('drawer.outdated')}</InlineMessage> : null}
       <FactRows facts={facts} />
       <DamageLineNote code={line.code} />
+      {line.code === 'LOAN_PAYOUT' ? <InlineMessage>{t('runLoans.payout.about')}</InlineMessage> : null}
       {lines.map((one, index) => (one.overtime ? <OvertimeSteps key={index} line={one} basis={one.overtime} /> : null))}
       {entries.map((entry) => (
         <div key={entry.id} className="flex flex-col gap-2 text-sm" data-entry={entry.id}>

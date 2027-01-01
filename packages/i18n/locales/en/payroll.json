@@ -135,7 +135,7 @@
       "WAGE_CHANGED": "salary or allowances changed",
       "ATTENDANCE_CHANGED": "absence or lateness changed",
       "LEAVE_CHANGED": "unpaid or sick leave changed",
-      "LOAN_CHANGED": "loan installment changed",
+      "LOAN_CHANGED": "loan installment or payout changed",
       "PENALTY_CHANGED": "a penalty, or an objection to it, changed",
       "CUSTODY_DAMAGE_CHANGED": "an amount for a damaged or lost custody item, or an objection to it, changed",
       "GOSI_CHANGED": "GOSI contribution changed",
@@ -540,7 +540,7 @@
       "short": "Undo",
       "title": "Undo the payment record of {{month}}?",
       "titleOne": "Undo the payment record of {{month}}: {{name}}?",
-      "text": "The amount goes back to “Not paid yet”. The history keeps what happened and why. This does not bring back money that was really paid.",
+      "text": "The amount goes back to “Not paid yet”. The history keeps what happened and why. This does not bring back money that was really paid. A loan that was paid with the salary waits for its payout again.",
       "reason": "Reason",
       "hint": "For HR only.",
       "save": "Undo the record",
@@ -562,6 +562,7 @@
       "DUPLICATE": "{{name}} is named twice. Close this window and choose again.",
       "RECEIVED_BY_EMPLOYEE": "{{name}} confirmed receipt on {{at}}, so this record can't be undone.",
       "RECEIPT_RECORDED": "A signed sheet is recorded for {{name}}. Undo the sheet first.",
+      "LOAN_REPAID": "{{name}}: a loan was paid with this salary, and it is being repaid already or an installment of it is in a run that was sent or locked. The payment record cannot be undone.",
       "ALREADY_RECEIVED": "The receipt of {{name}} is recorded already.",
       "SHEET_BEFORE_PAYMENT": "{{name}} was paid on {{date}}, so the sheet can't be signed before that.",
       "SHEET_BEFORE_DENIAL": "{{name}} said on {{at}} that nothing was received. A sheet signed that day or later is needed.",
@@ -1134,6 +1135,7 @@
       "entries": "Additions, deductions and overtime entered in the run: {{n}}",
       "files": "Files of these items: {{n}}",
       "loan_installments": "Loan and advance installments: {{n}}",
+      "loan_payouts": "Loans this run was to pay out; the next one does: {{n}}",
       "penalties": "Penalties: {{n}}",
       "refunds": "Penalty refunds after an objection: {{n}}",
       "corrections": "Corrections of earlier payslips: {{n}}",
@@ -3808,6 +3810,13 @@
     "drawer": "Loan deductions",
     "total": "Loan deductions in this run",
     "kind": "Type",
+    "payout": {
+      "title": "Loans paid to the employee",
+      "inRun": "In this run. It counts as paid out once the payment of this salary is recorded.",
+      "paid": "Paid with this salary on {{date}}.",
+      "waits": "Not in this run. It waits for a run that pays it.",
+      "about": "This is a loan paid to the employee, not a wage: it is not in the insurance wage or the limits on deductions. It is paid back in installments after the month of this run."
+    },
     "monthsLeft": "Months left",
     "months_one": "1 month",
     "months_other": "{{count}} months",
@@ -3836,6 +3845,7 @@
     "info": {
       "status": "Status",
       "amount": "Loan amount",
+      "way": "How it is paid out",
       "repaid": "Paid",
       "next": "Next installment",
       "first": "Deduction starts",
@@ -4445,13 +4455,13 @@
             "OUTSIDE": "By hand, outside the system"
           },
           "about": {
-            "IN_RUN": "The amount is added to the monthly payroll run or to the final settlement.",
+            "IN_RUN": "The amount is added to the salary in the next payroll run, and the installments start after its month.",
             "OUTSIDE": "The company pays it itself, and the payout is then recorded here."
           },
           "isDefault": "Default",
           "setDefault": "Set as default",
           "setDefaultOf": "Set as default: {{way}}",
-          "note": "Your choice is saved now but not used yet: every loan is still paid by hand, and its payout is then recorded.",
+          "note": "Your choice holds for loans asked for after it is saved. Loans asked for earlier keep their way, and the old ones are still paid by hand. The way of each loan can change on its page until it is paid out.",
           "missing": "Choose at least one way.",
           "notAllowed": "The default has to be one of the chosen ways."
         },

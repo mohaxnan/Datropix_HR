@@ -30,7 +30,7 @@ import { createEntitlementDb, createEntitlementHandlers } from './leaveEntitleme
 import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
 import { createLettersDb, createLettersHandlers } from './lettersHandlers';
 import { seedLoanTypes } from './loanTypeHandlers';
-import { createLoansDb, createLoansHandlers, linkLoanPapers, loanGuard, seedConsents, seedRunLoans } from './loansHandlers';
+import { createLoansDb, createLoansHandlers, linkLoanPapers, loanGuard, seedConsents, seedRunLoans, seedRunPayouts } from './loansHandlers';
 import { createMeDb, createMeHandlers } from './meHandlers';
 import { createMePunchDb, createMePunchHandlers } from './mePunchHandlers';
 import { consentNotifications, createNotificationsDb, createNotificationsHandlers, sampleNotifications } from './notificationsHandlers';
@@ -123,6 +123,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   // The run deducts the installments that are due (T-0279 S2).
   const runLoans = seedRunLoans(loans);
   seedLoanTypes(loans, runLoans.carried);
+  seedRunPayouts(loans);
   linkRunLoans(payroll, loans);
   seedFile(files, 'loan_paper', runLoans.long.id, { name: 'loan-agreement-signed.pdf' });
   approvals.lastApproval = loanGuard(loans);

@@ -14,7 +14,7 @@ import { ForChosenEmployee } from '@/modules/people/ForChosenEmployee';
 import { useEmployeeDirectory, useMyEmployee } from '@/modules/time/timeUi';
 import { ConsentWaiting } from './ConsentWaiting';
 import { loansApi } from './loansApi';
-import { regularInstallment, toPayOut } from './loansModel';
+import { paidByRun, regularInstallment, toPayOut } from './loansModel';
 import { LoanStageBadge, Money, RepaidBar, moneyClasses, tdClasses, thClasses, useMonthLabel } from './loansUi';
 import type { Loan, LoanStage, LoanSummary } from './loanTypes';
 import { MissingConsentLine } from './MissingConsent';
@@ -119,7 +119,11 @@ function LoansTable({
                 </th>
                 <td data-label={t('col.amount')} className={moneyClasses}><Money halalas={loan.principal} /></td>
                 <td data-label={t('col.installment')} className={moneyClasses}><InstallmentCell loan={loan} /></td>
-                <td data-label={t('col.status')} className={tdClasses}><LoanStageBadge stage={loan.stage} /></td>
+                <td data-label={t('col.status')} className={tdClasses}>
+                  <LoanStageBadge stage={loan.stage} />
+                  {/* Nobody pays it by hand. */}
+                  {paidByRun(loan) ? <span className="mt-1 block text-xs text-muted-foreground">{t('payout.way.inRun')}</span> : null}
+                </td>
                 <td data-label={t('col.repaid')} className={tdClasses}>{loan.stage === 'REPAYING' || loan.stage === 'REPAID' ? <RepaidBar loan={loan} /> : '—'}</td>
                 <td data-label={t('col.outstanding')} className={`${moneyClasses} font-semibold`}><OutstandingCell loan={loan} /></td>
               </tr>

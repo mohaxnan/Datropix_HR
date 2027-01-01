@@ -125,6 +125,10 @@ export function itemColumns(
   };
 }
 
+/** One item over several lines: with their name when all of them have the same, otherwise with the name of its code. */
+export const withName = <L extends NamedLine>(item: L, line: NamedLine): L => (item.name_ar === line.name_ar ? item : { ...item, name_ar: null, name_en: null });
+type NamedLine = Pick<PayLine, 'name_ar' | 'name_en'>;
+
 /** Every item that occurs in the payslips, each once, in the order of the run's `columns` (the others after them). */
 export function runItems(
   payslips: ReadonlyArray<Pick<Payslip, 'lines'>>,
@@ -132,7 +136,8 @@ export function runItems(
 ): RunItem[] {
   const items = new Map<string, RunItem>();
   for (const line of payslips.flatMap((payslip) => payslip.lines)) {
-    if (!items.has(itemKey(line))) items.set(itemKey(line), line);
+    const item = items.get(itemKey(line));
+    items.set(itemKey(line), item ? withName(item, line) : line);
   }
   const place = new Map(order.map((column, index) => [itemKey(column), index]));
   return [...items.entries()]

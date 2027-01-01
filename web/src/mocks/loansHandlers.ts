@@ -5,7 +5,7 @@ import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import type { Loan, LoanInput, LoanInstallment } from '@/modules/loans/loanTypes';
 import { MAX_INSTALLMENTS, MAX_PRINCIPAL, MIN_PRINCIPAL, NOTE_MAX, installmentPlan } from '@/modules/loans/loansModel';
 import { type FilesDb, fileCounts } from './filesHandlers';
-import { type LoanTypesMock, chosenType, createLoanTypes, loanTypeHandlers } from './loanTypeHandlers';
+import { type LoanTypesMock, chosenType, createLoanTypes, loanTypeHandlers, waysOf } from './loanTypeHandlers';
 import type { LoanRuns } from './loanMonths';
 import { consentCheck, consentProblem, putAnswer, stops } from './loansConsent';
 import { Refusal, actOnLoan, isFree, previewLoan, record, refresh, sumOf } from './loansRules';
@@ -66,6 +66,9 @@ function build(db: LoansDb, employeeId: string, input: Omit<LoanInput, 'employee
     first_month: input.first_month,
     status: approved ? 'ACTIVE' : 'PENDING',
     stage: 'AWAITING_APPROVAL',
+    payout_way: chosenType(db, input)?.default_payout ?? 'OUTSIDE',
+    payout_ways: [],
+    payout_run_id: null,
     disbursement: paid
       ? { paid_on: '2026-12-01', method: 'BANK_TRANSFER', reference: `TRX-${1000 + db.seq}`, note: null, recorded_at: T0 }
       : null,
@@ -187,6 +190,22 @@ export function seedRunLoans(db: LoansDb): { long: Loan; advance: Loan; carried:
   return { long, advance, carried };
 }
 
+/** For the demo (T-0279 S5): two loans that the next run pays out, the first one may also be paid by hand. */
+export function seedRunPayouts(db: LoansDb): Loan[] {
+  const from = shiftMonth(monthOf(db.today), 1);
+  const typed = (name: string) => db.types.find(({ names }) => names.name_en === name)!.names;
+  return [
+    [8, 'Car loan', 'IN_RUN'] as const,
+    [9, 'Marriage loan', 'IN_RUN'] as const,
+  ].flatMap(([index, name, payout_way]) => {
+    const person = db.people.employees[index];
+    if (!person) return [];
+    const loan = seedLoanFor(db, person.id, { kind: 'LOAN', principal: 360_000, installment_count: 12, first_month: from, note: null }, true);
+    Object.assign(loan, { loan_type: typed(name), payout_way });
+    return [loan];
+  });
+}
+
 /** The guard of the last approval (`loans::decide_guard`): no loan above the limit without the employee's consent. */
 export const loanGuard =
   (db: LoansDb) =>
@@ -244,6 +263,7 @@ const ON_ONE_LOAN = [
   ['get', '', 200],
   ['post', '/disburse', 200],
   ['post', '/disbursement/corrections', 200],
+  ['post', '/payout-way', 200],
   ['post', '/cancel', 200],
   ['post', '/postpone', 200],
   ['post', '/reschedule', 200],
@@ -296,7 +316,7 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
   };
   const withCheck = (loan: Loan): Loan => {
     const check = consentCheck(db, loan);
-    return { ...loan, ...fileCounts(db.files, 'loan_paper', loan.id), ...(check ? { consent_check: check } : {}) };
+    return { ...loan, payout_ways: waysOf(db, loan), ...fileCounts(db.files, 'loan_paper', loan.id), ...(check ? { consent_check: check } : {}) };
   };
   return [
     ...loanTypeHandlers(db),

@@ -54,7 +54,7 @@ export function putOff(loan: Pick<Loan, 'id' | 'installments'>, run: Pick<Payrol
   if (!carriedOf(payslip).some(({ code, reason }) => reason === 'ART_93_HALF_WAGE_CAP' && isLoanItem(`DEDUCTION:${code}`))) return null;
   if (run.is_trial) {
     const due = loan.installments.filter((item) => item.due_month <= run.month && item.status === 'SCHEDULED' && item.amount > 0).sort((a, b) => a.due_month.localeCompare(b.due_month) || a.seq - b.seq);
-    const sources = (payslip.facts.sources ?? []).filter(({ record_kind }) => record_kind === 'LOAN');
+    const sources = (payslip.facts.sources ?? []).filter(({ record_kind, code }) => record_kind === 'LOAN' && isLoanItem(`DEDUCTION:${code}`));
     if (sources.length === 0 && payslip.lines.some((line) => line.amount > 0 && isLoanItem(itemKey(line)))) return null;
     const mine = sources.filter(({ record_id }) => record_id === loan.id);
     if (due.some((item) => item.payroll_run_id !== null) || mine.some(({ amount }) => amount === null)) return null;
@@ -69,6 +69,10 @@ export function putOff(loan: Pick<Loan, 'id' | 'installments'>, run: Pick<Payrol
   );
   return left ? (inRun(loan, run).length > 0 ? 'part' : 'all') : null;
 }
+
+/** Paid to the employee with this run, or waiting for a run that pays it (T-0279 S5). */
+export const paysOut = (loan: Loan, run: Pick<PayrollRun, 'id'>) =>
+  loan.payout_way === 'IN_RUN' && (loan.payout_run_id === run.id || (loan.stage === 'AWAITING_PAYOUT' && !loan.payout_run_id));
 
 /** Repaid in this run or being repaid; the others are over, or not paid out yet. */
 export const isRunning = (loan: Loan, run: Pick<PayrollRun, 'id'>) => loan.stage === 'REPAYING' || inRun(loan, run).length > 0;

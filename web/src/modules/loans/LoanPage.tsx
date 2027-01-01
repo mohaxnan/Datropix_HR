@@ -26,14 +26,16 @@ import { loansApi } from './loansApi';
 import { LoanPapers, mayOpenPapers } from './LoanPapers';
 import { LoanFacts, PayoutFacts, Schedule, StageNote } from './LoanSections';
 import { LoanTimeline } from './LoanTimeline';
-import { freeInstallments, loanActions, recordActions } from './loansModel';
+import { freeInstallments, loanActions, payoutWayChange, recordActions } from './loansModel';
 import { useMonthLabel } from './loansUi';
 import type { EarlySettlement, Loan, LoanChangeRequest } from './loanTypes';
 import { LOANS_PATHS, readConsentPath, readLoanPath } from './paths';
 import { PayoutDialog } from './PayoutDialog';
+import { PayoutWayDialog } from './PayoutWay';
 import { SettleDialog } from './SettleDialog';
 import { useLoanTypeName } from './useLoanTypeName';
 import { useLoansTranslation } from './useLoansTranslation';
+import { usePayoutRun } from './usePayoutRun';
 
 /** `/loans/<id>` and `/loans/<id>/consent`: the id comes from the path. */
 export function LoanRoutePage() {
@@ -83,6 +85,8 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
   const approvedSettle = requests.find((request) => request.kind === 'SETTLE' && request.status === 'APPROVED') ?? null;
   const [answering, setAnswering] = useState<LoanChangeRequest | null>(null);
   const [correcting, setCorrecting] = useState(false);
+  const [changingWay, setChangingWay] = useState(false);
+  const payoutRun = usePayoutRun(loan, revision);
   /** The approved early payment that is being closed or withdrawn. */
   const [ending, setEnding] = useState<LoanChangeRequest | null>(null);
 
@@ -93,7 +97,10 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
   // The address of a loan is the same for its owner and for who manages loans.
   useTellMenuPlace(own ? LOANS_PATHS.mine : null);
   const opensPapers = mayOpenPapers(permissions.can);
-  const actions = loanActions(loan, { own, can: permissions.can });
+  const change = known ? payoutWayChange(loan, { own, can: permissions.can, run: payoutRun }) : null;
+  const allowed = loanActions(loan, { own, can: permissions.can });
+  // Nor is it cancelled while a run that was sent pays it: the reason stands beside the way it is paid out.
+  const actions = { ...allowed, cancel: allowed.cancel && !(payoutRun?.known && !payoutRun.open) };
   // One open request at a time; until the requests are read, asking for another is not offered.
   const mayAsk = changes.state.status === 'ready' && !requests.some((request) => request.status === 'PENDING');
   const mightAct = [true, false].some((mine) => Object.values(loanActions(loan, { own: mine, can: permissions.can })).some(Boolean));
@@ -103,6 +110,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
   function close() {
     setDialog(null);
     setCorrecting(false);
+    setChangingWay(false);
     setEnding(null);
   }
 
@@ -141,6 +149,11 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
     const first = freeInstallments(next)[0]?.due_month;
     const moved = before && first && before !== first;
     saved(next, moved ? t('payout.doneMoved', { from: monthLabel(before), to: monthLabel(first) }) : t('payout.done'));
+  }
+
+  function wayChanged(next: Loan) {
+    const left = loan.payout_run_id && !next.payout_run_id && next.payout_way === 'OUTSIDE';
+    saved(next, t(left ? 'payout.way.doneLeft' : `payout.way.done${next.payout_way}`));
   }
 
   /** The months the server moved them to. */
@@ -188,7 +201,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
           </button>
         </InlineMessage>
       ) : null}
-      {(known && (own || !payoutStopped)) || loan.stage === 'AWAITING_APPROVAL' ? <StageNote loan={loan} own={own} /> : null}
+      {(known && (own || !payoutStopped)) || loan.stage === 'AWAITING_APPROVAL' ? <StageNote loan={loan} own={own} run={payoutRun} /> : null}
       {known && loan.consent_check ? (
         <LoanConsentNote
           check={loan.consent_check}
@@ -205,7 +218,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
         </LoanConsentNote>
       ) : null}
       <LoanFacts loan={loan} />
-      <PayoutFacts loan={loan} onCorrect={known && correctPayout ? () => setCorrecting(true) : null} />
+      <PayoutFacts loan={loan} run={payoutRun} change={change} onChangeWay={() => setChangingWay(true)} onCorrect={known && correctPayout ? () => setCorrecting(true) : null} />
       {known ? <LoanPapers loan={loan} name={name} own={own} onClosed={() => void readAgain()} /> : null}
       <Schedule loan={loan} />
       {known && (loan.stage === 'REPAYING' || requests.length > 0) ? (
@@ -229,6 +242,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
       {correcting && loan.disbursement ? (
         <CorrectPayoutDialog {...dialogProps} record={loan.disbursement} onSaved={(next) => saved(next, t('correct.done'))} />
       ) : null}
+      {changingWay ? <PayoutWayDialog {...dialogProps} run={payoutRun} onSaved={wayChanged} /> : null}
       {ending && endRequest ? (
         <EndRequestDialog
           {...dialogProps}
