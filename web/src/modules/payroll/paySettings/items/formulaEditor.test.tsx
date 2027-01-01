@@ -256,6 +256,19 @@ describe('the form', () => {
     expect(api.db.payItems.settings.get('TRANSPORT')!.get('')).toMatchObject({ version: 2, formula: [number('300')] });
   });
 
+  it('saves a description although the stored formula names something that is off now', async () => {
+    const api = setup();
+    await set(api, 'TRANSPORT', [number('5')]);
+    api.db.payItems.settings.get('TRANSPORT')!.get('')!.formula = [{ type: 'ITEM', code: 'PAY_X7Q' }];
+    const { user } = await open(api);
+    const form = await edit(user, 'TRANSPORT');
+    await box(form);
+    await user.type(form.getByLabelText(/^الوصف/), 'شهري');
+    await user.click(form.getByRole('button', { name: 'حفظ التغييرات' }));
+    await screen.findByText('حُفظ «بدل النقل».');
+    expect(api.writes().slice(1).map(({ method }) => method)).toEqual(['PATCH']);
+  });
+
   it('offers only the ways the server offers', async () => {
     const other = setup();
     const api = setup([

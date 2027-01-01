@@ -147,8 +147,9 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
   /** False when something is missing or wrong here; the first place of it is then on the screen. */
   function check(): boolean {
     setAsked(true);
-    for (const [one, { status, choice }] of Object.entries(scopes)) {
-      if (status !== 'ready' || (choice.way !== '' && choice.way !== 'FORMULA')) continue;
+    for (const [one, { status, setting, choice }] of Object.entries(scopes)) {
+      // A stored formula nobody touched does not stand in the way, also when an item of it was turned off since.
+      if (status !== 'ready' || (choice.way !== '' && choice.way !== 'FORMULA') || (setting && !differs(choice, choiceOf(setting)))) continue;
       const bad = choice.way === '' || !known || problemsOf(choice.parts, known).length > 0 || (answer?.key === keyOf(one, choice.parts) && answer.problems.length > 0);
       if (bad) {
         setScope(one);
@@ -218,7 +219,7 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
     /** The server could not be asked about the formula on the screen. */
     unchecked: said?.failed === true,
     asked,
-    isBad: asked && (now.choice.way === '' || local.length > 0 || (said?.problems.length ?? 0) > 0),
+    isBad: asked && !(now.setting && !differs(now.choice, choiceOf(now.setting))) && (now.choice.way === '' || local.length > 0 || (said?.problems.length ?? 0) > 0),
     changedScopes: Object.entries(scopes).flatMap(([one, { setting, choice }]) => (setting && differs(choice, choiceOf(setting)) ? [one] : [])),
     check,
     save,

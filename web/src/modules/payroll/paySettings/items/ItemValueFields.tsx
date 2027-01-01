@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Select } from '@/components/ui/field';
@@ -44,6 +45,7 @@ function CompanyFormula({ known, formula }: { known: Vocabulary; formula: NonNul
 
 export function ItemValueFields({ item, value, groups }: { item: PayItem | null; value: ItemValue; groups: SettableGroups }) {
   const { t } = usePayrollTranslation();
+  const titleId = useId();
   const { now, scope, known } = value;
   const { way, parts } = now.choice;
   const forGroup = scope !== WHOLE_COMPANY;
@@ -57,9 +59,11 @@ export function ItemValueFields({ item, value, groups }: { item: PayItem | null;
   };
 
   return (
-    <fieldset className="flex flex-col gap-4 border-t border-border pt-4">
-      <legend className="float-start mb-1 text-base font-semibold">{t('paySettings.items.value.title')}</legend>
-      <p className="clear-both -mt-3 text-sm text-muted-foreground">{t('paySettings.items.value.about')}</p>
+    <div role="group" aria-labelledby={titleId} className="flex flex-col gap-4 border-t border-border pt-4">
+      <h3 id={titleId} className="text-base font-semibold">
+        {t('paySettings.items.value.title')}
+      </h3>
+      <p className="-mt-3 text-sm text-muted-foreground">{t('paySettings.items.value.about')}</p>
       {item && groups.failed ? (
         <InlineMessage tone="warning">
           <p>{t('paySettings.items.value.groupsFailed')}</p>
@@ -130,6 +134,6 @@ export function ItemValueFields({ item, value, groups }: { item: PayItem | null;
           ) : null}
         </>
       )}
-    </fieldset>
+    </div>
   );
 }
