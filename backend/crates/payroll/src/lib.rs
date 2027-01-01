@@ -10,6 +10,7 @@
 //! - [`run_attendance`] — the attendance block of a run page (T-0149);
 //! - [`calc`] — the pure arithmetic of one employee's month (proration, absence, late rule, unpaid
 //!   leave, overtime Art. 107, one-off entries, GOSI);
+//! - [`formula`] — pay formulas as data: read, checked, worked out exactly, in words (ADR-0018, T-0280 S3a);
 //! - [`runs`] — the monthly run per legal entity: DRAFT → CALCULATED → REVIEWED (sent to the
 //!   approvals engine, request type `payroll_run`) → APPROVED (a human decision, applied by the job
 //!   in [`decision`]) → LOCKED (a manual human click). One-off entries live on the run;
@@ -77,6 +78,7 @@ pub mod entry_history;
 pub mod entry_import;
 pub mod entry_names;
 pub mod exclusions;
+pub mod formula;
 pub mod gosi;
 pub mod group_rights;
 pub mod history;
