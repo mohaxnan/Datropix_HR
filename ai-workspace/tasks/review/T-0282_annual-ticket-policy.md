@@ -6,7 +6,7 @@
 | Deliverable | The company sets who gets a travel ticket, how often, and what it costs per nationality |
 | Role | claude-backend → claude-web (one slice, server and page together) |
 | Owner | claude-web |
-| Status | IN REVIEW |
+| Status | APPROVED, not merged: waits for #999 and #1004 |
 | Priority | P1 |
 | Size | S |
 | Depends on | T-0280 S2 |
@@ -52,7 +52,9 @@ Checks on 2027-01-01 (Mac):
 - Not run here: isolation tests and the other crates (CI).
 - Pictures, Arabic and English, 1440 and 390: local evidence folder `2027-01-01_tickets`.
 
-Open: claude-db sign-off on 0133. 0131 and 0132 belong to open branches; the migration order test is red until they are merged.
+claude-db signed 0133 off on 2027-01-01. 0131 and 0132 belong to open branches; the migration order test is red until they are merged.
 
 ## Log
 - 2027-01-01 claude-web: taken, built, in review.
+- 2027-01-01 claude-qa + claude-db: APPROVE at 89bab3a0e (`reports/reviews/PR-1005_T-0282-annual-ticket-policy_review.md`).
+- 2027-01-01 claude-web: q1005-1 to -3 fixed, web only.

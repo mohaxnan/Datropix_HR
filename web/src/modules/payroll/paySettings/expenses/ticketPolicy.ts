@@ -75,8 +75,16 @@ interface Change {
   untouched: (policy: TicketPolicy) => boolean;
 }
 
-async function save(client: ApiClient, base: TicketPolicy, change: Change): Promise<PolicyOutcome> {
-  let { version } = base;
+/** What the page knew when the typing began, and what it knows now: the other card may have saved and read in between. */
+export interface Known {
+  from: TicketPolicy;
+  now: TicketPolicy;
+}
+
+async function save(client: ApiClient, known: TicketPolicy, change: Change): Promise<PolicyOutcome> {
+  // Somebody else's value is already on the page: the server would take ours without a word.
+  if (!change.untouched(known) && !change.holds(known)) return { kind: 'stale', item: known };
+  let { version } = known;
   for (let again = true; ; again = false) {
     const outcome = await callApi(() => change.send(version));
     if (outcome.ok) return { kind: 'saved', item: outcome.data };
@@ -94,19 +102,19 @@ async function save(client: ApiClient, base: TicketPolicy, change: Change): Prom
 }
 
 /** Saves a draft that was checked. */
-export function savePolicy(client: ApiClient, base: TicketPolicy, draft: PolicyDraft): Promise<PolicyOutcome> {
+export function savePolicy(client: ApiClient, { from, now: known }: Known, draft: PolicyDraft): Promise<PolicyOutcome> {
   const values = { pays: draft.pays as TicketPayment, includes_family: draft.family, max_family_members: draft.family ? (count(draft.members) ?? 0) : 0 };
-  return save(client, base, {
+  return save(client, known, {
     send: (expected_version) => payrollApi.setTicketPolicy(client, { ...values, expected_version }),
     holds: (now) => changedFields(draftOf(now), draft).length === 0,
-    untouched: (now) => changedFields(draftOf(now), draftOf(base)).length === 0,
+    untouched: (now) => changedFields(draftOf(now), draftOf(from)).length === 0,
   });
 }
 
-export function saveCost(client: ApiClient, base: TicketPolicy, nationality: string, amount: number): Promise<PolicyOutcome> {
-  return save(client, base, {
+export function saveCost(client: ApiClient, { from, now: known }: Known, nationality: string, amount: number): Promise<PolicyOutcome> {
+  return save(client, known, {
     send: (expected_version) => payrollApi.setTicketCost(client, nationality, { amount, expected_version }),
     holds: (now) => costOf(now, nationality) === amount,
-    untouched: (now) => costOf(now, nationality) === costOf(base, nationality),
+    untouched: (now) => costOf(now, nationality) === costOf(from, nationality),
   });
 }

@@ -74,7 +74,7 @@ export function TicketCosts({ policy, onPolicy, onTyped }: PartProps) {
                     <tr key={nationality} data-nationality={nationality} className="border-t border-border">
                       <th scope="row" className={cn(cell, 'font-normal wrap-anywhere')}>
                         <span className="block font-medium">{nameOf(nationality)}</span>{' '}
-                        <span className="block text-muted-foreground">{n > 0 ? t('paySettings.expenses.cost.employees', { n }) : t('paySettings.expenses.cost.nobody')}</span>
+                        <span className={cn('block text-muted-foreground', n > 0 && 'whitespace-nowrap')}>{n > 0 ? t('paySettings.expenses.cost.employees', { n }) : t('paySettings.expenses.cost.nobody')}</span>
                       </th>
                       {editing === nationality ? (
                         <td className={cell} colSpan={2}>
@@ -133,7 +133,9 @@ function CostForm({ policy, onPolicy, onTyped, nationality, name, onClose, onSav
   const client = useApiClient();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
-  const saved = costOf(policy, nationality);
+  /** The policy the cost is typed over: the card above may bring a newer one meanwhile. */
+  const [from, setFrom] = useState(policy);
+  const saved = costOf(from, nationality);
   const start = saved === null ? '' : sarInputValue(saved);
   const [text, setText] = useState(start);
   const [error, setError] = useState<'required' | 'invalid' | null>(null);
@@ -161,13 +163,14 @@ function CostForm({ policy, onPolicy, onTyped, nationality, name, onClose, onSav
     }
     if (amount === saved) return onClose();
     setSaving(true);
-    const outcome = await saveCost(client, policy, nationality, amount);
+    const outcome = await saveCost(client, { from, now: policy }, nationality, amount);
     setSaving(false);
     if (outcome.kind === 'saved') {
       onPolicy(outcome.item);
       onSaved();
     } else if (outcome.kind === 'stale') {
       onPolicy(outcome.item);
+      setFrom(outcome.item);
       const now = costOf(outcome.item, nationality);
       setNotice(t('paySettings.items.save.staleOne', { value: now === null ? t('paySettings.expenses.cost.empty') : sarInputValue(now) }));
     } else if (outcome.kind === 'refused') {
@@ -185,13 +188,13 @@ function CostForm({ policy, onPolicy, onTyped, nationality, name, onClose, onSav
       }}
       className="flex flex-col gap-2"
     >
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex gap-2 max-sm:flex-col sm:items-center">
         <Input
           ref={input}
           name="amount"
           inputMode="decimal"
           dir="ltr"
-          className="w-36 max-md:h-11"
+          className="w-36 max-md:h-11 max-sm:w-full"
           aria-label={t('paySettings.expenses.cost.amountOf', { name })}
           aria-required
           aria-invalid={error ? true : undefined}
@@ -203,12 +206,14 @@ function CostForm({ policy, onPolicy, onTyped, nationality, name, onClose, onSav
             setError(null);
           }}
         />
-        <Button type="submit" size="sm" className="max-md:h-11" disabled={saving}>
-          {saving ? t('paySettings.expenses.saving') : t('paySettings.expenses.cost.save')}
-        </Button>
-        <Button type="button" size="sm" variant="outline" className="max-md:h-11" disabled={saving} onClick={onClose}>
-          {t('paySettings.cancel')}
-        </Button>
+        <div className="flex gap-2">
+          <Button type="submit" size="sm" className="max-md:h-11" disabled={saving}>
+            {saving ? t('paySettings.expenses.saving') : t('paySettings.expenses.cost.save')}
+          </Button>
+          <Button type="button" size="sm" variant="outline" className="max-md:h-11" disabled={saving} onClick={onClose}>
+            {t('paySettings.cancel')}
+          </Button>
+        </div>
       </div>
       {error ? (
         <p id={`${id}-error`} role="alert" className="text-xs font-medium text-danger-fg">

@@ -20,10 +20,11 @@ No ADR. Small choices are in the Evidence of the card.
 The audit drops values that did not change, so a changed cost did not say its nationality. Found by the test, fixed.
 
 ## Conflicts or Warnings
-0131 and 0132 belong to open branches: the migration order test is red until they are merged. claude-db has not signed 0133 yet.
+0131 and 0132 belong to open branches: the migration order test is red until they are merged. claude-db signed 0133 off (PR #1005).
 
 ## HANDOFF (mandatory — the next agent remembers nothing)
 - Current state: works on mock data and in the database tests. The policy is stored and has no effect on a run.
-- Next concrete step: review (claude-qa) and claude-db on 0133, then a run on the real server; then T-0283 on the same tab.
+- Review: approved at 89bab3a0e, rows q1005-1 to -3 fixed.
+- Next concrete step: merge main in after #999 and #1004, then a run on the real server; then T-0283 on the same tab.
 - Run / open first: `npm run dev -- --mode mock`, `/admin/settings/pay-components?tab=expenses`.
 - Traps / gotchas found: see the notebook of 2027-01-01.

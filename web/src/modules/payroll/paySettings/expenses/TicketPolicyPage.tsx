@@ -60,14 +60,16 @@ function PolicyForm({ policy, onPolicy, onTyped }: PartProps) {
   const client = useApiClient();
   const form = useRef<HTMLFormElement>(null);
   const said = useRef<HTMLDivElement>(null);
-  const base = draftOf(policy);
-  const [draft, setDraft] = useState<PolicyDraft | null>(null);
+  /** What is typed, and the policy it was typed over: the cost table may bring a newer one meanwhile. */
+  const [typed, setTyped] = useState<{ draft: PolicyDraft; from: TicketPolicy } | null>(null);
   const [errors, setErrors] = useState<DraftErrors>({});
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [notice, setNotice] = useState<{ tone: 'success' | 'warning'; text: string } | null>(null);
-  const shown = draft ?? base;
-  const dirty = draft !== null && changedFields(draft, base).length > 0;
+  const dirty = typed !== null && changedFields(typed.draft, draftOf(typed.from)).length > 0;
+  // Without a change of its own the form follows the newest policy.
+  const current = typed && (dirty || typed.from === policy) ? typed : { draft: draftOf(policy), from: policy };
+  const { draft: shown, from } = current;
 
   useEffect(() => {
     onTyped(dirty);
@@ -75,13 +77,13 @@ function PolicyForm({ policy, onPolicy, onTyped }: PartProps) {
   }, [dirty, onTyped]);
 
   function change(next: Partial<PolicyDraft>) {
-    setDraft({ ...shown, ...next });
+    setTyped({ draft: { ...shown, ...next }, from });
     setErrors((before) => Object.fromEntries(Object.entries(before).filter(([field]) => !(field in next))));
     setFailure(null);
     setNotice(null);
   }
   function reset() {
-    setDraft(null);
+    setTyped(null);
     setErrors({});
     setFailure(null);
   }
@@ -97,7 +99,7 @@ function PolicyForm({ policy, onPolicy, onTyped }: PartProps) {
     setErrors(found);
     if (Object.keys(found).length > 0) return focusOn(() => form.current?.querySelector<HTMLElement>('[aria-invalid="true"]'));
     setSaving(true);
-    const outcome = await savePolicy(client, policy, shown);
+    const outcome = await savePolicy(client, { from, now: policy }, shown);
     setSaving(false);
     if (outcome.kind === 'refused') setFailure(outcome.failure);
     else if (outcome.kind === 'saved') {
@@ -106,9 +108,9 @@ function PolicyForm({ policy, onPolicy, onTyped }: PartProps) {
       setNotice({ tone: 'success', text: t('paySettings.expenses.ticket.saved') });
       focusOn(() => said.current);
     } else if (outcome.kind === 'stale') {
-      const { draft: next, taken } = rebased(shown, base, draftOf(outcome.item));
+      const { draft: next, taken } = rebased(shown, draftOf(from), draftOf(outcome.item));
       onPolicy(outcome.item);
-      setDraft(next);
+      setTyped({ draft: next, from: outcome.item });
       setNotice({ tone: 'warning', text: t('paySettings.items.save.stale', { names: taken.map(label).join(t('paySettings.people.separator')) }) });
       focusOn(() => said.current);
     } else setNotice({ tone: 'warning', text: t(`paySettings.items.save.${outcome.kind}`) });

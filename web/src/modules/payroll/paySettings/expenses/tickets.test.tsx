@@ -31,6 +31,8 @@ const pays = () => screen.getByRole('combobox', { name: /تُدفع التذكر
 const save = () => screen.queryByRole('button', { name: 'حفظ' });
 const row = (code: string) => within(document.querySelector<HTMLElement>(`[data-nationality="${code}"]`)!);
 const pencil = (name: string) => screen.findByRole('button', { name: `تعديل تكلفة تذكرة: ${name}` });
+/** The focus on the first wrong field comes with the next frame; typing before it could end in that field. */
+const frame = () => new Promise((done) => requestAnimationFrame(done));
 const amount = () => screen.getByRole('textbox', { name: /تكلفة التذكرة بالريال/ });
 
 afterEach(() => window.history.replaceState(null, '', '/'));
@@ -91,6 +93,8 @@ describe('the policy', () => {
     expect(pays()).toHaveAccessibleDescription(/هذا الحقل مطلوب/);
     await user.type(members(), '11{Enter}');
     expect(members()).toHaveAccessibleDescription(/لا يزيد العدد على 10/);
+    await frame();
+    expect(members()).toHaveFocus();
     await user.clear(members());
     await user.type(members(), '10');
     await user.selectOptions(pays(), 'بناء على العقد');
@@ -243,6 +247,61 @@ describe('the costs', () => {
   it('a company without employees has no data', async () => {
     open({ people: [] });
     expect(await screen.findByText(/^لا توجد بيانات/)).toBeInTheDocument();
+  });
+});
+
+describe('both cards typed in', () => {
+  const inForm = (name: string) => within(screen.getByRole('checkbox', { name: 'إضافة أفراد العائلة' }).closest('form')!).getByRole('button', { name });
+  const both = async (prepare: (db: TicketsMock) => void = saved) => {
+    const api = open({ prepare });
+    await family();
+    await api.user.clear(members());
+    await api.user.type(members(), '5');
+    await api.user.click(await pencil('مصر'));
+    await api.user.clear(amount());
+    await api.user.type(amount(), '9');
+    return api;
+  };
+
+  it('a cost saved first does not hide what somebody else changed in the policy', async () => {
+    const { db, sent, user } = await both();
+    Object.assign(db.policy, { version: 5, pays: 'BY_CONTRACT' });
+    await user.type(amount(), '{Enter}');
+    expect(await screen.findByText('حُفظت تكلفة التذكرة: مصر.')).toBeInTheDocument();
+    await frame();
+    sent.length = 0;
+    await user.click(inForm('حفظ'));
+    expect(await screen.findByText(/غيّر شخص آخر هذه القيم قبلك: تُدفع التذكرة/)).toBeInTheDocument();
+    expect(sent).toEqual([]);
+    expect(db.policy.pays).toBe('BY_CONTRACT');
+    expect(pays()).toHaveValue('BY_CONTRACT');
+    expect(members()).toHaveValue('5');
+    await user.click(inForm('حفظ'));
+    await waitFor(() => expect(db.policy).toMatchObject({ pays: 'BY_CONTRACT', max_family_members: 5 }));
+  });
+
+  it('a policy saved first does not hide the same cost changed by somebody else', async () => {
+    const { db, user } = await both((before) => saved(before) && before.amounts.set('EGY', 100));
+    db.amounts.set('EGY', 700);
+    db.policy.version = 5;
+    await user.click(inForm('حفظ'));
+    expect(await screen.findByText('حُفظت إعدادات التذاكر.')).toBeInTheDocument();
+    await frame();
+    await user.type(amount(), '{Enter}');
+    expect(await screen.findByText(/وقيمته الآن: 7\.00/)).toBeInTheDocument();
+    expect(db.amounts.get('EGY')).toBe(700);
+    expect(amount()).toHaveValue('9');
+    await user.type(amount(), '{Enter}');
+    await waitFor(() => expect(db.amounts.get('EGY')).toBe(900));
+  });
+
+  it('a form put back to its old values follows the newest policy', async () => {
+    const { db, user } = await both();
+    await user.clear(members());
+    await user.type(members(), '3');
+    Object.assign(db.policy, { version: 5, max_family_members: 8 });
+    await user.type(amount(), '{Enter}');
+    await waitFor(() => expect(members()).toHaveValue('8'));
   });
 });
 
