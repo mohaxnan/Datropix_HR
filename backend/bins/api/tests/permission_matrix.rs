@@ -2054,7 +2054,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/payroll/employees/{employee_id}/pay",
             format!("/v1/payroll/employees/{employee}/pay"),
             Some(json!({
-                "code": "FOOD", "name_ar": "بدل طعام", "name_en": "Food allowance", "amount": 30000,
+                "name_ar": "بدل طعام", "name_en": "Food allowance", "amount": 30000,
                 "effective_from": "2026-12-01"
             })),
             ADMINS,
