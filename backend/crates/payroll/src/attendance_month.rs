@@ -160,6 +160,8 @@ pub(crate) struct Basis {
     /// The run was sent by the release before T-0229: its differences were taken without a recorded consent,
     /// and it is locked as it was approved.
     pub before_limits: bool,
+    /// The run was sent: its formulas are those it was calculated with (T-0280), not those in force now.
+    pub keep_rules: bool,
     /// The day on which the last day to object to a custody charge must have passed (T-0154); None = today.
     pub objections_on: Option<NaiveDate>,
 }
@@ -172,6 +174,7 @@ impl Basis {
             counted_to,
             sent_at: run.reviewed_at.filter(|_| !run.status.is_open()),
             before_limits: sent.is_some_and(|p| p.facts.deduction_limit.is_none()),
+            keep_rules: !run.status.is_open(),
             objections_on: None,
             reading: sent.map(|payslip| match &payslip.facts.attendance {
                 Some(attendance) => Reading::From(attendance.source),

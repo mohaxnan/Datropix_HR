@@ -94,6 +94,10 @@ pub struct PayslipFacts {
     /// never changes them. Not sent when there are none, and for payslips calculated before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub component_names: Vec<PayComponentName>,
+    /// Allowances whose formula could not be worked out for this person (T-0280): they are not paid here, and the run cannot be
+    /// sent (FORMULA_STOPPED). Not sent when there are none, and for payslips calculated before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub formula_stops: Vec<crate::item_rules::FormulaStop>,
     /// The wage the social insurance shares were counted on, in halalas (T-0278 S10). Read `social_insurance` of the payslip
     /// instead. Not sent for payslips calculated before, and without GOSI terms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -339,7 +343,9 @@ pub struct Payslip {
     /// ATTENDANCE_DIFFERENCE_NOT_PAID (a difference was added to this salary, but its month was not paid from
     /// the sheet, so nothing was paid or taken for it: settle it by hand),
     /// CUSTODY_CHARGE_WAITS (a charge for a custody item is not taken: the employee was not told of it, or may
-    /// still object until the day in `facts.carried_forward`; nothing is deducted before, T-0154).
+    /// still object until the day in `facts.carried_forward`; nothing is deducted before, T-0154),
+    /// FORMULA_STOPPED (the formula of an allowance cannot be worked out for this employee: `facts.formula_stops` says which
+    /// and why; the run cannot be sent, T-0280).
     pub warnings: Vec<String>,
     /// The company's names of the line codes that are this employee's own pay components or free names
     /// (the names the PDF prints). Filled when ONE payslip is read; always empty in the list of a run.
@@ -1554,6 +1560,7 @@ mod tests {
             overtime: None,
             correction: None,
             of_code: None,
+            formula: None,
         }];
         if absence > 0 {
             lines.push(PayLine {
@@ -1569,6 +1576,7 @@ mod tests {
                 overtime: None,
                 correction: None,
                 of_code: None,
+                formula: None,
             });
         }
         Payslip {
@@ -1601,6 +1609,7 @@ mod tests {
                 carried_forward: vec![],
                 sources: Vec::new(),
                 component_names: Vec::new(),
+                formula_stops: Vec::new(),
                 insurable_wage: None,
                 words: 1,
             },

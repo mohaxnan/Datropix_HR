@@ -38,6 +38,8 @@ use crate::components::{
     self, Known, READY_ALLOWANCES, allowance_key, fresh_code, hold_allowance_codes, name_problem,
 };
 use crate::entry_names::{self, EntryItem, clean, item_of, label, listed, match_key, spellings};
+use crate::item_rules;
+use crate::item_settings::refuse_in_formula;
 use crate::name_join::is_joined;
 use crate::open_differences::month_text;
 use crate::runs::{EntryKind, RunStatus, load};
@@ -76,6 +78,15 @@ impl PayItemKind {
         PayItemKind::Deduction,
     ];
 
+    /// As stored (migration 0131) and sent.
+    pub(crate) const fn as_db(self) -> &'static str {
+        match self {
+            PayItemKind::Allowance => "ALLOWANCE",
+            PayItemKind::Addition => "ADDITION",
+            PayItemKind::Deduction => "DEDUCTION",
+        }
+    }
+
     const fn entry(self) -> Option<EntryKind> {
         match self {
             PayItemKind::Allowance => None,
@@ -111,12 +122,31 @@ pub enum PayItemSection {
 }
 
 /// How the amount comes about.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum PayItemCalculation {
     /// An amount entered per employee.
     FixedAmount,
+    /// A formula works it out for everybody who has the item (T-0280, `/v1/payroll/pay-items/{kind}/{code}/setting`).
+    Formula,
+}
+
+impl PayItemCalculation {
+    pub(crate) const fn as_db(self) -> &'static str {
+        match self {
+            PayItemCalculation::FixedAmount => "FIXED_AMOUNT",
+            PayItemCalculation::Formula => "FORMULA",
+        }
+    }
+
+    pub(crate) fn from_db(value: &str) -> Option<Self> {
+        match value {
+            "FIXED_AMOUNT" => Some(PayItemCalculation::FixedAmount),
+            "FORMULA" => Some(PayItemCalculation::Formula),
+            _ => None,
+        }
+    }
 }
 
 /// An open run with an amount of the item.
@@ -146,6 +176,7 @@ pub struct PayItem {
     pub name_en: Option<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub description: Option<String>,
+    /// For the company. A pay group may have its own: see its setting.
     pub calculation: PayItemCalculation,
     /// Since when it is off. Null: in use.
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -354,7 +385,8 @@ pub async fn create(
 }
 
 /// Needs `payroll.component.manage`. 404 unknown item; 400 as [`create`]; 409 `code` CONTRACT_ITEM or NAME_JOINED,
-/// `expected_version` STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME, `stopped` [`IN_OPEN_RUN`]. Audited.
+/// `expected_version` STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME, `stopped` [`IN_OPEN_RUN`] or
+/// [`crate::item_settings::IN_FORMULA`]. Audited.
 pub async fn update(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -364,14 +396,29 @@ pub async fn update(
     patch: &PayItemPatch,
 ) -> Result<PayItem, AppError> {
     let mut tx = begin_change(module, caller).await?;
-    let before = hold(module, &mut tx, kind, code, patch.expected_version).await?;
+    let after = update_in(module, &mut tx, caller, meta, (kind, code), patch).await?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+/// [`update`] in the caller's transaction; the caller checked the permission.
+pub(crate) async fn update_in(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    (kind, code): (PayItemKind, &str),
+    patch: &PayItemPatch,
+) -> Result<PayItem, AppError> {
+    let before = hold(module, tx, kind, code, patch.expected_version).await?;
     let wanted = Wanted::of(&before, patch)?;
     if wanted.stopped && before.stopped_at.is_none() {
         refuse_in_open_run(&before)?;
+        refuse_in_formula(tx, &before, "stopped").await?;
     }
     let ready_type = before.source == PayItemSource::Ready && kind != PayItemKind::Allowance;
     let changed = match kind.entry() {
-        None => change_allowance(module, &mut tx, caller, &before, &wanted, patch).await?,
+        None => change_allowance(module, tx, caller, &before, &wanted, patch).await?,
         Some(_) if ready_type => {
             if patch.name_ar.is_some() || patch.name_en.is_some() {
                 return Err(invalid("name_ar", "NOT_ALLOWED"));
@@ -379,26 +426,26 @@ pub async fn update(
             if patch.legal_basis.is_some() || patch.legal_basis_note.is_some() {
                 return Err(invalid("legal_basis", "NOT_ALLOWED"));
             }
-            change_ready_type(&mut tx, caller, &before, &wanted).await?
+            change_ready_type(tx, caller, &before, &wanted).await?
         }
-        Some(_) => change_name(&mut tx, &before, &wanted, patch).await?,
+        Some(_) => change_name(tx, &before, &wanted, patch).await?,
     };
     if !changed {
         return Ok(before);
     }
-    let after = item(module, &mut tx, kind, code).await?;
+    let after = item(module, tx, kind, code).await?;
     let (old, mut new) = (shown(&before), shown(&after));
     if before.legal_basis_note != after.legal_basis_note {
         new["legal_basis_note_changed"] = json!(true);
     }
     let event = (PAY_ITEM_UPDATED, Some(old), Some(new));
-    record(&mut tx, caller, meta, &after, event).await?;
-    tx.commit().await?;
+    record(tx, caller, meta, &after, event).await?;
     Ok(after)
 }
 
 /// Needs `payroll.component.manage`. Deletes an item nobody ever used. 404 unknown item; 409 `code` CONTRACT_ITEM,
-/// READY_ITEM, NAME_JOINED or ITEM_USED (switch it off instead), `expected_version` STALE_VERSION. Audited.
+/// READY_ITEM, NAME_JOINED, ITEM_USED (switch it off instead) or [`crate::item_settings::IN_FORMULA`], `expected_version`
+/// STALE_VERSION. Audited.
 pub async fn delete(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -421,6 +468,7 @@ pub async fn delete(
     if before.use_count > 0 || on_payslips {
         return Err(used());
     }
+    refuse_in_formula(&mut tx, &before, "code").await?;
     let id = id_of(&mut tx, &before).await?;
     let query = match kind {
         PayItemKind::Allowance => {
@@ -815,7 +863,7 @@ async fn id_of(tx: &mut TenantTx, item: &PayItem) -> Result<Uuid, AppError> {
 
 // --- reading -------------------------------------------------------------------------------------
 
-async fn item(
+pub(crate) async fn item(
     module: &Payroll,
     tx: &mut TenantTx,
     kind: PayItemKind,
@@ -839,7 +887,7 @@ pub(crate) async fn in_use(module: &Payroll, tx: &mut TenantTx) -> Result<Vec<Pa
     Ok(items)
 }
 
-async fn items_of(
+pub(crate) async fn items_of(
     module: &Payroll,
     tx: &mut TenantTx,
     kind: PayItemKind,
@@ -959,6 +1007,13 @@ async fn allowances(tx: &mut TenantTx, today: NaiveDate) -> Result<Vec<PayItem>,
         own.into_iter()
             .map(|row| to_item(row, PayItemSource::Company)),
     );
+    // A ready allowance nobody touched has no row, and may have a formula.
+    let formulas = item_rules::in_force(&item_rules::stated(tx).await?, None);
+    for item in &mut items {
+        if formulas.contains_key(&item.code) {
+            item.calculation = PayItemCalculation::Formula;
+        }
+    }
     Ok(items)
 }
 

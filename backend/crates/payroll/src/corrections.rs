@@ -1117,6 +1117,12 @@ async fn build(
                 "This employee no longer belongs to the legal entity of this run in that month. Start from what was paid.",
             )
         })?;
+        if !person.facts.formula_stops.is_empty() {
+            return Err(draft_conflict(
+                crate::item_rules::FORMULA_STOPPED,
+                "The formula of an allowance cannot be worked out for that month with the data of today. Repair the data, or start from what was paid.",
+            ));
+        }
         late_minutes_changed = person.facts.late_minutes != payslip.facts.late_minutes;
         let mut month = person.month.ok_or_else(|| {
             draft_conflict(

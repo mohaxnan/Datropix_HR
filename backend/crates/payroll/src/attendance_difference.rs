@@ -312,6 +312,7 @@ impl Taken {
             housing: 0,
             other: rates.monthly_wage - rates.monthly_basic,
             recurring: Vec::new(),
+            by_formula: BTreeMap::new(),
             weekly_hours: rates.weekly_hours,
             work_days_per_week: rates.work_days_per_week,
             absent_days: self.absent,

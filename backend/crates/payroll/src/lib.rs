@@ -25,6 +25,8 @@
 //! - [`columns`] — one column per named item of a run, adding up to its totals (T-0180);
 //! - [`payslips`] — payslips, run totals and the comparison with the previous month; the
 //!   employee's own payslips of LOCKED runs (T-0126) and the PDF download (HR: any payslip);
+//! - [`item_settings`] — what the company or one pay group sets for a pay item: switch, way of working out, formula (T-0280);
+//! - [`item_rules`] — the formulas a run is calculated with, and what they give for one person (T-0280);
 //! - `inputs` — is a calculated run still what loans, contracts, leave and punches say (T-0217);
 //! - `legal_limits` — hints where a deduction by hand is above a special limit of the law (T-0170);
 //! - [`corrections`] — the correction of one locked payslip: paid, right, difference; paid by the next
@@ -84,6 +86,8 @@ pub mod group_rights;
 pub mod history;
 pub mod holds;
 mod inputs;
+pub mod item_rules;
+pub mod item_settings;
 mod legal_limits;
 pub mod month;
 pub mod month_order;

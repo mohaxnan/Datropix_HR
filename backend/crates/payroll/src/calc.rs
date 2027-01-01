@@ -28,6 +28,8 @@
 //! - GOSI: contribution wage = basic + housing, bounded by the regime's minimum / maximum, pro rata
 //!   for a part month; employee share deducted, employer share reported (not paid to the employee).
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use tenancy::settings::OvertimeDayRule;
 use uuid::Uuid;
@@ -337,6 +339,10 @@ pub struct PayLine {
     /// (T-0278 S7). That line and this one together are what is paid of it. Not sent for any other line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub of_code: Option<String>,
+    /// Only with an allowance that a formula works out (T-0280): the rule and the values of this person when the run was
+    /// calculated. Not sent for any other line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formula: Option<crate::item_rules::LineFormula>,
 }
 
 impl PayLine {
@@ -403,8 +409,11 @@ pub struct EmployeeMonth {
     pub basic: i64,
     pub housing: i64,
     pub other: i64,
-    /// (code, monthly amount) of the recurring components valid in the month.
+    /// (code, monthly amount) of the recurring components valid in the month. Of one in `by_formula`: what its formula
+    /// gives for a full month, so that the full wage is the wage he really has.
     pub recurring: Vec<(String, i64)>,
+    /// The components of `recurring` that a formula works out (T-0280): what each pays this month.
+    pub by_formula: BTreeMap<String, ByFormula>,
     pub weekly_hours: i64,
     pub work_days_per_week: i64,
     /// Whole days; see `days_x100`.
@@ -438,6 +447,15 @@ pub struct EmployeeMonth {
     pub minutes: AttendanceMinutes,
     /// The day rules of the run (T-0251 S1).
     pub rules: DayRules,
+}
+
+/// What a formula gives for an allowance of one person in the month (T-0280, [`crate::item_rules`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ByFormula {
+    /// The amount, rounded once, with the rule in words.
+    Pays(i64, crate::item_rules::LineFormula),
+    /// It cannot be worked out: no line, and the run cannot be sent.
+    Stopped,
 }
 
 /// Early-leave and short minutes to deduct at the minute wage; 0 unless the company chose it.
@@ -637,6 +655,7 @@ pub(crate) fn line(code: &str, kind: LineKind, amount: i64) -> PayLine {
         overtime: None,
         correction: None,
         of_code: None,
+        formula: None,
     }
 }
 
@@ -875,6 +894,12 @@ impl EmployeeMonth {
         })
     }
 
+    /// (days paid, of how many): what a fixed component of this month is multiplied by and divided by.
+    pub(crate) fn paid_share(&self) -> (i64, i64) {
+        let part = self.paid_part();
+        (part.paid, part.whole)
+    }
+
     fn paid_part(&self) -> PaidPart {
         PaidPart::of(
             self.rules,
@@ -905,6 +930,21 @@ impl EmployeeMonth {
         let recurring = self.recurring.iter().map(|(c, a)| (c.as_str(), *a));
         let (mut lines, mut differences) = (Vec::new(), Vec::new());
         for (code, amount) in fixed.into_iter().chain(recurring) {
+            match self.by_formula.get(code) {
+                // The formula says itself what a month worked in part pays.
+                Some(ByFormula::Pays(amount, rule)) => {
+                    if *amount > 0 {
+                        let (kind, days) = (LineKind::Earning, part.paid_days);
+                        lines.push(PayLine {
+                            formula: Some(rule.clone()),
+                            ..counted(code, kind, *amount, days, LineUnit::Days)
+                        });
+                    }
+                    continue;
+                }
+                Some(ByFormula::Stopped) => continue,
+                None => {}
+            }
             let paid = of(amount, part.paid);
             let difference = if own_lines {
                 of(amount, part.shown) - paid
@@ -1180,6 +1220,7 @@ pub(crate) fn joiner_lines(joiner_difference: JoinerDifference) -> Vec<PayLine> 
         housing: 250_000,
         other: 0,
         recurring: vec![("TRANSPORT".to_owned(), 60_000)],
+        by_formula: Default::default(),
         weekly_hours: 48,
         work_days_per_week: 6,
         absent_days: 0,
@@ -1219,6 +1260,7 @@ mod tests {
             housing: 250_000,
             other: 50_000,
             recurring: vec![],
+            by_formula: Default::default(),
             weekly_hours: 48,
             work_days_per_week: 6,
             absent_days: 0,
