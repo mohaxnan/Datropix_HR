@@ -51,7 +51,12 @@ export interface Outcome {
   label: string;
   result: 'done' | 'refused' | 'unknown' | 'untried';
   why?: string;
+  /** Of several exemptions of his some ended, and one still stands. */
+  some?: boolean;
 }
+
+/** Why it stopped at a person; `some`: a part of what was asked for him is saved. */
+type Stopped = ApiFailure & { some?: boolean };
 
 const WORDED: readonly string[] = ['PAST_DATE', 'PAYROLL_LOCKED', 'SHEET_CONFIRMED'];
 
@@ -68,7 +73,7 @@ function reasonOf(failure: ApiFailure): string {
  */
 export async function runEach<T extends { id: string; label: string }>(
   people: readonly T[],
-  send: (one: T) => Promise<ApiFailure | null>,
+  send: (one: T) => Promise<Stopped | null>,
   isDone: (one: T) => Promise<boolean | null>,
   onProgress: (at: number) => void,
 ): Promise<Outcome[]> {
@@ -82,7 +87,7 @@ export async function runEach<T extends { id: string; label: string }>(
       continue;
     }
     if (!isUnsure(failure)) {
-      all.push({ id, label, result: 'refused', why: reasonOf(failure) });
+      all.push({ id, label, result: 'refused', why: reasonOf(failure), some: failure.some });
       continue;
     }
     const done = await isDone(one);
@@ -90,7 +95,7 @@ export async function runEach<T extends { id: string; label: string }>(
       all.push({ id, label, result: 'done' });
       continue;
     }
-    all.push({ id, label, result: done === null ? 'unknown' : 'untried' });
+    all.push({ id, label, result: done === null ? 'unknown' : 'untried', some: failure.some });
     all.push(...people.slice(index + 1).map((rest) => ({ id: rest.id, label: rest.label, result: 'untried' as const })));
     break;
   }
@@ -122,18 +127,20 @@ export async function isExempted(client: ApiClient, employeeId: string, details:
 /**
  * From today on he is judged again: every exemption of his that is listed ends, for one that is left would keep him exempt.
  * His earlier days stay: a rule ends yesterday, and only one that has not begun before today is deleted. `again`: he was
- * tried before, so only what still stands is sent.
+ * tried before, so only what still stands is sent. The oldest first: it is the one that a locked month refuses, and then the
+ * later ones stay too (q1026-10).
  */
-export async function endExemptions(client: ApiClient, employeeId: string, rules: readonly EmployeeRule[], today: string, again: boolean): Promise<ApiFailure | null> {
-  let left = rules;
+export async function endExemptions(client: ApiClient, employeeId: string, rules: readonly EmployeeRule[], today: string, again: boolean): Promise<Stopped | null> {
+  let left = [...rules].sort((a, b) => a.effective_from.localeCompare(b.effective_from));
   if (again) {
     const now = await rulesOf(client, employeeId);
     if (!now.ok) return now.failure;
-    left = rules.filter(({ id }) => now.data.items.some((one) => one.id === id && isCurrent(one, today)));
+    left = left.filter(({ id }) => now.data.items.some((one) => one.id === id && isCurrent(one, today)));
   }
-  for (const rule of left) {
+  const before = rules.length - left.length;
+  for (const [index, rule] of left.entries()) {
     const failure = await endOne(client, rule, today);
-    if (failure) return failure;
+    if (failure) return { ...failure, some: before + index > 0 };
   }
   return null;
 }
