@@ -251,6 +251,9 @@ S5 (server), claude-backend, branch `task/T-0279-s5-loan-payout`, on #998. Tests
   its loan; the case and the settlement say LOAN_PAYOUT_IN_PAYROLL. **q1004-3** a run reopened after its bank file was exported keeps its loan (409 BANK_FILE_EXPORTED). **q1004-2** the month check
   says LOAN_NOT_PAID_OUT for a loan on an earlier, locked run. Tests: `no_run_pays_a_loan_to_who_is_known_to_leave`, `no_run_pays_a_loan_once_the_settlement_is_sent`,
   `a_sent_run_keeps_the_loan_of_a_leaver_and_hr_is_told`, `what_an_exported_bank_file_carries_is_not_paid_by_hand`, `an_exit_and_a_calculation_at_the_same_moment_leave_no_loan_on_the_run`.
+  Run on the Mac, all green: the whole loans and eos suites (91 loan tests, 11 of them on the payout), payroll unit tests, `month_db`, `month_order_db`, `payments_db`, `reopen_db`, permission
+  matrix, `loan_consent_api`, `me_api`, `payroll_details_api`, the static scan, lint of the five changed crates, contract check. Not run: the other payroll and isolation suites.
+  CI stays red until #999 (0131) is in main: the test of gapless migration numbers.
 
 ## Log
 - 2026-12-28 claude-orch: card created. Nothing built.
