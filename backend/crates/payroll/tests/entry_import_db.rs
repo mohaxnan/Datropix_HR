@@ -529,6 +529,64 @@ async fn a_file_with_a_joined_name_finds_the_name_that_stayed() {
     w.db.drop_database().await;
 }
 
+/// The company's own name that is also the name of a ready type: the file finds the company's, and once that is
+/// stopped the row is refused. It never becomes the ready type.
+#[tokio::test]
+async fn the_own_name_in_a_file_comes_before_the_ready_type() {
+    const OWN: &str = "خصم آخر";
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let code: String = sqlx::query_scalar(
+        "INSERT INTO payroll_entry_names (tenant_id, kind, name_ar, match_key) VALUES ($1, 'DEDUCTION', $2, $3) \
+         RETURNING code",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(OWN)
+    .bind(payroll::entry_names::match_key(OWN))
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let upload = file(&[
+        ["E001", "خصم", OWN, "150", "", NOTE],
+        ["E002", "خصم", "حسم آخر", "20", "", NOTE],
+    ]);
+    let shown = check(&w, &upload).await;
+    assert_eq!(statuses(&shown), [Ready, Ready]);
+    assert!(!shown.rows[0].new_name);
+    assert_eq!(shown.rows[0].name_ar, OWN);
+    save(&w, &upload, &shown.check.unwrap()).await.unwrap();
+    let codes: Vec<String> = entries(&w).await.into_iter().map(|e| e.code).collect();
+    assert_eq!(codes, [code.as_str(), "OTHER_DEDUCTION"]);
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE payroll_entry_names SET stopped_at = now() WHERE code = $1")
+        .bind(&code)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let again = file(&[
+        ["0003", "خصم", OWN, "30", "", NOTE],
+        ["0003", "خصم", "حسم آخر", "40", "", NOTE],
+    ]);
+    let shown = check(&w, &again).await;
+    assert_eq!(statuses(&shown), [Refused, Ready]);
+    assert_eq!(
+        (
+            shown.rows[0].problems[0].field.as_str(),
+            shown.rows[0].problems[0].code.as_str()
+        ),
+        ("name", "NAME_STOPPED")
+    );
+    save(&w, &again, &shown.check.unwrap()).await.unwrap();
+    let stored = entries(&w).await;
+    assert_eq!(stored.len(), 3);
+    assert_eq!(stored.iter().filter(|e| e.code == code).count(), 1);
+    w.db.drop_database().await;
+}
+
 /// Between the check and the confirmation something changed: nothing is saved, and it says so.
 #[tokio::test]
 async fn only_what_was_shown_is_saved() {

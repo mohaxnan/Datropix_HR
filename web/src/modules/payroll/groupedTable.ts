@@ -50,10 +50,16 @@ export const isAllowance = ({ code }: Pick<RunItem, 'code'>): boolean => !SALARY
 const LOANS: ReadonlySet<string> = new Set(['LOAN_INSTALLMENT', 'SALARY_ADVANCE', 'ADVANCE_RECOVERY']);
 const INSURANCE = 'GOSI_EMPLOYEE';
 
-const PAY_INFO: readonly ExtraColumn[] = ['payment'];
+const PAY_INFO: readonly ExtraColumn[] = ['bank', 'account', 'payment'];
+/** What stands beside the two shares of the social insurance. The establishment is a fact of the employee in the old look. */
+const OF_INSURANCE: readonly ExtraColumn[] = ['employer', 'insurableWage', 'insuranceTotal', 'establishment'];
+export const isPayInfo = (id: ExtraColumn): boolean => PAY_INFO.includes(id);
+/** In the new look the days paid stand in the salary group, and everything about the insurance in its own. */
+export const inBandOf = (band: Band, ids: readonly ExtraColumn[]): ExtraColumn[] =>
+  band === 'salary' ? ids.filter((id) => id === 'workDays') : band === 'insurance' ? OF_INSURANCE.filter((id) => ids.includes(id)) : [];
 const EXTRA_BAND: readonly ExtraColumn[] = ['diff', 'payslip'];
 const SUMMARY: readonly ExtraColumn[] = ['gross', 'cost'];
-const APART: readonly ExtraColumn[] = [...PAY_INFO, ...EXTRA_BAND, ...SUMMARY, 'employer'];
+const APART: readonly ExtraColumn[] = [...PAY_INFO, ...EXTRA_BAND, ...SUMMARY, ...OF_INSURANCE.filter((id) => !isFactColumn(id))];
 
 /**
  * The bands with their columns, in the order they stand: each band of money ends with its total, and the net stands in
@@ -84,18 +90,18 @@ export function groupedColumns(
           { band: 'deductions', columns: [...keys(deductions), 'deductionTotal'] },
         ]
       : [
-          { band: 'salary', columns: [...has('workDays'), ...keys(split.fixedPay.filter((item) => !isAllowance(item)))] },
+          { band: 'salary', columns: [...inBandOf('salary', added), ...keys(split.fixedPay.filter((item) => !isAllowance(item)))] },
           { band: 'allowances', columns: [...keys(split.fixedPay.filter(isAllowance)), 'allowanceTotal'] },
           { band: 'additions', columns: [...keys(split.additions), 'additionTotal'] },
           { band: 'deductions', columns: [...keys(deductions.filter((item) => !isLoan(item) && item.code !== INSURANCE)), 'deductionTotal'] },
           { band: 'loans', columns: keys(deductions.filter(isLoan)) },
-          { band: 'insurance', columns: [...keys(deductions.filter(({ code }) => code === INSURANCE)), ...has('employer')] },
+          { band: 'insurance', columns: [...keys(deductions.filter(({ code }) => code === INSURANCE)), ...inBandOf('insurance', added)] },
         ];
   const bands: BandColumns[] = [
-    { band: 'facts', columns: added.filter((id) => !APART.includes(id) && !(apart && id === 'workDays')) },
+    { band: 'facts', columns: added.filter((id) => !APART.includes(id) && !(apart && (id === 'workDays' || id === 'establishment'))) },
     ...money,
     { band: 'payInfo', columns: added.filter((id) => PAY_INFO.includes(id)) },
-    { band: 'extra', columns: [...(apart ? [] : has('employer')), ...added.filter((id) => EXTRA_BAND.includes(id))] },
+    { band: 'extra', columns: [...(apart ? [] : OF_INSURANCE.filter((id) => APART.includes(id) && added.includes(id))), ...added.filter((id) => EXTRA_BAND.includes(id))] },
     // Without the server's groups the gross ends the earnings already.
     { band: 'payment', columns: [...(split ? has('gross') : []), 'net', ...has('cost')] },
   ];
@@ -104,11 +110,11 @@ export function groupedColumns(
 
 /**
  * What can stand beside the items in the grouped table of this run: the facts the server sends about the people, the
- * payslip, the gross and the cost (`split`: the server's groups are there), and the difference from last month, unless the run is known to have no month to
+ * payslip, the social insurance of a run that has any, the gross and the cost (`split`: the server's groups are there), and the difference from last month, unless the run is known to have no month to
  * compare with. `previous` null = not known yet (loading or failed): the place stays, so nothing jumps.
  */
-export function extraOffered(facts: readonly RowFact[], previous: boolean | null, split = true): ExtraColumn[] {
-  return EXTRA_COLUMNS.filter((id) => (isFactColumn(id) ? facts.includes(id) : id === 'diff' ? previous !== false : id === 'payslip' || split));
+export function extraOffered(facts: readonly RowFact[], previous: boolean | null, split = true, insured = false): ExtraColumn[] {
+  return EXTRA_COLUMNS.filter((id) => (id === 'insurableWage' || id === 'insuranceTotal' ? insured : isFactColumn(id) ? facts.includes(id) : id === 'diff' ? previous !== false : id === 'payslip' || split));
 }
 
 /**
@@ -124,7 +130,10 @@ export function rowGroupTotals(columns: Pick<RunColumns, 'rows'> | null | undefi
   return new Map((columns?.rows ?? []).map((row) => [row.employee_id, row.totals]));
 }
 
-const GROUP_OF: Readonly<Record<Exclude<TotalColumn, 'allowanceTotal' | 'cost'>, keyof RunGroupTotals>> = {
+type OfPayslip = 'insurableWage' | 'insuranceTotal';
+export const isOfPayslip = (id: TotalColumn): id is OfPayslip => id === 'insurableWage' || id === 'insuranceTotal';
+
+const GROUP_OF: Readonly<Record<Exclude<TotalColumn, 'allowanceTotal' | 'cost' | OfPayslip>, keyof RunGroupTotals>> = {
   fixedPay: 'fixed_pay',
   additionTotal: 'additions',
   gross: 'gross',
@@ -134,11 +143,12 @@ const GROUP_OF: Readonly<Record<Exclude<TotalColumn, 'allowanceTotal' | 'cost'>,
 
 /**
  * The amount of a total column by the server's sums (of the run, or of one payslip). `lines` = the items those sums are
- * made of; without them the allowances are not known.
+ * made of: an older server does not send the allowances, which follow from them.
  */
-export function groupTotal(id: TotalColumn, totals: RunGroupTotals, lines?: ReadonlyArray<Pick<PayLine, 'code' | 'kind' | 'amount'>>): number | undefined {
-  if (id === 'cost') return totals.net + totals.employer;
+export function groupTotal(id: Exclude<TotalColumn, OfPayslip>, totals: RunGroupTotals, lines?: ReadonlyArray<Pick<PayLine, 'code' | 'kind' | 'amount'>>): number | undefined {
+  if (id === 'cost') return totals.cost ?? totals.net + totals.employer;
   if (id !== 'allowanceTotal') return totals[GROUP_OF[id]];
+  if (totals.allowances !== undefined) return totals.allowances;
   if (!lines || (lines.length === 0 && totals.fixed_pay !== 0)) return undefined;
   return lines.filter((line) => line.kind === 'EARNING' && !isAllowance(line)).reduce((left, line) => left - line.amount, totals.fixed_pay);
 }
@@ -148,13 +158,16 @@ export const isWithheld = ({ lines, gross_amount: gross }: Pick<Payslip, 'lines'
 
 /**
  * The amount of a total column for one payslip, in halalas: the server's group sums when they came, else the payslip's
- * own gross and deductions; the others are unknown without the groups.
+ * own gross and deductions; the others are unknown without the groups. Somebody without social insurance has no insurable
+ * wage, and shares of nothing.
  */
 export function totalAmount(
   id: TotalColumn,
-  payslip: Pick<Payslip, 'gross_amount' | 'deduction_amount' | 'lines'>,
+  payslip: Pick<Payslip, 'gross_amount' | 'deduction_amount' | 'lines' | 'social_insurance'>,
   groups: RunGroupTotals | undefined,
 ): number | undefined {
+  if (id === 'insurableWage') return payslip.social_insurance?.insurable_wage ?? undefined;
+  if (id === 'insuranceTotal') return payslip.social_insurance?.total ?? 0;
   if (groups) return groupTotal(id, groups, payslip.lines);
   if (id === 'gross') return payslip.gross_amount;
   return id === 'deductionTotal' ? payslip.deduction_amount : undefined;

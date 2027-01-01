@@ -1,7 +1,6 @@
 import { todayCivilDate } from '@datropix/date-utils';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
-import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
@@ -15,9 +14,8 @@ import { PayrollRunPage } from '../PayrollRunPage';
 import { ENTRY_TYPES, type RunItem, formatSar } from '../payrollModel';
 import type { RunColumn } from '../payrollTypes';
 import { DEFAULT_VIEW, loadView, viewKey } from '../tableView';
-import { type CompanyItem, allItems } from './allItems';
+import { allItems } from './allItems';
 import { customise, exportTable, saveView, toggleColumns } from './runPageTestKit';
-import { useKeptPlace } from './useKeptPlace';
 import { WindowedRows } from './WindowedRows';
 
 // Every pay item of the company is a column of the run, 0.00 where nobody has it (T-0278 S8).
@@ -30,7 +28,6 @@ vi.mock('@/modules/auth/session', async (original) => ({
 
 const READ = [PERMISSION.employeeRead, PERMISSION.payrollRunRead];
 const HR = grantedPermissions([...READ, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts, PERMISSION.payrollRunExport]);
-const EDITOR = grantedPermissions([...READ, PERMISSION.payrollRunEditAmounts]);
 const READER = grantedPermissions(READ);
 const TABLE = { name: /^(رواتب الموظفين في هذا المسير|Employee pay in this run)/ };
 const OLD_LOOK = { name: 'جدول الرواتب الجديد' };
@@ -118,14 +115,14 @@ describe('every item is a column', () => {
     const { user } = api.show();
     await table();
     await ready();
-    await toggleColumns(user, 'الراتب الإجمالي', 'التكلفة على المنشأة');
-    expect(groups()['ملخص الرواتب']).toEqual(['الراتب الإجمالي', 'الراتب الصافي', 'التكلفة على المنشأة']);
+    await toggleColumns(user, 'الراتب الإجمالي', 'التكلفة');
+    expect(groups()['ملخص الرواتب']).toEqual(['الراتب الإجمالي', 'الراتب الصافي', 'التكلفة']);
     const at = columnOf('عمولة');
     const rows = within(screen.getByRole('table', TABLE)).getAllByRole('row').slice(2);
     expect(rows).toHaveLength(api.slips().length + 1);
     rows.forEach((row) => expect(row.children[at]).toHaveTextContent('0.00'));
     const { totals } = runColumnsOf(api.db, api.run.id, api.slips());
-    expect(rows.at(-1)!.children[columnOf('التكلفة على المنشأة')]).toHaveTextContent(formatSar(totals.net + totals.employer));
+    expect(rows.at(-1)!.children[columnOf('التكلفة')]).toHaveTextContent(formatSar(totals.net + totals.employer));
     // Every row has one cell per head.
     expect(new Set(rows.map((row) => row.children.length))).toEqual(new Set([Object.values(groups()).flat().length]));
   });
@@ -142,7 +139,9 @@ describe('every item is a column', () => {
     await ready();
     const row = document.querySelector(`tr[data-employee="${api.slips()[0]!.employee_id}"]`)!;
     expect(row.children[columnOf('عمولة')]).not.toHaveTextContent('0.00');
-    expect(row.children[columnOf('إجمالي البدلات')]).toHaveTextContent('—');
+    // The total is the server's own, so it is known without them.
+    const { rows } = runColumnsOf(api.db, api.run.id, api.slips());
+    expect(row.children[columnOf('إجمالي البدلات')]).toHaveTextContent(formatSar(rows[0]!.totals.allowances));
     first.unmount();
 
     const broken = setup(() => [http.get('*/v1/payroll/runs/:runId/columns', () => HttpResponse.error())]);
@@ -152,18 +151,19 @@ describe('every item is a column', () => {
     expect(await screen.findByText(/^تعذّر تحميل أعمدة المسير\. ينقص الجدول الأعمدة التي لا مبلغ لها، وبعض المجموعات، وإجماليات/)).toBeInTheDocument();
     // Nothing is claimed about items that are not in the payslips.
     expect(columnOf('عمولة')).toBe(-1);
-    expect(columnOf('التكلفة على المنشأة')).toBe(-1);
+    expect(columnOf('التكلفة')).toBe(-1);
   });
 
   it('two items with one name stay two columns, each in its group', () => {
     const none: GroupedItems = { earnings: [], deductions: [], split: { fixedPay: [], additions: [] } } as unknown as GroupedItems;
-    const names: CompanyItem[] = [
-      { code: 'NAME_1', kind: 'DEDUCTION', name_ar: 'قسط', name_en: null },
-      { code: 'NAME_2', kind: 'DEDUCTION', name_ar: 'قسط', name_en: null },
-    ] as CompanyItem[];
+    const names = ['NAME_1', 'NAME_2'].map((code) => ({ code, kind: 'DEDUCTION', group: 'DEDUCTION', name_ar: 'قسط', name_en: 'قسط', amount: 0, employee_count: 0 })) as RunColumn[];
     const codes = allItems(none, [], names, 'new').deductions.map(({ code }) => code);
     expect(codes.filter((code) => code.startsWith('NAME_'))).toEqual(['NAME_1', 'NAME_2']);
     expect(new Set(codes).size).toBe(codes.length);
+    // A ready type the company turned off is not among them, so it has no column; what the system writes itself has.
+    expect(codes).not.toContain('TRAFFIC_FINE');
+    expect(codes).toEqual(expect.arrayContaining(['ABSENCE', 'ADVANCE_RECOVERY', 'GOSI_EMPLOYEE']));
+    expect(allItems(none, [], undefined, 'new').deductions.map(({ code }) => code)).toContain('TRAFFIC_FINE');
   });
 
   it('a stopped name with an amount is a column; an own allowance takes the place of the usual one', () => {
@@ -173,7 +173,7 @@ describe('every item is a column', () => {
       split: { fixedPay: [{ code: 'BASIC', kind: 'EARNING' }, { code: 'MOVE', kind: 'EARNING' }], additions: [] },
     } as unknown as GroupedItems;
     const printed = [{ code: 'MOVE', kind: 'EARNING', name_ar: 'بدل النقل', name_en: 'Transport allowance' }] as RunColumn[];
-    const all = allItems(found, printed, [], 'old');
+    const all = allItems(found, printed, undefined, 'old');
     expect(all.deductions.map(({ code }) => code)).toContain('NAME_OLD');
     const fixed = all.split!.fixedPay.map(({ code }) => code);
     expect(fixed).toContain('MOVE');
@@ -181,14 +181,18 @@ describe('every item is a column', () => {
     expect(fixed).toEqual(expect.arrayContaining(['BASIC', 'HOUSING', 'PHONE', 'OTHER']));
     // Without the server's groups nothing is added.
     const plain = { ...found, split: null } as GroupedItems;
-    expect(allItems(plain, printed, [], 'old')).toBe(plain);
+    expect(allItems(plain, printed, undefined, 'old')).toBe(plain);
   });
 });
 
 describe('one kind and code has one column, where the server put it', () => {
   const EARNINGS = [...ENTRY_TYPES.ADDITION, 'BASIC', 'HOUSING', 'TRANSPORT', 'PHONE', 'OTHER', 'OVERTIME', 'WORK_DAYS_ADDED', 'NAME_1', 'MOVE'];
   const DEDUCTIONS = [...ENTRY_TYPES.DEDUCTION, 'ABSENCE', 'GOSI_EMPLOYEE', 'LOAN_INSTALLMENT', 'NAME_1', 'BONUS', 'HOUSING'];
-  const company = [{ code: 'NAME_1', kind: 'ADDITION', name_ar: 'اسم', name_en: null }, { code: 'NAME_1', kind: 'DEDUCTION', name_ar: 'اسم', name_en: null }] as unknown as CompanyItem[];
+  /** What nobody has, as the server lists it: without the item that is in the run. */
+  const nobodyHas = (inRun: RunItem) =>
+    [...ENTRY_TYPES.ADDITION.map((code) => ['ADDITION', code]), ['ADDITION', 'NAME_1'], ...ENTRY_TYPES.DEDUCTION.map((code) => ['DEDUCTION', code]), ['DEDUCTION', 'NAME_1']]
+      .map(([group, code]) => ({ code, group, kind: group === 'DEDUCTION' ? 'DEDUCTION' : 'EARNING', name_ar: 'اسم', name_en: 'Name' }) as RunColumn)
+      .filter((one) => one.code !== inRun.code || one.kind !== inRun.kind);
 
   it.each([
     ...EARNINGS.flatMap((code) => [[code, 'FIXED_PAY'], [code, 'ADDITION']]),
@@ -199,7 +203,7 @@ describe('one kind and code has one column, where the server put it', () => {
     const found = { earnings: item.kind === 'EARNING' ? [item] : [], deductions: at('DEDUCTION'), split: { fixedPay: at('FIXED_PAY'), additions: at('ADDITION') } } as GroupedItems;
     const printed = [{ ...item, group, name_ar: 'اسم', name_en: 'Name' }] as unknown as RunColumn[];
     for (const design of ['new', 'old'] as const) {
-      const all = allItems(found, printed, company, design);
+      const all = allItems(found, printed, nobodyHas(item), design);
       const keys = (items: readonly RunItem[]) => items.map((one) => `${one.kind}:${one.code}`);
       const everywhere = [...keys(all.split!.fixedPay), ...keys(all.split!.additions), ...keys(all.deductions)];
       expect(new Set(everywhere).size).toBe(everywhere.length);
@@ -260,10 +264,8 @@ describe('working in the columns', () => {
     await table();
     await waitFor(() => expect(columnOf('عمولة')).toBeGreaterThan(0));
     expect(document.querySelector('[data-add]')).toBeNull();
-    // The names of the company are not for this reader: the drawer says that there may be more.
-    expect(columnOf('حافز المبيعات')).toBe(-1);
-    const drawer = await customise(first.user);
-    expect(drawer.getByText(/^قد تكون لدى المنشأة بنود أخرى/)).toBeInTheDocument();
+    // The server lists the company's items for every reader of the run.
+    expect(columnOf('حافز المبيعات')).toBeGreaterThan(0);
     first.unmount();
 
     api.run.status = 'APPROVED';
@@ -271,26 +273,6 @@ describe('working in the columns', () => {
     await table();
     await ready();
     expect(document.querySelector('[data-add]')).toBeNull();
-  });
-
-  it('who may add amounts gets the names offered to him', async () => {
-    const { user } = setup().show(EDITOR);
-    await table();
-    await ready();
-    const drawer = await customise(user);
-    expect(drawer.queryByText(/^قد تكون لدى المنشأة بنود أخرى/)).toBeNull();
-  });
-
-  it('the company\'s names could not be read: it is said, the rest stays, and a second try brings them', async () => {
-    let broken = true;
-    const { user } = setup(() => [http.get('*/v1/payroll/company-entry-names', () => (broken ? HttpResponse.error() : undefined))]).show();
-    await table();
-    const line = await screen.findByText(/^تعذّر تحميل أسماء البنود التي أضافتها المنشأة/);
-    expect(columnOf('عمولة')).toBeGreaterThan(0);
-    broken = false;
-    await user.click(within(line.closest('[role]') ?? line.parentElement!).getByRole('button'));
-    await ready();
-    expect(screen.queryByText(/^تعذّر تحميل أسماء البنود التي أضافتها المنشأة/)).toBeNull();
   });
 
   it('sorting: who has nothing of an item is 0.00, below zero and above it; an unknown amount is last both ways', async () => {
@@ -324,22 +306,6 @@ describe('working in the columns', () => {
     expect(down.slice(-2)).toEqual([2, 0]);
   });
 
-  it('a slow answer with the names of the company holds nothing back; its columns come when it is there', async () => {
-    let answer: () => void = () => {};
-    const held = new Promise<void>((resolve) => (answer = resolve));
-    const api = setup(() => [http.get('*/v1/payroll/company-entry-names', async () => { await held; })]);
-    api.show();
-    await table();
-    const row = document.querySelector(`tr[data-employee="${api.slips()[0]!.employee_id}"]`)!;
-    expect(row).toHaveTextContent(formatSar(api.slips()[0]!.net_amount));
-    expect(columnOf('عمولة')).toBeGreaterThan(0);
-    expect(columnOf('حافز المبيعات')).toBe(-1);
-    answer();
-    await ready();
-    // The same rows, with more columns.
-    expect(row).toBeInTheDocument();
-  });
-
   it('"hide empty columns" is off at first, is remembered, and leaves what somebody has', async () => {
     const page = setup().show();
     await table();
@@ -368,7 +334,7 @@ describe('working in the columns', () => {
     const all = Object.values(groups()).flat();
     expect(all).toEqual(expect.arrayContaining(['القسم', 'عمولة', 'طريقة الدفع', 'قسائم الراتب']));
     // What he hid stays hidden, and what is off by default is not given to him.
-    for (const name of ['بدل السكن', 'الجنسية', 'المسمى الوظيفي', 'الراتب الإجمالي', 'التكلفة على المنشأة']) expect(all).not.toContain(name);
+    for (const name of ['بدل السكن', 'الجنسية', 'المسمى الوظيفي', 'الراتب الإجمالي', 'التكلفة']) expect(all).not.toContain(name);
   });
 
   it('the Excel file is asked for the items of the run only, and the page says it', async () => {
@@ -402,31 +368,6 @@ describe('working in the columns', () => {
     const all = groups();
     expect(Object.keys(all)).toEqual(['Employee details', 'Salary', 'Allowances', 'Additions', 'Deductions', 'Loans', 'Social insurance', 'Payment details', 'Other', 'Pay summary']);
     expect(all['Pay summary']).toEqual(['Net pay']);
-  });
-});
-
-describe('columns that come late', () => {
-  /** A table whose heads stand 100 px apart, from the left, in a frame of 500. */
-  function Late({ columns, waiting }: { columns: readonly string[]; waiting: boolean }) {
-    const frame = useRef<HTMLDivElement>(null);
-    useKeptPlace(frame, columns.join(' '), waiting);
-    return <div ref={frame} data-testid="late"><table><thead><tr>{columns.map((id) => <th key={id} data-column={id}>{id}</th>)}</tr></thead></table></div>;
-  }
-
-  it.each([[300, 500], [0, 0]])('scrolled to %i before, %i after two came in front', (before, after) => {
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(500);
-    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100);
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const at = this instanceof HTMLTableCellElement ? this.cellIndex * 100 - this.closest('div')!.scrollLeft : 0;
-      return { left: at } as DOMRect;
-    });
-    const columns = Array.from({ length: 12 }, (_, index) => `c${index}`);
-    const { rerender } = render(<Late columns={columns} waiting />);
-    const frame = screen.getByTestId('late');
-    frame.scrollLeft = before;
-    fireEvent.scroll(frame);
-    rerender(<Late columns={['new1', 'new2', ...columns]} waiting={false} />);
-    expect(frame.scrollLeft).toBe(after);
   });
 });
 

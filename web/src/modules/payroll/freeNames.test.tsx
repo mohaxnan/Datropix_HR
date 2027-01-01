@@ -87,7 +87,7 @@ describe('the name of an addition or a deduction', () => {
     expect(await within(first.dialog).findByText(/^اسم جديد/)).toBeInTheDocument();
     expect(within(first.dialog).getByText(/الاسم وحده لا يجعل الخصم نظاميًا/)).toBeInTheDocument();
     expect(within(first.dialog).getByText('ملاحظة داخلية للموارد البشرية، لا تظهر للموظف ولا في قسيمته.')).toBeInTheDocument();
-    expect(within(first.dialog).getByText(/سيُحسم 50.00/)).toHaveTextContent(`باسم «${TILL}»`);
+    expect(within(first.dialog).getByText(/سيُخصم 50.00/)).toHaveTextContent(`باسم «${TILL}»`);
     await first.user.type(within(first.dialog).getByLabelText(/الاسم بالإنجليزية/), 'Till shortage');
     await confirmWith(first.user, within(first.dialog), /^احفظ/);
     expect(await screen.findByRole('button', { name: `حذف ${TILL}` })).toBeInTheDocument();
@@ -108,7 +108,7 @@ describe('the name of an addition or a deduction', () => {
     await next.user.clear(next.type);
     await next.user.type(next.type, 'عَجز  الصندوق');
     await next.user.type(next.amount, '20');
-    await waitFor(() => expect(within(next.dialog).getByText(/سيُحسم 20.00/)).toHaveTextContent(`باسم «${TILL}»`));
+    await waitFor(() => expect(within(next.dialog).getByText(/سيُخصم 20.00/)).toHaveTextContent(`باسم «${TILL}»`));
     await confirmWith(next.user, within(next.dialog), /^احفظ/);
     await waitFor(() => expect(api.db.entries).toHaveLength(2));
     expect(api.db.entries[1]!.code).toBe(api.db.entries[0]!.code);

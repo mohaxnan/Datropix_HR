@@ -12,6 +12,8 @@
 
 use std::collections::HashMap;
 
+use access::Principal;
+use audit::{Actor, AuditEvent, RequestMeta};
 use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::AppError;
@@ -21,7 +23,8 @@ use uuid::Uuid;
 
 use crate::common::query_failed;
 use crate::contracts::EmploymentKind;
-use crate::crypto::{IBAN, IQAMA, NATIONAL_ID};
+use crate::crypto::{IBAN, IQAMA, NATIONAL_ID, Unopened};
+use crate::employees::LIST_COLUMNS_READ;
 use crate::insights::{name_columns, to_ref};
 use crate::pay_changes::{join_pay_on, pay_columns};
 use crate::payroll_details::{
@@ -202,7 +205,33 @@ pub async fn bank_details(
     keyring: Option<&Keyring>,
     employees: &[Uuid],
 ) -> Result<HashMap<Uuid, BankDetails>, AppError> {
-    let rows = sqlx::query(
+    let mut out = HashMap::new();
+    for row in sealed_details(tx, employees).await? {
+        let id = row.id;
+        out.insert(id, row.open(tx, keyring).await?);
+    }
+    Ok(out)
+}
+
+/// The sealed bank details of one employee, as stored.
+#[derive(sqlx::FromRow)]
+struct SealedDetails {
+    id: Uuid,
+    salary_destination: String,
+    iban_enc: Option<Vec<u8>>,
+    payroll_card_number_enc: Option<Vec<u8>>,
+    foreign_account_enc: Option<Vec<u8>>,
+    foreign_bank_bic: Option<String>,
+    foreign_bank_name: Option<String>,
+    national_id_enc: Option<Vec<u8>>,
+    iqama_number_enc: Option<Vec<u8>>,
+}
+
+async fn sealed_details(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+) -> Result<Vec<SealedDetails>, AppError> {
+    sqlx::query_as(
         "SELECT id, salary_destination, iban_enc, payroll_card_number_enc, foreign_account_enc, foreign_bank_bic, \
                 foreign_bank_name, national_id_enc, iqama_number_enc FROM employees \
          WHERE tenant_id = $1 AND id = ANY($2)",
@@ -211,44 +240,31 @@ pub async fn bank_details(
     .bind(employees)
     .fetch_all(&mut **tx)
     .await
-    .map_err(query_failed("read payroll bank details"))?;
-    let mut out = HashMap::new();
-    for row in &rows {
-        let read = |column: &str| -> Result<Option<Vec<u8>>, AppError> {
-            row.try_get(column)
-                .map_err(query_failed("decode payroll bank details"))
-        };
-        let text = |column: &str| -> Result<Option<String>, AppError> {
-            row.try_get(column)
-                .map_err(query_failed("decode payroll bank details"))
-        };
-        let id: Uuid = row
-            .try_get("id")
-            .map_err(query_failed("decode payroll bank details"))?;
-        let destination =
-            SalaryDestination::parse(&text("salary_destination")?.unwrap_or_default());
-        let (national, iqama) = (read("national_id_enc")?, read("iqama_number_enc")?);
+    .map_err(query_failed("read payroll bank details"))
+}
+
+impl SealedDetails {
+    async fn open(
+        self,
+        tx: &mut TenantTx,
+        keyring: Option<&Keyring>,
+    ) -> Result<BankDetails, Unopened> {
+        let id = self.id;
+        let destination = SalaryDestination::parse(&self.salary_destination);
         let account = match destination {
-            SalaryDestination::BankAccountKsa => {
-                let sealed = read("iban_enc")?;
-                IBAN.open_opt(keyring, tx, id, sealed.as_deref())
-                    .await?
-                    .map(PayAccount::Iban)
-            }
-            SalaryDestination::PayrollCard => {
-                let sealed = read("payroll_card_number_enc")?;
-                PAYROLL_CARD_NUMBER
-                    .open_opt(keyring, tx, id, sealed.as_deref())
-                    .await?
-                    .map(PayAccount::PayrollCard)
-            }
+            SalaryDestination::BankAccountKsa => IBAN
+                .try_open(keyring, tx, id, self.iban_enc.as_deref())
+                .await?
+                .map(PayAccount::Iban),
+            SalaryDestination::PayrollCard => PAYROLL_CARD_NUMBER
+                .try_open(keyring, tx, id, self.payroll_card_number_enc.as_deref())
+                .await?
+                .map(PayAccount::PayrollCard),
             SalaryDestination::ForeignBankAccount => {
-                let sealed = read("foreign_account_enc")?;
-                let (bic, bank_name) = (text("foreign_bank_bic")?, text("foreign_bank_name")?);
-                let account = FOREIGN_ACCOUNT
-                    .open_opt(keyring, tx, id, sealed.as_deref())
-                    .await?;
-                account
+                let (bic, bank_name) = (self.foreign_bank_bic, self.foreign_bank_name);
+                FOREIGN_ACCOUNT
+                    .try_open(keyring, tx, id, self.foreign_account_enc.as_deref())
+                    .await?
                     .filter(|_| bic.is_some() || bank_name.is_some())
                     .map(|account| PayAccount::Foreign {
                         account,
@@ -258,23 +274,23 @@ pub async fn bank_details(
             }
             SalaryDestination::Cash => None,
         };
-        let id_number = match NATIONAL_ID
-            .open_opt(keyring, tx, id, national.as_deref())
-            .await?
-        {
+        let national = NATIONAL_ID
+            .try_open(keyring, tx, id, self.national_id_enc.as_deref())
+            .await?;
+        let id_number = match national {
             Some(number) => Some(number),
-            None => IQAMA.open_opt(keyring, tx, id, iqama.as_deref()).await?,
+            None => {
+                IQAMA
+                    .try_open(keyring, tx, id, self.iqama_number_enc.as_deref())
+                    .await?
+            }
         };
-        out.insert(
-            id,
-            BankDetails {
-                destination,
-                account,
-                id_number,
-            },
-        );
+        Ok(BankDetails {
+            destination,
+            account,
+            id_number,
+        })
     }
-    Ok(out)
 }
 
 /// Where a salary goes and who the person is, masked to the last 4 characters (T-0278 S10).
@@ -288,43 +304,74 @@ pub struct MaskedDetails {
     pub id_number: Option<String>,
 }
 
-/// [`bank_details`] masked as [`crate::payroll_details::get`] and the list of employees show them. The whole numbers never
-/// leave this function. The caller has checked [`crate::EMPLOYEE_READ`], the right of those two.
+impl MaskedDetails {
+    fn of(details: &BankDetails) -> Self {
+        use crate::payroll_details::mask;
+        let (account, bank_name) = match &details.account {
+            Some(PayAccount::Iban(number) | PayAccount::PayrollCard(number)) => {
+                (Some(mask(number)), None)
+            }
+            Some(PayAccount::Foreign {
+                account,
+                bic,
+                bank_name,
+            }) => (
+                Some(mask(account)),
+                bank_name.clone().or_else(|| bic.clone()),
+            ),
+            None => (None, None),
+        };
+        MaskedDetails {
+            account,
+            bank_name,
+            id_number: details.id_number.as_deref().map(mask),
+        }
+    }
+}
+
+/// [`bank_details`] masked as [`crate::payroll_details::get`] and the list of employees show them, for a list of people who
+/// stand in the payroll run `run_id`. The whole numbers never leave this function. `None` for a person whose stored value
+/// cannot be opened: the others are still there. The caller has checked [`crate::EMPLOYEE_READ`], the right of those two.
+/// Audited like the identity columns of the list of employees: which columns of how many people, never a value.
 pub async fn masked_details(
     tx: &mut TenantTx,
     keyring: Option<&Keyring>,
+    (principal, meta): (&Principal, &RequestMeta),
+    run_id: Uuid,
     employees: &[Uuid],
-) -> Result<HashMap<Uuid, MaskedDetails>, AppError> {
-    use crate::payroll_details::mask;
-    let details = bank_details(tx, keyring, employees).await?;
-    Ok(details
-        .into_iter()
-        .map(|(id, details)| {
-            let (account, bank_name) = match &details.account {
-                Some(PayAccount::Iban(number) | PayAccount::PayrollCard(number)) => {
-                    (Some(mask(number)), None)
-                }
-                Some(PayAccount::Foreign {
-                    account,
-                    bic,
-                    bank_name,
-                }) => (
-                    Some(mask(account)),
-                    bank_name.clone().or_else(|| bic.clone()),
-                ),
-                None => (None, None),
-            };
-            let id_number = details.id_number.as_deref().map(mask);
-            (
-                id,
-                MaskedDetails {
-                    account,
-                    bank_name,
-                    id_number,
-                },
-            )
-        })
-        .collect())
+) -> Result<HashMap<Uuid, Option<MaskedDetails>>, AppError> {
+    let mut out = HashMap::new();
+    for row in sealed_details(tx, employees).await? {
+        let id = row.id;
+        let details = match row.open(tx, keyring).await {
+            Ok(details) => Some(MaskedDetails::of(&details)),
+            Err(Unopened::Unreadable) => {
+                tracing::error!(employee_id = %id, "masked details left out of a payroll list");
+                None
+            }
+            Err(Unopened::Failed(error)) => return Err(error),
+        };
+        out.insert(id, details);
+    }
+    if !out.is_empty() {
+        let after = serde_json::json!({
+            "columns": ["ID_NUMBER", "SALARY_ACCOUNT"], "row_count": out.len(), "payroll_run_id": run_id,
+        });
+        audit::record(
+            tx,
+            &Actor::from_principal(principal),
+            meta,
+            AuditEvent {
+                action: LIST_COLUMNS_READ,
+                entity_type: "employee_list",
+                entity_id: None,
+                before: None,
+                after: Some(after),
+            },
+        )
+        .await?;
+    }
+    Ok(out)
 }
 
 /// What the bank file needs of a person, as yes or no: never the numbers (T-0202).

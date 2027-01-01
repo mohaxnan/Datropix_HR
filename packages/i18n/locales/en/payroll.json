@@ -60,7 +60,9 @@
     "value": "Value",
     "note": "Note",
     "actions": "Actions",
-    "files": "Files"
+    "files": "Files",
+    "insurableWage": "Insurable wage",
+    "insuranceTotal": "Total social insurance"
   },
   "run": {
     "title": "Payroll {{month}}",
@@ -204,7 +206,7 @@
       "deductions": "Of deductions:"
     },
     "namesFailed": "The item names couldn't be loaded, so a code may show instead of a name. The amounts are correct.",
-    "columnsFailed": "The columns of this run couldn't be loaded. Columns without an amount, some groups, and totals such as total allowances and company cost are missing, and a code may show instead of a name. The amounts shown are correct.",
+    "columnsFailed": "The columns of this run couldn't be loaded. Columns without an amount, some groups, and totals such as total allowances and cost are missing, and a code may show instead of a name. The amounts shown are correct.",
     "namesRetry": "Load the names again",
     "notCalculatedTitle": "The run isn't calculated yet",
     "notCalculated": "After calculating, each employee's pay and its items appear here.",
@@ -1044,7 +1046,7 @@
         "other": "The employee number can't be read."
       },
       "kind": {
-        "other": "Enter the type as in the template: إضافة (addition), حسم (deduction) or عمل إضافي (overtime)."
+        "other": "Enter the type as in the template: إضافة (addition), خصم (deduction) or عمل إضافي (overtime)."
       },
       "name": {
         "REQUIRED": "Enter the item name.",
@@ -1616,7 +1618,30 @@
     "code": "Employee number",
     "location": "Location or branch",
     "hireDate": "Joining date",
-    "employmentKind": "Employment type"
+    "employmentKind": "Employment type",
+    "idNumber": "National ID or iqama",
+    "businessUnit": "Business unit",
+    "bank": "Bank",
+    "account": "Bank account",
+    "establishment": "Insurance establishment",
+    "registrationNo": "Registration no.",
+    "numbersFailed": "ID numbers and accounts couldn't be loaded. The amounts shown are correct.",
+    "none": {
+      "reading": "Loading",
+      "failed": "Couldn't load",
+      "notSent": "Not available",
+      "unreadable": "Couldn't be read",
+      "idNumber": "Not recorded",
+      "cash": "Paid in cash",
+      "account": "No account on file",
+      "bank": "Bank name not recorded",
+      "businessUnit": "No unit",
+      "registrationNo": "Registration no. not recorded",
+      "insurableWage": "Not kept by an earlier calculation",
+      "insurance": "No social insurance",
+      "nobodyInsured": "Nobody has social insurance",
+      "someWages": "Not kept for some"
+    }
   },
   "view": {
     "filter": "Filter",
@@ -3184,9 +3209,10 @@
       "gross": "Gross pay",
       "net": "Net pay",
       "netOld": "Net pay",
-      "cost": "Company cost",
+      "cost": "Cost",
       "payslip": "Payslips",
-      "phone": "Phone allowance"
+      "phone": "Phone allowance",
+      "loan": "Loan"
     },
     "payslipOpen": "View",
     "foot": {
@@ -3658,16 +3684,27 @@
       "nationality": "Nationality",
       "department": "Department",
       "place": "Location",
-      "entity": "Legal entity",
-      "kind": "Employment type"
+      "kind": "Employment type",
+      "unit": "Business unit",
+      "idNumber": "National ID or iqama",
+      "bank": "Bank",
+      "account": "Bank account",
+      "payment": "Payment method"
     },
     "kind": {
       "FULL_TIME": "Full time",
       "PART_TIME": "Part time"
+    },
+    "insurance": {
+      "wage": "Insurable wage",
+      "employee": "Employee’s share",
+      "employer": "Company’s share",
+      "total": "Total social insurance",
+      "establishment": "Insurance establishment",
+      "none": "No social insurance in this run."
     }
   },
   "tools": {
-    "columnsFailed": "The names of the company's own items couldn't be loaded, so columns of items without an amount in this run may be missing. The amounts shown are correct.",
     "cancel": "Cancel",
     "more": "More table options",
     "moreColumns": "More details",
@@ -3683,7 +3720,6 @@
       "payTotals": "The amount of a hidden item stays in the totals and the net.",
       "hideEmpty": "Hide empty columns",
       "hideEmptyHint": "An item nobody has an amount of in this run gets no column.",
-      "incomplete": "The company may have more items without an amount in this run. Your access does not show them.",
       "summary": "Salary summary",
       "reset": "Reset the table",
       "save": "Save changes"
@@ -4525,6 +4561,13 @@
       "calendar": "The monthly amount × the days before the start date ÷ the days of the month.",
       "thirty": "The amount shown in its own column, less the monthly amount × the days employed in the month ÷ 30.",
       "beforeJoining": "One thirtieth of the monthly amount for each day before the start date; at least one day stays paid."
+    },
+    "cost": {
+      "sum": "Salary, allowances and additions, less every deduction, plus the company’s share of social insurance.",
+      "employee": "The employee’s share of social insurance is one of the deductions, so it is not in this figure although the company pays it over."
+    },
+    "insurable": {
+      "wage": "The basic salary and the housing allowance, between the lowest and the highest wage of social insurance. For part of a month, by the days employed in it."
     }
   }
 }

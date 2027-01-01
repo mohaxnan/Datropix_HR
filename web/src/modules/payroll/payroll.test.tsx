@@ -308,7 +308,7 @@ describe('Payroll run', () => {
     // Three warnings, two people (he has two, a colleague has one).
     expect(within(table).getAllByRole('button', { name: /^(تنبيه واحد|تنبيهان)/ })).toHaveLength(2);
     // For the run as a whole: in its notes.
-    expect((await openNotes(user)).getByText(/لدى موظف واحد مبالغ لم تُحسم هذا الشهر بسبب الحدود النظامية/)).toBeInTheDocument();
+    expect((await openNotes(user)).getByText(/لدى موظف واحد مبالغ لم تُخصم هذا الشهر بسبب الحدود النظامية/)).toBeInTheDocument();
   });
 
   it('hides the actions the user may not take', async () => {
