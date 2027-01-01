@@ -1,6 +1,6 @@
 //! End-of-service liability for the reports module (card T-0129): what the company would owe each
 //! employee if the employment ended on `as_of`. It reuses the settlement calculation
-//! ([`crate::rules::calculate`] with the rules version in force on `as_of`, the contract wage and
+//! ([`crate::rules::calculate`] with the rules version in force on `as_of`, the last wage and
 //! the unused annual leave exactly as a settlement reads them) — nothing is recalculated by hand.
 //!
 //! Basis (recorded in card T-0129): the full Art. 84 award — the employer ends the contract
@@ -20,6 +20,7 @@ use uuid::Uuid;
 use crate::ensure_setup;
 use crate::rules::{ContractWage, EosInput, TerminationType, calculate};
 use crate::settlements::{ServicePeriod, rules_on, service_period};
+use crate::wage::{LastWage, last_wages};
 
 /// The liability of one employee on a date (halalas).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,20 +65,9 @@ pub async fn liabilities(
     }
     let (rules_effective_from, rules, rules_need_verification) = rules_on(tx, as_of).await?;
     let entities: BTreeSet<Uuid> = employees.iter().map(|e| e.legal_entity_id).collect();
-    let mut wages: HashMap<Uuid, ContractWage> = HashMap::new();
+    let mut wages: HashMap<Uuid, LastWage> = HashMap::new();
     for entity in entities {
-        for paid in people::payroll::employees_for_period(tx, entity, as_of, as_of, None).await? {
-            if let Some(contract) = paid.contract {
-                wages.insert(
-                    paid.id,
-                    ContractWage {
-                        basic: contract.basic_salary,
-                        housing: contract.housing_allowance,
-                        other: contract.other_allowances,
-                    },
-                );
-            }
-        }
+        wages.extend(last_wages(tx, entity, as_of, None).await?);
     }
     let employed: Vec<&RosterEmployee> =
         employees.iter().filter(|e| e.employed_on(as_of)).collect();
@@ -88,10 +78,13 @@ pub async fn liabilities(
     let mut items = Vec::new();
     for employee in employed {
         let mut warnings = Vec::new();
-        let wage = wages.get(&employee.id).copied().unwrap_or_else(|| {
-            warnings.push("NO_CONTRACT");
-            ContractWage::default()
-        });
+        let wage = wages
+            .get(&employee.id)
+            .map(|last| last.wage)
+            .unwrap_or_else(|| {
+                warnings.push("NO_CONTRACT");
+                ContractWage::default()
+            });
         let leave = available.get(&employee.id).copied().flatten();
         if leave.is_none() {
             warnings.push("NO_ANNUAL_LEAVE_TYPE");

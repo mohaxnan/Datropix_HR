@@ -12,7 +12,8 @@
 //!
 //! The wage base is the last contract's components listed in `wage_components`: by default the last
 //! ACTUAL wage (Arts. 2, 84) = basic + housing + the other regular cash allowances (T-0128; before:
-//! basic + housing). A company leaves a component out per counsel's reading. Every value is stored per tenant in `eos_rules` (effective-dated) and seeded from
+//! basic + housing). The recurring allowances of the employee beyond the contract always count (T-0280 S4a, [`crate::wage`]).
+//! A company leaves a contract component out per counsel's reading. Every value is stored per tenant in `eos_rules` (effective-dated) and seeded from
 //! [`default_rules`], flagged "verify before production".
 
 use std::collections::BTreeMap;
@@ -156,9 +157,11 @@ pub struct EosRules {
     pub first_rate_bp: i64,
     /// Share of a month's wage per later year, basis points (Art. 84: 10000 = full month).
     pub after_rate_bp: i64,
-    /// The wage base of the award (default the last actual wage: basic + housing + other).
+    /// The wage base of the award (default the last actual wage: basic + housing + other). Recurring allowances beyond the
+    /// contract always count as well.
     pub wage_components: Vec<WageComponent>,
-    /// The wage the unused annual leave is paid at (default basic + housing + other).
+    /// The wage the unused annual leave is paid at (default basic + housing + other). Recurring allowances beyond
+    /// the contract always count as well.
     pub leave_wage_components: Vec<WageComponent>,
     /// The day wage of the leave encashment = monthly wage / this (default 30).
     pub leave_days_per_month: i64,
@@ -295,24 +298,28 @@ fn distinct(components: &[WageComponent]) -> bool {
         .all(|(i, c)| !components[..i].contains(c))
 }
 
-/// The contract wage of the last working day (halalas per month).
+/// The wage of the last working day (halalas per month).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ContractWage {
     pub basic: i64,
     pub housing: i64,
     pub other: i64,
+    /// Every recurring allowance of the employee beyond the contract (T-0280 S4a).
+    pub allowances: i64,
 }
 
 impl ContractWage {
+    /// The parts of the contract that `components` names, and always the recurring allowances: no rule leaves them out.
     pub fn of(&self, components: &[WageComponent]) -> i64 {
-        components
+        let contract: i64 = components
             .iter()
             .map(|c| match c {
                 WageComponent::Basic => self.basic,
                 WageComponent::Housing => self.housing,
                 WageComponent::Other => self.other,
             })
-            .sum()
+            .sum();
+        contract + self.allowances
     }
 }
 
@@ -568,6 +575,7 @@ mod tests {
                 basic: 1_000_000,
                 housing: 250_000,
                 other: 50_000,
+                allowances: 0,
             },
             leave_available_x100: 0,
             loan_outstanding: 0,
@@ -589,6 +597,7 @@ mod tests {
                     basic: 600_000,
                     housing: 0,
                     other: 0,
+                    allowances: 0,
                 },
                 leave_available_x100: 431,
                 leave_available_exact: Some(75 * 21 * 100),

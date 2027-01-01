@@ -5,6 +5,8 @@
 //! and its guards. Synthetic people only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod last_wage;
+
 use std::sync::Arc;
 
 use access::testing::{member_with_role, tenant_with_roles};

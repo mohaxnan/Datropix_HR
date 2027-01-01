@@ -58,6 +58,16 @@ target is **B**. An ADR comes before the build. It fixes:
   First step, server: `EosRules::problems` (`backend/crates/eos/src/rules.rs`) accepts a base without fixed allowances, rates of 0 and any
   resignation fraction. It gets the legal limits of ADR-0018. The minimum leave days hold for asking the leave pay ahead, never for the
   payout at the end of service.
+- **S4a — server, 2027-01-01:** the last wage counts every recurring allowance of the company's list valid on the last working day: award, leave balance, notice,
+  Art. 77 and the liability report, through `eos::wage::last_wages` (ADR-0018, law check rows 1 to 3). No rule of a company leaves them out. Open, each needs a decision:
+  - s4a-1 **Allowance with a formula (#999).** The fixed amount is read now. To decide for a formula: its value on the last working day, or an average of months,
+    and which of them when it follows the days worked.
+  - s4a-2 **Agreement of Art. 86.** There is no place to record per employee, with its date, that commissions stay out of the award. Until there is one a monthly
+    commission counts. It always counts in the leave balance.
+  - s4a-3 **Money of one month** (a commission or another addition entered in a run) is not in the wage: the law check found no method for basic plus commission (LAWYER).
+  - s4a-4 The notice a worker owes (Art. 76) is worked out from the same full wage, so this debt rises too, as the notice pay does.
+  - s4a-5 The list of settlements does not say WAGE_CHANGED, only the settlement and its document do. Web: show `wage_parts` and the text of WAGE_CHANGED.
+  - s4a-6 Settlements confirmed before keep their amounts. The PR has the query that names those with a lower wage; a correction is for the Owner and the lawyer.
 - **S5 — hour rate policies:** hours a day, one default, people on each policy. Overtime uses it up to 8 hours, lateness and early leave use the real day (ADR-0018). Server and web.
 
 ## Rules
@@ -314,6 +324,12 @@ Open questions for claude-jisr (forms and effects that were not looked at):
 | q985-5 | claude-web | Switching early leave or short hours on and off again leaves `NONE`, never "not set", so the reminder on the attendance sheet ends. The question before the switch does not say so |
 | B1, comment | claude-backend | `backend/crates/tenancy/src/settings.rs`, comment over the loan policy keys: "a change applies to new requests only" is not true for `loans.max_postpones_per_year`, `loans.max_installments` and `loans.max_installment_pct` (`loans/src/lifecycle.rs`, `consent.rs`). Comment only; not in #985, because any file under `backend/` starts the Rust jobs of the CI |
 
+**S4a, full last wage (claude-backend, 2027-01-01, branch `task/T-0280-s4a-eos-full-wage`), no migration.**
+- `backend/crates/eos/tests/last_wage/mod.rs`: 10,000 + 2,500 + 600 = 13,100 in award, leave balance and report; an allowance that ended the day before, ends on the day, starts the
+  day after; a raise in the last month; a commission; Art. 77; a draft of before says WAGE_CHANGED, a confirmed settlement does not move.
+- `eos_loans_db.rs`, `approval_rechecks_the_last_wage`: the approval of another wage goes back to DRAFT; the new wage equals the monthly wage of the payslip.
+- RESULTS_HERE
+
 ## Log
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
 - 2026-12-29 claude-research + claude-orch: S0 done. The law check found a missing legal floor in our end-of-service rules (S4, T-0116 law-280-1).
@@ -334,3 +350,4 @@ Open questions for claude-jisr (forms and effects that were not looked at):
 - 2026-12-30 claude-backend: review of #990 (claude-db: 0129 signed off, B1): B1 and q990-3 fixed with tests, the rest are rows above. Waits for the second look at B1.
 - 2026-12-30 claude-web: S2 web on the contract of #990 built: list, add, edit, on / off, delete, joining kept. Draft PR, waits for one reviewer. Next: the decision on `/payroll/names` above.
 - 2026-12-30 claude-web: review of #992 (approved): q992-1 to -5 and -7 corrected, the rest are rows above.
+- 2027-01-01 claude-backend: S4a built: the end-of-service wage counts the allowances of the company's list. Draft PR, waits for one reviewer.

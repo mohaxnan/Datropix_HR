@@ -13821,11 +13821,17 @@ export interface components {
              * @description The day wage of the leave encashment = monthly wage / this (default 30).
              */
             leave_days_per_month: number;
-            /** @description The wage the unused annual leave is paid at (default basic + housing + other). */
+            /**
+             * @description The wage the unused annual leave is paid at (default basic + housing + other). Recurring allowances beyond
+             *     the contract always count as well.
+             */
             leave_wage_components: components["schemas"]["WageComponent"][];
             /** @description Art. 85, ascending by `min_years`; the first tier must start at 0. */
             resignation_tiers: components["schemas"]["ResignationTier"][];
-            /** @description The wage base of the award (default the last actual wage: basic + housing + other). */
+            /**
+             * @description The wage base of the award (default the last actual wage: basic + housing + other). Recurring allowances beyond the
+             *     contract always count as well.
+             */
             wage_components: components["schemas"]["WageComponent"][];
         };
         /** @description A new rules version. */
@@ -24012,8 +24018,16 @@ export interface components {
             status: components["schemas"]["SettlementStatus"];
             submitted_at: components["schemas"]["Timestamp"] | null;
             termination_type: components["schemas"]["TerminationType"];
-            /** @description Monthly wage the award is based on (the rules' `wage_components` of the last contract). */
+            /**
+             * @description Monthly wage the award is based on: the rules' `wage_components` of the last contract and every recurring
+             *     allowance of the employee valid on the last working day.
+             */
             wage_base: components["schemas"]["Money"];
+            /**
+             * @description What the wage is made of, as calculated. Absent when calculated before the allowances beyond the contract
+             *     counted; a draft gets it with its next calculation.
+             */
+            wage_parts?: components["schemas"]["SettlementWagePart"][];
             /**
              * @description NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
              *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
@@ -24021,7 +24035,9 @@ export interface components {
              *     they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),
              *     NOTICE_CONFIRMATION_TAKEN_BACK (HR had confirmed that deduction and its amount changed: blocks sending while a
              *     debt is left, until HR deducts it or not on the exit lines), NOTICE_AND_COMPENSATION_BOTH (blocks sending until
-             *     HR confirmed it), PAID_BEFORE_LAST_DAY (the recorded payment is dated before the last working day).
+             *     HR confirmed it), PAID_BEFORE_LAST_DAY (the recorded payment is dated before the last working day),
+             *     WAGE_CHANGED (not confirmed yet, and the wage of the last working day is not the one it was calculated with:
+             *     recalculate; its approval sends it back to DRAFT; said by the settlement and its document, not in the list).
              */
             warnings: string[];
         };
@@ -24075,7 +24091,7 @@ export interface components {
             notice_shortfall_days: number;
             /** @description The worker left early with his written consent on the case: the missing days are no debt of his. */
             released_by_consent: boolean;
-            /** @description The monthly wage of the notice lines (the actual wage: basic + housing + other); a day is 1/30 of it. */
+            /** @description The monthly wage of the notice lines (the actual wage: basic + housing + other + recurring allowances); a day is 1/30 of it. */
             wage_base: components["schemas"]["Money"];
         };
         /** @description What HR says about the exit lines of a draft settlement. Replaces what was said before. */
@@ -24195,6 +24211,20 @@ export interface components {
         };
         /** @enum {string} */
         SettlementStatus: "DRAFT" | "PENDING_APPROVAL" | "CONFIRMED" | "CANCELLED";
+        /** @description One part of the monthly wage on the last working day, as calculated. */
+        SettlementWagePart: {
+            /** @description A month. */
+            amount: components["schemas"]["Money"];
+            /** @description BASIC, HOUSING or OTHER of the contract, else the code of an allowance of the company's list. */
+            code: string;
+            /** @description It counts in `wage_base`, the wage of the award. */
+            in_award: boolean;
+            /** @description It counts in the wage of the leave balance. */
+            in_leave: boolean;
+            /** @description The names of the allowance when calculated; null for the three parts of the contract. */
+            name_ar: string | null;
+            name_en: string | null;
+        };
         /**
          * @description A step of the company setup checklist (spec 08 §3), in order.
          * @enum {string}
