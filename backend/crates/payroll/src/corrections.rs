@@ -1139,7 +1139,9 @@ fn item_bases_of(
         .attendance
         .as_ref()
         .and_then(|used| used.rates.as_ref());
-    let bases = rates.map(|rates| rates.bases.clone()).unwrap_or_default();
+    let mut bases = rates.map(|rates| rates.bases.clone()).unwrap_or_default();
+    // Nobody types days of overtime.
+    bases.remove(OVERTIME);
     let wage = payslip
         .facts
         .employment

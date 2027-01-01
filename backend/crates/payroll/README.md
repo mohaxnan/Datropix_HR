@@ -431,7 +431,13 @@ way HOUSING is worked out is set here (next section).
   does not know pay groups: it shows and compares minutes by the company's policy only.
 - **Missing punch** (MISSING_PUNCH, one day a case): only a case settled as NOT_WORKED on the attendance sheet, and only where `payroll.missing_punch_deduction` = DAY_RATE or the group says so.
   The minutes of such a day are not taken as well. An open or kept case costs nothing; live attendance knows no such answer.
-- Days taken off by hand (WORK_DAYS_DEDUCTED) keep the full wage. Penalties are not here: the discipline module fixes their amount.
+- Days taken off by hand (WORK_DAYS_DEDUCTED) keep the full wage. 
+- **Overtime** (OVERTIME, T-0280 S3h, migration 0139, an ADDITION row): base over the hour of the full wage, plus the premium of his overtime policy on the basic hour, which the base does not
+  change. Floor (Art. 107): hour of the full wage + 50 % of the basic hour, with a day of at most 8 hours also where the company divides by the contract's day; below it the line is raised
+  (`LineFormula::raised_to`, `calc::overtime_at`). Built in, the full wage is paid as before, without this floor for the contract's day. The base reads the full wage also in a month worked in part.
+- **Penalties** (DISCIPLINARY_DEDUCTION, every penalty that takes money): built in is the BASIC salary. No run reads it and no change marks one. `full_month::PenaltyWages` answers the discipline
+  module (port `discipline::PenaltyWage`, wired by the api) when a violation is previewed or recorded, with the group and the amounts of the day it occurred, at most the full wage; the amount is frozen
+  there. The caps of a month stay counted on the basic salary (`calc::monthly_penalty_cap`).
 
 ## The annual ticket policy (src/ticket_policy.rs, T-0282, migration 0133)
 `/v1/payroll/ticket-policy` (read `payroll.run.read`, change `payroll.component.manage`): one policy per company (`payroll_ticket_policies`) and a

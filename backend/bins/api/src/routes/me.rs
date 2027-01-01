@@ -325,6 +325,7 @@ pub async fn list_my_violations(
 
 fn discipline_module(state: &AppState) -> Discipline {
     Discipline::new(state.database.clone(), Arc::new(SystemClock))
+        .with_penalty_wage(Arc::new(payroll::full_month::PenaltyWages))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

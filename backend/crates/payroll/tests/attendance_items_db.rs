@@ -301,6 +301,8 @@ async fn a_switch_is_offered_only_where_it_works_and_an_approved_month_keeps_it(
             false,
             Some("payroll.missing_punch_deduction"),
         ),
+        ("DISCIPLINARY_DEDUCTION", false, false, true, None),
+        ("OVERTIME", false, false, true, None),
     ] {
         for (scope, offered) in [(None, company), (Some(default), of_group)] {
             let now = item(&w, code, scope).await;
@@ -422,5 +424,78 @@ async fn what_cannot_be_a_base_is_refused_and_an_allowance_in_it_stays() {
         attendance_items::set(&w.module, &them, &meta(), UNPAID_LEAVE, None, &input).await,
         "a change",
     );
+    w.db.drop_database().await;
+}
+
+/// Three hours of overtime of E1: 6 000.00 basic and 1 500.00 housing, so 31.25 an hour and 12.50 on top.
+#[tokio::test]
+async fn overtime_follows_its_base_and_a_penalty_marks_no_run() {
+    let w = on_leave().await;
+    let default = w.default_group().await;
+    let run = w.open(default, "2027-01").await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, minutes) \
+         VALUES ($1, $2, $3, 'OVERTIME', 'OVERTIME', 180)",
+    )
+    .bind(*w.tenant.tenant_id.as_uuid())
+    .bind(run)
+    .bind(w.people[0])
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let paid = async || {
+        w.calculate(run).await;
+        let slip = slip(&w, run, 0).await;
+        let mut lines = slip.lines.into_iter().filter(|l| l.code == "OVERTIME");
+        let line = lines.next().unwrap();
+        (line.amount, line.formula.map(|rule| rule.raised_to))
+    };
+    let set = async |code: &str, scope, base| {
+        let input = AttendanceItemInput {
+            expected_version: item(&w, code, scope).await.version,
+            enabled: None,
+            base,
+        };
+        attendance_items::set(&w.module, &caller(&w.hr), &meta(), code, scope, &input)
+            .await
+            .unwrap()
+    };
+    assert_eq!(paid().await, (13_125, None));
+    let built_in = item(&w, "OVERTIME", None).await;
+    assert_eq!(built_in.kind, PayItemKind::Addition);
+    assert_eq!(built_in.base, base(json!([var("FULL_PACKAGE")])));
+
+    set("OVERTIME", None, Some(basic())).await;
+    assert!(w.run(run).await.needs_recalculation);
+    assert_eq!(paid().await, (13_125, Some(Some(13_125))));
+    let twice = base(
+        json!([var("FULL_PACKAGE"), {"type": "OPERATOR", "name": "TIMES"}, {"type": "NUMBER", "value": "2"}]),
+    );
+    set("OVERTIME", Some(default), Some(twice)).await;
+    assert_eq!(paid().await, (22_500, Some(None)));
+
+    // A penalty starts from the basic salary; no run reads what it is priced from.
+    let penalty = item(&w, "DISCIPLINARY_DEDUCTION", None).await;
+    assert_eq!(
+        (penalty.kind, penalty.base),
+        (PayItemKind::Deduction, basic())
+    );
+    let full = base(json!([var("FULL_PACKAGE")]));
+    let stated = set("DISCIPLINARY_DEDUCTION", None, Some(full.clone())).await;
+    assert_eq!((stated.base, stated.base_inherited), (full, false));
+    assert!(!w.run(run).await.needs_recalculation);
+    assert_eq!(paid().await, (22_500, Some(None)));
+    let rules: Value = {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        sqlx::query_scalar("SELECT item_rules FROM payroll_runs WHERE id = $1")
+            .bind(run)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap()
+    };
+    let kept: Vec<&String> = rules.as_object().unwrap().keys().collect();
+    assert_eq!(kept, ["OVERTIME"]);
     w.db.drop_database().await;
 }

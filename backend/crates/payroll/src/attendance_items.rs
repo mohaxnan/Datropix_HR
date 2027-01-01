@@ -3,16 +3,17 @@
 //! ([`crate::item_switches`]).
 //!
 //! The company writes the BASE only; the frame around it belongs to the program, is stored with it and shown
-//! ([`crate::item_base`]). The pay group wins over the company; where neither states anything the base is the full wage.
+//! ([`crate::item_base`]). The pay group wins over the company; where neither states anything the base is the full wage (of a
+//! penalty the basic salary).
 //! A base is made of the full wage, the basic salary and allowances in use: at most 60 parts and 10 brackets inside each other. What only says how many days or hours are taken off is not offered in it.
 //!
 //! **The law holds over it**: no line takes more than the same days at the full wage ([`crate::item_base::at_its_base`]).
 //!
-//! **Not here.** A disciplinary penalty is an amount the discipline module fixed when it was recorded and the employee was told.
-//! Overtime follows.
+//! **A penalty** is fixed when it is recorded and told to the employee: its base (built in: the basic salary) is read then, and a
+//! change reaches no penalty that is recorded. **Overtime** has a floor in place of the limit ([`crate::calc`]).
 //!
-//! Stored in `payroll_item_settings` as a DEDUCTION with the code of its payslip line. A change marks the calculated runs it
-//! reaches; a run that was sent, or was ever locked, keeps what it was calculated with.
+//! Stored in `payroll_item_settings` as a DEDUCTION (overtime: an ADDITION) with the code of its payslip line. A
+//! change marks the calculated runs it reaches; a run that was sent, or was ever locked, keeps what it was calculated with.
 //!
 //! Rights as the pay items: read `payroll.run.read`, change and check `payroll.component.manage`. Changes are audited with the
 //! rule in words.
@@ -30,7 +31,7 @@ use crate::company_names::lock_open_runs;
 use crate::components::hold_allowance_codes;
 use crate::entry_names::label;
 use crate::formula::{Formula, Limits, Part, Problem, Variable, Vocabulary};
-use crate::item_base::{self, ABSENCE, BASE_ITEMS};
+use crate::item_base::{self, ABSENCE, BASE_ITEMS, PENALTY, kind_of};
 use crate::item_settings::{
     self, FormulaCheck, FormulaWords, ITEM_SETTING_UPDATED, ItemFormula, NOT_OFFERED, Names,
     Stated, allowances, known_group, mark_runs, names_of,
@@ -42,14 +43,17 @@ use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, conflict, invalid, query_failed
 /// What a base may name beside the allowances.
 const OF_A_BASE: [Variable; 2] = [Variable::FullPackage, Variable::BasicSalary];
 
-/// A deduction that attendance or leave works out, for the company or for one pay group.
+/// A deduction that attendance or leave works out, a disciplinary penalty or overtime, for the company or for one pay group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct AttendanceItem {
-    /// The code of its payslip line: UNPAID_LEAVE, SICK_LEAVE_REDUCED, ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or
-    /// MISSING_PUNCH. Of a missing punch only the days that somebody settled as not worked on the attendance sheet are taken;
-    /// every other one costs nothing.
+    /// The code of its payslip line: UNPAID_LEAVE, SICK_LEAVE_REDUCED, ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS,
+    /// MISSING_PUNCH, DISCIPLINARY_DEDUCTION or OVERTIME. Of a missing punch only the days that somebody settled as not worked
+    /// on the attendance sheet are taken; every other one costs nothing. DISCIPLINARY_DEDUCTION is every penalty that takes
+    /// money: its base is read when a violation is recorded, and a recorded one keeps its amount.
     pub code: String,
+    /// ADDITION for OVERTIME, DEDUCTION for the others.
+    pub kind: PayItemKind,
     pub name_ar: String,
     pub name_en: String,
     /// Null: the company.
@@ -61,8 +65,8 @@ pub struct AttendanceItem {
     pub enabled: bool,
     /// Not stated here: a pay group follows the company, the company the built-in value.
     pub enabled_inherited: bool,
-    /// `enabled` can be sent here. Never for unpaid leave and sick days. Of the minutes and of a missing punch the company's switch is a company
-    /// setting: `setting_key`.
+    /// `enabled` can be sent here. Never for unpaid leave, sick days, penalties and overtime. Of the minutes and of a missing
+    /// punch the company's switch is a company setting: `setting_key`.
     pub may_switch: bool,
     /// Only for LATE, EARLY_LEAVE, SHORT_HOURS and MISSING_PUNCH: the key of the company setting that is the company's switch, changed like every
     /// setting. A month whose attendance sheet is confirmed keeps the value of that time, unless the pay group states its own.
@@ -70,12 +74,13 @@ pub struct AttendanceItem {
     /// attendance.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub setting_key: Option<String>,
-    /// What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in full
-    /// wage.
+    /// What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in one:
+    /// the full wage, of a penalty the basic salary.
     pub base: Vec<Part>,
     /// Not stated here: a pay group follows the company, the company the built-in base.
     pub base_inherited: bool,
-    /// The whole formula, the base in its frame. Nobody is charged more than the same days or minutes at the full wage.
+    /// The whole formula, the base in its frame. Nobody is charged more than the same days or minutes at the full wage, and no
+    /// hour of overtime pays less than the hour of the full wage and half the hour of the basic salary.
     pub formula: ItemFormula,
 }
 
@@ -98,7 +103,7 @@ pub struct AttendanceItemInput {
     /// Null or left out: not stated here. NOT_OFFERED where `may_switch` is false.
     #[serde(default)]
     pub enabled: Option<bool>,
-    /// At most 60 parts. Null or left out: not stated here, so the base of the company, or the full wage, is in force.
+    /// At most 60 parts. Null or left out: not stated here, so the base of the company, or the built-in one, is in force.
     #[serde(default)]
     pub base: Option<Vec<Part>>,
 }
@@ -148,7 +153,7 @@ fn answer(
         company
     };
     let stated = own.formula.as_ref().or(company.formula.as_ref());
-    let built_in = || item_base::whole(code, &item_base::built_in());
+    let built_in = || item_base::whole(code, &item_base::built_in(code));
     let parts = stated
         .cloned()
         .or_else(built_in)
@@ -166,6 +171,7 @@ fn answer(
     let (name_ar, name_en) = label(code).ok_or_else(AppError::internal)?;
     Ok(AttendanceItem {
         code: code.to_owned(),
+        kind: kind_of(code),
         name_ar: name_ar.to_owned(),
         name_en: name_en.to_owned(),
         pay_group_id,
@@ -200,8 +206,7 @@ pub async fn list(
     let policy = sheet_policy(&mut tx).await?;
     let mut items = Vec::with_capacity(BASE_ITEMS.len());
     for code in BASE_ITEMS {
-        let stated =
-            item_settings::read(&mut tx, PayItemKind::Deduction, code, pay_group_id).await?;
+        let stated = item_settings::read(&mut tx, kind_of(code), code, pay_group_id).await?;
         items.push(answer(code, pay_group_id, &stated, (&names, policy))?);
     }
     tx.commit().await?;
@@ -258,7 +263,7 @@ pub async fn set(
     // An allowance the base names is neither deleted nor switched off meanwhile.
     hold_allowance_codes(&mut tx).await?;
     lock_open_runs(&mut tx).await?;
-    let before = item_settings::read(&mut tx, PayItemKind::Deduction, code, pay_group_id).await?;
+    let before = item_settings::read(&mut tx, kind_of(code), code, pay_group_id).await?;
     let own = if pay_group_id.is_some() {
         &before.1
     } else {
@@ -301,9 +306,11 @@ pub async fn set(
         (input.enabled, formula.as_deref()),
     )
     .await?;
-    let item = (PayItemKind::Deduction, code);
-    mark_runs(&mut tx, item, pay_group_id, switched).await?;
-    let after = item_settings::read(&mut tx, PayItemKind::Deduction, code, pay_group_id).await?;
+    let item = (kind_of(code), code);
+    if code != PENALTY {
+        mark_runs(&mut tx, item, pay_group_id, switched).await?;
+    }
+    let after = item_settings::read(&mut tx, kind_of(code), code, pay_group_id).await?;
     let now = answer(code, pay_group_id, &after, shown)?;
     record(&mut tx, caller, meta, &was, &now).await?;
     tx.commit().await?;
@@ -328,7 +335,7 @@ async fn write(
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(pay_group_id)
-    .bind(PayItemKind::Deduction.as_db())
+    .bind(kind_of(code).as_db())
     .bind(code)
     .bind(formula.map(|_| PayItemCalculation::Formula.as_db()))
     .bind(parts)
@@ -346,8 +353,7 @@ async fn record(
     before: &AttendanceItem,
     after: &AttendanceItem,
 ) -> Result<(), AppError> {
-    let id =
-        item_settings::row_id(tx, PayItemKind::Deduction, &after.code, after.pay_group_id).await?;
+    let id = item_settings::row_id(tx, after.kind, &after.code, after.pay_group_id).await?;
     let shown = |item: &AttendanceItem| {
         json!({
             "enabled": item.enabled, "enabled_inherited": item.enabled_inherited, "formula": item.formula,
@@ -355,7 +361,8 @@ async fn record(
         })
     };
     let mut stated = shown(after);
-    stated["item"] = json!({ "kind": PayItemKind::Deduction, "code": after.code, "pay_group_id": after.pay_group_id });
+    stated["item"] =
+        json!({ "kind": after.kind, "code": after.code, "pay_group_id": after.pay_group_id });
     audit::record(
         tx,
         &Actor::from_principal(&caller.principal),
