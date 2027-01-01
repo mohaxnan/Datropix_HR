@@ -386,7 +386,8 @@ way HOUSING is worked out is set here (next section).
   end (`work_out_line`). Only the branch an IF takes is worked out; AND and OR stop where the answer is known. At most 400 parts and depth 12 (`Limits`). `sentence` reads it out in both languages.
 - **Items are named by `code`**, not by an id: a ready allowance nobody touched and the allowances of the contract have no row, and a code never
   changes and never goes to another item. A kept formula that names an item deleted since says «بند محذوف», never the code.
-- **Not offered: `VACATION_DAYS`, `DAYS_TYPE`.** The engine knows them, a run has no real value for them yet (card T-0280, s3a-8).
+- **`VACATION_DAYS`, `DAYS_TYPE`** are about a leave whose salary is paid ahead. No run does that yet, so they are 0 and WORKING in every run; annual leave taken
+  in the month is in `WORKING_DAYS`. Their `description_ar` / `description_en` say so in the list of variables. T-0205 supplies the real values.
 - **In a run** (`item_rules::SpokenRules::apply`, called by `runs::months_of` only): who has the allowance is paid the result, nobody gets it from the formula
   alone. `DAYS_IN_MONTH` / `WORKING_DAYS` are the pair a fixed allowance is prorated with, so `FIXED_AMOUNT / DAYS_IN_MONTH * WORKING_DAYS` is today's amount
   to the halala. Absence, overtime, unpaid leave and the limits of the law measure the full wage: there the allowance counts with the result of the same

@@ -385,7 +385,7 @@ Open rows of S3a:
 |---|---|
 | s3w-1, housing | built: `HOUSING` has a way of working out and a formula, for the company or a pay group; BASIC and OTHER stay CONTRACT_ITEM. Never less than the contract gives for the days (`raised_to` on the line). Which housing amount counts where: ADR-0018, amendment 2. No switch (`may_switch: false`; the company sends `enabled: true`). The web row and its mock (`formulaMock.ts`, CONTRACT_ITEM for every item of the contract) are still to open |
 | s3w-6, names of a ready allowance | built: a new name is refused (400 `name_ar` NOT_ALLOWED), the names it has may be sent along; names a company changed before stay |
-| s3a-8, `VACATION_DAYS` and `DAYS_TYPE` | not built, needs a decision. They belong to a salary of leave days that is paid ahead, which the server does not have (T-0205, slice 1, backlog): annual leave is paid inside the month, and `WORKING_DAYS` counts those days. In an ordinary run `DAYS_TYPE` is always WORKING |
+| s3a-8, `VACATION_DAYS` and `DAYS_TYPE` | built, decided by claude-orch: offered with the true values of an ordinary run, 0 and WORKING, and with a description in both languages (`description_ar`, `description_en`) that says annual leave taken in the month is in the working days. Names changed for the same reason. The real values come with T-0205 |
 | s3w-5, six ready allowances, stored formulas | not built |
 
 Checked, local: library, `formula_pay_db`, `item_settings_db`, `pay_items_db`, `pay_items_migration_db`, `corrections_db`, `calculation_settings_db`, clippy of payroll, fmt, contract check against the server's document. Not

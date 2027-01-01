@@ -322,7 +322,8 @@ impl Worked {
         let variables = BTreeMap::from([
             (Variable::DaysInMonth, number(days_in_month)),
             (Variable::WorkingDays, number(working_days)),
-            // Not real values, so no formula may name them yet (`item_settings::OF_AN_ALLOWANCE`, row s3a-8).
+            // True for every run there is: no leave is paid ahead yet (T-0205 brings the real values). Annual leave taken in
+            // the month is in WORKING_DAYS.
             (Variable::VacationDays, number(0)),
             (Variable::DaysType, Value::Text(TextValue::Working)),
             (Variable::HoursInDay, Value::Number(hours_in_day)),

@@ -40658,6 +40658,8 @@ components:
         - key
         - name_ar
         - name_en
+        - description_ar
+        - description_en
         - texts
       properties:
         key:
@@ -40667,6 +40669,15 @@ components:
           type: string
         name_en:
           type: string
+        description_ar:
+          type:
+            - string
+            - "null"
+          description: "What its name does not say, to show with it. Null: the name says it all. In both languages or in none."
+        description_en:
+          type:
+            - string
+            - "null"
         texts:
           type: array
           items:
@@ -40679,7 +40690,7 @@ components:
         is in riyals. `DAYS_IN_MONTH` and `WORKING_DAYS` are what every fixed allowance of the month is divided by and
         multiplied with, so `FIXED_AMOUNT / DAYS_IN_MONTH * WORKING_DAYS` pays what the allowance pays without a formula.
         `WORKING_DAYS` are the days of the month in service, absent and leave days too. `VACATION_DAYS` and `DAYS_TYPE` are
-        offered to no item yet: a formula that names one is refused (VARIABLE_NOT_ALLOWED).
+        about a leave whose salary is paid ahead: 0 and WORKING in an ordinary run, which every run is today.
       enum:
         - DAYS_IN_MONTH
         - WORKING_DAYS

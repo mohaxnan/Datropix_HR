@@ -35,6 +35,9 @@ Out (do NOT do here):
 ## Missing in cards that are being built (their card files are on open branches)
 - **T-0198**: prints payslips, does not deliver them or hold them until a date; that is slice 2 here.
 
+- **T-0280 (S3b), for slice 1**: a formula of a pay item can name `VACATION_DAYS` and `DAYS_TYPE`. Every run gives them 0 and WORKING today (`payroll/src/item_rules.rs`, `Worked::new`). Slice 1 supplies the real
+  values for a leave paid ahead, takes those days out of `WORKING_DAYS` of the month, and changes the two descriptions (`formula/parts.rs`).
+
 ## Files / areas locked
 - Hot spots, one card at a time: backend/migrations/<next, reserved by orch>, contracts/openapi.yaml, packages/api-client/src/**
 - backend/crates/payroll/**, backend/crates/leave/** (one read), backend/crates/reports/**, web/src/modules/{payroll,leave,reports,me}/** (their own pages), mocks and i18n files

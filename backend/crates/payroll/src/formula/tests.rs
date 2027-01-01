@@ -108,11 +108,11 @@ fn a_salary_by_the_kind_of_days() {
     let words = sentence(&parts(rule), "MEAL", &BTreeMap::new());
     assert_eq!(
         words.en,
-        "(Amount entered for the employee ÷ Days of the month) × IF(Kind of days = Leave days, Leave days, Days in service this month)"
+        "(Amount entered for the employee ÷ Days of the month) × IF(Kind of days = Leave paid ahead, Leave days paid ahead, Days in service this month)"
     );
     assert_eq!(
         words.ar,
-        "(المبلغ المحدد للموظف ÷ أيام الشهر) × إذا(نوع الأيام = أيام إجازة، أيام الإجازة، أيام الخدمة في الشهر)"
+        "(المبلغ المحدد للموظف ÷ أيام الشهر) × إذا(نوع الأيام = إجازة صُرف راتبها مقدمًا، أيام إجازة صُرف راتبها مقدمًا، أيام الخدمة في الشهر)"
     );
 }
 

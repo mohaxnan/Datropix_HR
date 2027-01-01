@@ -553,10 +553,17 @@ async fn a_formula_is_checked_and_read_out_without_saving() {
             Variable::BasicSalary,
             Variable::DaysInMonth,
             Variable::WorkingDays,
+            Variable::VacationDays,
+            Variable::DaysType,
             Variable::HoursInDay,
         ]
     );
-    // Review of #999, B1: a run has no real value for these, so 25 * (WORKING_DAYS - VACATION_DAYS) paid leave days too.
+    // Row s3a-8: the two that are about a leave paid ahead say so, and only they need to.
+    for variable in &words.variables {
+        let about_leave = matches!(variable.key, Variable::VacationDays | Variable::DaysType);
+        assert_eq!(variable.description_ar.is_some(), about_leave);
+        assert_eq!(variable.description_en.is_some(), about_leave);
+    }
     for (key, value) in [
         ("vacation_days", number("0")),
         ("days_type", text("WORKING")),
@@ -573,17 +580,7 @@ async fn a_formula_is_checked_and_read_out_without_saving() {
             number("2"),
             json_part("CLOSE"),
         ];
-        let said = check(&w, TRANSPORT, None, rule.clone()).await;
-        let found: Vec<ProblemCode> = said.problems.iter().map(|p| p.code).collect();
-        assert_eq!(found, [ProblemCode::VariableNotAllowed], "{key}");
-        let error = save(&w, TRANSPORT, None, formula(rule)).await.unwrap_err();
-        assert_eq!(error.code, BAD);
-        assert!(
-            error
-                .details
-                .iter()
-                .any(|d| d.code == "VARIABLE_NOT_ALLOWED")
-        );
+        assert!(check(&w, TRANSPORT, None, rule).await.valid, "{key}");
     }
     let codes: Vec<&str> = words.items.iter().map(|i| i.code.as_str()).collect();
     assert!(codes.contains(&phone.code.as_str()) && codes.contains(&"HOUSING"));
