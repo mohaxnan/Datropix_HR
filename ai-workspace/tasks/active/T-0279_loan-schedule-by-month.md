@@ -173,6 +173,8 @@ S4 (server), claude-backend, branch `task/T-0279-s4-loan-types-server`. Tests in
 - Used and stopped: `a_used_type_is_switched_off_and_not_deleted`. Rights and another company: `who_reads_and_who_changes`.
 - Wage basis: `the_cap_counts_the_full_wage_until_the_company_says_the_basic_one`.
 - Migration on loans of the release before, and that release writing on: `the_migration_gives_every_loan_its_type_and_changes_nothing_else`.
+- Run on the Mac: all 79 tests of `loans_lifecycle_db` (six new), lint of the changed crates, format, contract check, web type check. The permission
+  matrix, isolation and the other suites were not run there (disk): CI runs them.
 - Isolation: one table row and two foreign key probes. Permission matrix: two rows, the other two routes in `who_reads_and_who_changes`.
 
 ## Log
