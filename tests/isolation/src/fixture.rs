@@ -811,12 +811,13 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .await
     .expect("loan payment");
     // T-0279 S4: the ready type the trigger of 0130 gave the loan.
-    tenant.loan_type = sqlx::query_scalar("SELECT loan_type_id FROM loans WHERE tenant_id = $1 AND id = $2")
-        .bind(id)
-        .bind(tenant.loan)
-        .fetch_one(&mut *tx)
-        .await
-        .expect("loan type");
+    tenant.loan_type =
+        sqlx::query_scalar("SELECT loan_type_id FROM loans WHERE tenant_id = $1 AND id = $2")
+            .bind(id)
+            .bind(tenant.loan)
+            .fetch_one(&mut *tx)
+            .await
+            .expect("loan type");
     // T-0279: a skipped month of this tenant's loan.
     tenant.loan_skipped_month = sqlx::query_scalar(
         "INSERT INTO loan_skipped_months (tenant_id, loan_id, month, amount, counted, skipped_by_membership_id) \
