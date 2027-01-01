@@ -715,6 +715,7 @@ Checks: written without a build; the results follow here.
 - Additions tab: the pay group picker, the overtime row with its formula; its form has the amount, the floor of the law in plain words, and the link to the policy.
 - Deductions tab: the penalties row with formula and form.
 - `has_effect` of the server decides the state of a row; the setting of the source is no longer read for it. A confirmed month keeps the switches it was confirmed with: the questions say so.
+- Checks: whole web suite 4840/4840, i18n 32/32, tsc, lint, build, private paths; pictures at 1440 and 390 against the mock. No real server. Draft PR #1028.
 - Not here: the full overtime editor (the whole expression), a later slice behind a company switch; the switch of an entered addition or deduction per pay group (#1023) has no control on the web yet.
 
 ## Log
