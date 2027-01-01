@@ -4,6 +4,9 @@ import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
+import { seedLoanTypes } from '@/mocks/loanTypeHandlers';
+import { createLoansDb, seedLoanFor } from '@/mocks/loansHandlers';
+import { linkRunLoans } from '@/mocks/runLoans';
 import { paidByColleague, trackRun } from '@/mocks/paymentsMock';
 import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
@@ -252,6 +255,39 @@ describe('paying a locked run', () => {
     expect(block.getByText('سبب التراجع: خطأ في اختيار الموظف')).toBeInTheDocument();
     expect(block.getByText('سجّل زميل الرواتب الصرف مباشرة')).toBeInTheDocument();
     expect(block.getByRole('button', { name: 'سجّل الصرف' })).toBeInTheDocument();
+  });
+
+  it('the salary that pays a loan: recorded it is paid out, taken back it waits again, and not once it is repaid (T-0279 S5)', async () => {
+    const api = setup();
+    const loans = createLoansDb({ people: api.db.people });
+    seedLoanTypes(loans, null);
+    linkRunLoans(api.db, loans);
+    const loan = seedLoanFor(loans, api.slips[1]!.employee_id, { kind: 'LOAN', principal: 360_000, installment_count: 12, first_month: api.run.month, note: null }, true);
+    Object.assign(loan, { payout_way: 'IN_RUN', payout_run_id: api.run.id });
+    const { user } = await openList(api);
+    await user.click(screen.getByRole('button', { name: `سجّل الصرف ${api.nameOf(1)}` }));
+    await user.type(dialog().getByLabelText(/^رقم الحوالة/), 'TRX-7');
+    await user.click(dialog().getByRole('button', { name: /^سجّل صرف/ }));
+    await screen.findByText(/^سُجّل الصرف\. العدد: 1/);
+    expect(loan).toMatchObject({ stage: 'REPAYING', disbursement: { reference: 'TRX-7' } });
+    expect(loan.installments.every((item) => item.due_month > api.run.month)).toBe(true);
+
+    await user.click(tab(/^صُرف/));
+    const undo = async () => {
+      await user.click(await screen.findByRole('button', { name: `تراجع ${api.nameOf(1)}` }));
+      expect(dialog().getByText(/وإن صُرفت مع الراتب سلفة عادت تنتظر الصرف/)).toBeInTheDocument();
+      await user.type(dialog().getByLabelText(/^سبب التراجع/), 'خطأ في اختيار الموظف');
+      await user.click(dialog().getByRole('button', { name: 'تراجع عن التسجيل' }));
+    };
+    loan.installments[0]!.status = 'DEDUCTED';
+    await undo();
+    expect(await screen.findByText(new RegExp(`^${api.nameOf(1)}: صُرفت مع هذا الراتب سلفة، وقد بدأ سدادها`))).toBeInTheDocument();
+    expect(loan.disbursement).not.toBeNull();
+    loan.installments[0]!.status = 'SCHEDULED';
+    await user.keyboard('{Escape}');
+    await undo();
+    await screen.findByText(/^أُلغي تسجيل الصرف/);
+    expect(loan).toMatchObject({ stage: 'AWAITING_PAYOUT', disbursement: null, payout_run_id: api.run.id });
   });
 
   it('a month that nobody followed calls nobody unpaid, and a run that is not locked records nothing', async () => {

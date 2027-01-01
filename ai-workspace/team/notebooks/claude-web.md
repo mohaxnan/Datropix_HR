@@ -2259,3 +2259,9 @@
 - Nobody's items come from `/columns` (`items_nobody_has`); the page no longer reads the company's names.
 - Database tests without Docker: `initdb` and `pg_ctl` of Homebrew `postgresql@17` on a free port, `TEST_DATABASE_ADMIN_URL`.
 - Bank of a Saudi IBAN (S12): the server reads it, the page never does (it has only the masked number). Typed name first, then the one of the page's language, then the English one.
+
+## 2027-01-01 — T-0279 S5: a loan paid out in the run (branch `task/T-0279-s5-loan-payout`)
+- `payoutWayChange` (`loansModel.ts`) decides who may change the way and why not; `usePayoutRun` reads the run only with its right. The run of a loan is never guessed.
+- One column holds LOAN_PAYOUT lines of all types: `runItems` drops the name when the lines differ, the amount drawer names the type.
+- `seedRunPayouts` and `seedPaidPayout` give the demo its loans in a run; `setup({ prepare })` of `loanTestKit.tsx` gives a page test a run with loans.
+- i18next gives the key back when a text is missing and tsc says nothing: a test must read the words of a new section, and its absence checks must use a name that exists.

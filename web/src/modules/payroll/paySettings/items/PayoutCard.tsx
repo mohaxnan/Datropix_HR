@@ -11,7 +11,7 @@ type Ways = Pick<TypeValues, 'payout_ways' | 'default_payout'>;
 
 /**
  * How the money of a loan reaches the employee: both ways can be allowed, one of them is the default and stays ticked.
- * The server only stores it until T-0279 S5, and the card says so.
+ * It holds for the loans asked for from then on (T-0279 S5), and the card says so.
  */
 export function PayoutCard({ values, error, onChange }: { values: Ways; error?: string; onChange: (next: Ways) => void }) {
   const { t } = usePayrollTranslation();

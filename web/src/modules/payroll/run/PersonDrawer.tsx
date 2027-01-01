@@ -15,7 +15,7 @@ import { PayDetails, PayLines, PayNotice, PayWarnings } from '../EmployeePayPane
 import { isOpenRun } from '../entryMonth';
 import { PAYROLL_PATHS } from '../paths';
 import { payrollApi } from '../payrollApi';
-import { itemKey } from '../payrollModel';
+import { itemKey, withName } from '../payrollModel';
 import type { EntryKind, PayLine, Payslip, PayslipEmployee, PayslipPage, RunEstablishment, RunGroupTotals } from '../payrollTypes';
 import { Sar } from '../payrollUi';
 import { IDENTITY_FACTS, factText, identityGap, identityText } from '../runSelectionModel';
@@ -357,8 +357,11 @@ function ItemList({ title, lines, lineLabel, onItem }: { title: string; lines: r
   const { t } = usePayrollTranslation();
   const heading = useId();
   // Two lines of one item are one row, as they are one cell of the table.
-  const items = new Map<string, { label: string; halalas: number }>();
-  for (const line of lines) items.set(itemKey(line), { label: lineLabel(line), halalas: (items.get(itemKey(line))?.halalas ?? 0) + line.amount });
+  const items = new Map<string, { line: PayLine; halalas: number }>();
+  for (const line of lines) {
+    const item = items.get(itemKey(line));
+    items.set(itemKey(line), { line: item ? withName(item.line, line) : line, halalas: (item?.halalas ?? 0) + line.amount });
+  }
   return (
     <section aria-labelledby={heading} className="rounded-card border border-border px-3.5 py-3.5">
       <h3 id={heading} className="font-semibold">
@@ -368,15 +371,15 @@ function ItemList({ title, lines, lineLabel, onItem }: { title: string; lines: r
         <p className="mt-2 text-sm text-muted-foreground">{t('person.nothing')}</p>
       ) : (
         <ul className="mt-2.5 flex flex-col gap-2">
-          {[...items].map(([key, { label, halalas }]) => (
+          {[...items].map(([key, { line, halalas }]) => (
             <li key={key}>
               <button
                 type="button"
                 aria-haspopup="dialog"
                 className={cn('flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-input border border-border px-3.5 py-2 text-start text-sm hover:bg-accent', focusRingClasses)}
-                onClick={() => onItem(key, label)}
+                onClick={() => onItem(key, lineLabel(line))}
               >
-                <span className="min-w-0 wrap-anywhere">{label}</span>{' '}
+                <span className="min-w-0 wrap-anywhere">{lineLabel(line)}</span>{' '}
                 <span className="flex shrink-0 items-center gap-3 font-semibold">
                   <Sar halalas={halalas} unit />
                   <ChevronLeftIcon className="size-4 ltr:rotate-180" aria-hidden="true" />

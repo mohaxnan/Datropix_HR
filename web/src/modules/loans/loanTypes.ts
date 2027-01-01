@@ -25,6 +25,7 @@ export type LoanTypeList = Schemas['LoanTypeList'];
 export type LoanTypeInput = Schemas['LoanTypeInput'];
 export type LoanTypePatch = Schemas['LoanTypePatch'];
 export type LoanPayoutWay = Schemas['LoanPayoutWay'];
+export type LoanPayoutWayInput = Schemas['LoanPayoutWayInput'];
 export type LoanStage = Schemas['LoanStage'];
 export type LoanSummary = Schemas['LoanSummary'];
 export type InstallmentState = Schemas['InstallmentState'];

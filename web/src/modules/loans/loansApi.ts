@@ -1,5 +1,5 @@
 import type { ApiClient } from '@datropix/api-client';
-import type { CancelLoanInput, ChangeLoanMonthAmountInput, CorrectDisbursementInput, DisburseInput, LoanChangeInput, LoanConsentInput, LoanInput, LoanStage, LoanTypeInput, LoanTypePatch, PlanInput, PostponeInput, RescheduleInput, SettleInput, SkipLoanMonthInput, UndoLoanSkipInput } from './loanTypes';
+import type { CancelLoanInput, ChangeLoanMonthAmountInput, CorrectDisbursementInput, DisburseInput, LoanChangeInput, LoanConsentInput, LoanInput, LoanPayoutWayInput, LoanStage, LoanTypeInput, LoanTypePatch, PlanInput, PostponeInput, RescheduleInput, SettleInput, SkipLoanMonthInput, UndoLoanSkipInput } from './loanTypes';
 
 const one = (id: string) => ({ path: { loan_id: id } });
 const oneRequest = (id: string, requestId: string) => ({ path: { loan_id: id, request_id: requestId } });
@@ -46,6 +46,8 @@ export const loansApi = {
   /** The record as it should have been; the first entry stays. Neither the amount nor the schedule changes. */
   correctDisbursement: (client: ApiClient, id: string, body: CorrectDisbursementInput) =>
     client.POST('/v1/loans/{loan_id}/disbursement/corrections', { params: one(id), body }),
+  /** With the payroll run or by hand, until it is paid out. An open run that had it lets it go. */
+  setPayoutWay: (client: ApiClient, id: string, body: LoanPayoutWayInput) => client.POST('/v1/loans/{loan_id}/payout-way', { params: one(id), body }),
   /** Only an approved loan whose payment is not recorded. */
   cancel: (client: ApiClient, id: string, body: CancelLoanInput) => client.POST('/v1/loans/{loan_id}/cancel', { params: one(id), body }),
   /** Moves installments after the last month; the answer carries their new months. */

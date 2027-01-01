@@ -84,7 +84,7 @@ export function correctionLines(db: PayrollDb, run: PayrollRun, employeeId: stri
 export const correctionsIn = (db: PayrollDb, runId: string): number =>
   new Set((db.payslips.get(runId) ?? []).flatMap(({ lines }) => lines.flatMap(({ correction }) => (correction ? [correction.id] : [])))).size;
 
-const OTHER_MODULES = /^(LOAN_INSTALLMENT|SALARY_ADVANCE|ADVANCE_RECOVERY|DISCIPLINARY_|SUSPENSION_UNPAID|CORRECTION_|ATTENDANCE_DIFFERENCE)/;
+const OTHER_MODULES = /^(LOAN_INSTALLMENT|SALARY_ADVANCE|ADVANCE_RECOVERY|LOAN_PAYOUT|DISCIPLINARY_|SUSPENSION_UNPAID|CORRECTION_|ATTENDANCE_DIFFERENCE)/;
 const neverAgain = (code: string, fromSheet: boolean) => OTHER_MODULES.test(code) || (code === 'LATE' && !fromSheet);
 const DEDUCTIONS = /^(ABSENCE|UNPAID_LEAVE|WORK_DAYS_DEDUCTED|LATE|DAMAGE_OR_LOSS|TRAFFIC_FINE|PHONE_BILL|PRIOR_OVERPAYMENT|OTHER_DEDUCTION)$/;
 

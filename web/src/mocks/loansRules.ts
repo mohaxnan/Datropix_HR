@@ -4,6 +4,7 @@ import type { Loan, LoanInstallment } from '@/modules/loans/loanTypes';
 import { MAX_INSTALLMENTS, installmentPlan } from '@/modules/loans/loansModel';
 import { changeMonth, refreshSkips } from './loanMonths';
 import { SHARE_LIMIT_BP, WAGE, answerConsent, askConsent, bandOf, consentCheck, consentProblem, consentQuestion, heaviest, shareOf, stops } from './loansConsent';
+import { waysOf } from './loanTypeHandlers';
 import { type LoansDb, loanUuid } from './loansHandlers';
 
 /**
@@ -80,6 +81,7 @@ export function refresh(db: LoansDb, loan: Loan, via: Loan['completed_via'] = 'P
     Object.assign(loan, { status: 'COMPLETED', completed_via: via, completed_at: now() });
     record(db, loan, 'COMPLETED');
   }
+  loan.payout_ways = waysOf(db, loan);
   loan.stage = loan.status === 'ACTIVE' ? (loan.disbursement ? 'REPAYING' : 'AWAITING_PAYOUT') : STAGES[loan.status];
   const current = monthOf(db.today);
   for (const item of loan.installments) {
@@ -142,11 +144,16 @@ function checkPayment(db: LoansDb, input: Schemas['DisburseInput'], notBefore: s
 function disburse(db: LoansDb, loan: Loan, input: Schemas['DisburseInput']) {
   notOwn(db, loan);
   if (loan.stage !== 'AWAITING_PAYOUT') throw conflict('status', loan.disbursement ? 'ALREADY_DISBURSED' : 'NOT_APPROVED');
+  if (loan.payout_way === 'IN_RUN') throw conflict('status', 'PAID_IN_RUN');
   const { reference, note } = checkPayment(db, input, loan.decided_at?.slice(0, 10) ?? null);
   loan.disbursement = { paid_on: input.paid_on, method: input.method, reference, note, recorded_at: now() };
   record(db, loan, 'DISBURSED', { amount: loan.principal });
+  shiftTo(db, loan, firstOpenMonth(db, monthOf(input.paid_on)));
+}
+
+/** A schedule that starts before `target` moves by whole months. */
+function shiftTo(db: LoansDb, loan: Loan, target: string) {
   const free = loan.installments.filter(isFree);
-  const target = firstOpenMonth(db, monthOf(input.paid_on));
   const from = free[0]?.due_month;
   if (!from || from >= target) return;
   let months = 0;
@@ -156,12 +163,63 @@ function disburse(db: LoansDb, loan: Loan, input: Schemas['DisburseInput']) {
   record(db, loan, 'SHIFTED', { month: from, to_month: target, count: months });
 }
 
+/** As `run_payout.rs`: an open run lets the loan go and asks for a new calculation, one that was sent does not. */
+function letGo(db: LoansDb, loan: Loan) {
+  if (!loan.payout_run_id) return;
+  if (db.runs?.closed(loan.payout_run_id)) throw conflict('status', 'IN_PAYROLL');
+  db.runs?.recalculate(new Set([loan.payout_run_id]));
+  loan.payout_run_id = null;
+}
+
+function setPayoutWay(db: LoansDb, loan: Loan, { payout_way: way }: Schemas['LoanPayoutWayInput']) {
+  notOwn(db, loan);
+  if (loan.stage !== 'AWAITING_APPROVAL' && loan.stage !== 'AWAITING_PAYOUT') throw conflict('status', 'NOT_AWAITING_PAYOUT');
+  if (way === loan.payout_way) return;
+  if (!waysOf(db, loan).includes(way)) throw invalid('payout_way', 'NOT_ALLOWED');
+  letGo(db, loan);
+  loan.payout_way = way;
+  record(db, loan, way === 'IN_RUN' ? 'PAYOUT_SET_IN_RUN' : 'PAYOUT_SET_OUTSIDE');
+}
+
+/** He leaves: his unpaid loans come off the open runs and are paid by hand; one that a sent run carries stays (`leaves`). */
+export function leaves(db: LoansDb, employeeId: string) {
+  for (const loan of db.loans) {
+    if (loan.employee_id !== employeeId || loan.disbursement || loan.payout_way !== 'IN_RUN' || !['PENDING', 'ACTIVE'].includes(loan.status)) continue;
+    if (loan.payout_run_id && db.runs?.closed(loan.payout_run_id)) continue;
+    letGo(db, loan);
+    loan.payout_way = 'OUTSIDE';
+    record(db, loan, 'PAYOUT_SET_OUTSIDE');
+  }
+}
+
+/** A payslip that is not paid yet pays him a loan. */
+export const onUnpaidPayslip = (db: LoansDb, employeeId: string) => db.loans.some((loan) => loan.employee_id === employeeId && loan.status === 'ACTIVE' && loan.payout_run_id && !loan.disbursement);
+
+/** The payment of the salary that carries the loan is recorded: it is paid out and runs from the month after that run on. */
+export function paidWithRun(db: LoansDb, loan: Loan, month: string, payment: Pick<Schemas['DisburseInput'], 'paid_on' | 'method' | 'reference'>) {
+  loan.disbursement = { paid_on: payment.paid_on, method: payment.method, reference: payment.reference ?? null, note: null, recorded_at: now() };
+  record(db, loan, 'DISBURSED', { amount: loan.principal });
+  const after = shiftMonth(month, 1);
+  const paidIn = monthOf(payment.paid_on);
+  shiftTo(db, loan, firstOpenMonth(db, after > paidIn ? after : paidIn));
+  refresh(db, loan);
+}
+
+/** That payment is taken back: the loan waits for it again, on the same payslip. */
+export function unpaidWithRun(db: LoansDb, loan: Loan, month: string) {
+  for (const item of loan.installments) if (item.status === 'SCHEDULED') item.payroll_run_id = null;
+  loan.disbursement = null;
+  record(db, loan, 'PAYOUT_UNDONE', { month, amount: loan.principal });
+  refresh(db, loan);
+}
+
 /** A correction is a record of its own: the valid values change, the first entry and the schedule do not. */
 function correct(db: LoansDb, loan: Loan, input: Schemas['CorrectDisbursementInput']) {
   const reason = checkReason(input.reason);
   notOwn(db, loan);
   const paid = loan.disbursement;
   if (!paid) throw conflict('status', 'NOT_DISBURSED');
+  if (loan.payout_way === 'IN_RUN') throw conflict('status', 'PAID_IN_RUN');
   const before = paid.corrections ?? [];
   if (input.corrections_seen !== before.length) throw conflict('corrections_seen', 'STALE');
   const { reference } = checkPayment(db, input, loan.decided_at?.slice(0, 10) ?? null);
@@ -192,6 +250,7 @@ function cancel(db: LoansDb, loan: Loan, input: Schemas['CancelLoanInput']) {
   notOwn(db, loan);
   const reason = checkReason(input.reason);
   if (loan.stage !== 'AWAITING_PAYOUT') throw conflict('status', 'NOT_AWAITING_PAYOUT');
+  letGo(db, loan);
   loan.status = 'CANCELLED';
   for (const item of loan.installments) Object.assign(item, { status: 'CANCELLED', state: 'CANCELLED' });
   record(db, loan, 'CANCELLED', { reason });
@@ -436,6 +495,9 @@ export function actOnLoan(db: LoansDb, loan: Loan, call: string, body: unknown, 
       return endUnpaid(db, loan, requestId, 'NOT_PAID', checkReason((body as Schemas['CloseLoanChangeInput']).reason));
     case 'post /change-requests/:requestId/withdraw':
       return endUnpaid(db, loan, requestId, 'WITHDRAWN', (body as Schemas['WithdrawLoanChangeInput']).reason?.trim() || null);
+    case 'post /payout-way':
+      setPayoutWay(db, loan, body as Schemas['LoanPayoutWayInput']);
+      break;
     case 'post /cancel':
       cancel(db, loan, body as Schemas['CancelLoanInput']);
       break;

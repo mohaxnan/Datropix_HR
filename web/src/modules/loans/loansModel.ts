@@ -134,11 +134,12 @@ export function freeInstallments(loan: Pick<Loan, 'installments'>): LoanInstallm
  * What the server would accept from this person at this stage (`crates/loans/src/lifecycle.rs`).
  * Nobody acts on their own loan (OWN_LOAN), whatever they hold.
  */
-export function loanActions(loan: Pick<Loan, 'stage' | 'installments'>, { own, can }: { own: boolean; can: (code: string) => boolean }) {
+export function loanActions(loan: Pick<Loan, 'stage' | 'installments' | 'payout_way'>, { own, can }: { own: boolean; can: (code: string) => boolean }) {
   const manage = !own && can(PERMISSION.loansManage);
   const changeable = loan.stage === 'REPAYING' && freeInstallments(loan).length > 0;
   return {
-    disburse: !own && can(PERMISSION.loansDisburse) && loan.stage === 'AWAITING_PAYOUT',
+    // The payroll run pays the others (PAID_IN_RUN).
+    disburse: !own && can(PERMISSION.loansDisburse) && loan.stage === 'AWAITING_PAYOUT' && loan.payout_way !== 'IN_RUN',
     cancel: manage && loan.stage === 'AWAITING_PAYOUT',
     settle: manage && changeable,
     postpone: manage && changeable,
@@ -149,11 +150,35 @@ export function loanActions(loan: Pick<Loan, 'stage' | 'installments'>, { own, c
 }
 
 /** What the server would accept about things already recorded: the payout, and an approved early payment nobody paid. */
-export function recordActions(loan: Pick<Loan, 'disbursement'>, { own, can }: { own: boolean; can: (code: string) => boolean }) {
+export function recordActions(loan: Pick<Loan, 'disbursement' | 'payout_way'>, { own, can }: { own: boolean; can: (code: string) => boolean }) {
   return {
-    correctPayout: !own && can(PERMISSION.loansDisburse) && loan.disbursement !== null,
+    correctPayout: !own && can(PERMISSION.loansDisburse) && loan.disbursement !== null && loan.payout_way !== 'IN_RUN',
     endRequest: own ? (can(PERMISSION.loansRequest) ? ('withdraw' as const) : null) : can(PERMISSION.loansManage) ? ('close' as const) : null,
   };
+}
+
+/** The payroll run that pays a loan, as far as this reader may know it; null = none has it. */
+export type PayoutRun = { known: true; month: string; open: boolean } | { known: false; loading: boolean } | null;
+
+/** Is the loan on its way to the employee with a payroll run? */
+export const paidByRun = (loan: Pick<Loan, 'stage' | 'payout_way'>): boolean => loan.stage === 'AWAITING_PAYOUT' && loan.payout_way === 'IN_RUN';
+
+/**
+ * May this person change how the loan is paid out, and why not (`run_payout.rs`)? `why` null without `may`: there is nothing
+ * to say, because it is paid or over, its run is being read, or he only reads his own loan.
+ */
+export function payoutWayChange(
+  loan: Pick<Loan, 'stage' | 'payout_way' | 'payout_ways'>,
+  { own, can, run }: { own: boolean; can: (code: string) => boolean; run: PayoutRun },
+): { may: boolean; why: 'sent' | 'one' | 'own' | 'noRight' | null } {
+  const no = (why: 'sent' | 'one' | 'own' | 'noRight' | null) => ({ may: false, why });
+  if (!loan.payout_way || (loan.stage !== 'AWAITING_APPROVAL' && loan.stage !== 'AWAITING_PAYOUT')) return no(null);
+  const acts = can(PERMISSION.loansDisburse) || can(PERMISSION.loansManage);
+  if (own) return no(acts ? 'own' : null);
+  if (!acts) return no('noRight');
+  if (run && !run.known && run.loading) return no(null);
+  if (run?.known && !run.open) return no('sent');
+  return (loan.payout_ways?.length ?? 0) > 1 ? { may: true, why: null } : no('one');
 }
 
 /** The regular installment (the first one; the last may differ by the remainder). */
@@ -325,6 +350,8 @@ export const REFUSALS: readonly string[] = [
   'CONSENT_REFUSED',
   'STALE',
   'ALREADY_DISBURSED',
+  'PAID_IN_RUN',
+  'BANK_FILE_EXPORTED',
   'NO_PAYOUT_NEEDED',
   'NOT_APPROVED',
   'APPROVED_REQUEST_OPEN',
@@ -360,6 +387,9 @@ export const ABOUT: Readonly<Record<string, string>> = {
   // A payment answers a request that is not approved any more.
   'change_request_id NOT_APPROVED': 'refused.REQUEST_NOT_APPROVED',
   'status NOT_OPEN': 'refused.REQUEST_ENDED',
+  // The run that pays the loan out, not one that deducts an installment.
+  'status IN_PAYROLL': 'refused.PAYOUT_IN_PAYROLL',
+  'payout_way NOT_ALLOWED': 'refused.WAY_NOT_ALLOWED',
   'corrections_seen STALE': 'refused.CORRECTED_MEANWHILE',
   'corrections_seen TOO_MANY': 'refused.TOO_MANY_CORRECTIONS',
   // One month of the plan, not several chosen installments: the run that holds it was sent.

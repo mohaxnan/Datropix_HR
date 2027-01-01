@@ -70,7 +70,7 @@ const uuid = (prefix: string, n: number) => `${prefix}-0000-4000-8000-${pad(n)}`
 const GOSI_CAP = 4_500_000;
 
 /** Shown by the deletion of a run; a later run of the same people notices them. */
-export type HeldByRun = Partial<Record<'loan_installments' | 'penalties' | 'refunds' | 'corrections' | 'attendance_differences', number>>;
+export type HeldByRun = Partial<Record<'loan_installments' | 'loan_payouts' | 'penalties' | 'refunds' | 'corrections' | 'attendance_differences', number>>;
 
 export interface PayrollDb {
   /** The uploaded files (`filesHandlers`), when the screen shows the files of the entries. */
@@ -261,7 +261,7 @@ export function paidIn(db: PayrollDb, run: PayrollRun) {
 /** As `run_delete.rs`: what goes, what is free again, and the later runs that notice it. */
 function deletionOf(db: PayrollDb, run: PayrollRun): PayrollRunDeletion {
   const entries = db.entries.filter((entry) => entry.run_id === run.id);
-  const held = { loan_installments: 0, penalties: 0, refunds: 0, corrections: correctionsIn(db, run.id), ...db.held?.get(run.id) };
+  const held = { loan_installments: 0, loan_payouts: db.loans?.payouts(run.id) ?? 0, penalties: 0, refunds: 0, corrections: correctionsIn(db, run.id), ...db.held?.get(run.id) };
   const touches = Object.values(held).some((n) => n > 0);
   const people = db.payslips.get(run.id) ?? [];
   return {
@@ -415,6 +415,11 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     });
     // A court-order hold keeps back its part after every other line (T-0244 S7).
     const holdLimited = withhold(db, run, employee.id, lines);
+    // Last: no limit, share or hold counts a loan paid out with the run (T-0279 S5).
+    const netBefore = lines.reduce((sum, line) => sum + (line.kind === 'EARNING' ? line.amount : line.kind === 'DEDUCTION' ? -line.amount : 0), 0);
+    const payout = db.loans?.payOut(run, employee.id, netBefore >= 0 && !employee.end_date);
+    lines.push(...(payout?.lines ?? []));
+    sources.push(...(payout?.sources ?? []));
     const gross = lines.filter((line) => line.kind === 'EARNING').reduce((sum, line) => sum + line.amount, 0);
     const deductions = lines.filter((line) => line.kind === 'DEDUCTION').reduce((sum, line) => sum + line.amount, 0);
     const employer = lines.filter((line) => line.kind === 'EMPLOYER').reduce((sum, line) => sum + line.amount, 0);
@@ -426,6 +431,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     const manual = entries.reduce((sum, entry) => sum + (entry.kind === 'DEDUCTION' ? (entry.amount ?? 0) : 0), 0);
     if (!db.attendanceRecorded) warnings.push('NO_ATTENDANCE_RECORDED');
     if (holdLimited) warnings.push(HOLD_LIMITED);
+    if (payout?.waits) warnings.push('LOAN_PAYOUT_WAITS');
     if (manual > gross / 2) warnings.push('MANUAL_DEDUCTIONS_OVER_HALF_WAGE');
     if (byHand.DEDUCTION.days > 0 && unpaid.some(({ reason }) => reason === 'ABSENCE' || reason === 'UNPAID_LEAVE')) warnings.push('DEDUCTED_DAYS_MAY_REPEAT');
     if (carried.some((line) => line.reason === 'ART_70_MONTHLY_PENALTY_CAP')) warnings.push('PENALTIES_OVER_MONTHLY_CAP');

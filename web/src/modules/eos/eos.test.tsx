@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { type EosDb, createEosDb, createEosHandlers, decideSettlement, giveMockExit } from '@/mocks/eosHandlers';
 import { createCustodyDb } from '@/mocks/custodyHandlers';
-import { createLoansDb, createLoansHandlers, outstandingFor } from '@/mocks/loansHandlers';
+import { createLoansDb, createLoansHandlers, outstandingFor, seedLoanFor } from '@/mocks/loansHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
@@ -165,6 +165,25 @@ describe('EOS settlement', () => {
 });
 
 describe('EOS settlement — un-returned custody (T-0125)', () => {
+  it('a loan in an unpaid salary: a sent run stops the settlement, an open one lets the loan go (T-0279 S5)', async () => {
+    const { client, db, people, loans } = mockApi();
+    const employee = people.employees[5]!;
+    const loan = seedLoanFor(loans, employee.id, { kind: 'LOAN', principal: 360_000, installment_count: 12, first_month: '2099-01', note: null }, true);
+    Object.assign(loan, { payout_way: 'IN_RUN', payout_run_id: 'run-1' });
+    let sent = true;
+    loans.runs = { closed: () => sent, recalculate: () => {} } as unknown as NonNullable<typeof loans.runs>;
+    const draft = await draftFor(client, employee.id);
+    const { user } = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
+    await user.click(await screen.findByRole('button', { name: 'أرسل للاعتماد' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('في مسير رواتب لم يُصرف راتبه بعد سلفة تُصرف لهذا الموظف');
+    expect(db.settlements[0]!.status).toBe('DRAFT');
+    sent = false;
+    await user.click(screen.getByRole('button', { name: 'أرسل للاعتماد' }));
+    await waitFor(() => expect(db.settlements[0]!.status).toBe('PENDING_APPROVAL'));
+    expect(loan).toMatchObject({ payout_way: 'OUTSIDE', payout_run_id: null });
+    expect(screen.queryByText(/LOAN_PAYOUT/)).toBeNull();
+  });
+
   it('refuses to send while custody is unresolved, jumps to it, then charges one item and waives the other', async () => {
     const { client, db, people } = mockApi([], { withCustody: true });
     const employee = people.employees[0]!;
