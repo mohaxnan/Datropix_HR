@@ -49,6 +49,15 @@ const valuesOf = (item: PayItem | null): Values => ({
 });
 type Errors = Partial<Record<keyof Values, string>>;
 
+export interface HalfSaved {
+  /** What was calculated before is not right any more, or may not be. */
+  recalculate: boolean;
+  /** `added`: it is new, with the fixed value every item starts with. `part`: some of the change. `none`: nothing for certain. */
+  saved: 'added' | 'part' | 'none';
+  /** No answer came for the way of working out: it may be saved or not. */
+  unknown: boolean;
+}
+
 export interface FormProps extends Omit<DialogProps, 'item' | 'onSaved'> {
   kind: PayItemKind;
   item: PayItem | null;
@@ -56,8 +65,8 @@ export interface FormProps extends Omit<DialogProps, 'item' | 'onSaved'> {
   sameNamed: (typed: string) => PayItem | undefined;
   /** Leads to joining this item into the other one; absent when they cannot be joined. */
   onJoin?: (item: PayItem, into: string) => void;
-  /** The form is left after only a part was saved. */
-  onHalf?: (item: PayItem, recalculate: boolean, /** It was added, with the fixed value every item starts with. */ isNew: boolean) => void;
+  /** The form is left after only a part was saved, or without knowing what was. */
+  onHalf?: (item: PayItem, how: HalfSaved) => void;
   /** `recalculate`: what was calculated before is not right any more. */
   onSaved: (item: PayItem, recalculate: boolean) => void;
 }
@@ -307,8 +316,12 @@ export function useItemForm({
     hasErrors: Object.keys(errors).length > 0 || value?.isBad === true,
     /** Something is typed or chosen here that is not saved. */
     unsaved,
-    /** Left now, only a part of it is saved: that is said where the reader goes. */
-    sayHalf: () => (item && before ? onHalf?.(item, before.recalculate, added && !before.value) : undefined),
+    /** Left now, only a part of it is saved, or nobody knows: that is said where the reader goes. */
+    sayHalf: () => {
+      const unknown = value?.unknown === true;
+      if (!item || (!before && !unknown)) return;
+      onHalf?.(item, { recalculate: unknown || before?.recalculate === true, saved: !before ? 'none' : added && !before.value ? 'added' : 'part', unknown });
+    },
     /** The company gave the name, and may change it. */
     named,
     withBasis,

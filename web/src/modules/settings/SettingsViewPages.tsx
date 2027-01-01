@@ -168,7 +168,7 @@ export function EosRulesPage({
   const versions: EosRulesVersion[] = state.status === 'ready' ? [...state.data.items].reverse() : [];
   const inForce = versions.find((version) => version.effective_from <= today)?.id;
   const components = (list: readonly string[]) =>
-    list.map((c) => t(`hub.eos.component.${c}`)).join(t('settings.list_separator'));
+    t('hub.eos.wage_of', { list: list.map((c) => t(`hub.eos.component.${c}`)).join(t('settings.list_separator')) });
 
   return (
     <>
@@ -215,7 +215,8 @@ export function EosRulesPage({
                 <div className="flex flex-wrap gap-2">
                   <dt className="text-muted-foreground">{t('hub.eos.leave_wage')}</dt>
                   <dd>
-                    {components(rules.leave_wage_components)} · {t('hub.eos.leave_days', { days: rules.leave_days_per_month })}
+                    {components(rules.leave_wage_components)}
+                    <span className="block">{t('hub.eos.leave_days', { days: rules.leave_days_per_month })}</span>
                   </dd>
                 </div>
               )}

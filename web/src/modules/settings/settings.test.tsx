@@ -979,6 +979,8 @@ describe('rules views', () => {
     expect(screen.getAllByText('In force')).toHaveLength(1);
     expect(screen.getAllByText('More than 5 years: 2/3 of the award')).toHaveLength(2);
     expect(screen.getAllByText('By resignation tiers')).toHaveLength(2);
+    // For the award and for the leave, in both versions (q1006-1).
+    expect(screen.getAllByText(/, and every monthly allowance of the employee; an amount with a formula counts its full-month result\.$/)).toHaveLength(4);
   });
 });
 
