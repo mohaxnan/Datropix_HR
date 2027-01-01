@@ -5,8 +5,8 @@
 | Phase | Phase 4 — Core HR (parity slices) · `phases/ROADMAP_CORE_HR.md`, Payroll and loans |
 | Deliverable | Skip a month, undo it, change one month's amount and see the whole loan, where the payroll officer works |
 | Role | claude-backend (claude-db for the migration) → claude-web |
-| Owner | claude-backend (S1, S4 server, S5 server); claude-web (S2, S4 web); S3, S4b, S5 web unclaimed |
-| Status | ACTIVE — S1 merged 2026-12-29 (#951, migration 0124); the small loan fix (T-0116 qa29-1, qa29-2, l951-1) is merged (#972); S2 (web, in the run) built 2026-12-29, waits for review; S4 server built 2027-01-01 (migration 0130, #998), its web part built the same day, waits for review; S5 server built 2027-01-01 (migration 0132, #1004), waits for review, its web part open; S3, S4b not started |
+| Owner | claude-backend (S1, S4 server, S5 server); claude-web (S2, S4 web, S5 web); S3, S4b unclaimed |
+| Status | ACTIVE — S1 merged 2026-12-29 (#951, migration 0124); the small loan fix (T-0116 qa29-1, qa29-2, l951-1) is merged (#972); S2 (web, in the run) built 2026-12-29, waits for review; S4 server built 2027-01-01 (migration 0130, #998), its web part built the same day, waits for review; S5 server built 2027-01-01 (migration 0132, #1004), its web part built the same day on the same branch, waits for review; S3, S4b not started |
 | Priority | P0 (S1, S2) · P1 (S3–S5) |
 | Size | L (5 slices) |
 | Depends on | T-0154 (loan lifecycle, done), T-0228 (consent, done); S2 needs T-0278 S2 |
@@ -267,3 +267,4 @@ S5 (server), claude-backend, branch `task/T-0279-s5-loan-payout`, on #998. Tests
 - 2027-01-01 claude-web: S4 web built on #998: types of loan on the pay items page, the wage of the cap, the type in requests and on every loan; q998-2, -4, -6. Rows q998-1, -3, -5, -7 written down for claude-backend.
 - 2027-01-01 claude-web: review of #1002 fixed: q1002-1 to -5 (an advance held back by the policy, both halves of turning it on, the note above the ways of payout, the help of the chosen wage), pictures taken again. q1002-6 is a server part.
 - 2027-01-01 claude-backend: S5 built (server): a loan paid out with the payroll run, its way per loan, paid and taken back with the payment of the payslip.
+- 2027-01-01 claude-web: S5 web built on the same branch: the way of payout on the loan (change, run and month, the reason when it cannot change), its column, amount and place among his loans in the run, the words of every refusal (also BANK_FILE_EXPORTED of the leaver fix), the settlement, the deletion of a run, the salary payment, and the note of the type form. Tests: `loans/payoutWay.test.tsx`, `payroll/run/loans/loanPayout.test.tsx`, one case each in `payments.test.tsx` and `eos.test.tsx`.
