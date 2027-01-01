@@ -655,7 +655,10 @@ describe('found on the real server (T-0279 S2d)', () => {
   it('two loans of one kind are told apart by the amount, and by the month when that is the same (F11)', async () => {
     const twin = (api: { loans: Api['loans'] }, principal?: number) => {
       const loan = api.loans.loans.find((one) => one.note === 'تجهيز المنزل')!;
-      api.loans.loans.push({ ...structuredClone(loan), id: '00000000-0000-4000-8000-00000000aaaa', note: 'x', first_month: at(-3), principal: principal ?? loan.principal });
+      const copy = structuredClone(loan);
+      // Its schedule starts three months ago; the month that was asked for is another one, and is not said.
+      copy.installments = copy.installments.filter((item) => item.due_month >= at(-3));
+      api.loans.loans.push({ ...copy, id: '00000000-0000-4000-8000-00000000aaaa', note: 'x', principal: principal ?? loan.principal });
     };
     const api = await setup({ prepare: (dbs) => twin(dbs) });
     const { user } = api.show();
