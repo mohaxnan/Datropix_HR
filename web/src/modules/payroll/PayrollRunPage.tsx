@@ -603,6 +603,13 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   );
 }
 
+/** The address with or without the report; whom the table shows stays in it. */
+const searchWith = (search: string, report: boolean) => {
+  const rest = search.replace(/^\?/, '').split('&').filter((part) => part && part.split('=')[0] !== 'report');
+  const all = report ? [...rest, 'report'] : rest;
+  return all.length > 0 ? `?${all.join('&')}` : '';
+};
+
 /** The report is a place of its own (`?report`): it can be sent as a link, and Back closes it with the page as it was. */
 function useReportInUrl(runId: string) {
   const isOpen = new URLSearchParams(useLocationSearch()).has('report');
@@ -611,18 +618,18 @@ function useReportInUrl(runId: string) {
     isOpen,
     open: () => {
       opened.current = true;
-      navigate(`${PAYROLL_PATHS.run(runId)}?report`);
+      navigate(`${PAYROLL_PATHS.run(runId)}${searchWith(window.location.search, true)}`);
     },
     close: () => {
       // Opened from this page: its own step in the history goes. By a link: there is no page before it to go back to.
       if (opened.current) window.history.back();
-      else navigate(PAYROLL_PATHS.run(runId), { replace: true });
+      else navigate(`${PAYROLL_PATHS.run(runId)}${searchWith(window.location.search, false)}`, { replace: true });
       opened.current = false;
     },
     /** There is no report to open. */
     drop: () => {
       opened.current = false;
-      navigate(PAYROLL_PATHS.run(runId), { replace: true });
+      navigate(`${PAYROLL_PATHS.run(runId)}${searchWith(window.location.search, false)}`, { replace: true });
     },
   };
 }

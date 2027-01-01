@@ -15,6 +15,7 @@ import { carriedOf, itemKey, linesOfKind } from './payrollModel';
 import type { ComparisonItem, PayLine, PayrollRun, Payslip, RunComparison, RunEntry } from './payrollTypes';
 import { Sar } from './payrollUi';
 import { RiyalText } from './RiyalText';
+import { Steps } from './run/SideDrawer';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { WorkDaysSection } from './WorkDays';
 
@@ -41,7 +42,7 @@ export function AmountButton({ halalas, signed, about, quiet = false, info = fal
 }
 
 /** The frame of both panels: beside the table, and the focus goes back to the amount. */
-function Frame({ title, description, onClose, children }: { title: string; description: ReactNode; onClose: () => void; children: (leaveFor: (next: () => void) => void) => ReactNode }) {
+function Frame({ title, description, steps, onClose, children }: { title: string; description: ReactNode; /** To the person before and after. */ steps?: ReactNode; onClose: () => void; children: (leaveFor: (next: () => void) => void) => ReactNode }) {
   const { t } = usePayrollTranslation();
   const [opener] = useState(() => document.activeElement);
   const next = useRef<(() => void) | null>(null);
@@ -58,7 +59,10 @@ function Frame({ title, description, onClose, children }: { title: string; descr
       >
         <div className="flex flex-col gap-1 border-b border-border px-4 py-4 sm:px-6">
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <DialogDescription>{description}</DialogDescription>
+            {steps}
+          </div>
         </div>
         <div className="flex min-h-0 grow flex-col gap-6 overflow-y-auto px-4 py-4 sm:px-6">
           {children((then) => {
@@ -95,6 +99,8 @@ export function AmountPanel({
   diff,
   comparison,
   groups,
+  onPrevious,
+  onNext,
   onWhole,
   onClose,
 }: {
@@ -112,6 +118,9 @@ export function AmountPanel({
   lineLabel: (line: PayLine) => string;
   diff: ComparisonItem | undefined;
   comparison: RunComparison | null;
+  /** The same column of the person before and after him in the table; null = at its end. */
+  onPrevious: (() => void) | null;
+  onNext: (() => void) | null;
   /** Opens everything about his pay. */
   onWhole: () => void;
   onClose: () => void;
@@ -132,6 +141,7 @@ export function AmountPanel({
           <bdi dir="ltr" className="font-mono">{payslip.employee_code}</bdi> · {t('panel.month', { month: monthLabel(run.month) })}
         </>
       }
+      steps={<Steps onPrevious={onPrevious} onNext={onNext} />}
       onClose={onClose}
     >
       {(leaveFor) => (
