@@ -126,8 +126,12 @@ export function itemColumns(
 }
 
 /** One item over several lines: with their name when all of them have the same, otherwise with the name of its code. */
-export const withName = <L extends NamedLine>(item: L, line: NamedLine): L => (item.name_ar === line.name_ar ? item : { ...item, name_ar: null, name_en: null });
-type NamedLine = Pick<PayLine, 'name_ar' | 'name_en'>;
+export const withName = <L extends NamedLine>(item: L, line: NamedLine): L => {
+  const one = item.name_ar === line.name_ar ? item : { ...item, name_ar: null, name_en: null };
+  // The days before joining of several allowances are not those of the first one.
+  return one.of_code === line.of_code ? one : { ...one, of_code: null };
+};
+type NamedLine = Pick<PayLine, 'name_ar' | 'name_en' | 'of_code'>;
 
 /** Every item that occurs in the payslips, each once, in the order of the run's `columns` (the others after them). */
 export function runItems(
@@ -199,10 +203,13 @@ export const ENTRY_TYPES = {
 export const OTHER_ENTRY_CODE = { ADDITION: 'OTHER_ADDITION', DEDUCTION: 'OTHER_DEDUCTION' } as const;
 
 /**
- * Lines the loans, discipline and custody modules and the corrections of earlier payslips add, plus TRANSPORT (named on the PDF too).
+ * Lines the loans, discipline and custody modules and the corrections of earlier payslips add, what the days before joining take off,
+ * plus TRANSPORT (named on the PDF too).
  * Not reserved for company components (unchanged rule; see T-0116 t167-2).
  */
 const MODULE_LINE_CODES = [
+  'JOINER_DIFFERENCE_BASIC',
+  'JOINER_DIFFERENCE_ALLOWANCE',
   'LOAN_INSTALLMENT',
   'SALARY_ADVANCE',
   'ADVANCE_RECOVERY',
