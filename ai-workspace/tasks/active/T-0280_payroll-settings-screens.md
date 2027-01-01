@@ -92,7 +92,7 @@ target is **B**. An ADR comes before the build. It fixes:
   - An entity states 1 to 25 wages; "no limit" is only the company's (0), and an entity that states nothing follows it.
   - `loans.advance_enabled`, amounts, installments, service, probation and the consent stay the company's.
   - s4c-1 (claude-web) Picker of the legal entity, the three values and the types table per entity, list up to 25 (`loanPolicy.ts` has 24). The request form
-    sends the chosen `employee_id` to `GET /v1/loan-types`, not his entity: a team leader gets 403 for the entity. `loan_count` is null for a manager of one entity.
+    sends the chosen `employee_id` to `GET /v1/loan-types`, not his entity: a team leader gets 403 for the entity. `loan_count` is null for a manager of one entity. Done in the web part, see Evidence.
   - s4c-2 (claude-db) 0137 signed, sha256 in `backend/migrations/AREA.md`. (claude-security) Read the right per entity: `loans.loan.manage` with scope LEGAL_ENTITY now changes that entity's loan settings.
   - s4a-2 **Agreement of Art. 86.** There is no place to record per employee, with its date, that commissions stay out of the award. Until there is one a monthly
     commission counts. It always counts in the leave balance.
@@ -364,8 +364,23 @@ Open questions for claude-jisr (forms and effects that were not looked at):
 - Review of #1012, done 2027-01-02: q1012-1 a sent settlement whose wage is another one now no longer says that the wage changed (it may have been calculated before the
   allowances counted). q1012-2 two parts with one code are both shown, and "what the formula gives" only where a formula is certain. q1012-3 a confirmed or cancelled settlement shows
   the facts about its amounts, not what was to be done before. q1012-4 the mock counts OTHER for the award as the built-in rule does; `otherInAward: false` is a rule that leaves it out.
-- Found, not changed: NOTICE_CONFIRMATION_TAKEN_BACK and PAID_BEFORE_LAST_DAY have no text in `eos.json`, so the settlement shows their codes.
+- NOTICE_CONFIRMATION_TAKEN_BACK and PAID_BEFORE_LAST_DAY had no text, so the settlement showed their codes: texts added in S4c. The second one is shown on a confirmed settlement: a payment is recorded only then.
+- q1012-6, done in S4c: a confirmed settlement keeps NET_NEGATIVE and ATTENDANCE_DIFFERENCES_OPEN with its link, the second with a text of its own; a cancelled one shows neither.
 - Checked on mock data: full web suite, tsc, lint, build, budget, pictures in both languages and widths. No real server.
+
+**S4c, web part (claude-web, 2027-01-02, branch `task/T-0280-s4c-loan-policy-web`, on top of the S4c server branch and #1012).**
+- Loans tab: picker of the legal entity when there is more than one choice, the first one chosen. Policy, types (switch, ways, default) and history of that entity. The page says what is
+  its own and what is the company's, and goes back to the company's after a question. 1 to 25 wages; "no limit" stays for the company and for an entity that follows it.
+- Decided here: the last choice of the picker is the company's own setting, for who reads it. Without it a company with several entities could not change its own values, names or types.
+  One entity: no picker, the page changes the company's values, unless that entity has values of its own.
+- Who manages some entities only sees those, without the other limits and without adding a type.
+- q1019-3: the request form, for himself and for an employee, sends `employee_id` and offers what is on in the legal entity of that employee (`loanTypeChoice.test.tsx`). Without a
+  `loan_count` no number is shown.
+- Tests: `entityLoans.test.tsx` (STALE_VERSION, no answer, rights, unsaved choice, history, types). Mock data only, no real server.
+- Review of #1016, done: B1 (the text about open differences speaks of the last calculation, because the server works the warning out only then), q1016-1 (the company's setting names
+  every legal entity with its own, also one he may not change), q1016-2 (turning a type off or on, or changing it, for the company says that a legal entity with its own setting keeps
+  it; the warning about the last type too), q1016-3 (picker off while a save runs), q1016-4 and -5 (one value made the entity's own with the company's number, and one value given
+  back), q1016-7 (type off until an employee is chosen), q1016-8 (the list of entities is read again with the company's setting). q1016-6 stays as it is.
 
 **S4a, full last wage (claude-backend, 2027-01-01, branch `task/T-0280-s4a-eos-full-wage`), no migration.**
 - `backend/crates/eos/tests/last_wage/mod.rs`: 10,000 + 2,500 + 600 = 13,100 in award, leave balance and report; an allowance that ended the day before, ends on the day, starts the
@@ -605,7 +620,7 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 | W1, create page | built: pay day and attendance in the first step for who has `payroll.component.manage`, saved with the group's settings right after the group is made; not saved = a warning with the link, and the next step goes on. Third step with the approval and the managers of the group page, for who may choose either; something unsaved is asked about before it is left |
 | W2, attendance policies | built: two tabs, each by its right; `?focus=` still opens the setting. Second tab: who is exempt now or later, search, department, place; several added with one period and reason; one or several taken out after a question, from today on (the rule ends yesterday, earlier days stay). Each refusal names the person. The page says that no overtime is counted either |
 | W3, people of a group | built: open the file, edit the salary, each by its right. With an open run of the month the drawer of the run opens, else the pay in his file |
-| W4, links that carry the group | waits for #1015, whose page reads `?group=` |
+| W4, links that carry the group | built for the deductions, the one page that reads `?group=` |
 
 Not built here, each with its own card: T-0284 exemption from deductions alone (first), T-0285 hour rate policies, T-0286 day basis, T-0287 part months, T-0288 cut-off day, T-0289 bug: an
 exemption from before a locked month cannot be ended. A case that also holds reduced Ramadan hours is changed on the page of special cases. Currency per group is not proposed.
@@ -651,3 +666,5 @@ exemption from before a locked month cannot be ended. A case that also holds red
 - 2027-01-02 claude-web, branch `task/T-0280-s3g-web-rows` (on #1012): q1009-6 a formula is saved over a description somebody else changed meanwhile, his description stays and is shown; "somebody changed the way" only when the way did change. q1009-7 after a refused save the form reads again what nobody touched here. q1009-8 the days before joining have the names of the PDF, the allowance by its name on that payslip. q1009-2 looked at, needs the server (its row above).
 - 2027-01-01 claude-web: S4a web built (q1006-1, q1006-2, q1008-8, q1008-9). Draft PR on top of #1008, waits for one reviewer.
 - 2027-01-02 claude-web: S6 web W1 to W3 built, cards T-0284 to T-0289 written. Draft PR on main, waits for one reviewer.
+- 2027-01-02 claude-web: S4c web part built: loan policy and types per legal entity, and the two missing settlement texts. Draft PR, waits for the S4c server branch, #1012 and review.
+- 2027-01-02 claude-web: S6, review of #1026: B1 (overtime on a public holiday stays), q1026-1 to -6, -8, -9 and W4 built; q1026-7 is in T-0284. From the re-check of #1016, built here too: q1016-9 with one legal entity that has its own loan setting, turning a type off for the company says that it keeps its own; q1016-10 a maximum made its own is no longer held as own when the company goes to "no limit".
