@@ -4,8 +4,10 @@
 
 use super::*;
 use loans::additions::{self, LoanAdditionField, LoanAdditionInput};
+use loans::run_payout::{self, LoanPayoutWayInput};
 use loans::settlements::{self, LoanSettlementFiles, SETTLEMENT_OWNER_TYPE};
 use loans::timeline::LoanTimelineEntry;
+use loans::types::LoanPayoutWay;
 
 fn adds(guarantors: Option<&str>, note: Option<&str>) -> LoanAdditionInput {
     LoanAdditionInput {
@@ -339,5 +341,78 @@ async fn a_new_plan_says_what_a_month_took_before_and_after() {
         .find(|e| e.kind == LoanEventKind::Disbursed)
         .unwrap();
     assert!(paid.actor.is_some() && paid.installment_before.is_none());
+    w.db.drop_database().await;
+}
+
+/// He states what a month takes: as many months as needed, and the last one takes what is left. What he agreed to is that amount.
+#[tokio::test]
+async fn a_request_may_state_the_monthly_amount() {
+    let w = world().await;
+    let by_amount = |principal: i64, monthly: i64| LoanInput {
+        installment_count: None,
+        monthly_amount: Some(Money::from_halalas(monthly)),
+        consent: Some(true),
+        ..input(None, principal, 1, "2027-03")
+    };
+    let wanted = by_amount(250_000, 100_000);
+    let preview = loans::loans::preview(&w.loans, &caller(&w.staff), &wanted)
+        .await
+        .unwrap();
+    let amounts: Vec<i64> = preview
+        .schedule
+        .iter()
+        .map(|p| p.amount.halalas())
+        .collect();
+    assert_eq!(amounts, [100_000, 100_000, 50_000]);
+    let loan = loans::loans::request(&w.loans, &caller(&w.staff), &meta(), &wanted)
+        .await
+        .unwrap();
+    assert_eq!(loan.installment_count, 3);
+    assert_eq!(loan.monthly_amount.unwrap().halalas(), 100_000);
+    assert_eq!(loan.last_deduction_month.as_deref(), Some("2027-05"));
+    assert_balanced(&loan);
+
+    // 2,000.00 and then 1,000.00 of 13,000.00: he agreed to the 2,000.00, not to half of the loan.
+    let heavy = LoanInput {
+        first_month: "2027-09".into(),
+        ..by_amount(300_000, 200_000)
+    };
+    let heavy = loans::loans::request(&w.loans, &caller(&w.staff), &meta(), &heavy)
+        .await
+        .unwrap();
+    assert_eq!(heavy.consent_check.unwrap().state, LoanConsentState::Given);
+    w.db.drop_database().await;
+}
+
+/// The day a loan is to be paid by hand: kept, moved, taken away, and never with the run.
+#[tokio::test]
+async fn a_payout_by_hand_has_its_due_date() {
+    let w = world().await;
+    let loan = with_guarantors(&w).await;
+    assert_eq!(
+        (loan.payout_way, loan.payout_due_on),
+        (LoanPayoutWay::Outside, None)
+    );
+    let set = async |way: LoanPayoutWay, due: Option<Option<CivilDate>>| {
+        let input = LoanPayoutWayInput {
+            payout_way: way,
+            payout_due_on: due,
+        };
+        run_payout::set_way(&w.loans, &caller(&w.hr), &meta(), loan.id, input)
+            .await
+            .map(|loan| loan.payout_due_on)
+    };
+    let (by_hand, day) = (LoanPayoutWay::Outside, civil(2026, 12, 20));
+    assert_eq!(set(by_hand, Some(Some(day))).await.unwrap(), Some(day));
+    assert_eq!(set(by_hand, None).await.unwrap(), Some(day));
+    assert_eq!(set(by_hand, Some(None)).await.unwrap(), None);
+    for (way, due, wanted) in [
+        (by_hand, civil(2026, 1, 1), "OUT_OF_RANGE"),
+        (by_hand, civil(2029, 6, 1), "OUT_OF_RANGE"),
+        (LoanPayoutWay::InRun, day, "NOT_ALLOWED"),
+    ] {
+        let refused = set(way, Some(Some(due))).await.unwrap_err();
+        assert_eq!(first(&refused), (ErrorCode::ValidationFailed, wanted));
+    }
     w.db.drop_database().await;
 }

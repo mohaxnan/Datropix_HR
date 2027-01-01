@@ -17575,6 +17575,8 @@ export interface components {
             note: string | null;
             /** @description Still to be repaid: paid-out ACTIVE loans only, 0 otherwise (T-0193). */
             outstanding: components["schemas"]["Money"];
+            /** @description Only with `payout_way` OUTSIDE: the day it is to be paid by hand, as stated with `changeLoanPayoutWay` (T-0279 S3). It stays after the payment. Null when nobody stated one. Always sent. */
+            payout_due_on?: null | components["schemas"]["CivilDate"];
             /**
              * Format: uuid
              * @description Only with `payout_way` IN_RUN: the payroll run whose payslip pays it out. Without `disbursement` that salary is not paid yet. Null while no calculated run has it. Always sent.
@@ -17815,9 +17817,9 @@ export interface components {
             guarantor_names?: string | null;
             /**
              * Format: int32
-             * @description 1–120 monthly installments.
+             * @description 1–120 monthly installments. Exactly one of this and `monthly_amount`.
              */
-            installment_count: number;
+            installment_count?: number | null;
             /** @description The `kind` of the chosen type. */
             kind: components["schemas"]["LoanKind"];
             /**
@@ -17825,6 +17827,8 @@ export interface components {
              * @description A type of `/v1/loan-types` that is `offered`. Left out: the ready type of `kind`.
              */
             loan_type_id?: string | null;
+            /** @description What a month takes (T-0279 S3): as many months as needed, at most 120, and the last one takes what is left. 400 TOO_SMALL above 120 months or the company's limit. */
+            monthly_amount?: null | components["schemas"]["Money"];
             /** @description The description, up to 500 characters. Never changed after the request is sent: `addToLoan`. */
             note?: string | null;
             /** @description Halalas, 100 … 1 000 000 000. */
@@ -17929,6 +17933,8 @@ export interface components {
         LoanPayoutWay: "IN_RUN" | "OUTSIDE";
         /** @description How the loan is paid out. */
         LoanPayoutWayInput: {
+            /** @description Only with OUTSIDE: the day it is to be paid by hand, from the day of the request on, at most two years ahead (T-0279 S3). Left out: stays as it is; null: none. 400 NOT_ALLOWED with IN_RUN, OUT_OF_RANGE. */
+            payout_due_on?: null | components["schemas"]["CivilDate"];
             /** @description One of the loan's `payout_ways`. */
             payout_way: components["schemas"]["LoanPayoutWay"];
         };
@@ -36556,7 +36562,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The loan with the way it is paid out (T-0279): IN_RUN = with the employee's next payroll run, as an addition on that payslip; OUTSIDE = by hand, recorded with disburseLoan. Until it is paid. Needs `loans.loan.disburse` or `loans.loan.manage` on the employee; never one's own loan. The way it has already changes nothing. A run that is only calculated lets the loan go and asks for a new calculation. 400 `payout_way` NOT_ALLOWED (the type does not allow it; OUTSIDE is always allowed for an employee who is known to leave); 409 `status` NOT_AWAITING_PAYOUT / IN_PAYROLL (a run that was sent, approved or locked pays it) / BANK_FILE_EXPORTED (that run was reopened after its bank file was exported, so the bank may have paid it), `month` PAYROLL_BUSY (try again). Confirming an exit case of the employee or sending his settlement sets the way to OUTSIDE; while he leaves, no run pays a loan out. Audited. */
+            /** @description The loan with the way it is paid out (T-0279): IN_RUN = with the employee's next payroll run, as an addition on that payslip; OUTSIDE = by hand, recorded with disburseLoan. Until it is paid. Needs `loans.loan.disburse` or `loans.loan.manage` on the employee; never one's own loan. The way it has already with the same `payout_due_on` changes nothing. A run that is only calculated lets the loan go and asks for a new calculation. 400 `payout_way` NOT_ALLOWED (the type does not allow it; OUTSIDE is always allowed for an employee who is known to leave); 409 `status` NOT_AWAITING_PAYOUT / IN_PAYROLL (a run that was sent, approved or locked pays it) / BANK_FILE_EXPORTED (that run was reopened after its bank file was exported, so the bank may have paid it), `month` PAYROLL_BUSY (try again). Confirming an exit case of the employee or sending his settlement sets the way to OUTSIDE; while he leaves, no run pays a loan out. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;

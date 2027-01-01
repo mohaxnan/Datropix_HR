@@ -278,8 +278,7 @@ type Row = (
     bool,
     Option<Uuid>,
     Option<Uuid>,
-    i64,
-    i32,
+    Option<i64>,
 );
 
 /// Reads the PENDING and ACTIVE loans of `employees`, the oldest first, with the wages of `today`.
@@ -293,7 +292,9 @@ pub(crate) async fn read(
         "SELECT l.id, l.employee_id, l.kind, ",
         stage_sql!("l."),
         ", l.status = 'ACTIVE', l.created_at, l.consent_at IS NOT NULL, l.requested_by_membership_id, \
-         l.approval_request_id, l.principal, l.installment_count \
+         l.approval_request_id, \
+         (SELECT MAX(i.amount) FROM loan_installments i WHERE i.tenant_id = l.tenant_id AND i.loan_id = l.id \
+            AND i.schedule_version = 1) \
          FROM loans l WHERE l.tenant_id = $1 AND l.employee_id = ANY($2) AND l.status IN ('PENDING', 'ACTIVE') \
          ORDER BY l.created_at, l.id"
     ))
@@ -368,16 +369,13 @@ pub(crate) async fn read(
     let users = people::directory::memberships_of(tx, employees).await?;
     let mut loans: HashMap<Uuid, Vec<OpenLoan>> = HashMap::new();
     for row in rows {
-        let (id, employee, kind, stage, active, created_at, ticked, requester, _, principal, count) =
-            row;
+        let (id, employee, kind, stage, active, created_at, ticked, requester, _, asked) = row;
         let himself = requester.is_some() && requester.as_ref() == users.get(&employee);
         let paper = papers
             .get(&id)
             .is_some_and(|count| count.usable > count.being_checked);
-        let requested = (ticked && himself).then(|| {
-            let plan = crate::schedule::plan(principal, count, today);
-            plan.iter().map(|row| row.amount).max().unwrap_or(0)
-        });
+        // The largest installment of the schedule he sent, whatever became of it.
+        let requested = (ticked && himself).then(|| asked.unwrap_or(0));
         loans.entry(employee).or_default().push(OpenLoan {
             id,
             kind: LoanKind::from_db(&kind).ok_or_else(AppError::internal)?,

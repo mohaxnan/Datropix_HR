@@ -1,12 +1,13 @@
 -- 0142 — T-0279 S3: the guarantors of a loan, and what is added to a loan after its request was sent.
 --
 -- (1) loans.guarantor_names (new): the names of the guarantors as written with the request, in one text. Not linked to employees.
+--     loans.payout_due_on (new): the day a loan paid by hand is to be paid. Read only while the way is OUTSIDE.
 -- (2) loans_check_status (0132), replaced; every rule of before stays, and one is new: the guarantors and the description (note)
 --     never change after the request is sent, for any database user.
 -- (3) loan_additions (new): one row per text added to the guarantors or the description later, with who and when. Insert only.
 -- (4) loan_events.installment_before / installment_after (new): what a month took before and after a new plan or an early payment.
 --
--- No existing row changes: a loan from before has no guarantors, an event from before has no such amounts. Expand only: the release
+-- No existing row changes: a loan from before has no guarantors and no due date, an event from before has no such amounts. Expand only: the release
 -- before it neither reads nor writes the new columns, and it never changed a note. No new permission.
 --
 -- Written by claude-backend (card T-0279 S3; 0142 given by claude-orch), claude-db sign-off pending.
@@ -18,7 +19,12 @@ ALTER TABLE loans
 COMMENT ON COLUMN loans.guarantor_names IS
     'Names of the guarantors as sent with the request; never changed, added to in loan_additions (T-0279 S3). Personal data, never logged.';
 
+ALTER TABLE loans ADD COLUMN payout_due_on date;
+COMMENT ON COLUMN loans.payout_due_on IS
+    'The day a loan paid by hand is to be paid (T-0279 S3); NULL = not stated. Of no meaning while payout_way is IN_RUN.';
+
 GRANT INSERT (guarantor_names) ON loans TO app_user, app_worker;
+GRANT UPDATE (payout_due_on) ON loans TO app_user, app_worker;
 
 -- (2) ---------------------------------------------------------------------------------------------------------------
 

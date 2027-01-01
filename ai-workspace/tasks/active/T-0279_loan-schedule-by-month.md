@@ -194,8 +194,9 @@ State:
 - [x] `contracts/openapi.yaml` and the generated client (web can start).
 - [x] Migration 0142, code, tests (`eos/tests/loan_file/mod.rs`), registry and seed of the new table, permission matrix. Written without a build.
 - [ ] Build and suites (no build slot yet).
-- [ ] Afterwards, in this order: the monthly amount instead of the number of months in the request; the due date of a payout by hand; the
-      employee's money movements as one list (loan payouts, settlements, salaries, one-off entries) with its export.
+- [x] The request takes the monthly amount instead of the number of months; a loan paid by hand has its due date (`changeLoanPayoutWay`).
+- [ ] The employee's money movements: the rows of his loans are complete in `listLoans` (`created_at`, `payout_due_on`,
+      `disbursement.paid_on`, type, `principal`, `payout_way`, `stage`). Not built, a slice of its own: movements that are no loan, and the export.
 
 ## Evidence (filled by owner before moving to review/)
 S1 (server), PR #951, claude-backend. The boxes above stay open for the reviewer. Tests by name in `backend/crates/eos/tests/loan_months/mod.rs`
