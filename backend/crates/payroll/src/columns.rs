@@ -819,6 +819,7 @@ mod tests {
             t.net.halalas()
         );
         let row = RunRowTotals {
+            outside_run: Money::from_halalas(0),
             employee_id: slips[0].employee_id,
             left_out: None,
             totals: t,
