@@ -4523,9 +4523,9 @@ export interface paths {
          *     formula of another item names the allowance: 409 `stopped` IN_FORMULA (deletePayItem: `code` IN_FORMULA), with one
          *     more detail for each (field `formula_of:<code of that item>`, code = COMPANY or the id of the pay group).
          *
-         *     404 unknown item; 400 as createPayItem, and `name_ar` / `legal_basis` NOT_ALLOWED for a ready type of addition or
-         *     deduction; 409 `code` CONTRACT_ITEM (changed in the contract) or NAME_JOINED, `expected_version`
-         *     STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
+         *     404 unknown item; 400 as createPayItem, `name_ar` NOT_ALLOWED for a new name of a READY item and
+         *     `legal_basis` NOT_ALLOWED for a ready type of addition or deduction; 409 `code` CONTRACT_ITEM (changed in the
+         *     contract) or NAME_JOINED, `expected_version` STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
          */
         patch: operations["updatePayItem"];
         trace?: never;
@@ -4560,7 +4560,8 @@ export interface paths {
         };
         /**
          * @description The variables and the allowances a formula of this item may use, and its largest size. Needs `payroll.run.read`. 404
-         *     unknown item; 409 `code` NO_FORMULA (additions and deductions: their amount is entered each time), CONTRACT_ITEM.
+         *     unknown item; 409 `code` NO_FORMULA (additions and deductions: their amount is entered each time), CONTRACT_ITEM
+         *     (BASIC and OTHER).
          */
         get: operations["listFormulaVariables"];
         put?: never;
@@ -4593,13 +4594,17 @@ export interface paths {
          *     keeps the formulas it was calculated with. When the formula cannot be worked out for somebody, or gives less than
          *     zero, he gets no line of it, his payslip has the warning FORMULA_STOPPED, and the run cannot be sent.
          *
+         *     HOUSING is an amount of the contract and can have a formula too. It never pays less than the contract gives for the
+         *     same days (`raised_to` of the line says when that was needed); social insurance counts the amount of the contract.
+         *
          *     The switch is the company's and the same as `stopped` of updatePayItem, with its refusals; it raises this version
          *     too.
          *
          *     404 unknown item or pay group. 400 `enabled` REQUIRED (company) or NOT_OFFERED (pay group); `payment_way`,
          *     `calculation` NOT_OFFERED; `formula` REQUIRED or NOT_ALLOWED. 400 `formula` or `formula.<place of the part, from 0>`
          *     with a code of FormulaProblemCode; for CIRCLE also `circle:<code>` for each item of it, and `pay_group:<id>` when it
-         *     would arise in a pay group that follows the company. 409 `code` CONTRACT_ITEM or NAME_JOINED, `expected_version`
+         *     would arise in a pay group that follows the company. 409 `code` CONTRACT_ITEM (BASIC and OTHER, and HOUSING when it
+         *     is switched off: it has no switch, send true) or NAME_JOINED, `expected_version`
          *     STALE_VERSION, `stopped` IN_OPEN_RUN or IN_FORMULA (see updatePayItem). Audited.
          */
         put: operations["setPayItemSetting"];
@@ -14792,6 +14797,9 @@ export interface components {
         FormulaTextValue: "WORKING" | "VACATION";
         /** @description A variable a formula may use. */
         FormulaVariable: {
+            /** @description What its name does not say, to show with it. Null: the name says it all. In both languages or in none. */
+            description_ar: string | null;
+            description_en: string | null;
             /** @description `key` of a part VARIABLE. */
             key: components["schemas"]["FormulaVariableKey"];
             name_ar: string;
@@ -14804,7 +14812,7 @@ export interface components {
          *     is in riyals. `DAYS_IN_MONTH` and `WORKING_DAYS` are what every fixed allowance of the month is divided by and
          *     multiplied with, so `FIXED_AMOUNT / DAYS_IN_MONTH * WORKING_DAYS` pays what the allowance pays without a formula.
          *     `WORKING_DAYS` are the days of the month in service, absent and leave days too. `VACATION_DAYS` and `DAYS_TYPE` are
-         *     offered to no item yet: a formula that names one is refused (VARIABLE_NOT_ALLOWED).
+         *     about a leave whose salary is paid ahead: 0 and WORKING in an ordinary run, which every run is today.
          * @enum {string}
          */
         FormulaVariableKey: "DAYS_IN_MONTH" | "WORKING_DAYS" | "VACATION_DAYS" | "DAYS_TYPE" | "HOURS_IN_DAY" | "HOURS" | "DAYS" | "VALUE" | "MULTIPLIER" | "RATE" | "FIXED_AMOUNT" | "FULL_PACKAGE" | "BASIC_SALARY";
@@ -17094,6 +17102,12 @@ export interface components {
         };
         /** @description How a line came about: the rule and the values used. */
         LineFormula: {
+            /**
+             * Format: int64
+             * @description Halalas. Only with housing, when the formula gives less than the contract does for the days of this month: what the
+             *     contract gives, which is the amount of the line. Not sent otherwise.
+             */
+            raised_to?: number | null;
             sentence: components["schemas"]["FormulaSentence"];
             /** @description Each value once, in the order of the formula. */
             values: components["schemas"]["LineFormulaValue"][];
@@ -19627,7 +19641,7 @@ export interface components {
             legal_basis?: components["schemas"]["DeductionBasis"] | null;
             /** @description Only with a legal basis; an empty text removes it. */
             legal_basis_note?: string | null;
-            /** @description As for a new item. NOT_ALLOWED for a ready type of addition or deduction, as `name_en`. */
+            /** @description As for a new item. NOT_ALLOWED for a READY item, as `name_en`; an allowance takes the names it has. */
             name_ar?: string | null;
             /** @description An empty text removes it. */
             name_en?: string | null;
@@ -19635,9 +19649,9 @@ export interface components {
             stopped?: boolean | null;
         };
         /**
-         * @description Where the item stands on the page; it says nothing about insurance or the end of service. FIXED: the salary and
-         *     the allowances every company has (BASIC, HOUSING and the ready allowances). REMAINING: the other allowances
-         *     (OTHER of the contract and the company's own). VARIABLE: additions and deductions of one month.
+         * @description Where the item stands on the page; it says nothing about insurance or the end of service. FIXED: BASIC,
+         *     HOUSING, TRANSPORT and COMMISSION_ALLOWANCE. REMAINING: the other allowances (OTHER of the contract, the other
+         *     ready ones and the company's own). VARIABLE: additions and deductions of one month.
          * @enum {string}
          */
         PayItemSection: "FIXED" | "REMAINING" | "VARIABLE";
@@ -19654,7 +19668,10 @@ export interface components {
             enabled_inherited: boolean;
             formula: components["schemas"]["ItemFormula"] | null;
             kind: components["schemas"]["PayItemKind"];
-            /** @description `enabled` can be changed here. Not for a pay group today: send null. */
+            /**
+             * @description `enabled` can be changed here. Not for a pay group today: send null. Not for housing either, which the contract owes:
+             *     the company sends true.
+             */
             may_switch: boolean;
             /** @description As `offered_payment_ways`. */
             offered_calculations: components["schemas"]["PayItemCalculation"][];
@@ -19691,8 +19708,8 @@ export interface components {
             payment_way?: components["schemas"]["PaymentWay"] | null;
         };
         /**
-         * @description CONTRACT: part of every contract, read only here. READY: every company has it, never deleted; an allowance can be
-         *     renamed, a type of addition or deduction not. COMPANY: added by the company.
+         * @description CONTRACT: part of every contract, read only here. READY: every company has it, never deleted, and its
+         *     names stay. COMPANY: added by the company.
          * @enum {string}
          */
         PayItemSource: "CONTRACT" | "READY" | "COMPANY";

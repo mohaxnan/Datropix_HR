@@ -1,0 +1,134 @@
+//! What an employee's fixed pay is for a full month with the formulas of the company (T-0280 S3b): the amounts that "the full
+//! wage" consists of besides the basic salary and the contract's other amount. For whoever needs the last actual wage outside
+//! a payroll run, such as the end of service.
+
+use std::collections::{BTreeMap, HashMap};
+
+use chrono::{Datelike, Months, NaiveDate};
+use db::TenantTx;
+use kernel::AppError;
+use people::payroll::PayrollEmployee;
+use uuid::Uuid;
+
+use crate::calc::{AttendanceMinutes, EmployeeMonth, LEGAL_OVERTIME_PREMIUM_BP, LateRule};
+use crate::item_rules::{self, RunRules};
+
+/// The housing and the allowances of one employee for a full month, in halalas.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FullMonthPay {
+    /// Never less than the contract's housing (ADR-0018, amendment 2).
+    pub housing: i64,
+    /// (code, amount) of each allowance he has on the day.
+    pub allowances: Vec<(String, i64)>,
+    /// Codes whose formula cannot be worked out for him, HOUSING among them. Their amount above is the one entered for him; a
+    /// run stops on them, so whoever pays by these figures must not pay in silence.
+    pub stopped: Vec<String>,
+}
+
+/// The full-month pay of `employees` in the month of `on`, for the allowances valid on that day, or on his last paid day when
+/// that is earlier. It is what a run of the month adds up as the full wage, also for somebody who worked a part of the month.
+///
+/// The formulas, and the group that pays him, are those in force now and in the month of `on`: a formula keeps no dates, only a
+/// run that was sent keeps the one it used. Somebody without a contract is left out. No permission check; the caller decides
+/// who may see it.
+pub async fn full_month_pay(
+    tx: &mut TenantTx,
+    employees: &[PayrollEmployee],
+    on: NaiveDate,
+) -> Result<HashMap<Uuid, FullMonthPay>, AppError> {
+    let mut entered =
+        crate::components::recurring_on(tx, &crate::components::last_paid_days(employees, on))
+            .await?;
+    let stated = item_rules::stated(tx).await?;
+    if stated.values().all(Option::is_none) {
+        return Ok(employees
+            .iter()
+            .filter_map(|employee| {
+                let pay = FullMonthPay {
+                    housing: employee.contract?.housing_allowance,
+                    allowances: entered.remove(&employee.id).unwrap_or_default(),
+                    stopped: Vec::new(),
+                };
+                Some((employee.id, pay))
+            })
+            .collect());
+    }
+
+    let first = on.with_day(1).unwrap_or(on);
+    let days = (first + Months::new(1) - first).num_days();
+    let settings = tenancy::current_settings(tx).await?;
+    let company_work_days = (7 - i64::try_from(settings.weekend_days.len()).unwrap_or(2)).max(1);
+    let ids: Vec<Uuid> = employees.iter().map(|e| e.id).collect();
+    let mut facts = people::directory::employees_employed_between(tx, first, on).await?;
+    facts.retain(|e| ids.contains(&e.id));
+    let work_days = attendance::book::work_days_per_week(tx, &facts, on).await?;
+
+    // Each legal entity, then each pay group of it, once.
+    let mut by_entity: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
+    for employee in employees {
+        by_entity
+            .entry(employee.legal_entity_id)
+            .or_default()
+            .push(employee.id);
+    }
+    let mut group_of: HashMap<Uuid, Uuid> = HashMap::new();
+    for (entity, people) in &by_entity {
+        group_of.extend(crate::pay_groups::employee_groups_at(tx, *entity, first, people).await?);
+    }
+    let mut of_group: HashMap<Option<Uuid>, _> = HashMap::new();
+    let mut out = HashMap::new();
+    for employee in employees {
+        let Some(contract) = employee.contract else {
+            continue;
+        };
+        let group = group_of.get(&employee.id).copied();
+        let (day_rules, rules) = match of_group.entry(group) {
+            std::collections::hash_map::Entry::Occupied(known) => known.into_mut(),
+            std::collections::hash_map::Entry::Vacant(new) => new.insert((
+                crate::calculation_settings::day_rules(tx, group).await?,
+                RunRules::of(item_rules::in_force(&stated, group))?,
+            )),
+        };
+        let mut month = EmployeeMonth {
+            days_in_period: days,
+            employed_days: days,
+            days_before_joining: 0,
+            basic: contract.basic_salary,
+            housing: contract.housing_allowance,
+            other: contract.other_allowances,
+            recurring: entered.remove(&employee.id).unwrap_or_default(),
+            by_formula: BTreeMap::new(),
+            days_wage: None,
+            weekly_hours: i64::from(contract.weekly_hours),
+            work_days_per_week: work_days
+                .get(&employee.id)
+                .copied()
+                .unwrap_or(company_work_days),
+            absent_days: 0,
+            late_minutes: 0,
+            unpaid_leave_days: 0,
+            days_x100: None,
+            sick_reduced: Vec::new(),
+            overtime_minutes: 0,
+            days_added: 0,
+            days_deducted: 0,
+            additions: Vec::new(),
+            deductions: Vec::new(),
+            gosi: None,
+            late_rule: LateRule::default(),
+            overtime_day: Default::default(),
+            overtime_premium_bp: LEGAL_OVERTIME_PREMIUM_BP,
+            minutes: AttendanceMinutes::default(),
+            rules: *day_rules,
+        };
+        // Nobody reads the words here.
+        let stops = rules.in_words(BTreeMap::new()).apply(&mut month);
+        let pay = FullMonthPay {
+            housing: month.housing_of_a_full_month(),
+            allowances: month.recurring,
+            stopped: stops.into_iter().map(|stop| stop.code).collect(),
+        };
+        out.insert(employee.id, pay);
+    }
+    Ok(out)
+}

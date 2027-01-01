@@ -102,7 +102,7 @@ impl PayItemKind {
 pub enum PayItemSource {
     /// Part of every contract: read only here.
     Contract,
-    /// Every company has it: never deleted. An allowance can be renamed, a type of addition or deduction not.
+    /// Every company has it: never deleted, and its names stay.
     Ready,
     /// Added by the company.
     Company,
@@ -113,9 +113,9 @@ pub enum PayItemSource {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum PayItemSection {
-    /// The salary and the allowances every company has: BASIC, HOUSING and the ready allowances.
+    /// BASIC, HOUSING, TRANSPORT and COMMISSION_ALLOWANCE.
     Fixed,
-    /// The other allowances: OTHER of the contract and the company's own.
+    /// The other allowances: OTHER of the contract, the other ready ones and the company's own.
     Remaining,
     /// Additions and deductions of one month.
     Variable,
@@ -242,7 +242,7 @@ pub struct PayItemInput {
 pub struct PayItemPatch {
     /// The `version` that was read.
     pub expected_version: i32,
-    /// As for a new item. NOT_ALLOWED for a ready type of addition or deduction, as `name_en`.
+    /// As for a new item. NOT_ALLOWED for a READY item, as `name_en`; an allowance takes the names it has.
     #[serde(default)]
     pub name_ar: Option<String>,
     /// An empty text removes it.
@@ -605,7 +605,18 @@ async fn change_allowance(
         return Err(invalid("legal_basis", "NOT_ALLOWED"));
     }
     let (mut name_ar, mut name_en) = (before.name_ar.clone(), before.name_en.clone());
-    if patch.name_ar.is_some() || patch.name_en.is_some() {
+    if before.source == PayItemSource::Ready {
+        // The names it has may come along, also those a company gave it before they were locked.
+        let has = |sent: &Option<String>, name: Option<&str>| {
+            sent.as_deref()
+                .is_none_or(|sent| clean(sent) == clean(name.unwrap_or_default()))
+        };
+        if !has(&patch.name_ar, Some(&before.name_ar))
+            || !has(&patch.name_en, before.name_en.as_deref())
+        {
+            return Err(invalid("name_ar", "NOT_ALLOWED"));
+        }
+    } else if patch.name_ar.is_some() || patch.name_en.is_some() {
         let ar = patch.name_ar.as_deref().unwrap_or(&before.name_ar);
         let en = patch.name_en.as_deref().or(before.name_en.as_deref());
         (name_ar, name_en) = allowance_names(ar, en)?;
@@ -921,6 +932,9 @@ fn blank(kind: PayItemKind, source: PayItemSource, code: &str, name_ar: &str) ->
         (PayItemKind::Addition | PayItemKind::Deduction, _) => PayItemSection::Variable,
         (_, PayItemSource::Company) => PayItemSection::Remaining,
         _ if code == "OTHER" => PayItemSection::Remaining,
+        _ if components::ready_allowance(code).is_some_and(|ready| !ready.fixed) => {
+            PayItemSection::Remaining
+        }
         _ => PayItemSection::Fixed,
     };
     PayItem {
@@ -979,7 +993,7 @@ async fn allowances(tx: &mut TenantTx, today: NaiveDate) -> Result<Vec<PayItem>,
             ..blank(kind, PayItemSource::Contract, code, ar)
         })
         .collect();
-    let is_ready = |code: &str| READY_ALLOWANCES.iter().any(|(ready, _, _)| *ready == code);
+    let is_ready = |code: &str| components::ready_allowance(code).is_some();
     let (stored_ready, own): (Vec<_>, Vec<_>) =
         rows.into_iter().partition(|row| is_ready(&row.code));
     let to_item = |row: AllowanceRow, source| PayItem {
@@ -995,18 +1009,18 @@ async fn allowances(tx: &mut TenantTx, today: NaiveDate) -> Result<Vec<PayItem>,
         .into_iter()
         .map(|row| (row.code.clone(), row))
         .collect();
-    for (code, ar, en) in READY_ALLOWANCES {
-        if let Some(row) = stored.remove(code) {
+    for ready in &READY_ALLOWANCES {
+        if let Some(row) = stored.remove(ready.code) {
             items.push(to_item(row, PayItemSource::Ready));
-        } else if own
+        } else if !own
             .iter()
-            .all(|row| allowance_key(&row.name_ar) != allowance_key(ar))
+            .any(|row| ready.is_own_item(&row.code, &row.name_ar))
         {
-            // Not touched yet. A company that has the name under a code of its own has that one instead.
+            // Not touched yet. A company that has the same allowance under a code of its own has that one instead.
             items.push(PayItem {
-                name_en: Some(en.to_owned()),
+                name_en: Some(ready.name_en.to_owned()),
                 employee_count: Some(0),
-                ..blank(kind, PayItemSource::Ready, code, ar)
+                ..blank(kind, PayItemSource::Ready, ready.code, ready.name_ar)
             });
         }
     }
@@ -1015,9 +1029,13 @@ async fn allowances(tx: &mut TenantTx, today: NaiveDate) -> Result<Vec<PayItem>,
             .map(|row| to_item(row, PayItemSource::Company)),
     );
     // A ready allowance nobody touched has no row, and may have a formula.
-    let formulas = item_rules::in_force(&item_rules::stated(tx).await?, None);
+    let stated = item_rules::stated(tx).await?;
     for item in &mut items {
-        if formulas.contains_key(&item.code) {
+        let by_formula = match stated.get(&(None, item.code.clone())) {
+            Some(formula) => formula.is_some(),
+            None => item_rules::built_in(&item.code).is_some(),
+        };
+        if by_formula {
             item.calculation = PayItemCalculation::Formula;
         }
     }

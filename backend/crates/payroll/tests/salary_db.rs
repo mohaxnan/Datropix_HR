@@ -494,8 +494,13 @@ async fn a_cut_inside_a_month_pays_the_whole_month_by_the_new_pay() {
 async fn allowances_are_added_changed_and_removed_from_the_date() {
     let w = world().await;
     w.allowance("بدل نقل", 40_000, day(2020, 1, 1), None).await;
-    w.allowance("بدل طعام", 30_000, day(2020, 1, 1), Some(day(2027, 12, 31)))
-        .await;
+    w.allowance(
+        "بدل وجبات",
+        30_000,
+        day(2020, 1, 1),
+        Some(day(2027, 12, 31)),
+    )
+    .await;
     let january = w.calculated("2027-01").await;
     let first = w.earnings(january).await;
     w.move_to(january, RunStatus::Locked).await;
@@ -559,14 +564,14 @@ async fn allowances_are_added_changed_and_removed_from_the_date() {
             "ALREADY_PAID",
         ),
         (phone(" ", 1), "allowances[2].name_ar", "REQUIRED"),
-        (phone("بدل هاتف", 0), "allowances[2].amount", "OUT_OF_RANGE"),
-        (phone("بدل هاتف", -1), "allowances[2].amount", "NEGATIVE"),
+        (phone("بدل جوال", 0), "allowances[2].amount", "OUT_OF_RANGE"),
+        (phone("بدل جوال", -1), "allowances[2].amount", "NEGATIVE"),
     ] {
         let error = refused(all(vec![more])).await;
         assert_problem(&error, ErrorCode::ValidationFailed, &[(field, code)]);
     }
     // A new name twice in one change is one allowance, in any spelling.
-    let twice = vec![phone("بدل هاتف", 1), phone("بدل الهاتف", 2)];
+    let twice = vec![phone("بدل جوال", 1), phone("بدل الجوال", 2)];
     let error = refused(all(twice)).await;
     let again = [("allowances[3].name_ar", "ALREADY_PAID")];
     assert_problem(&error, ErrorCode::ValidationFailed, &again);
@@ -581,7 +586,7 @@ async fn allowances_are_added_changed_and_removed_from_the_date() {
     input.allowances = vec![
         item(transport.id, 55_000),
         item(food.id, 0),
-        phone("بدل هاتف", 20_000),
+        phone("بدل جوال", 20_000),
     ];
     let changed = w.change(&input).await.unwrap();
     assert_eq!(changed.salary.allowances.len(), 2);
@@ -636,7 +641,7 @@ async fn allowances_are_added_changed_and_removed_from_the_date() {
 async fn an_allowance_given_back_from_the_same_day_keeps_its_last_day() {
     let w = world().await;
     let last = day(2027, 3, 31);
-    w.allowance("بدل طعام", 30_000, day(2020, 1, 1), Some(last))
+    w.allowance("بدل وجبات", 30_000, day(2020, 1, 1), Some(last))
         .await;
     w.allowance("بدل النقل", 40_000, day(2020, 1, 1), None)
         .await;
@@ -653,7 +658,7 @@ async fn an_allowance_given_back_from_the_same_day_keeps_its_last_day() {
     let set = async |date: NaiveDate, food: i64, transport: i64| {
         let mut input = w.form(date).await;
         let now = w.on(date).await;
-        for (name, amount) in [("بدل طعام", food), ("بدل النقل", transport)] {
+        for (name, amount) in [("بدل وجبات", food), ("بدل النقل", transport)] {
             match now.allowances.iter().find(|a| a.name_ar == name) {
                 Some(paid) => {
                     let item = input
@@ -712,7 +717,7 @@ async fn an_allowance_given_back_ends_at_its_last_day_or_the_change_that_ends_it
         (day(2027, 3, 31), day(2027, 6, 1), day(2027, 3, 31)),
     ] {
         let w = world().await;
-        w.allowance("بدل طعام", 30_000, day(2020, 1, 1), Some(last))
+        w.allowance("بدل وجبات", 30_000, day(2020, 1, 1), Some(last))
             .await;
         let date = day(2027, 2, 1);
         // Something recorded for later: it takes the allowance away while it is still paid then, else a raise.
@@ -728,7 +733,7 @@ async fn an_allowance_given_back_ends_at_its_last_day_or_the_change_that_ends_it
         w.change(&away).await.unwrap();
         let mut back = w.form(date).await;
         back.allowances.push(SalaryAllowanceInput {
-            name_ar: Some("بدل طعام".to_owned()),
+            name_ar: Some("بدل وجبات".to_owned()),
             amount: Money::from_halalas(30_000),
             ..SalaryAllowanceInput::default()
         });
@@ -841,7 +846,7 @@ async fn a_closed_month_and_a_day_without_a_contract_are_refused() {
 async fn pay_recorded_for_later_stays_and_must_be_confirmed() {
     let w = world().await;
     w.new_basic(day(2027, 5, 1), 800_000).await;
-    w.allowance("بدل هاتف", 10_000, day(2027, 6, 1), None).await;
+    w.allowance("بدل جوال", 10_000, day(2027, 6, 1), None).await;
     let now = w.on(day(2027, 3, 1)).await;
     let later: Vec<_> = now
         .later
@@ -859,7 +864,7 @@ async fn pay_recorded_for_later_stays_and_must_be_confirmed() {
     let mut input = filled(&now);
     input.basic_salary = Money::from_halalas(650_000);
     input.allowances.push(SalaryAllowanceInput {
-        name_ar: Some("بدل هاتف".to_owned()),
+        name_ar: Some("بدل جوال".to_owned()),
         amount: Money::from_halalas(5_000),
         ..SalaryAllowanceInput::default()
     });
@@ -930,7 +935,7 @@ async fn of_two_people_at_once_one_wins_and_the_other_reads_again() {
     );
     let mut input = w.form(day(2027, 3, 1)).await;
     input.basic_salary = Money::from_halalas(640_000);
-    w.allowance("بدل هاتف", 10_000, day(2027, 3, 1), None).await;
+    w.allowance("بدل جوال", 10_000, day(2027, 3, 1), None).await;
     let error = w.change(&input).await.unwrap_err();
     assert_problem(
         &error,
@@ -1002,7 +1007,7 @@ async fn who_may_change_a_salary() {
     assert!(!seen.can_change_allowances);
     let mut with_allowance = input.clone();
     with_allowance.allowances.push(SalaryAllowanceInput {
-        name_ar: Some("بدل هاتف".to_owned()),
+        name_ar: Some("بدل جوال".to_owned()),
         amount: Money::from_halalas(1_000),
         ..SalaryAllowanceInput::default()
     });
@@ -1129,7 +1134,7 @@ async fn the_contract_its_edit_and_its_renewal_after_a_change() {
 #[tokio::test]
 async fn a_later_change_keeps_only_what_it_moved() {
     let w = world().await;
-    w.allowance("بدل هاتف", 10_000, day(2027, 1, 1), None).await;
+    w.allowance("بدل جوال", 10_000, day(2027, 1, 1), None).await;
     // April ends the allowance, May moves the housing.
     let mut april = w.form(day(2027, 4, 1)).await;
     april.allowances[0].amount = Money::ZERO;
@@ -1314,7 +1319,7 @@ async fn the_history_shows_allowances_only_to_payroll_readers() {
     let mut input = w.form(day(2027, 3, 1)).await;
     input.basic_salary = Money::from_halalas(650_000);
     input.allowances.push(SalaryAllowanceInput {
-        name_ar: Some("بدل هاتف".to_owned()),
+        name_ar: Some("بدل جوال".to_owned()),
         amount: Money::from_halalas(5_000),
         ..SalaryAllowanceInput::default()
     });
@@ -1348,7 +1353,7 @@ async fn the_history_shows_allowances_only_to_payroll_readers() {
 #[tokio::test]
 async fn a_raise_that_was_entered_survives_every_earlier_change() {
     let w = world().await;
-    w.allowance("بدل هاتف", 10_000, day(2027, 1, 1), None).await;
+    w.allowance("بدل جوال", 10_000, day(2027, 1, 1), None).await;
     let phone = w.on(day(2027, 1, 1)).await.allowances[0].code.clone();
     let (feb, mar) = (day(2027, 2, 1), day(2027, 3, 1));
     type Set = fn(&mut EmployeeSalaryChangeInput, i64);
@@ -1418,7 +1423,7 @@ async fn a_raise_that_was_entered_survives_every_earlier_change() {
         .collect();
     assert_eq!(of_march.last(), Some(&(SalaryPart::Allowance, 0)));
     again.allowances.push(SalaryAllowanceInput {
-        name_ar: Some("بدل هاتف".to_owned()),
+        name_ar: Some("بدل جوال".to_owned()),
         amount: Money::from_halalas(30_000),
         ..SalaryAllowanceInput::default()
     });
@@ -1530,7 +1535,7 @@ async fn an_allowance_stops_where_the_pay_of_the_contract_stops() {
     let mut input = w.form(day(2027, 3, 15)).await;
     input.basic_salary = Money::from_halalas(700_000);
     input.allowances.push(SalaryAllowanceInput {
-        name_ar: Some("بدل هاتف".to_owned()),
+        name_ar: Some("بدل جوال".to_owned()),
         amount: Money::from_halalas(5_000),
         ..SalaryAllowanceInput::default()
     });
@@ -1711,7 +1716,7 @@ async fn generated_changes_pay_what_was_entered_last() {
             match input.allowances.first_mut() {
                 Some(phone) => phone.amount = Money::from_halalas(wanted[3]),
                 None if wanted[3] > 0 => input.allowances.push(SalaryAllowanceInput {
-                    name_ar: Some("بدل هاتف".to_owned()),
+                    name_ar: Some("بدل جوال".to_owned()),
                     amount: Money::from_halalas(wanted[3]),
                     ..SalaryAllowanceInput::default()
                 }),

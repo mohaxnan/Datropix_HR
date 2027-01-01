@@ -12904,9 +12904,9 @@ paths:
         formula of another item names the allowance: 409 `stopped` IN_FORMULA (deletePayItem: `code` IN_FORMULA), with one
         more detail for each (field `formula_of:<code of that item>`, code = COMPANY or the id of the pay group).
 
-        404 unknown item; 400 as createPayItem, and `name_ar` / `legal_basis` NOT_ALLOWED for a ready type of addition or
-        deduction; 409 `code` CONTRACT_ITEM (changed in the contract) or NAME_JOINED, `expected_version`
-        STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
+        404 unknown item; 400 as createPayItem, `name_ar` NOT_ALLOWED for a new name of a READY item and
+        `legal_basis` NOT_ALLOWED for a ready type of addition or deduction; 409 `code` CONTRACT_ITEM (changed in the
+        contract) or NAME_JOINED, `expected_version` STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
       parameters:
         - name: kind
           in: path
@@ -13002,13 +13002,17 @@ paths:
         keeps the formulas it was calculated with. When the formula cannot be worked out for somebody, or gives less than
         zero, he gets no line of it, his payslip has the warning FORMULA_STOPPED, and the run cannot be sent.
 
+        HOUSING is an amount of the contract and can have a formula too. It never pays less than the contract gives for the
+        same days (`raised_to` of the line says when that was needed); social insurance counts the amount of the contract.
+
         The switch is the company's and the same as `stopped` of updatePayItem, with its refusals; it raises this version
         too.
 
         404 unknown item or pay group. 400 `enabled` REQUIRED (company) or NOT_OFFERED (pay group); `payment_way`,
         `calculation` NOT_OFFERED; `formula` REQUIRED or NOT_ALLOWED. 400 `formula` or `formula.<place of the part, from 0>`
         with a code of FormulaProblemCode; for CIRCLE also `circle:<code>` for each item of it, and `pay_group:<id>` when it
-        would arise in a pay group that follows the company. 409 `code` CONTRACT_ITEM or NAME_JOINED, `expected_version`
+        would arise in a pay group that follows the company. 409 `code` CONTRACT_ITEM (BASIC and OTHER, and HOUSING when it
+        is switched off: it has no switch, send true) or NAME_JOINED, `expected_version`
         STALE_VERSION, `stopped` IN_OPEN_RUN or IN_FORMULA (see updatePayItem). Audited.
       parameters:
         - name: kind
@@ -13060,7 +13064,8 @@ paths:
       operationId: listFormulaVariables
       description: |-
         The variables and the allowances a formula of this item may use, and its largest size. Needs `payroll.run.read`. 404
-        unknown item; 409 `code` NO_FORMULA (additions and deductions: their amount is entered each time), CONTRACT_ITEM.
+        unknown item; 409 `code` NO_FORMULA (additions and deductions: their amount is entered each time), CONTRACT_ITEM
+        (BASIC and OTHER).
       parameters:
         - name: kind
           in: path
@@ -40415,8 +40420,8 @@ components:
     PayItemSource:
       type: string
       description: |-
-        CONTRACT: part of every contract, read only here. READY: every company has it, never deleted; an allowance can be
-        renamed, a type of addition or deduction not. COMPANY: added by the company.
+        CONTRACT: part of every contract, read only here. READY: every company has it, never deleted, and its
+        names stay. COMPANY: added by the company.
       enum:
         - CONTRACT
         - READY
@@ -40424,9 +40429,9 @@ components:
     PayItemSection:
       type: string
       description: |-
-        Where the item stands on the page; it says nothing about insurance or the end of service. FIXED: the salary and
-        the allowances every company has (BASIC, HOUSING and the ready allowances). REMAINING: the other allowances
-        (OTHER of the contract and the company's own). VARIABLE: additions and deductions of one month.
+        Where the item stands on the page; it says nothing about insurance or the end of service. FIXED: BASIC,
+        HOUSING, TRANSPORT and COMMISSION_ALLOWANCE. REMAINING: the other allowances (OTHER of the contract, the other
+        ready ones and the company's own). VARIABLE: additions and deductions of one month.
       enum:
         - FIXED
         - REMAINING
@@ -40627,11 +40632,15 @@ components:
         formula:
           oneOf:
             - $ref: "#/components/schemas/ItemFormula"
-              description: The formula in force here, maybe the company's. Null for a fixed amount.
+              description: |-
+                The formula in force here, maybe the company's, or the built-in one of BASIC and HOUSING: what they pay
+                when nobody states anything. Null for a fixed amount.
             - type: "null"
         may_switch:
           type: boolean
-          description: "`enabled` can be changed here. Not for a pay group today: send null."
+          description: |-
+            `enabled` can be changed here. Not for a pay group today: send null. Not for housing either, which the contract owes:
+            the company sends true.
         offered_payment_ways:
           type: array
           items:
@@ -40821,6 +40830,8 @@ components:
         - key
         - name_ar
         - name_en
+        - description_ar
+        - description_en
         - texts
       properties:
         key:
@@ -40830,6 +40841,15 @@ components:
           type: string
         name_en:
           type: string
+        description_ar:
+          type:
+            - string
+            - "null"
+          description: "What its name does not say, to show with it. Null: the name says it all. In both languages or in none."
+        description_en:
+          type:
+            - string
+            - "null"
         texts:
           type: array
           items:
@@ -40842,7 +40862,7 @@ components:
         is in riyals. `DAYS_IN_MONTH` and `WORKING_DAYS` are what every fixed allowance of the month is divided by and
         multiplied with, so `FIXED_AMOUNT / DAYS_IN_MONTH * WORKING_DAYS` pays what the allowance pays without a formula.
         `WORKING_DAYS` are the days of the month in service, absent and leave days too. `VACATION_DAYS` and `DAYS_TYPE` are
-        offered to no item yet: a formula that names one is refused (VARIABLE_NOT_ALLOWED).
+        about a leave whose salary is paid ahead: 0 and WORKING in an ordinary run, which every run is today.
       enum:
         - DAYS_IN_MONTH
         - WORKING_DAYS
@@ -41068,6 +41088,14 @@ components:
           items:
             $ref: "#/components/schemas/LineFormulaValue"
           description: Each value once, in the order of the formula.
+        raised_to:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: |-
+            Halalas. Only with housing, when the formula gives less than the contract does for the days of this month: what the
+            contract gives, which is the amount of the line. Not sent otherwise.
     LineFormulaValue:
       type: object
       description: A value a formula was worked out with.
@@ -41165,7 +41193,7 @@ components:
           type:
             - string
             - "null"
-          description: "As for a new item. NOT_ALLOWED for a ready type of addition or deduction, as `name_en`."
+          description: "As for a new item. NOT_ALLOWED for a READY item, as `name_en`; an allowance takes the names it has."
         name_en:
           type:
             - string

@@ -379,6 +379,30 @@ Open rows of S3a:
 | q999-3 | claude-backend, before the first customer | Rolling deploy: a real guard, not a note, so that no formula can be saved while an api or a worker of the release before still runs |
 | q999-10 | claude-web | A correction that starts from the data can be refused with FORMULA_STOPPED (409, field `draft.start_from`). `web/src/modules/payroll/correctionModel.ts` lists it neither in `refusalOf` nor in `OTHER_START`: give it its own text and the offer to start from what was paid |
 
+**S3b, server part (claude-backend, 2027-01-01, branch `task/T-0280-s3b-allowances-server`, on top of #1004).** One commit per step.
+
+| Row | State |
+|---|---|
+| s3w-1, housing | built: `HOUSING` has a way of working out and a formula, for the company or a pay group; BASIC and OTHER stay CONTRACT_ITEM. Never less than the contract gives for the days (`raised_to` on the line). Which housing amount counts where: ADR-0018, amendment 2. No switch (`may_switch: false`; the company sends `enabled: true`). The web row and its mock (`formulaMock.ts`, CONTRACT_ITEM for every item of the contract) are still to open |
+| s3w-6, names of a ready allowance | built: a new name is refused (400 `name_ar` NOT_ALLOWED), the names it has may be sent along; names a company changed before stay |
+| s3a-8, `VACATION_DAYS` and `DAYS_TYPE` | built, decided by claude-orch: offered with the true values of an ordinary run, 0 and WORKING, and with a description in both languages (`description_ar`, `description_en`) that says annual leave taken in the month is in the working days. Names changed for the same reason. The real values come with T-0205 |
+| s3w-5, ready allowances, stored formulas | built, no migration: five more ready ones (remote work, mobile, food, education, cost of living; OTHER exists). A company that has one of its own, by name or by an older code, keeps it and does not see the ready one. BASIC and HOUSING show the formula that says how the run pays them (`calculation: FORMULA`, `formula`), which a run never works out. BASIC stays closed for a change |
+| q1007-1 (B1) and q1007-3, ADR-0018 | corrected: the end of service owes the full-month result, a known gap until S4a; row for loans |
+| q1007-2, names at the first use | built: the ready names are stored, through the employee's pay and a salary change |
+| For S4a | `payroll::full_month::full_month_pay(tx, employees, on)`: housing and allowances of a full month, and the codes that cannot be worked out |
+
+Rows of S3b:
+
+| Row | For | What |
+|---|---|---|
+| s3b-1 | claude-web | Open the row of housing (formula, no switch) and show `raised_to` on the payslip line; `formulaMock.ts` refuses every item of the contract |
+| s3b-2 | claude-web | Show the description of a variable. `VACATION_DAYS` is offered now: without its description people take it for leave taken this month. `DAYS_TYPE` has texts and is hidden by the field |
+| s3b-3 | claude-web | BASIC and HOUSING come with `calculation: FORMULA` and a formula when nobody stated one; `payItemHandlers.ts` and `formulaMock.ts` still have two ready allowances and no such formula |
+| s3b-4 | claude-db, later | In the database the trigger of 0129 knows the ready names of TRANSPORT only. The server writes the others; a row written by hand in SQL does not get them |
+
+Checked, local: library, `formula_pay_db`, `item_settings_db`, `pay_items_db`, `pay_items_migration_db`, `corrections_db`, `calculation_settings_db`, clippy of payroll, fmt, contract check against the server's document. Not
+the other payroll test files and not the web. No real server.
+
 **S3, web part, allowances tab (claude-web, 2027-01-01, branch `task/T-0280-s3-formula-editor-web`, on top of #999).**
 Code: `web/src/modules/payroll/formula/` (the field for all tabs, the rules, what a line and a stop say) and `paySettings/items/itemValue.ts`, `ItemValueFields.tsx`.
 
@@ -445,3 +469,5 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 - 2027-01-01 claude-web: merged 7c62b3d61 (#999 with main) into the editor branch; the refusal IN_FORMULA is now in the shared `items/itemTrouble.tsx`. Payroll, loans and mock tests 1704 passed.
 - 2027-01-01 claude-backend: re-check of #999: N1 (added days at the full wage, also in corrections), q999-8 (sentence) and q999-9 (three tests) done. 0131 signed off.
 - 2027-01-01 claude-backend: #999 approved. The body of `permission_matrix` for a new allowance no longer sends its own code (refused on purpose now). No other test, seed, demo script, e2e or document sends one. Row q999-10 added.
+- 2027-01-01 claude-backend: S3b server, steps 1 and 2 (s3w-1, s3w-6) built, no migration. Draft PR on top of #1004, waits for one reviewer.
+- 2027-01-01 claude-backend: review of #1007, steps 1 and 2: B1, q1007-2, q1007-3 done. Steps 3 and 4 and `full_month` built, no migration. Waits for the review of these commits.

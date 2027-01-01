@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 const TRANSPORT: &str = "TRANSPORT";
+const HOUSING: &str = "HOUSING";
 const COMMISSION: &str = "COMMISSION_ALLOWANCE";
 
 /// "a + 1" with blanks between the parts: a name with a capital is an item, one without a variable.
@@ -205,6 +206,153 @@ async fn the_formula_of_today_pays_what_is_paid_today_and_nobody_elses_payslip_m
     for (who, before) in before.iter().enumerate() {
         assert_eq!(whole(&slip(&w, run, who).await), whole(before));
     }
+    w.db.drop_database().await;
+}
+
+/// Housing of the contract by a formula: that of today moves no figure of any payslip, a lower one pays the contract, a group
+/// pays its own, and social insurance stays with the contract.
+#[tokio::test]
+async fn housing_by_a_formula_never_pays_less_than_the_contract() {
+    let w = paid_world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for (who, housing) in [(0, 150_001i64), (2, 112_500)] {
+        sqlx::query("UPDATE contracts SET housing_allowance = $2 WHERE employee_id = $1")
+            .bind(w.people[who])
+            .bind(housing)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let default = w.default_group().await;
+    let run = w.open(default, "2027-01").await;
+    for who in 0..3 {
+        overtime(&w, run, who, 90).await;
+    }
+    w.calculate(run).await;
+    let mut before = Vec::new();
+    for who in 0..3 {
+        before.push(slip(&w, run, who).await);
+    }
+    for (formula, raised) in [(AS_TODAY, false), ("fixed_amount * 0", true)] {
+        rule(&w, HOUSING, None, Some(formula)).await;
+        assert!(w.run(run).await.needs_recalculation);
+        w.calculate(run).await;
+        for (who, before) in before.iter().enumerate() {
+            let now = slip(&w, run, who).await;
+            assert_eq!(figures(&now), figures(before), "employee {who}");
+            let said = line(&now, HOUSING).map(|l| l.formula.clone().unwrap().raised_to);
+            let owed = amount(before, HOUSING);
+            assert_eq!(said, owed.map(|owed| raised.then_some(owed)));
+        }
+    }
+    // The second has no housing in his contract.
+    assert_eq!(amount(&before[1], HOUSING), None);
+
+    rule(&w, HOUSING, Some(default), Some("fixed_amount + 100")).await;
+    w.calculate(run).await;
+    let now = slip(&w, run, 0).await;
+    assert_eq!(amount(&now, HOUSING), Some(160_001));
+    for code in ["GOSI_EMPLOYEE", "GOSI_EMPLOYER"] {
+        assert_eq!(amount(&now, code), amount(&before[0], code));
+    }
+    assert_eq!(
+        now.facts.employment.as_ref().unwrap().monthly_wage,
+        before[0].facts.employment.as_ref().unwrap().monthly_wage + 10_000
+    );
+    locked(&w, run).await;
+    let approved = slip(&w, run, 0).await;
+    assert_eq!(approved.lines, now.lines);
+    rule(&w, HOUSING, Some(default), None).await;
+    assert_eq!(whole(&slip(&w, run, 0).await), whole(&approved));
+    w.db.drop_database().await;
+}
+
+/// The full-month pay that others read (the end of service): the same full wage as the run's, also for who joined in the month.
+#[tokio::test]
+async fn the_full_month_pay_is_the_one_of_the_run() {
+    use payroll::full_month::{FullMonthPay, full_month_pay};
+    let w = paid_world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE contracts SET housing_allowance = 120000 WHERE employee_id = ANY($1)")
+        .bind(&w.people)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let read = async || {
+        let day = |d| chrono::NaiveDate::from_ymd_opt(2027, 1, d).unwrap();
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let crew = people::payroll::employees_for_period(&mut tx, w.entity, day(1), day(31), None)
+            .await
+            .unwrap();
+        let found = full_month_pay(&mut tx, &crew, day(31)).await.unwrap();
+        [0, 1, 2].map(|who| {
+            let contract = crew.iter().find(|e| e.id == w.people[who]).unwrap();
+            let rest = contract.contract.unwrap();
+            let mut pay: FullMonthPay = found[&w.people[who]].clone();
+            pay.allowances.sort();
+            (pay, rest.basic_salary + rest.other_allowances)
+        })
+    };
+    let pay = |housing, allowances: &[(&str, i64)], stopped: &[&str]| FullMonthPay {
+        housing,
+        allowances: allowances
+            .iter()
+            .map(|(code, amount)| ((*code).to_owned(), *amount))
+            .collect(),
+        stopped: stopped.iter().map(|code| (*code).to_owned()).collect(),
+    };
+    let found = read().await;
+    let entered = [(COMMISSION, 33_333), (TRANSPORT, 60_000)];
+    assert_eq!(found[0].0, pay(120_000, &entered, &[]));
+    assert_eq!(found[2].0, pay(120_000, &[(TRANSPORT, 50_005)], &[]));
+
+    // By days and a bonus for a whole month; housing of the company is more, of the other group nothing of its own.
+    let a = group(&w, "مجموعة أ").await;
+    let placed = PayGroupMemberInput {
+        employee_id: w.people[1],
+        from_month: "2027-01".into(),
+        expected_pay_group_id: None,
+    };
+    payroll::pay_groups::place(&w.module, &caller(&w.hr), &meta(), a, &placed)
+        .await
+        .unwrap();
+    rule(
+        &w,
+        TRANSPORT,
+        None,
+        Some("fixed_amount / days_in_month * working_days + IF ( working_days > 30 , 50 , 0 )"),
+    )
+    .await;
+    rule(&w, TRANSPORT, Some(a), Some("fixed_amount * 0")).await;
+    rule(&w, HOUSING, None, Some("fixed_amount + 100")).await;
+    rule(&w, HOUSING, Some(a), Some("fixed_amount * 0")).await;
+    let found = read().await;
+    let by_rule = [(COMMISSION, 33_333), (TRANSPORT, 65_000)];
+    assert_eq!(found[0].0, pay(130_000, &by_rule, &[]));
+    assert_eq!(found[1].0, pay(120_000, &[(TRANSPORT, 0)], &[]));
+    assert_eq!(found[2].0, pay(130_000, &[(TRANSPORT, 55_005)], &[]));
+    let default = w.default_group().await;
+    let runs = [w.open(default, "2027-01").await, w.open(a, "2027-01").await];
+    for run in runs {
+        w.calculate(run).await;
+    }
+    for (who, run) in [(0, runs[0]), (1, runs[1]), (2, runs[0])] {
+        let (pay, rest) = &found[who];
+        let allowances: i64 = pay.allowances.iter().map(|(_, amount)| amount).sum();
+        let employment = slip(&w, run, who).await.facts.employment.unwrap();
+        assert_eq!(employment.monthly_wage, rest + pay.housing + allowances);
+    }
+
+    // What cannot be worked out is named, with the amount entered for him.
+    rule(&w, TRANSPORT, None, Some("fixed_amount - 550")).await;
+    let found = read().await;
+    assert_eq!(found[0].0.stopped, Vec::<String>::new());
+    assert_eq!(
+        found[2].0,
+        pay(130_000, &[(TRANSPORT, 50_005)], &[TRANSPORT])
+    );
     w.db.drop_database().await;
 }
 
