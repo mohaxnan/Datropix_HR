@@ -2236,3 +2236,6 @@
   filters comes from `people::placements`; the choices of the filters come in the same answer, so the page needs no right on the employee files. (3) Two people in one big form:
   merge three ways (began on / typed / now) instead of asking him to type again. (4) Dialogs opened from a form stand outside the `<form>`: submit events go up through portals.
   (5) A test spy on `*/path-*` also meets the paths below it. NEXT: merge after 0135; a look at the page on the real server.
+- 2027-01-02 T-0283, review of #1014. Lessons: (1) an audit value takes 65,536 bytes: a list whose limit is in the contract goes into the audit in parts (`trip_policies::audit_parts`), and the
+  test uses the largest list the contract allows. (2) A name that is taken after a lost answer is not proof that the record is ours: never go on to a replace. (3) A filter tells what its column
+  holds, so it needs the right of the column: 403 for the filter, null for its choices.

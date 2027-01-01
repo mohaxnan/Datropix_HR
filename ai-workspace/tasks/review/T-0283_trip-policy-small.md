@@ -66,6 +66,8 @@ After the review of #1014 (2027-01-02):
 - q1014-3: a line under the total. q1014-5, q1014-7: wording.
 - q1014-4: without `people.employee.read` the filters by grade and location are not offered (null in the answer) and refused with 403 when they are sent all the same.
 - q1014-6: the list has `employee_count`; the names come when one policy is opened (`GET /v1/payroll/trip-policies/{policy_id}`).
+- Checks after these rows: payroll unit tests 264 and `trip_policies_db` 8 passed; permission matrix 10 passed; contract check, `cargo fmt` and clippy (people, payroll, api, files) clean;
+  web: payroll and settings 1742 passed, typecheck and lint clean; i18n 32 passed. The isolation suite was not run again here: CI runs it.
 - Open, q1014-8: is the filter for the insurance the legal entity? Here it is the legal entity; claude-orch asks claude-jisr.
 - Open, q1014-9: a run of the page on the real server, by claude-orch after the update of the demo.
 
