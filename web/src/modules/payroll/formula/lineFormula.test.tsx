@@ -25,12 +25,12 @@ afterEach(() => vi.restoreAllMocks());
 const ALL = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunLock, PERMISSION.payrollComponentManage]);
 const plain = (text: string | null | undefined) => (text ?? '').replace(/[\u2066-\u2069]/g, '');
 
-async function setup(formula: FormulaPart[]) {
+async function setup(formula: FormulaPart[], code = 'TRANSPORT') {
   const people = createPeopleDb({ count: 8 });
   const db = createPayrollDb({ people });
   const run = db.runs.find(({ month }) => month === monthOf(todayCivilDate()))!;
   const client = createMockApiClient([...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
-  await client.PUT('/v1/payroll/pay-items/{kind}/{code}/setting', { params: { path: { kind: 'ALLOWANCE', code: 'TRANSPORT' } }, body: { expected_version: 0, enabled: true, calculation: 'FORMULA', formula } });
+  await client.PUT('/v1/payroll/pay-items/{kind}/{code}/setting', { params: { path: { kind: 'ALLOWANCE', code } }, body: { expected_version: 0, enabled: true, calculation: 'FORMULA', formula } });
   await payrollApi.calculate(client, run.id);
   const slip = db.payslips.get(run.id)!.find((one) => one.lines.some(({ formula: used }) => used) || one.warnings.includes('FORMULA_STOPPED'))!;
   return { run, slip, slips: db.payslips.get(run.id)!, client };
@@ -63,6 +63,42 @@ describe('a line that a formula worked out', () => {
     const amount = within(await screen.findByRole('dialog', { name: /Transport/ }));
     expect(amount.getByText('Worked out by the formula')).toBeInTheDocument();
     expect(amount.getByText('Amount entered for the employee × 2')).toBeInTheDocument();
+  });
+});
+
+describe('housing, when the formula gives less than the contract', () => {
+  const NOTHING: FormulaPart[] = [{ type: 'VARIABLE', key: 'FIXED_AMOUNT' }, { type: 'OPERATOR', name: 'TIMES' }, { type: 'NUMBER', value: '0' }];
+
+  it('says on the payslip that the amount of the contract was paid', async () => {
+    const { run, slip, client } = await setup(NOTHING, 'HOUSING');
+    const line = slip.lines.find(({ code }) => code === 'HOUSING')!;
+    expect(line.amount).toBeGreaterThan(0);
+    expect(line.formula).toMatchObject({ raised_to: line.amount });
+    renderScreen(<PayslipPage runId={run.id} employeeId={slip.employee_id} />, { client, permissions: ALL });
+    const said = await screen.findByText(/أعطت المعادلة أقل من بدل السكن في العقد عن أيام هذا الشهر، فصُرف ما في العقد/);
+    expect(said.textContent).toContain((line.amount / 100).toLocaleString('en', { minimumFractionDigits: 2 }));
+    expect(said.closest('[data-line-formula]')).not.toBeNull();
+  });
+
+  it('says it in the drawer of the amount too', async () => {
+    const { run, slip, client } = await setup(NOTHING, 'HOUSING');
+    const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: ALL, locale: 'en' });
+    const row = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(`tr[data-employee="${slip.employee_id}"]`);
+      expect(found).not.toBeNull();
+      return found!;
+    }, { timeout: 10_000 });
+    await user.click(row.querySelector<HTMLElement>('th button')!);
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /Housing/ }));
+    const amount = within(await screen.findByRole('dialog', { name: /Housing/ }));
+    expect(amount.getByText(/The formula gave less than the housing allowance of the contract/)).toBeInTheDocument();
+  });
+
+  it('says nothing of it when the formula gives the amount of the contract or more', async () => {
+    const { run, slip, client } = await setup(DOUBLE, 'HOUSING');
+    renderScreen(<PayslipPage runId={run.id} employeeId={slip.employee_id} />, { client, permissions: ALL });
+    await screen.findByText('حُسب بالمعادلة');
+    expect(document.querySelector('[data-raised]')).toBeNull();
   });
 });
 

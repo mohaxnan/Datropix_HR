@@ -73,7 +73,7 @@ function allowances(db: PayrollDb): PayItem[] {
     };
   };
   const contract = (['BASIC', 'HOUSING', 'OTHER'] as const).map(
-    (code): PayItem => ({ ...blank, ...NEW, ...printedName(code), kind: 'ALLOWANCE', code, source: 'CONTRACT', section: code === 'OTHER' ? 'REMAINING' : 'FIXED', open_runs: [] }),
+    (code): PayItem => ({ ...blank, ...NEW, ...printedName(code), kind: 'ALLOWANCE', code, calculation: calculationOf(db, code), source: 'CONTRACT', section: code === 'OTHER' ? 'REMAINING' : 'FIXED', open_runs: [] }),
   );
   const own = [...stored.values()].filter(({ code }) => !(code in READY_ALLOWANCES)).sort((a, b) => a.name_ar.localeCompare(b.name_ar, 'ar'));
   const ready = Object.entries(READY_ALLOWANCES).flatMap(([code, names]) => {

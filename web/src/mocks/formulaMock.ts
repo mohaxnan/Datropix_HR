@@ -38,6 +38,9 @@ function effective(db: PayrollDb, code: string, group: string): { calculation: P
 }
 export const calculationOf = (db: PayrollDb, code: string) => effective(db, code, '').calculation;
 
+/** As the server: every allowance of the list can have a formula, and of the contract only housing. */
+const takesFormula = ({ kind, source, code }: PayItem) => kind === 'ALLOWANCE' && (source !== 'CONTRACT' || code === 'HOUSING');
+
 /** The items whose formula names this one, as the details of IN_FORMULA. */
 export function usersOf(db: PayrollDb, code: string): Detail[] {
   return [...db.payItems.settings].flatMap(([user, scopes]) =>
@@ -80,19 +83,22 @@ const STOPPED = {
   USES_STOPPED_ITEM: ['المعادلة تستخدم بندًا توقف حسابه لهذا الموظف.', 'The formula uses a pay item that could not be worked out for this employee.'],
 } as const;
 
-/** The allowances of one person in a month: each by its amount or its formula, and those that could not be worked out. */
+/** Housing and the allowances of one person in a month: each by its amount or its formula, and those that could not be worked out. */
 export function paidAllowances(db: PayrollDb, run: Pick<PayrollRun, 'pay_group_id' | 'period_end'>, contract: { basic_salary: number; housing_allowance: number; other_allowances: number }, entered: ReadonlyMap<string, number>, nameOf: (code: string) => { name_ar: string; name_en: string }) {
   const group = run.pay_group_id ?? '';
   const days = Number(run.period_end.slice(8));
   const done = new Map<string, Paid | keyof typeof STOPPED>();
+  const given = new Map([...(contract.housing_allowance > 0 ? [['HOUSING', contract.housing_allowance] as const] : []), ...entered]);
   const contractual: Record<string, number> = { HOUSING: contract.housing_allowance, OTHER: contract.other_allowances };
 
   function work(code: string): Paid | keyof typeof STOPPED {
     const known = done.get(code);
     if (known) return known;
-    const amount = entered.get(code) ?? contractual[code] ?? 0;
+    const amount = given.get(code) ?? contractual[code] ?? 0;
     const { calculation, formula } = effective(db, code, group);
-    const result = calculation === 'FORMULA' && formula && entered.has(code) ? byFormula(code, amount, formula) : { halalas: amount };
+    let result: Paid | keyof typeof STOPPED = calculation === 'FORMULA' && formula && given.has(code) ? byFormula(code, amount, formula) : { halalas: amount };
+    // What the contract grants is owed: a formula raises housing and never lowers it.
+    if (code === 'HOUSING' && typeof result !== 'string' && result.formula && result.halalas < amount) result = { halalas: amount, formula: { ...result.formula, raised_to: amount } };
     done.set(code, result);
     return result;
   }
@@ -152,7 +158,7 @@ export function paidAllowances(db: PayrollDb, run: Pick<PayrollRun, 'pay_group_i
   }
 
   const stops: Stop[] = [];
-  const paid = [...entered.keys()].flatMap((code) => {
+  const paid = [...given.keys()].flatMap((code) => {
     const result = work(code);
     if (typeof result !== 'string') return [{ code, ...result }];
     stops.push({ code, ...nameOf(code), problem: result, text_ar: STOPPED[result][0], text_en: STOPPED[result][1] });
@@ -214,11 +220,11 @@ export function formulaHandlers(db: PayrollDb, itemsOf: (kind: PayItemKind) => P
       formula: calculation === 'FORMULA' && formula ? { parts: formula, sentence: sentence(db, item.code, formula, nameOf) } : null,
       may_switch: !contract && !group,
       offered_payment_ways: ['IN_RUN'],
-      offered_calculations: contract || item.kind !== 'ALLOWANCE' ? ['FIXED_AMOUNT'] : ['FIXED_AMOUNT', 'FORMULA'],
+      offered_calculations: takesFormula(item) ? ['FIXED_AMOUNT', 'FORMULA'] : ['FIXED_AMOUNT'],
     };
   };
   const groupOf = (request: Request) => new URL(request.url).searchParams.get('pay_group_id') ?? '';
-  const noFormula = (item: PayItem) => (item.kind !== 'ALLOWANCE' ? refused(409, { field: 'code', code: 'NO_FORMULA' }) : item.source === 'CONTRACT' ? refused(409, { field: 'code', code: 'CONTRACT_ITEM' }) : null);
+  const noFormula = (item: PayItem) => (item.kind !== 'ALLOWANCE' ? refused(409, { field: 'code', code: 'NO_FORMULA' }) : takesFormula(item) ? null : refused(409, { field: 'code', code: 'CONTRACT_ITEM' }));
   return [
     http.get('*/v1/payroll/pay-items/:kind/:code/setting', ({ params, request }) => {
       const item = find(params);
@@ -229,7 +235,7 @@ export function formulaHandlers(db: PayrollDb, itemsOf: (kind: PayItemKind) => P
       if (!item) return refused(404);
       const group = groupOf(request);
       const input = (await request.json()) as PayItemSettingInput;
-      if (item.source === 'CONTRACT') return refused(409, { field: 'code', code: 'CONTRACT_ITEM' });
+      if (item.source === 'CONTRACT' && (!takesFormula(item) || input.enabled === false)) return refused(409, { field: 'code', code: 'CONTRACT_ITEM' });
       if (group ? input.enabled != null : input.enabled == null) return refused(400, { field: 'enabled', code: group ? 'NOT_OFFERED' : 'REQUIRED' });
       if (input.calculation === 'FORMULA' ? !input.formula : input.formula) return refused(400, { field: 'formula', code: input.formula ? 'NOT_ALLOWED' : 'REQUIRED' });
       if (input.formula) {

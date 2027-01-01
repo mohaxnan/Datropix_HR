@@ -3,6 +3,7 @@ import { currentLocale } from '@/app/i18n';
 import { InlineMessage } from '@/components/ui/field';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import type { PayLine, Payslip } from '../payrollTypes';
+import { Sar } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { withNamesApart } from './formulaModel';
 
@@ -46,6 +47,11 @@ export function LineFormula({ basis }: { basis: Basis }) {
             ))}
           </dl>
         </>
+      ) : null}
+      {basis.raised_to != null ? (
+        <p className="mt-1.5 font-medium text-foreground" data-raised="">
+          {t('formula.line.raised')} <Sar halalas={basis.raised_to} unit />
+        </p>
       ) : null}
     </div>
   );

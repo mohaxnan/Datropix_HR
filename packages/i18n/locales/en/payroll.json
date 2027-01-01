@@ -4727,7 +4727,8 @@
     },
     "line": {
       "title": "Worked out by the formula",
-      "values": "The values used"
+      "values": "The values used",
+      "raised": "The formula gave less than the housing allowance of the contract for the days of this month, so the amount of the contract was paid:"
     },
     "function": {
       "IF": "IF",
