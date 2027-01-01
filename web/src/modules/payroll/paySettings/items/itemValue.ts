@@ -46,7 +46,7 @@ export type ValueOutcome =
   | { kind: 'missing'; failure: ApiFailure }
   | { kind: 'refused'; failure: ApiFailure };
 /** `changed`: a part was saved, also when the whole was not. */
-export type SavedValue = ValueOutcome & { changed: boolean };
+export type SavedValue = ValueOutcome & { changed: boolean; /** The item with what was saved so far. */ after: PayItem };
 
 const CHECK_AFTER_MS = 600;
 
@@ -176,13 +176,13 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
   async function save(saved: PayItem, groupName: (id: string) => string | undefined): Promise<SavedValue> {
     let after = saved;
     let changed = false;
-    const ended = (outcome: ValueOutcome): SavedValue => ({ ...outcome, changed });
+    const ended = (outcome: ValueOutcome): SavedValue => ({ ...outcome, changed, after });
     const missing = (failure: ApiFailure) => failure.code === 'NOT_FOUND';
     const keep = (one: string, setting: PayItemSetting, isNew: boolean) => {
       changed ||= isNew;
       change(one, { setting, choice: choiceOf(setting) });
       if (one !== WHOLE_COMPANY) return;
-      after = { ...after, calculation: setting.calculation };
+      after = { ...after, calculation: setting.calculation, ...(isHousing(after) ? { version: setting.version } : {}) };
       // A pay group that follows the company has another formula now; what was chosen for a group here stays.
       if (isNew) setScopes((before) => Object.fromEntries(Object.entries(before).map(([key, other]) => [key, key !== one && other.setting && !differs(other.choice, choiceOf(other.setting)) ? { ...other, status: 'loading' as const } : other])));
     };
@@ -191,18 +191,21 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
       const unclear = doubt === one;
       // What nobody touched here is never sent, or it would take back what somebody else saved meanwhile.
       if (kept ? !unclear && !differs(choice, choiceOf(kept)) : choice.way !== 'FORMULA') continue;
-      let setting = unclear ? null : kept;
+      // Housing has one version for its description and its setting, and the description was saved a moment ago: read again.
+      const described = one === WHOLE_COMPANY && isHousing(saved) && kept !== null && kept.version !== saved.version;
+      let setting = unclear || described ? null : kept;
       if (!setting) {
         const read = await readSetting(client, saved.code, one);
         if (!read.ok) return ended(missing(read.failure) ? { kind: 'missing', failure: read.failure } : { kind: unclear ? 'unknown' : 'notSaved' });
         setting = read.data;
         setDoubt(null);
+        const moved = described ? differs(choiceOf(kept), choiceOf(setting)) : setting.version !== kept?.version;
         if (!differs(choice, choiceOf(setting))) {
-          keep(one, setting, setting.version !== kept?.version);
+          keep(one, setting, moved);
           continue;
         }
         change(one, onNewer(setting, choice));
-        if (kept && setting.version !== kept.version) {
+        if (kept && moved) {
           setScope(one);
           return ended({ kind: 'stale' });
         }

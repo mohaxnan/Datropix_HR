@@ -9,9 +9,9 @@ import { MAX_ENTRY_NAME, nameProblem } from '../../entryName';
 import type { PayItem, PayItemInput, PayItemKind } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { type ItemOutcome, type ReadItems, addItem, changeItem, cleanName } from './itemChanges';
-import { useItemName } from './itemName';
+import { useItemAbout, useItemName } from './itemName';
 import { useTrouble } from './itemTrouble';
-import type { ItemValue } from './itemValue';
+import { type ItemValue, isHousing } from './itemValue';
 
 // What the form of a pay item holds, checks and saves (T-0280 S2, S3). An allowance has a page for it, the others a dialog.
 
@@ -81,6 +81,7 @@ export function useItemForm({
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const nameOf = useItemName();
+  const aboutItem = useItemAbout();
   const [known] = useState(() => new Set(items.map(({ code }) => code)));
   const [values, setValues] = useState(() => valuesOf(item));
   const [errors, setErrors] = useState<Errors>({});
@@ -248,12 +249,13 @@ export function useItemForm({
       }
     }
     if (first || outcome.changed) {
-      setItem(now);
+      // Housing has one version with its setting, which a part of this may have raised.
+      setItem(outcome.after);
       setBefore({ recalculate: recalculate || outcome.changed, value: outcome.changed || before?.value === true });
       if (!item) setAdded(true);
       void read();
     }
-    const part = first ? `${t(item ? 'paySettings.items.value.namesSaved' : 'paySettings.items.value.itemAdded', { name: nameOf(now) })} ` : '';
+    const part = first ? `${t(isHousing(now) ? 'paySettings.items.value.descriptionSaved' : item ? 'paySettings.items.value.namesSaved' : 'paySettings.items.value.itemAdded', { name: nameOf(now) })} ` : '';
     if (outcome.kind === 'refused' || outcome.kind === 'missing') {
       trouble.setFailure(outcome.failure);
       if (part) trouble.setNotice(part.trim());
@@ -289,8 +291,9 @@ export function useItemForm({
     </Field>
   );
 
+  const ready = item ? aboutItem.ready(item) : null;
   const description = (
-    <Field label={t(allowance ? 'paySettings.items.form.field.description' : 'paySettings.items.form.description')} error={error('description')}>
+    <Field label={t(allowance ? 'paySettings.items.form.field.description' : 'paySettings.items.form.description')} hint={ready ? t('paySettings.items.form.descriptionReady', { text: ready }) : undefined} error={error('description')}>
       {(control) => <textarea {...control} rows={3} dir="auto" className={cn(controlClasses, 'h-auto py-2')} value={values.description} onChange={({ target }) => change({ description: target.value })} />}
     </Field>
   );

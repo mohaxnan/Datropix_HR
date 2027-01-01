@@ -62,7 +62,10 @@ describe('the cards', () => {
     await api.use('NAME_DEMO1');
     const view = await open('allowances', api);
     const inCard = (title: string) => [...screen.getAllByRole('region', { name: title })[0]!.querySelectorAll('[data-item]')].map((one) => one.getAttribute('data-item'));
-    expect(inCard('الراتب والبدلات الثابتة')).toEqual(['BASIC', 'HOUSING', 'TRANSPORT', 'COMMISSION_ALLOWANCE']);
+    expect(inCard('الراتب والبدلات الثابتة')).toEqual(['BASIC', 'TRANSPORT', 'HOUSING', 'COMMISSION_ALLOWANCE']);
+    // Off for a company that starts now; the description is ours until the company writes one.
+    expect(row('COMMISSION_ALLOWANCE').getByRole('switch')).not.toBeChecked();
+    expect(row('TRANSPORT').getAllByText('مبلغ شهري لتنقل الموظف بين السكن والعمل').length).toBeGreaterThan(0);
     expect(inCard('باقي البدلات')).toEqual(['OTHER', 'PAY_READY_REMOTE_WORK', 'PAY_READY_FOOD', 'PAY_READY_EDUCATION', 'PAY_READY_COST_OF_LIVING', 'PHONE']);
     // The way the salary and housing are worked out is shown as a formula.
     expect(['BASIC', 'HOUSING', 'TRANSPORT', 'OTHER'].map((code) => row(code).queryAllByText('معادلة مخصصة').length > 0)).toEqual([true, true, false, false]);
@@ -302,11 +305,11 @@ describe('off and on', () => {
     expect(question.getByText(/يبقى له ويُصرف له، حتى تنهيه في بيانات راتبه/)).toBeInTheDocument();
     expect(api.writes()).toEqual([]);
     await user.click(question.getByRole('button', { name: 'إيقاف' }));
-    await screen.findByText('أُوقف «بدل النقل».');
+    await screen.findByText('أُوقف «بدل مواصلات».');
     expect(row('TRANSPORT').getByText('غير نشط')).toBeInTheDocument();
     await user.click(row('TRANSPORT').getByRole('switch'));
     await user.click((await dialog()).getByRole('button', { name: 'تفعيل' }));
-    await screen.findByText('فُعّل «بدل النقل».');
+    await screen.findByText('فُعّل «بدل مواصلات».');
     expect(row('TRANSPORT').getByRole('switch')).toBeChecked();
   });
 
@@ -395,6 +398,6 @@ describe('deleting', () => {
 
 it('reads in English', async () => {
   const { user } = await open('allowances', setup(), { locale: 'en' });
-  await user.click(row('TRANSPORT').getByRole('switch', { name: 'Use “Transport allowance”' }));
+  await user.click(row('TRANSPORT').getByRole('switch', { name: 'Use “Transportation”' }));
   expect(await (await dialog()).findByText(/amounts in runs that were not sent yet/)).toBeInTheDocument();
 });

@@ -2297,3 +2297,9 @@
 - `history.replaceState` changes what `useLocationSearch` returns at the next render, also without an event: a `key` made from the address then starts the form anew.
 - The mock has the ready allowances of the server; a test that adds an allowance needs a name none of them has («بدل لباس»).
 - The cost of a run (`net_plus_employer`, `cost`) is the server's in the figures, the report, the table, the PDF and the Excel file: never correct it here.
+
+## 2027-01-02 — T-0280 S3c web: server names and descriptions (branch `task/T-0280-s3c-web`)
+- `useLineLabel(names, facts)`: give `facts` only for ONE payslip; then frozen names and the old names (`payroll:oldLine`) go before ours.
+- `payrollModel.test.ts` compares `line` and `oldLine` with `payslip_pdf.rs`: a renamed line needs both files.
+- Housing: the version of the item is the version of its setting. `SavedValue.after` carries the newest one back to the form.
+- The mock has commission off. A test that needs it on puts it in `db.payItems.allowances` (see `setup` in `formulaEditor.test.tsx`).

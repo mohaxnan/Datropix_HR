@@ -167,7 +167,7 @@ function AllowanceForm({ opened, tasks, onCode }: { opened: PayItem | null; task
           </div>
           {fields.taking}
           {named ? null : <p className="text-sm text-muted-foreground">{t(item && isHousing(item) ? 'paySettings.items.form.contractName' : 'paySettings.items.form.readyName')}</p>}
-          {item && isHousing(item) ? null : fields.description}
+          {fields.description}
           {item && named ? <p className="text-sm text-muted-foreground">{t('paySettings.items.form.renameEffect')}</p> : null}
         </SettingsCard>
         <ItemValueFields item={item} value={value} groups={groups} disabled={saving} />

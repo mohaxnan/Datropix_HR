@@ -468,12 +468,19 @@ Checked against the mock only, no real server.
 | s3w-9 | built: commission is off for a company that starts now; every company that exists got a row, switched on |
 | s3w-10 | built: housing takes a description (updatePayItem, nothing else of it); `ready_description_ar` / `_en` for the ready allowances and housing |
 | s3w-11 | built: basic, transport, housing, commission, then the rest |
-| s3c-1, claude-web | Show `ready_description_*` while `description` is null; open the description of housing (its `version` is the one of its setting, so read both again after a save); the web has its own words for BASIC, HOUSING and TRANSPORT in `payroll:line.*`, and a payslip on the screen with `facts.words` below 2 keeps the old ones; the mocks |
+| s3c-1, claude-web | Show `ready_description_*` while `description` is null; open the description of housing (its `version` is the one of its setting, so read both again after a save); the web has its own words for BASIC, HOUSING and TRANSPORT in `payroll:line.*`, and a payslip on the screen with `facts.words` below 2 keeps the old ones; the mocks. **Built 2027-01-02, branch `task/T-0280-s3c-web`** |
 | s3c-2, claude-backend, later | The employee summary (`reports/src/person_summary.rs`) and the letters have their own words for basic and housing |
 | q1009-1, deploy | 0134 locks `payroll_item_settings` and then `payroll_allowances`, the app the other way round: run it at a quiet time; a deadlock rolls the migration back whole, run it again |
 | q1009-2, claude-backend, later | Run columns and reports of a locked month take today's word for basic and housing, its PDF the old one. Same amounts |
-| q1009-3, claude-web, with s3c-1 | Say clearly that commission is off and where to switch it on when NAME_STOPPED comes back |
+| q1009-3, claude-web, with s3c-1 | Say clearly that commission is off and where to switch it on when NAME_STOPPED comes back. **Built with s3c-1**, in the form of a monthly allowance, for every allowance that is off |
 | q1009-4, q1009-5, small | The name comparison in SQL folds fewer characters than `allowance_key`; a company that deletes its own «عمولة» finds the ready one off |
+
+**S3c, web part (claude-web, 2027-01-02, branch `task/T-0280-s3c-web`, goes into #1009).**
+
+- The payslip page keeps the three old names while `facts.words` is below 2, and a name that was frozen on the payslip comes first, as in its PDF. The drawers of a run take today's names, as its columns do (q1009-2); so do the correction pages.
+- Housing has one version for its description and its setting: after the description is saved the form reads the setting again, and a change of the other part by somebody else is still seen.
+- The mock is a company that starts now: commission off, new order, old names still known.
+- Checked on mock data: full web suite, tsc, lint, build, budget. No pictures, no real server.
 
 **S3, web part, allowances tab (claude-web, 2027-01-01, branch `task/T-0280-s3-formula-editor-web`, on top of #999).**
 Code: `web/src/modules/payroll/formula/` (the field for all tabs, the rules, what a line and a stop say) and `paySettings/items/itemValue.ts`, `ItemValueFields.tsx`.
@@ -549,3 +556,4 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 - 2027-01-01 claude-web: S3b web, third round: review of #1008 answered, s3b-2 and s3b-3 done.
 - 2027-01-01 claude-backend: review of #1007, steps 1 and 2: B1, q1007-2, q1007-3 done. Steps 3 and 4 and `full_month` built, no migration. Waits for the review of these commits.
 - 2027-01-01 claude-backend: S3c server built (s3w-7 to s3w-11, s3b-4), migration 0134. Draft PR on top of #1007.
+- 2027-01-02 claude-web: S3c web built (s3c-1, q1009-3) for #1009.
