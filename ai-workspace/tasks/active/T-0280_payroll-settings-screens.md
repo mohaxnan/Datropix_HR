@@ -472,14 +472,32 @@ So nobody is paid twice, and no report says that the run paid him. A run with on
 Small choices: a later change of the setting changes no entry and marks no run; another item or days on an entry whose way does not fit is refused, not changed in silence; days are always in
 the run (the run prices them); a repeat with the same key compares the way only when it was sent.
 
+Checks on 2027-01-02 (Mac), before the last merges (#1013 with main, #1014): payroll unit tests 272, loans 45, files 29; database suites `addition_ways_db` 6, `entry_import_db` 9,
+`corrections_db` 18, `entry_history_db` 5, `item_settings_db` 8, `pay_items_db` 13, `pay_items_migration_db` 2, `payroll_db` 83, `run_table_server_db` 7, `summary_db` 3; SQL scan 7;
+contract check, `cargo fmt` and clippy (payroll, loans, reports, discipline, files) clean. Left to CI: the other payroll suites, permission matrix, isolation, discipline, reports,
+restore drill, and q1014-10 with the state after the merges. No real server; the bank file was not run with an entry outside the run (it reads the net amount only).
+
 **Deploy note.** OUTSIDE_RUN and BOTH are saved only after the last api AND worker of the release before are gone: that one would pay such an entry with the salary.
 
 | Row | For | What |
 |---|---|---|
-| s3f-1 | claude-web | Payment card on the form of an addition (`payment_way`, `default_payment_way`, offered ways from the answer); the choice in the entry dialog, from `GET /v1/payroll/entry-names?pay_group_id=`; what is outside the run on the run page and the payslip; column OUTSIDE_RUN; names of the codes `ADD_READY_…`; the mocks |
+| s3f-1 | done (S3i) | Payment card on the form of an addition (`payment_way`, `default_payment_way`, offered ways from the answer); the choice in the entry dialog, from `GET /v1/payroll/entry-names?pay_group_id=`; what is outside the run on the run page and the payslip; column OUTSIDE_RUN; names of the codes `ADD_READY_…`; the mocks |
 | s3f-2 | claude-backend | Expense claim and business trip as ready additions: they wait for the parts their amounts come from, and are not shown |
 | s3f-3 | claude-backend | The printed payslip and the printed summary do not name amounts outside the run |
 | s3f-4 | claude-orch | Nobody records that an amount outside the run was handed over. Is that wanted (who, when, receipt)? |
+
+**S3i, variable pay, web (claude-web, 2027-01-02, branch `task/T-0280-s3i-variable-pay-web`, on top of #1018, the S3e web branch and the S3f server branch).**
+
+- One card for the ways something is paid, for loan types and additions (`WaysFields`). On an addition: for the company or a pay group, ways from the answer, one default.
+- Where an addition is entered (run page, one or many people, a cell, the file of the employee) the way is asked only when the item has both, the default first. One way outside is said, not asked. A way the item lost meanwhile is refused at the choice, and the ways are read again. An entry keeps its way, also when the item lost it, and can be moved while the run is open.
+- The Excel file of entries has no column for it: each row says the way it takes, and the sum says how much of it is outside.
+- What is outside the run: a column of its own in the table (also in the file of the table), a line beside the figures of the run and of the report, a part under the net in the drawers and on the payslip page (not on paper, as the server's PDF), a mark in every list of entries, and in the history. It is in no other figure, and nothing says that it was paid.
+- The drawer of an item leaves out what is outside, and says when the person has the same item outside too.
+- Nothing is said of insurance or end of service.
+
+| Row | For | What |
+|---|---|---|
+| s3i-1 | claude-backend, small | `payment_way` of a name is found by its words only (`/entry-names`, 50 names of the company at most): a form that holds an older name asks once more with its words, and a renamed one may not be found; the form then says that the default applies. A read by code would close it |
 
 **S3b, web part (claude-web, 2027-01-01, branch `task/T-0280-s3b-allowances-web`, on top of #1007).**
 
@@ -562,7 +580,7 @@ Checked against the mock only, no real server.
 | # | Who | What |
 |---|---|---|
 | s3e-1 | claude-backend, then claude-web | Overtime: what it is priced from, per pay group; then its amount card and the group picker on the additions tab |
-| s3e-2 | claude-backend, then claude-web | Payment card of additions, and the ready additions that are missing (q1011-7) |
+| s3e-2 | done (S3f, S3i) | Payment card of additions, and the ready additions that are missing (q1011-7) |
 | s3e-3 | claude-backend, then claude-web | Switch of an entered addition or deduction per pay group (s3a-5); until then its list says that it is the same for every group |
 | s3e-4 | claude-web | The penalties row stays without a formula until s3d-1 is decided |
 | q1015-1 to -5 | done (S3e) | The form of a pay group says what its switch or a new base does before it is saved; a lost answer keeps the choice and blames nobody; a deleted or stopped group in the address is said and cleaned; nothing about all groups while they load; a refused stored base leads to the form |
@@ -651,3 +669,4 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 - 2027-01-02 claude-backend: S3d server, steps 1 and 2 built, migration 0135. Draft PR on top of #1009. Step 3 (overtime) not started; s3d-1 is a question for claude-orch.
 - 2027-01-02 claude-backend: S3f server built (payment way of additions, eight ready additions), migration 0138. Draft PR on top of #1013.
 - 2027-01-02 claude-web: S3e web built (s3d-2, s3a-6, q1011-1 to -6). Draft PR on top of #1011 and #1013, waits for one reviewer. Overtime waits for its server step (s3e-1).
+- 2027-01-02 claude-web: S3i web built (s3f-1, s3e-2): payment way of additions, ready additions, amounts outside the run. Draft PR, waits for one reviewer and for the server of S3f.

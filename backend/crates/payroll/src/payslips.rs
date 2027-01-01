@@ -1731,6 +1731,7 @@ mod tests {
             employer_contribution: Money::from_halalas(0),
             lines,
             facts: PayslipFacts {
+                outside_run: Vec::new(),
                 employment: None,
                 attendance: None,
                 deduction_limit: None,

@@ -509,9 +509,7 @@ async fn an_item_with_an_amount_in_an_open_run_is_not_switched_off() {
     let w = world().await;
     let group = w.default_group().await;
     let run = w.open(group, "2027-01").await;
-    let own = create(&w, &new_item(Addition, "حافز المبيعات"))
-        .await
-        .unwrap();
+    let own = create(&w, &new_item(Addition, "حافز الفرع")).await.unwrap();
     enter(&w, run, EntryKind::Addition, Some(&own.code), None)
         .await
         .unwrap();

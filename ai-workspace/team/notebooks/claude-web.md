@@ -2332,3 +2332,11 @@
 - The mock has no pay group of its own, so the picker does not show: create one at `/payroll/runs/new-group` in the same page load (the demo API lives in the page, there is no service worker).
 - Names of variables come from the server and from `formula.frame.*`: compare them with `formula/parts.rs`, the mock had another word.
 - `time.test.tsx` ran red across midnight: a test that stores "now" needs a fixed clock.
+
+## 2027-01-02 — T-0280 S3i: variable pay (branch `task/T-0280-s3i-variable-pay-web`)
+- An entry outside the run has the same code as one inside it: whatever matches entries to a line goes through `entriesOfLine`, which leaves it out. Sums of entries take a way (`uncalculatedChanges(..., way)`).
+- `RunEntry` and `RunEntryInput` are written by hand in `payrollTypes.ts`; a new field of the contract has to be added there.
+- The way is sent only when the item has both, when it is outside, or when an entry is edited.
+- A new standard column of the run table: add it to `EXTRA_COLUMNS` and `DEFAULT_EXTRA`, raise `SINCE`, and say in `loadView` from which number it is added once.
+- An Arabic string without an Arabic letter fails the i18n test, so a pure pattern like `{{text}} ({{way}})` needs a word.
+- Two branches that both added keys at one place of the locale files: merge the JSON by keys from the three stages of the index, not by lines.
