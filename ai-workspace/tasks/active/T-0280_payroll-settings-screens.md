@@ -500,6 +500,10 @@ Checks on 2027-01-02 (Mac), before the last merges (#1013 with main, #1014): pay
 contract check, `cargo fmt` and clippy (payroll, loans, reports, discipline, files) clean. Left to CI: the other payroll suites, permission matrix, isolation, discipline, reports,
 restore drill, and q1014-10 with the state after the merges. No real server; the bank file was not run with an entry outside the run (it reads the net amount only).
 
+Checks on 2027-01-02 (Mac) at 9db7a1ead, after the rows of the review and the merges of #1013 and #1014 (branch as it was, without the newest main): payroll unit tests 276 (2 ignored), files 29;
+`addition_ways_db` 7, `entry_import_db` 10, `item_settings_db` 8, `pay_items_db` 13, `pay_items_migration_db` 2, `payroll_db` 83, `run_table_server_db` 7, `summary_db` 3; clippy
+(payroll, files, api) and the contract check clean. Left to CI: the same as above, and `corrections_db`, `entry_history_db`, loans and the SQL scan, which were not run again.
+
 **Deploy note.** OUTSIDE_RUN and BOTH are saved only after the last api AND worker of the release before are gone: that one would pay such an entry with the salary.
 
 | Row | For | What |
