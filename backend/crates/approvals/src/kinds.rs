@@ -284,6 +284,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
             false,
             &[
                 "principal",
+                "monthly_amount",
                 "installment_share_bp",
                 "installment_share_band",
             ],
@@ -293,6 +294,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
             "kind",
             "principal",
             "installment_count",
+            "monthly_amount",
             "first_month",
             "installment_share_bp",
             "installment_share_band",
