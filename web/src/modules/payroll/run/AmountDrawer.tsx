@@ -140,7 +140,7 @@ export function AmountDrawer({
       <DamageLineNote code={line.code} />
       {line.code === 'LOAN_PAYOUT' ? <InlineMessage>{t(run.is_trial ? 'runLoans.payout.trial' : 'runLoans.payout.about')}</InlineMessage> : null}
       {lines.map((one, index) => (one.overtime ? <OvertimeSteps key={index} line={one} basis={one.overtime} /> : null))}
-      {lines.map((one, index) => (one.formula ? <LineFormula key={index} basis={one.formula} /> : null))}
+      {lines.map((one, index) => (one.formula ? <LineFormula key={index} basis={one.formula} code={one.code} /> : null))}
       <StoppedNote payslip={payslip} code={line.code} />
       {entries.map((entry) => (
         <div key={entry.id} className="flex flex-col gap-2 text-sm" data-entry={entry.id}>

@@ -3,7 +3,7 @@ import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
-import { addPayGroup } from '@/mocks/payGroupsMock';
+import { addPayGroup, payGroupsOf } from '@/mocks/payGroupsMock';
 import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
 import { MOCK_LEGAL_ENTITIES, createPeopleDb } from '@/mocks/peopleData';
 import { SettingsRoutePage } from '@/modules/settings/SettingsRoutePage';
@@ -157,70 +157,102 @@ describe('the list for the company and a pay group', () => {
   });
 });
 
-describe('minutes, which a pay group cannot turn on by itself', () => {
-  const WHY = /لا يُفعّل هذا الخصم لمجموعة وحدها/;
-  const choices = async () => within(await screen.findByRole('combobox', { name: 'الخصم' })).getAllByRole('option').map((one) => one.textContent);
-
-  it('the company does not take them: no switch to press in the list, and why', async () => {
+describe('minutes, which a pay group turns on by itself too', () => {
+  it('over a company that does not take them, in the list', async () => {
     const api = setup();
+    const { user } = open(api, `&group=${api.shops.id}`);
+    await listed();
+    expect(row('EARLY_LEAVE').getByRole('switch')).toBeEnabled();
+    await user.click(row('EARLY_LEAVE').getByRole('switch'));
+    const question = within(await screen.findByRole('dialog'));
+    expect(question.getByText(/«الفروع» وحدها/)).toBeInTheDocument();
+    expect(question.getByText(/الشهر الذي أُكد كشفه يبقى على ما أُكد به/)).toBeInTheDocument();
+    await user.click(question.getByRole('button', { name: 'تفعيل' }));
+    await screen.findByText('فُعّل «خصم الخروج المبكر».');
+    expect(api.writes).toEqual([{ path: 'EARLY_LEAVE', group: api.shops.id, body: { expected_version: 0, base: null, enabled: true } }]);
+  });
+
+  it('and in the form', async () => {
+    const api = setup();
+    open(api, `&group=${api.shops.id}&item=SHORT_HOURS`);
+    expect(within(await screen.findByRole('combobox', { name: 'الخصم' })).getAllByRole('option').map((one) => one.textContent)).toEqual(['مثل الشركة', 'مفعّل', 'موقوف']);
+  });
+
+  it('on and without effect (`has_effect`): it is off in the list, with the reason', async () => {
+    const api = setup();
+    payGroupsOf(api.db).companySource = 'LIVE';
+    await put(api, 'MISSING_PUNCH', { expected_version: 0, enabled: true }, api.shops.id);
     open(api, `&group=${api.shops.id}`);
     await listed();
-    for (const code of ['EARLY_LEAVE', 'SHORT_HOURS']) {
-      expect(row(code).getByRole('switch')).toBeDisabled();
-      expect(row(code).getAllByText(WHY).length).toBeGreaterThan(0);
-    }
-    for (const code of ['LATE', 'MISSING_PUNCH', 'ABSENCE']) {
-      expect(row(code).getByRole('switch')).toBeEnabled();
-      expect(row(code).queryByText(WHY)).toBeNull();
-    }
+    expect(row('MISSING_PUNCH').getByRole('switch')).toBeChecked();
+    expect(row('MISSING_PUNCH').getAllByText('غير نشطة').length).toBeGreaterThan(0);
+    expect(row('MISSING_PUNCH').getAllByText(/يحتاج أن يأخذ المسير الحضور من الكشف المؤكد/).length).toBeGreaterThan(0);
+    expect(row('LATE').queryByText(/^لا يُخصم الآن/)).toBeNull();
+  });
+});
+
+describe('overtime, on the tab of the additions', () => {
+  const ADDITIONS = '/admin/settings/pay-components?tab=additions';
+  const openAdditions = (api: Api, query = '', options: Parameters<typeof open>[2] & { extra?: string } = {}) => {
+    window.history.replaceState(null, '', `${ADDITIONS}${query}`);
+    return renderScreen(<SettingsRoutePage />, { client: api.client, permissions: grantedPermissions(options.codes ?? [...ALL, 'time.attendance.read']), ...(options.locale ? { locale: options.locale } : {}) });
+  };
+
+  it('shows its formula, for the company and the chosen pay group', async () => {
+    const api = setup();
+    await put(api, 'OVERTIME', { expected_version: 0, base: [BASIC] }, api.shops.id);
+    const { user } = openAdditions(api);
+    await waitFor(() => expect(plain(row('OVERTIME').getByRole('link', { name: /^تعديل/ }).closest('tr')?.textContent)).toContain('(الأجر الكامل)'));
+    expect(row('OVERTIME').getByRole('switch')).toBeDisabled();
+    await user.selectOptions(await picker(), api.shops.id);
+    await waitFor(() => expect(row('OVERTIME').getAllByText('إعداد خاص بهذه المجموعة').length).toBeGreaterThan(0));
+    expect(address()).toBe(`${ADDITIONS}&group=${api.shops.id}`);
+    expect(screen.getByText('هذه القائمة واحدة لكل مجموعات الرواتب.')).toBeInTheDocument();
   });
 
-  it('the company takes them and the group does not: "on" is to follow the company again', async () => {
+  it('its form: the amount, the floor of the law, the policy; saved for the group', async () => {
     const api = setup();
-    await put(api, 'LATE', { expected_version: 0, base: [BASIC], enabled: false }, api.shops.id);
-    api.writes.length = 0;
-    const { user } = open(api, `&group=${api.shops.id}`);
-    await listed();
-    await waitFor(() => expect(row('LATE').getByRole('switch')).toBeEnabled());
-    await user.click(row('LATE').getByRole('switch'));
-    const question = within(await screen.findByRole('dialog'));
-    expect(question.getByText(/«الفروع» إعداد الشركة، وهو الآن مفعّل/)).toBeInTheDocument();
-    await user.click(question.getByRole('button', { name: 'تفعيل' }));
-    await screen.findByText('فُعّل «خصم التأخير».');
-    expect(api.writes).toEqual([{ path: 'LATE', group: api.shops.id, body: { expected_version: 1, base: [BASIC], enabled: null } }]);
-    expect(row('LATE').queryByText('التفعيل خاص بهذه المجموعة')).toBeNull();
+    const { user } = openAdditions(api, `&group=${api.shops.id}&item=OVERTIME`);
+    const amount = within(await screen.findByRole('region', { name: 'مبلغ الإضافة المتغيرة' }));
+    expect(amount.getByText(/^الحد الأدنى النظامي للساعة الإضافية: أجر الساعة من الأجر الكامل، ومعه 50٪/)).toBeInTheDocument();
+    expect(amount.queryByText(/لا يُخصم أكثر/)).toBeNull();
+    expect(screen.getByRole('link', { name: 'سياسة العمل الإضافي' })).toHaveAttribute('href', '/admin/time/policies');
+    await user.selectOptions(amount.getByRole('combobox', { name: /^يُحسب بناء على/ }), 'FORMULA');
+    await toBasic(user);
+    expect(sentence()).toContain('((الراتب الأساسي) ÷ أيام الشهر ÷ ساعات اليوم) + (معدل الساعة − 1) × (الراتب الأساسي ÷ أيام الشهر) ÷ ساعات اليوم');
+    await user.click(press('حفظ التغييرات'));
+    await screen.findByText(/^حُفظ «العمل الإضافي»\. المسيرات المحسوبة/);
+    expect(address()).toBe(`${ADDITIONS}&group=${api.shops.id}`);
+    expect(api.writes).toEqual([{ path: 'OVERTIME', group: api.shops.id, body: { expected_version: 0, base: [BASIC] } }]);
   });
 
-  it('the company stopped taking them meanwhile: that is said, not "turned on"', async () => {
-    const api = setup();
-    await put(api, 'LATE', { expected_version: 0, enabled: false }, api.shops.id);
-    const { user } = open(api, `&group=${api.shops.id}`);
-    await listed();
-    await waitFor(() => expect(row('LATE').getByRole('switch')).toBeEnabled());
-    await user.click(row('LATE').getByRole('switch'));
-    const question = within(await screen.findByRole('dialog'));
-    api.db.payItems.minutes.set('LATE', false);
-    await user.click(question.getByRole('button', { name: 'تفعيل' }));
-    expect(await screen.findByText(/إعداد الشركة، وهو الآن موقوف/)).toBeInTheDocument();
-    expect(screen.queryByText(/^فُعّل/)).toBeNull();
-    expect(row('LATE').getByRole('switch')).toBeDisabled();
+  it('who may not change it finds the policy in the list', async () => {
+    openAdditions(setup(), '', { codes: ['payroll.run.read', 'time.attendance.read'] });
+    await waitFor(() => expect(row('OVERTIME').getByRole('link')).toHaveAttribute('href', '/admin/time/policies'));
   });
 
-  it('the form offers "as the company" and "off", with the reason; the others keep "on"', async () => {
-    const api = setup();
-    const page = open(api, `&group=${api.shops.id}&item=SHORT_HOURS`);
-    expect(await choices()).toEqual(['مثل الشركة', 'موقوف']);
-    expect(screen.getByRole('combobox', { name: 'الخصم' })).toHaveAccessibleDescription(WHY);
-    page.unmount();
-    open(api, `&group=${api.shops.id}&item=MISSING_PUNCH`);
-    expect(await choices()).toEqual(['مثل الشركة', 'مفعّل', 'موقوف']);
-    expect(screen.queryByText(WHY)).toBeNull();
+  it('is not opened from the tab of the deductions', async () => {
+    open(setup(), '&item=OVERTIME');
+    expect(await screen.findByText(/^لا يوجد خصم بهذا العنوان/)).toBeInTheDocument();
   });
+});
 
-  it('the server refuses "on" for them', async () => {
+describe('penalties', () => {
+  it('start from the basic salary, have no switch, and a change holds for violations recorded from now on', async () => {
     const api = setup();
-    const { error } = await put(api, 'LATE', { expected_version: 0, enabled: true }, api.shops.id);
-    expect(error?.error.details).toEqual([{ field: 'enabled', code: 'NOT_OFFERED' }]);
+    const { user } = open(api, '&item=DISCIPLINARY_DEDUCTION', { codes: [...ALL, 'discipline.rule.manage'] });
+    const amount = within(await screen.findByRole('region', { name: 'مبلغ الخصم' }));
+    expect(sentence()).toContain('(الراتب الأساسي) ÷ أيام الشهر) × عدد الأيام');
+    expect(amount.queryByRole('combobox', { name: 'الخصم' })).toBeNull();
+    expect(amount.getByText(/الجزاءات المسجّلة قبله تبقى على مبلغها/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'جدول المخالفات والجزاءات' })).toHaveAttribute('href', '/discipline/table');
+    await user.click(press('إزالة'));
+    await addVariable(user, 'الأجر الكامل');
+    expect(screen.queryByText(/تحتاج إعادة حساب/)).toBeNull();
+    await user.click(press('حفظ التغييرات'));
+    await screen.findByText(/يسري على المخالفات التي تُسجَّل بعد الآن\.$/);
+    expect(api.writes).toEqual([{ path: 'DISCIPLINARY_DEDUCTION', group: null, body: { expected_version: 0, base: [FULL] } }]);
+    expect(row('DISCIPLINARY_DEDUCTION').getByRole('switch')).toBeDisabled();
   });
 });
 
@@ -353,7 +385,6 @@ describe('the form of one', () => {
   });
 });
 
-const SETTINGS_OF_GROUP = '*/v1/payroll/pay-groups/:id/settings';
 const LISTS = '*/v1/payroll/attendance-items';
 const effects = () => plain(document.querySelector('[data-effects]')?.textContent);
 
@@ -367,20 +398,19 @@ describe('what a change does, before it is saved', () => {
     expect(effects()).toContain('تحقق من سنده النظامي');
     expect(effects()).toContain('قُرر في كشف الحضور المؤكد أن الموظف لم يعمل يومها');
     expect(effects()).toContain('«الفروع» وحدها، ولا يتغيّر بعدها إذا تغيّر إعداد الشركة');
-    expect(effects()).toContain('شهر أُكد كشفه');
+    expect(effects()).toContain('أُكد كشفه');
     expect(effects()).toContain('تحتاج إعادة حساب');
     await user.selectOptions(take, 'موقوف');
     expect(effects()).not.toContain('سنده النظامي');
-    // A month confirmed while the company deducted it does change.
-    expect(effects()).not.toContain('هو لا يُخصم الآن');
-    expect(effects()).toContain('يتوقف الخصم عنه');
-    expect(effects()).toContain('يسري أيضًا على شهر أُكد كشفه');
+    expect(effects()).toContain('هو لا يُخصم الآن');
+    expect(effects()).toContain('الشهر الذي أُكد كشفه يبقى على ما أُكد به');
     await user.selectOptions(take, 'مثل الشركة');
     expect(document.querySelector('[data-effects]')).toBeNull();
   });
 
   it('says that it stays idle while the runs of the group take nothing from attendance', async () => {
-    const api = setup([http.get(SETTINGS_OF_GROUP, () => HttpResponse.json({ attendance_source: 'NONE', company_attendance_source: 'CONFIRMED_SHEET' }))]);
+    const api = setup();
+    payGroupsOf(api.db).companySource = 'NONE';
     const { user } = open(api, `&group=${api.shops.id}&item=ABSENCE`);
     await user.selectOptions(await screen.findByRole('combobox', { name: 'الخصم' }), 'موقوف');
     await waitFor(() => expect(effects()).toContain('لا يُخصم الآن، لأن الحضور لا يؤثر على الراتب.'));
@@ -395,40 +425,15 @@ describe('what a change does, before it is saved', () => {
     expect(effects()).toContain('سنده النظامي');
   });
 
-  describe('a month confirmed under another rule of the company than that of today', () => {
+  it('a confirmed month keeps what it was confirmed with; absence and live attendance have no such month', () => {
     const t = (key: string) => key.replace('paySettings.items.', '');
-    const said = (change: Partial<SwitchChange>) => switchEffects(t as Parameters<typeof switchEffects>[0], { code: 'LATE', was: false, on: false, group: 'Shops', source: 'CONFIRMED_SHEET', ...change });
-
-    it('the group off, the company off since: following the company takes it again there, and is not called a change for nobody', () => {
-      for (const source of ['CONFIRMED_SHEET', undefined]) {
-        expect(said({ asCompany: true, source })).toEqual(['turn.asCompanyOff', 'turn.asCompanySheet', 'turn.reach.runs']);
-      }
-    });
-
-    it('the group follows, the company off since: turning it off stops a deduction there', () => {
-      expect(said({})).toEqual(['turn.offEffect.stays', 'turn.onlyGroup', 'turn.onlyGroupSheet', 'turn.reach.runs']);
-    });
-
-    it('the company on now, off at the confirmation: following it leaves that month without', () => {
-      expect(said({ on: true, asCompany: true })).toEqual(['turn.LATE', 'turn.asCompanyOn', 'turn.asCompanySheet', 'turn.reach.runs']);
-    });
-
-    it('nobody\'s pay changes only where nothing is taken from attendance for it, and for absence', () => {
-      expect(said({ source: 'NONE' })[0]).toBe('turn.offEffect.nothing');
-      expect(said({ code: 'EARLY_LEAVE', source: 'LIVE', asCompany: true })).toEqual(['turn.offEffect.nothing', 'waits.sheet', 'turn.asCompanyOff', 'turn.reach.runs']);
-      expect(said({ code: 'ABSENCE' })[0]).toBe('turn.offEffect.nothing');
-      // Live attendance has no confirmed sheet.
-      expect(said({ source: 'LIVE', asCompany: true })).toEqual(['turn.asCompanyOff', 'turn.reach.runs']);
-    });
-
-    it('is said in the form of the group', async () => {
-      const api = setup();
-      await put(api, 'MISSING_PUNCH', { expected_version: 0, enabled: false }, api.shops.id);
-      const { user } = open(api, `&group=${api.shops.id}&item=MISSING_PUNCH`);
-      await user.selectOptions(await screen.findByRole('combobox', { name: 'الخصم' }), 'مثل الشركة');
-      expect(effects()).toContain('الشهر الذي أُكد كشفه يأخذ القاعدة التي أُكد بها، وقد تختلف عن إعداد الشركة اليوم');
-      expect(effects()).not.toContain('هو لا يُخصم الآن');
-    });
+    const said = (change: Partial<SwitchChange>) => switchEffects(t as Parameters<typeof switchEffects>[0], { code: 'LATE', was: false, on: false, group: 'Shops', hasEffect: true, source: 'CONFIRMED_SHEET', ...change });
+    expect(said({ was: true })).toEqual(['turn.offEffect.stays', 'turn.onlyGroup', 'turn.confirmedSheet', 'turn.reach.runs']);
+    expect(said({ on: true, asCompany: true, source: undefined })).toEqual(['turn.LATE', 'turn.asCompanyOn', 'turn.confirmedSheet', 'turn.reach.runs']);
+    expect(said({ asCompany: true })).toEqual(['turn.offEffect.nothing', 'turn.asCompanyOff', 'turn.confirmedSheet', 'turn.reach.runs']);
+    expect(said({ code: 'EARLY_LEAVE', on: true, hasEffect: false, source: 'LIVE' })).toEqual(['turn.EARLY_LEAVE', 'waits.sheet', 'turn.onlyGroup', 'turn.reach.runs']);
+    expect(said({ code: 'ABSENCE', group: null })).toEqual(['turn.offEffect.nothing', 'turn.everyone', 'turn.reach.runs']);
+    expect(said({ source: 'LIVE', was: true })).toEqual(['turn.offEffect.stays', 'turn.onlyGroup', 'turn.reach.runs']);
   });
 
   it('a changed base: which runs are calculated again', async () => {

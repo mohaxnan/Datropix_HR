@@ -18,13 +18,13 @@ export function LineFormulaRow({ line, columns }: { line: PayLine; columns: numb
   return (
     <tr className="border-b border-border">
       <td colSpan={columns} className="pb-2">
-        <LineFormula basis={line.formula} />
+        <LineFormula basis={line.formula} code={line.code} />
       </td>
     </tr>
   );
 }
 
-export function LineFormula({ basis }: { basis: Basis }) {
+export function LineFormula({ basis, code }: { basis: Basis; code: string }) {
   const { t, i18n } = usePayrollTranslation();
   const pick = usePick();
   const language = currentLocale(i18n) === 'en' ? 'en' : 'ar';
@@ -52,7 +52,7 @@ export function LineFormula({ basis }: { basis: Basis }) {
       ) : null}
       {limited !== null ? (
         <p className="mt-1.5 font-medium text-foreground" data-limited="">
-          {t(basis.raised_to != null ? 'formula.line.raised' : 'formula.line.lowered')} <Sar halalas={limited} unit />
+          {t(basis.raised_to == null ? 'formula.line.lowered' : code === 'OVERTIME' ? 'formula.line.raisedOvertime' : 'formula.line.raised')} <Sar halalas={limited} unit />
         </p>
       ) : null}
     </div>
