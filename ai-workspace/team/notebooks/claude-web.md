@@ -11,7 +11,7 @@
 ## 2. Current state of my area (true today)
 - 2027-01-02, T-0280 S6 and review of #1016: create page with three steps (`payroll/landing/firstChoices.ts`), exempt employees (`payroll/paySettings/exempt/`, `runEach` = one call per person with an
   answer each, a lost answer is asked for). Lessons: a new group has no settings to read before it exists, so the company's attendance source is read from another group; "remove" of a dated rule ends it
-  yesterday, a delete would judge past days again; a page with an unsaved guard is left by a link, never by `navigate`. W4 waits for #1015.
+  yesterday, a delete would judge past days again; a page with an unsaved guard is left by a link, never by `navigate`.
 - 2026-12-30, T-0280 S2, PR #985, review answered: settings menu on every settings page, pay components in four tabs (`payroll/paySettings/items/`), new insurance rate version. Lesson: a sentence on what a pay setting reaches is written from the server code that reads it (request, approval, payout, postponement, lock), never from the comment beside the key.
   Company settings have no version: save them with `saveSettings` there (reads again before, and after a lost answer). A deduction that is
   turned on may still take nothing: early leave and short hours need the source CONFIRMED_SHEET. Text in two languages in one cell: `<span class="block"><bdi>`,

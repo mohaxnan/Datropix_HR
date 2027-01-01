@@ -12,6 +12,7 @@ See the pull request. Mock app in Arabic and English, 1440 and 390 wide: no cons
 - A company with more than 3,000 employees: an exempt one after that stands without his details.
 
 ## HANDOFF
-- W4: `payGroups/GroupCalc.tsx`, add `&group=<id>` to the deductions link when #1015 is merged.
+- #1026 lands after #1016, which is merged into it. W4 and the review rows are in.
+- When T-0289 is merged, the two texts `paySettings.exempt.endErr` go: the server then ends such an exemption.
 - T-0284 adds a second kind of exemption to `paySettings/exempt/`: the texts there say today's kind takes overtime too.
 - Nothing is half built.
