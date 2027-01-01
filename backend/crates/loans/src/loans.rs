@@ -671,8 +671,9 @@ pub async fn request(
     // One request per employee at a time: the one-active rule and the eligibility lines see the
     // other requests of this employee committed.
     lock_employee(&mut tx, employee.id).await?;
-    let loan_type = types::chosen(&mut tx, input).await?;
-    let payout_way = crate::run_payout::start_way(&mut tx, loan_type).await?;
+    let entity = employee.legal_entity_id;
+    let loan_type = types::chosen(&mut tx, input, entity).await?;
+    let payout_way = crate::run_payout::start_way(&mut tx, loan_type, entity).await?;
     let preview = policy::evaluate(&mut tx, &employee, input, first_month, module.today()).await?;
     refuse_ineligible(&preview)?;
     ensure_setup(&mut tx).await?;
@@ -806,7 +807,7 @@ pub async fn preview(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let employee = resolve_employee(&mut tx, caller, input.employee_id).await?;
-    types::chosen(&mut tx, input).await?;
+    types::chosen(&mut tx, input, employee.legal_entity_id).await?;
     let mut preview =
         policy::evaluate(&mut tx, &employee, input, first_month, module.today()).await?;
     // HR asking for him sees bands without the payroll right (T-0233b).

@@ -45,7 +45,7 @@ async fn delete(w: &World, item: &LoanType) -> Result<(), AppError> {
 }
 
 async fn list(w: &World, who: &Principal) -> Result<LoanTypeList, AppError> {
-    types::list(&w.loans, &caller(who)).await
+    types::list(&w.loans, &caller(who), None).await
 }
 
 async fn read(w: &World, id: Uuid) -> LoanType {

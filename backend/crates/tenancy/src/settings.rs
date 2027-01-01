@@ -339,7 +339,7 @@ pub const LOANS_MAX_AMOUNT: &str = "loans.max_amount";
 pub const LOANS_AMOUNT_RANGE: (i64, i64) = (100, 1_000_000_000);
 /// Largest loan as a multiple of the monthly contract wage; 0 = off (default).
 pub const LOANS_MAX_WAGE_MULTIPLE: &str = "loans.max_wage_multiple";
-pub const LOANS_MAX_WAGE_MULTIPLE_RANGE: (i64, i64) = (0, 24);
+pub const LOANS_MAX_WAGE_MULTIPLE_RANGE: (i64, i64) = (0, 25);
 /// The wage [`LOANS_MAX_WAGE_MULTIPLE`] counts: FULL_WAGE (basic + housing + other allowances, default) or BASIC_WAGE. The
 /// consent ([`LOANS_MAX_INSTALLMENT_PCT`]) always counts the full wage (T-0279 S4).
 pub const LOANS_WAGE_BASIS: &str = "loans.wage_basis";
