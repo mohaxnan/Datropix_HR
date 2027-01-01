@@ -15,6 +15,7 @@ import { percentOf, refusedWith } from './loansModel';
 import { Money, useMonthLabel } from './loansUi';
 import type { Loan, LoanConsentAnswerKind, LoanConsentFigures, LoanConsentQuestion } from './loanTypes';
 import { LOANS_PATHS } from './paths';
+import { useLoanTypeName } from './useLoanTypeName';
 import { useLoansTranslation } from './useLoansTranslation';
 
 /** `/loans/<id>/consent` (T-0228): the employee reads what would be deducted from his wage and says yes or no. */
@@ -250,6 +251,7 @@ function Row({
  */
 function Figures({ figures, loan, before }: { figures: LoanConsentFigures; loan: Loan; before: LoanConsentFigures | null }) {
   const { t } = useLoansTranslation();
+  const typeName = useLoanTypeName();
   const monthLabel = useMonthLabel();
   const was = (key: 'installment' | 'together' | 'monthly_wage') => {
     const old = before?.[key];
@@ -265,7 +267,7 @@ function Figures({ figures, loan, before }: { figures: LoanConsentFigures; loan:
     <>
       <section aria-labelledby="consent-loan" className={card}>
         <h2 id="consent-loan" className="text-base font-semibold">
-          {t('consent.page.thisLoan', { kind: t(`kind.${loan.kind}`) })}
+          {t('consent.page.thisLoan', { kind: typeName(loan) })}
         </h2>
         <dl className="divide-y divide-border">
           <Row label={t('detail.amount')}>
@@ -286,7 +288,7 @@ function Figures({ figures, loan, before }: { figures: LoanConsentFigures; loan:
         <p className="mt-1 text-muted-foreground">{t('consent.page.monthHint')}</p>
         <dl className="divide-y divide-border">
           {figures.loans.map((part) => (
-            <Row key={part.loan_id} label={t(part.loan_id === loan.id ? 'consent.page.thisLoan' : 'consent.page.otherLoan', { kind: t(`kind.${part.kind}`) })}>
+            <Row key={part.loan_id} label={t(part.loan_id === loan.id ? 'consent.page.thisLoan' : 'consent.page.otherLoan', { kind: typeName(part) })}>
               <Money halalas={part.amount} unit />
             </Row>
           ))}

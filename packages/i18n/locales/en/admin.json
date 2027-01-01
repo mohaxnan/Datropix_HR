@@ -437,7 +437,11 @@
       },
       "loans_max_wage_multiple": {
         "label": "Largest loan in monthly wages",
-        "desc": "A loan is no more than this many times the employee's monthly contract wage. 0 means no limit (0–24)."
+        "desc": "A loan is no more than this many of the employee's monthly wages in the contract. Which wage counts is set in “Wage the loan limit is worked out from”. 0 means no limit (0–24)."
+      },
+      "loans_wage_basis": {
+        "label": "Wage the loan limit is worked out from",
+        "desc": "Full wage: the basic wage, housing and the other allowances of the contract. It concerns this limit only; the employee's consent to the deduction always counts the full wage."
       },
       "loans_one_active": {
         "label": "No new loan while the employee has an open one",
@@ -617,6 +621,10 @@
         "none": "No limit",
         "salaries_one": "{{count}} monthly wage",
         "salaries_other": "{{count}} monthly wages"
+      },
+      "wage_basis": {
+        "BASIC_WAGE": "Basic wage",
+        "FULL_WAGE": "Full wage"
       }
     },
     "weekday": {
@@ -1042,6 +1050,7 @@
       "privacy_contact": "privacy, notice, contact",
       "privacy_dpo_contact": "dpo, data protection officer, privacy",
       "loans_max_wage_multiple": "loan limit, salaries, حد السلفة، عدد الرواتب",
+      "loans_wage_basis": "basic wage, full wage, أساس السلفة، الراتب الأساسي، كامل الراتب",
       "loans_one_active": "one loan, several loans, أكثر من سلفة، سلفة واحدة",
       "loans_min_amount": "smallest loan, أقل سلفة",
       "loans_max_amount": "largest loan, أكبر سلفة، حد السلفة",

@@ -8,23 +8,24 @@ import type { PayItem, PayItemInput, PayItemKind, PayItemList, PayItemPatch } fr
 
 // Changes of the pay items (T-0280 S2, server: `payroll::pay_items`). A save without an answer is looked up, never guessed.
 
-/** What became of a change. */
-export type ItemOutcome =
-  | { kind: 'saved'; item: PayItem }
+/** What became of a change of one row of the pay components. */
+export type Outcome<T> =
+  | { kind: 'saved'; item: T }
   /** Deleted, or joined into another name: there is nothing left to change. */
   | { kind: 'gone'; joined: boolean }
   /** Somebody else changed it first; `item` is how it stands now. Nothing was saved. */
-  | { kind: 'stale'; item: PayItem }
+  | { kind: 'stale'; item: T }
   /** Adding: the item is in the list since a try without an answer, but not as it is typed now. */
-  | { kind: 'differs'; item: PayItem }
+  | { kind: 'differs'; item: T }
   /** No answer came: the old state is the saved one, or nobody knows. */
   | { kind: 'notSaved' }
   | { kind: 'unknown' }
   | { kind: 'refused'; failure: ApiFailure };
+export type ItemOutcome = Outcome<PayItem>;
 
 /** No answer, or one that does not say whether the change was saved. */
-const isUnsure = ({ code }: ApiFailure) => ['NETWORK', 'INTERNAL', 'SERVICE_UNAVAILABLE'].includes(code);
-const says = (failure: ApiFailure, code: string) => failure.details.some((detail) => detail.code === code);
+export const isUnsure = ({ code }: ApiFailure) => ['NETWORK', 'INTERNAL', 'SERVICE_UNAVAILABLE'].includes(code);
+export const says = (failure: ApiFailure, code: string) => failure.details.some((detail) => detail.code === code);
 
 /** Reads the list again: the items, or null when they cannot be read. The page shows them at once. */
 export type ReadItems = () => Promise<readonly PayItem[] | null>;

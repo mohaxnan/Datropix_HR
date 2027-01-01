@@ -66,6 +66,7 @@ export function previewLoan(db: LoansDb, employeeId: string, input: Schemas['Loa
     other_active: open.map((one) => ({
       id: one.id,
       kind: one.kind,
+      loan_type: one.loan_type,
       stage: one.stage,
       outstanding: one.outstanding,
       monthly_amount: one.installments.find((item) => item.status === 'SCHEDULED')?.amount ?? 0,

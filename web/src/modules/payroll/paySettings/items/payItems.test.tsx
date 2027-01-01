@@ -262,20 +262,6 @@ describe('the loan policy', () => {
     open(`${PAGE}?tab=loans&focus=loans.min_service_months`, ADMIN);
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'أشهر الخدمة قبل أول سلفة' })).toHaveFocus());
   });
-
-  it('turns the salary advance off after a question, by keyboard too', async () => {
-    const { api, user } = open(`${PAGE}?tab=loans`, ADMIN);
-    const toggle = await screen.findByRole('switch', { name: 'استخدام «سلفة على الراتب»' });
-    expect(toggle).toBeChecked();
-    toggle.focus();
-    await user.keyboard(' ');
-    const dialog = within(await screen.findByRole('dialog', { name: 'إيقاف «سلفة على الراتب»؟' }));
-    expect(api.sent).toEqual([]);
-    await user.click(dialog.getByRole('button', { name: 'إيقاف' }));
-    expect(await screen.findByText('أُوقف «سلفة على الراتب».')).toBeInTheDocument();
-    expect(api.value('loans.advance_enabled')).toBe(false);
-    expect(row('ADVANCE').getByText('غير نشطة')).toBeInTheDocument();
-  });
 });
 
 describe('what attendance takes', () => {

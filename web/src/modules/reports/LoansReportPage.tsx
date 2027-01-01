@@ -2,6 +2,7 @@ import { useDateFormatters } from '@/lib/date';
 import { type LoansReport, reportsApi } from './reportsApi';
 import { DepartmentCell, EmployeeCell, ReportMeta, ReportScreen, ReportSection, ReportTable, Sar, Tiles, numClasses, tdClasses, thClasses } from './reportsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
+import { usePick } from '@/modules/approvals/approvalsUi';
 import { useReportsTranslation } from './useReportsTranslation';
 
 /** `/reports/loans` — loans and advances not yet repaid. */
@@ -26,6 +27,7 @@ function ToPayOutCell({ halalas }: { halalas?: number | null }) {
 function Loans({ data }: { data: LoansReport }) {
   const { t } = useReportsTranslation();
   const dates = useDateFormatters();
+  const pick = usePick();
   const monthLabel = useMonthLabel();
   // Approved loans not paid out yet: their own column, only when the server counts them apart (T-0193).
   const unpaid = data.awaiting_payout_total ?? null;
@@ -88,7 +90,7 @@ function Loans({ data }: { data: LoansReport }) {
             <tr key={row.loan_id} className="border-t border-border">
               <EmployeeCell employee={row.employee} />
               <DepartmentCell employee={row.employee} />
-              <td className={tdClasses}>{t(`loans.kindName.${row.kind}`)}</td>
+              <td className={tdClasses}>{row.loan_type ? pick(row.loan_type.name_ar, row.loan_type.name_en) : t(`loans.kindName.${row.kind}`)}</td>
               <td className={numClasses}><Sar halalas={row.principal} unit={false} /></td>
               <td className={numClasses}><Sar halalas={row.repaid} unit={false} /></td>
               <td className={`${numClasses} font-semibold`}><Sar halalas={row.outstanding} unit={false} /></td>

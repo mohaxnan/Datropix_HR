@@ -48,7 +48,7 @@ describe('the question to the employee', () => {
     expect(loan.getByText('3,000.00')).toBeInTheDocument();
     expect(loan.getByText('1,500.00')).toBeInTheDocument();
     const month = within(screen.getByRole('region', { name: /^أعلى شهر خصمًا/ }));
-    expect(month.getByText('سلفة أخرى جارية')).toBeInTheDocument();
+    expect(month.getByText('سلفة أخرى جارية (سلفة)')).toBeInTheDocument();
     expect(month.getByText('2,000.00')).toBeInTheDocument();
     expect(month.getByText('3,500.00')).toBeInTheDocument();
     expect(month.getByText('10,000.00')).toBeInTheDocument();

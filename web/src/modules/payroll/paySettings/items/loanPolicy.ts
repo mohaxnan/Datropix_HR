@@ -5,6 +5,7 @@ import { sarInputValue } from '../../payrollModel';
 /** The company's rules for loans (contract group `LOANS`), in the order of the form. The limits are those of the server. */
 export const LOAN_FIELDS = [
   { key: 'loans.max_wage_multiple', kind: 'select', min: 0, max: 24 },
+  { key: 'loans.wage_basis', kind: 'choice' },
   { key: 'loans.one_active', kind: 'flag' },
   { key: 'loans.min_amount', kind: 'money', min: 100, max: 1_000_000_000 },
   { key: 'loans.max_amount', kind: 'money', min: 100, max: 1_000_000_000 },
@@ -13,13 +14,13 @@ export const LOAN_FIELDS = [
   { key: 'loans.max_installment_pct', kind: 'count', min: 1, max: 100 },
   { key: 'loans.max_postpones_per_year', kind: 'count', min: 0, max: 12 },
   { key: 'loans.block_on_probation', kind: 'flag' },
-] as const satisfies ReadonlyArray<{ key: string; kind: 'select' | 'money' | 'count'; min: number; max: number } | { key: string; kind: 'flag' }>;
+] as const satisfies ReadonlyArray<{ key: string; kind: 'select' | 'money' | 'count'; min: number; max: number } | { key: string; kind: 'choice' | 'flag' }>;
 export type LoanField = (typeof LOAN_FIELDS)[number];
 export type LoanKey = LoanField['key'];
 /** Read by the server for loans that exist already too (`loans::lifecycle`, `loans::consent`): the texts say when. */
 export const REACHES_RUNNING: readonly LoanKey[] = ['loans.max_installments', 'loans.max_installment_pct', 'loans.max_postpones_per_year'];
 
-/** The salary advance is turned on and off in the table of the kinds. */
+/** While it is off, no type that follows the rule of an advance is offered; the table of the types turns it on again. */
 export const ADVANCE_KEY = 'loans.advance_enabled';
 
 /** What is typed and not saved yet; a field without a draft shows the saved value. */
@@ -27,13 +28,15 @@ export type LoanDrafts = Partial<Record<LoanKey, string | boolean>>;
 
 export function savedText(field: LoanField, value: unknown): string | boolean {
   if (field.kind === 'flag') return value === true;
+  if (field.kind === 'choice') return typeof value === 'string' ? value : '';
   if (typeof value !== 'number') return '';
   return field.kind === 'money' ? sarInputValue(value) : String(value);
 }
 
-/** The number or the yes/no a field holds; null = not one within its limits. */
-export function readField(field: LoanField, typed: string | boolean): number | boolean | null {
+/** The number, the choice or the yes/no a field holds; null = not one within its limits. */
+export function readField(field: LoanField, typed: string | boolean): number | string | boolean | null {
   if (field.kind === 'flag') return typed === true;
+  if (field.kind === 'choice') return String(typed);
   const value = readUnits(String(typed), field.kind === 'money' ? { decimals: 2, digits: 8, money: true } : { decimals: 0, digits: 3 });
   return value === null || value < field.min || value > field.max ? null : value;
 }

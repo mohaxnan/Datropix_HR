@@ -73,6 +73,11 @@
     "employee": "Employee",
     "pickEmployee": "Pick an employee",
     "kind": "Type",
+    "pickType": "Pick the type",
+    "typesLoading": "Loading the types…",
+    "typesFailed": "The loan types could not be loaded, so the request cannot be sent now.",
+    "typesRetry": "Try again",
+    "typesNone": "No loan type is open for requests right now.",
     "amount": "Amount in SAR",
     "installments": "Number of monthly installments",
     "installmentsHint": "1 to {{max}} installments.",
@@ -90,9 +95,25 @@
       "pastMonth": "Deductions can't start in a past month.",
       "afterEnd": "The first month is after the employee's service ends.",
       "inactive": "The employee is not active.",
-      "notLinked": "Your account is not linked to an employee record."
+      "notLinked": "Your account is not linked to an employee record.",
+      "typeStopped": "The company turned this type off. Pick another one.",
+      "typeGone": "This type is not there any more. Pick another one.",
+      "typeChanged": "This type has changed. Pick the type again."
     },
-    "titleForName": "Request a loan on behalf of {{name}}"
+    "titleForName": "Request a loan on behalf of {{name}}",
+    "policy": {
+      "title": "The loan policy does not allow this request:",
+      "SERVICE_MONTHS": "The service is shorter than a first loan needs.",
+      "ONE_ACTIVE": "There is an open loan, and no other can be requested until it is over.",
+      "MIN_AMOUNT": "The amount is below the smallest loan.",
+      "MAX_AMOUNT": "The amount is above the largest loan.",
+      "MAX_WAGE_MULTIPLE": "The amount is above the number of monthly wages the loan policy allows.",
+      "WAGE_ZERO": "The limit is worked out from the basic wage, which is zero in the contract, so no amount is accepted. Check the contract or the loan policy.",
+      "MAX_INSTALLMENTS": "There are more installments than allowed.",
+      "PROBATION": "No loan can be requested during probation.",
+      "ADVANCE_DISABLED": "This type is not open for requests now. Pick another one.",
+      "ABOVE": "The amount is above the limit of the company's loan policy."
+    }
   },
   "detail": {
     "title": "{{kind}} — {{name}}",
@@ -501,7 +522,7 @@
       },
       "this": "This loan: up to SAR {{amount}} a month, from {{from}} to {{to}}.",
       "thisOnce": "This loan: SAR {{amount}} in {{month}}.",
-      "other": "Another open {{kind}}: SAR {{amount}} a month.",
+      "other": "Another open loan ({{kind}}): SAR {{amount}} a month.",
       "share": {
         "own": "In the heaviest month that is {{share}}% of your monthly wage. Your consent is asked for above {{limit}}%.",
         "staff": "In the heaviest month that is {{share}}% of the monthly wage. The consent is asked for above {{limit}}%."

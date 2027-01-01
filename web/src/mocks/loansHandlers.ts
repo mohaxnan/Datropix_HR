@@ -5,6 +5,7 @@ import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import type { Loan, LoanInput, LoanInstallment } from '@/modules/loans/loanTypes';
 import { MAX_INSTALLMENTS, MAX_PRINCIPAL, MIN_PRINCIPAL, NOTE_MAX, installmentPlan } from '@/modules/loans/loansModel';
 import { type FilesDb, fileCounts } from './filesHandlers';
+import { type LoanTypesMock, chosenType, createLoanTypes, loanTypeHandlers } from './loanTypeHandlers';
 import type { LoanRuns } from './loanMonths';
 import { consentCheck, consentProblem, putAnswer, stops } from './loansConsent';
 import { Refusal, actOnLoan, isFree, previewLoan, record, refresh, sumOf } from './loansRules';
@@ -24,6 +25,10 @@ export interface LoansDb {
   /** The file store, for the signed papers (T-0208): {@link linkLoanPapers}. */
   files?: FilesDb;
   loans: Loan[];
+  /** The company's types (T-0279 S4). A loan holds the names object of its type, so a rename shows on it. */
+  types: LoanTypesMock;
+  /** The policy key `loans.advance_enabled`. */
+  advanceEnabled: boolean;
   /** The employees' change requests, newest first. */
   changes: Schemas['LoanChangeRequest'][];
   /** What happened to each loan, oldest first. */
@@ -55,6 +60,7 @@ function build(db: LoansDb, employeeId: string, input: Omit<LoanInput, 'employee
     id: loanUuid('a0000000', ++db.seq),
     employee_id: employeeId,
     kind: input.kind,
+    loan_type: chosenType(db, input)?.names ?? null,
     principal: input.principal,
     installment_count: input.installment_count,
     first_month: input.first_month,
@@ -117,6 +123,8 @@ export function createLoansDb({
   const db: LoansDb = {
     people,
     loans: [],
+    types: createLoanTypes(),
+    advanceEnabled: true,
     changes: [],
     events: new Map(),
     lockedMonths: new Set(),
@@ -254,6 +262,15 @@ const ON_ONE_LOAN = [
   ['get', '/timeline', 200],
 ] as const;
 
+/** As `types::chosen`, then the line of the policy about advances. */
+function typeRefusal(db: LoansDb, input: LoanInput) {
+  const type = chosenType(db, input);
+  if (!type) return error(400, 'VALIDATION_FAILED', [{ field: 'loan_type_id', code: 'NOT_FOUND' }]);
+  if (type.kind !== input.kind) return error(400, 'VALIDATION_FAILED', [{ field: 'kind', code: 'OTHER_KIND' }]);
+  if (type.stopped_at) return error(409, 'CONFLICT', [{ field: 'loan_type_id', code: 'TYPE_STOPPED' }]);
+  return type.kind === 'ADVANCE' && !db.advanceEnabled ? error(409, 'CONFLICT', [{ field: 'eligibility', code: 'ADVANCE_DISABLED' }]) : null;
+}
+
 /** The checks of a request, the same for its preview. */
 function problemsOf(db: LoansDb, input: LoanInput): Array<{ field: string; code: string }> {
   const employee = db.people.employees.find((candidate) => candidate.id === (input.employee_id ?? db.meEmployeeId));
@@ -274,7 +291,7 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
     const query = new URL(request.url).searchParams;
     const is = (name: string, value: string) => !query.get(name) || query.get(name) === value;
     return db.loans.filter(
-      (loan) => is('status', loan.status) && is('stage', loan.stage) && is('kind', loan.kind) && is('employee_id', loan.employee_id),
+      (loan) => is('status', loan.status) && is('stage', loan.stage) && is('kind', loan.kind) && is('loan_type_id', loan.loan_type?.id ?? '') && is('employee_id', loan.employee_id),
     );
   };
   const withCheck = (loan: Loan): Loan => {
@@ -282,8 +299,11 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
     return { ...loan, ...fileCounts(db.files, 'loan_paper', loan.id), ...(check ? { consent_check: check } : {}) };
   };
   return [
+    ...loanTypeHandlers(db),
     http.post('*/v1/loans/preview', async ({ request }) => {
       const input = (await request.json()) as LoanInput;
+      const type = typeRefusal(db, input);
+      if (type) return type;
       const problems = problemsOf(db, input);
       return problems.length > 0 ? error(422, 'VALIDATION_FAILED', problems) : HttpResponse.json(previewLoan(db, input.employee_id ?? db.meEmployeeId, input));
     }),
@@ -294,7 +314,7 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
         if (!check || !stops(check) || !employee) return [];
         const { id, employee_code, full_name_ar, full_name_en } = employee;
         const open_amount = sumOf(loan.installments.filter((item) => item.status === 'SCHEDULED'));
-        return [{ loan_id: loan.id, employee: { id, employee_code, full_name_ar, full_name_en }, kind: loan.kind, stage: loan.stage, open_amount, check }];
+        return [{ loan_id: loan.id, employee: { id, employee_code, full_name_ar, full_name_en }, kind: loan.kind, loan_type: loan.loan_type, stage: loan.stage, open_amount, check }];
       });
       return HttpResponse.json({ items });
     }),
@@ -318,6 +338,8 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
     }),
     http.post('*/v1/loans', async ({ request }) => {
       const input = (await request.json()) as LoanInput;
+      const type = typeRefusal(db, input);
+      if (type) return type;
       const problems = problemsOf(db, input);
       if (problems.length > 0) return error(422, 'VALIDATION_FAILED', problems);
       const employeeId = input.employee_id ?? db.meEmployeeId;

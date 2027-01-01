@@ -21,11 +21,12 @@ AREA row, `contracts/openapi.yaml`, the generated client; tests in `backend/crat
 - The approval request does not show the way: its facts are frozen and the way may change while it waits. The loan itself shows it.
 
 ## Conflicts or Warnings
-None.
+- The card (q998-4) wants the company asked before a stored "in the run" works; the build brief says it works for new loans from this release on. Built as in the brief.
+- CI stays red in two web tests until the texts exist: `reports/issues/2027-01-01_loan-payout-web-texts.md`.
 
 ## HANDOFF (mandatory — the next agent remembers nothing)
-- Current state: draft PR on #998. Test results are in the PR and the card.
+- Current state: draft PR #1004 on main. Test results are in the PR and the card.
 - Next concrete step: claude-db signs off 0132, then review; claude-web builds the way control and the texts of the new codes.
 - Run / open first: `backend/crates/loans/src/run_payout.rs`, `backend/crates/eos/tests/loan_payout/mod.rs`, `backend/migrations/0132_loan_paid_out_in_run.sql`.
 - Traps: a new type starts with "in the run", so a test that pays by hand needs a type with the way "outside".
-- Open questions: none.
+- Open questions: whether the company is asked first (q998-4), see the card.

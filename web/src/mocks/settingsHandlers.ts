@@ -85,6 +85,7 @@ function defaults(): SettingView[] {
     row('loans.max_installment_pct', 'LOANS', 'INTEGER', 10),
     row('loans.block_on_probation', 'LOANS', 'BOOLEAN', false),
     row('loans.max_postpones_per_year', 'LOANS', 'INTEGER', 2),
+    row('loans.wage_basis', 'LOANS', 'STRING', 'FULL_WAGE'),
     row('loans.advance_enabled', 'LOANS', 'BOOLEAN', true),
     row('alerts.lead_days', 'ALERTS', 'INTEGER_LIST', [60, 30, 7]),
     row('alerts.custody_ack_days', 'ALERTS', 'INTEGER', 3),
@@ -138,7 +139,7 @@ const WINDOW_KEYS = new Set(['leave.request_max_past_days', 'leave.request_max_f
 const HALF_DAY_ATTENDANCE_READY: boolean = false;
 
 /** Settings hub, setup checklist, company settings, GOSI rates and EOS rules (T-0146w). */
-export function createSettingsHandlers(): RequestHandler[] {
+export function createSettingsHandlers({ loans }: { /** Reads the loan policy of these settings. */ loans?: { advanceEnabled: boolean } } = {}): RequestHandler[] {
   let settings = defaults();
   let gosiRates: Schemas['GosiRate'][] = (
     [
@@ -188,6 +189,7 @@ export function createSettingsHandlers(): RequestHandler[] {
           changed_at: new Date().toISOString(),
         };
       });
+      if (loans) loans.advanceEnabled = settings.find((s) => s.key === 'loans.advance_enabled')?.value === true;
       return HttpResponse.json({ settings });
     }),
     http.get('*/v1/settings/hub', () => {

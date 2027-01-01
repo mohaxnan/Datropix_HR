@@ -8,6 +8,7 @@ import { useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import type { Loan } from '@/modules/loans/loanTypes';
+import { useLoanTypeName } from '@/modules/loans/useLoanTypeName';
 import { useLoansTranslation } from '@/modules/loans/useLoansTranslation';
 import { useMonthLabel, useMyEmployee } from '@/modules/time/timeUi';
 import type { Payslip } from '../../payrollTypes';
@@ -57,6 +58,7 @@ export function LoanDrawer({
 }) {
   const { t } = usePayrollTranslation();
   const { t: tLoans } = useLoansTranslation();
+  const typeName = useLoanTypeName();
   const client = useApiClient();
   const { can } = usePermissions();
   const me = useMyEmployee();
@@ -115,7 +117,7 @@ export function LoanDrawer({
                   onClick={() => setOpened({ id: loan.id, tab: 'info', first: null })}
                 >
                   <span>
-                    {tLoans(`kind.${loan.kind}`)} · {tLoans(`stage.${loan.stage}`)}
+                    {typeName(loan)} · {tLoans(`stage.${loan.stage}`)}
                   </span>
                   <Sar halalas={loan.principal} unit />
                 </button>
@@ -132,7 +134,7 @@ export function LoanDrawer({
           whose={
             <>
               <PersonHead name={person.name} code={person.code} job={person.job} />
-              {titleOf(current) === tLoans(`kind.${current.kind}`) ? null : (
+              {titleOf(current) === typeName(current) ? null : (
                 <p className="font-semibold">
                   <RiyalText>{titleOf(current)}</RiyalText>
                 </p>
@@ -155,12 +157,12 @@ export function LoanDrawer({
 
 function LoanCard({ loan, title, putOff: left, month, own, editable, onOpen }: { loan: Loan; /** Its kind, and what tells it from another of the same kind. */ title: string; putOff: ReturnType<typeof putOff>; month: RunMonth; own: boolean; editable: boolean; onOpen: (tab: Opened['tab'], first?: FirstChange) => void }) {
   const { t } = usePayrollTranslation();
-  const { t: tLoans } = useLoansTranslation();
+  const typeName = useLoanTypeName();
   const monthLabel = useMonthLabel();
   const heading = useId();
   const { monthsLeft, monthly, late, due, skipped } = loanInRun(loan, month.run);
   const facts: Array<[label: string, value: ReactNode]> = [
-    [t('runLoans.kind'), tLoans(`kind.${loan.kind}`)],
+    [t('runLoans.kind'), typeName(loan)],
     [t('runLoans.monthsLeft'), t('runLoans.months', { count: monthsLeft })],
     [t('runLoans.left'), <Sar key="open" halalas={loan.outstanding} unit />],
     [t('runLoans.monthly'), <Sar key="monthly" halalas={monthly} unit />],
