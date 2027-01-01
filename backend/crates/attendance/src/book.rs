@@ -138,6 +138,8 @@ impl AssignmentRow {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuleSpan {
     pub punch_exempt: bool,
+    /// Attendance deducts nothing on his days (T-0284).
+    pub deduction_exempt: bool,
     pub ramadan_reduced: bool,
     pub from: NaiveDate,
     pub to: Option<NaiveDate>,
@@ -421,6 +423,18 @@ impl ShiftBook {
             .any(|r| r.punch_exempt && r.covers(date))
     }
 
+    /// His day is judged as every day, and attendance deducts nothing for it (T-0284). Never together with [`Self::exempt`]:
+    /// such a day is not judged at all.
+    pub fn deduction_exempt(&self, employee: Uuid, date: NaiveDate) -> bool {
+        !self.exempt(employee, date)
+            && self
+                .rules
+                .get(&employee)
+                .into_iter()
+                .flatten()
+                .any(|r| r.deduction_exempt && r.covers(date))
+    }
+
     /// Ramadan reduced hours apply: the employee is flagged and the date is inside the company's
     /// Ramadan dates (R-WH-02, no religion field).
     pub fn ramadan(&self, employee: Uuid, date: NaiveDate) -> bool {
@@ -578,18 +592,19 @@ pub async fn load_book(tx: &mut TenantTx) -> Result<ShiftBook, AppError> {
     for row in rows {
         book.insert_row(to_row(row)?);
     }
-    type RuleRow = (Uuid, bool, bool, NaiveDate, Option<NaiveDate>);
+    type RuleRow = (Uuid, bool, bool, bool, NaiveDate, Option<NaiveDate>);
     let rules: Vec<RuleRow> = sqlx::query_as(
-        "SELECT employee_id, punch_exempt, ramadan_reduced, effective_from, effective_to \
+        "SELECT employee_id, punch_exempt, deduction_exempt, ramadan_reduced, effective_from, effective_to \
          FROM time_employee_rules WHERE tenant_id = $1",
     )
     .bind(tenant)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("load employee rules"))?;
-    for (employee, punch_exempt, ramadan_reduced, from, to) in rules {
+    for (employee, punch_exempt, deduction_exempt, ramadan_reduced, from, to) in rules {
         book.rules.entry(employee).or_default().push(RuleSpan {
             punch_exempt,
+            deduction_exempt,
             ramadan_reduced,
             from,
             to,
@@ -973,6 +988,7 @@ mod tests {
         let employee = Uuid::now_v7();
         let span = RuleSpan {
             punch_exempt: true,
+            deduction_exempt: false,
             ramadan_reduced: true,
             from: date(3, 1),
             to: Some(date(3, 31)),

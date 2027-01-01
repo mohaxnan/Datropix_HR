@@ -55,11 +55,12 @@ impl SheetDayValue {
     /// The whole day is taken for its missing punch, so its minutes are not (T-0280).
     pub fn takes_the_day(&self, policy: &SheetPolicy) -> bool {
         self.missing_punch_not_worked
+            && !self.deduction_exempt
             && policy.missing_punch_deduction == SheetDeductionRule::DayRate
     }
 
     pub fn effect(&self, policy: &SheetPolicy) -> Effect {
-        let free = self.minutes_waived || self.takes_the_day(policy);
+        let free = self.minutes_waived || self.deduction_exempt || self.takes_the_day(policy);
         let counted = |rule: SheetDeductionRule, minutes: i64| {
             if rule == SheetDeductionRule::MinuteRate && !free {
                 minutes
@@ -68,8 +69,10 @@ impl SheetDayValue {
             }
         };
         Effect {
-            absent: self.status == DayStatus::Absent && !self.absence_excused,
-            not_worked: self.missing_punch_not_worked,
+            absent: self.status == DayStatus::Absent
+                && !self.absence_excused
+                && !self.deduction_exempt,
+            not_worked: self.missing_punch_not_worked && !self.deduction_exempt,
             leave: (self.status == DayStatus::OnLeave)
                 .then(|| self.leave_type_code.clone())
                 .flatten(),
@@ -116,6 +119,9 @@ impl SheetDayValue {
         }
         if self.missing_punch_not_worked {
             key.push_str(".n");
+        }
+        if self.deduction_exempt {
+            key.push_str(".d");
         }
         key
     }
@@ -171,6 +177,7 @@ impl SheetDay {
             overtime_waiting_minutes: if by_pattern { 0 } else { self.overtime_minutes },
             excused_minutes: self.excused_minutes,
             overtime_requested_minutes: self.overtime_requested_minutes,
+            deduction_exempt: self.deduction_exempt,
         }
     }
 
@@ -274,6 +281,7 @@ pub(super) mod tests {
             over_cap_minutes: 0,
             excused_minutes: 0,
             overtime_requested_minutes: None,
+            deduction_exempt: false,
         }
     }
 

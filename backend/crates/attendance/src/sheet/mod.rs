@@ -778,6 +778,7 @@ async fn confirmed_records(
             over_cap_minutes: 0,
             excused_minutes: value.excused_minutes,
             overtime_requested_minutes: value.overtime_requested_minutes,
+            deduction_exempt: value.deduction_exempt,
         });
     }
     records.count_this_month();

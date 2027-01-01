@@ -148,6 +148,11 @@ pub struct SheetDayValue {
     #[serde(default)]
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub missing_punch_not_worked: bool,
+    /// He was exempt from attendance deductions on this day: it keeps its result and nothing is deducted for it (T-0284).
+    /// Always sent.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub deduction_exempt: bool,
     /// ABSENT only: the day is paid.
     pub absence_excused: bool,
     /// The late, early-leave and short minutes are not deducted.
@@ -419,6 +424,9 @@ pub struct MyAttendanceMonthItem {
     pub late_minutes: i64,
     pub early_leave_minutes: i64,
     pub short_minutes: i64,
+    /// The employee is exempt from attendance deductions on this day (T-0284). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub deduction_exempt: bool,
     /// Covered by an approved short absence; not in the minutes above (T-0207). Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub excused_minutes: i64,

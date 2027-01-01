@@ -277,6 +277,9 @@ fn value_ar(value: Option<&SheetDayValue>) -> String {
     if day.minutes_waived {
         parts.push("مُعفى من الحسم".to_owned());
     }
+    if day.deduction_exempt {
+        parts.push("معفى من خصومات الحضور".to_owned());
+    }
     parts.join(" · ")
 }
 
@@ -640,6 +643,7 @@ mod tests {
             overtime_waiting_minutes: 0,
             excused_minutes: 0,
             overtime_requested_minutes: None,
+            deduction_exempt: false,
         }
     }
 
@@ -729,6 +733,7 @@ mod tests {
                 early_leave_minutes: 0,
                 short_minutes: 0,
                 deducted_minutes: 0,
+                deduction_exempt: false,
                 excused_minutes: 0,
                 short_absences: vec![],
                 overtime_requests: vec![],

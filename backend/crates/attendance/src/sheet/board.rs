@@ -89,9 +89,12 @@ fn state_of(
     kind: SheetBoardKind,
     state: SheetItemState,
     decision: Option<SheetDecisionCode>,
+    exempt: bool,
 ) -> SheetBoardState {
     match (kind.item(), state, decision) {
         (_, SheetItemState::Open, _) => SheetBoardState::Open,
+        // Nothing is deducted for it, whatever was decided (T-0284).
+        _ if exempt => SheetBoardState::Waived,
         (Decidable::Absence, _, Some(SheetDecisionCode::Excused)) => SheetBoardState::Waived,
         (Decidable::Absence, _, _) => SheetBoardState::Applied,
         (Decidable::Policy, _, Some(_)) => SheetBoardState::Waived,
@@ -155,7 +158,7 @@ fn issues_of<'a>(
                         .decision(person.facts.id, line.day, kind.item())
                         .map(|d| d.code);
                     Some(Issue {
-                        state: state_of(kind, line.state, decision),
+                        state: state_of(kind, line.state, decision, line.day.deduction_exempt),
                         line,
                         kind,
                         person: index,
@@ -353,6 +356,7 @@ fn issue_wire(
         } else {
             day.deducted_minutes(&policy)
         },
+        deduction_exempt: day.deduction_exempt,
         decision: decision.map(|d| SheetDecision {
             id: d.id,
             decision: d.code,
@@ -644,31 +648,41 @@ mod tests {
         use SheetBoardState::{Applied, Open, Waived};
         use SheetItemState::{Decided, Settled};
         let open = SheetItemState::Open;
-        assert_eq!(state_of(Absence, open, None), Open);
+        assert_eq!(state_of(Absence, open, None, false), Open);
         assert_eq!(
-            state_of(Absence, Decided, Some(SheetDecisionCode::Confirmed)),
+            state_of(Absence, Decided, Some(SheetDecisionCode::Confirmed), false),
             Applied
         );
         assert_eq!(
-            state_of(Absence, Decided, Some(SheetDecisionCode::Excused)),
+            state_of(Absence, Decided, Some(SheetDecisionCode::Excused), false),
             Waived
         );
-        assert_eq!(state_of(Absence, Settled, None), Applied);
-        assert_eq!(state_of(Late, Settled, None), Applied);
+        assert_eq!(state_of(Absence, Settled, None, false), Applied);
+        assert_eq!(state_of(Late, Settled, None, false), Applied);
         assert_eq!(
-            state_of(Late, Decided, Some(SheetDecisionCode::Waived)),
+            state_of(Late, Decided, Some(SheetDecisionCode::Waived), false),
             Waived
         );
-        assert_eq!(state_of(MissingPunch, open, None), Open);
+        assert_eq!(state_of(MissingPunch, open, None, false), Open);
         assert_eq!(
-            state_of(MissingPunch, Decided, Some(SheetDecisionCode::Kept)),
+            state_of(MissingPunch, Decided, Some(SheetDecisionCode::Kept), false),
             Waived
         );
         assert_eq!(
-            state_of(MissingPunch, Decided, Some(SheetDecisionCode::NotWorked)),
+            state_of(
+                MissingPunch,
+                Decided,
+                Some(SheetDecisionCode::NotWorked),
+                false
+            ),
             Applied
         );
-        assert_eq!(state_of(MissingPunch, Settled, None), Waived);
+        assert_eq!(state_of(MissingPunch, Settled, None, false), Waived);
+        // T-0284: nothing is deducted for an exempt day, and nothing is to be done about it.
+        for kind in [Absence, Late, MissingPunch] {
+            assert_eq!(state_of(kind, Settled, None, true), Waived, "{kind:?}");
+        }
+        assert!(actions_of(Absence, Waived, false).is_empty());
 
         use SheetBoardAction::{Apply, Undo, Waive};
         assert_eq!(actions_of(Absence, Open, false), vec![Apply, Waive]);

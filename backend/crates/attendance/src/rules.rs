@@ -1,15 +1,18 @@
 //! Special cases of one employee (spec 07 §6, card T-0144): exempt from punching (days not judged,
-//! R-WH-10) and Ramadan reduced hours (the pattern's Ramadan times inside the company's Ramadan
+//! R-WH-10), exempt from attendance deductions alone (judged, overtime counts, nothing is deducted; T-0284) and Ramadan reduced hours (the pattern's Ramadan times inside the company's Ramadan
 //! dates, R-WH-02 — no religion field, pdpl-checklist §7.1). Permission `time.exemption.manage` on the
 //! employee; a change that touches a day before today also needs `time.roster.change_past` and is
 //! refused inside a locked payroll month (D4). Audited (the free-text reason never is).
+
+use std::collections::{HashMap, HashSet};
 
 use access::Caller;
 use audit::{Action, RequestMeta};
 use chrono::NaiveDate;
 use db::TenantTx;
-use kernel::{AppError, CivilDate};
+use kernel::{AppError, CivilDate, ErrorCode, PageInfo, PageRequest};
 use people::directory::EmployeeFacts;
+use people::payroll::PayrollRowFacts;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -17,13 +20,20 @@ use uuid::Uuid;
 use crate::roster::{guard_past, refuse_locked_days};
 use crate::sheet::{Affected, refuse_confirmed_days};
 use crate::{
-    ATTENDANCE_READ, Attendance, EXEMPTION_MANAGE, employee_target, field_error, query_failed,
+    ATTENDANCE_READ, Attendance, EXEMPTION_MANAGE, field_error, invalid, query_failed,
     require_on_employee,
 };
 
 pub const RULE_CREATE: Action = Action::new("time.employee_rule.create");
 pub const RULE_UPDATE: Action = Action::new("time.employee_rule.update");
 pub const RULE_DELETE: Action = Action::new("time.employee_rule.delete");
+
+/// `deduction_exempt` together with `punch_exempt`: the second already holds the first.
+const EXEMPTION_TWICE: &str = "EXEMPTION_TWICE";
+/// The most employees or rules of one batch.
+const MAX_BATCH: usize = 200;
+/// The most rows without `limit`, as before the list had pages.
+const MAX_LIST: u32 = 1_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -65,6 +75,10 @@ pub struct EmployeeRule {
     pub employee_id: Uuid,
     /// Days are not judged (no late / absent / overtime).
     pub punch_exempt: bool,
+    /// His days are judged and his overtime counts, and nothing is deducted for lateness, leaving early, short hours, absence
+    /// or a missing punch (T-0284). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub deduction_exempt: bool,
     /// The pattern's Ramadan times apply inside the company's Ramadan dates.
     pub ramadan_reduced: bool,
     pub effective_from: CivilDate,
@@ -78,7 +92,120 @@ pub struct EmployeeRule {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct EmployeeRuleList {
-    pub items: Vec<EmployeeRule>,
+    pub items: Vec<EmployeeRuleRow>,
+    /// T-0284. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub page: PageInfo,
+}
+
+/// A name in both languages.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RowName {
+    pub name_ar: String,
+    pub name_en: String,
+}
+
+/// A special case in the list, with where the employee works today (T-0284).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct EmployeeRuleRow {
+    pub id: Uuid,
+    pub employee_id: Uuid,
+    pub punch_exempt: bool,
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub deduction_exempt: bool,
+    pub ramadan_reduced: bool,
+    pub effective_from: CivilDate,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub effective_to: Option<CivilDate>,
+    pub reason_code: RuleReason,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub reason_text: Option<String>,
+    /// His org unit, the title of his position and his work location; null without one. Always sent.
+    pub org_unit: Option<RowName>,
+    pub job_title: Option<RowName>,
+    pub work_location: Option<RowName>,
+}
+
+/// What a special case is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(as = EmployeeRuleKind))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RuleKind {
+    PunchExempt,
+    DeductionExempt,
+    RamadanReduced,
+}
+
+/// Which rules to list.
+#[derive(Debug, Clone, Default)]
+pub struct RuleFilter {
+    pub employee_id: Option<Uuid>,
+    /// Those that apply on this day.
+    pub effective_on: Option<CivilDate>,
+    pub kind: Option<RuleKind>,
+}
+
+/// The same special case for several employees.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct EmployeeRuleBatchInput {
+    /// 1-200 employees.
+    pub employee_ids: Vec<Uuid>,
+    pub rule: EmployeeRuleDetails,
+}
+
+/// Ends several special cases on one day.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct EmployeeRuleEndInput {
+    /// 1-200 rules.
+    pub rule_ids: Vec<Uuid>,
+    /// The last day on which they apply.
+    pub effective_to: CivilDate,
+}
+
+/// Why one employee or rule of a batch was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(as = EmployeeRuleRefusalCode))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RuleRefusalCode {
+    NotFound,
+    /// Also an id that is unknown, for a caller who does not reach the whole company.
+    OutOfReach,
+    Duplicate,
+    PastNotAllowed,
+    PayrollLocked,
+    PayrollBusy,
+    SheetConfirmed,
+    ExemptionTwice,
+    EndsBeforeItBegins,
+    AlreadyEnded,
+}
+
+/// The answer for one employee or rule, in the order of the call.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct EmployeeRuleBatchRow {
+    /// As it was sent.
+    pub id: Uuid,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub rule: Option<EmployeeRule>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub code: Option<RuleRefusalCode>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct EmployeeRuleBatchResult {
+    pub done: i64,
+    pub refused: i64,
+    pub results: Vec<EmployeeRuleBatchRow>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -87,7 +214,10 @@ pub struct EmployeeRuleList {
 pub struct EmployeeRuleInput {
     pub employee_id: Uuid,
     pub punch_exempt: bool,
-    /// At least one of the two is true.
+    /// Nothing is deducted for his days, which are judged (T-0284). Not together with `punch_exempt`.
+    #[serde(default)]
+    pub deduction_exempt: bool,
+    /// At least one of the three is true.
     pub ramadan_reduced: bool,
     pub effective_from: CivilDate,
     pub effective_to: Option<CivilDate>,
@@ -101,6 +231,9 @@ pub struct EmployeeRuleInput {
 #[serde(deny_unknown_fields)]
 pub struct EmployeeRuleDetails {
     pub punch_exempt: bool,
+    /// Nothing is deducted for his days, which are judged (T-0284). Not together with `punch_exempt`.
+    #[serde(default)]
+    pub deduction_exempt: bool,
     pub ramadan_reduced: bool,
     pub effective_from: CivilDate,
     pub effective_to: Option<CivilDate>,
@@ -112,6 +245,7 @@ impl EmployeeRuleInput {
     fn details(&self) -> EmployeeRuleDetails {
         EmployeeRuleDetails {
             punch_exempt: self.punch_exempt,
+            deduction_exempt: self.deduction_exempt,
             ramadan_reduced: self.ramadan_reduced,
             effective_from: self.effective_from,
             effective_to: self.effective_to,
@@ -123,8 +257,11 @@ impl EmployeeRuleInput {
 
 fn check(details: &EmployeeRuleDetails) -> Result<Option<String>, AppError> {
     let mut problems = Vec::new();
-    if !details.punch_exempt && !details.ramadan_reduced {
+    if !details.punch_exempt && !details.ramadan_reduced && !details.deduction_exempt {
         problems.push(field_error("punch_exempt", "NOTHING_SET"));
+    }
+    if details.punch_exempt && details.deduction_exempt {
+        problems.push(field_error("deduction_exempt", EXEMPTION_TWICE));
     }
     if details
         .effective_to
@@ -150,13 +287,23 @@ fn check(details: &EmployeeRuleDetails) -> Result<Option<String>, AppError> {
 
 macro_rules! rule_columns {
     () => {
-        "id, employee_id, punch_exempt, ramadan_reduced, effective_from, effective_to, reason_code, reason_text"
+        "id, employee_id, punch_exempt, deduction_exempt, ramadan_reduced, effective_from, effective_to, reason_code, reason_text"
+    };
+}
+
+/// `$1` tenant, `$2` employee, `$3` a day, `$4` to `$6` the wanted kind (all false: every kind).
+macro_rules! rule_filter {
+    () => {
+        " tenant_id = $1 AND ($2::uuid IS NULL OR employee_id = $2) \
+          AND ($3::date IS NULL OR (effective_from <= $3 AND (effective_to IS NULL OR effective_to >= $3))) \
+          AND (NOT $4 OR punch_exempt) AND (NOT $5 OR deduction_exempt) AND (NOT $6 OR ramadan_reduced)"
     };
 }
 
 type RuleTuple = (
     Uuid,
     Uuid,
+    bool,
     bool,
     bool,
     NaiveDate,
@@ -166,11 +313,13 @@ type RuleTuple = (
 );
 
 fn to_rule(t: RuleTuple) -> Result<EmployeeRule, AppError> {
-    let (id, employee_id, punch_exempt, ramadan_reduced, from, to, reason, text) = t;
+    let (id, employee_id, punch_exempt, deduction_exempt, ramadan_reduced, from, to, reason, text) =
+        t;
     Ok(EmployeeRule {
         id,
         employee_id,
         punch_exempt,
+        deduction_exempt,
         ramadan_reduced,
         effective_from: CivilDate::from_naive(from),
         effective_to: to.map(CivilDate::from_naive),
@@ -193,50 +342,137 @@ async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Option<EmployeeRule>, AppEr
     row.map(to_rule).transpose()
 }
 
-/// Needs `time.attendance.read`; only employees inside the caller's reach.
+/// Needs `time.attendance.read`; only employees inside the caller's reach. `page` = None: one page of up to [`MAX_LIST`].
 pub async fn list(
     module: &Attendance,
     caller: &Caller<'_>,
-    employee_id: Option<Uuid>,
+    filter: &RuleFilter,
+    page: Option<&PageRequest>,
 ) -> Result<EmployeeRuleList, AppError> {
+    let after = page
+        .and_then(|page| page.cursor.as_deref())
+        .map(parse_cursor)
+        .transpose()?;
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let grants = caller.grants(&mut tx, ATTENDANCE_READ).await?;
+    let people = in_reach(&mut tx, caller, &grants, filter).await?;
+    let limit = page.map_or(MAX_LIST, |page| page.limit);
+    let (from, id) = after.unzip();
     let rows: Vec<RuleTuple> = sqlx::query_as(concat!(
         "SELECT ",
         rule_columns!(),
-        " FROM time_employee_rules WHERE tenant_id = $1 AND ($2::uuid IS NULL OR employee_id = $2) \
-         ORDER BY effective_from DESC, id LIMIT 1000"
+        " FROM time_employee_rules WHERE",
+        rule_filter!(),
+        " AND employee_id = ANY($7) AND ($8::date IS NULL OR effective_from < $8 OR (effective_from = $8 AND id > $9)) \
+         ORDER BY effective_from DESC, id LIMIT $10"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(employee_id)
+    .bind(filter.employee_id)
+    .bind(filter.effective_on.map(|on| on.as_naive()))
+    .bind(filter.kind == Some(RuleKind::PunchExempt))
+    .bind(filter.kind == Some(RuleKind::DeductionExempt))
+    .bind(filter.kind == Some(RuleKind::RamadanReduced))
+    .bind(&people)
+    .bind(from)
+    .bind(id)
+    .bind(i64::from(limit) + 1)
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list employee rules"))?;
-    let mut items = Vec::new();
-    let mut seen: std::collections::HashMap<Uuid, bool> = std::collections::HashMap::new();
-    for row in rows {
-        let rule = to_rule(row)?;
-        let covered = match seen.get(&rule.employee_id) {
-            Some(covered) => *covered,
-            None => {
-                let covered = grants.has_all()
-                    || match employee_target(&mut tx, rule.employee_id).await? {
-                        Some((_, target)) => grants.covers(&caller.principal, &target),
-                        None => false,
-                    };
-                seen.insert(rule.employee_id, covered);
-                covered
-            }
-        };
-        if covered {
-            items.push(rule);
+    let mut rules = rows
+        .into_iter()
+        .map(to_rule)
+        .collect::<Result<Vec<_>, _>>()?;
+    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+    let more = rules.len() > limit;
+    rules.truncate(limit);
+    let page = match rules.last() {
+        Some(last) if more => {
+            PageInfo::more(format!("{}_{}", last.effective_from.as_naive(), last.id))
+                .map_err(|_| AppError::internal())?
         }
-    }
+        _ => PageInfo::last(),
+    };
+    let ids: Vec<Uuid> = rules.iter().map(|rule| rule.employee_id).collect();
+    let places: HashMap<Uuid, PayrollRowFacts> = people::payroll::row_facts(&mut tx, &ids)
+        .await?
+        .into_iter()
+        .map(|facts| (facts.employee_id, facts))
+        .collect();
     tx.commit().await?;
-    Ok(EmployeeRuleList { items })
+    let items = rules
+        .into_iter()
+        .map(|rule| to_row(rule, &places))
+        .collect();
+    Ok(EmployeeRuleList { items, page })
+}
+
+fn parse_cursor(cursor: &str) -> Result<(NaiveDate, Uuid), AppError> {
+    let bad = || invalid("cursor", "INVALID_VALUE");
+    let (from, id) = cursor.split_once('_').ok_or_else(bad)?;
+    Ok((
+        from.parse().map_err(|_| bad())?,
+        Uuid::try_parse(id).map_err(|_| bad())?,
+    ))
+}
+
+fn to_row(rule: EmployeeRule, places: &HashMap<Uuid, PayrollRowFacts>) -> EmployeeRuleRow {
+    let facts = places.get(&rule.employee_id);
+    let named = |name: Option<&(String, String)>| {
+        name.map(|(ar, en)| RowName {
+            name_ar: ar.clone(),
+            name_en: en.clone(),
+        })
+    };
+    EmployeeRuleRow {
+        id: rule.id,
+        employee_id: rule.employee_id,
+        punch_exempt: rule.punch_exempt,
+        deduction_exempt: rule.deduction_exempt,
+        ramadan_reduced: rule.ramadan_reduced,
+        effective_from: rule.effective_from,
+        effective_to: rule.effective_to,
+        reason_code: rule.reason_code,
+        reason_text: rule.reason_text,
+        org_unit: named(facts.and_then(|facts| facts.org_unit.as_ref())),
+        job_title: named(facts.and_then(|facts| facts.job_title.as_ref())),
+        work_location: named(facts.and_then(|facts| facts.work_location.as_ref())),
+    }
+}
+
+/// The employees with a rule that `filter` wants whom the caller reaches: asked before the page is cut, so that a page is
+/// full and the rules of others are not counted.
+async fn in_reach(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    grants: &access::Grants,
+    filter: &RuleFilter,
+) -> Result<Vec<Uuid>, AppError> {
+    let mut people: Vec<Uuid> = sqlx::query_scalar(concat!(
+        "SELECT DISTINCT employee_id FROM time_employee_rules WHERE",
+        rule_filter!()
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(filter.employee_id)
+    .bind(filter.effective_on.map(|on| on.as_naive()))
+    .bind(filter.kind == Some(RuleKind::PunchExempt))
+    .bind(filter.kind == Some(RuleKind::DeductionExempt))
+    .bind(filter.kind == Some(RuleKind::RamadanReduced))
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find the employees with a rule"))?;
+    if !grants.has_all() {
+        let subjects = people::directory::subjects_of(tx, &people).await?;
+        people.retain(|id| {
+            subjects.get(id).is_some_and(|subject| {
+                grants.covers(&caller.principal, &access::Target::Subject(subject.clone()))
+            })
+        });
+    }
+    Ok(people)
 }
 
 /// The days a change judges by another rule, for past days and the confirmed sheets (T-0149, T-0289): when only the end
@@ -247,13 +483,19 @@ fn changed_days(
 ) -> Option<(NaiveDate, Option<NaiveDate>)> {
     let old = old.map(|r| {
         (
-            (r.punch_exempt, r.ramadan_reduced, r.effective_from),
+            (
+                (r.punch_exempt, r.deduction_exempt, r.ramadan_reduced),
+                r.effective_from,
+            ),
             r.effective_to.map(|to| to.as_naive()),
         )
     });
     let new = new.map(|r| {
         (
-            (r.punch_exempt, r.ramadan_reduced, r.effective_from),
+            (
+                (r.punch_exempt, r.deduction_exempt, r.ramadan_reduced),
+                r.effective_from,
+            ),
             r.effective_to.map(|to| to.as_naive()),
         )
     });
@@ -268,9 +510,9 @@ fn changed_days(
             Some((first.succ_opt()?, later(old_to, new_to)))
         }
         (Some((a, old_to)), Some((b, new_to))) => {
-            Some((a.2.as_naive().min(b.2.as_naive()), later(old_to, new_to)))
+            Some((a.1.as_naive().min(b.1.as_naive()), later(old_to, new_to)))
         }
-        (Some((rule, to)), None) | (None, Some((rule, to))) => Some((rule.2.as_naive(), to)),
+        (Some((rule, to)), None) | (None, Some((rule, to))) => Some((rule.1.as_naive(), to)),
         (None, None) => None,
     }
 }
@@ -305,6 +547,61 @@ async fn guard_changed(
     refuse_confirmed_days(tx, Affected::Employees(him), from, to).await
 }
 
+/// 400 EXEMPTION_TWICE when another rule of his has the other exemption on one of the days of `details`. Two writers at the same
+/// moment may pass each other: then the days are not judged, which costs him nothing either.
+async fn refuse_twice(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    except: Option<Uuid>,
+    details: &EmployeeRuleDetails,
+) -> Result<(), AppError> {
+    if !details.punch_exempt && !details.deduction_exempt {
+        return Ok(());
+    }
+    let twice: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM time_employee_rules WHERE tenant_id = $1 AND employee_id = $2 \
+         AND ($3::uuid IS NULL OR id <> $3) AND CASE WHEN $4 THEN deduction_exempt ELSE punch_exempt END \
+         AND ($6::date IS NULL OR effective_from <= $6) AND (effective_to IS NULL OR effective_to >= $5))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(except)
+    .bind(details.punch_exempt)
+    .bind(details.effective_from.as_naive())
+    .bind(details.effective_to.map(|to| to.as_naive()))
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("find the other exemption of an employee"))?;
+    if twice {
+        let field = if details.punch_exempt {
+            "punch_exempt"
+        } else {
+            "deduction_exempt"
+        };
+        return Err(invalid(field, EXEMPTION_TWICE));
+    }
+    Ok(())
+}
+
+/// The pay runs of the days that change have to be calculated again (T-0284).
+async fn mark_runs(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    employee: Uuid,
+    old: Option<&EmployeeRule>,
+    new: Option<&EmployeeRuleDetails>,
+) -> Result<(), AppError> {
+    match changed_days(old, new) {
+        Some((from, to)) => {
+            module
+                .payroll_locks
+                .attendance_changed(tx, employee, from, to)
+                .await
+        }
+        None => Ok(()),
+    }
+}
+
 /// Needs `time.exemption.manage` on the employee. Audited.
 pub async fn create(
     module: &Attendance,
@@ -318,36 +615,45 @@ pub async fn create(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let facts = require_on_employee(&mut tx, caller, EXEMPTION_MANAGE, input.employee_id).await?;
-    guard_changed(module, &mut tx, caller, &facts, None, Some(&details)).await?;
+    let employee = input.employee_id;
+    let created = create_in(module, &mut tx, caller, meta, employee, (&details, text)).await?;
+    tx.commit().await?;
+    Ok(created)
+}
+
+/// [`create`] in the caller's transaction, for a rule that was checked. A refusal leaves nothing behind.
+async fn create_in(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    employee: Uuid,
+    (details, text): (&EmployeeRuleDetails, Option<String>),
+) -> Result<EmployeeRule, AppError> {
+    let facts = require_on_employee(tx, caller, EXEMPTION_MANAGE, employee).await?;
+    refuse_twice(tx, employee, None, details).await?;
+    guard_changed(module, tx, caller, &facts, None, Some(details)).await?;
+    mark_runs(module, tx, employee, None, Some(details)).await?;
     let row: RuleTuple = sqlx::query_as(concat!(
-        "INSERT INTO time_employee_rules (tenant_id, employee_id, punch_exempt, ramadan_reduced, effective_from, \
-         effective_to, reason_code, reason_text) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ",
+        "INSERT INTO time_employee_rules (tenant_id, employee_id, punch_exempt, deduction_exempt, ramadan_reduced, \
+         effective_from, effective_to, reason_code, reason_text) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ",
         rule_columns!()
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(input.employee_id)
+    .bind(employee)
     .bind(details.punch_exempt)
+    .bind(details.deduction_exempt)
     .bind(details.ramadan_reduced)
     .bind(details.effective_from.as_naive())
     .bind(details.effective_to.map(|d| d.as_naive()))
     .bind(details.reason_code.db_value())
     .bind(text)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("insert employee rule"))?;
     let created = to_rule(row)?;
-    audit_rule(
-        &mut tx,
-        caller,
-        meta,
-        RULE_CREATE,
-        &created,
-        None,
-        Some(audit_of(&created)),
-    )
-    .await?;
-    tx.commit().await?;
+    let after = Some(audit_of(&created));
+    audit_rule(tx, caller, meta, RULE_CREATE, &created, None, after).await?;
     Ok(created)
 }
 
@@ -366,44 +672,44 @@ pub async fn update(
         .await?;
     caller.grants(&mut tx, EXEMPTION_MANAGE).await?;
     let before = find(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
-    let facts = require_on_employee(&mut tx, caller, EXEMPTION_MANAGE, before.employee_id).await?;
-    guard_changed(
-        module,
-        &mut tx,
-        caller,
-        &facts,
-        Some(&before),
-        Some(details),
-    )
-    .await?;
+    let updated = update_in(module, &mut tx, caller, meta, &before, (details, text)).await?;
+    tx.commit().await?;
+    Ok(updated)
+}
+
+/// [`update`] in the caller's transaction, for a rule that was checked. A refusal leaves nothing behind.
+async fn update_in(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    before: &EmployeeRule,
+    (details, text): (&EmployeeRuleDetails, Option<String>),
+) -> Result<EmployeeRule, AppError> {
+    let facts = require_on_employee(tx, caller, EXEMPTION_MANAGE, before.employee_id).await?;
+    refuse_twice(tx, before.employee_id, Some(before.id), details).await?;
+    guard_changed(module, tx, caller, &facts, Some(before), Some(details)).await?;
+    mark_runs(module, tx, before.employee_id, Some(before), Some(details)).await?;
     let row: RuleTuple = sqlx::query_as(concat!(
-        "UPDATE time_employee_rules SET punch_exempt = $3, ramadan_reduced = $4, effective_from = $5, \
-         effective_to = $6, reason_code = $7, reason_text = $8 WHERE tenant_id = $1 AND id = $2 RETURNING ",
+        "UPDATE time_employee_rules SET punch_exempt = $3, deduction_exempt = $4, ramadan_reduced = $5, effective_from = $6, \
+         effective_to = $7, reason_code = $8, reason_text = $9 WHERE tenant_id = $1 AND id = $2 RETURNING ",
         rule_columns!()
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(id)
+    .bind(before.id)
     .bind(details.punch_exempt)
+    .bind(details.deduction_exempt)
     .bind(details.ramadan_reduced)
     .bind(details.effective_from.as_naive())
     .bind(details.effective_to.map(|d| d.as_naive()))
     .bind(details.reason_code.db_value())
     .bind(text)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("update employee rule"))?;
     let updated = to_rule(row)?;
-    audit_rule(
-        &mut tx,
-        caller,
-        meta,
-        RULE_UPDATE,
-        &updated,
-        Some(audit_of(&before)),
-        Some(audit_of(&updated)),
-    )
-    .await?;
-    tx.commit().await?;
+    let (old, new) = (Some(audit_of(before)), Some(audit_of(&updated)));
+    audit_rule(tx, caller, meta, RULE_UPDATE, &updated, old, new).await?;
     Ok(updated)
 }
 
@@ -422,30 +728,179 @@ pub async fn delete(
     let before = find(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     let facts = require_on_employee(&mut tx, caller, EXEMPTION_MANAGE, before.employee_id).await?;
     guard_changed(module, &mut tx, caller, &facts, Some(&before), None).await?;
+    mark_runs(module, &mut tx, before.employee_id, Some(&before), None).await?;
     sqlx::query("DELETE FROM time_employee_rules WHERE tenant_id = $1 AND id = $2")
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(id)
         .execute(&mut *tx)
         .await
         .map_err(query_failed("delete employee rule"))?;
-    audit_rule(
-        &mut tx,
-        caller,
-        meta,
-        RULE_DELETE,
-        &before,
-        Some(audit_of(&before)),
-        None,
-    )
-    .await?;
+    let old = Some(audit_of(&before));
+    audit_rule(&mut tx, caller, meta, RULE_DELETE, &before, old, None).await?;
     tx.commit().await?;
     Ok(())
+}
+
+// --- several at once (T-0284) ---------------------------------------------------------------------
+
+/// What a refusal of one employee or rule is called in a batch; any other error ends the whole call.
+fn refusal_of(error: &AppError, whole_company: bool) -> Option<RuleRefusalCode> {
+    let detail = error.details.first().map(|detail| detail.code.as_str());
+    match (error.code, detail) {
+        (ErrorCode::NotFound, _) if whole_company => Some(RuleRefusalCode::NotFound),
+        (_, Some("PAST_DATE")) => Some(RuleRefusalCode::PastNotAllowed),
+        (ErrorCode::NotFound | ErrorCode::Forbidden, _) => Some(RuleRefusalCode::OutOfReach),
+        (_, Some("PAYROLL_LOCKED")) => Some(RuleRefusalCode::PayrollLocked),
+        (_, Some("PAYROLL_BUSY")) => Some(RuleRefusalCode::PayrollBusy),
+        (_, Some("SHEET_CONFIRMED")) => Some(RuleRefusalCode::SheetConfirmed),
+        (_, Some(EXEMPTION_TWICE)) => Some(RuleRefusalCode::ExemptionTwice),
+        _ => None,
+    }
+}
+
+fn check_ids(field: &str, ids: &[Uuid]) -> Result<(), AppError> {
+    match ids.len() {
+        0 => Err(invalid(field, "REQUIRED")),
+        found if found > MAX_BATCH => Err(invalid(field, "TOO_MANY")),
+        _ => Ok(()),
+    }
+}
+
+/// The answers collected so far.
+#[derive(Default)]
+struct Answers {
+    seen: HashSet<Uuid>,
+    rows: Vec<EmployeeRuleBatchRow>,
+}
+
+impl Answers {
+    fn push(&mut self, id: Uuid, answer: Result<EmployeeRule, RuleRefusalCode>) {
+        let (rule, code) = match answer {
+            Ok(rule) => (Some(rule), None),
+            Err(code) => (None, Some(code)),
+        };
+        self.rows.push(EmployeeRuleBatchRow { id, rule, code });
+    }
+
+    /// Whether `id` came before in this call; then it is answered here.
+    fn repeated(&mut self, id: Uuid) -> bool {
+        let repeated = !self.seen.insert(id);
+        if repeated {
+            self.push(id, Err(RuleRefusalCode::Duplicate));
+        }
+        repeated
+    }
+
+    fn done(self) -> Result<EmployeeRuleBatchResult, AppError> {
+        let count = |n: usize| i64::try_from(n).map_err(|_| AppError::internal());
+        let done = count(self.rows.iter().filter(|row| row.rule.is_some()).count())?;
+        Ok(EmployeeRuleBatchResult {
+            done,
+            refused: count(self.rows.len())? - done,
+            results: self.rows,
+        })
+    }
+}
+
+/// The same rule for several employees, each checked and answered as by [`create`]: every refusal comes before the first write
+/// for him, so the good ones are kept in one transaction. Every rule is audited.
+pub async fn create_many(
+    module: &Attendance,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    input: &EmployeeRuleBatchInput,
+) -> Result<EmployeeRuleBatchResult, AppError> {
+    check_ids("employee_ids", &input.employee_ids)?;
+    let text = check(&input.rule)?;
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let whole_company = caller.grants(&mut tx, EXEMPTION_MANAGE).await?.has_all();
+    let mut answers = Answers::default();
+    for &employee in &input.employee_ids {
+        if answers.repeated(employee) {
+            continue;
+        }
+        let rule = (&input.rule, text.clone());
+        let answer = match create_in(module, &mut tx, caller, meta, employee, rule).await {
+            Ok(created) => Ok(created),
+            Err(error) => Err(refusal_of(&error, whole_company).ok_or(error)?),
+        };
+        answers.push(employee, answer);
+    }
+    tx.commit().await?;
+    answers.done()
+}
+
+/// Ends several rules on one day, each checked and answered as by [`update`]. None gets longer. Every change is audited.
+pub async fn end_many(
+    module: &Attendance,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    input: &EmployeeRuleEndInput,
+) -> Result<EmployeeRuleBatchResult, AppError> {
+    check_ids("rule_ids", &input.rule_ids)?;
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let whole_company = caller.grants(&mut tx, EXEMPTION_MANAGE).await?.has_all();
+    let mut answers = Answers::default();
+    for &id in &input.rule_ids {
+        if answers.repeated(id) {
+            continue;
+        }
+        let answer = match end_one(module, &mut tx, caller, meta, id, input.effective_to).await {
+            Ok(answer) => answer,
+            Err(error) => Err(refusal_of(&error, whole_company).ok_or(error)?),
+        };
+        answers.push(id, answer);
+    }
+    tx.commit().await?;
+    answers.done()
+}
+
+async fn end_one(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    last: CivilDate,
+) -> Result<Result<EmployeeRule, RuleRefusalCode>, AppError> {
+    let before = find(tx, id).await?.ok_or_else(AppError::not_found)?;
+    // Before anything about the rule is said.
+    require_on_employee(tx, caller, EXEMPTION_MANAGE, before.employee_id).await?;
+    if last.as_naive() < before.effective_from.as_naive() {
+        return Ok(Err(RuleRefusalCode::EndsBeforeItBegins));
+    }
+    if before
+        .effective_to
+        .is_some_and(|to| to.as_naive() <= last.as_naive())
+    {
+        return Ok(Err(RuleRefusalCode::AlreadyEnded));
+    }
+    let details = EmployeeRuleDetails {
+        punch_exempt: before.punch_exempt,
+        deduction_exempt: before.deduction_exempt,
+        ramadan_reduced: before.ramadan_reduced,
+        effective_from: before.effective_from,
+        effective_to: Some(last),
+        reason_code: before.reason_code,
+        reason_text: before.reason_text.clone(),
+    };
+    let text = details.reason_text.clone();
+    update_in(module, tx, caller, meta, &before, (&details, text))
+        .await
+        .map(Ok)
 }
 
 /// Never the free-text reason.
 fn audit_of(rule: &EmployeeRule) -> Value {
     json!({
         "employee_id": rule.employee_id, "punch_exempt": rule.punch_exempt,
+        "deduction_exempt": rule.deduction_exempt,
         "ramadan_reduced": rule.ramadan_reduced, "effective_from": rule.effective_from,
         "effective_to": rule.effective_to, "reason_code": rule.reason_code,
     })
@@ -487,6 +942,7 @@ mod tests {
     fn details(from: NaiveDate, to: Option<NaiveDate>) -> EmployeeRuleDetails {
         EmployeeRuleDetails {
             punch_exempt: true,
+            deduction_exempt: false,
             ramadan_reduced: false,
             effective_from: CivilDate::from_naive(from),
             effective_to: to.map(CivilDate::from_naive),
@@ -501,6 +957,7 @@ mod tests {
             id: Uuid::from_u128(1),
             employee_id: Uuid::from_u128(2),
             punch_exempt: details.punch_exempt,
+            deduction_exempt: details.deduction_exempt,
             ramadan_reduced: details.ramadan_reduced,
             effective_from: details.effective_from,
             effective_to: details.effective_to,

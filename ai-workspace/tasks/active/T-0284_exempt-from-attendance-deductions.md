@@ -70,8 +70,8 @@ T-0144, T-0280, T-0289 (ending an exemption)
 ## Hand-off (always current)
 Server part, draft PR on `task/T-0284-exempt-deductions-server`, based on 66bf4050d (#1021), with the `attendance/src` part of T-0289 (#1027) taken over unchanged.
 
-- Done: contract and generated client.
-- Next: migration 0143, attendance, payroll, tests, READMEs, AREA.md row. Nothing is compiled or tested yet.
+- Done: contract and generated client; migration 0143; the code of attendance, payroll, reports and api. Not compiled yet.
+- Next: tests, permission matrix, isolation registry, READMEs, AREA.md row, then the first build (slot from claude-orch).
 
 Decided while writing the contract:
 - Ending several at once is its own call, `POST /v1/time/employee-rules/end` `{ rule_ids[1..200], effective_to }`; it never makes a rule longer.

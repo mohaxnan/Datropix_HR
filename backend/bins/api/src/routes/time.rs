@@ -22,7 +22,10 @@ use attendance::roster::{
     RosterPublishInput, RosterPublishPreview, RosterPublishResult, RosterScopeInput,
     RosterUnpublishInput, RosterUnpublishResult,
 };
-use attendance::rules::{EmployeeRule, EmployeeRuleDetails, EmployeeRuleInput, EmployeeRuleList};
+use attendance::rules::{
+    EmployeeRule, EmployeeRuleBatchInput, EmployeeRuleBatchResult, EmployeeRuleDetails,
+    EmployeeRuleEndInput, EmployeeRuleInput, EmployeeRuleList, RuleFilter, RuleKind,
+};
 use attendance::sheet::{
     self, BoardFilter, DifferenceFilter, ItemFilter, PeopleFilter, SheetBoard,
     SheetBoardActionInput, SheetBoardActionResult, SheetBoardKind, SheetBoardState, SheetChange,
@@ -786,6 +789,15 @@ pub struct RosterExportQuery {
 #[serde(deny_unknown_fields)]
 pub struct EmployeeRuleQuery {
     pub employee_id: Option<Uuid>,
+    /// Only the rules that apply on this day (T-0284).
+    pub effective_on: Option<CivilDate>,
+    /// Only the rules that have this (T-0284).
+    pub kind: Option<RuleKind>,
+    /// 1-200.
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `next_cursor` of the page before.
+    pub cursor: Option<String>,
 }
 
 /// The module with the payroll module's locked months (T-0144 D4).
@@ -1186,8 +1198,64 @@ pub async fn list_employee_rules(
     ApiQuery(query): ApiQuery<EmployeeRuleQuery>,
 ) -> Result<ApiJson<EmployeeRuleList>, ApiError> {
     let caller = caller(&state, principal);
+    let paged = query.limit.is_some() || query.cursor.is_some();
+    let page = paged
+        .then(|| PageRequest::new(query.limit, query.cursor))
+        .transpose()?;
+    let filter = RuleFilter {
+        employee_id: query.employee_id,
+        effective_on: query.effective_on,
+        kind: query.kind,
+    };
+    let module = time_module(&state);
     Ok(ApiJson(
-        attendance::rules::list(&time_module(&state), &caller, query.employee_id).await?,
+        attendance::rules::list(&module, &caller, &filter, page.as_ref()).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/time/employee-rules/batch",
+    tag = "time",
+    operation_id = "createEmployeeRules",
+    request_body = EmployeeRuleBatchInput,
+    responses(
+        (status = 200, description = "One answer per id, in the order of the call.", body = EmployeeRuleBatchResult),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_employee_rules(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<EmployeeRuleBatchInput>,
+) -> Result<ApiJson<EmployeeRuleBatchResult>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        attendance::rules::create_many(&time_module(&state), &caller, &meta, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/time/employee-rules/end",
+    tag = "time",
+    operation_id = "endEmployeeRules",
+    request_body = EmployeeRuleEndInput,
+    responses(
+        (status = 200, description = "One answer per id, in the order of the call.", body = EmployeeRuleBatchResult),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn end_employee_rules(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<EmployeeRuleEndInput>,
+) -> Result<ApiJson<EmployeeRuleBatchResult>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        attendance::rules::end_many(&time_module(&state), &caller, &meta, &input).await?,
     ))
 }
 
