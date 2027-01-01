@@ -2385,6 +2385,37 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
+        // T-0280 S5: notes are read as the run and written as its amounts. The note does not exist, so nothing changes (404).
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/employees/{employee_id}/notes",
+            format!("/v1/payroll/runs/{draft}/employees/{employee}/notes"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/employees/{employee_id}/notes",
+            format!("/v1/payroll/runs/{draft}/employees/{employee}/notes"),
+            Some(json!({"text": "Synthetic note"})),
+            ADMINS,
+        ),
+        case(
+            "PATCH",
+            "/v1/payroll/runs/{run_id}/employees/{employee_id}/notes/{note_id}",
+            format!("/v1/payroll/runs/{draft}/employees/{employee}/notes/{employee}"),
+            Some(json!({"expected_version": 1, "text": "Synthetic note"})),
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/payroll/runs/{run_id}/employees/{employee_id}/notes/{note_id}",
+            format!(
+                "/v1/payroll/runs/{draft}/employees/{employee}/notes/{employee}?expected_version=1"
+            ),
+            None,
+            ADMINS,
+        ),
         case(
             "POST",
             "/v1/payroll/runs/{run_id}/entries",
@@ -3325,6 +3356,41 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/loan-types".into(),
             None,
             EVERYONE,
+        ),
+        // T-0280 S4c: nothing is stated, so nothing changes.
+        case(
+            "PUT",
+            "/v1/loan-types/{loan_type_id}/legal-entities/{legal_entity_id}",
+            format!(
+                "/v1/loan-types/{loan_type}/legal-entities/{}",
+                fixture.legal_entity_id
+            ),
+            Some(json!({"expected_version": 0})),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/loan-policy",
+            format!(
+                "/v1/loan-policy?legal_entity_id={}",
+                fixture.legal_entity_id
+            ),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/loan-policy/legal-entities",
+            "/v1/loan-policy/legal-entities".into(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/loan-policy/legal-entities/{legal_entity_id}",
+            format!("/v1/loan-policy/legal-entities/{}", fixture.legal_entity_id),
+            Some(json!({"expected_version": 0})),
+            ADMINS,
         ),
         // Nothing differs, so it answers 200 for everybody who may.
         case(

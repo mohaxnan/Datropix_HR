@@ -110,7 +110,7 @@ async fn filled() -> World {
 async fn list(w: &World, who: &Principal, run: Uuid) -> PayslipPage {
     let listing = PayslipListing {
         with_identity: true,
-        employee_id: None,
+        ..Default::default()
     };
     list_as(w, who, run, listing).await
 }
@@ -265,6 +265,7 @@ async fn masked_numbers_only_for_who_reads_the_employee_file() {
     let one = PayslipListing {
         with_identity: true,
         employee_id: Some(w.people[1]),
+        ..Default::default()
     };
     let page = list_as(&w, &w.hr, run, one).await;
     let ids: Vec<Uuid> = page.employees.iter().map(|one| one.employee_id).collect();

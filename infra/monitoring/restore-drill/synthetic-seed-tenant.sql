@@ -447,6 +447,13 @@ FROM payroll_trip_policies p JOIN payroll_trip_cities c ON c.tenant_id = p.tenan
 INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id)
 SELECT p.tenant_id, p.id, e.id
 FROM payroll_trip_policies p JOIN employees e ON e.tenant_id = p.tenant_id WHERE p.tenant_id = :'tenant'::uuid;
+-- T-0280 S4c (migration 0137): what a legal entity states of the loan policy and of a type of loan.
+INSERT INTO loan_entity_policies (tenant_id, legal_entity_id, max_wage_multiple)
+SELECT :'tenant'::uuid, id, 3 FROM legal_entities WHERE tenant_id = :'tenant'::uuid LIMIT 1;
+INSERT INTO loan_types (tenant_id, kind, name_ar, name_en) VALUES (:'tenant'::uuid, 'LOAN', 'سلفة فرع', 'Branch loan');
+INSERT INTO loan_type_entities (tenant_id, loan_type_id, legal_entity_id, stopped)
+SELECT :'tenant'::uuid, t.id, l.id, false FROM loan_types t, legal_entities l
+WHERE t.tenant_id = :'tenant'::uuid AND l.tenant_id = :'tenant'::uuid LIMIT 1;
 -- T-0180 (migration 0041): a remembered entry name.
 INSERT INTO payroll_entry_names (tenant_id, kind, name_ar, match_key)
 VALUES (:'tenant'::uuid, 'DEDUCTION', 'عجز تجريبي', 'عجز تجريبي');
@@ -458,6 +465,11 @@ FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.le
 WHERE e.tenant_id = :'tenant'::uuid;
 INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount, payment_way)
 SELECT e.tenant_id, r.id, e.id, 'ADDITION', 'BONUS', 1000, 'OUTSIDE_RUN'
+FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
+WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0280 S5 (migration 0141): a note of the payroll team on each of them.
+INSERT INTO payroll_run_notes (tenant_id, run_id, employee_id, body, created_by_membership_id)
+SELECT r.tenant_id, r.id, e.id, 'Synthetic note', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = r.tenant_id ORDER BY m.id LIMIT 1)
 FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
 WHERE e.tenant_id = :'tenant'::uuid;
 INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, gosi_regime, days_in_period, employed_days,

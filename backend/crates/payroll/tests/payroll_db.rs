@@ -860,7 +860,7 @@ async fn a_month_runs_from_draft_to_locked_with_exact_amounts() {
             .any(|c| c.code == MudadFindingCode::NotInFile && c.people == 2)
     );
     // The summary reads the same destinations: one bank account, one cash, one without pay or account.
-    let summary = payroll::summary::summary(module, &hr, run.id)
+    let summary = payroll::summary::summary(module, &hr, run.id, &Default::default())
         .await
         .unwrap();
     let people_of = |to: PaymentDestination| {
@@ -2205,7 +2205,7 @@ async fn component_names_come_with_one_payslip_and_for_a_report() {
 
     let codes = ["PHONE", "BASIC", "BONUS", "OLD_CODE"].map(str::to_owned);
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    let labels = payroll::reporting::component_labels(&mut tx, &codes)
+    let labels = payroll::reporting::component_labels(&mut tx, &codes, 2)
         .await
         .unwrap();
     tx.rollback().await.unwrap();

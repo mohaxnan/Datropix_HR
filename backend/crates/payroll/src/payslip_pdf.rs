@@ -86,6 +86,25 @@ fn label_of(code: &str, header: &PayslipHeader, language: PayslipLanguage) -> St
     label_with(code, &header.component_names, language)
 }
 
+/// The (Arabic, English) name of a line on a payslip of `words` ([`crate::payslips::PayslipFacts::words`]), when `today` is what
+/// it is called now: what [`label_of`] prints, for lists beside payslips (q1009-2). A frozen name is not looked at here.
+pub(crate) fn name_then(code: &str, words: u8, today: (String, String)) -> (String, String) {
+    if words < 2
+        && let Some((_, ar, en)) = OLD_NAMES.iter().find(|(old, _, _)| *old == code)
+    {
+        return ((*ar).to_owned(), (*en).to_owned());
+    }
+    let old = OLD_WORDS
+        .iter()
+        .find(|(old, _)| words == 0 && *old == code)
+        // A component of the company keeps its own name before an entry type.
+        .filter(|_| code != OTHER_DEDUCTION || today.0 == line_label(code, PayslipLanguage::Ar));
+    match old {
+        Some((_, ar)) => ((*ar).to_owned(), today.1),
+        None => today,
+    }
+}
+
 /// What payslips calculated before T-0280 S3c call the lines that were renamed then. Never add to it.
 const OLD_NAMES: &[(&str, &str, &str)] = &[
     ("BASIC", "الراتب الأساسي", "Basic salary"),
@@ -1193,6 +1212,29 @@ mod tests {
             NaiveDate::from_ymd_opt(2026, 12, 12).unwrap(),
         );
         assert_eq!(inputs["facts"][3][1], "نوفمبر 2026");
+    }
+
+    /// Lists beside old payslips say what the payslip says.
+    #[test]
+    fn a_list_names_a_line_as_the_payslip_of_its_month() {
+        let codes = OLD_NAMES.iter().map(|(code, _, _)| *code);
+        let codes = codes.chain(OLD_WORDS.iter().map(|(code, _)| *code));
+        for code in codes.chain(["OVERTIME", "BONUS"]) {
+            for words in 0..=crate::payslips::PRINTED_WORDS {
+                let header = PayslipHeader { words, ..header() };
+                let today = (
+                    label_with(code, &header.component_names, PayslipLanguage::Ar),
+                    label_with(code, &header.component_names, PayslipLanguage::En),
+                );
+                let printed = (
+                    label_of(code, &header, PayslipLanguage::Ar),
+                    label_of(code, &header, PayslipLanguage::En),
+                );
+                assert_eq!(name_then(code, words, today), printed, "{code} {words}");
+            }
+        }
+        let own = ("مخالفات".to_owned(), "Fines".to_owned());
+        assert_eq!(name_then(OTHER_DEDUCTION, 0, own.clone()), own);
     }
 
     #[test]

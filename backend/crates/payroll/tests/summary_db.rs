@@ -255,7 +255,7 @@ async fn slips(w: &World, run: Uuid) -> Vec<Payslip> {
 }
 
 async fn summary(w: &World, who: &Principal, run: Uuid) -> Result<RunSummary, kernel::AppError> {
-    payroll::summary::summary(&w.module, &caller(who), run).await
+    payroll::summary::summary(&w.module, &caller(who), run, &Default::default()).await
 }
 
 fn sum(slips: &[Payslip], pick: fn(&Payslip) -> Money) -> i64 {

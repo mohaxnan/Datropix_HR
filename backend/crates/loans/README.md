@@ -48,6 +48,13 @@ Loans and salary advances of employees.
   By hand (`disburse`) and a correction are refused for it. Who leaves gets none, from the decided exit (also an approved resignation or contract end that HR has not confirmed) or the sent settlement on
   (`run_payout::leaves`, `payroll::Leavers`): the settlement waits while an unpaid payslip carries
   a loan, and turns the waiting ones to OUTSIDE.
+- **Per legal entity** (T-0280 S4c, `entity_policy`, migration 0137): an entity can state its own largest loan (1 to 25 wages), wage basis
+  and "one active loan" (`loan_entity_policies`), and for each type its own switch and payout ways (`loan_type_entities`). What it
+  states wins, the rest follows the company; no row = the company. A request reads the entity the employee is in at that moment. A loan
+  that was asked for keeps its amount, schedule and payout way when the policy changes or he moves; the ways it can still be changed
+  to are those of his entity now. Every other rule of the policy is the company's. `loans.loan.manage` given for one entity reaches that
+  entity only. The list of types for a request is asked with the employee, never with an entity: a grant that reaches only a team
+  reads the entities of its people, no other (`types::list`).
 - **Cap** (`loans.max_wage_multiple`): times the full contract wage, or the basic wage when `loans.wage_basis` says so. The consent
   limit always counts the full wage.
 - **Before the payout** nothing is outstanding: the amount is `awaiting_payout_amount` / `awaiting_payout_total`.

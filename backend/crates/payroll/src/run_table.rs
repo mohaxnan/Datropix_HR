@@ -25,7 +25,7 @@ use crate::calc::{LineKind, PayLine, is_joiner_difference};
 use crate::columns::{Groups, RunColumnGroup, outside_run_of};
 use crate::group_rights::{GroupRight, on_run};
 use crate::payslip_pdf::{PayslipLanguage, month_name};
-use crate::payslips::{Payslip, free_names, payslips_of, previous_run_id};
+use crate::payslips::{Payslip, free_names, payslips_of, previous_run_id, words_of};
 use crate::reporting::printed_names;
 use crate::runs::{PayrollRun, RunStatus, load};
 use crate::{Payroll, conflict, field_error, invalid};
@@ -201,11 +201,12 @@ pub async fn xlsx(
         .filter_map(|column| column.code.clone())
         .collect();
     let codes: Vec<String> = codes.into_iter().collect();
-    let items: BTreeMap<String, String> = printed_names(&mut tx, &codes, &free_names(&payslips))
-        .await?
-        .into_iter()
-        .map(|name| (name.code, if ar { name.name_ar } else { name.name_en }))
-        .collect();
+    let items: BTreeMap<String, String> =
+        printed_names(&mut tx, &codes, &free_names(&payslips), words_of(&payslips))
+            .await?
+            .into_iter()
+            .map(|name| (name.code, if ar { name.name_ar } else { name.name_en }))
+            .collect();
     let names = module
         .attendance
         .approvals

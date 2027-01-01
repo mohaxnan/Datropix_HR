@@ -53,7 +53,7 @@ pub async fn pdf(
         .find(|(id, _, _)| *id == run.legal_entity_id)
         .map(|(_, ar, en)| (ar, en))
         .ok_or_else(AppError::internal)?;
-    let summary = build(&mut tx, run.clone(), false).await?;
+    let summary = build(&mut tx, run.clone(), false, &Default::default()).await?;
     let left_out = crate::exclusions::counts_by_reason(&mut tx, run_id).await?;
     tx.commit().await?;
     // No connection is held while it is typeset, and only a file that was made is audited (T-0156).
