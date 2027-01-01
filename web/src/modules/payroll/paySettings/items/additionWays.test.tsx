@@ -92,7 +92,24 @@ describe('the payment card of an addition', () => {
     await user.click(pay.getByRole('checkbox', { name: OUT }));
     await save(user);
     await screen.findByText(/^حُفظ «/);
-    expect(api.puts).toEqual([{ path: '/ADDITION/BONUS/setting', group, body: { expected_version: 0, payment_way: 'IN_RUN', default_payment_way: 'IN_RUN', calculation: null, formula: null } }]);
+    expect(api.puts).toEqual([{ path: '/ADDITION/BONUS/setting', group, body: { expected_version: 0, enabled: null, payment_way: 'IN_RUN', default_payment_way: 'IN_RUN', calculation: null, formula: null } }]);
+  });
+
+  it('saving the ways of a pay group keeps the switch it has of its own', async () => {
+    const api = setup();
+    const group = (await api.client.POST('/v1/payroll/pay-groups', { body: { legal_entity_id: api.db.runs[0]!.legal_entity_id, name_ar: 'مجموعة الفروع' } })).data!.id;
+    const path = { params: { path: { kind: 'ADDITION' as const, code: 'BONUS' }, query: { pay_group_id: group } } };
+    await api.client.PUT('/v1/payroll/pay-items/{kind}/{code}/setting', { ...path, body: { expected_version: 0, enabled: false } });
+    api.puts.length = 0;
+    const { user } = open(api, 'BONUS');
+    const pay = await card();
+    await user.selectOptions(await pay.findByRole('combobox', { name: 'يسري على' }), group);
+    await user.selectOptions(await pay.findByRole('combobox', { name: 'طريقة الدفع لهذه المجموعة' }), 'OWN');
+    await user.click(pay.getByRole('button', { name: new RegExp(OUT) }));
+    await save(user);
+    await screen.findByText(/^حُفظ «/);
+    expect(api.puts.map(({ body }) => body)).toEqual([expect.objectContaining({ expected_version: 1, enabled: false })]);
+    expect((await api.client.GET('/v1/payroll/pay-items/{kind}/{code}/setting', path)).data).toMatchObject({ enabled: false, enabled_inherited: false, payment_way: 'BOTH' });
   });
 
   it('a new addition: its name is saved first, then how it is paid; a failure of the second is said as it is', async () => {

@@ -80,11 +80,11 @@ const differs = (now: Choice, saved: Choice) => now.way !== saved.way || (now.wa
  */
 const onNewer = (setting: PayItemSetting, choice: Choice): Partial<Scope> => ({ setting, choice: isBeyondField(choice.parts) ? { ...choice, parts: choiceOf(setting).parts } : choice });
 
-/** What is stated after the change; the switch stays as it is. */
+/** What is stated after the change; the switch stays as it is. A group states its own one again: left out it would follow the company from then on. */
 function inputOf(setting: PayItemSetting, { way, parts, paid }: Choice): PayItemSettingInput {
   return {
     expected_version: setting.version,
-    ...(setting.pay_group_id ? {} : { enabled: setting.enabled }),
+    ...(!setting.pay_group_id ? { enabled: setting.enabled } : setting.may_switch ? { enabled: setting.enabled_inherited ? null : setting.enabled } : {}),
     ...(setting.kind === 'ADDITION' ? waysInput(paid) : { payment_way: setting.payment_way_inherited ? null : setting.payment_way }),
     calculation: way === 'AS_COMPANY' || way === '' ? null : way,
     formula: way === 'FORMULA' ? [...parts] : null,

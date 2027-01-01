@@ -497,6 +497,12 @@ restore drill, and q1014-10 with the state after the merges. No real server; the
 | s3f-2 | claude-backend | Expense claim and business trip as ready additions: they wait for the parts their amounts come from, and are not shown |
 | s3f-3 | done in S5 | The printed payslip and the printed summary show amounts outside the run apart, outside every sum, as "on record, to be paid by hand" |
 | s3f-4 | later | No record that an amount outside the run was handed over, for now: the amount alone is recorded |
+| b1024-1 | done | Forms say of an addition outside the run that it is recorded and not in the net; also for several people, in the row, in the employee's file and when it is edited |
+| q1024-1 | done | Saving the ways of a pay group states its own switch again (null: as the company) |
+| q1024-2 | done | Ways unreadable while an entry changes its item: the form says that it keeps its own way |
+| q1024-3 | done | The way is sent whenever it is known, also a single one |
+| q1024-4 | done | Saved for several people: said that it is outside the run |
+| q1024-5 | done | The next step after an import makes no promise about the salaries |
 | q1017-1 | done | An addition of the company whose English name a ready one has too comes first: in the file, typed by hand and in the list of items. Also one that is off or joined, as with the Arabic name (a file saved before is known again). Only for the ready ones of S3f: the older types were always found first |
 | q1017-2 | done | A code that somebody has outside the run is no item that nobody has |
 | q1017-3 | done | `outside_run_left_out` in the columns and the summary: the part of `outside_run_total` / `outside_run` of the people the run leaves out. No warning for a court hold: the field says that these amounts are outside the run |

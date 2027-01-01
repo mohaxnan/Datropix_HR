@@ -17,6 +17,8 @@ interface MockSetting {
   description?: string | null;
   /** How an addition is paid; null: nothing is stated. */
   ways?: AdditionWays | null;
+  /** The switch of a pay group; null: as the company, whose own switch is the name that is stopped. */
+  enabled?: boolean | null;
 }
 /** By the code of the item, then by pay group ('' = the company). */
 export type ItemSettingsMock = Map<string, Map<string, MockSetting>>;
@@ -262,14 +264,14 @@ export function formulaHandlers(db: PayrollDb, itemsOf: (kind: PayItemKind) => P
       code: item.code,
       pay_group_id: group || null,
       version: own?.version ?? 0,
-      enabled: !item.stopped_at,
-      enabled_inherited: group !== '',
+      enabled: own?.enabled ?? !item.stopped_at,
+      enabled_inherited: group !== '' && own?.enabled == null,
       ...(waysInput(ways) as Required<ReturnType<typeof waysInput>> & { payment_way: PayItemSetting['payment_way']; default_payment_way: 'IN_RUN' | 'OUTSIDE_RUN' }),
       payment_way_inherited: !own?.ways,
       calculation,
       calculation_inherited: !own?.calculation,
       formula: calculation === 'FORMULA' && formula ? { parts: formula, sentence: sentence(db, item.code, formula, nameOf) } : null,
-      may_switch: !contract && !group,
+      may_switch: group ? item.kind !== 'ALLOWANCE' : !contract,
       offered_payment_ways: item.kind === 'ADDITION' ? ['IN_RUN', 'OUTSIDE_RUN', 'BOTH'] : ['IN_RUN'],
       offered_calculations: takesFormula(item) ? ['FIXED_AMOUNT', 'FORMULA'] : builtIn(item.code) ? ['FORMULA'] : ['FIXED_AMOUNT'],
     };
@@ -287,7 +289,9 @@ export function formulaHandlers(db: PayrollDb, itemsOf: (kind: PayItemKind) => P
       const group = groupOf(request);
       const input = (await request.json()) as PayItemSettingInput;
       if (item.source === 'CONTRACT' && (!takesFormula(item) || input.enabled === false)) return refused(409, { field: 'code', code: 'CONTRACT_ITEM' });
-      if (group ? input.enabled != null : input.enabled == null) return refused(400, { field: 'enabled', code: group ? 'NOT_OFFERED' : 'REQUIRED' });
+      // Where the switch can be turned it is always stated; null of a pay group: as the company.
+      if (group && item.kind === 'ALLOWANCE' ? input.enabled != null : group ? input.enabled === undefined : input.enabled == null)
+        return refused(400, { field: 'enabled', code: group && item.kind === 'ALLOWANCE' ? 'NOT_OFFERED' : 'REQUIRED' });
       if (input.payment_way && input.payment_way !== 'IN_RUN' && item.kind !== 'ADDITION') return refused(400, { field: 'payment_way', code: 'NOT_OFFERED' });
       if (input.default_payment_way && !(input.payment_way && waysOf(input.payment_way).includes(input.default_payment_way))) return refused(400, { field: 'default_payment_way', code: 'NOT_ALLOWED' });
       const ways = input.payment_way ? { ways: waysOf(input.payment_way), default: input.default_payment_way ?? waysOf(input.payment_way)[0]! } : null;
@@ -299,7 +303,7 @@ export function formulaHandlers(db: PayrollDb, itemsOf: (kind: PayItemKind) => P
       const before = settingOf(db, item.code, group);
       if ((before?.version ?? 0) !== input.expected_version) return refused(409, { field: 'expected_version', code: 'STALE_VERSION' });
       const scopes = db.payItems.settings.get(item.code) ?? new Map<string, MockSetting>();
-      scopes.set(group, { ...before, version: input.expected_version + 1, calculation: input.calculation ?? null, formula: (input.formula as FormulaPart[] | null | undefined) ?? null, ways });
+      scopes.set(group, { ...before, version: input.expected_version + 1, calculation: input.calculation ?? null, formula: (input.formula as FormulaPart[] | null | undefined) ?? null, ways, enabled: group ? (input.enabled ?? null) : null });
       db.payItems.settings.set(item.code, scopes);
       // How an addition is paid is for what is entered from now on.
       if (item.kind === 'ADDITION') return HttpResponse.json(view(item, group));
