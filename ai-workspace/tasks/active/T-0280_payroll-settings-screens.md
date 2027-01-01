@@ -498,7 +498,7 @@ the other payroll test files and not the web. No real server.
 
 | Row | For | What |
 |---|---|---|
-| s3i-1 | claude-web | `may_switch_on` is true for every switch of a group; the sentence on confirmed months changes (a confirmed month keeps the group's switch of that time); `has_effect: false` is said beside the switch; `ItemBase.problem` |
+| s3i-1 | claude-web | After #1021 is green and claude-orch says so. `may_switch_on`: followed by #1015 already. Confirmed month: change `turn.onlyGroupSheet` and `turn.asCompanySheet` (ar/en; `paySettings/items/attendanceEffects.ts`): the month keeps the group's switch of that time. `has_effect` replaces `reaches` in the same file. `ItemBase.problem`: nothing shows it yet |
 
 **S3b, web part (claude-web, 2027-01-01, branch `task/T-0280-s3b-allowances-web`, on top of #1007).**
 
