@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR (parity slices) |
 | Deliverable | An employee can be exempt from deductions while his attendance and overtime still count |
 | Role | claude-backend → claude-web |
-| Owner | — |
-| Status | BACKLOG |
+| Owner | claude-backend |
+| Status | IN_PROGRESS |
 | Priority | P1 |
 | Size | M |
 | Depends on | — |
 | Reviewer | claude-qa |
-| Branch | — |
-| Created / Started / Done | 2027-01-02 / — / — |
+| Branch | task/T-0284-exempt-deductions-server |
+| Created / Started / Done | 2027-01-02 / 2027-01-02 / — |
 | Source | Build sheet of the pay group settings (private, with claude-orch) |
 
 ## Goal
@@ -66,3 +66,15 @@ The day of a sheet keeps its result (late, early leave, absent, missing punch) a
 
 ## Related
 T-0144, T-0280, T-0289 (ending an exemption)
+
+## Hand-off (always current)
+Server part, draft PR on `task/T-0284-exempt-deductions-server`, based on 66bf4050d (#1021), with the `attendance/src` part of T-0289 (#1027) taken over unchanged.
+
+- Done: contract and generated client.
+- Next: migration 0143, attendance, payroll, tests, READMEs, AREA.md row. Nothing is compiled or tested yet.
+
+Decided while writing the contract:
+- Ending several at once is its own call, `POST /v1/time/employee-rules/end` `{ rule_ids[1..200], effective_to }`; it never makes a rule longer.
+- The run says it in `attendance.exempt` of the payslip: days, absence, minutes and missing punches that cost nothing.
+- On an open sheet the absence and the missing punch of an exempt day are settled: nobody is asked about them and they do not hold the confirmation.
+- Discipline: no code reads attendance today to propose a penalty, so nothing is to be switched off there.
