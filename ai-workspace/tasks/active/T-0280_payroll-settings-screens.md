@@ -331,7 +331,13 @@ First CI run (94ab5bbd1): contract check, isolation suite, restore drill, lint, 
 two tests of `reports_db` and one of `payments.test.tsx` that are red on main too since the new year, and the text of the new warning (`reports/issues/2027-01-01_warning-text-formula-stopped.md`,
 claude-web). Red by a doubled row in the fixture of the db crate: corrected after that run, not run locally. No real server.
 
-Differs from ADR-0018: a formula names an item by its `code`, not by an id. Ready allowances nobody touched and those of the contract have no row, and a code never changes.
+Differs from ADR-0018: a formula names an item by its `code`, not by an id (claude-orch, 2027-01-01: accepted if a code never changes and never goes to another item after a
+delete). State of that condition:
+- **Never changes: held by the database** for api and worker: `GRANT UPDATE` of `payroll_allowances` (0129) does not name `code`; unique per company (`payroll_allowances_code`).
+- **Never given to another item after a delete: NOT held.** `components::fresh_code` makes the code from the name and looks only at the items that exist. Item "A" gets the code, is
+  renamed to "B", is deleted; a new item "A" gets the same code. Guards today: an item that an employee ever had, that stands on a payslip, or that a formula in force names is not
+  deleted (triggers of 0129 and 0131, `pay_items::delete`), and the settings of a deleted item go with it. Open: `payroll_runs.item_rules` of a sent or locked run can still name the code of an item
+  deleted later, and a correction of that run would then read the new item under it. Row s3a-7.
 
 Open rows of S3a:
 
@@ -343,6 +349,7 @@ Open rows of S3a:
 | s3a-4 | claude-backend | The salary page shows the amount entered for an allowance, not what its formula gives |
 | s3a-5 | claude-backend | Effect of a switch per pay group and of the other payment ways; then they are offered |
 | s3a-6 | claude-backend | Frames and formulas of attendance items (T-0251 S5); only the helper `in_frame` exists |
+| s3a-7 | claude-orch to decide, then claude-backend | Codes that never come back, before 0131 merges: a random code for a new item of the company (as `payroll_entry_names` has), or a kept list of used codes. Ready codes are fixed in the program and cannot be deleted |
 
 ## Log
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.

@@ -432,6 +432,7 @@
     "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "The deductions entered by hand in this run alone are more than half the wage, and the system does not lower them by itself. The run cannot be sent for approval before they are split or moved to a later month, unless a court decision is recorded.",
     "DEDUCTED_DAYS_MAY_REPEAT": "Days were deducted by hand for this employee, who also has absence or unpaid leave this month. Check that the same day is not deducted twice.",
     "CUSTODY_CHARGE_WAITS": "A charge for a damaged or lost custody item is not deducted in this run: the employee was not told of it yet, or may still object. The reason stands with the carried amounts, with the last day to object once his time has started.",
+    "FORMULA_STOPPED": "The formula of an allowance could not be worked out for this employee, so it is not paid. Correct the formula or his data, then calculate again.",
     "UNPAID_DAYS_OVER_EMPLOYMENT": "The days deducted by hand, absence and unpaid leave add up to more than the days this person was employed this month. Review the days deducted by hand.",
     "ATTENDANCE_NOT_PRICED": "Some attendance changed no pay. {{items}}. Review it before approval.",
     "NO_ATTENDANCE_RECORDED": "Nobody in this run has a punch this month, so attendance was not used and nothing was deducted for it. If you have an attendance file, import it and calculate again.",
@@ -447,6 +448,7 @@
     "SALARY_HOLD_LIMITED": "The court hold asks for more than fits this month, so only what fits was held: with the other deductions it never goes past half of the wage due (Art. 93), and never past the limit of the debt kind (half for maintenance, a third for another debt). To hold more than half, record the court decision that allows it."
   },
   "warningClosed": {
+    "FORMULA_STOPPED": "The formula of an allowance could not be worked out for this employee when the run was calculated, so it was not paid.",
     "ATTENDANCE_NOT_PRICED": "Some attendance changed no pay. {{items}}.",
     "NO_ATTENDANCE_RECORDED": "Nobody in this run had a punch this month when it was calculated, so attendance was not used and nothing was deducted for it.",
     "ATTENDANCE_PARTIAL": "This run was calculated before the month ended: attendance is counted only up to the day before the calculation.",
