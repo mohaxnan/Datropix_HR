@@ -18,6 +18,7 @@ use tenancy::settings::{SheetDifferenceRecovery, SheetPolicy};
 use uuid::Uuid;
 
 use super::days::check_text;
+use super::switches::{self, SheetSwitches};
 use super::value::Effect;
 use super::write::{own_record, record};
 use super::{
@@ -59,7 +60,7 @@ struct Stored {
     entity: Uuid,
     sheet: Uuid,
     month: NaiveDate,
-    /// The policy of the confirmed sheet.
+    /// The policy of the confirmed sheet, with what his pay group stated then.
     policy: SheetPolicy,
     confirmed_at: DateTime<Utc>,
     added_to: Option<NaiveDate>,
@@ -107,7 +108,7 @@ macro_rules! select_differences {
     () => {
         "SELECT d.id, d.employee_id, d.work_date, d.cause, d.status, d.day_before, d.day_after, d.reason, \
          d.decided_by_membership_id, d.decided_at, d.created_at, s.legal_entity_id, s.id AS sheet_id, s.month, \
-         v.policy, v.confirmed_at, t.month AS added_to, \
+         v.policy, v.switches->(d.employee_id::text) AS switches, v.confirmed_at, t.month AS added_to, \
          s.current_version_id IS NOT DISTINCT FROM d.version_id AS in_force, \
          s.review_pending AND s.current_version_id IS NOT DISTINCT FROM d.version_id AS in_review \
          FROM time_sheet_differences d \
@@ -124,7 +125,10 @@ fn to_stored(row: &sqlx::postgres::PgRow) -> Result<Stored, AppError> {
     let before: Option<Value> = row.try_get("day_before").map_err(read())?;
     let after: Value = row.try_get("day_after").map_err(read())?;
     let policy: Value = row.try_get("policy").map_err(read())?;
+    let own: Option<Value> = row.try_get("switches").map_err(read())?;
+    let own: Option<SheetSwitches> = own.map(switches::read).transpose()?;
     let broken = |_: serde_json::Error| AppError::internal();
+    let policy: SheetPolicy = serde_json::from_value(policy).map_err(broken)?;
     Ok(Stored {
         id: row.try_get("id").map_err(read())?,
         employee: row.try_get("employee_id").map_err(read())?,
@@ -143,7 +147,7 @@ fn to_stored(row: &sqlx::postgres::PgRow) -> Result<Stored, AppError> {
         entity: row.try_get("legal_entity_id").map_err(read())?,
         sheet: row.try_get("sheet_id").map_err(read())?,
         month: row.try_get("month").map_err(read())?,
-        policy: serde_json::from_value(policy).map_err(broken)?,
+        policy: own.unwrap_or_default().over(policy),
         confirmed_at: row.try_get("confirmed_at").map_err(read())?,
         added_to: row.try_get("added_to").map_err(read())?,
         in_force: row.try_get("in_force").map_err(read())?,

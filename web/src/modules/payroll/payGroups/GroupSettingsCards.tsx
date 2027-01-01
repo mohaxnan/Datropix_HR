@@ -15,7 +15,7 @@ import type { Editing } from './useSavedPart';
 const linkClasses = cn('rounded-input text-foreground underline underline-offset-4 hover:no-underline', focusRingClasses);
 
 /** A row that turns something on or off: its words at the start, the switch at the end. */
-function SwitchRow({ label, hint, checked, disabled, onChange }: { label: string; hint?: string; checked: boolean; disabled: boolean; onChange: (on: boolean) => void }) {
+export function SwitchRow({ label, hint, checked, disabled, onChange }: { label: string; hint?: string; checked: boolean; disabled: boolean; onChange: (on: boolean) => void }) {
   const id = useId();
   return (
     <div className="flex items-center justify-between gap-4 max-md:min-h-11">
@@ -35,7 +35,7 @@ function SwitchRow({ label, hint, checked, disabled, onChange }: { label: string
 }
 
 /** A named choice in one line; `wrong`: why the server did not take it. */
-function ChoiceRow({ label, value, disabled, wrong, onChange, children }: { label: string; value: string; disabled: boolean; wrong?: string; onChange: (value: string) => void; children: ReactNode }) {
+export function ChoiceRow({ label, value, disabled, wrong, onChange, children }: { label: string; value: string; disabled: boolean; wrong?: string; onChange: (value: string) => void; children: ReactNode }) {
   const id = useId();
   return (
     <div className="rounded-input bg-muted px-3.5 py-2 text-sm">

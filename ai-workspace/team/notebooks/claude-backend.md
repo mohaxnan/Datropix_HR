@@ -2250,3 +2250,4 @@
   takes the words of those payslips. (4) The matrix test stops at its first wrong row: after a fix, later rows are unproven until it runs again. (5) The first loan makes its loan
   type by trigger (0130): a seed that adds one makes two.
 - 2027-01-02 T-0289 and filters of the group people (branch `task/T-0289-small-server`, on #1022, no migration): written, not compiled. An update is checked on the days it changes (`rules::changed_days`), never on the whole range of the record.
+- 2027-01-02 T-0280 S3h/S3i: what is taken from one person on the attendance sheet is `Records::policy` (company + his pay group), never `scope.policy`; a confirmed version keeps both (0140). State and next steps: `reports/daily/2027-01-02_claude-backend_T-0280-s3h-s3i.md`.

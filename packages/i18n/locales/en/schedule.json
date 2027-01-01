@@ -726,7 +726,7 @@
       "actions": "Actions"
     },
     "exempt": "Exempt from punching",
-    "exemptHelp": "Days aren't judged (no late, absent or overtime) and show \"Exempt\" on the roster and attendance.",
+    "exemptHelp": "Days aren't judged (no late, absent or overtime, except work on a public holiday when the schedule counts overtime) and show \"Exempt\" on the roster and attendance.",
     "ramadan": "Ramadan reduced hours",
     "ramadanHelp": "The pattern's Ramadan hours apply during the Ramadan dates.",
     "ramadanDates": "Ramadan dates are set in company settings.",

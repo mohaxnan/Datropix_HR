@@ -5,7 +5,8 @@ import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import type { Loan, LoanInput, LoanInstallment } from '@/modules/loans/loanTypes';
 import { MAX_INSTALLMENTS, MAX_PRINCIPAL, MIN_PRINCIPAL, NOTE_MAX, installmentPlan } from '@/modules/loans/loansModel';
 import { type FilesDb, fileCounts } from './filesHandlers';
-import { type LoanTypesMock, chosenType, createLoanTypes, loanTypeHandlers, waysOf } from './loanTypeHandlers';
+import { type LoanEntitiesMock, createLoanEntities, loanEntityHandlers } from './loanEntityHandlers';
+import { type LoanTypesMock, chosenType, createLoanTypes, loanTypeHandlers, ofEntity, waysOf } from './loanTypeHandlers';
 import type { LoanRuns } from './loanMonths';
 import { consentCheck, consentProblem, putAnswer, stops } from './loansConsent';
 import { Refusal, actOnLoan, isFree, previewLoan, record, refresh, sumOf } from './loansRules';
@@ -27,6 +28,8 @@ export interface LoansDb {
   loans: Loan[];
   /** The company's types (T-0279 S4). A loan holds the names object of its type, so a rename shows on it. */
   types: LoanTypesMock;
+  /** What the legal entities have of their own (T-0280 S4c). */
+  entities: LoanEntitiesMock;
   /** The policy key `loans.advance_enabled`. */
   advanceEnabled: boolean;
   /** The employees' change requests, newest first. */
@@ -127,6 +130,7 @@ export function createLoansDb({
     people,
     loans: [],
     types: createLoanTypes(),
+    entities: createLoanEntities(),
     advanceEnabled: true,
     changes: [],
     events: new Map(),
@@ -291,7 +295,8 @@ function typeRefusal(db: LoansDb, input: LoanInput) {
   const type = chosenType(db, input);
   if (!type) return error(400, 'VALIDATION_FAILED', [{ field: 'loan_type_id', code: 'NOT_FOUND' }]);
   if (type.kind !== input.kind) return error(400, 'VALIDATION_FAILED', [{ field: 'kind', code: 'OTHER_KIND' }]);
-  if (type.stopped_at) return error(409, 'CONFLICT', [{ field: 'loan_type_id', code: 'TYPE_STOPPED' }]);
+  const entity = db.people.employees.find(({ id }) => id === (input.employee_id ?? db.meEmployeeId))?.legal_entity_id;
+  if ((entity ? ofEntity(db, type, entity) : type).stopped_at) return error(409, 'CONFLICT', [{ field: 'loan_type_id', code: 'TYPE_STOPPED' }]);
   return type.kind === 'ADVANCE' && !db.advanceEnabled ? error(409, 'CONFLICT', [{ field: 'eligibility', code: 'ADVANCE_DISABLED' }]) : null;
 }
 
@@ -324,6 +329,7 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
   };
   return [
     ...loanTypeHandlers(db),
+    ...loanEntityHandlers(db),
     http.post('*/v1/loans/preview', async ({ request }) => {
       const input = (await request.json()) as LoanInput;
       const type = typeRefusal(db, input);

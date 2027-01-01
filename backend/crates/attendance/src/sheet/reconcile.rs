@@ -31,6 +31,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use super::days::SheetDay;
+use super::switches;
 use super::value::{Effect, with_short};
 use super::{
     SheetDayValue, SheetDifferenceCause, Stored, Version, last_day, members_of, refusal,
@@ -345,8 +346,15 @@ async fn judge(
     let ids: Vec<Uuid> = judged.people.iter().map(|p| p.id).collect();
     let known = known_days(tx, version.id, &ids, (from, to)).await?;
     let unknown = Known::default();
+    // As the month was confirmed, his pay group included (T-0280).
+    let switches = switches::kept(tx, version.id).await?.unwrap_or_default();
     let mut waiting = 0;
     for employee in ids {
+        let own = switches.get(&employee).copied().unwrap_or_default();
+        let version = &Version {
+            policy: own.over(version.policy),
+            ..*version
+        };
         for day in computed.get(&employee).into_iter().flatten() {
             let here = histories
                 .get(&employee)

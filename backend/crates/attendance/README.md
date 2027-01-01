@@ -200,6 +200,9 @@ same pattern and plan again, and a day that had no work plan, are left alone. No
   The sheet's `facts_key` covers every day value and every answer; another value gives 409 `SHEET_CHANGED`.
 - The confirmer must reach everyone of the sheet (403 `OUT_OF_REACH`); others read `facts_key` null.
 - A confirmed sheet is shown from the stored days, never computed again.
+- **Pay groups** (`sheet/switches.rs`, T-0280 S3i, migration 0140): the policy of a person is `Records::policy`, the company's with what his pay group states over it
+  (`PayrollLocks::sheet_switches`). `insert_version` keeps it in `time_sheet_versions.switches`; NULL = confirmed before 0140, judged by the company's policy alone. Never read `scope.policy` for
+  what is taken from one person.
 - Reopening: refused from the pay run state SENT on, and when a difference of the month was settled. The run row is held through
   `PayrollLocks::run_state` (`NOWAIT`; 409 `PAYROLL_BUSY`). Waiting differences become VOID: their days count in the sheet again.
 
