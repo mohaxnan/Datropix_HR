@@ -1537,10 +1537,9 @@
       "NOT_EMPLOYED": "Outside the employment",
       "NO_CONTRACT": "No contract covers the month",
       "ABSENCE": "Absence",
-      "MISSING_PUNCH": "Missing punch (not worked)",
+      "MISSING_PUNCH": "Missing punch, day not worked",
       "UNPAID_LEAVE": "Unpaid leave",
-      "SICK_LEAVE": "Sick leave",
-      "MISSING_PUNCH": "Missing punch, day not worked"
+      "SICK_LEAVE": "Sick leave"
     }
   },
   "bar": {
@@ -4590,7 +4589,8 @@
         "notHere": "The pay group in the link is not there or is no longer active. Shown now is what holds for the company.",
         "groupsLoading": "Loading the pay groups…",
         "badBase": "The change was not saved, because the stored formula of this deduction is no longer accepted. Correct it in its form, then try again.",
-        "openForm": "Open the form of “{{name}}”"
+        "openForm": "Open the form of “{{name}}”",
+        "onByCompany": "A pay group cannot turn this on by itself, because the attendance sheet counts minutes by the company's setting. If the company deducts it, \"As the company\" deducts it here too."
       }
     },
     "loans": {

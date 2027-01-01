@@ -14,7 +14,7 @@ import { SettingsCard } from '../SettingsHead';
 import { useServerSentence } from './AttendanceItemPage';
 import { AttendanceSwitchDialog } from './AttendanceSwitchDialog';
 import { type Said, SaidMessage } from './ItemsCard';
-import { useAttendanceItems, useGroupSource } from './attendanceItemChanges';
+import { useAttendanceItems, useCompanySwitches, useGroupSource } from './attendanceItemChanges';
 import { SWITCHED, type Switched, deductsOf, isSwitched, ruleKeyOf } from './attendanceRules';
 import { reaches as reachesFrom, reachesNot, switchEffects } from './attendanceEffects';
 import { mayReadSettings, useCompanySettings } from './companySettings';
@@ -193,6 +193,7 @@ function Frame({
   const sentenceOf = useServerSentence();
   const list = useAttendanceItems(group);
   const groupSource = useGroupSource(group);
+  const ofCompany = useCompanySwitches(group);
   const [asked, setAsked] = useState<AttendanceItem | null>(null);
   const attendance = sectionDef('ATTENDANCE');
   const mayChange = can(PERMISSION.payrollComponentManage);
@@ -241,6 +242,9 @@ function Frame({
     const reaches = reachesFrom(code, source);
     const name = t(`line.${code}`);
     const label = t('paySettings.items.use', { name });
+    /** A group that may not turn it on by itself can only follow the company again, and that helps only when the company takes it. */
+    const byCompany = item !== undefined && item.may_switch && !item.may_switch_on;
+    const turns = item !== undefined && (item.enabled || !byCompany || (!item.enabled_inherited && ofCompany?.(code) === true));
     return row(
       code,
       on === undefined ? 'unknown' : !on ? 'off' : source === undefined ? 'unknown' : reaches ? 'on' : 'off',
@@ -250,16 +254,20 @@ function Frame({
           <RowSwitch
             on={item.enabled}
             label={label}
-            onPress={() => {
-              onSaid(null);
-              setAsked(item);
-            }}
+            onPress={
+              turns
+                ? () => {
+                    onSaid(null);
+                    setAsked(item);
+                  }
+                : undefined
+            }
           />
         ) : isSwitched(code) && setting?.can_change && onSwitch ? (
           <RowSwitch on={on === true} label={label} onPress={() => onSwitch(code, !on)} />
         ) : null}
       </>,
-      [group !== '' && item?.enabled_inherited === false && t('paySettings.items.amount.ownSwitch'), on === true && source !== undefined && !reaches && t(reachesNot(code))],
+      [group !== '' && item?.enabled_inherited === false && t('paySettings.items.amount.ownSwitch'), byCompany && mayChange && !turns && t('paySettings.items.amount.onByCompany'), on === true && source !== undefined && !reaches && t(reachesNot(code))],
     );
   }
 
@@ -302,7 +310,7 @@ function Frame({
         <AttendanceSwitchDialog
           item={asked}
           name={t(`line.${asked.code as Switched}`)}
-          effects={switchEffects(t, { code: asked.code as Switched | 'ABSENCE', was: asked.enabled, on: !asked.enabled, group: group ? groupName : null, source })}
+          effects={switchEffects(t, { code: asked.code as Switched | 'ABSENCE', was: asked.enabled, on: !asked.enabled, group: group ? groupName : null, asCompany: !asked.enabled && !asked.may_switch_on, source })}
           formHref={attendanceItemHref(asked.code, group)}
           onClose={() => setAsked(null)}
           onGone={() => {
@@ -313,7 +321,13 @@ function Frame({
           onSaved={(item) => {
             setAsked(null);
             if (list.state.status === 'ready') list.setData({ ...list.state.data, items: list.state.data.items.map((one) => (one.code === item.code ? item : one)) });
-            onSaid({ tone: 'success', text: t(item.enabled ? 'paySettings.items.turn.onDone' : 'paySettings.items.turn.offDone', { name: t(`line.${item.code as Switched}`) }) });
+            // It follows the company again, and the company has stopped taking it meanwhile.
+            const followsOff = !item.enabled && item.enabled_inherited;
+            onSaid(
+              followsOff
+                ? { tone: 'warning', text: t('paySettings.items.turn.asCompanyOff', { group: groupName }) }
+                : { tone: 'success', text: t(item.enabled ? 'paySettings.items.turn.onDone' : 'paySettings.items.turn.offDone', { name: t(`line.${item.code as Switched}`) }) },
+            );
           }}
         />
       ) : null}

@@ -260,10 +260,10 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
         <SettingsCard id="item-amount" title={t('paySettings.items.amount.title')} about={t('paySettings.items.amount.about')}>
           <p className="text-sm font-medium">{group ? t('paySettings.items.amount.forGroup', { name: groupName }) : t('paySettings.items.amount.forCompany')}</p>
           {switches ? (
-            <Field label={t('paySettings.items.amount.take')}>
+            <Field label={t('paySettings.items.amount.take')} hint={item.may_switch_on ? undefined : t('paySettings.items.amount.onByCompany')}>
               {(control) => (
                 <Select {...control} disabled={saving} className="max-md:h-11" value={take} onChange={({ target }) => setTake(target.value as Take)}>
-                  {(['AS_COMPANY', 'ON', 'OFF'] as const).map((one) => (
+                  {(['AS_COMPANY', 'ON', 'OFF'] as const).filter((one) => one !== 'ON' || item.may_switch_on).map((one) => (
                     <option key={one} value={one}>
                       {t(`paySettings.items.amount.takes.${one}`)}
                     </option>

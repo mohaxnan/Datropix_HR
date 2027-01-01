@@ -8,7 +8,10 @@ import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { changeAttendanceItem, statedOf } from './attendanceItemChanges';
 import { Alert, useTrouble } from './itemTrouble';
 
-/** Asks before a deduction is turned on or off for one pay group, or absence for the company. What it is priced from stays. */
+/**
+ * Asks before a deduction is turned on or off for one pay group, or absence for the company. What it is priced from stays.
+ * Where a group may not turn it on by itself, "on" is to follow the company again.
+ */
 export function AttendanceSwitchDialog({ item: opened, name, effects, formHref, onClose, onSaved, onGone }: { item: AttendanceItem; name: string; effects: readonly string[]; /** The form of the deduction, where its base is written. */ formHref: string; onClose: () => void; onSaved: (item: AttendanceItem) => void; /** The pay group is not there any more. */ onGone: () => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
@@ -24,7 +27,7 @@ export function AttendanceSwitchDialog({ item: opened, name, effects, formHref, 
     trouble.clear();
     setBadBase(false);
     setSaving(true);
-    const outcome = await changeAttendanceItem(client, item, { base: statedOf(item).base, enabled: on }, doubt);
+    const outcome = await changeAttendanceItem(client, item, { base: statedOf(item).base, enabled: on && !item.may_switch_on ? null : on }, doubt);
     setSaving(false);
     setDoubt(outcome.kind === 'unknown');
     if (outcome.kind === 'saved') onSaved(outcome.item);
