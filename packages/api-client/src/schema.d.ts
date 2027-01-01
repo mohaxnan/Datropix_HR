@@ -5039,6 +5039,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/employees/{employee_id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The notes of the payroll team on this person in this run (T-0280 S5), newest first. Never on a payslip, never in a
+         *     notice, and not shown to the employee. Needs `payroll.run.read`, or a role in the run's pay group. 404 unknown run, or a
+         *     person who is not in it.
+         */
+        get: operations["listPayrollRunNotes"];
+        put?: never;
+        /**
+         * @description Adds a note. Needs `payroll.run.edit_amounts`, or a role in the run's pay group that gives it, and an open run (DRAFT or
+         *     CALCULATED, also one that was reopened): 409 `status` RUN_NOT_OPEN. 404 as the list. 400 `text` REQUIRED, TOO_LONG,
+         *     INVALID_VALUE; 409 `text` TOO_MANY (100 notes). Asks for no new calculation. Audited without the text. Deleting or
+         *     skipping the run deletes its notes.
+         */
+        post: operations["createPayrollRunNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/employees/{employee_id}/notes/{note_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Deletes a note for good. Rights, 404 and errors as changing it. Audited without the text. */
+        delete: operations["deletePayrollRunNote"];
+        options?: never;
+        head?: never;
+        /**
+         * @description Changes the text, also of a note somebody else wrote: `updated_by` says who did. Rights, 404 and errors as adding; 404
+         *     also for an unknown note; 409 `expected_version` STALE_VERSION. Audited without the text.
+         */
+        patch: operations["updatePayrollRunNote"];
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/entries": {
         parameters: {
             query?: never;
@@ -20708,6 +20756,47 @@ export interface components {
             /** @description `YYYY-MM`. */
             month: string;
         };
+        /** @description A note of the payroll team. The employee never sees it. */
+        PayrollRunNote: {
+            created_at: components["schemas"]["Timestamp"];
+            created_by: components["schemas"]["EmployeeRef"] | null;
+            /** Format: uuid */
+            id: string;
+            /** @description The caller may change and delete it now. */
+            may_change: boolean;
+            text: string;
+            updated_at: components["schemas"]["Timestamp"] | null;
+            updated_by: components["schemas"]["EmployeeRef"] | null;
+            /**
+             * Format: int32
+             * @description Sent back as `expected_version`.
+             */
+            version: number;
+        };
+        PayrollRunNoteInput: {
+            /** @description 1–2,000 characters, line breaks allowed. */
+            text: string;
+        };
+        /** @description The notes on one person in one run. */
+        PayrollRunNoteList: {
+            /** Format: uuid */
+            employee_id: string;
+            /** @description Newest first. */
+            items: components["schemas"]["PayrollRunNote"][];
+            /** @description The run is open and the caller may write notes in it. */
+            may_add: boolean;
+            /** Format: uuid */
+            run_id: string;
+        };
+        PayrollRunNotePatch: {
+            /**
+             * Format: int32
+             * @description The `version` that was read.
+             */
+            expected_version: number;
+            /** @description 1–2,000 characters, line breaks allowed. */
+            text: string;
+        };
         PayrollRunPage: {
             items: components["schemas"]["PayrollRun"][];
             page: components["schemas"]["PageInfo"];
@@ -21220,6 +21309,12 @@ export interface components {
          *     by `employee_id`.
          */
         PayslipEmployee: {
+            /**
+             * @description Only in the payslips of a run, only when asked for (`with_bank`), and only for a reader with company-wide
+             *     `people.employee.read`; left out for everybody else. Null: cash, a payroll card, a foreign account, no account, or a
+             *     bank that is not known from the number. The number is not sent, so the read is not recorded.
+             */
+            bank?: components["schemas"]["PayslipEmployeeBank"] | null;
             /** @description His business unit (T-0278 S10); null when none is set. */
             business_unit_name_ar?: string | null;
             business_unit_name_en?: string | null;
@@ -21253,17 +21348,40 @@ export interface components {
             /** @description The job title; null when none is set. */
             job_title_ar: string | null;
             job_title_en: string | null;
+            /**
+             * Format: uuid
+             * @description The job title; two of them may have one name.
+             */
+            job_title_id?: string | null;
             /** @description ISO 3166-1 alpha-3 (card T-0201). */
             nationality: string;
+            /**
+             * Format: uuid
+             * @description The department, for `department_id` of getPayrollRunSummary (T-0280 S5). Always sent, as the two below.
+             */
+            org_unit_id?: string | null;
             /** @description The department (org unit); null when none is set. */
             org_unit_name_ar: string | null;
             org_unit_name_en: string | null;
             /** @description Never with a bank number. */
             payment_method: components["schemas"]["PaymentMethod"];
             salary_destination?: components["schemas"]["PaymentDestination"];
+            /**
+             * Format: uuid
+             * @description The work location.
+             */
+            work_location_id?: string | null;
             /** @description His work location; null when none is set. */
             work_location_name_ar?: string | null;
             work_location_name_en?: string | null;
+        };
+        /** @description The bank of an account at a bank in the Kingdom, without the number. */
+        PayslipEmployeeBank: {
+            /** @description The two digits of the bank in its account numbers; one value for a bank that has two. */
+            code: string;
+            /** @description Null when only its English name is confirmed. */
+            name_ar: string | null;
+            name_en: string;
         };
         /** @description Where a salary goes and the identity number, masked: `*` for every character but the last 4. Never a whole number. */
         PayslipEmployeeIdentity: {
@@ -23912,6 +24030,11 @@ export interface components {
             employee_id: string;
             /** @description Why the run does not pay him (T-0278), as in listPayrollRunExclusions; null for somebody it pays. Always sent. */
             left_out?: components["schemas"]["PayrollExclusionReason"] | null;
+            /**
+             * Format: int64
+             * @description The notes of the payroll team on him in this run (T-0280 S5). Always sent.
+             */
+            note_count?: number;
             totals: components["schemas"]["RunGroupTotals"];
         };
         /** @enum {string} */
@@ -39940,6 +40063,145 @@ export interface operations {
             };
         };
     };
+    listPayrollRunNotes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description His notes in this run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollRunNoteList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPayrollRunNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollRunNoteInput"];
+            };
+        };
+        responses: {
+            /** @description The new note. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollRunNote"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deletePayrollRunNote: {
+        parameters: {
+            query: {
+                /** @description The `version` that was read. */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                employee_id: string;
+                note_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updatePayrollRunNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                note_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollRunNotePatch"];
+            };
+        };
+        responses: {
+            /** @description The note after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollRunNote"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listPayrollEntries: {
         parameters: {
             query?: never;
@@ -40630,6 +40892,8 @@ export interface operations {
                 employee_id?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
+                /** @description true: also `bank` of each person, for a reader who may see it. No number is sent. */
+                with_bank?: boolean;
                 /** @description true: also `identity` of each person, masked, for a reader who may see it. Such a read is recorded in the audit log. */
                 with_identity?: boolean;
             };
@@ -41181,7 +41445,20 @@ export interface operations {
     };
     getPayrollRunSummary: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only these people (T-0280 S5): ids of departments, comma-separated, at most 100; NONE = nobody set one. The filters below all have to hold, each for one of its values. */
+                department_id?: string;
+                /** @description FULL_TIME or PART_TIME, comma-separated, as `employment_kind` of the payslips; without a contract he is in none. */
+                employment_kind?: string;
+                /** @description Ids of job titles, as `department_id`. */
+                job_title_id?: string;
+                /** @description Ids of work locations, as `department_id`. */
+                location_id?: string;
+                /** @description ISO 3166-1 alpha-3, comma-separated. */
+                nationality?: string;
+                /** @description BANK_TRANSFER, NO_BANK_ACCOUNT or CASH, comma-separated; CASH = it is paid in cash, NO_BANK_ACCOUNT = the others without an account. */
+                payment?: string;
+            };
             header?: never;
             path: {
                 run_id: string;
@@ -41190,7 +41467,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The summary of a calculated run, read from its stored payslips (T-0244): the totals by group, one line per item, the people and net per payment method, the people in and left out, and the latest LOCKED run of the same legal entity before this month with the change. Integer halalas. Needs payroll.run.read, or to be a party to the run's approval request (its requester, whoever acted on it, whoever it waits for now): then `breakdown_withheld` is true and only the totals and counts are sent (`by_item` and `by_payment_method` empty, `previous` and `change` null). 403 otherwise; 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run. */
+            /** @description The summary of a calculated run, read from its stored payslips (T-0244): the totals by group, one line per item, the people and net per payment method, the people in and left out, and the latest LOCKED run of the same legal entity before this month with the change. Integer halalas. Needs payroll.run.read, or to be a party to the run's approval request (its requester, whoever acted on it, whoever it waits for now): then `breakdown_withheld` is true and only the totals and counts are sent (`by_item` and `by_payment_method` empty, `previous` and `change` null). 403 otherwise; 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run. With a filter (T-0280 S5) every figure is of the people it finds, by their record today as in listPayslips, in this run and in `previous`: the sums are added here, `counts.included` is how many they are, and the totals are no longer the run's. 400 on the name of a filter INVALID_VALUE or TOO_MANY. A party without payroll.run.read may not filter: 403. */
             200: {
                 headers: {
                     [name: string]: unknown;
