@@ -171,7 +171,9 @@
     "notInRequest": "The run was opened for changes after this request, so anything the request itself doesn't hold is not shown here. Open the run to see its current figures.",
     "returned": "The run itself is corrected, then sent for approval as a new request. This request is not sent again; its history is kept.",
     "earlierPeople": "Also paid: employees with an unpaid earlier salary",
-    "earlierTotal": "Their total, not part of the net"
+    "earlierTotal": "Their total, not part of the net",
+    "outsidePeople": "Employees with additions to pay by hand outside the run",
+    "outsideTotal": "Total outside the run, not part of the net"
   },
   "totals": {
     "label": "Run totals",

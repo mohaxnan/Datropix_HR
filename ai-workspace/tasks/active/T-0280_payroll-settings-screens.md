@@ -492,6 +492,7 @@ restore drill, and q1014-10 with the state after the merges. No real server; the
 - Where an addition is entered (run page, one or many people, a cell, the file of the employee) the way is asked only when the item has both, the default first. One way outside is said, not asked. A way the item lost meanwhile is refused at the choice, and the ways are read again. An entry keeps its way, also when the item lost it, and can be moved while the run is open.
 - The Excel file of entries has no column for it: each row says the way it takes, and the sum says how much of it is outside.
 - What is outside the run: a column of its own in the table (also in the file of the table), a line beside the figures of the run and of the report, a part under the net in the drawers and on the payslip page (not on paper, as the server's PDF), a mark in every list of entries, and in the history. It is in no other figure, and nothing says that it was paid.
+- Who approves the run sees it in the request itself (facts `outside_run_people`, `outside_run_total`), with or without the right to open the run; on the run page the sum also stays when the amounts of the table cannot be read (q1017-5).
 - The drawer of an item leaves out what is outside, and says when the person has the same item outside too.
 - Nothing is said of insurance or end of service.
 

@@ -563,6 +563,7 @@ export function linkPayrollApprovals(db: PayrollDb, approvals: ApprovalsDb): voi
 export function sendRun(db: PayrollDb, run: PayrollRun, requester?: string): void {
   const approvals = db.approvals;
   const entity = MOCK_LEGAL_ENTITIES.find((candidate) => candidate.id === run.legal_entity_id)!;
+  const outside = (db.payslips.get(run.id) ?? []).map(outsideOf).filter((amount) => amount > 0);
   const request = approvals
     ? submitMockRequest(
         approvals,
@@ -578,6 +579,7 @@ export function sendRun(db: PayrollDb, run: PayrollRun, requester?: string): voi
             gross_total: run.gross_total,
             deduction_total: run.deduction_total,
             net_total: run.net_total,
+            ...(outside.length > 0 ? { outside_run_people: outside.length, outside_run_total: outside.reduce((sum, amount) => sum + amount, 0) } : {}),
           }),
         },
         approvals.now().toISOString(),

@@ -8,9 +8,11 @@ import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import type { ApprovalRequest } from '@/modules/approvals/approvalsTypes';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
 import { fileColumns } from './amountParts';
+import { PayrollApprovalDetails } from './PayrollApprovalDetails';
 import { PayTab } from './PayTab';
 import { PayrollRunPage } from './PayrollRunPage';
 import { PayslipPage } from './PayslipPage';
@@ -200,8 +202,8 @@ describe('the way in the form of an entry', () => {
 });
 
 describe('what is paid outside, beside the run', () => {
-  async function calculated() {
-    const api = setup();
+  async function calculated(extra: RequestHandler[] = []) {
+    const api = setup(extra);
     await api.calculate();
     const before = api.slip().net_amount;
     await api.ways({ payment_way: 'BOTH' });
@@ -222,6 +224,28 @@ describe('what is paid outside, beside the run', () => {
     expect(apart).toHaveTextContent(/يُصرف يدويًا خارج المسير، وليس ضمن هذه الأرقام:\s*مكافأة 500\.00/);
     await user.click(cell);
     expect(within(await screen.findByRole('dialog')).getByText('خارج المسير')).toBeInTheDocument();
+  });
+
+  it('the sum stays on the run page when the amounts of the table cannot be read', async () => {
+    const api = await calculated([http.get('*/v1/payroll/runs/:id/columns', () => HttpResponse.json({ error: { code: 'INTERNAL', message: '' } }, { status: 500 }))]);
+    api.show();
+    await waitFor(() => expect(document.querySelector('[data-outside-apart]')).toHaveTextContent(/500\.00/));
+  });
+
+  it('whoever approves the run sees it in the request, with or without the right to open the run', async () => {
+    const api = await calculated();
+    const { month, employee_count, net_total } = api.run;
+    const request = { id: 'q', entity_ref: api.run.id, request_type_code: 'payroll_run', status: 'PENDING', facts: { month, employee_count, net_total, outside_run_people: 1, outside_run_total: 50_000 } } as unknown as ApprovalRequest;
+    for (const permissions of [HR, grantedPermissions([])]) {
+      const { unmount } = renderScreen(<PayrollApprovalDetails request={request} />, { client: api.client, permissions });
+      expect((await screen.findByText('مجموع الإضافات خارج المسير، وليس ضمن الصافي')).nextElementSibling).toHaveTextContent(/500\.00/);
+      expect(screen.getByText('لهم إضافات تُصرف يدويًا خارج المسير').nextElementSibling).toHaveTextContent('1');
+      unmount();
+    }
+    const none = renderScreen(<PayrollApprovalDetails request={{ ...request, facts: { month, employee_count, net_total } } as unknown as ApprovalRequest} />, { client: api.client, permissions: HR });
+    await screen.findByText('صافي الرواتب');
+    expect(screen.queryByText(/خارج المسير/)).toBeNull();
+    none.unmount();
   });
 
   it('no column and no line in a run without any', async () => {
