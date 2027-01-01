@@ -797,6 +797,14 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  INSERT INTO payroll_calculation_settings (tenant_id, pay_group_id, day_basis) \
                  SELECT g.tenant_id, g.id, 'DAYS_30' FROM g",
     },
+    // T-0280 S3a (0131): how a new pay group works out an allowance (the company row is the seeded one).
+    TenantTable {
+        name: "payroll_item_settings",
+        insert: "WITH g AS (INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) \
+                 SELECT $1, id, 'qa item ' || $2::text FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO payroll_item_settings (tenant_id, pay_group_id, item_kind, item_code, calculation) \
+                 SELECT g.tenant_id, g.id, 'ALLOWANCE', 'TRANSPORT', 'FIXED_AMOUNT' FROM g",
+    },
     TenantTable {
         name: "payroll_salary_holds",
         insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
@@ -1683,6 +1691,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, $3, 'RUN_VIEWER', $3 FROM payroll_pay_groups WHERE tenant_id = $1 AND is_default LIMIT 1",
         // T-0251 S1: the company states its payroll day basis (the built-in value).
         "INSERT INTO payroll_calculation_settings (tenant_id, day_basis) VALUES ($1, 'DAYS_30')",
+        // T-0280 S3a: the company states how it works out an allowance (the built-in way).
+        "INSERT INTO payroll_item_settings (tenant_id, item_kind, item_code, calculation) \
+         VALUES ($1, 'ALLOWANCE', 'TRANSPORT', 'FIXED_AMOUNT')",
         // T-0244 S5 safeguards: a penalty the skipped month gave back.
         "INSERT INTO payroll_skip_items (tenant_id, run_id, skipped_at, kind, item_id, employee_id, amount) \
          SELECT $1, r.id, now(), 'PENALTY', gen_random_uuid(), e.id, 100 FROM payroll_runs r, employees e \
