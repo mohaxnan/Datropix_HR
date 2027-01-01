@@ -1484,6 +1484,7 @@ async fn the_schedule_of_a_confirmed_day_does_not_change() {
             &EmployeeRuleInput {
                 employee_id: w.unit_employee,
                 punch_exempt: true,
+                deduction_exempt: false,
                 ramadan_reduced: false,
                 effective_from: civil(from),
                 effective_to: Some(civil(to)),

@@ -70,11 +70,17 @@ T-0144, T-0280, T-0289 (ending an exemption)
 ## Hand-off (always current)
 Server part, draft PR on `task/T-0284-exempt-deductions-server`, based on 66bf4050d (#1021), with the `attendance/src` part of T-0289 (#1027) taken over unchanged.
 
-- Done: contract and generated client; migration 0143; the code of attendance, payroll, reports and api. Not compiled yet.
-- Next: tests, permission matrix, isolation registry, READMEs, AREA.md row, then the first build (slot from claude-orch).
+- Done: contract and generated client; migration 0143 and its row; attendance, payroll, reports, api; tests (`attendance/tests/employee_rules_db.rs`, two
+  tests and one addition in `payroll/tests/sheet_pay_db.rs`, matrix rows); READMEs. Nothing is compiled or run yet.
+- Next: first build and tests (slot from claude-orch), contract check, web typecheck, then review.
+- When #1027 lands first: its tests of T-0289 need `deduction_exempt: false` in their rules; `attendance/src` is the same on both sides.
 
 Decided while writing the contract:
 - Ending several at once is its own call, `POST /v1/time/employee-rules/end` `{ rule_ids[1..200], effective_to }`; it never makes a rule longer.
 - The run says it in `attendance.exempt` of the payslip: days, absence, minutes and missing punches that cost nothing.
 - On an open sheet the absence and the missing punch of an exempt day are settled: nobody is asked about them and they do not hold the confirmation.
 - Discipline: no code reads attendance today to propose a penalty, so nothing is to be switched off there.
+- A change of any special case marks the calculated runs of its days, also the two kinds of today: until now nothing told HR that such a run was old.
+- A sent run that takes attendance live (no sheet) is stopped at the lock with `INPUTS_CHANGED`, as after every other change of attendance. Only a confirmed
+  sheet keeps its month.
+- The settlement of a leaver reads no attendance today; his last month is paid by the run.

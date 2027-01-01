@@ -1166,6 +1166,7 @@ async fn a_team_manager_sees_only_his_team_and_exempt_days_are_not_judged() {
         &EmployeeRuleInput {
             employee_id: w.other_employee,
             punch_exempt: true,
+            deduction_exempt: false,
             ramadan_reduced: false,
             effective_from: civil(2026, 12, 7),
             effective_to: None,
@@ -1180,7 +1181,13 @@ async fn a_team_manager_sees_only_his_team_and_exempt_days_are_not_judged() {
     assert_eq!(exempt.exempt, Some(true));
     assert_eq!(exempt.late_minutes, 0);
     // hr_officer may not manage exemptions.
-    let denied = attendance::rules::list(&w.module, &caller(&w.officer), None).await;
+    let denied = attendance::rules::list(
+        &w.module,
+        &caller(&w.officer),
+        &attendance::rules::RuleFilter::default(),
+        None,
+    )
+    .await;
     assert!(denied.is_ok(), "reading is time.attendance.read");
     let denied = attendance::rules::create(
         &w.module,
@@ -1189,6 +1196,7 @@ async fn a_team_manager_sees_only_his_team_and_exempt_days_are_not_judged() {
         &EmployeeRuleInput {
             employee_id: w.staff_employee,
             punch_exempt: true,
+            deduction_exempt: false,
             ramadan_reduced: false,
             effective_from: civil(2027, 1, 1),
             effective_to: None,

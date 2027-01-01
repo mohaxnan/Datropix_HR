@@ -16,6 +16,7 @@ use attendance::Attendance;
 use attendance::compute::{OpenMode, OvertimeMode, PatternKind, PunchDirection, local_instant};
 use attendance::patterns::WorkPatternInput;
 use attendance::punches::PunchInput;
+use attendance::rules::{EmployeeRule, EmployeeRuleDetails, EmployeeRuleInput, RuleReason};
 use attendance::sheet::{
     self, DifferenceFilter, FactDays, ItemFilter, SheetConfirmInput, SheetDecisionCode,
     SheetDecisionInput, SheetDecisionsInput, SheetDifference, SheetDifferenceAction,
@@ -1565,7 +1566,8 @@ async fn a_week_with_leave_or_before_he_joined_is_never_short() {
     let odd = [(5, None, None), (12, None, None)];
     let on_leave = employee(&mut tx, w.entity, "E6", &odd).await;
     let joined = employee(&mut tx, w.entity, "E7", &[]).await;
-    for id in [on_leave, joined] {
+    let exempt_in_part = employee(&mut tx, w.entity, "E8", &odd).await;
+    for id in [on_leave, joined, exempt_in_part] {
         sqlx::query(
             "INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from) \
              VALUES ($1, $2, $3, DATE '2026-01-01')",
@@ -1585,6 +1587,8 @@ async fn a_week_with_leave_or_before_he_joined_is_never_short() {
         .unwrap();
     tx.commit().await.unwrap();
     approved_leave(&w, on_leave, "annual", nov(5), nov(5)).await;
+    // T-0284: exempt from Wednesday of the second week on. Its minutes belong to all of its days, so they are not taken.
+    exempt(&w, exempt_in_part, false, (11, 30)).await.unwrap();
 
     confirm(&w).await;
     let run = run_of(&w, MONTH).await;
@@ -1594,6 +1598,233 @@ async fn a_week_with_leave_or_before_he_joined_is_never_short() {
     assert_eq!(line(&slip, "ABSENCE"), None);
     let slip = payslip(&w, run, joined).await;
     assert_eq!(line(&slip, "SHORT_HOURS"), None);
+    // The first week only, which was not exempt.
+    let slip = payslip(&w, run, exempt_in_part).await;
+    assert_eq!(line(&slip, "SHORT_HOURS"), Some((Some(240), 10_000)));
+    w.db.drop_database().await;
+}
+
+// --- T-0284: exempt from attendance deductions alone ---------------------------------------------------
+
+/// Exempts `employee` on these days of November: from punching (`punch`), else from attendance deductions alone.
+async fn exempt(
+    w: &World,
+    employee: Uuid,
+    punch: bool,
+    (first, last): (u32, u32),
+) -> Result<EmployeeRule, AppError> {
+    let input = EmployeeRuleInput {
+        employee_id: employee,
+        punch_exempt: punch,
+        deduction_exempt: !punch,
+        ramadan_reduced: false,
+        effective_from: CivilDate::from_naive(nov(first)),
+        effective_to: Some(CivilDate::from_naive(nov(last))),
+        reason_code: RuleReason::Field,
+        reason_text: None,
+    };
+    attendance::rules::create(&w.time, &caller(&w.owner), &meta(), &input).await
+}
+
+/// 40 minutes late and an hour early out on Tue 3, absent on Sun 8, no check-out on Mon 9, two hours after the shift on Thu 12.
+const EVERYTHING: [Odd; 4] = [
+    (3, Some((8, 40)), Some((16, 0))),
+    (8, None, None),
+    (9, Some((8, 0)), None),
+    (12, Some((8, 0)), Some((19, 0))),
+];
+
+/// What attendance moved on a payslip, by the code of the line.
+fn moved(slip: &Payslip) -> Vec<(&str, i64)> {
+    let mut lines: Vec<(&str, i64)> = [
+        "ABSENCE",
+        "EARLY_LEAVE",
+        "LATE",
+        "MISSING_PUNCH",
+        "OVERTIME",
+        "SHORT_HOURS",
+    ]
+    .into_iter()
+    .filter_map(|code| Some((code, line(slip, code)?.1)))
+    .collect();
+    lines.sort_unstable();
+    lines
+}
+
+#[tokio::test]
+async fn an_exempt_day_keeps_its_result_and_costs_nothing() {
+    let w = world().await;
+    let owner = caller(&w.owner);
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    set(&mut tx, "payroll.missing_punch_deduction", "DAY_RATE").await;
+    let he = employee(&mut tx, w.entity, "E6", &EVERYTHING).await;
+    tx.commit().await.unwrap();
+    let filter = ItemFilter {
+        employee_id: Some(he),
+        item_type: Some(SheetItemType::MissingPunch),
+        ..ItemFilter::default()
+    };
+    let page = PageRequest::new(None, None).unwrap();
+    let items = sheet::items(&w.time, &owner, w.entity, MONTH, &filter, &page)
+        .await
+        .unwrap()
+        .items;
+    let input = SheetDecisionsInput {
+        decisions: vec![SheetDecisionInput {
+            employee_id: he,
+            work_date: items[0].work_date,
+            decision: SheetDecisionCode::NotWorked,
+            accepted_minutes: None,
+            reason: Some(REASON.to_owned()),
+            facts_key: items[0].facts_key.clone(),
+        }],
+    };
+    sheet::decide(&w.time, &owner, &meta(), w.entity, MONTH, &input)
+        .await
+        .unwrap();
+    confirm(&w).await;
+    let run = run_of(&w, MONTH).await;
+    let read = async || payroll::runs::get(&w.module, &owner, run).await.unwrap();
+    let reopen = async || {
+        let input = SheetReopenInput {
+            reason: REASON.into(),
+        };
+        sheet::reopen(&w.time, &owner, &meta(), w.entity, MONTH, &input)
+            .await
+            .unwrap();
+    };
+    let paid = async || {
+        confirm(&w).await;
+        calculate(&w, run).await;
+        payslip(&w, run, he).await
+    };
+    let take_back = async |rule: EmployeeRule| {
+        reopen().await;
+        attendance::rules::delete(&w.time, &owner, &meta(), rule.id)
+            .await
+            .unwrap();
+    };
+
+    // Not exempt: all five.
+    let all = payslip(&w, run, he).await;
+    let everything = [
+        ("ABSENCE", 20_000),
+        ("EARLY_LEAVE", 2_500),
+        ("LATE", 1_667),
+        ("MISSING_PUNCH", 20_000),
+        ("OVERTIME", 7_083),
+    ];
+    assert_eq!(moved(&all), everything);
+    assert_eq!(all.facts.attendance.as_ref().unwrap().exempt, None);
+
+    // A confirmed month keeps what it had.
+    let error = exempt(&w, he, false, (1, 30)).await.unwrap_err();
+    assert_eq!(refusal(&error), [("from", "SHEET_CONFIRMED")]);
+    assert!(!read().await.needs_recalculation);
+    reopen().await;
+    let rule = exempt(&w, he, false, (1, 30)).await.unwrap();
+    assert!(read().await.needs_recalculation, "it was calculated before");
+
+    // The sheet asks nobody about the absence and says why.
+    let absence = ItemFilter {
+        employee_id: Some(he),
+        item_type: Some(SheetItemType::Absence),
+        state: Some(SheetItemState::Decided),
+        ..ItemFilter::default()
+    };
+    let items = sheet::items(&w.time, &owner, w.entity, MONTH, &absence, &page)
+        .await
+        .unwrap()
+        .items;
+    assert!(items[0].deduction_exempt && !items[0].must_decide);
+
+    // Exempt: only the overtime, as somebody who had nothing but the overtime.
+    let only_overtime = paid().await;
+    assert_eq!(moved(&only_overtime), [("OVERTIME", 7_083)]);
+    let extra = payslip(&w, run, w.extra).await;
+    assert_eq!(only_overtime.net_amount, extra.net_amount);
+    assert!(only_overtime.warnings.is_empty());
+    let facts = &only_overtime.facts;
+    assert_eq!((facts.absent_days, facts.late_minutes), (0, 0));
+    let found = facts.attendance.as_ref().unwrap().exempt.unwrap();
+    assert_eq!((found.days, found.absent_x100), (3, 100));
+    assert_eq!((found.late_minutes, found.early_leave_minutes), (40, 60));
+    assert_eq!(found.missing_punch_days, 1);
+
+    // Exempt from punching, as before: no overtime either.
+    take_back(rule).await;
+    let rule = exempt(&w, he, true, (1, 30)).await.unwrap();
+    let nothing = paid().await;
+    assert_eq!(moved(&nothing), []);
+    assert_eq!(nothing.facts.attendance.as_ref().unwrap().exempt, None);
+
+    // Until Sun 8: the missing check-out of Mon 9 is taken again. From Mon 9 on: what was before it is.
+    take_back(rule).await;
+    let rule = exempt(&w, he, false, (1, 8)).await.unwrap();
+    let slip = paid().await;
+    assert_eq!(
+        moved(&slip),
+        [("MISSING_PUNCH", 20_000), ("OVERTIME", 7_083)]
+    );
+    take_back(rule).await;
+    let rule = exempt(&w, he, false, (9, 30)).await.unwrap();
+    let slip = paid().await;
+    let before = [
+        ("ABSENCE", 20_000),
+        ("EARLY_LEAVE", 2_500),
+        ("LATE", 1_667),
+        ("OVERTIME", 7_083),
+    ];
+    assert_eq!(moved(&slip), before);
+    take_back(rule).await;
+    assert_eq!(moved(&paid().await), everything);
+    w.db.drop_database().await;
+}
+
+/// The same days without a sheet, and a leave without pay, which is no deduction of attendance.
+#[tokio::test]
+async fn live_attendance_of_an_exempt_employee_costs_nothing() {
+    let w = world().await;
+    source(&w, "LIVE").await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let he = employee(&mut tx, w.entity, "E6", &EVERYTHING).await;
+    tx.commit().await.unwrap();
+    let run = run_of(&w, MONTH).await;
+    let before = payslip(&w, run, he).await;
+    assert_eq!(moved(&before), [("ABSENCE", 20_000), ("LATE", 1_667)]);
+    let rule = exempt(&w, he, false, (1, 30)).await.unwrap();
+    let marked = payroll::runs::get(&w.module, &caller(&w.owner), run)
+        .await
+        .unwrap();
+    assert!(marked.needs_recalculation);
+    calculate(&w, run).await;
+    let slip = payslip(&w, run, he).await;
+    assert_eq!(moved(&slip), []);
+    let attendance = slip.facts.attendance.as_ref().unwrap();
+    let found = attendance.exempt.unwrap();
+    assert_eq!((found.absent_x100, found.late_minutes), (100, 40));
+    assert_eq!(found.missing_punch_days, 1);
+    // Entered by hand here, exempt or not.
+    assert_eq!(attendance.overtime_waiting_minutes, 120);
+
+    // Ending it marks the run again; the days before the end stay exempt.
+    let until = EmployeeRuleDetails {
+        punch_exempt: false,
+        deduction_exempt: true,
+        ramadan_reduced: false,
+        effective_from: rule.effective_from,
+        effective_to: Some(CivilDate::from_naive(nov(5))),
+        reason_code: RuleReason::Field,
+        reason_text: None,
+    };
+    attendance::rules::update(&w.time, &caller(&w.owner), &meta(), rule.id, &until)
+        .await
+        .unwrap();
+    approved_leave(&w, he, "unpaid", nov(3), nov(3)).await;
+    calculate(&w, run).await;
+    let slip = payslip(&w, run, he).await;
+    assert_eq!(moved(&slip), [("ABSENCE", 20_000)]);
+    assert_eq!(line(&slip, "UNPAID_LEAVE"), Some((Some(1), 20_000)));
     w.db.drop_database().await;
 }
 
