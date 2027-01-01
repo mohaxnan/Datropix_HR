@@ -1,6 +1,6 @@
 //! What a day or an hour taken off is priced from, chosen per item (T-0280 S3d, ADR-0018 amendment 1, rows 4, 7 and 10).
 //!
-//! Absence, unpaid leave, sick days below full pay, lateness, early leave and short hours are each worked out by a formula of
+//! Absence, unpaid leave, sick days below full pay, lateness, early leave, short hours and the day of a missing punch are each worked out by a formula of
 //! two parts: the FRAME, which says how a monthly amount becomes days or hours and belongs to the program ([`whole`]), and the
 //! BASE inside it, which the company or one pay group chooses: the full wage, the basic salary, or allowances by name. The whole
 //! formula is stored and shown.
@@ -28,15 +28,18 @@ use crate::item_rules::{LineFormula, LineFormulaValue};
 pub const ABSENCE: &str = "ABSENCE";
 pub const UNPAID_LEAVE: &str = "UNPAID_LEAVE";
 pub const LATE: &str = "LATE";
+/// A day with a missing punch that somebody settled as not worked.
+pub const MISSING_PUNCH: &str = "MISSING_PUNCH";
 
 /// The items that have a base, in the order they are shown.
-pub const BASE_ITEMS: [&str; 6] = [
+pub const BASE_ITEMS: [&str; 7] = [
     UNPAID_LEAVE,
     SICK_LEAVE_REDUCED,
     ABSENCE,
     LATE,
     EARLY_LEAVE,
     SHORT_HOURS,
+    MISSING_PUNCH,
 ];
 
 /// What one person's day or hour of an item is priced from.
@@ -62,7 +65,7 @@ fn frame(code: &str) -> Option<Vec<Option<Part>>> {
     let (by, times) = (op(Operator::DividedBy), op(Operator::Times));
     let days = var(Variable::DaysInMonth);
     Some(match code {
-        ABSENCE | UNPAID_LEAVE => {
+        ABSENCE | UNPAID_LEAVE | MISSING_PUNCH => {
             vec![open, None, by, days, close, times, var(Variable::Days)]
         }
         SICK_LEAVE_REDUCED => vec![

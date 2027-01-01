@@ -1,10 +1,10 @@
-//! Whether a deduction of attendance is taken at all (T-0280 S3d step 2, T-0251 S2): absence, lateness, early leave and short
-//! hours, for the company or one pay group.
+//! Whether a deduction of attendance is taken at all (T-0280 S3d step 2, T-0251 S2): absence, lateness, early leave, short
+//! hours and a missing punch, for the company or one pay group.
 //!
 //! Off: what attendance found stays on the sheet and on the payslip, and no line takes it. Unpaid leave and sick days below full
 //! pay have no switch.
 //!
-//! **Where the company's switch is.** Of the minutes it is the company setting the attendance sheet is confirmed with
+//! **Where the company's switch is.** Of the minutes and of a missing punch it is the company setting the attendance sheet is confirmed with
 //! ([`setting_key`]), so a confirmed month keeps it. Of absence it is the company's row in `payroll_item_settings`, on without
 //! one. A pay group states its own there and wins, also over a sheet that is confirmed: the sheet does not know pay groups.
 //!
@@ -16,12 +16,13 @@ use std::collections::BTreeMap;
 use db::TenantTx;
 use kernel::AppError;
 use tenancy::settings::{
-    EARLY_LEAVE_DEDUCTION, LATE_DEDUCTION, SHORT_HOURS_DEDUCTION, SheetDeductionRule, SheetPolicy,
+    EARLY_LEAVE_DEDUCTION, LATE_DEDUCTION, MISSING_PUNCH_DEDUCTION, SHORT_HOURS_DEDUCTION,
+    SheetDeductionRule, SheetPolicy,
 };
 use uuid::Uuid;
 
 use crate::calc::{EARLY_LEAVE, SHORT_HOURS};
-use crate::item_base::{ABSENCE, LATE};
+use crate::item_base::{ABSENCE, LATE, MISSING_PUNCH};
 use crate::pay_items::PayItemKind;
 use crate::query_failed;
 
@@ -35,6 +36,7 @@ pub(crate) fn setting_key(code: &str) -> Option<&'static str> {
         LATE => Some(LATE_DEDUCTION),
         EARLY_LEAVE => Some(EARLY_LEAVE_DEDUCTION),
         SHORT_HOURS => Some(SHORT_HOURS_DEDUCTION),
+        MISSING_PUNCH => Some(MISSING_PUNCH_DEDUCTION),
         _ => None,
     }
 }
@@ -48,7 +50,17 @@ pub(crate) fn rule_in<'a>(
         LATE => Some(&mut policy.late_deduction),
         EARLY_LEAVE => Some(&mut policy.early_leave_deduction),
         SHORT_HOURS => Some(&mut policy.short_hours_deduction),
+        MISSING_PUNCH => Some(&mut policy.missing_punch_deduction),
         _ => None,
+    }
+}
+
+/// The rule that takes `code`: a missing punch costs a day, the others their minutes.
+pub(crate) fn taking(code: &str) -> SheetDeductionRule {
+    if code == MISSING_PUNCH {
+        SheetDeductionRule::DayRate
+    } else {
+        SheetDeductionRule::MinuteRate
     }
 }
 
@@ -58,7 +70,7 @@ impl Switches {
         for (code, on) in &self.0 {
             if let Some(rule) = rule_in(&mut policy, code) {
                 *rule = if *on {
-                    SheetDeductionRule::MinuteRate
+                    taking(code)
                 } else {
                     SheetDeductionRule::None
                 };
@@ -142,6 +154,9 @@ mod tests {
             policy(Unset),
             "nothing stated"
         );
+        let punch = Switches(BTreeMap::from([(MISSING_PUNCH.to_owned(), true)]));
+        let taken = punch.over(policy(Unset)).missing_punch_deduction;
+        assert_eq!(taken, SheetDeductionRule::DayRate, "a day, not its minutes");
         assert!(stated.absence() && Switches::default().absence());
         let off = Switches(BTreeMap::from([(ABSENCE.to_owned(), false)]));
         assert!(!off.absence());

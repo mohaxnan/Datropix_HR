@@ -273,6 +273,8 @@ type Days = HashMap<NaiveDate, SheetDayValue>;
 #[derive(Debug, Default)]
 struct Taken {
     absent: i64,
+    /// Days of a missing punch, settled as not worked and deducted.
+    not_worked: i64,
     unpaid_leave: i64,
     /// Sick days by the share of the wage they lose (basis points).
     sick: BTreeMap<i32, i64>,
@@ -299,6 +301,7 @@ impl Taken {
                 }
                 _ => {}
             }
+            taken.not_worked += i64::from(day.takes_the_day(policy));
             taken.minutes.push(deducted_minutes(policy, day));
             taken.overtime += day.overtime_accepted_minutes;
         }
@@ -307,7 +310,7 @@ impl Taken {
 
     /// Days without any pay.
     fn days(&self) -> i64 {
-        self.absent + self.unpaid_leave
+        self.absent + self.not_worked + self.unpaid_leave
     }
 
     /// What a full month with these days pays: the arithmetic of every payslip.
@@ -328,6 +331,7 @@ impl Taken {
             weekly_hours: rates.weekly_hours,
             work_days_per_week: rates.work_days_per_week,
             absent_days: self.absent,
+            not_worked_days: self.not_worked,
             late_minutes,
             unpaid_leave_days: self.unpaid_leave,
             days_x100: None,

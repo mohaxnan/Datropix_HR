@@ -294,6 +294,13 @@ async fn a_switch_is_offered_only_where_it_works_and_an_approved_month_keeps_it(
             false,
             Some("payroll.short_hours_deduction"),
         ),
+        (
+            "MISSING_PUNCH",
+            false,
+            true,
+            false,
+            Some("payroll.missing_punch_deduction"),
+        ),
     ] {
         for (scope, offered) in [(None, company), (Some(default), of_group)] {
             let now = item(&w, code, scope).await;

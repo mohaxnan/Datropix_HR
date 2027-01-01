@@ -106,6 +106,7 @@ pub async fn full_month_pay(
                 .copied()
                 .unwrap_or(company_work_days),
             absent_days: 0,
+            not_worked_days: 0,
             late_minutes: 0,
             unpaid_leave_days: 0,
             days_x100: None,

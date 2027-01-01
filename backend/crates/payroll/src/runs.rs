@@ -2149,6 +2149,7 @@ pub(crate) async fn months_of(
             } else {
                 0
             },
+            not_worked_days: attendance.not_worked_days,
             late_minutes,
             minutes,
             unpaid_leave_days,

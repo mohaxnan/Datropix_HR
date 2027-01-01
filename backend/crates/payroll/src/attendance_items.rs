@@ -9,7 +9,7 @@
 //! **The law holds over it**: no line takes more than the same days at the full wage ([`crate::item_base::at_its_base`]).
 //!
 //! **Not here.** A disciplinary penalty is an amount the discipline module fixed when it was recorded and the employee was told.
-//! Overtime and a missing punch follow.
+//! Overtime follows.
 //!
 //! Stored in `payroll_item_settings` as a DEDUCTION with the code of its payslip line. A change marks the calculated runs it
 //! reaches; a run that was sent, or was ever locked, keeps what it was calculated with.
@@ -23,7 +23,7 @@ use db::TenantTx;
 use kernel::AppError;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tenancy::settings::{SheetDeductionRule, SheetPolicy, sheet_policy};
+use tenancy::settings::{SheetPolicy, sheet_policy};
 use uuid::Uuid;
 
 use crate::company_names::lock_open_runs;
@@ -35,7 +35,7 @@ use crate::item_settings::{
     self, FormulaCheck, FormulaWords, ITEM_SETTING_UPDATED, ItemFormula, NOT_OFFERED, Names,
     Stated, allowances, known_group, mark_runs, names_of,
 };
-use crate::item_switches::{rule_in, setting_key};
+use crate::item_switches::{rule_in, setting_key, taking};
 use crate::pay_items::{PayItem, PayItemCalculation, PayItemKind};
 use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, conflict, invalid, query_failed};
 
@@ -46,7 +46,9 @@ const OF_A_BASE: [Variable; 2] = [Variable::FullPackage, Variable::BasicSalary];
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct AttendanceItem {
-    /// The code of its payslip line: UNPAID_LEAVE, SICK_LEAVE_REDUCED, ABSENCE, LATE, EARLY_LEAVE or SHORT_HOURS.
+    /// The code of its payslip line: UNPAID_LEAVE, SICK_LEAVE_REDUCED, ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or
+    /// MISSING_PUNCH. Of a missing punch only the days that somebody settled as not worked on the attendance sheet are taken;
+    /// every other one costs nothing.
     pub code: String,
     pub name_ar: String,
     pub name_en: String,
@@ -59,12 +61,13 @@ pub struct AttendanceItem {
     pub enabled: bool,
     /// Not stated here: a pay group follows the company, the company the built-in value.
     pub enabled_inherited: bool,
-    /// `enabled` can be sent here. Never for unpaid leave and sick days. Of the minutes the company's switch is a company
+    /// `enabled` can be sent here. Never for unpaid leave and sick days. Of the minutes and of a missing punch the company's switch is a company
     /// setting: `setting_key`.
     pub may_switch: bool,
-    /// Only for LATE, EARLY_LEAVE and SHORT_HOURS: the key of the company setting that is the company's switch, changed like every
+    /// Only for LATE, EARLY_LEAVE, SHORT_HOURS and MISSING_PUNCH: the key of the company setting that is the company's switch, changed like every
     /// setting. A month whose attendance sheet is confirmed keeps the value of that time, unless the pay group states its own.
-    /// Early leave and short hours are only ever taken from a confirmed or open sheet, never from live attendance.
+    /// Early leave, short hours and a missing punch are only ever taken from a confirmed or open sheet, never from live
+    /// attendance.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub setting_key: Option<String>,
     /// What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in full
@@ -157,7 +160,7 @@ fn answer(
         })?
         .to_vec();
     let of_company = match rule_in(&mut policy, code) {
-        Some(rule) => *rule == SheetDeductionRule::MinuteRate,
+        Some(rule) => *rule == taking(code),
         None => company.enabled.unwrap_or(true),
     };
     let (name_ar, name_en) = label(code).ok_or_else(AppError::internal)?;

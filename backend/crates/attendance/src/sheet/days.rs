@@ -51,7 +51,7 @@ impl SheetDecisionCode {
     pub const fn item(self) -> Decidable {
         match self {
             SheetDecisionCode::Confirmed | SheetDecisionCode::Excused => Decidable::Absence,
-            SheetDecisionCode::Kept => Decidable::MissingPunch,
+            SheetDecisionCode::Kept | SheetDecisionCode::NotWorked => Decidable::MissingPunch,
             SheetDecisionCode::Accepted | SheetDecisionCode::Refused => Decidable::Overtime,
             SheetDecisionCode::NotAWorkDay => Decidable::NoPattern,
             SheetDecisionCode::Waived => Decidable::Policy,
@@ -63,6 +63,7 @@ impl SheetDecisionCode {
         matches!(
             self,
             SheetDecisionCode::Excused
+                | SheetDecisionCode::NotWorked
                 | SheetDecisionCode::Refused
                 | SheetDecisionCode::NotAWorkDay
                 | SheetDecisionCode::Waived
@@ -244,6 +245,12 @@ impl SheetDay {
                 self.late_minutes + self.early_leave_minutes + self.short_minutes > 0
             }
         }
+    }
+
+    /// Somebody may say that he did not work the day of a missing punch (T-0280): a work day on which nothing else is taken
+    /// for the whole day, and no leave stands.
+    pub fn may_be_not_worked(&self) -> bool {
+        self.missing_punch && self.status == DayStatus::Present && self.leave_type_code.is_none()
     }
 
     pub fn facts(&self, item: Decidable) -> Facts {
@@ -551,11 +558,14 @@ mod tests {
 
     #[test]
     fn every_decision_has_one_row_and_the_table_accepts_it() {
-        use SheetDecisionCode::{Accepted, Confirmed, Excused, Kept, NotAWorkDay, Refused, Waived};
+        use SheetDecisionCode::{
+            Accepted, Confirmed, Excused, Kept, NotAWorkDay, NotWorked, Refused, Waived,
+        };
         for (code, item, reason) in [
             (Confirmed, "ABSENCE", false),
             (Excused, "ABSENCE", true),
             (Kept, "MISSING_PUNCH", false),
+            (NotWorked, "MISSING_PUNCH", true),
             (Accepted, "OVERTIME", false),
             (Refused, "OVERTIME", true),
             (NotAWorkDay, "NO_PATTERN", true),
