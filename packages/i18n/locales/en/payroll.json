@@ -214,7 +214,13 @@
     "notCalculatedTitle": "The run isn't calculated yet",
     "notCalculated": "After calculating, each employee's pay and its items appear here.",
     "emptyDraft": "Change the search.",
-    "totalShown": "Total of those shown ({{n}})"
+    "totalShown": "Total of those shown ({{n}})",
+    "nobody": {
+      "in": "Nobody is in this run",
+      "inSay": "Every employee is left out. Open \"Left out\" to see why.",
+      "out": "Nobody is left out",
+      "outSay": "Every employee is paid in this run."
+    }
   },
   "diff": {
     "NEW": "New this month",
@@ -3226,7 +3232,12 @@
       "newer": "The run was calculated again since you opened this page. Refresh to see all the new figures.",
       "refresh": "Refresh the figures",
       "outside": "To pay by hand outside the run, not part of these figures:",
-      "outsideLeftOut": "Of this, {{amount}} is for people left out of the run. Leaving somebody out stops the salary only, not this amount."
+      "outsideLeftOut": "Of this, {{amount}} is for people left out of the run. Leaving somebody out stops the salary only, not this amount.",
+      "beforeAmount": "In the {{month}} run: SAR {{amount}}",
+      "noBefore": "There is no earlier locked run to compare with.",
+      "unknownBefore": "This amount is not known for the {{month}} run.",
+      "showMore": "Show more ({{n}})",
+      "showLess": "Show less"
     },
     "table": {
       "title": "Salary details of all employees",
@@ -3241,7 +3252,8 @@
       "back": "Back to the employee table",
       "ended": "Service ended",
       "ending": "Service is ending",
-      "lastDay": "Last day of service: {{date}}"
+      "lastDay": "Last day of service: {{date}}",
+      "own": "Custom"
     },
     "tabs": {
       "label": "Who the table shows",
@@ -3285,7 +3297,9 @@
       "run": "total of the run",
       "wholeOnly": "Whole run",
       "whole_one": "Whole run, 1 of them left out",
-      "whole_other": "Whole run, {{count}} of them left out"
+      "whole_other": "Whole run, {{count}} of them left out",
+      "shownLeftOut_one": "with the calculated amounts of {{count}} left out",
+      "shownLeftOut_other": "with the calculated amounts of {{count}} left out"
     },
     "pager": {
       "label": "Table pages",
@@ -3766,7 +3780,8 @@
       "total": "Total social insurance",
       "establishment": "Insurance establishment",
       "none": "No social insurance in this run."
-    }
+    },
+    "calculatedNet": "Calculated net:"
   },
   "tools": {
     "cancel": "Cancel",
@@ -3786,7 +3801,11 @@
       "hideEmptyHint": "An item nobody has an amount of in this run gets no column.",
       "summary": "Salary summary",
       "reset": "Reset the table",
-      "save": "Save changes"
+      "save": "Save changes",
+      "search": "Search columns",
+      "noColumn": "No column has this name.",
+      "changes_one": "{{count}} change",
+      "changes_other": "{{count}} changes"
     },
     "filter": {
       "title": "Filter the run",
@@ -4361,7 +4380,8 @@
       },
       "waits": {
         "source": "Not deducted now, because attendance does not affect the wage.",
-        "sheet": "Not deducted now: the run has to take attendance from the confirmed sheet."
+        "sheet": "Not deducted now: the run has to take attendance from the confirmed sheet.",
+        "groups": "A pay group that takes attendance from elsewhere can differ."
       },
       "turn": {
         "on": "Turn on “{{name}}”?",
@@ -4617,8 +4637,9 @@
         },
         "limit": {
           "TAKEN": "Never more is deducted than the same days or minutes at the full wage. When the formula gives more, that limit is deducted.",
-          "OVERTIME": "The least an overtime hour pays by law: the hour of the full wage, and 50% of the hour of the basic salary. When the formula gives less, this is paid.",
-          "PENALTY": "It holds for violations recorded after it is saved. Penalties recorded before keep their amount. A penalty day is never more than a day of the full wage."
+          "OVERTIME": "When the overtime hour is worked out from something other than the full wage, the law sets the least it pays: the hour of the full wage and 50% of the hour of the basic salary, on a day of at most 8 hours. When the formula gives less, this is paid.",
+          "PENALTY": "It holds for violations recorded after it is saved. Penalties recorded before keep their amount. A penalty day is never more than a day of the full wage.",
+          "OVERTIME_FULL": "The hour is worked out from the full wage now, so the hours of its day follow the setting “How an hour is counted”."
         },
         "group": "Pay group",
         "groupHint": "Choose a group to see what holds for it and to change it for that group alone. What is not set for the group follows the company.",
@@ -4792,6 +4813,72 @@
       "wageAbout": {
         "FULL_WAGE": "Full wage: the basic wage, housing and the other allowances of the contract. It concerns this limit only; the employee's consent to the deduction always counts the full wage.",
         "BASIC_WAGE": "The basic wage alone, without housing and the other allowances. It concerns this limit only; the employee's consent to the deduction always counts the full wage."
+      },
+      "entity": {
+        "pick": "Legal entity",
+        "company": "The company's setting (every legal entity)",
+        "companyAll": "This is the company's setting and holds in every legal entity. None has a setting of its own.",
+        "companySome": "This is the company's setting. It holds in every legal entity for what that entity does not set itself. With a setting of their own: {{names}}.",
+        "follows": "“{{name}}” has no policy of its own, so the company's setting holds. What you change here becomes its own, and no other legal entity changes.",
+        "ownAll": "All of this policy is the own setting of “{{name}}”. A change of the company's setting does not change it.",
+        "ownSome": "“{{name}}” has a setting of its own for: {{names}}. The rest is the company's.",
+        "whose": {
+          "company": "The company's setting.",
+          "own": "This legal entity's own.",
+          "changed": "Becomes this legal entity's own once saved."
+        },
+        "noLimit": "The company has no limit. A single legal entity cannot be set to “no limit”.",
+        "saved": "The loan policy of “{{name}}” is saved. It holds for new requests only.",
+        "stale": "Nothing was saved, because someone else changed the setting of this legal entity before you. Check it, then save.",
+        "reset": "Go back to the company's setting",
+        "resetAction": "Use the company's setting",
+        "resetAbout": "The values “{{name}}” has of its own are removed: {{names}}. The company's setting then holds for it, now and whenever it changes. The types of loan are not part of this.",
+        "resetDone": "“{{name}}” is back on the company's setting.",
+        "unset": "the company's setting",
+        "leave": "If you choose another legal entity now, what you changed in the loan policy and did not save is lost.",
+        "leaveGo": "Switch without saving",
+        "types": {
+          "about": "On, off and the way of payout are set here for “{{name}}” alone. The names and descriptions of the types are the same in the whole company.",
+          "added": "“{{name}}” is added for every legal entity of the company.",
+          "act": {
+            "payout": "Change how it is paid out",
+            "reset": "Go back to the company's setting"
+          },
+          "whose": {
+            "company": "All as the company has it",
+            "switch": "This legal entity's own: on or off",
+            "payout": "This legal entity's own: how it is paid out",
+            "both": "This legal entity's own: on or off, and how it is paid out"
+          },
+          "heldBack": "Cannot be asked for now, because the company setting “Salary advance” is off.",
+          "stillHeld": "The change is saved, but “{{name}}” cannot be asked for yet, because the company setting “Salary advance” is off. Whoever changes the company's setting can turn it on.",
+          "stalePayout": "Nothing was saved, because someone else changed this type before you. Their values are shown now. Check them, then save if you still want the change.",
+          "lastOne": "This is the last type on offer in “{{name}}”. Once it is off, none of its employees can ask for a loan.",
+          "title": {
+            "payout": "How “{{name}}” is paid out",
+            "off": "Turn off “{{name}}”?",
+            "on": "Turn on “{{name}}”?",
+            "reset": "Go back to the company's setting for “{{name}}”?"
+          },
+          "effect": {
+            "payout": "This holds for the employees of “{{name}}” only.",
+            "off": "The employees of “{{name}}” can no longer ask for it, even while the company has it on. The other legal entities do not change.",
+            "on": "The employees of “{{name}}” can ask for it, even if the company turns it off. The other legal entities do not change.",
+            "reset": "What “{{name}}” has of its own for this type is removed. On or off and the way of payout are then as the company has them."
+          },
+          "done": {
+            "payout": "How “{{name}}” is paid out in “{{where}}” is saved.",
+            "off": "“{{name}}” is off in “{{where}}”.",
+            "on": "“{{name}}” is on in “{{where}}”.",
+            "reset": "“{{name}}” in “{{where}}” is back on the company's setting."
+          },
+          "companyKeeps": "A legal entity with a setting of its own for this type keeps it.",
+          "companyLast": "This is the last type on offer in the company's setting. Once it is off, only employees of a legal entity that has a type on by its own setting can ask for a loan."
+        },
+        "quoted": "“{{name}}”",
+        "limitsAbout": "These limits are the company's and hold in every legal entity.",
+        "pin": "Make it this legal entity's own",
+        "resetOne": "“{{name}}” is back on the company's setting for: {{names}}."
       }
     },
     "policies": {
@@ -5064,6 +5151,26 @@
     "outsideRun": {
       "what": "Additions recorded in the run that the company pays by hand. They are not in the net, in any total or in the bank file.",
       "handed": "Nothing records here whether they were paid."
+    },
+    "allowance": {
+      "full": "The monthly amount of the item, as on the last paid day of the month.",
+      "ownColumn": "For somebody who joined in the month the allowance stands here as if he had been there from the first day. What he is not paid for the days before joining has a column of its own.",
+      "formula": "The amount is what the formula of this item gives for each employee."
+    },
+    "total": {
+      "allowances": "All monthly allowances together, after what is taken off for the days before joining.",
+      "additions": "Everything paid on top of the salary and the allowances in this run, overtime included.",
+      "payouts": "Loans paid out with the salary are part of this total.",
+      "deductions": "Everything taken off in this run, loan installments and the employee's social insurance share included.",
+      "gross": "Salary, allowances and additions, before any deduction."
+    },
+    "overtime": {
+      "pay": "The pay of the overtime hours counted in this run."
+    },
+    "insurance": {
+      "employer": "What the company pays to social insurance for the employee. It is not taken from his pay.",
+      "employee": "The employee's social insurance share. It is taken from his pay.",
+      "both": "The employee's share and the company's share together."
     }
   },
   "formula": {

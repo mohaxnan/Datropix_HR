@@ -8,6 +8,7 @@ import { usePick } from '@/modules/approvals/approvalsUi';
 import { shiftMonth } from '@/modules/leave/leaveModel';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { runGroupTotals } from '../groupedTable';
+import { formatSar } from '../payrollModel';
 import type { PayrollRun, RunColumns } from '../payrollTypes';
 import { Sar } from '../payrollUi';
 import type { RunSummaryData } from '../RunSummary';
@@ -108,6 +109,11 @@ export function RunFigures({
       ];
   const shownFigures = showsCost ? costFigures(cost) : figures;
   const labelOf = (part: Part) => (part === 'cost' || part === 'employer' ? t(`runPage.figures.${part}`) : part === 'earnings' && !totals && !showsCost ? t('runPage.figures.gross') : part === 'net' ? t('runPage.figures.net') : t(`runPage.figures.${part}${old ? 'Old' : ''}`));
+  const againstOf = (before: number | undefined) => {
+    if (!previous) return t('runPage.figures.noBefore');
+    const month = monthLabel(previous.month);
+    return before === undefined ? t('runPage.figures.unknownBefore', { month }) : t('runPage.figures.beforeAmount', { month, amount: formatSar(before) });
+  };
   return (
     <section aria-label={t('totals.label')} className="mb-8">
       {/* While the new figures are read the old ones stay: that is no reason to refresh. */}
@@ -137,7 +143,7 @@ export function RunFigures({
           figures={shownFigures}
           labelOf={labelOf}
           outdated={outdated}
-          against={previous ? t('runPage.figures.against', { month: monthLabel(previous.month) }) : ''}
+          against={comparisonFailed || !summary ? null : againstOf}
           segments={showsCost ? costSegments(cost, summary!) : read && totals ? (part) => segmentsOf(part, read, totals) : null}
         />
       )}
@@ -268,8 +274,8 @@ function Equation({
   figures: readonly Figure[];
   labelOf: (part: Part) => string;
   outdated: boolean;
-  /** "Compared with the November run", for the percentages. */
-  against: string;
+  /** What a percentage is counted from: the same figure of the last run, or that there is none. */
+  against: ((before: number | undefined) => string) | null;
   /** What a part is made of (null = not known for these people); null when the server sent no groups. */
   segments: ((part: Part) => readonly Segment[] | null) | null;
 }) {
@@ -288,10 +294,10 @@ function Equation({
               <span className={cn(figureClasses, 'order-last basis-full text-lg', outdated && 'text-muted-foreground')}>
                 <Sar halalas={amount} unit />
               </span>
-              {change ? (
-                <span className="text-xs text-muted-foreground" title={against}>
-                  <bdi dir="ltr">{change}</bdi>
-                  <span className="sr-only"> {against}</span>
+              {against ? (
+                <span data-change="" className="text-xs text-muted-foreground" title={against(before)}>
+                  <bdi dir="ltr" aria-hidden={change === null || undefined}>{change ?? '\u2014%'}</bdi>
+                  <span className="sr-only"> {against(before)}</span>
                 </span>
               ) : null}
             </>
@@ -328,6 +334,9 @@ function Equation({
   );
 }
 
+/** So many pieces are named at once; the others on request. The bar always holds all of them. */
+const NAMED = 13;
+
 function Breakdown({ title, segments, labelOf }: { title: string; segments: readonly Segment[] | null; labelOf: (part: Part) => string }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
@@ -337,6 +346,9 @@ function Breakdown({ title, segments, labelOf }: { title: string; segments: read
     label: 'part' in segment ? labelOf(segment.part) : pick(segment.item.name_ar, segment.item.name_en),
     fill: 'part' in segment ? PART_FILL[segment.part] : ITEM_FILLS[index % ITEM_FILLS.length]!,
   }));
+  /** Of which figure all pieces are named. */
+  const [whole, setWhole] = useState<string | null>(null);
+  const folded = pieces.length > NAMED && whole !== title;
   return (
     <section aria-label={title} data-breakdown="" className="mt-5" aria-live="polite">
       <h3 className="mb-2 font-semibold">{title}</h3>
@@ -345,7 +357,7 @@ function Breakdown({ title, segments, labelOf }: { title: string; segments: read
       ) : (
         <>
           <ul className="mb-3 flex flex-wrap gap-x-6 gap-y-1.5 text-sm">
-            {pieces.map(({ key, label, amount, fill }) => (
+            {(folded ? pieces.slice(0, NAMED) : pieces).map(({ key, label, amount, fill }) => (
               <li key={key} className="flex items-center gap-2">
                 <span className={cn('size-2.5 shrink-0 rounded-badge', fill)} aria-hidden="true" />
                 <span className="font-semibold">
@@ -354,6 +366,11 @@ function Breakdown({ title, segments, labelOf }: { title: string; segments: read
                 <span className="text-muted-foreground">{label}</span>
               </li>
             ))}
+            {pieces.length > NAMED ? (
+              <li>
+                <LineButton onClick={() => setWhole(folded ? title : null)}>{folded ? t('runPage.figures.showMore', { n: pieces.length - NAMED }) : t('runPage.figures.showLess')}</LineButton>
+              </li>
+            ) : null}
           </ul>
           <div className="flex h-4 gap-0.5 overflow-hidden rounded-input" aria-hidden="true">
             {/* An amount below zero has no length; the legend still says it. */}

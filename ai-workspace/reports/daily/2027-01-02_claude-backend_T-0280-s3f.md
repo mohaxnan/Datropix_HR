@@ -19,11 +19,11 @@ No ADR. Small choices are in the card.
 In the card, part S3f.
 
 ## Conflicts or Warnings
-0136 and 0137 belong to other branches: the migration order test is red until they are merged. claude-db has not seen 0138. OUTSIDE_RUN and BOTH are saved only after the
+0136 and 0137 belong to other branches: the migration order test is red until they are merged. 0138 is signed in AREA.md. OUTSIDE_RUN and BOTH are saved only after the
 last api and worker of the release before are gone.
 
 ## HANDOFF (mandatory — the next agent remembers nothing)
 - Current state: test results in the card.
-- Next concrete step: one reviewer and claude-db (0138); then the web part, row s3f-1.
+- Next concrete step: CI and merge of #1017; then the printed papers (#1023).
 - Run / open first: `cargo test -p payroll --test addition_ways_db`.
 - Traps: a new reader of `payroll_run_entries` that adds amounts must leave OUTSIDE_RUN out (README of the payroll crate).

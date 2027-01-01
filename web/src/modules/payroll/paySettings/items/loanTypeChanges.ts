@@ -3,9 +3,12 @@ import { useCallback } from 'react';
 import { useApiClient } from '@/lib/api';
 import { callApi, useApiLoad } from '@/lib/apiResult';
 import { loansApi } from '@/modules/loans/loansApi';
-import type { LoanPayoutWay, LoanType, LoanTypeInput, LoanTypeList, LoanTypePatch } from '@/modules/loans/loanTypes';
+import type { LoanPayoutWay, LoanType, LoanTypeEntityInput, LoanTypeInput, LoanTypeList, LoanTypePatch } from '@/modules/loans/loanTypes';
 import { callDelete } from '../../payrollApi';
 import { type Outcome, isUnsure, says } from './itemChanges';
+
+/** How the money of a loan can reach the employee, in the order of the page. */
+export const PAYOUT_WAYS: readonly LoanPayoutWay[] = ['IN_RUN', 'OUTSIDE'];
 
 // Changes of the company's types of loan (T-0279 S4, server: `loans::types`). A save without an answer is looked up, as for
 // the pay items.
@@ -66,6 +69,42 @@ export async function changeType(client: ApiClient, type: LoanType, change: Type
   return now.version === type.version ? { kind: 'notSaved' } : { kind: 'stale', item: now };
 }
 
+/** What a legal entity states of a type: on or off, and the ways. Left out = as it is now; null = as the company has it. */
+export interface OfEntity {
+  stopped?: boolean | null;
+  payout?: Pick<TypeValues, 'payout_ways' | 'default_payout'> | null;
+}
+
+/** All that the entity states once `change` is made. */
+function statedAfter(type: LoanType, { stopped, payout }: OfEntity): Omit<LoanTypeEntityInput, 'expected_version'> {
+  const own = type.of_entity;
+  const ways = payout === undefined ? (own && !own.payout_inherited ? type : null) : payout;
+  return {
+    stopped: stopped === undefined ? (own && !own.switch_inherited ? type.stopped_at !== null : null) : stopped,
+    payout_ways: ways?.payout_ways ?? null,
+    default_payout: ways?.default_payout ?? null,
+  };
+}
+
+/** Changes what one legal entity states of a type, from the state in `type` (T-0280 S4c). */
+export async function changeTypeOfEntity(client: ApiClient, type: LoanType, entityId: string, change: OfEntity, read: ReadTypes): Promise<TypeOutcome> {
+  const wanted = statedAfter(type, change);
+  const version = type.of_entity?.version ?? 0;
+  const outcome = await callApi(() => loansApi.setTypeOfEntity(client, type.id, entityId, { ...wanted, expected_version: version }));
+  if (outcome.ok) return { kind: 'saved', item: outcome.data };
+  const { failure } = outcome;
+  if (failure.code === 'NOT_FOUND') return { kind: 'gone', joined: false };
+  if (!isUnsure(failure) && !says(failure, 'STALE_VERSION')) return { kind: 'refused', failure };
+  const types = await read();
+  if (!types) return isUnsure(failure) ? { kind: 'unknown' } : { kind: 'refused', failure };
+  const now = types.find(({ id }) => id === type.id);
+  if (!now) return { kind: 'gone', joined: false };
+  const stated = statedAfter(now, {});
+  const same = stated.stopped === wanted.stopped && stated.default_payout === wanted.default_payout && sameWays(stated.payout_ways ?? [], wanted.payout_ways ?? []);
+  if (same) return { kind: 'saved', item: now };
+  return (now.of_entity?.version ?? 0) === version ? { kind: 'notSaved' } : { kind: 'stale', item: now };
+}
+
 /**
  * Adds a type. `known` = the types on the screen when the form opened; `doubt` = an earlier try had no answer, so a name
  * that is taken now may be the one of that try.
@@ -99,14 +138,14 @@ export async function removeType(client: ApiClient, type: LoanType, read: ReadTy
   return now.version === type.version ? { kind: 'notSaved' } : { kind: 'stale', item: now };
 }
 
-/** The company's types; `read` brings them up to date without taking the table away. */
-export function useLoanTypes() {
+/** The company's types, or as one legal entity has them; `read` brings them up to date without taking the table away. */
+export function useLoanTypes(entityId?: string) {
   const client = useApiClient();
-  const { state, reload, setData } = useApiLoad<LoanTypeList>(() => loansApi.types(client), [client]);
+  const { state, reload, setData } = useApiLoad<LoanTypeList>(() => loansApi.types(client, { legal_entity_id: entityId }), [client, entityId]);
   const read = useCallback<ReadTypes>(async () => {
-    const now = await callApi(() => loansApi.types(client));
+    const now = await callApi(() => loansApi.types(client, { legal_entity_id: entityId }));
     if (now.ok) setData(now.data);
     return now.ok ? now.data.items : null;
-  }, [client, setData]);
+  }, [client, entityId, setData]);
   return { state, reload, setData, read };
 }

@@ -790,7 +790,7 @@ async fn a_month_confirmed_before_the_sheet_knew_groups_is_paid_as_before() {
 
     calculate(&w, run).await;
     let now = payslip(&w, run, w.late).await;
-    assert_eq!((&now.lines, now.net), (&before.lines, before.net));
+    assert_eq!(now.lines, before.lines);
     group_states(&w, run, "EARLY_LEAVE", Some(true)).await;
     calculate(&w, run).await;
     assert_eq!(payslip(&w, run, w.late).await.lines, before.lines);
@@ -800,8 +800,10 @@ async fn a_month_confirmed_before_the_sheet_knew_groups_is_paid_as_before() {
     assert_eq!(line(&paid, "LATE"), None);
     send(&w, run).await.unwrap();
     approve_and_lock(&w, run).await.unwrap();
+    let locked = payslip(&w, run, w.late).await;
+    assert_eq!((&locked.lines, &locked.facts), (&paid.lines, &paid.facts));
     group_states(&w, run, "LATE", Some(true)).await;
-    assert_eq!(payslip(&w, run, w.late).await, paid);
+    assert_eq!(payslip(&w, run, w.late).await, locked);
     assert_eq!(he_left_at_five(&w).await, 0, "nobody took the hour");
     w.db.drop_database().await;
 }

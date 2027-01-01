@@ -445,7 +445,7 @@ way HOUSING is worked out is set here (next section).
   switch and are frozen in a confirmed sheet. Off: the facts stay on sheet and payslip, no line. `payroll_runs.item_switches` and `facts.attendance.rates.switches` keep what was stated.
 - **The sheet knows them** (T-0280 S3i, migration 0140): `LockedMonths::sheet_switches` gives the attendance sheet what each person's group states, over the company's policy. A confirmation keeps it with
   the version, so a month is paid, and a later difference priced, by what both stated then; a change reaches it only when the sheet is opened again. A version from before 0140 has none: the company's
-  policy judges its differences, the group's switch of now stands over it in an open run, but minutes it switches ON are not taken there (`Switches::without_minutes_on`).
+  policy judges its differences, the group's switch of now stands over it in an open run, but what it switches ON is not taken there (`Switches::before_0140`).
 - **No effect** (`AttendanceItem.has_effect`): from live attendance only absence and lateness are deducted, without attendance neither. `enabled` alone does not say it.
 - **A base that cannot be worked out** is kept as `ItemBase.problem`, never as a base of 0: a later difference of such a day is not priced (warning ATTENDANCE_DIFFERENCE_NOT_PAID), and a correction that starts from what was
   paid answers WAGE_UNKNOWN.

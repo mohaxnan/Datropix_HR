@@ -23,8 +23,8 @@ function shownToLeaver(rules: DayRules): string[] {
 }
 const differenceOf = (rules: DayRules): string[] => partOfMonth(rules).map((part) => part.replace('part.', 'difference.'));
 
-/** The sentences behind the sign of a column, as keys under `columnRule`; empty = the column has no sign. */
-export function columnRule(id: ColumnId, rules: DayRules): string[] {
+/** The sentences behind the sign of a column, as keys under `columnRule`; empty = the column has no sign. `allowance`: a monthly item that is not the basic pay, of a fixed amount or worked out by its formula. */
+export function columnRule(id: ColumnId, rules: DayRules, allowance?: 'amount' | 'formula'): string[] {
   switch (id) {
     // `work_days` in work_days.rs.
     case 'workDays':
@@ -49,7 +49,28 @@ export function columnRule(id: ColumnId, rules: DayRules): string[] {
     // `entry_ways.rs`: recorded with the run, in none of its figures.
     case 'outsideRun':
       return ['outsideRun.what', 'outsideRun.handed'];
+    case 'allowanceTotal':
+      return ['total.allowances'];
+    // The group ADDITION of `RunGroupTotals` in columns.rs; the loans paid out are among them.
+    case 'additionTotal':
+      return ['total.additions', 'total.payouts'];
+    case 'deductionTotal':
+      return ['total.deductions'];
+    case 'gross':
+      return ['total.gross'];
+    case 'EARNING:OVERTIME':
+      return ['overtime.pay'];
+    // `GosiShares` in calc.rs.
+    case 'employer':
+      return ['insurance.employer'];
+    case 'gosi':
+    case 'DEDUCTION:GOSI_EMPLOYEE':
+      return ['insurance.employee'];
+    case 'insuranceTotal':
+      return ['insurance.both'];
     default:
-      return [];
+      // The monthly allowances follow the same function as the basic pay, unless a formula gives the amount.
+      if (allowance === 'formula') return ['allowance.formula'];
+      return allowance ? ['allowance.full', ...(rules?.joiner_difference === 'OWN_LINES' ? ['allowance.ownColumn', ...shownToLeaver(rules)] : partOfMonth(rules)), 'basic.unpaidDays'] : [];
   }
 }
