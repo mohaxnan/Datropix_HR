@@ -6,6 +6,8 @@
 //! - Written, changed and deleted by whoever may edit the amounts of the run ([`GroupRight::EditAmounts`]), also a note of
 //!   somebody else: the note says who wrote it and who changed it last. Only while the run is open, under its row lock; in a
 //!   run that was sent, approved or locked they are read only, and a reopened run is open again.
+//! - Nobody reads or writes the notes on himself, whatever his right: 403 `employee_id` OWN_PAYSLIP, and the table counts none for
+//!   him (q1022-1).
 //! - They belong to the run: deleting or skipping it deletes them.
 
 use std::collections::{BTreeSet, HashMap};
@@ -19,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::corrections::refuse_own;
 use crate::group_rights::{GroupRight, may_on_run, on_run};
 use crate::pay_group_people::STALE_VERSION;
 use crate::runs::{PayrollRun, load, lock_status, not_open};
@@ -91,7 +94,8 @@ pub struct NotePlace {
     pub employee_id: Uuid,
 }
 
-/// Needs `payroll.run.read` or a role in the run's pay group. 404 unknown run, or a person who is not in it.
+/// Needs `payroll.run.read` or a role in the run's pay group. 404 unknown run, or a person who is not in it; 403
+/// `employee_id` OWN_PAYSLIP for one's own.
 pub async fn list(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -102,6 +106,7 @@ pub async fn list(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     on_run(&mut tx, caller, GroupRight::View, place.run_id).await?;
+    refuse_own(&mut tx, caller, place.employee_id).await?;
     let run = load(&mut tx, place.run_id)
         .await?
         .ok_or_else(AppError::not_found)?;
@@ -218,9 +223,10 @@ pub async fn delete(
     Ok(())
 }
 
-/// How many notes each person of the run has; nobody without one.
+/// How many notes each person of the run has; nobody without one, and not the caller himself.
 pub(crate) async fn counts(
     tx: &mut TenantTx,
+    caller: &Caller<'_>,
     run_id: Uuid,
 ) -> Result<HashMap<Uuid, i64>, AppError> {
     let rows: Vec<(Uuid, i64)> = sqlx::query_as(
@@ -231,10 +237,12 @@ pub(crate) async fn counts(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("count the notes of a run"))?;
-    Ok(rows.into_iter().collect())
+    let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
+    let others = rows.into_iter().filter(|(id, _)| Some(*id) != own);
+    Ok(others.collect())
 }
 
-/// Deletes every note of a run that is skipped; the caller holds the run. Returns how many.
+/// Deletes every note of a run that is skipped or deleted; the caller holds the run. Returns how many.
 pub(crate) async fn delete_of_run(tx: &mut TenantTx, run_id: Uuid) -> Result<u64, AppError> {
     let done = sqlx::query("DELETE FROM payroll_run_notes WHERE tenant_id = $1 AND run_id = $2")
         .bind(tx.tenant().tenant_id.as_uuid())
@@ -258,6 +266,7 @@ async fn begin_change(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     on_run(&mut tx, caller, GroupRight::EditAmounts, place.run_id).await?;
+    refuse_own(&mut tx, caller, place.employee_id).await?;
     let run = lock_status(&mut tx, place.run_id).await?;
     in_run(&mut tx, &run, place.employee_id).await?;
     if !run.status.is_open() {

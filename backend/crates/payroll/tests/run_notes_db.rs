@@ -111,10 +111,20 @@ async fn files(w: &World) -> Vec<serde_json::Value> {
     .unwrap()
 }
 
+/// The English workbook of the notes, row by row.
+fn sheet(bytes: Vec<u8>) -> Vec<Vec<String>> {
+    use calamine::Reader;
+    let mut book: calamine::Xlsx<_> = calamine::Xlsx::new(std::io::Cursor::new(bytes)).unwrap();
+    book.worksheet_range("Notes")
+        .unwrap()
+        .rows()
+        .map(|row| row.iter().map(ToString::to_string).collect())
+        .collect()
+}
+
 /// The two files: who reads the run, every note once by employee, as text, and audited without it.
 #[tokio::test]
 async fn the_notes_are_taken_as_excel_and_pdf_by_who_reads_the_run() {
-    use calamine::Reader;
     let w = world().await;
     w.link(w.people[2], &w.hr).await;
     let group = w.default_group().await;
@@ -126,6 +136,11 @@ async fn the_notes_are_taken_as_excel_and_pdf_by_who_reads_the_run() {
         .await
         .unwrap();
     assert_eq!(empty.file_name, "payroll-notes-2027-01.xlsx");
+    // HR has an employee record, and is told the same with or without notes on him.
+    assert_eq!(
+        sheet(empty.bytes)[0][0],
+        "Payroll run notes · January 2027 · Synthetic Main · no notes · Notes about you, if any, are not in this file."
+    );
     let first = write(&w, &w.hr, place(&w, run, 0), "=1+1").await.unwrap();
     change(&w, &w.owner, place(&w, run, 0), &first, "=1+2")
         .await
@@ -139,14 +154,7 @@ async fn the_notes_are_taken_as_excel_and_pdf_by_who_reads_the_run() {
     let file = run_note_files::xlsx(module, &caller(&viewer), &meta, run, PayslipLanguage::En)
         .await
         .unwrap();
-    let mut book: calamine::Xlsx<_> =
-        calamine::Xlsx::new(std::io::Cursor::new(file.bytes)).unwrap();
-    let rows: Vec<Vec<String>> = book
-        .worksheet_range("Notes")
-        .unwrap()
-        .rows()
-        .map(|row| row.iter().map(ToString::to_string).collect())
-        .collect();
+    let rows = sheet(file.bytes);
     assert_eq!(
         rows[0][0],
         "Payroll run notes · January 2027 · Synthetic Main · notes: 3, employees: 2"
@@ -161,11 +169,11 @@ async fn the_notes_are_taken_as_excel_and_pdf_by_who_reads_the_run() {
         [("E1", "=1+2"), ("E1", "Second\nline"), ("E2", TEXT)]
     );
     assert_eq!(rows[2][3], "Synthetic Employee");
-    assert!(
-        !rows[2][5].is_empty() && rows[3][5].is_empty(),
-        "only the first was changed"
-    );
-    assert_eq!(rows[4][3], "", "the owner has no employee record");
+    // The owner has no employee record (q1023-2); only the first note was changed.
+    let nobody = "User without an employee file";
+    assert!(rows[2][5].starts_with(&format!("{nobody} · ")));
+    assert!(rows[3][5].is_empty());
+    assert_eq!(rows[4][3], nobody);
 
     for language in [PayslipLanguage::Ar, PayslipLanguage::En] {
         let pdf = run_note_files::pdf(module, &by, &meta, run, language)
@@ -218,7 +226,7 @@ async fn a_note_says_who_wrote_it_and_who_changed_it_and_stays_out_of_payslips_a
     let ids: Vec<Uuid> = list.items.iter().map(|note| note.id).collect();
     assert_eq!(ids, [newer.id, note.id], "newest first");
     assert!(
-        read(&w, &w.hr, place(&w, run, 2))
+        read(&w, &w.owner, place(&w, run, 2))
             .await
             .unwrap()
             .items
@@ -410,6 +418,17 @@ async fn a_deleted_or_skipped_run_takes_its_notes_with_it() {
         .await
         .unwrap();
     assert_eq!(stored(&w).await, 0);
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let removed: Option<i64> = sqlx::query_scalar(
+        "SELECT (before_data ->> 'notes_removed')::bigint FROM audit_events \
+         WHERE entity_id = $1 AND action = 'payroll.run.delete'",
+    )
+    .bind(run)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    drop(tx);
+    assert_eq!(removed, Some(1));
 
     let run = w.open(group, "2027-01").await;
     w.calculate(run).await;
@@ -422,5 +441,67 @@ async fn a_deleted_or_skipped_run_takes_its_notes_with_it() {
         .await
         .unwrap();
     assert_eq!(stored(&w).await, 0);
+    w.db.drop_database().await;
+}
+
+/// q1022-1: whatever his right, nobody reads, writes or counts the notes on himself, or gets them in a file.
+#[tokio::test]
+async fn nobody_reaches_the_notes_on_himself() {
+    let w = world().await;
+    let group = w.default_group().await;
+    let run = w.open(group, "2027-01").await;
+    w.calculate(run).await;
+    w.link(w.people[0], &w.hr).await;
+    let admin = group_member(&w, group, GroupRole::PayrollAdmin).await;
+    w.link(w.people[1], &admin).await;
+    for (who, person, seen) in [(&w.hr, 0, [0, 1, 0]), (&admin, 1, [1, 0, 0])] {
+        let at = place(&w, run, person);
+        let note = write(&w, &w.owner, at, TEXT).await.unwrap();
+        if person == 0 {
+            write(&w, &w.owner, place(&w, run, 1), TEXT).await.unwrap();
+        } else {
+            let others = place(&w, run, 0);
+            assert_eq!(read(&w, who, others).await.unwrap().items.len(), 1);
+        }
+        for answer in [
+            read(&w, who, at).await.map(|_| ()),
+            write(&w, who, at, TEXT).await.map(|_| ()),
+            change(&w, who, at, &note, "x").await.map(|_| ()),
+            delete(&w, who, at, &note).await,
+        ] {
+            refused(answer, ErrorCode::Forbidden, "employee_id", "OWN_PAYSLIP");
+        }
+        let columns = payroll::columns::run_columns(&w.module, &caller(who), run)
+            .await
+            .unwrap();
+        let counted: Vec<i64> = columns.rows.iter().map(|row| row.note_count).collect();
+        assert_eq!(counted, seen);
+    }
+    assert_eq!(stored(&w).await, 3);
+    // One note on HR (E1), two on the admin (E2): each gets the other's only, in both files.
+    let meta = meta();
+    for (who, theirs) in [(&w.hr, &["E2", "E2"][..]), (&admin, &["E1"][..])] {
+        let by = caller(who);
+        let file = run_note_files::xlsx(&w.module, &by, &meta, run, PayslipLanguage::En)
+            .await
+            .unwrap();
+        let rows = sheet(file.bytes);
+        assert!(rows[0][0].ends_with("· Notes about you, if any, are not in this file."));
+        let codes: Vec<&str> = rows[2..].iter().map(|row| row[0].as_str()).collect();
+        assert_eq!(codes, theirs);
+        run_note_files::pdf(&w.module, &by, &meta, run, PayslipLanguage::Ar)
+            .await
+            .unwrap();
+    }
+    let counted: Vec<_> = files(&w)
+        .await
+        .iter()
+        .map(|one| (one["format"].clone(), one["note_count"].clone()))
+        .collect();
+    let expected = [("XLSX", 2), ("PDF", 2), ("XLSX", 1), ("PDF", 1)];
+    assert_eq!(
+        counted,
+        expected.map(|(format, n)| (format.into(), n.into()))
+    );
     w.db.drop_database().await;
 }

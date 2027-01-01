@@ -86,7 +86,10 @@ async fn save(
     let now = get(w, code, scope).await;
     let input = PayItemSettingInput {
         expected_version: now.version,
-        enabled: input.enabled.or(scope.is_none().then_some(now.enabled)),
+        // A pay group says that it follows.
+        enabled: input
+            .enabled
+            .or(Some(scope.is_none().then_some(now.enabled))),
         ..input
     };
     set(w, (Allowance, code), scope, &input).await
@@ -214,7 +217,7 @@ async fn an_untouched_company_has_the_built_in_setting_and_a_group_follows_the_c
 async fn one_version_covers_the_switch_too_and_the_same_again_changes_nothing() {
     let w = world().await;
     let input = PayItemSettingInput {
-        enabled: Some(true),
+        enabled: Some(Some(true)),
         ..formula(vec![var("fixed_amount")])
     };
     let first = set(&w, (Allowance, TRANSPORT), None, &input).await.unwrap();
@@ -243,7 +246,7 @@ async fn one_version_covers_the_switch_too_and_the_same_again_changes_nothing() 
     assert!(!get(&w, TRANSPORT, None).await.enabled);
     // And switched on here, it is on there, and the formula stays.
     let input = PayItemSettingInput {
-        enabled: Some(true),
+        enabled: Some(Some(true)),
         ..formula(vec![var("fixed_amount")])
     };
     let on = save(&w, TRANSPORT, None, input).await.unwrap();
@@ -257,7 +260,7 @@ async fn what_has_no_effect_is_refused() {
     let w = world().await;
     let a = group(&w, "مجموعة أ").await;
     let on = |input| PayItemSettingInput {
-        enabled: Some(true),
+        enabled: Some(Some(true)),
         ..input
     };
     for (scope, input, field, code) in [
@@ -394,7 +397,7 @@ async fn housing_has_a_formula_and_no_switch() {
     assert!(!own.calculation_inherited);
 
     let off = PayItemSettingInput {
-        enabled: Some(false),
+        enabled: Some(Some(false)),
         ..fixed()
     };
     refused(
@@ -487,7 +490,7 @@ async fn an_allowance_that_a_formula_names_stays() {
         expected
     );
     let off = PayItemSettingInput {
-        enabled: Some(false),
+        enabled: Some(Some(false)),
         ..Default::default()
     };
     assert_eq!(

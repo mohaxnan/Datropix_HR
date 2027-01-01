@@ -31,7 +31,7 @@ async fn switch(
         .unwrap();
     let input = PayItemSettingInput {
         expected_version: now.version,
-        enabled: on,
+        enabled: Some(on),
         ..Default::default()
     };
     item_settings::set(&w.module, &by, &meta(), item, scope, &input).await
@@ -157,7 +157,40 @@ async fn the_group_wins_over_the_company_both_ways() {
         let answer = add(&w, of_default, &by_code(in_default)).await;
         refused(answer, ErrorCode::ValidationFailed, "code", "NAME_STOPPED");
     }
-    // An allowance stands on the salaries of people: a group has no switch of it.
+    // Left out, the switch of the group would be cleared unsaid: refused, and it stays (q1023-1).
+    let by = caller(&w.hr);
+    let bonus = (Addition, "BONUS");
+    let stands = item_settings::get(&w.module, &by, Addition, "BONUS", Some(a))
+        .await
+        .unwrap();
+    assert!(stands.enabled && !stands.enabled_inherited);
+    let unsaid: PayItemSettingInput =
+        serde_json::from_value(serde_json::json!({ "expected_version": stands.version })).unwrap();
+    assert_eq!(unsaid.enabled, None);
+    let answer = item_settings::set(&w.module, &by, &meta(), bonus, Some(a), &unsaid).await;
+    refused(answer, ErrorCode::ValidationFailed, "enabled", "REQUIRED");
+    let now = item_settings::get(&w.module, &by, Addition, "BONUS", Some(a)).await;
+    assert_eq!(now.unwrap(), stands);
+    // Null is an answer: it follows the company, which has it off.
+    let follow: PayItemSettingInput = serde_json::from_value(
+        serde_json::json!({ "expected_version": stands.version, "enabled": null }),
+    )
+    .unwrap();
+    assert_eq!(follow.enabled, Some(None));
+    let answer = item_settings::set(&w.module, &by, &meta(), bonus, Some(a), &follow).await;
+    refused(answer, ErrorCode::Conflict, "stopped", "IN_OPEN_RUN");
+    // An allowance stands on the salaries of people: a group has no switch of it, and need not say so.
+    let transport = item_settings::get(&w.module, &by, Allowance, "TRANSPORT", Some(a))
+        .await
+        .unwrap();
+    let nothing = PayItemSettingInput {
+        expected_version: transport.version,
+        ..Default::default()
+    };
+    let item = (Allowance, "TRANSPORT");
+    item_settings::set(&w.module, &by, &meta(), item, Some(a), &nothing)
+        .await
+        .unwrap();
     let answer = switch(&w, (Allowance, "TRANSPORT"), Some(a), Some(false)).await;
     refused(
         answer,

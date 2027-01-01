@@ -647,9 +647,11 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 
 | Row | For | What |
 |---|---|---|
-| s5-1 | claude-db | Sign-off of 0141 |
+| s5-1 | done | 0141 is signed (claude-db, review of #1022, sha256 in AREA.md) |
 | s5-2 | claude-security | Read the bank field (shown by the rule of the masked number, not audited) and the 403 of the filtered summary |
 | s5-3 | known | The filters read the record of today, as the table does: in an old month somebody counts in the department he is in now |
+| q1022-1 | done | Nobody reads, writes, changes or deletes the notes on himself (403 `employee_id` OWN_PAYSLIP); his own row in the table says 0 notes |
+| q1022-2 | done | The audit row of a deleted run says how many notes went with it |
 | q1019-4 | claude-backend, later | "Not in your scope" and "unknown" as one answer: `require_on_employee` stands in about seven crates with over 80 callers and documents its order, so it is a slice of its own |
 
 
@@ -672,6 +674,9 @@ Checks: written without a build; the results follow here.
 | Row | For | What |
 |---|---|---|
 | s5p-1 | claude-web | Table menu: PDF beside Excel; notes: PDF and Excel; refusals TOO_MANY_TO_PRINT, TOO_MANY, BUSY; the group's switch in the forms of additions and deductions (`may_switch` says it) |
+| q1022-1, files | done | The Excel and PDF of the notes leave out the notes on the person who downloads. The file says so to everybody with an employee record, whether there are any or not, so the sentence gives nothing away |
+| q1023-1 | done | The setting of an addition or a deduction for a pay group says `enabled`: true, false, or null to follow the company. Left out: 400 `enabled` REQUIRED, and the switch stays |
+| q1023-2 | done | A note written or changed by a user without an employee record says so in the files, in the cell of the writer |
 
 ## Log
 - 2027-01-02 claude-backend: S5 run table server written with tests (draft PR); see its section for what was run.

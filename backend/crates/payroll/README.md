@@ -555,7 +555,7 @@ PAYROLL_BUSY after five attempts. Whoever reads figures of a run in several stat
 
 **Notes, bank, part of the people, names of the month (T-0280 S5, migration 0141).**
 - `src/run_notes.rs`: notes of the payroll team on a person in a run. Read by who reads the run, written, changed and deleted by who edits its
-  amounts (`GroupRight::EditAmounts`), only while the run is open; gone with a deleted or skipped run. Never on a payslip, in a notice, a file or the
+  amounts (`GroupRight::EditAmounts`), only while the run is open; gone with a deleted or skipped run. Nobody reaches the notes on himself (q1022-1). Never on a payslip, in a notice, a file or the
   audit log (which says who and on whom, not what). `rows[].note_count` of `/columns`.
 - `with_bank` of the payslip list: code and name of the bank of the IBAN (`kernel::iban`), for company-wide `people.employee.read` only, as the masked
   number. Without the right the field is missing; null = asked, none known. No number is sent, so nothing is audited as an opening.
@@ -564,7 +564,7 @@ PAYROLL_BUSY after five attempts. Whoever reads figures of a run in several stat
 - Names follow `facts.words` of the payslips (`payslips::words_of`, `payslip_pdf::name_then`) in `/columns`, `/summary`, their files, the reports and the
   lines of a correction (q1009-2). A new list of names beside payslips hands its words to `printed_names`.
 
-- **Files** (`src/run_note_files.rs`): `GET …/runs/{id}/notes/xlsx` and `/notes/pdf`, for who reads the run, audited as `payroll.run.download_notes` with counts only.
+- **Files** (`src/run_note_files.rs`): `GET …/runs/{id}/notes/xlsx` and `/notes/pdf`, for who reads the run, audited as `payroll.run.download_notes` with counts only. Without the notes on the caller himself, and the file says so.
 
 ## The salary table as Excel and PDF (src/run_table.rs, T-0201, T-0280 S5)
 `POST …/table/pdf` takes the same body and shows the same cells (`run_table::prepare` is shared). `src/print_table.rs` with `print_table.typ` prints any wide table on A4 landscape: what does not
