@@ -385,8 +385,9 @@ company changed about them (`payroll_ready_entry_types`). BASIC, HOUSING and OTH
 - **In a run** (`item_rules::SpokenRules::apply`, called by `runs::months_of` only): who has the allowance is paid the result, nobody gets it from the formula
   alone. `DAYS_IN_MONTH` / `WORKING_DAYS` are the pair a fixed allowance is prorated with, so `FIXED_AMOUNT / DAYS_IN_MONTH * WORKING_DAYS` is today's amount
   to the halala. Absence, overtime, unpaid leave and the limits of the law measure the full wage: there the allowance counts with the result of the same
-  formula for a full month. In a month worked in part a day or a minute taken off or added by hand is priced from `EmployeeMonth::days_wage`: an allowance
-  counts there with no more than its paid days give, so the days of a month never cost more than its wage; overtime keeps the full wage. The payslip
+  formula for a full month. In a month worked in part a day or a minute taken off is priced from `EmployeeMonth::days_wage`: an allowance
+  counts there with no more than its paid days give. Overtime and days added by hand keep the full wage (ADR-0018, amendment 1, row 7). A correction stores only
+  the lower wage, so a second one that starts from what was paid adds no days to such a month (WAGE_UNKNOWN: start from the data). The payslip
   keeps that wage (`facts.employment`, `facts.attendance.rates`) for corrections and later differences. Without a formula nothing is touched (`tests/formula_pay_db.rs` compares whole payslips).
 - **It cannot be worked out, or is below zero:** no line, `facts.formula_stops`, warning FORMULA_STOPPED, and the run cannot be sent (`sending.rs`).
 - **Versions.** `payroll_runs.item_rules` keeps the formulas of the last calculation. A run that was sent, or was ever locked (`reopen_count > 0`), is read

@@ -14,8 +14,9 @@
 //! measuring the full wage, so they follow the wage the formula really gives.
 //!
 //! **A month worked in part.** A formula can pay less for a day of it than in a full month, or nothing. A day or a minute that
-//! is taken off such a month then costs no more of the allowance than a paid day gives ([`EmployeeMonth::days_wage`]): the
-//! days of a month never cost more than its wage. Overtime keeps the full wage.
+//! is taken off such a month then costs no more of the allowance than a paid day gives ([`EmployeeMonth::days_wage`]).
+//! Overtime and days added by hand keep the full wage. This is about the allowance only: where a day costs 1/30 of the month
+//! and the month is paid by calendar days, all days of a month of 31 cost more than its wage, with or without a formula.
 //!
 //! **Stopped.** When the formula cannot be worked out for a person, or gives less than zero, he gets no line of it but a named
 //! problem ([`FormulaStop`]), and the run cannot be sent ([`crate::sending`]).
@@ -701,7 +702,7 @@ mod tests {
             // Without a formula the allowance is paid and taken by the day.
             assert_eq!(paid(&month, None).net, net * 11 / 10);
         }
-        // Every way a day or a minute is taken off or added follows; the overtime hour keeps the full wage.
+        // Every way a day or a minute is taken off follows; an added day and the overtime hour keep the full wage.
         let month = EmployeeMonth {
             unpaid_leave_days: 1,
             sick_reduced: vec![SickReduction {
@@ -729,13 +730,15 @@ mod tests {
             ("LATE", 20_000),
             (crate::calc::EARLY_LEAVE, 20_000),
             (crate::calc::SHORT_HOURS, 20_000),
-            (crate::calc::WORK_DAYS_ADDED, 20_000),
             (crate::calc::WORK_DAYS_DEDUCTED, 20_000),
         ] {
             assert_eq!(amount(&found, code), costs, "{code}");
             assert_eq!(amount(&plain, code), costs * 11 / 10, "{code}");
         }
         assert_eq!(amount(&found, "OVERTIME"), amount(&plain, "OVERTIME"));
+        for month in [&found, &plain] {
+            assert_eq!(amount(month, crate::calc::WORK_DAYS_ADDED), 22_000);
+        }
         // A full month pays the allowance, so an absent day takes its share.
         let full = EmployeeMonth {
             employed_days: 30,

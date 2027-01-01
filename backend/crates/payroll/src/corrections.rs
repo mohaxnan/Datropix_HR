@@ -803,6 +803,15 @@ fn apply_to_month(month: &mut EmployeeMonth, typed: &TypedLines) {
     }
 }
 
+/// The monthly wages a day typed by hand is priced from. None: not known.
+#[derive(Debug, Clone, Copy, Default)]
+struct DayWages {
+    /// Of a day taken off ([`Employment::wage_of_days`]).
+    taken_off: Option<i64>,
+    /// Of a day added: the full wage (ADR-0018, amendment 1, row 7).
+    added: Option<i64>,
+}
+
 /// The right lines: `calculated` (None = start from what was paid) with the lines of `base` that stand
 /// (`stands`, and those never calculated again), then what HR typed.
 fn right_lines(
@@ -810,7 +819,7 @@ fn right_lines(
     calculated: Option<Vec<PayLine>>,
     stands: &BTreeSet<String>,
     typed: &TypedLines,
-    monthly_wage: Option<i64>,
+    wages: DayWages,
     from_sheet: bool,
 ) -> Result<Vec<PayLine>, AppError> {
     let from_data = calculated.is_some();
@@ -848,10 +857,15 @@ fn right_lines(
             Typed::Minutes(_) => continue,
             Typed::Days(..) if from_data => continue,
             Typed::Days(kind, days) => {
-                let wage = monthly_wage.ok_or_else(|| {
+                let wage = if code == WORK_DAYS_ADDED {
+                    wages.added
+                } else {
+                    wages.taken_off
+                };
+                let wage = wage.ok_or_else(|| {
                     draft_conflict(
                         "WAGE_UNKNOWN",
-                        "This payslip does not say the full wage: calculate the month again instead of starting from what was paid.",
+                        "The full wage of this month is not recorded: calculate the month again instead of starting from what was paid.",
                     )
                 })?;
                 calc::days_line(code, kind, wage, days)
@@ -1077,6 +1091,43 @@ impl Built {
     }
 }
 
+/// The full monthly wage a correction that starts from what was paid adds days with. A correction keeps only the wage of the
+/// days taken off, which a formula can make lower than the full one: then it is not known, unless nothing was reduced.
+async fn full_wage_of(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    payslip: &Payslip,
+    standing: Option<&Stored>,
+) -> Result<Option<i64>, AppError> {
+    let employment = payslip.facts.employment.as_ref();
+    let paid = employment.map(|e| e.monthly_wage);
+    let wage = match standing {
+        None => paid,
+        Some(correction) => {
+            let kept = correction.monthly_wage;
+            let not_reduced = employment.is_some_and(|e| e.days_wage.is_none());
+            if (not_reduced && kept == paid) || !has_formulas(tx, run_id).await? {
+                kept
+            } else {
+                None
+            }
+        }
+    };
+    Ok(wage.filter(|wage| *wage > 0))
+}
+
+/// Was the run calculated with a formula?
+async fn has_formulas(tx: &mut TenantTx, run_id: Uuid) -> Result<bool, AppError> {
+    sqlx::query_scalar(
+        "SELECT item_rules IS NOT NULL FROM payroll_runs WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read whether a run has formulas"))
+}
+
 async fn build(
     module: &Payroll,
     tx: &mut TenantTx,
@@ -1107,6 +1158,7 @@ async fn build(
             .map(Employment::wage_of_days),
     }
     .filter(|wage| *wage > 0);
+    let mut full_wage = full_wage_of(tx, run.id, payslip, standing).await?;
     let mut late_minutes_changed = false;
     let calculated = if draft.start_from.unwrap_or_default() == PayslipCorrectionStart::Data {
         let entries = entries_of(tx, run.id).await?;
@@ -1142,13 +1194,18 @@ async fn build(
         }
         apply_to_month(&mut month, &typed);
         monthly_wage = Some(month.wage_of_days());
+        full_wage = Some(month.monthly_wage());
         let mut lines = calculate(&month).lines;
         name_lines(&mut lines, &free_names_of(&entries));
         Some(lines)
     } else {
         None
     };
-    let right = right_lines(base, calculated, &by_hand, &typed, monthly_wage, from_sheet)?;
+    let wages = DayWages {
+        taken_off: monthly_wage,
+        added: full_wage,
+    };
+    let right = right_lines(base, calculated, &by_hand, &typed, wages, from_sheet)?;
     let employee = payslip.employee_id;
     let changed_days = attendance::sheet::differences_of(tx, &versions, employee).await?;
     by_hand.extend(typed.into_keys());
@@ -1915,15 +1972,30 @@ mod tests {
             ])
         };
         let (base, nothing) = (paid(), TypedLines::new());
-        let right =
-            right_lines(&base, calculated(), &BTreeSet::new(), &nothing, None, false).unwrap();
+        let right = right_lines(
+            &base,
+            calculated(),
+            &BTreeSet::new(),
+            &nothing,
+            DayWages::default(),
+            false,
+        )
+        .unwrap();
         assert_eq!(net(&right) - net(&base), 40_000);
         let amount = |code: &str| right.iter().find(|l| l.code == code).map(|l| l.amount);
         assert_eq!(amount("LOAN_INSTALLMENT"), Some(30_000));
         assert_eq!(amount(LATE), Some(500));
         // HR keeps the absence: nothing is left of the correction.
         let stands = BTreeSet::from([ABSENCE.to_owned()]);
-        let right = right_lines(&base, calculated(), &stands, &nothing, None, false).unwrap();
+        let right = right_lines(
+            &base,
+            calculated(),
+            &stands,
+            &nothing,
+            DayWages::default(),
+            false,
+        )
+        .unwrap();
         assert_eq!(net(&right), net(&base));
     }
 
@@ -1946,7 +2018,15 @@ mod tests {
         let nothing = TypedLines::new();
         let after = |keep: &[&str]| {
             let stands = keep.iter().map(|code| (*code).to_owned()).collect();
-            let right = right_lines(&base, calculated(), &stands, &nothing, None, false).unwrap();
+            let right = right_lines(
+                &base,
+                calculated(),
+                &stands,
+                &nothing,
+                DayWages::default(),
+                false,
+            )
+            .unwrap();
             net(&right) - net(&base)
         };
         assert_eq!(after(&[]), -3_000);
@@ -1968,19 +2048,34 @@ mod tests {
     fn typed_values_replace_their_line_and_nothing_else() {
         let (base, none) = (paid(), BTreeSet::new());
         let one_day = typed(ABSENCE, Typed::Days(LineKind::Deduction, 1));
-        let right = right_lines(&base, None, &none, &one_day, Some(600_000), false).unwrap();
+        // A month whose formula pays less for a day: a day off at 200.00, an added one at the full 220.00.
+        let full = DayWages {
+            taken_off: Some(600_000),
+            added: Some(660_000),
+        };
+        let right = right_lines(&base, None, &none, &one_day, full, false).unwrap();
         assert_eq!(net(&right) - net(&base), 20_000);
         let no_bonus = typed("BONUS", Typed::Amount(LineKind::Earning, 0));
-        let right = right_lines(&base, None, &none, &no_bonus, None, false).unwrap();
+        let right = right_lines(&base, None, &none, &no_bonus, DayWages::default(), false).unwrap();
         assert!(!right.iter().any(|l| l.code == "BONUS"));
         assert_eq!(net(&right) - net(&base), -10_000);
         // The wage of an old payslip is not known: days have no price.
-        let error = right_lines(&base, None, &none, &one_day, None, false).unwrap_err();
+        let error =
+            right_lines(&base, None, &none, &one_day, DayWages::default(), false).unwrap_err();
         assert_eq!(error.details[0].code, "WAGE_UNKNOWN");
         // Kinds stay together: the payslip layout reads them in this order.
         let added = typed(WORK_DAYS_ADDED, Typed::Days(LineKind::Earning, 2));
-        let right = right_lines(&base, None, &none, &added, Some(600_000), false).unwrap();
+        let right = right_lines(&base, None, &none, &added, full, false).unwrap();
         assert!(right.is_sorted_by_key(|l| l.kind));
+        let line = right.iter().find(|l| l.code == WORK_DAYS_ADDED).unwrap();
+        assert_eq!(line.amount, 44_000);
+        // Only the lower wage is known: a day is never added at it.
+        let lower = DayWages {
+            added: None,
+            ..full
+        };
+        let error = right_lines(&base, None, &none, &added, lower, false).unwrap_err();
+        assert_eq!(error.details[0].code, "WAGE_UNKNOWN");
     }
 
     #[test]
