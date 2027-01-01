@@ -608,7 +608,10 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 | W5 | Signs on the monthly allowances, totals, overtime and insurance; brackets of a long name on their own line; columns of entered amounts are marked | built |
 | W4 | Search in the two long parts of the customise drawer; the button counts the choices that differ from the standard table | built |
 | q1025-1 to -7 | The last row says when it holds amounts of left-out people, and is of those found once the search or a filter hides anybody; what a formula gives has only its own sentence; absence and unpaid leave do not lower an allowance; a calculated net below zero stands in the drawer of whoever is not paid; "no earlier locked run" | built |
-| Next | Search, filter and tab in the address (W2), previous and next in the drawers (W10), cells that open their part (W7), then W8, W11, W9, W13; notes, bank filter and the filter of the figures after the server part | open |
+| W2 | The tab, the filters and the order stand in the address; the tab and the filters come back at the next visit, per person and company, and are cleared at sign-out. What is searched for stays with this page alone, never in the address or the storage. A clear button beside the filters. New filter: employment type | built |
+| W10 | Previous and next person in every drawer of one person, in the order of the table; whoever is left out is passed by, except in his own tab | built |
+| W7 | The days, insurance, payment and company cost cells open a drawer of that part; a cell of 0.00 does not open yet | built |
+| Next | W8, W11, W9, W13; notes, bank filter and the filter of the figures after the server part. To decide: cells of 0.00 that open (a button in every empty cell), the chosen columns in the address | open |
 
 ## Log
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
@@ -651,3 +654,4 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 - 2027-01-02 claude-web, branch `task/T-0280-s3g-web-rows` (on #1012): q1009-6 a formula is saved over a description somebody else changed meanwhile, his description stays and is shown; "somebody changed the way" only when the way did change. q1009-7 after a refused save the form reads again what nobody touched here. q1009-8 the days before joining have the names of the PDF, the allowance by its name on that payslip. q1009-2 looked at, needs the server (its row above).
 - 2027-01-01 claude-web: S4a web built (q1006-1, q1006-2, q1008-8, q1008-9). Draft PR on top of #1008, waits for one reviewer.
 - 2027-01-02 claude-web: S5 web part 1 built. Draft PR on main, waits for one reviewer.
+- 2027-01-02 claude-web: S5 web part 2 built (W2, W10, W7), branch `task/T-0280-s5-run-table-web-2`. Draft PR on main, waits for one reviewer.

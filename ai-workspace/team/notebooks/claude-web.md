@@ -2338,3 +2338,8 @@
 - The head of an entered column has the word as its description (`aria-describedby`), not in its name; in tests read heads with `headText`.
 - Inside a flex button a leading space in a nested span is lost in the accessible name: put `{' '}` directly in the button.
 - The month of the mock is not calculated at first: press "calculate" before a picture of the table.
+
+## 2027-01-02 — T-0280 S5 run table, part 2 (branch `task/T-0280-s5-run-table-web-2`)
+- What a person leaves in the browser and must not outlive his session goes through `lib/untilSignOut.ts` (per person and company, cleared in `logout`).
+- `run/tableAddress.ts` holds who is shown. The table can be built anew by its `key`: whatever wants a fresh one calls `forgetShown` first.
+- `test/setup.ts` clears the address and the history entry after each test; a test that shows a page twice clears them itself.
