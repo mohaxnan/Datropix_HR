@@ -2231,3 +2231,5 @@
   included: order a test accordingly. NEXT: the web part (way control, line, warning, three events, refusals).
   Review of #1004: "he leaves" is known long before `employees.end_date` (set only by the deactivation): an exit case or a settlement says it first. A fact of an upper module reaches a
   lower one through a port that fails closed (`payroll::Leavers`: without it no loan is paid out with a run).
+
+- 2027-01-02 T-0280 S3h/S3i: what is taken from one person on the attendance sheet is `Records::policy` (company + his pay group), never `scope.policy`; a confirmed version keeps both (0140). State and next steps: `reports/daily/2027-01-02_claude-backend_T-0280-s3h-s3i.md`.
