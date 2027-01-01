@@ -248,7 +248,8 @@ impl Stated {
 
 /// What the entity states, and the version of its row (0 = none).
 async fn stated(tx: &mut TenantTx, entity: Uuid) -> Result<(Stated, i32), AppError> {
-    let row: Option<(Option<i32>, Option<String>, Option<bool>, i32)> = sqlx::query_as(
+    type Row = (Option<i32>, Option<String>, Option<bool>, i32);
+    let row: Option<Row> = sqlx::query_as(
         "SELECT max_wage_multiple, wage_basis, one_active, version FROM loan_entity_policies \
          WHERE tenant_id = $1 AND legal_entity_id = $2",
     )

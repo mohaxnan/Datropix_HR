@@ -32,13 +32,11 @@ async fn run(w: &World, sql: &'static str, id: Uuid, other: Option<Uuid>) {
 }
 
 async fn second_entity(w: &World) -> Uuid {
-    let id = Uuid::new_v4();
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'فرع', $2) RETURNING id",
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'فرع', 'Branch') RETURNING id",
     )
     .bind(w.tenant.tenant_id.as_uuid())
-    .bind(format!("Branch {id}"))
     .fetch_one(&mut *tx)
     .await
     .unwrap();
@@ -129,15 +127,12 @@ async fn an_entity_wins_over_the_company_and_follows_it_where_it_states_nothing(
     assert_eq!(after.wage_basis, LoanWageBasis::BasicWage);
     assert!(!after.wage_basis_inherited && after.one_active_inherited);
     assert_eq!(policy(&w, &w.hr, Some(branch)).await.max_wage_multiple, 2);
-    let eligibility = |result| {
-        refused(
-            result,
-            ErrorCode::Conflict,
-            "eligibility",
-            "MAX_WAGE_MULTIPLE",
-        )
-    };
-    eligibility(ask(&w, 1_000_001).await);
+    refused(
+        ask(&w, 1_000_001).await,
+        ErrorCode::ValidationFailed,
+        "principal",
+        "ABOVE_MAX",
+    );
     ask(&w, 1_000_000).await.unwrap();
 
     // One active loan, in this entity only: the company allows several.
