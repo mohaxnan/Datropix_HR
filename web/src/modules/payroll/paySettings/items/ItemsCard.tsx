@@ -19,7 +19,7 @@ import { usePayItems } from './itemChanges';
 import { useItemName } from './itemName';
 import { NEW_ALLOWANCE, allowanceHref } from './allowancePaths';
 import { isHousing } from './itemValue';
-import type { FormProps } from './useItemForm';
+import type { FormProps, HalfSaved } from './useItemForm';
 
 /** With more items of the company than this the card has a search. */
 const FEW_ITEMS = 8;
@@ -27,6 +27,12 @@ const FEW_ITEMS = 8;
 type Section = PayItem['section'];
 type Task = { what: 'add' } | { what: 'edit' | 'off' | 'on' | 'delete'; item: PayItem } | { what: 'join'; item: PayItem; /** The one that is meant already. */ into?: string };
 type Said = { tone: 'success' | 'warning'; text: string };
+
+/** What is said of a form that was left in the middle: never "not saved" when nobody knows. */
+function halfText({ saved, unknown }: HalfSaved) {
+  if (unknown) return ({ added: 'paySettings.items.done.unknownNew', part: 'paySettings.items.done.unknownHalf', none: 'paySettings.items.done.unknown' } as const)[saved];
+  return saved === 'added' ? 'paySettings.items.done.halfNew' : 'paySettings.items.done.half';
+}
 
 /** How the last change ended. It may open with the list: an allowance is changed on a page of its own. */
 function SaidMessage({ said }: { said: Said | null }) {
@@ -99,8 +105,8 @@ export function usePayItemTasks(kind: PayItemKind) {
     onClose: close,
     onGone: item ? onGone(item) : close,
     onSaved: (after, recalculate) => finish(again(after, recalculate) ?? t(item ? 'paySettings.items.done.saved' : 'paySettings.items.done.added', { name: nameOf(after) }), put(after)),
-    onHalf: (after, recalculate, isNew) =>
-      finish([t(isNew ? 'paySettings.items.done.halfNew' : 'paySettings.items.done.half', { name: nameOf(after) }), again(after, recalculate, true)].filter(Boolean).join(' '), put(after), 'warning'),
+    onHalf: (after, how) =>
+      finish([t(halfText(how), { name: nameOf(after) }), again(after, how.recalculate, true)].filter(Boolean).join(' '), put(after), 'warning'),
   });
   let dialog: ReactNode = null;
   if (task?.what === 'add' || task?.what === 'edit') {

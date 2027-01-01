@@ -327,6 +327,14 @@ Open questions for claude-jisr (forms and effects that were not looked at):
 | q985-5 | claude-web | Switching early leave or short hours on and off again leaves `NONE`, never "not set", so the reminder on the attendance sheet ends. The question before the switch does not say so |
 | B1, comment | claude-backend | `backend/crates/tenancy/src/settings.rs`, comment over the loan policy keys: "a change applies to new requests only" is not true for `loans.max_postpones_per_year`, `loans.max_installments` and `loans.max_installment_pct` (`loans/src/lifecycle.rs`, `consent.rs`). Comment only; not in #985, because any file under `backend/` starts the Rust jobs of the CI |
 
+**S4a, web part (claude-web, 2027-01-01, branch `task/T-0280-s4a-eos-web`, on top of #1006 and #1008).**
+
+- q1006-1: both rules tabs say that every monthly allowance counts and a formula counts its full-month result; OTHER reads "other allowances of the contract".
+- q1006-2: the settlement page and its print list the parts of the award's wage (`wagePartsOf`), what was entered under an amount from a formula, and the wage of the leave balance where it is another one. A settlement without `wage_parts` shows none of it. Texts for WAGE_CHANGED (another one once it is sent) and FORMULA_STOPPED, also in the liability report; NO_CONTRACT says that it blocks; the 409 `wage` has its own sentence. The warnings are not printed any more.
+- q1008-8: the list says that nobody knows whether the way of working out was saved. q1008-9: the text of "fixed value" of housing says that it pays what the ready formula pays.
+- Found, not changed: NOTICE_CONFIRMATION_TAKEN_BACK and PAID_BEFORE_LAST_DAY have no text in `eos.json`, so the settlement shows their codes.
+- Checked on mock data: full web suite, tsc, lint, build, budget, pictures in both languages and widths. No real server.
+
 **S4a, full last wage (claude-backend, 2027-01-01, branch `task/T-0280-s4a-eos-full-wage`), no migration.**
 - `backend/crates/eos/tests/last_wage/mod.rs`: 10,000 + 2,500 + 600 = 13,100 in award, leave balance and report; an allowance that ended the day before, ends on the day, starts the
   day after; a raise in the last month; a commission; Art. 77; a draft of before says WAGE_CHANGED, a confirmed settlement does not move.
@@ -532,3 +540,4 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 - 2027-01-01 claude-web: S3b web, second round: the allowance form is a page, wording as in the reference; server rows s3w-7 to s3w-11 written.
 - 2027-01-01 claude-web: S3b web, third round: review of #1008 answered, s3b-2 and s3b-3 done.
 - 2027-01-01 claude-backend: review of #1007, steps 1 and 2: B1, q1007-2, q1007-3 done. Steps 3 and 4 and `full_month` built, no migration. Waits for the review of these commits.
+- 2027-01-01 claude-web: S4a web built (q1006-1, q1006-2, q1008-8, q1008-9). Draft PR on top of #1008, waits for one reviewer.

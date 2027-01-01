@@ -113,8 +113,8 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
   const [asked, setAsked] = useState(false);
   const now: Scope = scopes[scope] ?? { status: 'loading', setting: null, choice: { way: '', parts: [] } };
   const code = item?.code ?? null;
-  /** The scope whose last change had no answer: what the server has is read again before the next one. */
-  const [doubt, setDoubt] = useState<string | null>(null);
+  /** The scope whose last change had no answer: what the server has is read again before the next one. `unknown`: it may have been saved. */
+  const [doubt, setDoubt] = useState<{ scope: string; unknown: boolean } | null>(null);
 
   const change = (key: string, next: Partial<Scope>) => setScopes((before) => ({ ...before, [key]: { ...(before[key] ?? { status: 'loading', setting: null, choice: { way: '', parts: [] } }), ...next } }));
   const waiting = now.status === 'loading' && code !== null;
@@ -188,7 +188,7 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
     };
     for (const [one, { status, setting: kept, choice }] of Object.entries(scopes)) {
       if (status !== 'ready') continue;
-      const unclear = doubt === one;
+      const unclear = doubt?.scope === one;
       // What nobody touched here is never sent, or it would take back what somebody else saved meanwhile.
       if (kept ? !unclear && !differs(choice, choiceOf(kept)) : choice.way !== 'FORMULA') continue;
       let setting = unclear ? null : kept;
@@ -223,7 +223,7 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
         const unsure = ['NETWORK', 'INTERNAL', 'SERVICE_UNAVAILABLE'].includes(failure.code);
         if (!stale && !unsure) return ended({ kind: 'refused', failure });
         const read = await readSetting(client, saved.code, one);
-        setDoubt(read.ok ? null : one);
+        setDoubt(read.ok ? null : { scope: one, unknown: !stale && !missing(read.failure) });
         if (!read.ok) return ended(missing(read.failure) ? { kind: 'missing', failure: read.failure } : { kind: stale ? 'stale' : 'unknown' });
         if (differs(choice, choiceOf(read.data))) {
           // What was chosen here stays; the next try starts from the state of now.
@@ -259,6 +259,8 @@ export function useItemValue(item: PayItem | null, items: readonly PayItem[]) {
     unchecked: said?.failed === true,
     asked,
     isBad: asked && !(now.setting && !differs(now.choice, choiceOf(now.setting))) && (now.choice.way === '' || local.length > 0 || (said?.problems.length ?? 0) > 0),
+    /** The last change had no answer, and what the server has could not be read since: nobody knows whether it was saved. */
+    unknown: doubt?.unknown === true,
     /** Something is chosen here that is not saved, for the company or a pay group. */
     unsaved: Object.values(scopes).some(({ setting, choice }) => (setting ? differs(choice, choiceOf(setting)) : choice.way !== '')),
     changedScopes: Object.entries(scopes).flatMap(([one, { setting, choice }]) => (setting && differs(choice, choiceOf(setting)) ? [one] : [])),

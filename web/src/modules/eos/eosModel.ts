@@ -85,7 +85,8 @@ export interface EosFacts {
   termination_type: TerminationType;
   hire_date: string;
   last_working_day: string;
-  wage: { basic: number; housing: number; other: number };
+  /** `allowances`: every monthly allowance beyond the contract. It counts for the award and for the leave (T-0280 S4a). */
+  wage: { basic: number; housing: number; other: number; allowances?: number };
   /** Unused annual leave in days × 100. */
   leave_days_x100: number;
   loan_outstanding: number;
@@ -112,7 +113,7 @@ type Calculated = Pick<
 /** The settlement amounts and lines, as the backend's `calculate` builds them (default rules). */
 export function calculateSettlement(facts: EosFacts): Calculated {
   const days = daysInclusive(facts.hire_date, facts.last_working_day);
-  const wageBase = facts.wage.basic + facts.wage.housing;
+  const wageBase = facts.wage.basic + facts.wage.housing + (facts.wage.allowances ?? 0);
   const leaveWage = wageBase + facts.wage.other;
   const firstDays = Math.min(days, FIRST_YEARS * DAYS_PER_YEAR);
   const laterDays = days - firstDays;
@@ -324,6 +325,25 @@ export function isBothLinesUnconfirmed(failure: Refusal): boolean {
 
 /** A salary that is not paid yet pays him a loan (409 `loans`, T-0279 S5): what he owes is not final. */
 export const isLoanPayoutInPayroll = (failure: Refusal): boolean => failure.details.some((detail) => detail.code === 'LOAN_PAYOUT_IN_PAYROLL');
+
+/** The last wage is not known (409 `wage`, T-0280 S4a): no contract covers the last working day, or a formula stopped. */
+export function wageRefusal(failure: Refusal): 'NO_CONTRACT' | 'FORMULA_STOPPED' | null {
+  const code = failure.details.find((detail) => detail.field === 'wage')?.code;
+  return code === 'NO_CONTRACT' || code === 'FORMULA_STOPPED' ? code : null;
+}
+
+/**
+ * What the wage is made of, as the server calculated it: the parts of the award's wage, and the wage of the leave balance
+ * where it is another one. Null for a settlement calculated before the server kept the parts: nothing is known of them then.
+ */
+export function wagePartsOf(s: Pick<Settlement, 'wage_parts'>) {
+  if (!s.wage_parts) return null;
+  const leave = s.wage_parts.filter((part) => part.in_leave);
+  return {
+    award: s.wage_parts.filter((part) => part.in_award),
+    otherLeaveWage: s.wage_parts.some((part) => part.in_award !== part.in_leave) ? { parts: leave, amount: leave.reduce((sum, { amount }) => sum + amount, 0) } : null,
+  };
+}
 
 /** The settlement was sent or cancelled by somebody else meanwhile (409 `status: NOT_DRAFT`). */
 export function isNotDraft(failure: Refusal): boolean {

@@ -2297,3 +2297,9 @@
 - `history.replaceState` changes what `useLocationSearch` returns at the next render, also without an event: a `key` made from the address then starts the form anew.
 - The mock has the ready allowances of the server; a test that adds an allowance needs a name none of them has («بدل لباس»).
 - The cost of a run (`net_plus_employer`, `cost`) is the server's in the figures, the report, the table, the PDF and the Excel file: never correct it here.
+
+## 2027-01-01 — T-0280 S4a web: what the wage of a settlement is made of (branch `task/T-0280-s4a-eos-web`)
+- `wage_parts` is absent in an old settlement: `wagePartsOf` gives null and the page says nothing of parts. Only `in_award` parts add up to `wage_base`.
+- WAGE_CHANGED is added when a settlement is read, not in the list; a sent one cannot be recalculated, so it has another sentence.
+- In the mock `EosDb.pay` gives an employee allowances beyond the contract; code HOUSING there is the result of its formula.
+- `useItemValue.unknown`: the last save had no answer and could not be read again. Say "we do not know", never "not saved".

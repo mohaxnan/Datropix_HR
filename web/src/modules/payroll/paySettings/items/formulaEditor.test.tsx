@@ -490,6 +490,10 @@ describe('the form', () => {
     expect(notes).toHaveTextContent('قيمتها 0 في المسير العادي');
     await user.click(form.getByRole('button', { name: 'إزالة وكتابة معادلة أخرى' }));
     await waitFor(() => expect(form.getByRole('textbox', { name: /^المعادلة/ })).toHaveFocus());
+    // The way back to the formula that is gone (q1008-9).
+    await user.selectOptions(form.getByRole('combobox', { name: /^يُحسب بناء على/ }), 'قيمة ثابتة');
+    expect(form.getByText(/وهذه نتيجة المعادلة الجاهزة نفسها/)).toBeInTheDocument();
+    await user.selectOptions(form.getByRole('combobox', { name: /^يُحسب بناء على/ }), 'معادلة مخصصة');
     expect(form.getByText(/توقّف إرسال المسير حتى تُصحَّح/)).toBeInTheDocument();
     expect(form.getByText(/لا يقل ما يُصرف عن بدل السكن في العقد/)).toBeInTheDocument();
     expect(form.getByText(/التأمينات الاجتماعية تُحسب على المبلغ المكتوب في العقد/)).toBeInTheDocument();
