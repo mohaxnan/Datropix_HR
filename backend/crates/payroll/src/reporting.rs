@@ -7,7 +7,7 @@ use db::TenantTx;
 use kernel::AppError;
 use uuid::Uuid;
 
-use crate::payslip_pdf::{PayslipLanguage, label_with};
+use crate::payslip_pdf::{PayslipLanguage, label_with, name_then};
 use crate::payslips::{PayComponentName, Payslip, payslips_of};
 use crate::runs::{PayrollRun, load};
 
@@ -49,9 +49,11 @@ pub struct ComponentLabel {
 /// The names of `codes` for a company-wide report (T-0168), in the payslip's order: the system's
 /// own line, the company's pay component, the one-off entry type, else the code made readable.
 /// Employees may carry the same component code under different names: the newest name is used.
+/// `words` = [`crate::payslips::words_of`] the payslips the names stand beside: what was printed then keeps its name (q1009-2).
 pub async fn component_labels(
     tx: &mut TenantTx,
     codes: &[String],
+    words: u8,
 ) -> Result<BTreeMap<String, ComponentLabel>, AppError> {
     let names: Vec<(String, String, String)> = sqlx::query_as(
         "SELECT DISTINCT ON (code) code, name_ar, name_en FROM payroll_pay_components \
@@ -68,10 +70,12 @@ pub async fn component_labels(
     Ok(codes
         .iter()
         .map(|code| {
-            let label = ComponentLabel {
-                name_ar: label_with(code, &names, PayslipLanguage::Ar),
-                name_en: label_with(code, &names, PayslipLanguage::En),
-            };
+            let today = (
+                label_with(code, &names, PayslipLanguage::Ar),
+                label_with(code, &names, PayslipLanguage::En),
+            );
+            let (name_ar, name_en) = name_then(code, words, today);
+            let label = ComponentLabel { name_ar, name_en };
             (code.clone(), label)
         })
         .collect())
@@ -83,8 +87,9 @@ pub(crate) async fn printed_names(
     tx: &mut TenantTx,
     codes: &[String],
     free: &BTreeMap<String, PayComponentName>,
+    words: u8,
 ) -> Result<Vec<PayComponentName>, AppError> {
-    let labels = component_labels(tx, codes).await?;
+    let labels = component_labels(tx, codes, words).await?;
     Ok(codes
         .iter()
         .filter_map(|code| {

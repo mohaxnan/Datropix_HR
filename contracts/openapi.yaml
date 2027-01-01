@@ -16165,7 +16165,7 @@ paths:
             type: string
         - name: nationality
           in: query
-          description: ISO 3166-1 alpha-3, comma-separated.
+          description: "ISO 3166-1 alpha-3, comma-separated; NON_SAUDI = every recorded one but SAU, NONE = not recorded."
           required: false
           schema:
             type: string

@@ -2374,6 +2374,37 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
+        // T-0280 S5: notes are read as the run and written as its amounts. The note does not exist, so nothing changes (404).
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/employees/{employee_id}/notes",
+            format!("/v1/payroll/runs/{draft}/employees/{employee}/notes"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/employees/{employee_id}/notes",
+            format!("/v1/payroll/runs/{draft}/employees/{employee}/notes"),
+            Some(json!({"text": "Synthetic note"})),
+            ADMINS,
+        ),
+        case(
+            "PATCH",
+            "/v1/payroll/runs/{run_id}/employees/{employee_id}/notes/{note_id}",
+            format!("/v1/payroll/runs/{draft}/employees/{employee}/notes/{employee}"),
+            Some(json!({"expected_version": 1, "text": "Synthetic note"})),
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/payroll/runs/{run_id}/employees/{employee_id}/notes/{note_id}",
+            format!(
+                "/v1/payroll/runs/{draft}/employees/{employee}/notes/{employee}?expected_version=1"
+            ),
+            None,
+            ADMINS,
+        ),
         case(
             "POST",
             "/v1/payroll/runs/{run_id}/entries",

@@ -229,7 +229,9 @@ async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<PayrollRepo
     let mut by_component = components(counted.iter().map(|(_, p)| *p));
     let codes: BTreeSet<&str> = by_component.iter().map(|c| c.code.as_str()).collect();
     let codes: Vec<String> = codes.into_iter().map(str::to_owned).collect();
-    let labels = payroll::reporting::component_labels(&mut opened.tx, &codes).await?;
+    // Of the whole run: the names of a month do not depend on whom the reader may see.
+    let words = payroll::payslips::words_of(&payslips);
+    let labels = payroll::reporting::component_labels(&mut opened.tx, &codes, words).await?;
     let frozen = payroll::payslips::free_names(&payslips);
     // A free name is already there: the one frozen on the payslips (T-0180).
     for component in by_component.iter_mut().filter(|c| c.name_ar.is_empty()) {
