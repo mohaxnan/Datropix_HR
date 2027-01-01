@@ -4,7 +4,7 @@ import { useApiClient } from '@/lib/api';
 import type { ApiFailure } from '@/lib/apiResult';
 import { cn } from '@/lib/utils';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
-import type { LoanPayoutWay, LoanType } from '@/modules/loans/loanTypes';
+import type { LoanType } from '@/modules/loans/loanTypes';
 import type { SettingView } from '@/modules/settings/settingsModel';
 import { nameProblem } from '../../entryName';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
