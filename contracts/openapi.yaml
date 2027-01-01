@@ -16234,13 +16234,25 @@ paths:
         `loans.loan.request_on_behalf`), see one (`loans.loan.read`) or read the loan settings; 403 for others.
         `may_change` says whether the caller may change them, as the loan policy: `loans.loan.manage` or
         `platform.settings.update`. Offer for a new request only what is `offered`.
-        With `legal_entity_id` (T-0280) as that legal entity has them: `of_entity` says what it states itself, and `may_change` is
-        about that; who asks for an employee sends his legal entity. Somebody who may not read the loan settings gets, without
-        it, the list of his own legal entity, and another one only when he may ask for or see loans of others. 404 unknown entity.
+        Per legal entity (T-0280), `of_entity` says what it states itself, and `may_change` is about that. Send one of two, both
+        together are 400 `employee_id` NOT_ALLOWED:
+        `employee_id`, for the request of that employee: the types as his legal entity has them. Needs
+        `loans.loan.request_on_behalf` on him, for oneself `loans.loan.request`; 404 unknown employee.
+        `legal_entity_id`, for the settings of an entity: for who may read its loan settings, whose grant of `loans.loan.read` or
+        `loans.loan.request_on_behalf` covers the whole entity, and who works in it; 403 for others, also who has only a team in
+        it; 404 unknown entity.
+        Without both: the company's list, or that of his own legal entity for who may not read the company's loan settings.
       parameters:
+        - name: employee_id
+          in: query
+          description: "For a request: as the legal entity of this employee has them."
+          required: false
+          schema:
+            type: string
+            format: uuid
         - name: legal_entity_id
           in: query
-          description: "The legal entity. Left out: the company."
+          description: "For the settings: as this legal entity has them. Left out: the company."
           required: false
           schema:
             type: string
@@ -48455,10 +48467,12 @@ components:
             - integer
             - "null"
           format: int64
-          description: "The loans of this type, in every state: with one, it cannot be deleted. Null for a reader who may not read the loan settings."
+          description: "The loans of this type in the whole company, in every state: with one, it cannot be deleted. Null for who may not read the company's loan settings."
         of_entity:
-          $ref: "#/components/schemas/LoanTypeOfEntity"
-          description: "The list of one legal entity: what of this answer is its own. Left out in the company's list."
+          oneOf:
+            - $ref: "#/components/schemas/LoanTypeOfEntity"
+              description: "The list of one legal entity: what of this answer is its own. Left out in the company's list."
+            - type: "null"
     LoanTypeList:
       type: object
       description: The types of loan of the company.

@@ -53,7 +53,8 @@ Loans and salary advances of employees.
   states wins, the rest follows the company; no row = the company. A request reads the entity the employee is in at that moment. A loan
   that was asked for keeps its amount, schedule and payout way when the policy changes or he moves; the ways it can still be changed
   to are those of his entity now. Every other rule of the policy is the company's. `loans.loan.manage` given for one entity reaches that
-  entity only.
+  entity only. The list of types for a request is asked with the employee, never with an entity: a grant that reaches only a team
+  reads the entities of its people, no other (`types::list`).
 - **Cap** (`loans.max_wage_multiple`): times the full contract wage, or the basic wage when `loans.wage_basis` says so. The consent
   limit always counts the full wage.
 - **Before the payout** nothing is outstanding: the amount is `awaiting_payout_amount` / `awaiting_payout_total`.

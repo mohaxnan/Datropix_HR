@@ -914,7 +914,7 @@ fn check_input(input: &LoanInput, today: NaiveDate) -> Result<NaiveDate, AppErro
 }
 
 /// The employee the request is for, with the permission checked.
-async fn resolve_employee(
+pub(crate) async fn resolve_employee(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     employee_id: Option<Uuid>,

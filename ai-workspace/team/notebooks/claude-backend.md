@@ -2231,3 +2231,6 @@
   included: order a test accordingly. NEXT: the web part (way control, line, warning, three events, refusals).
   Review of #1004: "he leaves" is known long before `employees.end_date` (set only by the deactivation): an exit case or a settlement says it first. A fact of an upper module reaches a
   lower one through a port that fails closed (`payroll::Leavers`: without it no loan is paid out with a run).
+- 2027-01-02 T-0280 S4c loan policy and types per legal entity (branch `task/T-0280-s4c-loan-policy-entity`, migration 0137). Lessons: (1) "wider than himself" is not a right on an
+  entity: ask `Grants::covers(Target::LegalEntity(id))`, and for a request take the employee and check the right on him. (2) A number that counts the whole company needs the company's right,
+  also in an answer about one entity. (3) `FOR KEY SHARE OF t` with a LEFT JOIN locks t only and can read the joined row as it was before the wait: lock first, read in a second statement.

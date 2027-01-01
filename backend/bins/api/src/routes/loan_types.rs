@@ -3,7 +3,7 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use loans::types::{
-    self, LoanType, LoanTypeEntityInput, LoanTypeInput, LoanTypeList, LoanTypePatch,
+    self, LoanType, LoanTypeEntityInput, LoanTypeInput, LoanTypeList, LoanTypePatch, LoanTypeScope,
 };
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -13,7 +13,6 @@ use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
 use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
-use crate::routes::loan_policy::LoanScopeQuery;
 use crate::routes::loans::module;
 
 pub(crate) fn caller(state: &AppState, principal: access::Principal) -> access::Caller<'_> {
@@ -21,6 +20,17 @@ pub(crate) fn caller(state: &AppState, principal: access::Principal) -> access::
         principal,
         access: state.access.as_ref(),
     }
+}
+
+/// Whose types are asked for; at most one of the two.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct LoanTypeListQuery {
+    /// For a request: as the legal entity of this employee has them.
+    pub employee_id: Option<Uuid>,
+    /// For the settings: as this legal entity has them. Left out: the company.
+    pub legal_entity_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -42,7 +52,7 @@ pub struct DeleteLoanTypeQuery {
     path = "/v1/loan-types",
     tag = "loans",
     operation_id = "listLoanTypes",
-    params(LoanScopeQuery),
+    params(LoanTypeListQuery),
     responses(
         (status = 200, description = "The types of loan of the company, the ones that are off too.", body = LoanTypeList),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
@@ -51,12 +61,14 @@ pub struct DeleteLoanTypeQuery {
 pub async fn list_loan_types(
     State(state): State<AppState>,
     Authenticated(principal): Authenticated,
-    ApiQuery(query): ApiQuery<LoanScopeQuery>,
+    ApiQuery(query): ApiQuery<LoanTypeListQuery>,
 ) -> Result<ApiJson<LoanTypeList>, ApiError> {
     let caller = caller(&state, principal);
-    Ok(ApiJson(
-        types::list(&module(&state), &caller, query.legal_entity_id).await?,
-    ))
+    let scope = LoanTypeScope {
+        legal_entity_id: query.legal_entity_id,
+        employee_id: query.employee_id,
+    };
+    Ok(ApiJson(types::list(&module(&state), &caller, scope).await?))
 }
 
 #[utoipa::path(

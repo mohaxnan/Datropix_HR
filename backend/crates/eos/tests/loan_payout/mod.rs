@@ -163,7 +163,7 @@ async fn the_way_comes_from_the_type_and_changes_until_the_loan_is_paid() {
     );
 
     // The type takes another way: the loan that was there stays as it was (q998-4), a new one starts with it.
-    let ready = types::list(&w.loans, &caller(&w.hr), None)
+    let ready = types::list(&w.loans, &caller(&w.hr), Default::default())
         .await
         .unwrap()
         .items[0]

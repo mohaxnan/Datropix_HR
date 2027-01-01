@@ -21,7 +21,7 @@
 
 use std::collections::HashMap;
 
-use access::{Caller, DataScope};
+use access::{Caller, Target};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Utc};
 use db::TenantTx;
@@ -32,7 +32,7 @@ use tenancy::settings::{SettingGroup, SettingRights};
 use uuid::Uuid;
 
 use crate::entity_policy::{PolicyRights, begin_entity_change, known, same_version};
-use crate::loans::{Loan, LoanInput, LoanKind};
+use crate::loans::{Loan, LoanInput, LoanKind, resolve_employee};
 use crate::{
     LOAN_MANAGE, LOAN_READ, LOAN_REQUEST, LOAN_REQUEST_ON_BEHALF, Loans, conflict, field_error,
     invalid, query_failed,
@@ -107,7 +107,7 @@ pub struct LoanType {
     pub default_payout: LoanPayoutWay,
     /// Sent back as `expected_version`.
     pub version: i32,
-    /// The loans of this type, in every state. Null for a reader who may not read the loan settings.
+    /// The loans of this type in the whole company, in every state. Null for who may not read the company's loan settings.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub loan_count: Option<i64>,
     /// The list of one legal entity: what of this answer is its own. Left out in the company's list.
@@ -226,24 +226,34 @@ pub(crate) async fn chosen(
     entity: Uuid,
 ) -> Result<Uuid, AppError> {
     ensure_ready(tx).await?;
-    let found: Option<(Uuid, String, bool)> = sqlx::query_as(
-        "SELECT t.id, t.kind, COALESCE(e.stopped, t.stopped_at IS NOT NULL) FROM loan_types t \
-         LEFT JOIN loan_type_entities e \
-           ON e.tenant_id = t.tenant_id AND e.loan_type_id = t.id AND e.legal_entity_id = $4 \
-         WHERE t.tenant_id = $1 AND CASE WHEN $2::uuid IS NULL THEN t.is_ready AND t.kind = $3 ELSE t.id = $2 END \
-         FOR KEY SHARE OF t",
+    let found: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, kind FROM loan_types \
+         WHERE tenant_id = $1 AND CASE WHEN $2::uuid IS NULL THEN is_ready AND kind = $3 ELSE id = $2 END \
+         FOR KEY SHARE",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(input.loan_type_id)
     .bind(input.kind.db_value())
-    .bind(entity)
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("find the type of a request"))?;
-    let (id, kind, stopped) = found.ok_or_else(|| invalid("loan_type_id", "NOT_FOUND"))?;
+    let (id, kind) = found.ok_or_else(|| invalid("loan_type_id", "NOT_FOUND"))?;
     if kind != input.kind.db_value() {
         return Err(invalid("kind", "OTHER_KIND"));
     }
+    // Read once the type is held: a change of the switch that held it before has ended, and a statement sees what was
+    // committed before it began.
+    let stopped: bool = sqlx::query_scalar(
+        "SELECT COALESCE(e.stopped, t.stopped_at IS NOT NULL) FROM loan_types t LEFT JOIN loan_type_entities e \
+           ON e.tenant_id = t.tenant_id AND e.loan_type_id = t.id AND e.legal_entity_id = $3 \
+         WHERE t.tenant_id = $1 AND t.id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(entity)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read the switch of a type"))?;
     if stopped {
         return Err(conflict(
             "This type of loan is switched off.",
@@ -332,29 +342,47 @@ pub(crate) async fn fill(tx: &mut TenantTx, loans: &mut [Loan]) -> Result<(), Ap
     Ok(())
 }
 
+/// Whose list of types is read. Nothing stated: the company's for who may read its loan settings, else the caller's own legal
+/// entity.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LoanTypeScope {
+    /// As this entity has them: for its settings.
+    pub legal_entity_id: Option<Uuid>,
+    /// As the legal entity of this employee has them: for a request.
+    pub employee_id: Option<Uuid>,
+}
+
 /// The types as the company has them, or as one legal entity does. Everybody who may ask for a loan, see one or read the loan
-/// settings; 403 for the others. Without `entity`, somebody who may not read the settings gets the list of his own legal entity:
-/// what he can ask for. Another entity than his own only for who asks or reads for others. 404 unknown entity.
+/// settings; 403 for the others.
+/// - An employee: the rights of a request for him (`loans::resolve_employee`), whatever the reach of the grant.
+/// - A legal entity: who may read its loan settings, whose grant of `loans.loan.read` or `loans.loan.request_on_behalf` covers
+///   the whole entity, and who works in it. A team in it is not enough. 404 unknown entity.
+/// - Both: 400 `employee_id` NOT_ALLOWED.
 pub async fn list(
     module: &Loans,
     caller: &Caller<'_>,
-    entity: Option<Uuid>,
+    scope: LoanTypeScope,
 ) -> Result<LoanTypeList, AppError> {
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let rights = PolicyRights::of(&mut tx, caller).await?;
-    let reads_settings = rights.can_read(caller, entity);
-    let entity = if reads_settings {
-        entity
-    } else {
-        let for_others = refuse_outsider(&mut tx, caller).await?;
-        let own = own_entity(&mut tx, caller).await?;
-        if entity.is_some() && entity != own && !for_others {
-            return Err(access::AccessDenied.into());
+    let entity = match (scope.legal_entity_id, scope.employee_id) {
+        (Some(_), Some(_)) => return Err(invalid("employee_id", "NOT_ALLOWED")),
+        (None, Some(employee)) => {
+            let facts = resolve_employee(&mut tx, caller, Some(employee)).await?;
+            Some(facts.legal_entity_id)
         }
-        entity.or(own)
+        (stated, None) if rights.can_read(caller, stated) => stated,
+        (stated, None) => {
+            let covered = reach(&mut tx, caller, stated).await?;
+            let own = own_entity(&mut tx, caller).await?;
+            if stated.is_some() && stated != own && !covered {
+                return Err(access::AccessDenied.into());
+            }
+            stated.or(own)
+        }
     };
     if let Some(id) = entity {
         known(&mut tx, id).await?;
@@ -362,10 +390,8 @@ pub async fn list(
     ensure_ready(&mut tx).await?;
     let mut items = read(&mut tx, None, entity).await?;
     tx.commit().await?;
-    if !reads_settings {
-        for item in &mut items {
-            item.loan_count = None;
-        }
+    for item in &mut items {
+        rights.hide_count(caller, item);
     }
     Ok(LoanTypeList {
         items,
@@ -383,6 +409,9 @@ async fn own_entity(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<Option<Uui
     Ok(facts.map(|facts| facts.legal_entity_id))
 }
 
+/// On or off, and the ways with their default; `None` = not stated.
+type StatedOfType = (Option<bool>, Option<(Vec<LoanPayoutWay>, LoanPayoutWay)>);
+
 /// What one legal entity states of a type from now on. Changes no loan. 404 unknown type or entity; 400 `payout_ways` REQUIRED (an
 /// empty list), `default_payout` NOT_ALLOWED (not one of the ways, or without them); 409 `expected_version` STALE_VERSION. Audited.
 pub async fn set_of_entity(
@@ -394,6 +423,7 @@ pub async fn set_of_entity(
     input: &LoanTypeEntityInput,
 ) -> Result<LoanType, AppError> {
     let mut tx = begin_entity_change(module, caller, entity).await?;
+    let rights = PolicyRights::of(&mut tx, caller).await?;
     let payout = match (&input.payout_ways, input.default_payout) {
         (None, None) => None,
         (None, Some(_)) => return Err(invalid("default_payout", "NOT_ALLOWED")),
@@ -404,10 +434,11 @@ pub async fn set_of_entity(
     ensure_ready(&mut tx).await?;
     // Nobody asks for a loan of it meanwhile.
     lock(&mut tx, id).await?;
-    let before = one(&mut tx, id, Some(entity)).await?;
+    let mut before = one(&mut tx, id, Some(entity)).await?;
+    rights.hide_count(caller, &mut before);
     let own = before.of_entity.ok_or_else(AppError::internal)?;
     same_version(own.version, input.expected_version)?;
-    let stated = (
+    let stated: StatedOfType = (
         (!own.switch_inherited).then_some(before.stopped_at.is_some()),
         (!own.payout_inherited).then(|| (before.payout_ways.clone(), before.default_payout)),
     );
@@ -415,14 +446,13 @@ pub async fn set_of_entity(
     if stated == wanted {
         return Ok(before);
     }
-    let shown =
-        |(stopped, payout): &(Option<bool>, Option<(Vec<LoanPayoutWay>, LoanPayoutWay)>)| {
-            json!({
-                "legal_entity_id": entity, "stopped": stopped,
-                "payout_ways": payout.as_ref().map(|(ways, _)| ways),
-                "default_payout": payout.as_ref().map(|(_, default)| default),
-            })
-        };
+    let shown = |(stopped, payout): &StatedOfType| {
+        json!({
+            "legal_entity_id": entity, "stopped": stopped,
+            "payout_ways": payout.as_ref().map(|(ways, _)| ways),
+            "default_payout": payout.as_ref().map(|(_, default)| default),
+        })
+    };
     let allows = |way| wanted.1.as_ref().map(|(ways, _)| ways.contains(&way));
     sqlx::query(
         "INSERT INTO loan_type_entities (tenant_id, loan_type_id, legal_entity_id, stopped, stopped_at, pays_in_run, \
@@ -448,7 +478,8 @@ pub async fn set_of_entity(
         Some(shown(&wanted)),
     );
     record(&mut tx, caller, meta, id, change).await?;
-    let after = one(&mut tx, id, Some(entity)).await?;
+    let mut after = one(&mut tx, id, Some(entity)).await?;
+    rights.hide_count(caller, &mut after);
     tx.commit().await?;
     Ok(after)
 }
@@ -595,24 +626,35 @@ pub async fn delete(
 
 // --- rights --------------------------------------------------------------------------------------
 
-/// 403 for who may neither ask for a loan nor see one. True: for others too, not only for himself.
-async fn refuse_outsider(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<bool, AppError> {
-    let mut may = false;
+impl PolicyRights {
+    /// The number of loans counts the whole company, so it is for who may read the company's loan settings.
+    fn hide_count(&self, caller: &Caller<'_>, item: &mut LoanType) {
+        if !self.can_read(caller, None) {
+            item.loan_count = None;
+        }
+    }
+}
+
+/// 403 for who may neither ask for a loan nor see one. True: a grant to see loans or to ask for others covers all of `entity`.
+async fn reach(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    entity: Option<Uuid>,
+) -> Result<bool, AppError> {
+    let (mut may, mut covered) = (false, false);
     for permission in [LOAN_REQUEST, LOAN_REQUEST_ON_BEHALF, LOAN_READ] {
         let grants = caller
             .access
             .grants(tx, &caller.principal, permission)
             .await?;
         may |= !grants.is_empty();
-        let own = |scope: &DataScope| matches!(scope, DataScope::OwnSelf | DataScope::OwnSelfIn(_));
-        if permission != LOAN_REQUEST && !grants.scopes().iter().all(own) {
-            return Ok(true);
-        }
+        covered |= permission != LOAN_REQUEST
+            && entity.is_some_and(|id| grants.covers(&caller.principal, &Target::LegalEntity(id)));
     }
     if !may {
         caller.grants(tx, LOAN_READ).await?;
     }
-    Ok(false)
+    Ok(covered)
 }
 
 /// The right of the loan policy; one change of the list at a time, so that no name is given twice.

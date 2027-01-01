@@ -91,10 +91,9 @@ target is **B**. An ADR comes before the build. It fixes:
     His open loans count for "one active loan" wherever they were asked for.
   - An entity states 1 to 25 wages; "no limit" is only the company's (0), and an entity that states nothing follows it.
   - `loans.advance_enabled`, amounts, installments, service, probation and the consent stay the company's.
-  - s4c-1 (claude-web) Picker of the legal entity, the three values and the types table per entity, list up to 25 (`loanPolicy.ts` has 24). The request form for an
-    employee sends his `legal_entity_id` to `GET /v1/loan-types`.
-    Done in the web part, see Evidence.
-  - s4c-2 (claude-db) Sign-off of 0137. (claude-security) Read the right per entity: `loans.loan.manage` with scope LEGAL_ENTITY now changes that entity's loan settings.
+  - s4c-1 (claude-web) Picker of the legal entity, the three values and the types table per entity, list up to 25 (`loanPolicy.ts` has 24). The request form
+    sends the chosen `employee_id` to `GET /v1/loan-types`, not his entity: a team leader gets 403 for the entity. `loan_count` is null for a manager of one entity. Done in the web part, see Evidence.
+  - s4c-2 (claude-db) 0137 signed, sha256 in `backend/migrations/AREA.md`. (claude-security) Read the right per entity: `loans.loan.manage` with scope LEGAL_ENTITY now changes that entity's loan settings.
   - s4a-2 **Agreement of Art. 86.** There is no place to record per employee, with its date, that commissions stay out of the award. Until there is one a monthly
     commission counts. It always counts in the leave balance.
   - s4a-3 **Money of one month** (a commission or another addition entered in a run) is not in the wage: the law check found no method for basic plus commission (LAWYER).
