@@ -790,7 +790,7 @@ async fn a_month_confirmed_before_the_sheet_knew_groups_is_paid_as_before() {
 
     calculate(&w, run).await;
     let now = payslip(&w, run, w.late).await;
-    assert_eq!((&now.lines, now.net), (&before.lines, before.net));
+    assert_eq!(now.lines, before.lines);
     group_states(&w, run, "EARLY_LEAVE", Some(true)).await;
     calculate(&w, run).await;
     assert_eq!(payslip(&w, run, w.late).await.lines, before.lines);

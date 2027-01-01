@@ -521,11 +521,15 @@ Checks on 2027-01-02 (Mac) at 9db7a1ead, after the rows of the review and the me
 **S3i, the attendance sheet knows the pay group's switches, server (claude-backend, 2027-01-02, branch `task/T-0280-s3i-sheet-group-switches`, on top of #1020).** Migration 0140. Rows s3d-4, q1013-1, q1013-2, q1013-3.
 - Sheet, board, differences and the preview of a short absence count minutes and missing punches by the company's policy with the pay group's over it. A confirmation keeps both, so a group's change reaches a confirmed month only when its sheet is opened again.
 - A group may switch lateness, early leave and short hours on over the company.
-- Months confirmed before 0140 are paid as before: no calculated or locked run changes.
+- Months confirmed before 0140 are paid as before: no calculated or locked run changes. What a group switches on, a missing punch too, is not taken over such a sheet (q1021-3).
+- Somebody moved to another pay group after the confirmation is paid by the switches of the confirmation: the confirmed sheet is the truth (claude-orch, q1021-1).
+
+**Deploy notes (S3h, S3i).** Until the last api AND worker of the release before are gone: no pay group switched ON for lateness, early leave, short hours or a missing punch, and no base for overtime or penalties.
 
 | Row | For | What |
 |---|---|---|
 | s3i-1 | claude-web | After #1021 is green and claude-orch says so. `may_switch_on`: followed by #1015 already. Confirmed month: change `turn.onlyGroupSheet` and `turn.asCompanySheet` (ar/en; `paySettings/items/attendanceEffects.ts`): the month keeps the group's switch of that time. `has_effect` replaces `reaches` in the same file. `ItemBase.problem`: nothing shows it yet |
+| q1021-1 | claude-backend, then claude-web | Warning on the run: "moved to another pay group after the attendance sheet was confirmed; reopen the sheet to apply the group's rules". Not small: the version does not keep the group, so it needs the time of the move, a new warning code in the contract, and its words in both languages |
 
 **S3b, web part (claude-web, 2027-01-01, branch `task/T-0280-s3b-allowances-web`, on top of #1007).**
 
