@@ -9,6 +9,7 @@ import { EntryFilesButton, EntryFilesDialog } from '../EntryFiles';
 import type { UncalculatedChanges } from '../runEntries';
 import { entriesOfLine, lineSource } from '../lineSource';
 import { OvertimeSteps } from '../OvertimeExplanation';
+import { LineFormula, StoppedNote } from '../formula/LineFormula';
 import { PRIOR_OVERPAYMENT, formatHours, itemKey } from '../payrollModel';
 import type { PayLine, Payslip, RunEntry } from '../payrollTypes';
 import { CorrectedNote, Sar, entryText } from '../payrollUi';
@@ -87,7 +88,9 @@ export function AmountDrawer({
   const mine = items.filter((entry) => entry.employee_id === person.id);
   const entries = entriesOfLine(line, mine);
   const deduction = line.kind === 'DEDUCTION';
-  const source = lines[0] ? lineSource(lines[0], entries, payslip.facts) : 'entered';
+  /** Its formula could not be worked out: there is no line, and nobody entered it by hand either. */
+  const stopped = lines.length === 0 && payslip.facts.formula_stops?.some(({ code }) => code === line.code) === true;
+  const source = lines[0] ? lineSource(lines[0], entries, payslip.facts) : stopped ? 'component' : 'entered';
   /** The entries of the month could not be read. */
   const unread = month.entries.state.status === 'failed';
   const byHand = source === 'entered' || source === 'sheetAndEntered';
@@ -107,7 +110,7 @@ export function AmountDrawer({
         ]
       : []),
     ...(quantity?.rate_bp != null ? [{ label: t('drawer.rate'), value: <bdi dir="ltr">{(quantity.rate_bp / 100).toFixed(2)}%</bdi> }] : []),
-    { label: t('drawer.source'), value: t(source === 'entered' ? 'drawer.byHand' : `panel.source.${source}`) },
+    ...(stopped ? [] : [{ label: t('drawer.source'), value: t(source === 'entered' ? 'drawer.byHand' : `panel.source.${source}`) }]),
   ];
   const whose = <PersonHead name={person.name} code={person.code} job={person.job} />;
   // Of several entries each says its own value; one alone says the calculated amount when it is another.
@@ -128,6 +131,8 @@ export function AmountDrawer({
       <FactRows facts={facts} />
       <DamageLineNote code={line.code} />
       {lines.map((one, index) => (one.overtime ? <OvertimeSteps key={index} line={one} basis={one.overtime} /> : null))}
+      {lines.map((one, index) => (one.formula ? <LineFormula key={index} basis={one.formula} /> : null))}
+      <StoppedNote payslip={payslip} code={line.code} />
       {entries.map((entry) => (
         <div key={entry.id} className="flex flex-col gap-2 text-sm" data-entry={entry.id}>
           {named ? (

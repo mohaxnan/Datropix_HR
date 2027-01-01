@@ -13,6 +13,7 @@ import { usePdfLanguage } from '@/modules/me/meUi';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { OvertimeRow } from './OvertimeExplanation';
+import { LineFormulaRow, WarningDetail } from './formula/LineFormula';
 import { useRunOwner } from './payGroups/PayGroupUi';
 import { PAYROLL_PATHS } from './paths';
 import { PaymentBlock } from './payments/PaymentBlock';
@@ -114,7 +115,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
           ) : (
             lines.map((line, index) => (
               <Fragment key={`${line.code}-${index}`}>
-                <tr className={line.overtime ? undefined : 'border-b border-border'}>
+                <tr className={line.overtime || line.formula ? undefined : 'border-b border-border'}>
                   <th scope="row" className="py-1.5 text-start font-normal">
                     {lineLabel(line)}
                     {line.correction ? (
@@ -133,6 +134,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
                   </td>
                 </tr>
                 <OvertimeRow line={line} columns={3} />
+                <LineFormulaRow line={line} columns={3} />
               </Fragment>
             ))
           )}
@@ -298,7 +300,10 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
             <h2 className="mb-2 text-sm font-semibold">{t('payslip.warnings')}</h2>
             <ul className="list-disc ps-5 text-sm text-warning-fg">
               {slip.warnings.map((warning) => (
-                <li key={warning}>{warningText(t, slip, warning, isOpenRun(current))}</li>
+                <li key={warning}>
+                  {warningText(t, slip, warning, isOpenRun(current))}
+                  <WarningDetail payslip={slip} code={warning} />
+                </li>
               ))}
             </ul>
           </section>

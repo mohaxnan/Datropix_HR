@@ -1,7 +1,10 @@
 import { type ReactNode, useState } from 'react';
 import { InlineMessage } from '@/components/ui/field';
 import type { ApiFailure } from '@/lib/apiResult';
+import { isolated } from '../../formula/formulaModel';
+import type { PayItem } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
+import { useItemName } from './itemName';
 
 /** What stands in the way, said in the open dialog. */
 export function Alert({ children, tone = 'warning' }: { children: ReactNode; tone?: 'warning' | 'danger' }) {
@@ -12,16 +15,38 @@ export function Alert({ children, tone = 'warning' }: { children: ReactNode; ton
   );
 }
 
-/** What is not one of the two good ends of a change: said in the open dialog. `refused`: the sentence for each code of the server. */
-export function useTrouble(refused: Readonly<Record<string, string>>) {
+/** The items whose formula names this one, by the refusal IN_FORMULA. */
+const inFormulaOf = (failure: ApiFailure | null) =>
+  failure?.details.some(({ code }) => code === 'IN_FORMULA') ? [...new Set(failure.details.flatMap(({ field }) => (field.startsWith('formula_of:') ? [field.slice('formula_of:'.length)] : [])))] : null;
+
+/**
+ * What is not one of the two good ends of a change: said in the open dialog. `refused`: the sentence for each code of the server.
+ * `items`: those on the screen, to name the ones whose formula stands in the way.
+ */
+export function useTrouble(refused: Readonly<Record<string, string>>, items: readonly PayItem[] = []) {
   const { t } = usePayrollTranslation();
+  const nameOf = useItemName();
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const own = failure?.details.map(({ code }) => refused[code]).find(Boolean) ?? null;
+  const users = inFormulaOf(failure);
+  const named = items.filter(({ code }) => users?.includes(code)).map((item) => `«${isolated(nameOf(item))}»`);
+  const refusal = failure?.details.map(({ code }) => refused[code]).find(Boolean);
+  const own = users
+    ? named.length > 0
+      ? t('paySettings.items.refused.inFormula', { names: named.join(t('paySettings.items.form.and')) })
+      : t('paySettings.items.refused.inSomeFormula')
+    : refusal
+      ? t(refusal)
+      : null;
   return {
     /** For the dialog: a refusal that has no sentence of its own here. */
     failure: own ? null : failure,
-    message: own ? <Alert tone="danger">{t(own)}</Alert> : notice ? <Alert>{notice}</Alert> : null,
+    message: (
+      <>
+        {notice ? <Alert>{notice}</Alert> : null}
+        {own ? <Alert tone="danger">{own}</Alert> : null}
+      </>
+    ),
     clear() {
       setFailure(null);
       setNotice(null);
