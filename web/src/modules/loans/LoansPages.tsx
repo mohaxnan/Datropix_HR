@@ -208,7 +208,7 @@ function MyLoans({ employeeId }: { employeeId: string }) {
         </>
       )}
       {requesting ? (
-        <RequestLoanDialog onBehalf={false} onClose={() => setRequesting(false)} onCreated={(loan) => navigate(LOANS_PATHS.loan(loan.id))} />
+        <RequestLoanDialog onBehalf={false} ownId={employeeId} onClose={() => setRequesting(false)} onCreated={(loan) => navigate(LOANS_PATHS.loan(loan.id))} />
       ) : null}
     </>
   );

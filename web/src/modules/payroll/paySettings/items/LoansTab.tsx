@@ -5,9 +5,11 @@ import { ApiFailureState, DeniedState, LoadingState, SaveFailureMessage } from '
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import type { ApiFailure } from '@/lib/apiResult';
+import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useAdminTranslation } from '@/lib/useAdminTranslation';
 import { CheckboxField } from '@/modules/approvals/approvalsUi';
+import { loansApi } from '@/modules/loans/loansApi';
+import type { LoanPolicyEntityList } from '@/modules/loans/loanTypes';
 import { useLeaveGuard } from '@/modules/people/drafts/useLeaveGuard';
 import { formatSettingValue } from '@/modules/settings/SettingControl';
 import { SettingsHistory } from '@/modules/settings/SettingsHistory';
@@ -15,6 +17,10 @@ import { CHOICES, errorsByKey, i18nKeyOf, type SettingView } from '@/modules/set
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { FactStrips, SettingsCard } from '../SettingsHead';
 import { saveSettings, useCompanySettings } from './companySettings';
+import { EntityLoanTypes } from './EntityLoanTypes';
+import { EntityPolicyForm } from './EntityPolicyForm';
+import { entityHistory, scopesOf } from './entityPolicy';
+import { useItemName } from './itemName';
 import { LeaveQuestion } from './LeaveQuestion';
 import { LoanTypes } from './LoanTypes';
 import { ADVANCE_KEY, checkPolicy, LOAN_FIELDS, REACHES_RUNNING, type LoanDrafts, type LoanField, type LoanKey, savedText } from './loanPolicy';
@@ -26,18 +32,33 @@ const HISTORY_KEYS = [...LOAN_FIELDS.map(({ key }) => key as string), ADVANCE_KE
 /** The rules for new loan requests, and the types of loan there are. */
 export function LoansTab() {
   const { t } = usePayrollTranslation();
-  const { state, reload, setData } = useCompanySettings();
-  if (state.status === 'loading') return <LoadingState lines={6} />;
-  if (state.status === 'failed') return <ApiFailureState failure={state.failure} onRetry={reload} />;
-  const { settings } = state.data;
+  const client = useApiClient();
+  const scopes = useApiLoad(() => loansApi.policyEntities(client), [client]);
+  const company = useCompanySettings();
+  const { setData: setEntities } = scopes;
+  const refresh = useCallback(async () => {
+    const now = await callApi(() => loansApi.policyEntities(client));
+    if (now.ok) setEntities(now.data);
+  }, [client, setEntities]);
+  if (scopes.state.status === 'loading' || company.state.status === 'loading') return <LoadingState lines={6} />;
+  if (scopes.state.status === 'failed') {
+    const { failure } = scopes.state;
+    return failure.kind === 'denied' ? <DeniedState description={t('paySettings.loans.denied')} /> : <ApiFailureState failure={failure} onRetry={scopes.reload} />;
+  }
+  const entities = scopes.state.data;
+  // Who looks after some legal entities only does not read the values of the company.
+  if (!entities.reads_company) return <Rules entities={entities} settings={[]} onSettings={() => undefined} onEntity={refresh} />;
+  if (company.state.status === 'failed') return <ApiFailureState failure={company.state.failure} onRetry={company.reload} />;
+  const data = company.state.data;
   // The server lists only what this reader may read.
-  if (!settings.some(({ group }) => group === 'LOANS')) return <DeniedState description={t('paySettings.loans.denied')} />;
-  return <Rules settings={settings} onSettings={(fresh) => setData({ ...state.data, settings: fresh })} />;
+  if (!data.settings.some(({ group }) => group === 'LOANS')) return <DeniedState description={t('paySettings.loans.denied')} />;
+  return <Rules entities={entities} settings={data.settings} onSettings={(fresh) => company.setData({ ...data, settings: fresh })} onEntity={refresh} />;
 }
 
 /** Both forms; what is typed and not saved is not lost without a question (another tab, a link, Back, a reload). */
-function Rules({ settings, onSettings }: PartProps) {
+function Rules({ entities, settings, onSettings, onEntity }: PartProps & EntityProps) {
   const { t } = usePayrollTranslation();
+  const focusKey = new URLSearchParams(useLocationSearch()).get('focus');
   const [typed, setTyped] = useState({ policy: false, limits: false });
   // Leaving may end on this tab again (a result of the search): the forms start anew.
   const [round, setRound] = useState(0);
@@ -46,10 +67,12 @@ function Rules({ settings, onSettings }: PartProps) {
   const setLimitsTyped = useCallback((limits: boolean) => setTyped((now) => ({ ...now, limits })), []);
   return (
     <div key={round} className="flex flex-col gap-6">
-      <LoansCard settings={settings} onSettings={onSettings} onTyped={setPolicyTyped} />
-      <SettingsCard id="pay-loan-limits" title={t('paySettings.loans.limits')} about={t('paySettings.loans.policyAbout')}>
+      <LoansCard key={focusKey} entities={entities} onEntity={onEntity} settings={settings} onSettings={onSettings} typed={typed.policy} onTyped={setPolicyTyped} />
+      {settings.length > 0 ? (
+      <SettingsCard id="pay-loan-limits" title={t('paySettings.loans.limits')} about={`${entities.items.length > 1 ? `${t('paySettings.loans.entity.limitsAbout')} ` : ''}${t('paySettings.loans.policyAbout')}`}>
         <PolicyForm fields={LOAN_FIELDS.filter((field) => !MAIN.includes(field.key))} settings={settings} onSettings={onSettings} onTyped={setLimitsTyped} />
       </SettingsCard>
+      ) : null}
       <LeaveQuestion guard={guard} text={t('paySettings.loans.leave.text')} onLeave={() => setRound((now) => now + 1)} />
     </div>
   );
@@ -60,13 +83,22 @@ interface PartProps {
   onSettings: (settings: SettingView[]) => void;
 }
 
+interface EntityProps {
+  /** The legal entities this reader may see the loan rules of. */
+  entities: LoanPolicyEntityList;
+  /** What one of them states has changed. */
+  onEntity: () => void;
+}
+
 interface Typed {
   /** Something is typed here that is not saved. */
   onTyped: (typed: boolean) => void;
+  /** A save is under way. */
+  onBusy?: (busy: boolean) => void;
 }
 
 /** Some of the rules, with a save of their own. */
-function PolicyForm({ fields: asked, settings, onSettings, onTyped }: PartProps & Typed & { fields: readonly LoanField[] }) {
+function PolicyForm({ fields: asked, settings, onSettings, onTyped, onBusy }: PartProps & Typed & { fields: readonly LoanField[] }) {
   const { t } = usePayrollTranslation();
   const { t: ta } = useAdminTranslation();
   const client = useApiClient();
@@ -90,6 +122,11 @@ function PolicyForm({ fields: asked, settings, onSettings, onTyped }: PartProps 
     onTyped(dirty);
     return () => onTyped(false);
   }, [dirty, onTyped]);
+
+  useEffect(() => {
+    onBusy?.(saving);
+    return () => onBusy?.(false);
+  }, [saving, onBusy]);
 
   // From the search of the settings: to the field that was looked for.
   useEffect(() => {
@@ -246,11 +283,28 @@ function PolicyForm({ fields: asked, settings, onSettings, onTyped }: PartProps 
   );
 }
 
-/** The general policy over the types of loan. */
-function LoansCard({ settings, onSettings, onTyped }: PartProps & Typed) {
+/** The general policy over the types of loan: of the company, or of the legal entity that is chosen. */
+function LoansCard({ entities, onEntity, settings, onSettings, typed, onTyped }: PartProps & EntityProps & Typed & { typed: boolean }) {
   const { t } = usePayrollTranslation();
   const { t: ta } = useAdminTranslation();
+  const nameOf = useItemName();
+  const focusKey = new URLSearchParams(useLocationSearch()).get('focus');
   const [history, setHistory] = useState(false);
+  // As the page opened: saving does not take the choice away. The search of the settings looks for a value of the company.
+  const [scopes] = useState(() => scopesOf(entities, focusKey !== null && HISTORY_KEYS.includes(focusKey)));
+  const [chosen, setChosen] = useState(scopes.first);
+  /** Where he wants to go while something is not saved; undefined = nowhere. */
+  const [wanted, setWanted] = useState<string | null>();
+  const [busy, setBusy] = useState(false);
+  const entity = scopes.entities.find(({ id }) => id === chosen);
+  // Of all he can see, also those he may not change.
+  const withOwn = entities.items.filter(({ edited }) => edited).map(nameOf);
+  const choices = scopes.entities.length + (scopes.company ? 1 : 0);
+  function choose(next: string | null) {
+    setChosen(next);
+    // It names who has a setting of his own: somebody else may have changed that since the page opened.
+    if (next === null) onEntity();
+  }
   return (
     <SettingsCard
       id="pay-loan-kinds"
@@ -263,14 +317,67 @@ function LoansCard({ settings, onSettings, onTyped }: PartProps & Typed) {
         </Button>
       }
     >
+      {scopes.entities.length > 0 && choices > 1 ? (
+        <Field label={t('paySettings.loans.entity.pick')} className="max-w-md">
+          {(props) => (
+            <Select
+              {...props}
+              name="legal_entity"
+              value={chosen ?? ''}
+              disabled={busy}
+              onChange={({ target }) => {
+                const next = target.value || null;
+                if (typed) setWanted(next);
+                else choose(next);
+              }}
+            >
+              {scopes.entities.map((one) => (
+                <option key={one.id} value={one.id}>
+                  {nameOf(one)}
+                </option>
+              ))}
+              {scopes.company ? <option value="">{t('paySettings.loans.entity.company')}</option> : null}
+            </Select>
+          )}
+        </Field>
+      ) : null}
       <section aria-labelledby="pay-loan-policy" className="flex flex-col gap-3 rounded-input bg-muted p-4">
         <h3 id="pay-loan-policy" className="text-sm font-semibold">
           {t('paySettings.loans.policy')}
         </h3>
-        <PolicyForm fields={LOAN_FIELDS.filter(({ key }) => MAIN.includes(key))} settings={settings} onSettings={onSettings} onTyped={onTyped} />
+        {entity ? (
+          <EntityPolicyForm key={entity.id} entity={entity} onTyped={onTyped} onBusy={setBusy} onSaved={onEntity} />
+        ) : (
+          <>
+            {scopes.entities.length > 0 ? (
+              <InlineMessage>{withOwn.length > 0 ? t('paySettings.loans.entity.companySome', { names: withOwn.join(t('paySettings.people.separator')) }) : t('paySettings.loans.entity.companyAll')}</InlineMessage>
+            ) : null}
+            <PolicyForm fields={LOAN_FIELDS.filter(({ key }) => MAIN.includes(key))} settings={settings} onSettings={onSettings} onTyped={onTyped} onBusy={setBusy} />
+          </>
+        )}
       </section>
-      <LoanTypes settings={settings} onSettings={onSettings} />
-      <SettingsHistory open={history} onOpenChange={setHistory} keys={HISTORY_KEYS} />
+      {entity ? (
+        <EntityLoanTypes key={`types ${entity.id}`} entity={entity} mayAdd={settings.some(({ group, can_change }) => group === 'LOANS' && can_change)} onSaved={onEntity} />
+      ) : (
+        <LoanTypes settings={settings} onSettings={onSettings} perEntity={entities.items.length > 1} />
+      )}
+      {entity ? (
+        <SettingsHistory key={`history ${entity.id}`} open={history} onOpenChange={setHistory} keys={MAIN} source={entityHistory(entity.id, t('paySettings.loans.entity.unset'))} />
+      ) : (
+        <SettingsHistory open={history} onOpenChange={setHistory} keys={HISTORY_KEYS} />
+      )}
+      <LeaveQuestion
+        guard={{
+          asking: wanted !== undefined,
+          stay: () => setWanted(undefined),
+          leave: () => {
+            choose(wanted ?? null);
+            setWanted(undefined);
+          },
+        }}
+        text={t('paySettings.loans.entity.leave')}
+        go={t('paySettings.loans.entity.leaveGo')}
+      />
     </SettingsCard>
   );
 }
