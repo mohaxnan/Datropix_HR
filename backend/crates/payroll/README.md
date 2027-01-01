@@ -367,7 +367,8 @@ way HOUSING is worked out is set here (next section).
   has another name: 409 `code: CODE_HAS_OTHER_NAME`. A new allowance gets a random code (`PAY_` + 64 bits, `components::fresh_code`), or the reserved one
   when it has the name of a ready allowance; never one made from its name, so the code of a deleted item does not come back. A sent code that no allowance
   has: 400 `code: UNKNOWN_CODE`. Codes from older releases stay. A correction names an allowance the payslip does not have as the list does.
-- **Delete** only what nobody ever used (`ITEM_USED`; the database refuses it too). Ready items are switched off, not deleted (`READY_ITEM`).
+- **Delete** only what nobody ever used (`ITEM_USED`; the database refuses it too). Ready items are switched off, not deleted (`READY_ITEM`), and keep both
+  names (400 `name_ar: NOT_ALLOWED`; the same names may be sent). A name that a company gave a ready allowance before that rule stays.
 - A new deduction needs its `legal_basis` here. A name typed in a run is remembered as before, without one.
 - `calculation`: FIXED_AMOUNT, or FORMULA for an allowance the company works out by one (next section).
 - An allowance that the formula of another item names is neither deleted nor switched off (409 `IN_FORMULA`, and a trigger, 23503).

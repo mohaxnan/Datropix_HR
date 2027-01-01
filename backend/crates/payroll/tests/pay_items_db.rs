@@ -465,6 +465,57 @@ async fn an_item_with_an_amount_in_an_open_run_is_not_switched_off() {
     w.db.drop_database().await;
 }
 
+/// s3w-6: both names of a ready allowance stay; its description and its switch do not. A name a company gave it earlier stays.
+#[tokio::test]
+async fn a_ready_allowance_keeps_its_names() {
+    let w = world().await;
+    let code = "COMMISSION_ALLOWANCE";
+    let item = read(&w, Allowance, code).await;
+    let english = PayItemPatch {
+        name_en: Some("Sales pay".into()),
+        ..Default::default()
+    };
+    let none = PayItemPatch {
+        name_en: Some(String::new()),
+        ..Default::default()
+    };
+    for patch in [rename("عمولة المبيعات"), english, none] {
+        refused(
+            change(&w, &item, patch).await,
+            ErrorCode::ValidationFailed,
+            "name_ar",
+            "NOT_ALLOWED",
+        );
+    }
+    // What a page sends that saves every field.
+    let same = PayItemPatch {
+        name_ar: Some(item.name_ar.clone()),
+        name_en: item.name_en.clone(),
+        description: Some("شرح".into()),
+        ..Default::default()
+    };
+    let now = change(&w, &item, same).await.unwrap();
+    assert_eq!(
+        (&now.name_ar, &now.name_en, now.description.as_deref()),
+        (&item.name_ar, &item.name_en, Some("شرح"))
+    );
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE payroll_allowances SET name_ar = 'عمولة شهرية', name_en = NULL WHERE code = $1",
+    )
+    .bind(code)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let older = read(&w, Allowance, code).await;
+    let off = change(&w, &older, off(true)).await.unwrap();
+    assert_eq!((off.name_ar.as_str(), off.name_en), ("عمولة شهرية", None));
+    assert!(off.stopped_at.is_some());
+    w.db.drop_database().await;
+}
+
 #[tokio::test]
 async fn a_rename_reaches_open_runs_and_never_a_locked_one() {
     let w = world().await;
@@ -691,9 +742,11 @@ async fn two_people_rights_audit_and_another_company() {
     // A ready item that nobody changed has version 0, and two people cannot both change that.
     update(Deduction, "TRAFFIC_FINE", &off(true)).await.unwrap();
     stale(update(Deduction, "TRAFFIC_FINE", &off(false)).await);
-    update(Allowance, "TRANSPORT", &rename("بدل مواصلات"))
-        .await
-        .unwrap();
+    let described = PayItemPatch {
+        description: Some("شرح".into()),
+        ..Default::default()
+    };
+    update(Allowance, "TRANSPORT", &described).await.unwrap();
     stale(update(Allowance, "TRANSPORT", &off(true)).await);
 
     // The audit has the old and the new value, and never HR's note.

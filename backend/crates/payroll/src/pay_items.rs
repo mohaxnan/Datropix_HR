@@ -102,7 +102,7 @@ impl PayItemKind {
 pub enum PayItemSource {
     /// Part of every contract: read only here.
     Contract,
-    /// Every company has it: never deleted. An allowance can be renamed, a type of addition or deduction not.
+    /// Every company has it: never deleted, and its names stay.
     Ready,
     /// Added by the company.
     Company,
@@ -242,7 +242,7 @@ pub struct PayItemInput {
 pub struct PayItemPatch {
     /// The `version` that was read.
     pub expected_version: i32,
-    /// As for a new item. NOT_ALLOWED for a ready type of addition or deduction, as `name_en`.
+    /// As for a new item. NOT_ALLOWED for a READY item, as `name_en`; an allowance takes the names it has.
     #[serde(default)]
     pub name_ar: Option<String>,
     /// An empty text removes it.
@@ -605,7 +605,18 @@ async fn change_allowance(
         return Err(invalid("legal_basis", "NOT_ALLOWED"));
     }
     let (mut name_ar, mut name_en) = (before.name_ar.clone(), before.name_en.clone());
-    if patch.name_ar.is_some() || patch.name_en.is_some() {
+    if before.source == PayItemSource::Ready {
+        // The names it has may come along, also those a company gave it before they were locked.
+        let has = |sent: &Option<String>, name: Option<&str>| {
+            sent.as_deref()
+                .is_none_or(|sent| clean(sent) == clean(name.unwrap_or_default()))
+        };
+        if !has(&patch.name_ar, Some(&before.name_ar))
+            || !has(&patch.name_en, before.name_en.as_deref())
+        {
+            return Err(invalid("name_ar", "NOT_ALLOWED"));
+        }
+    } else if patch.name_ar.is_some() || patch.name_en.is_some() {
         let ar = patch.name_ar.as_deref().unwrap_or(&before.name_ar);
         let en = patch.name_en.as_deref().or(before.name_en.as_deref());
         (name_ar, name_en) = allowance_names(ar, en)?;

@@ -384,6 +384,12 @@ Open rows of S3a:
 | Row | State |
 |---|---|
 | s3w-1, housing | built: `HOUSING` has a way of working out and a formula, for the company or a pay group; BASIC and OTHER stay CONTRACT_ITEM. Never less than the contract gives for the days (`raised_to` on the line). Which housing amount counts where: ADR-0018, amendment 2. No switch (`may_switch: false`; the company sends `enabled: true`). The web row and its mock (`formulaMock.ts`, CONTRACT_ITEM for every item of the contract) are still to open |
+| s3w-6, names of a ready allowance | built: a new name is refused (400 `name_ar` NOT_ALLOWED), the names it has may be sent along; names a company changed before stay |
+| s3a-8, `VACATION_DAYS` and `DAYS_TYPE` | not built, needs a decision. They belong to a salary of leave days that is paid ahead, which the server does not have (T-0205, slice 1, backlog): annual leave is paid inside the month, and `WORKING_DAYS` counts those days. In an ordinary run `DAYS_TYPE` is always WORKING |
+| s3w-5, six ready allowances, stored formulas | not built |
+
+Checked, local: library, `formula_pay_db`, `item_settings_db`, `pay_items_db`, `pay_items_migration_db`, `corrections_db`, `calculation_settings_db`, clippy of payroll, fmt, contract check against the server's document. Not
+the other payroll test files and not the web. No real server.
 
 **S3, web part, allowances tab (claude-web, 2027-01-01, branch `task/T-0280-s3-formula-editor-web`, on top of #999).**
 Code: `web/src/modules/payroll/formula/` (the field for all tabs, the rules, what a line and a stop say) and `paySettings/items/itemValue.ts`, `ItemValueFields.tsx`.
@@ -451,3 +457,4 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 - 2027-01-01 claude-web: merged 7c62b3d61 (#999 with main) into the editor branch; the refusal IN_FORMULA is now in the shared `items/itemTrouble.tsx`. Payroll, loans and mock tests 1704 passed.
 - 2027-01-01 claude-backend: re-check of #999: N1 (added days at the full wage, also in corrections), q999-8 (sentence) and q999-9 (three tests) done. 0131 signed off.
 - 2027-01-01 claude-backend: #999 approved. The body of `permission_matrix` for a new allowance no longer sends its own code (refused on purpose now). No other test, seed, demo script, e2e or document sends one. Row q999-10 added.
+- 2027-01-01 claude-backend: S3b server, steps 1 and 2 (s3w-1, s3w-6) built, no migration. Draft PR on top of #1004, waits for one reviewer.

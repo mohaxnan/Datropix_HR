@@ -12832,9 +12832,9 @@ paths:
         formula of another item names the allowance: 409 `stopped` IN_FORMULA (deletePayItem: `code` IN_FORMULA), with one
         more detail for each (field `formula_of:<code of that item>`, code = COMPANY or the id of the pay group).
 
-        404 unknown item; 400 as createPayItem, and `name_ar` / `legal_basis` NOT_ALLOWED for a ready type of addition or
-        deduction; 409 `code` CONTRACT_ITEM (changed in the contract) or NAME_JOINED, `expected_version`
-        STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
+        404 unknown item; 400 as createPayItem, `name_ar` NOT_ALLOWED for a new name of a READY item and
+        `legal_basis` NOT_ALLOWED for a ready type of addition or deduction; 409 `code` CONTRACT_ITEM (changed in the
+        contract) or NAME_JOINED, `expected_version` STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
       parameters:
         - name: kind
           in: path
@@ -40250,8 +40250,8 @@ components:
     PayItemSource:
       type: string
       description: |-
-        CONTRACT: part of every contract, read only here. READY: every company has it, never deleted; an allowance can be
-        renamed, a type of addition or deduction not. COMPANY: added by the company.
+        CONTRACT: part of every contract, read only here. READY: every company has it, never deleted, and its
+        names stay. COMPANY: added by the company.
       enum:
         - CONTRACT
         - READY
@@ -41010,7 +41010,7 @@ components:
           type:
             - string
             - "null"
-          description: "As for a new item. NOT_ALLOWED for a ready type of addition or deduction, as `name_en`."
+          description: "As for a new item. NOT_ALLOWED for a READY item, as `name_en`; an allowance takes the names it has."
         name_en:
           type:
             - string
