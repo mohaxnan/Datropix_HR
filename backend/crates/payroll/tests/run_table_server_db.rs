@@ -554,6 +554,7 @@ async fn entry(w: &World, run: Uuid, name: &str, amount: i64) -> payroll::runs::
         idempotency_key: None,
         consent_on: None,
         reason: None,
+        payment_way: None,
     };
     payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), run, &input)
         .await
@@ -688,6 +689,7 @@ async fn either_word_for_a_deduction_finds_the_same_item() {
             &caller(&w.hr),
             EntryKind::Deduction,
             Some(typed),
+            None,
         )
         .await
         .unwrap();
@@ -783,6 +785,7 @@ async fn the_own_name_of_the_company_comes_before_the_ready_type() {
         idempotency_key: None,
         consent_on: None,
         reason: None,
+        payment_way: None,
     };
     let error = payroll::runs::add_entry(&w.module, &me, &meta(), run, &input)
         .await

@@ -19,6 +19,7 @@ use uuid::Uuid;
 use crate::attendance_month::PayslipAttendance;
 use crate::calc::{DaysX100, GosiTerms, LineKind, PayLine, mul_div};
 use crate::deduction_limit::PayslipDeductionLimit;
+use crate::entry_ways::OutsideRunAmount;
 use crate::gosi::{GosiRegime, terms_on};
 use crate::group_rights::{GroupRight, holds, on_run};
 use crate::one_calculation::{Attempts, stands};
@@ -102,6 +103,11 @@ pub struct PayslipFacts {
     /// instead. Not sent for payslips calculated before, and without GOSI terms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub insurable_wage: Option<i64>,
+    /// Additions recorded in the run and paid by hand outside it (T-0280), one per entry: for information only. They are in no
+    /// line and no total of this payslip, are not printed on it, and nothing says that they were handed over. Not sent when there
+    /// are none, and for payslips calculated before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outside_run: Vec<OutsideRunAmount>,
     /// Which words of ours the payslip is printed with: 0 (not sent) = «حسم», as payslips calculated before T-0278 S10 were
     /// printed and stay; 1 = «خصم»; 2 = also the names of basic, housing and transport since T-0280 S3c.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -1725,6 +1731,7 @@ mod tests {
             employer_contribution: Money::from_halalas(0),
             lines,
             facts: PayslipFacts {
+                outside_run: Vec::new(),
                 employment: None,
                 attendance: None,
                 deduction_limit: None,

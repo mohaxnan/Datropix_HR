@@ -622,6 +622,7 @@ async fn transport_by(w: &World, formula: Option<serde_json::Value>) {
         expected_version: now.version,
         enabled: Some(true),
         payment_way: None,
+        default_payment_way: None,
         calculation: Some(if formula.is_some() {
             PayItemCalculation::Formula
         } else {

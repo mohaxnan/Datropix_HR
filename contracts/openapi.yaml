@@ -13806,6 +13806,13 @@ paths:
           required: false
           schema:
             type: string
+        - name: pay_group_id
+          in: query
+          description: "The pay group of the run: `payment_way` of each name is then the one of this group. Omit for the company's."
+          required: false
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: "What an addition or a deduction may be called: the listed types, then the company's remembered names. Needs payroll.run.edit_amounts."
@@ -41379,7 +41386,7 @@ components:
           type:
             - string
             - "null"
-          description: "What a ready allowance or housing is for, in our words: shown while `description` is null. Not sent for other items."
+          description: "What a ready allowance, housing or a ready addition is for, in our words: shown while `description` is null. Not sent for other items."
         ready_description_en:
           type:
             - string
@@ -41446,11 +41453,60 @@ components:
         may_change:
           type: boolean
           description: The caller may add, change and delete.
+    EntryPaymentWay:
+      type: string
+      description: |-
+        The way one entry takes (T-0280). IN_RUN: with the salary, in the payroll run. OUTSIDE_RUN: by hand, outside the run:
+        recorded, in no total.
+      enum:
+        - IN_RUN
+        - OUTSIDE_RUN
+    OutsideRunAmount:
+      type: object
+      description: |-
+        An addition that was recorded in the run and is paid outside it (T-0280). Not part of the payslip: in no line and no
+        total.
+      required: [ code, name_ar, name_en, amount ]
+      properties:
+        code:
+          type: string
+          description: The code of the addition.
+        name_ar:
+          type: string
+          description: Its name when the run was calculated.
+        name_en:
+          type: string
+          description: The Arabic name when there is no English one.
+        amount:
+          type: integer
+          format: int64
+          description: Halalas, > 0.
+    RunOutsideItem:
+      type: object
+      description: |-
+        An addition recorded in the run and paid by hand outside it (T-0280), over all its payslips. It is no column of the run:
+        no total, cost or net has it.
+      required: [ code, name_ar, name_en, amount, employee_count ]
+      properties:
+        code:
+          type: string
+        name_ar:
+          type: string
+        name_en:
+          type: string
+          description: The Arabic name when there is no English one.
+        amount:
+          $ref: "#/components/schemas/Money"
+        employee_count:
+          type: integer
+          format: int64
+          description: The people who have it.
     PaymentWay:
       type: string
       description: |-
         How an addition, an allowance or a deduction reaches the employee. IN_RUN: with the salary, in the payroll run.
-        OUTSIDE_RUN: by hand, outside the run. BOTH: the one or the other, chosen each time. Today only IN_RUN can be chosen.
+        OUTSIDE_RUN: by hand, outside the run. BOTH: the one or the other, chosen each time. The last two only for an
+        addition.
       enum:
         - IN_RUN
         - OUTSIDE_RUN
@@ -41474,6 +41530,10 @@ components:
         - offered_payment_ways
         - offered_calculations
       properties:
+        default_payment_way:
+          $ref: "#/components/schemas/EntryPaymentWay"
+          description: |-
+            The way a new entry takes when none is chosen: with BOTH the one that was set, else the only one. Always sent.
         kind:
           $ref: "#/components/schemas/PayItemKind"
         code:
@@ -41498,6 +41558,7 @@ components:
           $ref: "#/components/schemas/PaymentWay"
         payment_way_inherited:
           type: boolean
+          description: Of `default_payment_way` too.
         calculation:
           $ref: "#/components/schemas/PayItemCalculation"
           description: "FORMULA: `formula` works the amount out."
@@ -41548,6 +41609,12 @@ components:
       required:
         - expected_version
       properties:
+        default_payment_way:
+          oneOf:
+            - $ref: "#/components/schemas/EntryPaymentWay"
+            - type: "null"
+          description: |-
+            Goes with `payment_way` and is one of its ways (else NOT_ALLOWED). Left out with BOTH: in the run.
         expected_version:
           type: integer
           format: int32
@@ -41561,6 +41628,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/PaymentWay"
             - type: "null"
+          description: For an addition also OUTSIDE_RUN or BOTH. Entries that exist keep their way.
         calculation:
           oneOf:
             - $ref: "#/components/schemas/PayItemCalculation"
@@ -42371,6 +42439,10 @@ components:
         - ready_deductions
         - check
       properties:
+        ready_outside_run:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            Of `ready_additions`, what is paid by hand outside the run (T-0280). Always sent.
         already_saved:
           type: integer
           format: int64
@@ -42420,6 +42492,11 @@ components:
         - same_name_in_run
         - problems
       properties:
+        payment_way:
+          $ref: "#/components/schemas/EntryPaymentWay"
+          description: |-
+            The way the entry takes: the default of the addition in the run's pay group (T-0280); the file has no column
+            for it. ALREADY_SAVED: the way of the entry the run holds. Always sent.
         amount:
           oneOf:
             - $ref: "#/components/schemas/Money"
@@ -42664,6 +42741,15 @@ components:
         - name_en
         - listed
       properties:
+        payment_way:
+          $ref: "#/components/schemas/PaymentWay"
+          description: |-
+            The ways the entry can take (T-0280), in the pay group that was asked for, else as the company states them.
+            Anything but an addition: IN_RUN. Always sent.
+        default_payment_way:
+          $ref: "#/components/schemas/EntryPaymentWay"
+          description: |-
+            The way it takes when none is sent. Always sent.
         code:
           type: string
           description: Send it as `code` of the entry.
@@ -45339,6 +45425,14 @@ components:
         - overtime_minutes
         - attendance_computed_to
       properties:
+        outside_run:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutsideRunAmount"
+          description: |-
+            Additions recorded in the run and paid by hand outside it (T-0280), one per entry: for information only. They are
+            in no line and no total of this payslip, are not printed on it, and nothing says that they were handed over. Not
+            sent when there are none, and for payslips calculated before.
         insurable_wage:
           type:
             - integer
@@ -46642,13 +46736,29 @@ components:
         - run_id
         - columns
       properties:
+        outside_run:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunOutsideItem"
+          description: |-
+            What was recorded in the run and is paid by hand outside it (T-0280), by code: shown beside the run, in none of its
+            figures. Nothing says that it was handed over. Empty when there is none. Always sent.
+        outside_run_total:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            The sum of `outside_run`. Always sent.
+        outside_run_left_out:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            Of `outside_run_total`, what belongs to the people the run leaves out (the `rows` with `left_out`). Leaving
+            somebody out stops his salary only: these amounts are outside the run, so nothing here holds them back. Always sent.
         items_nobody_has:
           type: array
           items:
             $ref: "#/components/schemas/RunColumn"
           description: |-
             The other pay items of the company in use (T-0278 S10), as in listPayItems without those that are off: nobody in this
-            calculation has them, so `amount` and `employee_count` are 0. Allowances, additions, deductions. Empty before the
+            calculation has them, also not outside the run, so `amount` and `employee_count` are 0. Allowances, additions, deductions. Empty before the
             first calculation. The Excel file of the table refuses them (NOT_IN_RUN). Always sent.
         columns:
           type: array
@@ -46754,6 +46864,10 @@ components:
         - employee_id
         - totals
       properties:
+        outside_run:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            His additions paid by hand outside the run (T-0280): in none of `totals`. Always sent.
         employee_id:
           type: string
           format: uuid
@@ -46780,6 +46894,21 @@ components:
         - change
         - breakdown_withheld
       properties:
+        outside_run:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: |-
+            Additions recorded in the run and paid by hand outside it (T-0280): in no other figure of this answer. Null when
+            `breakdown_withheld`. Always sent.
+        outside_run_left_out:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: |-
+            Of `outside_run`, what belongs to the people the run leaves out (`counts.left_out`). Leaving somebody out stops his
+            salary only: these amounts are outside the run, so nothing here holds them back. Null when `breakdown_withheld`.
+            Always sent.
         by_employment_kind:
           type: array
           items:
@@ -47000,6 +47129,12 @@ components:
         - employee_ids
         - kind
       properties:
+        payment_way:
+          oneOf:
+            - $ref: "#/components/schemas/EntryPaymentWay"
+            - type: "null"
+          description: |-
+            As in RunEntryInput, for every entry.
         reason:
           type:
             - string
@@ -47083,6 +47218,10 @@ components:
         - file_count
         - created_at
       properties:
+        payment_way:
+          $ref: "#/components/schemas/EntryPaymentWay"
+          description: |-
+            OUTSIDE_RUN: recorded here and paid by hand (T-0280); in no payslip amount, total or bank file. Always sent.
         consent_on:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
@@ -47163,6 +47302,14 @@ components:
         - employee_id
         - kind
       properties:
+        payment_way:
+          oneOf:
+            - $ref: "#/components/schemas/EntryPaymentWay"
+            - type: "null"
+          description: |-
+            An ADDITION with an amount: in the run or outside it (T-0280), one of the ways the item has in the run's pay group
+            (else 409 `payment_way` PAYMENT_WAY_NOT_ALLOWED). Without it the entry takes the default of the item. OUTSIDE_RUN
+            for anything else: NOT_ALLOWED.
         reason:
           type:
             - string
@@ -47262,6 +47409,14 @@ components:
       required:
         - expected_version
       properties:
+        payment_way:
+          oneOf:
+            - $ref: "#/components/schemas/EntryPaymentWay"
+            - type: "null"
+          description: |-
+            An ADDITION with an amount: the other way, as in RunEntryInput. Without it the entry keeps its way, also when the
+            item lost it since; with another item or in `days` the way has to fit (409 PAYMENT_WAY_NOT_ALLOWED, 400
+            NOT_ALLOWED).
         reason:
           type:
             - string
@@ -47429,6 +47584,10 @@ components:
       description: "What an entry said at one time. `amount`, `overtime_minutes` and `days`: exactly one is set."
       required: [ code, name_ar, name_en, amount, overtime_minutes, days, consent_on ]
       properties:
+        payment_way:
+          $ref: "#/components/schemas/EntryPaymentWay"
+          description: |-
+            OUTSIDE_RUN: paid by hand (T-0280). Always sent.
         code:
           type: string
         name_ar:
@@ -47505,7 +47664,9 @@ components:
         deduction but the GOSI share; GOSI = the employee's GOSI share; DIFFERENCE = net of this month less the
         net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`;
         FIXED_PAY_TOTAL / ADDITIONS_TOTAL = the earnings of group FIXED_PAY / ADDITION (T-0235); GROSS = every
-        earning; DEDUCTIONS_TOTAL = every deduction. Above the header the file has a row of the groups.
+        earning; DEDUCTIONS_TOTAL = every deduction; OUTSIDE_RUN = the additions paid by hand outside the run (T-0280), in no
+        other column (a note above the table names their sum also without this column). Above the header the file has a row of the
+        groups.
       enum:
         - DEPARTMENT
         - JOB_TITLE
@@ -47524,6 +47685,7 @@ components:
         - ADDITIONS_TOTAL
         - GROSS
         - DEDUCTIONS_TOTAL
+        - OUTSIDE_RUN
     RunTableInput:
       type: object
       description: |-

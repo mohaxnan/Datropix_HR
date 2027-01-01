@@ -2239,6 +2239,9 @@
 - 2027-01-02 T-0283, review of #1014. Lessons: (1) an audit value takes 65,536 bytes: a list whose limit is in the contract goes into the audit in parts (`trip_policies::audit_parts`), and the
   test uses the largest list the contract allows. (2) A name that is taken after a lost answer is not proof that the record is ours: never go on to a replace. (3) A filter tells what its column
   holds, so it needs the right of the column: 403 for the filter, null for its choices.
+- 2027-01-02 T-0280 S3f payment way of additions (branch `task/T-0280-s3f-variable-pay`, migration 0138, on #1013). Lessons: (1) "counts nowhere" is one place: `runs::months_of` leaves the entry
+  out before anything is calculated, and the run and the corrections both read it there. (2) A ready name that arrives later can be a company's own name already: the own one wins and the ready one
+  is not offered. (3) A script that inserts a field after a type name also hits function signatures: look at the diff before the format. NEXT: web part, row s3f-1.
 - 2027-01-02 T-0280 S4c loan policy and types per legal entity (branch `task/T-0280-s4c-loan-policy-entity`, migration 0137). Lessons: (1) "wider than himself" is not a right on an
   entity: ask `Grants::covers(Target::LegalEntity(id))`, and for a request take the employee and check the right on him. (2) A number that counts the whole company needs the company's right,
   also in an answer about one entity. (3) `FOR KEY SHARE OF t` with a LEFT JOIN locks t only and can read the joined row as it was before the wait: lock first, read in a second statement.
