@@ -194,7 +194,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const exitPlans = createExitPlansDb({ people });
   const leaver = people.employees[5]!;
   const leaverSettlement = addMockSettlement(eos, { employee_id: leaver.id, termination_type: 'RESIGNATION', last_working_day: people.today });
-  confirmMockExit(exitPlans, taskRules, tasks, leaver.id, leaverSettlement.id);
+  confirmMockExit(exitPlans, taskRules, tasks, leaver.id, leaverSettlement.id, loans);
   // Its exit lines (T-0152 S2): he left 20 days before the end of his notice. A second case carries both the notice
   // pay and the Art. 77 compensation, which HR must confirm before sending.
   giveMockExit(eos, leaverSettlement, { initiated_by: 'EMPLOYEE', notice_owed_by: 'EMPLOYEE', required: 30, given: 10 });

@@ -23,7 +23,7 @@ import { type FirstChange, LoanDetails } from './LoanDetails';
 import { OriginalRequest } from './OriginalRequest';
 import { loanTotal } from './loanItems';
 import { keyOf } from './loanPlan';
-import { isOver, isRunning, loanInRun, paysOut, putOff, readLoans } from './runLoans';
+import { inTrial, isOver, isRunning, loanInRun, paysOut, putOff, readLoans } from './runLoans';
 import { useLoanTitle } from './useLoanTitle';
 
 /** How one loan is opened: its first tab, and a change of this month that was asked for on its card. */
@@ -69,7 +69,7 @@ export function LoanDrawer({
   const loans = state.status === 'ready' ? state.data.filter((loan) => loan.employee_id === person.id) : [];
   const running = loans.filter((loan) => isRunning(loan, run));
   const over = loans.filter((loan) => isOver(loan) && !running.includes(loan));
-  const payouts = loans.filter((loan) => paysOut(loan, run));
+  const payouts = loans.filter((loan) => paysOut(loan, run, payslip));
   const total = loanTotal(payslip);
   const titleOf = useLoanTitle(running);
   // Until it is known whose loan it is, nothing is offered: nobody changes his own.
@@ -104,7 +104,7 @@ export function LoanDrawer({
       ) : null}
       {own && month.loansOpen && can(PERMISSION.loansManage) && running.length > 0 ? <InlineMessage>{tLoans('refused.OWN_LOAN')}</InlineMessage> : null}
       {month.loansOpen && !can(PERMISSION.loansManage) && running.length > 0 ? <InlineMessage>{t('runLoans.noRight')}</InlineMessage> : null}
-      {payouts.length > 0 ? <Payouts loans={payouts} run={run} onOpen={(id) => setOpened({ id, tab: 'info', first: null })} /> : null}
+      {payouts.length > 0 ? <Payouts loans={payouts} run={run} payslip={payslip} onOpen={(id) => setOpened({ id, tab: 'info', first: null })} /> : null}
       {running.map((loan) => (
         <LoanCard key={loan.id} loan={loan} title={titleOf(loan)} putOff={putOff(loan, run, payslip)} month={month} own={own} editable={editable && loan.stage === 'REPAYING'} onOpen={(tab, first) => setOpened({ id: loan.id, tab, first: first ?? null })} />
       ))}
@@ -159,7 +159,7 @@ export function LoanDrawer({
 }
 
 /** Loans this run pays to the employee, and those that wait for a run: money for him, never a part of what is taken. */
-function Payouts({ loans, run, onOpen }: { loans: readonly Loan[]; run: RunMonth['run']; onOpen: (id: string) => void }) {
+function Payouts({ loans, run, payslip, onOpen }: { loans: readonly Loan[]; run: RunMonth['run']; payslip: Payslip; onOpen: (id: string) => void }) {
   const { t } = usePayrollTranslation();
   const typeName = useLoanTypeName();
   const dates = useDateFormatters();
@@ -188,7 +188,7 @@ function Payouts({ loans, run, onOpen }: { loans: readonly Loan[]; run: RunMonth
               </span>
             </div>
             <p className="mt-1 text-muted-foreground">
-              {loan.disbursement ? t('runLoans.payout.paid', { date: dates.civil(loan.disbursement.paid_on) }) : t(loan.payout_run_id === run.id ? 'runLoans.payout.inRun' : 'runLoans.payout.waits')}
+              {inTrial(loan, run, payslip) ? t('runLoans.payout.trial') : loan.disbursement ? t('runLoans.payout.paid', { date: dates.civil(loan.disbursement.paid_on) }) : t(loan.payout_run_id === run.id ? 'runLoans.payout.inRun' : 'runLoans.payout.waits')}
             </p>
           </li>
         ))}

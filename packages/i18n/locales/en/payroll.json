@@ -435,7 +435,7 @@
     "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "The deductions entered by hand in this run alone are more than half the wage, and the system does not lower them by itself. The run cannot be sent for approval before they are split or moved to a later month, unless a court decision is recorded.",
     "DEDUCTED_DAYS_MAY_REPEAT": "Days were deducted by hand for this employee, who also has absence or unpaid leave this month. Check that the same day is not deducted twice.",
     "CUSTODY_CHARGE_WAITS": "A charge for a damaged or lost custody item is not deducted in this run: the employee was not told of it yet, or may still object. The reason stands with the carried amounts, with the last day to object once his time has started.",
-    "LOAN_PAYOUT_WAITS": "This employee has an approved loan that is paid with the payroll run, and it is not on this payslip: an end-of-service date is set, there is no contract, the consent to its installments is missing, or the net pay is below zero. If the reason ends before the run is sent, calculate the run again; otherwise the loan waits for the next run.",
+    "LOAN_PAYOUT_WAITS": "This employee has an approved loan that is paid with the payroll run, and it is not on this payslip: an end-of-service date is set, there is no contract, the consent to its installments is missing, or the net pay is below zero. If the reason ends before the run is sent, calculate the run again; otherwise the loan waits for the next run. If the employee leaves, no run pays it: change it to \"by hand\" on its page.",
     "UNPAID_DAYS_OVER_EMPLOYMENT": "The days deducted by hand, absence and unpaid leave add up to more than the days this person was employed this month. Review the days deducted by hand.",
     "ATTENDANCE_NOT_PRICED": "Some attendance changed no pay. {{items}}. Review it before approval.",
     "NO_ATTENDANCE_RECORDED": "Nobody in this run has a punch this month, so attendance was not used and nothing was deducted for it. If you have an attendance file, import it and calculate again.",
@@ -460,7 +460,7 @@
     "NET_NEGATIVE": "Deductions are larger than the salary, so the net is below zero.",
     "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "The deductions entered by hand in this run alone are more than half the wage.",
     "ATTENDANCE_DIFFERENCE_NEEDS_CONSENT": "An attendance difference against this employee is not taken: the date of his written consent was not recorded when the run was calculated. It waits and is not lost.",
-    "LOAN_PAYOUT_WAITS": "This employee has an approved loan that is paid with the payroll run, and it is not on this payslip: an end-of-service date was set, there was no contract, the consent to its installments was missing, or the net pay was below zero. It waits for the next run."
+    "LOAN_PAYOUT_WAITS": "This employee has an approved loan that is paid with the payroll run, and it is not on this payslip: an end-of-service date was set, there was no contract, the consent to its installments was missing, or the net pay was below zero. It waits for the next run. If the employee leaves, no run pays it: change it to \"by hand\" on its page."
   },
   "payments": {
     "open": "Pay salaries",
@@ -1741,7 +1741,7 @@
       "NET_ZERO": "The net salary is zero, so nothing is paid. Review the salary and the deductions.",
       "LEAVE_WAITING": "A leave request is not decided yet, and the decision can change the salary.",
       "CORRECTION_WAITING": "An attendance correction is not decided yet, and the decision can change the salary.",
-      "LOAN_NOT_PAID_OUT": "A loan installment is due, but the loan isn't recorded as paid out, so nothing will be deducted. Record the payment on the loan's page.",
+      "LOAN_NOT_PAID_OUT": "A loan installment is due, but the loan isn't recorded as paid out, so nothing will be deducted. Record the payment on the loan's page, or record the payment of the salary that carries it.",
       "LOAN_CHANGE_WAITING": "A change to the loan is not decided yet, and the decision can change the installment.",
       "ATTENDANCE_NOT_PRICED": "The attendance has early leave, short hours, a missing punch or overtime that changed no pay. Review the attendance.",
       "PENALTIES_OVER_MONTHLY_CAP": "The penalties exceed five days' wage, so the rest is carried to next month (Art. 70).",
@@ -3815,7 +3815,8 @@
       "inRun": "In this run. It counts as paid out once the payment of this salary is recorded.",
       "paid": "Paid with this salary on {{date}}.",
       "waits": "Not in this run. It waits for a run that pays it.",
-      "about": "This is a loan paid to the employee, not a wage: it is not in the insurance wage or the limits on deductions. It is paid back in installments after the month of this run."
+      "about": "This is a loan paid to the employee, not a wage: it is not in the insurance wage or the limits on deductions. It is paid back in installments after the month of this run.",
+      "trial": "In this trial run, which pays nothing. The loan itself does not change."
     },
     "monthsLeft": "Months left",
     "months_one": "1 month",
@@ -3850,7 +3851,10 @@
       "next": "Next installment",
       "first": "Deduction starts",
       "last": "Last month",
-      "note": "Description"
+      "note": "Description",
+      "afterRun": "After the month of the run that pays it",
+      "afterMonth": "After {{month}}",
+      "startsAfter": "Installments start only after the month of the payroll run that pays this loan, and their months move with it."
     },
     "request": {
       "title": "Original request and attachments",

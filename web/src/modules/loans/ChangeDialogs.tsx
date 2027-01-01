@@ -6,9 +6,10 @@ import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { InstallmentPicker, ReasonField, Refused } from './ChangeFields';
 import { goToPapers } from './LoanConsent';
 import { loansApi } from './loansApi';
-import { type ChangeField, checkReason, closedFor, freeInstallments } from './loansModel';
+import { type ChangeField, type PayoutRun, checkReason, closedFor, freeInstallments } from './loansModel';
 import type { Loan } from './loanTypes';
 import { PlanFields, PlanPreview, usePlan } from './ReschedulePlan';
+import { useMonthLabel } from './loansUi';
 import { useLoanSave } from './useLoanSave';
 import { useLoansTranslation } from './useLoansTranslation';
 
@@ -21,8 +22,9 @@ interface DialogProps {
 }
 
 /** HR cancels an approved loan whose payout was not recorded. */
-export function CancelLoanDialog({ loan, onClose, onSaved, onRefused }: DialogProps) {
+export function CancelLoanDialog({ loan, run, onClose, onSaved, onRefused }: DialogProps & { /** The run that pays it. */ run: PayoutRun }) {
   const { t } = useLoansTranslation();
+  const monthLabel = useMonthLabel();
   const client = useApiClient();
   const [reason, setReason] = useState('');
   const { saving, errors, setErrors, refused, failure, save } = useLoanSave<ChangeField>({ fields: ['reason'], onRefused });
@@ -50,6 +52,7 @@ export function CancelLoanDialog({ loan, onClose, onSaved, onRefused }: DialogPr
       dismissLabel={t('cancel.keep')}
     >
       <ReasonField value={reason} error={errors.reason} required onChange={setReason} />
+      {run ? <InlineMessage tone="warning">{run.known ? t('cancel.leaves', { month: monthLabel(run.month) }) : t('cancel.leavesUnknown')}</InlineMessage> : null}
       <Refused text={refused} />
     </FormDialog>
   );

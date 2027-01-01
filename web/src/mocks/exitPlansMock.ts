@@ -1,5 +1,7 @@
 import type { Schemas } from '@datropix/api-client';
 import { http, HttpResponse, type RequestHandler } from 'msw';
+import type { LoansDb } from './loansHandlers';
+import { leaves } from './loansRules';
 import type { PeopleDb } from './peopleData';
 import type { TaskRulesDb } from './taskRulesMock';
 import { FINANCE_ROLE_ID, type TasksDb, addOpenedTask } from './tasksHandlers';
@@ -189,7 +191,9 @@ const ORDER = { PUBLISHED: 0, DRAFT: 1, ARCHIVED: 2 } as const;
  * Demo and tests: an exit case of `employeeId` is confirmed. The one plan that fits him runs: a run with the
  * case as its source, and one task per line on the settlement. Returns the case.
  */
-export function confirmMockExit(db: ExitPlansDb, rules: TaskRulesDb, tasks: TasksDb, employeeId: string, settlementId: string): ExitCase {
+export function confirmMockExit(db: ExitPlansDb, rules: TaskRulesDb, tasks: TasksDb, employeeId: string, settlementId: string, loans?: LoansDb): ExitCase {
+  // No run pays him a loan from now on (T-0279 S5).
+  if (loans) leaves(loans, employeeId);
   db.seq += 1;
   const employee = db.people.employees.find((item) => item.id === employeeId);
   // Only the fields the screens read are real; the rest of an exit case belongs to its own screens.

@@ -190,18 +190,22 @@ export function seedRunLoans(db: LoansDb): { long: Loan; advance: Loan; carried:
   return { long, advance, carried };
 }
 
-/** For the demo (T-0279 S5): two loans that the next run pays out, the first one may also be paid by hand. */
+/**
+ * For the demo (T-0279 S5): two loans that the next run pays out. The first one may also be paid by hand, and its first month is
+ * that of the run, as the form of a request fills it. The third is of another company, whose run may still be a trial.
+ */
 export function seedRunPayouts(db: LoansDb): Loan[] {
-  const from = shiftMonth(monthOf(db.today), 1);
+  const now = monthOf(db.today);
+  const people = db.people.employees;
   const typed = (name: string) => db.types.find(({ names }) => names.name_en === name)!.names;
   return [
-    [8, 'Car loan', 'IN_RUN'] as const,
-    [9, 'Marriage loan', 'IN_RUN'] as const,
-  ].flatMap(([index, name, payout_way]) => {
-    const person = db.people.employees[index];
+    [people[8], 'Car loan', now] as const,
+    [people[9], 'Marriage loan', shiftMonth(now, 1)] as const,
+    [people.find((person) => person.legal_entity_id !== people[0]?.legal_entity_id && person.status === 'ACTIVE'), 'Car loan', now] as const,
+  ].flatMap(([person, name, from]) => {
     if (!person) return [];
     const loan = seedLoanFor(db, person.id, { kind: 'LOAN', principal: 360_000, installment_count: 12, first_month: from, note: null }, true);
-    Object.assign(loan, { loan_type: typed(name), payout_way });
+    Object.assign(loan, { loan_type: typed(name), payout_way: 'IN_RUN' });
     return [loan];
   });
 }

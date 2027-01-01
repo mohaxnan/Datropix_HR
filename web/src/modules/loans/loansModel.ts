@@ -163,6 +163,17 @@ export type PayoutRun = { known: true; month: string; open: boolean } | { known:
 /** Is the loan on its way to the employee with a payroll run? */
 export const paidByRun = (loan: Pick<Loan, 'stage' | 'payout_way'>): boolean => loan.stage === 'AWAITING_PAYOUT' && loan.payout_way === 'IN_RUN';
 
+/** The month of the first installment of the schedule as it is now: paying the loan out may have moved it. */
+export const scheduleStart = (loan: Pick<Loan, 'installments' | 'first_month'>): string =>
+  loan.installments.filter((item) => item.state !== 'RESCHEDULED').map((item) => item.due_month).sort()[0] ?? loan.first_month;
+
+/**
+ * Do the months of the schedule not hold yet? The run that pays a loan moves its first installment after its own month, and only
+ * when that payment is recorded. `month` = the month of that run, null while it is not known or no run has it.
+ */
+export const startsAfterRun = (loan: Pick<Loan, 'stage' | 'payout_way' | 'installments' | 'first_month'>, month: string | null): boolean =>
+  (loan.stage === 'AWAITING_APPROVAL' || loan.stage === 'AWAITING_PAYOUT') && loan.payout_way === 'IN_RUN' && (month === null || scheduleStart(loan) <= month);
+
 /**
  * May this person change how the loan is paid out, and why not (`run_payout.rs`)? `why` null without `may`: there is nothing
  * to say, because it is paid or over, its run is being read, or he only reads his own loan.

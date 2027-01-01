@@ -2265,3 +2265,4 @@
 - One column holds LOAN_PAYOUT lines of all types: `runItems` drops the name when the lines differ, the amount drawer names the type.
 - `seedRunPayouts` and `seedPaidPayout` give the demo its loans in a run; `setup({ prepare })` of `loanTestKit.tsx` gives a page test a run with loans.
 - i18next gives the key back when a text is missing and tsc says nothing: a test must read the words of a new section, and its absence checks must use a name that exists.
+- `first_month` of a loan is what was asked for and never changes. The month it really starts is `scheduleStart`; before a run has paid it no month holds (`startsAfterRun`).

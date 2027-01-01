@@ -112,7 +112,7 @@
     "NO_CONTRACT": "This employee has no contract, so the wage counted as zero. Add the contract, then recalculate.",
     "NET_NEGATIVE": "The deductions are larger than the dues. Agree with the employee how to pay the rest.",
     "LOANS_IN_PAYROLL": "Some loan installments are in a calculated payroll run; that run deducts them, not this settlement.",
-    "LOAN_PAYOUT_IN_PAYROLL": "A payroll run whose salary is not paid yet pays this employee a loan, so what they owe is not final. If the run is still open, sending the settlement takes the loan out of it, and the loan is then paid by hand. If the run was sent, approved or locked, the settlement cannot be sent until the payment of that salary is recorded or the run is sent back before a bank file of it is exported.",
+    "LOAN_PAYOUT_IN_PAYROLL": "A payroll run whose salary is not paid yet pays this employee a loan, so what they owe is not final. If the run is still open, sending the settlement takes the loan out of it, and the loan is then paid by hand. If the run was sent, approved or locked, record the payment of that salary or send the run back, then send the settlement. The exception is a run whose bank file was exported: the loan stays in it even if it is reopened, so record the payment of that salary.",
     "RULES_NEED_VERIFICATION": "The end-of-service rules are the defaults and were not reviewed yet. Check them before approving.",
     "NO_ANNUAL_LEAVE_TYPE": "There is no annual leave type, so no leave balance was paid out.",
     "CUSTODY_OUTSTANDING": "The employee has custody items not returned. Deduct their value from the settlement or write the reason for waiving them before sending for approval.",

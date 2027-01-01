@@ -16,6 +16,8 @@ import { Refusal, record } from './loansRules';
 export interface LoanRuns {
   /** The run was sent, approved or locked. */
   closed(runId: string): boolean;
+  /** A bank file of it was exported, also when it was reopened since. */
+  bankFile?(runId: string): boolean;
   /** Such a run pays the employee in this month. */
   closedIn(employeeId: string, month: string): boolean;
   /** Runs that are only calculated ask for a new calculation. */

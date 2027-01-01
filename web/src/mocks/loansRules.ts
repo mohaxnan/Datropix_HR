@@ -167,6 +167,7 @@ function shiftTo(db: LoansDb, loan: Loan, target: string) {
 function letGo(db: LoansDb, loan: Loan) {
   if (!loan.payout_run_id) return;
   if (db.runs?.closed(loan.payout_run_id)) throw conflict('status', 'IN_PAYROLL');
+  if (db.runs?.bankFile?.(loan.payout_run_id)) throw conflict('status', 'BANK_FILE_EXPORTED');
   db.runs?.recalculate(new Set([loan.payout_run_id]));
   loan.payout_run_id = null;
 }
@@ -185,7 +186,7 @@ function setPayoutWay(db: LoansDb, loan: Loan, { payout_way: way }: Schemas['Loa
 export function leaves(db: LoansDb, employeeId: string) {
   for (const loan of db.loans) {
     if (loan.employee_id !== employeeId || loan.disbursement || loan.payout_way !== 'IN_RUN' || !['PENDING', 'ACTIVE'].includes(loan.status)) continue;
-    if (loan.payout_run_id && db.runs?.closed(loan.payout_run_id)) continue;
+    if (loan.payout_run_id && (db.runs?.closed(loan.payout_run_id) || db.runs?.bankFile?.(loan.payout_run_id))) continue;
     letGo(db, loan);
     loan.payout_way = 'OUTSIDE';
     record(db, loan, 'PAYOUT_SET_OUTSIDE');

@@ -158,6 +158,9 @@ loans included (read only).
     with BASIC_WAGE the basic wage too. Same fix as s559-1.
   - q998-7 (done in S5) `eos/tests/loan_types/mod.rs:541`: the migration test has loans ACTIVE, REJECTED and PENDING; add COMPLETED, CANCELLED and one
     that is paid out.
+  - w-4 (web, from the review of #1004) after the bank file of the run was exported, a loan on it can neither change its way nor be cancelled, also when the run is
+    open again. The page offers both and says it after the refusal. Hide them when the run tells that it was exported (`wps_exported_at`).
+  - w-10 (web, from the review of #1004) the warnings of an exit case, LOAN_PAYOUT_IN_PAYROLL among them, are shown on no page.
   - q1002-6 (review of the web part): the totals of the loans report are by kind and carry the word of the kind, also when the company renamed its
     type, while the rows show the type's name. Give the totals by type, or the name of the ready type with each kind.
 - What a settlement does to the schedule is our rule today (from the last instalment, or smaller ones). Compare it when it can be seen.
@@ -268,3 +271,4 @@ S5 (server), claude-backend, branch `task/T-0279-s5-loan-payout`, on #998. Tests
 - 2027-01-01 claude-web: review of #1002 fixed: q1002-1 to -5 (an advance held back by the policy, both halves of turning it on, the note above the ways of payout, the help of the chosen wage), pictures taken again. q1002-6 is a server part.
 - 2027-01-01 claude-backend: S5 built (server): a loan paid out with the payroll run, its way per loan, paid and taken back with the payment of the payslip.
 - 2027-01-01 claude-web: S5 web built on the same branch: the way of payout on the loan (change, run and month, the reason when it cannot change), its column, amount and place among his loans in the run, the words of every refusal (also BANK_FILE_EXPORTED of the leaver fix), the settlement, the deletion of a run, the salary payment, and the note of the type form. Tests: `loans/payoutWay.test.tsx`, `payroll/run/loans/loanPayout.test.tsx`, one case each in `payments.test.tsx` and `eos.test.tsx`.
+- 2027-01-01 claude-web: web review of #1004 answered: B1 (the month the deduction starts) and w-1, -2, -3, -5 to -9; w-4 and w-10 are rows above. `reports/reviews/PR-1004_T-0279-s5-web_review.md`.

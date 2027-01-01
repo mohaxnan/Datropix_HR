@@ -71,8 +71,12 @@ export function putOff(loan: Pick<Loan, 'id' | 'installments'>, run: Pick<Payrol
 }
 
 /** Paid to the employee with this run, or waiting for a run that pays it (T-0279 S5). */
-export const paysOut = (loan: Loan, run: Pick<PayrollRun, 'id'>) =>
-  loan.payout_way === 'IN_RUN' && (loan.payout_run_id === run.id || (loan.stage === 'AWAITING_PAYOUT' && !loan.payout_run_id));
+export const paysOut = (loan: Loan, run: Pick<PayrollRun, 'id' | 'is_trial'>, payslip: Pick<Payslip, 'facts'>) =>
+  inTrial(loan, run, payslip) || (loan.payout_way === 'IN_RUN' && (loan.payout_run_id === run.id || (loan.stage === 'AWAITING_PAYOUT' && !loan.payout_run_id)));
+
+/** On the payslip of a trial run, which pays nothing: the loan itself knows nothing of it, only the sources of the payslip do. */
+export const inTrial = (loan: Pick<Loan, 'id'>, run: Pick<PayrollRun, 'is_trial'>, payslip: Pick<Payslip, 'facts'>) =>
+  Boolean(run.is_trial) && (payslip.facts.sources ?? []).some(({ code, record_id }) => code === 'LOAN_PAYOUT' && record_id === loan.id);
 
 /** Repaid in this run or being repaid; the others are over, or not paid out yet. */
 export const isRunning = (loan: Loan, run: Pick<PayrollRun, 'id'>) => loan.stage === 'REPAYING' || inRun(loan, run).length > 0;

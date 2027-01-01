@@ -2,16 +2,20 @@ import { configure, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, type Permissions, grantedPermissions } from '@/lib/permissions';
+import { confirmMockExit, createExitPlansDb } from '@/mocks/exitPlansMock';
+import { leaves } from '@/mocks/loansRules';
+import { createTaskRulesDb } from '@/mocks/taskRulesMock';
+import { createTasksDb } from '@/mocks/tasksHandlers';
 import { seedLoanTypes } from '@/mocks/loanTypeHandlers';
 import { seedRunPayouts } from '@/mocks/loansHandlers';
 import { calculate, sendRun } from '@/mocks/payrollHandlers';
-import { NOW, label, setup as setupRun } from '@/modules/payroll/run/loans/loanTestKit';
+import { NOW, at, label, setup as setupRun } from '@/modules/payroll/run/loans/loanTestKit';
 import { renderScreen } from '@/test/fakeApi';
 import { LoanPage } from './LoanPage';
 import { LoansPage } from './LoansPages';
 import type { Loan } from './loanTypes';
 import { ALL } from './loans.testApi';
-import { type PayoutRun, loanActions, payoutWayChange, recordActions } from './loansModel';
+import { type PayoutRun, loanActions, payoutWayChange, recordActions, scheduleStart } from './loansModel';
 
 // How a loan is paid out: with a payroll run or by hand (T-0279 S5).
 vi.setConfig({ testTimeout: 30_000 });
@@ -153,7 +157,89 @@ describe('the way of payout on the loan', () => {
     renderScreen(<LoansPage />, { client: api.client, permissions: PAYROLL });
     const rows = await screen.findAllByRole('row');
     await waitFor(() => expect(rows.length).toBeGreaterThan(1));
-    expect(screen.getAllByText('مع مسير الرواتب')).toHaveLength(2);
+    expect(screen.getAllByText('مع مسير الرواتب')).toHaveLength(3);
+  });
+});
+
+describe('when the installments start', () => {
+  const NOTE = /^لا يبدأ خصم الأقساط إلا بعد/;
+  it('before the run: after the month of the run that pays it, above a schedule that still says this month', async () => {
+    const api = await setup();
+    expect(api.car.installments[0]!.due_month).toBe(NOW);
+    const first = api.open();
+    expect(await screen.findByText(/^لا يبدأ خصم الأقساط إلا بعد شهر المسير الذي يصرف هذه السلفة/)).toBeInTheDocument();
+    first.unmount();
+    api.car.payout_way = 'OUTSIDE';
+    api.open();
+    await screen.findByText('جدول الأقساط', { selector: 'h2' });
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+
+  it('in the run: after its month, only for a schedule that starts too early; paid, the months have moved', async () => {
+    const api = await setup({ calculated: true });
+    const early = api.open();
+    expect(await screen.findByText(new RegExp(`^لا يبدأ خصم الأقساط إلا بعد ${label(NOW)}`))).toBeInTheDocument();
+    early.unmount();
+    const later = api.open(api.marriage);
+    expect(await screen.findByRole('link', { name: `ينتظر صرف راتب ${label(NOW)}` })).toBeInTheDocument();
+    expect(screen.queryByText(NOTE)).toBeNull();
+    later.unmount();
+    api.payroll.loans!.paid(api.run, api.car.employee_id, PAID);
+    api.open();
+    expect(await screen.findByRole('link', { name: `صُرفت مع راتب ${label(NOW)}` })).toBeInTheDocument();
+    expect(screen.queryByText(NOTE)).toBeNull();
+    expect(scheduleStart(api.car)).toBe(at(1));
+    expect(api.car.first_month).toBe(NOW);
+  });
+});
+
+describe('words of the review of #1004', () => {
+  it('a way changed before the approval is not promised before it', async () => {
+    const api = await setup();
+    Object.assign(api.car, { status: 'PENDING', stage: 'AWAITING_APPROVAL' });
+    const { user } = api.open();
+    const dialog = await openDialog(user);
+    await user.click(dialog.getByRole('radio', { name: /^يدويًا خارج النظام/ }));
+    await user.click(dialog.getByRole('button', { name: 'حفظ' }));
+    expect(await screen.findByText('حُفظ: إذا اعتُمدت السلفة صُرفت يدويًا، ثم يُسجَّل صرفها هنا.')).toBeInTheDocument();
+  });
+
+  it('cancelling a loan of an open run says that it leaves the run', async () => {
+    const api = await setup({ calculated: true });
+    const { user } = api.open();
+    await screen.findByRole('link', { name: /^ينتظر صرف راتب/ });
+    await user.click(screen.getByRole('button', { name: 'ألغِ السلفة' }));
+    expect(within(await screen.findByRole('dialog')).getByText(`السلفة في مسير رواتب ${label(NOW)}. إن أُلغيت خرجت منه، ولزم حساب المسير من جديد.`)).toBeInTheDocument();
+  });
+
+  it('correcting a payout that a salary made has its own sentence', async () => {
+    const api = await setup({ extra: [http.post('*/v1/loans/:id/disbursement/corrections', () => refusal('status', 'PAID_IN_RUN'))] });
+    const loan = api.loans.loans.find((one) => one.disbursement && one.payout_way === 'OUTSIDE' && one.employee_id !== api.loans.meEmployeeId)!;
+    const { user } = api.open(loan);
+    await user.click(await screen.findByRole('button', { name: 'تصحيح بيانات الصرف' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.selectOptions(dialog.getByLabelText(/^طريقة الدفع|^طريقة الصرف/), 'CHEQUE');
+    await user.type(dialog.getByLabelText(/سبب/), 'خطأ في إدخال الطريقة');
+    await user.click(dialog.getByRole('button', { name: 'احفظ التصحيح' }));
+    expect(await dialog.findByText(/^صُرفت هذه السلفة مع راتب، فلا يُصحَّح صرفها هنا/)).toBeInTheDocument();
+  });
+
+  it('the mock: a run whose bank file was exported keeps the loan, and a confirmed exit turns it to by hand', async () => {
+    const api = await setup({ calculated: true });
+    api.run.wps_exported_at = '2027-01-01T08:00:00Z';
+    leaves(api.loans, api.car.employee_id);
+    expect(api.car).toMatchObject({ payout_way: 'IN_RUN', payout_run_id: api.run.id });
+    const { user, unmount } = api.open();
+    const dialog = await openDialog(user);
+    await user.click(dialog.getByRole('radio', { name: /^يدويًا خارج النظام/ }));
+    await user.click(dialog.getByRole('button', { name: 'حفظ' }));
+    expect(await dialog.findByText(/صُدِّر ملف البنك/)).toBeInTheDocument();
+    unmount();
+    api.run.wps_exported_at = null;
+    const tasks = createTasksDb({ people: api.people });
+    confirmMockExit(createExitPlansDb({ people: api.people }), createTaskRulesDb(), tasks, api.car.employee_id, 'settlement-1', api.loans);
+    expect(api.car).toMatchObject({ payout_way: 'OUTSIDE', payout_run_id: null });
+    expect(api.run.needs_recalculation).toBe(true);
   });
 });
 

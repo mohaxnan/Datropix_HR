@@ -235,7 +235,7 @@
       "leaves": "The loan is in the payroll run of {{month}}. If it is paid by hand it leaves that run, and the run must be calculated again.",
       "leavesUnknown": "The loan is in a payroll run. If it is paid by hand it leaves that run, and the run must be calculated again.",
       "save": "Save",
-      "doneIN_RUN": "Saved: the next payroll run pays this loan out.",
+      "doneIN_RUN": "Saved: the next payroll run pays this loan out. If the employee leaves, no run pays it: change it to \"by hand\".",
       "doneOUTSIDE": "Saved: the loan is paid by hand, and the payout is then recorded here.",
       "doneLeft": "Saved: the loan is paid by hand, and the payout is then recorded here. It left the run it was in, so calculate that run again.",
       "inRun": "With the payroll run",
@@ -245,7 +245,13 @@
         "own": "This is your own loan, so someone else with permission changes how it is paid out.",
         "noRight": "Someone with permission to pay out or manage loans changes it.",
         "paid": "The loan was paid with the salary. To correct the payout, undo the payment record of that salary, then record it again."
-      }
+      },
+      "doneOnApproval": {
+        "IN_RUN": "Saved: once the loan is approved, the next payroll run pays it out. If the employee leaves, no run pays it: change it to \"by hand\".",
+        "OUTSIDE": "Saved: once the loan is approved, it is paid by hand, and the payout is then recorded here."
+      },
+      "startsAfter": "Installments start only after the month of the payroll run that pays this loan. The months shown are those requested, and they move later with that run.",
+      "startsAfterMonth": "Installments start only after {{month}}, the month of the payroll run that pays this loan. The months shown are those requested, and they move later when the payout is recorded."
     }
   },
   "awaitingPayout": {
@@ -254,7 +260,7 @@
     "own": "Your loan is approved but its payout is not recorded yet. Nothing is deducted from your salary before the payout is recorded.",
     "ownStaff": "Your loan is approved but its payout is not recorded yet. Because it is your own loan, someone else with permission must record its payout or cancel it.",
     "inRun": {
-      "next": "The loan is approved and is paid out with the next payroll run: it is added to the salary when the run is calculated. Do not pay it outside the system. No installment is deducted before it is paid out.",
+      "next": "The loan is approved and is paid out with the next payroll run: it is added to the salary when the run is calculated. Do not pay it outside the system. No installment is deducted before it is paid out. If the employee leaves, no run pays it: change it to \"by hand\".",
       "open": "The loan is in the payroll run of {{month}}, added to the salary. It counts as paid out once the payment of that salary is recorded. No installment is deducted before that.",
       "sent": "The loan is in the payroll run of {{month}}, which was sent for approval, approved or locked. It counts as paid out once the payment of that salary is recorded. No installment is deducted before that.",
       "unknown": "The loan is in a payroll run, added to the salary. It counts as paid out once the payment of that salary is recorded. No installment is deducted before that.",
@@ -323,7 +329,8 @@
     "PAYOUT_IN_PAYROLL": "The payroll run that pays this loan was sent for approval, approved or locked, so this change was not saved. It is possible once the run is sent back.",
     "WAY_NOT_AWAITING": "This loan is paid out or closed, so how it is paid out did not change.",
     "WAY_NOT_ALLOWED": "The type of this loan no longer allows this way, so the change was not saved. Choose from the ways shown now.",
-    "BANK_FILE_EXPORTED": "The bank file of the payroll run that pays this loan was exported, so the bank may have paid it and this change was not saved. Record the payment of that salary if the employee received it."
+    "BANK_FILE_EXPORTED": "The bank file of the payroll run that pays this loan was exported, so the bank may have paid it and this change was not saved. Record the payment of that salary if the employee received it.",
+    "CORRECT_PAID_IN_RUN": "This loan was paid with a salary, so its payout is not corrected here. Undo the payment record of that salary, then record it again."
   },
   "cancel": {
     "open": "Cancel the loan",
@@ -331,7 +338,9 @@
     "hint": "The loan and all its installments are cancelled before payout. This cannot be undone; the employee needs a new request if they still want the loan later.",
     "confirm": "Cancel this loan for good",
     "done": "The loan is cancelled. No installment will be deducted.",
-    "keep": "Keep the loan"
+    "keep": "Keep the loan",
+    "leaves": "The loan is in the payroll run of {{month}}. If it is cancelled it leaves that run, and the run must be calculated again.",
+    "leavesUnknown": "The loan is in a payroll run. If it is cancelled it leaves that run, and the run must be calculated again."
   },
   "change": {
     "reason": "Reason",

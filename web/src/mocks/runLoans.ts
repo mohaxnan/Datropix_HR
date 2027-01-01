@@ -3,7 +3,6 @@ import type { PayLine, PayrollRun, PayslipSource } from '@/modules/payroll/payro
 import { consentCheck, stops } from './loansConsent';
 import { type LoansDb, seedLoanFor } from './loansHandlers';
 import type { Loan } from '@/modules/loans/loanTypes';
-import { shiftMonth } from '@/modules/leave/leaveModel';
 import { paidWithRun, refresh, unpaidWithRun } from './loansRules';
 import type { PayrollDb } from './payrollHandlers';
 
@@ -37,6 +36,7 @@ export function linkRunLoans(payroll: PayrollDb, loans: LoansDb): void {
   const carried = (runId: string, employeeId?: string) => loans.loans.filter((loan) => loan.payout_run_id === runId && (!employeeId || loan.employee_id === employeeId));
   loans.runs = {
     closed: (runId) => payroll.runs.some((run) => run.id === runId && isClosed(run)),
+    bankFile: (runId) => payroll.runs.some((run) => run.id === runId && !!run.wps_exported_at),
     closedIn: (employeeId, month) => payroll.runs.some((run) => run.month === month && pays(run, employeeId) && isClosed(run)),
     openFrom: (employeeId, month) => payroll.runs.filter((run) => run.month >= month && pays(run, employeeId) && !isClosed(run)).map(({ id }) => id),
     recalculate: (runIds) => {
@@ -103,7 +103,7 @@ export function seedPaidPayout(payroll: PayrollDb, loans: LoansDb): (() => void)
   const slip = run && payroll.payslips.get(run.id)?.[4];
   const type = loans.types.find(({ names }) => names.name_en === 'Car loan');
   if (!run || !slip || !type) return null;
-  const loan = seedLoanFor(loans, slip.employee_id, { kind: 'LOAN', principal: 600_000, installment_count: 12, first_month: shiftMonth(run.month, 1), note: null }, true);
+  const loan = seedLoanFor(loans, slip.employee_id, { kind: 'LOAN', principal: 600_000, installment_count: 12, first_month: run.month, note: null }, true);
   Object.assign(loan, { loan_type: type.names, payout_way: 'IN_RUN', payout_run_id: run.id });
   const { lines, sources } = payoutOf([loan]);
   slip.lines.push(...lines);

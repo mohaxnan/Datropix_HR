@@ -6,7 +6,7 @@ import { InlineMessage } from '@/components/ui/field';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { TableRegion } from '@/modules/approvals/approvalsUi';
-import { type PayoutRun, freeInstallments, paidByRun, payoutWayChange, regularInstallment, toPayOut } from './loansModel';
+import { type PayoutRun, freeInstallments, paidByRun, payoutWayChange, regularInstallment, startsAfterRun, toPayOut } from './loansModel';
 import { InstallmentStateBadge, LoanStageBadge, Money, RepaidBar, moneyClasses, tdClasses, thClasses, useMonthLabel } from './loansUi';
 import type { Loan, LoanInstallment, LoanPayoutEntry } from './loanTypes';
 import { PayoutRunText } from './PayoutWay';
@@ -243,13 +243,16 @@ function ScheduleTable({ caption, rows }: { caption: string; rows: readonly Loan
 }
 
 /** The schedule in force; installments that a later plan replaced are kept apart, closed. */
-export function Schedule({ loan }: { loan: Loan }) {
+export function Schedule({ loan, run }: { loan: Loan; run: PayoutRun }) {
   const { t } = useLoansTranslation();
+  const monthLabel = useMonthLabel();
+  const month = run?.known ? run.month : null;
   const replaced = loan.installments.filter((item) => item.state === 'RESCHEDULED');
   const current = loan.installments.filter((item) => item.state !== 'RESCHEDULED');
   return (
     <section className="mb-6">
       <h2 className="mb-2 text-base font-semibold">{t('detail.schedule')}</h2>
+      {startsAfterRun(loan, month) ? <InlineMessage className="mb-3">{month ? t('payout.way.startsAfterMonth', { month: monthLabel(month) }) : t('payout.way.startsAfter')}</InlineMessage> : null}
       <ScheduleTable caption={t('detail.schedule')} rows={current} />
       {replaced.length > 0 ? (
         <details className="mt-3">

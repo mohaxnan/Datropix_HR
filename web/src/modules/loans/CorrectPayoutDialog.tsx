@@ -60,7 +60,7 @@ export function CorrectPayoutDialog({
       <ReasonField value={reason} error={errors.reason} required onChange={setReason} />
       <Changes record={record} values={values} />
       <InlineMessage tone="info">{t('correct.money', { amount: formatSar(loan.principal) })}</InlineMessage>
-      <Refused text={refused} />
+      <Refused text={refused === 'refused.PAID_IN_RUN' ? 'refused.CORRECT_PAID_IN_RUN' : refused} />
     </FormDialog>
   );
 }

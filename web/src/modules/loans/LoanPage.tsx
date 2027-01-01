@@ -153,6 +153,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
 
   function wayChanged(next: Loan) {
     const left = loan.payout_run_id && !next.payout_run_id && next.payout_way === 'OUTSIDE';
+    if (next.stage === 'AWAITING_APPROVAL' && next.payout_way) return saved(next, t(`payout.way.doneOnApproval.${next.payout_way}`));
     saved(next, t(left ? 'payout.way.doneLeft' : `payout.way.done${next.payout_way}`));
   }
 
@@ -220,7 +221,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
       <LoanFacts loan={loan} />
       <PayoutFacts loan={loan} run={payoutRun} change={change} onChangeWay={() => setChangingWay(true)} onCorrect={known && correctPayout ? () => setCorrecting(true) : null} />
       {known ? <LoanPapers loan={loan} name={name} own={own} onClosed={() => void readAgain()} /> : null}
-      <Schedule loan={loan} />
+      <Schedule loan={loan} run={payoutRun} />
       {known && (loan.stage === 'REPAYING' || requests.length > 0) ? (
         <ChangeRequests
           state={changes.state}
@@ -252,7 +253,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
         />
       ) : null}
       {dialog === 'disburse' ? <PayoutDialog {...dialogProps} name={name} onSaved={paidOut} /> : null}
-      {dialog === 'cancel' ? <CancelLoanDialog {...dialogProps} onSaved={(next) => saved(next, t('cancel.done'))} /> : null}
+      {dialog === 'cancel' ? <CancelLoanDialog {...dialogProps} run={payoutRun} onSaved={(next) => saved(next, t('cancel.done'))} /> : null}
       {dialog === 'postpone' ? <PostponeDialog {...dialogProps} onSaved={postponed} /> : null}
       {dialog === 'reschedule' ? <RescheduleDialog {...dialogProps} onSaved={(next) => saved(next, t('reschedule.done'))} /> : null}
       {dialog === 'settle' ? (

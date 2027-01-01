@@ -8,7 +8,7 @@ import type { Loan } from '@/modules/loans/loanTypes';
 import { runItems } from '../../payrollModel';
 import { payrollApi } from '../../payrollApi';
 import type { Payslip } from '../../payrollTypes';
-import { NOW, READ, drawer, setup as setupRun } from './loanTestKit';
+import { NOW, READ, type User, at, drawer, label, setup as setupRun } from './loanTestKit';
 
 // A loan paid out in the run (T-0279 S5): its column, its amount, and the loans of the person.
 vi.setConfig({ testTimeout: 60_000 });
@@ -29,6 +29,19 @@ async function setup({ together = false, leaver = false } = {}) {
   });
   const [car, marriage] = made as [Loan, Loan];
   return { ...api, car, marriage };
+}
+type Ready = Awaited<ReturnType<typeof setup>>;
+/** From the amount of the payout to the loans of the person. */
+async function openPayouts(api: Ready, user: User) {
+  await user.click((await api.row(api.car.employee_id)).getByRole('button', { name: /\(صرف سلفة/ }));
+  await user.click((await drawer('صرف سلفة السيارة')).getByRole('button', { name: 'السلف' }));
+  const panel = await drawer('خصومات القروض');
+  return within(await panel.findByRole('region', { name: 'سلف تُصرف للموظف' }));
+}
+async function openDetails(api: Ready, user: User) {
+  await user.click((await openPayouts(api, user)).getByRole('button'));
+  await screen.findByText('بداية الخصم');
+  return within(screen.getAllByRole('dialog').at(-1)!);
 }
 const slipOf = (api: Awaited<ReturnType<typeof setup>>, id: string) => api.payroll.payslips.get(api.run.id)!.find((slip) => slip.employee_id === id)!;
 
@@ -90,6 +103,39 @@ describe('the line of the loan in the run', () => {
     part.getByRole('button').focus();
     await user.keyboard('{Enter}');
     expect(await screen.findByText('مع مسير الرواتب')).toBeInTheDocument();
+  });
+
+  it('the loan in the drawer: no month of a schedule that will move, and the real first month once it is paid', async () => {
+    const api = await setup();
+    expect(api.car.first_month).toBe(NOW);
+    const { user, unmount } = api.show();
+    let panel = await openDetails(api, user);
+    const starts = () => panel.getByText('بداية الخصم').parentElement!;
+    expect(starts()).toHaveTextContent(`بعد ${label(NOW)}`);
+    expect(panel.getByText('القسط القادم').parentElement).not.toHaveTextContent(label(NOW));
+    expect(panel.queryByText('آخر شهر')).toBeNull();
+    expect(panel.getByText(/^لا يبدأ خصم الأقساط إلا بعد شهر المسير/)).toBeInTheDocument();
+    await user.click(panel.getByRole('tab', { name: 'جدولة السلفة' }));
+    expect(panel.getByText(/^لا يبدأ خصم الأقساط إلا بعد شهر المسير/)).toBeInTheDocument();
+    unmount();
+    api.payroll.loans!.paid(api.run, api.car.employee_id, { paid_on: `${NOW}-27`, method: 'BANK_TRANSFER', reference: 'TRX-5' });
+    const paid = api.show();
+    panel = await openDetails(api, paid.user);
+    expect(starts()).toHaveTextContent(label(at(1)));
+    expect(starts()).not.toHaveTextContent('بعد');
+    expect(panel.getByText('آخر شهر')).toBeInTheDocument();
+  });
+
+  it('a trial run shows the payout and says that it pays nothing', async () => {
+    const api = await setup();
+    api.car.payout_run_id = null;
+    api.run.is_trial = true;
+    calculate(api.payroll, api.run);
+    expect(api.car.payout_run_id).toBeNull();
+    const { user } = api.show();
+    const panel = await openPayouts(api, user);
+    expect(panel.getByText('في هذا المسير التجريبي، وهو لا يصرف شيئًا. لا تتغير السلفة نفسها.')).toBeInTheDocument();
+    expect(panel.queryByText(/ليست في هذا المسير/)).toBeNull();
   });
 
   it('a run that is deleted says how many payouts go back to the next one', async () => {
