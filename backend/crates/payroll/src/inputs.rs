@@ -340,10 +340,7 @@ fn reasons(old: &Payslip, new: &Payslip) -> Vec<&'static str> {
             days(&["UNPAID_LEAVE", crate::calc::SICK_LEAVE_REDUCED]),
             "LEAVE_CHANGED",
         ),
-        (
-            due(old, loans::payroll::is_line_code) != due(new, loans::payroll::is_line_code),
-            "LOAN_CHANGED",
-        ),
+        (due(old, is_loan) != due(new, is_loan), "LOAN_CHANGED"),
         (
             due(old, is_penalty) != due(new, is_penalty),
             "PENALTY_CHANGED",
@@ -433,6 +430,11 @@ pub(crate) fn is_penalty(code: &str) -> bool {
     code == PenaltyKind::Deduction.line_code()
         || code == PenaltyKind::Suspension.line_code()
         || code == discipline::payroll::REFUND_LINE
+}
+
+/// An installment, or the loan itself paid out with the run.
+fn is_loan(code: &str) -> bool {
+    loans::payroll::is_line_code(code) || code == loans::run_payout::LINE_CODE
 }
 
 fn is_gosi(code: &str) -> bool {

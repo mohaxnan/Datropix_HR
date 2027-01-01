@@ -46,6 +46,8 @@ struct Event {
 /// The warning set when an approval found the loan balance changed since submit (QA B1, PR #295):
 /// the settlement went back to DRAFT and must be recalculated and re-sent.
 pub const LOANS_CHANGED: &str = "LOANS_CHANGED";
+/// A payslip that is not paid yet carries a loan to him, so what he owes is not final (T-0279 S5).
+pub const LOAN_PAYOUT_IN_PAYROLL: &str = "LOAN_PAYOUT_IN_PAYROLL";
 
 /// The warning set when an approval found the un-returned custody changed since submit (T-0125):
 /// the settlement went back to DRAFT; HR resolves the custody again and re-sends it.
@@ -114,12 +116,18 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
         // The loan deduction was fixed at submit. If the free balance moved since (a payroll run
         // now holds an installment, or a new loan became ACTIVE), confirming would deduct twice or
         // close a loan unpaid: send the settlement back to DRAFT for recalculation instead.
+        let paying = loans::run_payout::on_unpaid_payslip(&mut tx, employee_id)
+            .await
+            .map_err(|_| JobFailure::retry("read loans on payslips failed"))?;
         let now = loans::settlement::lock_outstanding_of(&mut tx, employee_id)
             .await
             .map_err(|_| JobFailure::retry("read outstanding loans failed"))?;
         if now.free != frozen_deduction {
             next = SettlementStatus::Draft;
             warning = Some(LOANS_CHANGED);
+        } else if paying {
+            next = SettlementStatus::Draft;
+            warning = Some(LOAN_PAYOUT_IN_PAYROLL);
         }
     }
     if next == SettlementStatus::Confirmed {

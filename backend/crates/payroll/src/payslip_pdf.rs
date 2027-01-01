@@ -266,6 +266,8 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
         "التأمينات الاجتماعية (حصة المنشأة)",
         "GOSI (employer share)",
     ),
+    // A loan paid out with the run (T-0279 S5); the line itself also names the type.
+    ("LOAN_PAYOUT", "صرف سلفة", "Loan paid out"),
     ("LOAN_INSTALLMENT", "قسط سلفة", "Loan installment"),
     ("SALARY_ADVANCE", "سلفة على الراتب", "Salary advance"),
     // The loans crate's line code of a salary advance (T-0154: the label was missing).

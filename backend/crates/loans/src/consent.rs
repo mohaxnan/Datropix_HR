@@ -537,6 +537,36 @@ impl OpenLoans {
         Ok(self.with_open(loan, rows))
     }
 
+    /// Would his loans need a consent that is not there, or that he refused, once `loan` starts in `first_open` at the
+    /// earliest? As [`require`] after a payout, which moves the schedule (T-0279 S5).
+    pub fn stops_from(&mut self, employee: Uuid, loan: Uuid, first_open: NaiveDate) -> bool {
+        let Some(all) = self.loans.get_mut(&employee) else {
+            return false;
+        };
+        let Some(this) = all.iter_mut().find(|one| one.id == loan) else {
+            return false;
+        };
+        let was = this.due.clone();
+        let first = was.keys().next().copied();
+        let months = first.map_or(0, |first| {
+            crate::schedule::months_between(first, first_open).max(0)
+        });
+        let months = u32::try_from(months).unwrap_or(0);
+        let moved = was.iter().map(|(month, amount)| {
+            let later = month.checked_add_months(chrono::Months::new(months));
+            (later.unwrap_or(*month), *amount)
+        });
+        this.due = moved.collect();
+        let stops = self
+            .check(employee, loan)
+            .is_some_and(|check| check.state.stops());
+        let all = self.loans.get_mut(&employee);
+        if let Some(this) = all.and_then(|all| all.iter_mut().find(|one| one.id == loan)) {
+            this.due = was;
+        }
+        stops
+    }
+
     /// [`Self::with_schedule`] for `open`, every open installment of `loan` after the change (month, amount). The
     /// schedule of `loan` here stays as it is.
     pub fn with_open(&mut self, loan: &Loan, open: Vec<(NaiveDate, i64)>) -> (i64, bool) {

@@ -21,6 +21,7 @@
 //! - [`consent`] — the consent above a tenth of the wage: needed, there, refused without it (T-0228);
 //! - [`consent_answer`] — the employee's own yes or no in the app, with the figures he saw (T-0228);
 //! - [`types`] — the company's own types of loan and their ways of payout (T-0279 S4);
+//! - [`run_payout`] — a loan paid out with the employee's payroll run (T-0279 S5);
 //! - [`timeline`] / [`statement`] — the loan's history and its PDF statement.
 //!
 //! Rules that hold everywhere (T-0154): no installment is deducted before the loan's payment is
@@ -46,6 +47,7 @@ pub mod paper;
 pub mod payroll;
 pub mod policy;
 pub mod reporting;
+pub mod run_payout;
 pub mod schedule;
 pub mod settlement;
 pub mod statement;

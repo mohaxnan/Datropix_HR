@@ -207,7 +207,8 @@ pub async fn hold_for_run(
 }
 
 /// The loans of `employees` with an installment due in or before the month starting `month_start` that
-/// [`hold_for_run`] leaves out because the payment is not recorded: (employee, loan) (T-0202).
+/// [`hold_for_run`] leaves out because the payment is not recorded: (employee, loan) (T-0202). Not those a run pays out
+/// ([`crate::run_payout`]): their schedule starts after that run.
 pub async fn due_not_paid_out(
     tx: &mut TenantTx,
     employees: &[Uuid],
@@ -217,7 +218,7 @@ pub async fn due_not_paid_out(
         "SELECT DISTINCT l.employee_id, l.id FROM loan_installments i \
          JOIN loans l ON l.tenant_id = i.tenant_id AND l.id = i.loan_id \
          WHERE i.tenant_id = $1 AND i.status = 'SCHEDULED' AND i.due_month <= $2 \
-           AND l.status = 'ACTIVE' AND l.employee_id = ANY($3) AND ",
+           AND l.status = 'ACTIVE' AND l.employee_id = ANY($3) AND l.payout_way = 'OUTSIDE' AND ",
         not_paid_out!(),
         " ORDER BY l.employee_id, l.id"
     ))
@@ -492,7 +493,7 @@ async fn move_to_the_end(
     Ok(moved)
 }
 
-/// The payslip line codes of loan deductions (held or carried).
+/// The payslip line codes of loan deductions (held or carried). The payout is [`crate::run_payout::LINE_CODE`].
 pub fn is_line_code(code: &str) -> bool {
     code == LoanKind::Loan.line_code() || code == LoanKind::Advance.line_code()
 }

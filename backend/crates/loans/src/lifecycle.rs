@@ -34,6 +34,7 @@ use crate::policy::{
     CheckOutcome, EligibilityCheck, EligibilityCode, PlannedInstallment, share_bp, with_balances,
 };
 use crate::schedule::{Planned, add_months, month_start, months_between, plan, plan_by_amount};
+use crate::types::LoanPayoutWay;
 use crate::{
     LOAN_DISBURSE, LOAN_DISBURSED_EVENT, Loans, PayRun, PayrollMonths, conflict, field_error,
     invalid, notices, query_failed, require_on_employee,
@@ -323,7 +324,7 @@ pub(crate) async fn lock_with_schedule(tx: &mut TenantTx, id: Uuid) -> Result<Lo
 }
 
 /// The loan as the caller gets it back.
-async fn answer(
+pub(crate) async fn answer(
     module: &Loans,
     tx: &mut TenantTx,
     caller: &Caller<'_>,
@@ -388,7 +389,8 @@ pub(crate) async fn audit_change(
 // --- disburse -----------------------------------------------------------------------------------
 
 /// Records the payment of an approved loan (spec 13 §4.2). Needs `loans.loan.disburse` on the
-/// employee, never on one's own loan. 409 NOT_APPROVED / ALREADY_DISBURSED / NO_PAYOUT_NEEDED, and
+/// employee, never on one's own loan. 409 NOT_APPROVED / ALREADY_DISBURSED / NO_PAYOUT_NEEDED / PAID_IN_RUN
+/// (its way is the payroll run, [`crate::run_payout`]), and
 /// `consent` CONSENT_REQUIRED ([`crate::consent`], T-0228).
 /// When the first installment's month passed (or its run was sent, approved, locked or skipped), the schedule shifts by whole months
 /// to the first open month of the payment and the employee is told (LOAN_SHIFTED). Audited; event
@@ -431,6 +433,13 @@ pub async fn disburse(
                 "NOT_APPROVED",
             ));
         }
+    }
+    if loan.payout_way == LoanPayoutWay::InRun {
+        return Err(conflict(
+            "This loan is paid with the payroll run. Change its way first to pay it by hand.",
+            "status",
+            crate::run_payout::PAID_IN_RUN,
+        ));
     }
     let paid_on = input.paid_on.as_naive();
     let (reference, note) = check_payment(
@@ -508,7 +517,7 @@ fn approved_on(module: &Loans, loan: &Loan) -> Option<NaiveDate> {
 }
 
 /// Corrects the date, method or reference of a recorded payout (T-0196). Needs
-/// `loans.loan.disburse` on the employee, never on one's own loan. 409 NOT_DISBURSED / STALE, 400
+/// `loans.loan.disburse` on the employee, never on one's own loan. 409 NOT_DISBURSED / STALE / PAID_IN_RUN, 400
 /// as for the payout or NOTHING_CHANGED. The row in `loans` stays as it was first written; the
 /// correction is a row of its own and is what every screen shows from now on. Neither the amount
 /// nor the schedule changes, also when the corrected date is in another month. Audited (never the
@@ -536,6 +545,13 @@ pub async fn correct_disbursement(
             "NOT_DISBURSED",
         ));
     };
+    if loan.payout_way == LoanPayoutWay::InRun {
+        return Err(conflict(
+            "This loan was paid with the salary: take the payment of the salary back and record it again.",
+            "status",
+            crate::run_payout::PAID_IN_RUN,
+        ));
+    }
     let seen = before.corrections.len();
     if usize::try_from(input.corrections_seen) != Ok(seen) {
         return Err(conflict(
@@ -620,17 +636,28 @@ async fn shift_after_payment(
     paid_on: NaiveDate,
     actor: Option<Uuid>,
 ) -> Result<i64, AppError> {
-    let free = loan.free();
-    let Some(first) = free.first() else {
-        return Ok(0);
-    };
-    let first = month_of(first)?;
     let from = month_start(paid_on);
     let runs = module
         .payroll_months
         .hold_runs(tx, loan.employee_id, from, &[])
         .await?;
-    let target = first_open_month(&runs, from);
+    shift_open(tx, loan, from, &runs, actor).await
+}
+
+/// [`shift_after_payment`] for a payment whose first month is `from`, with the `runs` held from there on.
+pub(crate) async fn shift_open(
+    tx: &mut TenantTx,
+    loan: &Loan,
+    from: NaiveDate,
+    runs: &[PayRun],
+    actor: Option<Uuid>,
+) -> Result<i64, AppError> {
+    let free = loan.free();
+    let Some(first) = free.first() else {
+        return Ok(0);
+    };
+    let first = month_of(first)?;
+    let target = first_open_month(runs, from);
     let months = months_between(first, target);
     if months <= 0 {
         return Ok(0);
@@ -679,7 +706,8 @@ async fn shift_after_payment(
 // --- cancel -------------------------------------------------------------------------------------
 
 /// Cancels an approved loan that was NOT paid out (stage AWAITING_PAYOUT). Needs
-/// `loans.loan.manage`; never one's own loan. Audited (no reason text).
+/// `loans.loan.manage`; never one's own loan. 409 `status` IN_PAYROLL when a run that was sent, approved or locked pays it
+/// out; a run that is only calculated lets it go and asks for a new calculation (T-0279 S5). Audited (no reason text).
 pub async fn cancel(
     module: &Loans,
     caller: &Caller<'_>,
@@ -702,6 +730,7 @@ pub async fn cancel(
             "NOT_AWAITING_PAYOUT",
         ));
     }
+    let left = crate::run_payout::let_go(&mut tx, module.payroll_months.as_ref(), &loan).await?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
     sqlx::query(
         "UPDATE loans SET status = 'CANCELLED', cancel_reason = $3 WHERE tenant_id = $1 AND id = $2",
@@ -738,7 +767,7 @@ pub async fn cancel(
         meta,
         LOAN_CANCELLED,
         id,
-        json!({ "stage": loan.stage }),
+        json!({ "stage": loan.stage, "payroll_run_id": left }),
         json!({ "stage": LoanStage::Cancelled }),
     )
     .await?;

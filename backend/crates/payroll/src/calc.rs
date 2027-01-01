@@ -297,8 +297,8 @@ pub struct PayLine {
     /// that month changed after its sheet was confirmed; its name carries the month, T-0149), GOSI_EMPLOYEE,
     /// GOSI_EMPLOYER, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED,
     /// CORRECTION_DEDUCTED (the difference of a corrected earlier payslip, one line per correction, T-0203),
-    /// SALARY_HELD (what a court hold keeps back, T-0244), or the
-    /// code of a one-off
+    /// SALARY_HELD (what a court hold keeps back, T-0244), LOAN_PAYOUT (a loan paid out with the run, one line per loan
+    /// with the name of its type; no wage, T-0279 S5), or the code of a one-off
     /// entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
     pub code: String,
     pub kind: LineKind,
@@ -553,12 +553,14 @@ pub fn wage_due(result: &Calculated) -> i64 {
 }
 
 /// [`wage_due`] of a stored payslip. What a corrected earlier payslip brings is wage of that month, not of
-/// this one (T-0203).
+/// this one (T-0203), and a loan paid out with the run is no wage (T-0279 S5).
 pub(crate) fn wage_due_of(gross: i64, lines: &[PayLine]) -> i64 {
     let of_other_months_or_not_earned: i64 = lines
         .iter()
         .filter(|l| match l.kind {
-            LineKind::Earning => l.code == CORRECTION_ADDED,
+            LineKind::Earning => {
+                l.code == CORRECTION_ADDED || l.code == loans::run_payout::LINE_CODE
+            }
             LineKind::Deduction => NOT_EARNED.contains(&l.code.as_str()),
             LineKind::Employer => false,
         })
@@ -1649,6 +1651,10 @@ mod tests {
         result.add(line(CORRECTION_ADDED, LineKind::Earning, 500_000));
         assert_eq!(wage_due(&result), due);
         result.add(line(CORRECTION_DEDUCTED, LineKind::Deduction, 200_000));
+        assert_eq!(wage_due(&result), due);
+        // Nor is a loan paid out with the run (T-0279 S5).
+        let code = loans::run_payout::LINE_CODE;
+        result.add(line(code, LineKind::Earning, 900_000));
         assert_eq!(wage_due(&result), due);
     }
 

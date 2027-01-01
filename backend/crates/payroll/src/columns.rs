@@ -569,6 +569,7 @@ mod tests {
                 Addition,
             ),
             ("CORRECTION_ADDED", Earning, false, &none, Addition),
+            ("LOAN_PAYOUT", Earning, false, &components, Addition),
             ("DISCIPLINARY_REFUND", Earning, false, &none, Addition),
             ("NAME_X", Earning, true, &components, Addition),
             ("TRANSPORT", Deduction, true, &components, Taken),
