@@ -2259,3 +2259,11 @@
 - Nobody's items come from `/columns` (`items_nobody_has`); the page no longer reads the company's names.
 - Database tests without Docker: `initdb` and `pg_ctl` of Homebrew `postgresql@17` on a free port, `TEST_DATABASE_ADMIN_URL`.
 - Bank of a Saudi IBAN (S12): the server reads it, the page never does (it has only the masked number). Typed name first, then the one of the page's language, then the English one.
+
+## 2027-01-01 — T-0282: annual ticket policy, server and page (branch `task/T-0282-annual-ticket-policy`)
+- One version for the policy and its costs together; 0 = never saved. `pays` is null until somebody chose, so a cost can be saved first.
+- Cost null = never written, 0 = written as 0. The list is the nationalities of ACTIVE employees plus those that have a cost.
+- After STALE the page reads again and sends once more when only other values changed; the same value changed by somebody else is shown, not overwritten.
+- A new tenant table touches five places: migration, `TENANT_TABLES` + seed in `crates/db/tests/common`, `tests/isolation/src/registry.rs`, the restore drill seed, `migrations/AREA.md`.
+- A new tab breaks the two tab-order tests in `items/payItems.test.tsx`. T-0283 (business trip) adds a card in `expenses/ExpensesTab.tsx`.
+- The audit drops keys with the same value on both sides: what names the row goes only in `after`.

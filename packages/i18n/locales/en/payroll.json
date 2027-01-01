@@ -3991,7 +3991,7 @@
         "leave": "balance, holidays, carry over, leaves, vacation, holiday, annual, sick",
         "payroll": "salary, wage, payroll, pay",
         "groups": "group members, day wage, 30 days, part month, calculation, rename, groups, salary",
-        "components": "additions, deductions, insurance, GOSI, variable pay, component, addition, deduction, allowance, bonus, pay components and GOSI",
+        "components": "additions, deductions, insurance, GOSI, variable pay, component, addition, deduction, allowance, bonus, pay components and GOSI, other expenses, ticket, tickets, flight, travel",
         "eos": "settlement, article 84, article 85, final pay, EOS, gratuity, leave pay, vacation",
         "attendancePolicies": "overtime, day hours, hour rate, cash payment, receipt, over time, hour, policy"
       },
@@ -4226,7 +4226,8 @@
         "allowances": "Allowances",
         "loans": "Loans",
         "additions": "Variable pay",
-        "deductions": "Deductions"
+        "deductions": "Deductions",
+        "expenses": "Other expenses"
       },
       "about": {
         "FIXED": "The basic salary and the housing allowance of the contract, with the ready allowances every company has.",
@@ -4540,6 +4541,51 @@
       "mailOff": "Your company does not send the \"payslip ready\" e-mail now, so no message goes out until it is turned on in the e-mail settings.",
       "mailLink": "Open the e-mail settings",
       "fromDate": "Employees see the payslips from {{date}}"
+    },
+    "expenses": {
+      "show": "Show policy",
+      "back": "Back to other expenses",
+      "save": "Save",
+      "saving": "Saving…",
+      "ticket": {
+        "title": "Flight ticket",
+        "about": "A travel ticket every year or by the contract, with its cost set for each nationality.",
+        "settings": "Ticket settings",
+        "later": "This policy is only saved for now; paying tickets in the run comes later.",
+        "family": "Include family members",
+        "members": "Most family members",
+        "membersHint": "From 1 to {{max}}, besides the employee.",
+        "membersTooMany": "Not more than {{max}}.",
+        "membersRange": "Write a whole number from 1 to {{max}}.",
+        "pays": "The ticket is paid",
+        "choose": "Choose when it is paid",
+        "payment": {
+          "YEARLY": "Every year",
+          "BY_CONTRACT": "By the contract"
+        },
+        "yes": "Yes",
+        "no": "No",
+        "notChosen": "Not set",
+        "saved": "The ticket settings are saved.",
+        "readOnly": "This policy is changed by those who may manage pay components.",
+        "leave": "If you leave now, what you typed in the ticket policy is lost."
+      },
+      "cost": {
+        "title": "Ticket cost",
+        "about": "The cost of a ticket for each nationality of your active employees.",
+        "nationality": "Nationality",
+        "amount": "Ticket cost",
+        "search": "Search nationalities",
+        "employees": "Employees: {{n}}",
+        "nobody": "No active employee now",
+        "empty": "Not set",
+        "none": "No data. Nationalities show here once employees are added.",
+        "edit": "Change the ticket cost: {{name}}",
+        "amountOf": "Ticket cost in SAR: {{name}}",
+        "save": "Save",
+        "saved": "The ticket cost is saved: {{name}}.",
+        "invalid": "Write an amount in SAR from 0 to 10,000,000, with two decimals at most."
+      }
     }
   },
   "unread": {

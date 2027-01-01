@@ -116,6 +116,7 @@ pub mod skip_items;
 pub mod stand_in;
 pub mod summary;
 pub mod summary_pdf;
+pub mod ticket_policy;
 pub mod time_locks;
 pub mod trial;
 pub mod work_days;

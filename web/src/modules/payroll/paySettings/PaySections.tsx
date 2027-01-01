@@ -6,6 +6,7 @@ import { SettingsSectionPage } from '@/modules/settings/SettingsSectionPage';
 import { EosRulesPage, GosiRatesPage } from '@/modules/settings/SettingsViewPages';
 import { type SectionDef, sectionDef } from '@/modules/settings/settingsSections';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { ExpensesTab } from './expenses/ExpensesTab';
 import { AllowancesTab } from './items/AllowancesTab';
 import { AttendanceAdditions, AttendanceDeductions } from './items/AttendanceItems';
 import { mayReadSettings } from './items/companySettings';
@@ -16,7 +17,7 @@ import { SettingsHead } from './SettingsHead';
 // The payroll sections of the settings (`/admin/settings/…`) as pages of the payroll settings (T-0280 S1): the pages of
 // before under the head, the names and the places of the approved design.
 
-const COMPONENT_TABS = ['allowances', 'loans', 'additions', 'deductions'] as const;
+const COMPONENT_TABS = ['allowances', 'loans', 'additions', 'deductions', 'expenses'] as const;
 type ComponentTab = (typeof COMPONENT_TABS)[number];
 
 /**
@@ -41,6 +42,8 @@ export function PayComponentsPage({ def }: { def: SectionDef }) {
         <AllowancesTab />
       ) : tab === 'loans' ? (
         <LoansTab />
+      ) : tab === 'expenses' ? (
+        <ExpensesTab />
       ) : (
         <div key={tab} className="flex flex-col gap-6">
           <p className="text-sm text-muted-foreground">{t('paySettings.items.everyGroup')}</p>

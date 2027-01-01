@@ -30,6 +30,8 @@ import type {
   RunEntryUpdate,
   RunStatus,
   RunTableInput,
+  TicketCostInput,
+  TicketPolicyInput,
   WpsFile,
   WpsFileInput,
 } from './payrollTypes';
@@ -215,6 +217,11 @@ export const payrollApi = {
   /** Only an item of the company that nobody ever used. */
   deletePayItem: (client: ApiClient, kind: PayItemKind, code: string, expectedVersion: number) =>
     client.DELETE('/v1/payroll/pay-items/{kind}/{code}', { params: { path: { kind, code }, query: { expected_version: expectedVersion } } }),
+  /** The annual ticket policy with the cost per nationality (T-0282). */
+  ticketPolicy: (client: ApiClient) => client.GET('/v1/payroll/ticket-policy'),
+  setTicketPolicy: (client: ApiClient, body: TicketPolicyInput) => client.PUT('/v1/payroll/ticket-policy', { body }),
+  setTicketCost: (client: ApiClient, nationality: string, body: TicketCostInput) =>
+    client.PUT('/v1/payroll/ticket-policy/costs/{nationality}', { params: { path: { nationality } }, body }),
   /** What joining `code` into `into` would do now; its `check` goes back with {@link joinNames}. */
   previewNameJoin: (client: ApiClient, code: string, into: string) =>
     client.GET('/v1/payroll/company-entry-names/{code}/join', { params: { path: { code }, query: { into } } }),

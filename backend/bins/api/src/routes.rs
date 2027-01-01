@@ -41,6 +41,7 @@ pub mod payroll_pay_groups;
 pub mod payroll_pay_items;
 pub mod payroll_payments;
 pub mod payroll_salary;
+pub mod payroll_ticket_policy;
 pub mod people;
 pub mod people_catalogues;
 pub mod people_chart;
@@ -633,6 +634,11 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll_pay_items::update_pay_item,
             payroll_pay_items::delete_pay_item
         ))
+        .routes(routes!(
+            payroll_ticket_policy::get_ticket_policy,
+            payroll_ticket_policy::set_ticket_policy
+        ))
+        .routes(routes!(payroll_ticket_policy::set_ticket_cost))
         .routes(routes!(
             payroll::preview_company_entry_name_join,
             payroll::join_company_entry_names

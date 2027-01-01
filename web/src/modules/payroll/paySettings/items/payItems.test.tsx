@@ -8,7 +8,7 @@ import { errorResponse, fakeApi, jsonResponse, renderScreen } from '@/test/fakeA
 import type { PayItem, PayItemKind } from '../../payrollTypes';
 import { checkPolicy } from './loanPolicy';
 
-// The pay components (T-0280 S2): four tabs over what the server holds today; every control saves or is not there.
+// The pay components (T-0280 S2): five tabs over what the server holds today; every control saves or is not there.
 
 const PAGE = '/admin/settings/pay-components';
 const PAY = ['payroll.run.read', 'payroll.run.manage'];
@@ -86,7 +86,7 @@ describe('the tabs', () => {
   it('are in order and open on the allowances, where those of the contract cannot be changed', async () => {
     open(PAGE, ADMIN);
     expect(await screen.findByRole('heading', { level: 1, name: 'مكونات الراتب' })).toBeInTheDocument();
-    expect(tabs()).toEqual([['البدلات', 'page'], ['السلف', null], ['الأجور المتغيرة', null], ['الخصومات', null]]);
+    expect(tabs()).toEqual([['البدلات', 'page'], ['السلف', null], ['الأجور المتغيرة', null], ['الخصومات', null], ['مصاريف أخرى', null]]);
     await screen.findByText('Housing allowance');
     expect(row('BASIC').getByText('نشطة')).toBeInTheDocument();
     expect(row('HOUSING').getByText('Housing allowance')).toBeInTheDocument();
@@ -97,7 +97,7 @@ describe('the tabs', () => {
   it('show only what the reader may read', async () => {
     const reader = open(PAGE, ['payroll.run.read']);
     await screen.findByRole('heading', { level: 1, name: 'مكونات الراتب' });
-    expect(tabs().map(([tab]) => tab)).toEqual(['البدلات', 'الأجور المتغيرة', 'الخصومات']);
+    expect(tabs().map(([tab]) => tab)).toEqual(['البدلات', 'الأجور المتغيرة', 'الخصومات', 'مصاريف أخرى']);
     reader.unmount();
     open(`${PAGE}?tab=deductions`, ['loans.loan.manage']);
     expect(await screen.findByRole('heading', { name: 'السياسة العامة للسلف' })).toBeInTheDocument();

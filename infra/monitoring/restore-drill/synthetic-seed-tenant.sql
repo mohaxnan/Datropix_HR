@@ -433,6 +433,10 @@ FROM employees WHERE tenant_id = :'tenant'::uuid;
 -- T-0280 S2 (migration 0129): the rows above made their item in payroll_allowances; a ready type that is off.
 INSERT INTO payroll_ready_entry_types (tenant_id, kind, code, stopped_at)
 VALUES (:'tenant'::uuid, 'DEDUCTION', 'TRAFFIC_FINE', now());
+-- T-0282 (migration 0133): the ticket policy and one cost.
+INSERT INTO payroll_ticket_policies (tenant_id, pays, includes_family, max_family_members, version)
+VALUES (:'tenant'::uuid, 'YEARLY', true, 3, 2);
+INSERT INTO payroll_ticket_costs (tenant_id, nationality, amount) VALUES (:'tenant'::uuid, 'EGY', 90000);
 -- T-0180 (migration 0041): a remembered entry name.
 INSERT INTO payroll_entry_names (tenant_id, kind, name_ar, match_key)
 VALUES (:'tenant'::uuid, 'DEDUCTION', 'عجز تجريبي', 'عجز تجريبي');

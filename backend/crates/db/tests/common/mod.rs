@@ -659,6 +659,17 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         insert: "INSERT INTO payroll_ready_entry_types (tenant_id, kind, code, stopped_at) \
                  VALUES ($1, 'DEDUCTION', 'FXR_' || upper(left(md5($2::text), 12)), now())",
     },
+    // T-0282: one ticket policy per company, so the fixture upserts (the seeded row exists); a cost the same way.
+    TenantTable {
+        name: "payroll_ticket_policies",
+        insert: "INSERT INTO payroll_ticket_policies (tenant_id, pays) VALUES ($1, 'BY_CONTRACT') \
+                 ON CONFLICT (tenant_id) DO UPDATE SET pays = EXCLUDED.pays",
+    },
+    TenantTable {
+        name: "payroll_ticket_costs",
+        insert: "INSERT INTO payroll_ticket_costs (tenant_id, nationality, amount) VALUES ($1, 'EGY', 100) \
+                 ON CONFLICT (tenant_id, nationality) DO UPDATE SET amount = EXCLUDED.amount",
+    },
     // T-0121 payroll tables: dates derive from the user id (unique per runtime role); the run of
     // an entry / payslip is created in the same statement.
     TenantTable {
@@ -1689,6 +1700,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, $3, 'RUN_VIEWER', $3 FROM payroll_pay_groups WHERE tenant_id = $1 AND is_default LIMIT 1",
         // T-0251 S1: the company states its payroll day basis (the built-in value).
         "INSERT INTO payroll_calculation_settings (tenant_id, day_basis) VALUES ($1, 'DAYS_30')",
+        // T-0282: the ticket policy and one cost.
+        "INSERT INTO payroll_ticket_policies (tenant_id, pays, version) VALUES ($1, 'YEARLY', 1)",
+        "INSERT INTO payroll_ticket_costs (tenant_id, nationality, amount) VALUES ($1, 'EGY', 90000)",
         // T-0244 S5 safeguards: a penalty the skipped month gave back.
         "INSERT INTO payroll_skip_items (tenant_id, run_id, skipped_at, kind, item_id, employee_id, amount) \
          SELECT $1, r.id, now(), 'PENALTY', gen_random_uuid(), e.id, 100 FROM payroll_runs r, employees e \

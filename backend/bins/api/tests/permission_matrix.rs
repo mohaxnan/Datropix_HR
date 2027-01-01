@@ -388,6 +388,14 @@ const PAY_ITEMS_ELSEWHERE: [(&str, &str); 2] = [
     ("DELETE", "/v1/payroll/pay-items/{kind}/{code}"),
 ];
 
+/// T-0282: the version that was read fits one change only. Every default role (owner, hr_admin allowed through
+/// `payroll.component.manage`; hr_officer, manager, employee 403) and another company are in crates/payroll
+/// tests/ticket_policy_db.rs.
+const TICKET_POLICY_ELSEWHERE: [(&str, &str); 2] = [
+    ("PUT", "/v1/payroll/ticket-policy"),
+    ("PUT", "/v1/payroll/ticket-policy/costs/{nationality}"),
+];
+
 /// T-0279 S4: a name exists once, and a deleted type is gone, so one request fits one caller only. Who may (owner, hr_admin;
 /// hr_officer, employee 403) and another company (404) are in crates/eos tests/loan_types.
 const LOAN_TYPES_ELSEWHERE: [(&str, &str); 2] = [
@@ -2468,6 +2476,13 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/payroll/pay-items/ADDITION/BONUS".to_owned(),
             Some(json!({"expected_version": 0, "stopped": false})),
             ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/ticket-policy",
+            "/v1/payroll/ticket-policy".to_owned(),
+            None,
+            HR,
         ),
         case(
             "GET",
@@ -6872,6 +6887,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(MONTH_ORDER_ELSEWHERE.iter())
         .chain(SALARY_CHANGE_ELSEWHERE.iter())
         .chain(PAY_ITEMS_ELSEWHERE.iter())
+        .chain(TICKET_POLICY_ELSEWHERE.iter())
         .chain(LOAN_TYPES_ELSEWHERE.iter())
         .chain(ROSTER_FILE_OWNED.iter())
         .chain(FILE_UPDATE_OWNED.iter())

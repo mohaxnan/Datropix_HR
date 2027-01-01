@@ -979,6 +979,23 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, 'ADDITION', 'QA_' || upper(left(md5(tag), 12)), marker, now() FROM p"
         ),
     },
+    // T-0282 (0133): the one ticket policy of the company (upsert: the fixture runs more than once) and a cost.
+    TenantTable {
+        name: "public.payroll_ticket_policies",
+        insert: with_params!(
+            " INSERT INTO payroll_ticket_policies (tenant_id, pays, includes_family, max_family_members) \
+             SELECT tenant_id, 'YEARLY', true, 1 + length(tag) % 10 FROM p \
+             ON CONFLICT (tenant_id) DO UPDATE SET max_family_members = EXCLUDED.max_family_members"
+        ),
+    },
+    TenantTable {
+        name: "public.payroll_ticket_costs",
+        insert: with_params!(
+            " INSERT INTO payroll_ticket_costs (tenant_id, nationality, amount) \
+             SELECT tenant_id, 'QAZ', length(marker) FROM p \
+             ON CONFLICT (tenant_id, nationality) DO UPDATE SET amount = EXCLUDED.amount"
+        ),
+    },
     TenantTable {
         name: "public.payroll_gosi_rates",
         insert: with_params!(

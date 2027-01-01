@@ -388,3 +388,9 @@ export type CourtDecisionInput = Schemas['CourtDecisionInput'];
 
 /** The approvals request type every run goes through (backend `payroll::APPROVAL_TYPE_CODE`). */
 export const RUN_APPROVAL_TYPE_CODE = 'payroll_run';
+
+/** The annual ticket policy of the company (T-0282). */
+export type TicketPolicy = Schemas['TicketPolicy'];
+export type TicketPolicyInput = Schemas['TicketPolicyInput'];
+export type TicketCostInput = Schemas['TicketCostInput'];
+export type TicketPayment = Schemas['TicketPayment'];
