@@ -47973,7 +47973,8 @@ components:
       type: string
       description: >-
         SERVICE_MONTHS (months, limit = minimum), ONE_ACTIVE (open loans), MIN_AMOUNT / MAX_AMOUNT /
-        MAX_WAGE_MULTIPLE (halalas), MAX_INSTALLMENTS (count), INSTALLMENT_SHARE (basis points of the monthly
+        MAX_WAGE_MULTIPLE (halalas; limit = the multiple of the full contract wage, or of the basic wage when the
+        setting `loans.wage_basis` is BASIC_WAGE; its default is FULL_WAGE), MAX_INSTALLMENTS (count), INSTALLMENT_SHARE (basis points of the monthly
         wage, warn only — Art. 92 «to confirm»), EXIT_DATE (an end-of-service date is set), PROBATION,
         ADVANCE_DISABLED, WAGE_UNKNOWN (no contract wage: share and multiple cannot be checked).
       enum:

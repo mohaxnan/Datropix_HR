@@ -5,8 +5,8 @@
 | Phase | Phase 4 — Core HR (parity slices) · `phases/ROADMAP_CORE_HR.md`, Payroll and loans |
 | Deliverable | Skip a month, undo it, change one month's amount and see the whole loan, where the payroll officer works |
 | Role | claude-backend (claude-db for the migration) → claude-web |
-| Owner | claude-backend (S1); claude-web (S2); S3–S5 unclaimed |
-| Status | ACTIVE — S1 merged 2026-12-29 (#951, migration 0124); the small loan fix (T-0116 qa29-1, qa29-2, l951-1) is merged (#972); S2 (web, in the run) built 2026-12-29, waits for review; S3–S5 not started |
+| Owner | claude-backend (S1, S4 server); claude-web (S2); S3, S4 web, S4b, S5 unclaimed |
+| Status | ACTIVE — S1 merged 2026-12-29 (#951, migration 0124); the small loan fix (T-0116 qa29-1, qa29-2, l951-1) is merged (#972); S2 (web, in the run) built 2026-12-29, waits for review; S4 server built 2027-01-01 (migration 0130), its web part open; S3, S4b, S5 not started |
 | Priority | P0 (S1, S2) · P1 (S3–S5) |
 | Size | L (5 slices) |
 | Depends on | T-0154 (loan lifecycle, done), T-0228 (consent, done); S2 needs T-0278 S2 |
@@ -61,8 +61,20 @@
 - **S4 — the company's own loan types,** kept in settings. A type in use can be renamed or stopped, not deleted.
   The general loan policy is compared with ours (T-0154) first; the private list says which wording to confirm.
 
+  Server (2027-01-01): `/v1/loan-types`. Each type follows one of today's two kinds for good; a rename changes no rule. The ways of payout are
+  stored, with one default, and have **no effect yet**: every loan waits for its recorded payment, as before. The wage of the cap is the
+  setting `loans.wage_basis` (full wage by default, or basic).
+- **S4b — policy and types per legal entity** (not started, own slice). Today the policy is a row per key in `tenant_settings`, one for the
+  whole company, and five places in the `loans` crate read it through `tenancy::settings::loan_policy`. Per entity needs: a policy table by legal entity with the
+  company's values as the fallback, `loan_policy` by the employee's entity, `loan_types.legal_entity_id` (empty = the whole company), the
+  entity in the settings page and its rights, and a decision on loans of an employee who moves to another entity. It changes no row of S4.
 - **S5 — server and web: how a loan is paid out,** chosen per type: outside the system (today's way, recorded by hand) or as an addition in the monthly
   run. New money path: it needs its own design note, a claude-security look and the rule that one loan is never paid by both ways.
+
+  Open from S4: the way must be fixed per loan when it is approved (a later change of the type must not move money of a running loan), and
+  loans approved before S5 stay paid by hand, also those of a type that already says "in the run". The places it touches: the run's
+  additions (outside insurance, end of service and the unpaid-day parts), calculate again, send back, delete and skip a run, a person taken
+  out of a run or held, corrections, the final settlement, the bank file, and `disburse`, which must refuse a loan the run pays.
 
 The Owner approved the loan design on 2026-12-29. The private list holds it (rows K1–K8). The schedule shows the whole history of the loan, closed
 loans included (read only).
@@ -120,7 +132,12 @@ loans included (read only).
 - [ ] An UPDATE of guarantors or description after submission is refused by the database too (S3).
 - [ ] Isolation test for every new table; permission matrix row for every new route; every write audited.
 
+- [ ] S4: every loan from before has its type and not one other value of it changed; a renamed type keeps its rule; a used type is not
+      deleted, a stopped one takes no new request and its loans go on; the default way is always an allowed one.
+
 ## Open points
+- S4: the approver's request card shows the kind (loan or salary advance), not the company's type name; the loan itself has it. The total by
+  kind in the loans report stays by kind. Both belong with the web part.
 - What a settlement does to the schedule is our rule today (from the last instalment, or smaller ones). Compare it when it can be seen.
 
 ## Evidence (filled by owner before moving to review/)
@@ -150,6 +167,14 @@ S2 (web, in the run), claude-web, branch `task/T-0279-s2-loans-in-run`. Code in 
 - Not built, no server field or route: guarantors (S3). Another monthly amount or start month from this drawer: not built, `reschedule` stays on the loan's page.
   See `reports/issues/2026-12-29_loan-changes-in-one-call.md`.
 
+S4 (server), claude-backend, branch `task/T-0279-s4-loan-types-server`. Tests in `backend/crates/eos/tests/loan_types/mod.rs`:
+- Ready types, own types, ways and default, names, versions, audit: `every_company_has_the_ready_types_and_adds_its_own`.
+- Rule through a rename, payslip line, filters, the advance switch: `a_type_keeps_its_rule_and_its_loans_through_a_rename`.
+- Used and stopped: `a_used_type_is_switched_off_and_not_deleted`. Rights and another company: `who_reads_and_who_changes`.
+- Wage basis: `the_cap_counts_the_full_wage_until_the_company_says_the_basic_one`.
+- Migration on loans of the release before, and that release writing on: `the_migration_gives_every_loan_its_type_and_changes_nothing_else`.
+- Isolation: one table row and two foreign key probes. Permission matrix: two rows, the other two routes in `who_reads_and_who_changes`.
+
 ## Log
 - 2026-12-28 claude-orch: card created. Nothing built.
 - 2026-12-29 claude-orch: loan design approved by the Owner; K6–K8 added; the q948-8 criterion had its steps in the wrong order, corrected.
@@ -166,3 +191,4 @@ S2 (web, in the run), claude-web, branch `task/T-0279-s2-loans-in-run`. Code in 
 - 2026-12-30 claude-web: review of #977 fixed: q977-1 to q977-7, and the text of PAYROLL_BUSY for a loan speaks of the one change.
 - 2026-12-30 claude-web: S2d (branch `task/T-0279-s2d-real-run-fixes`): rows F1, F3, F4, F6 to F12 of the run with the real server, and q976-13 to -15. F2 is its own slice. Server parts in `reports/issues/2026-12-30_run-words-and-names-from-the-server.md`.
 - 2026-12-30 claude-web: review of #979: the word is «الخصومات» as in the approved design, the loan drawer «خصومات القروض»; q979-1, -2 (text), -3, -4, -6 fixed. Open: q979-5, and the server part of q979-2 (it never answers CONSENT_REFUSED to a change of a running loan).
+- 2027-01-01 claude-backend: S4 claimed and built (server): own types of loan, payout ways stored without effect, wage basis of the cap. S5 stays its own PR; per legal entity is S4b.
