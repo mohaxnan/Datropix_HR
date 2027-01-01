@@ -425,6 +425,20 @@ describe('EOS settlement — un-returned custody (T-0125)', () => {
     expect(screen.queryByRole('link', { name: 'Show his open differences' })).toBeNull();
   });
 
+  it.each([
+    ['NOTICE_CONFIRMATION_TAKEN_BACK', /مهلة الإشعار.*أُلغي التأكيد/, /that confirmation no longer counts/],
+    ['PAID_BEFORE_LAST_DAY', /أقدم من آخر يوم عمل/, /before the employee's last working day/],
+  ])('says %s in words, not as a code', async (code, ar, en) => {
+    const { client, db, people } = mockApi();
+    const draft = await draftFor(client, people.employees[0]!.id);
+    db.settlements[0]!.warnings.push(code);
+    const first = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
+    expect(await screen.findByText(ar)).toBeInTheDocument();
+    first.unmount();
+    renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL, locale: 'en' });
+    expect(await screen.findByText(en)).toBeInTheDocument();
+  });
+
   it('shows the custody read-only once sent, and “none” when nothing is out', async () => {
     const { client, people } = mockApi([], { withCustody: true });
     const none = await draftFor(client, people.employees[3]!.id);
