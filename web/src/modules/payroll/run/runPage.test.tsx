@@ -366,9 +366,10 @@ describe('the rows (T-0278 S2)', () => {
     const quiet = api.slips()[2]!;
     quiet.warnings = ['ATTENDANCE_NOT_PRICED'];
     Object.assign(quiet.facts, { short_minutes: 45, attendance: null });
+    window.history.replaceState(null, '', `${window.location.pathname}?payment=CASH`);
     const { user } = api.show();
     await table();
-    // A search that would hide him.
+    // A filter and a search that would hide him.
     await user.type(screen.getByRole('searchbox'), 'zzz');
     await waitFor(() => expect(shownPeople()).toEqual([]));
     await user.click((await openNotes(user)).getByRole('button', { name: 'عرض الموظفين' }));

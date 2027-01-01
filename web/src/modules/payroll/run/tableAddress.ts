@@ -82,6 +82,13 @@ export function loadShown(who: string | undefined): Shown {
   };
 }
 
+/** Everybody and nothing searched for, for a table that is about to be built anew. */
+export function forgetShown(who: string | undefined) {
+  const everybody: Shown = { tab: 'all', filters: {} };
+  keepUntilSignOut(KEPT, who, everybody);
+  write(withShown(window.location.search, everybody), { [SEARCH]: null });
+}
+
 /** The people of the table and what is searched for, as the address, this entry of the history, or the last visit left them. */
 export function useTablePeople(who: string | undefined) {
   const [shown, setShown] = useState(() => shownInAddress(window.location.search) ?? loadShown(who));

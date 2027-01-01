@@ -43,6 +43,7 @@ import { RunNotes, SendNotes } from './run/RunNotes';
 import { RunStages, SkippedStages } from './run/RunStages';
 import { RunToast, type Said } from './run/RunToast';
 import { SideDrawer } from './run/SideDrawer';
+import { forgetShown } from './run/tableAddress';
 import { RunAttendanceDetails, SheetOvertime } from './RunAttendanceBlock';
 import { useRunAttendance } from './runAttendance';
 import { type ChangedEntry, uncalculatedChanges, withDeleted, withEdited } from './runEntries';
@@ -235,6 +236,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
 
   /** From the run notes to the people behind them: nothing else that was searched or filtered hides one of them. */
   function showWarned() {
+    // Neither a search nor a filter of before may hide them.
+    forgetShown(tableView.who);
     setWarned(({ turn }) => ({ on: true, turn: turn + 1 }));
     showTab('employees');
   }
