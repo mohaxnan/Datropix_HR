@@ -14,7 +14,7 @@ import { renderScreen } from '@/test/fakeApi';
 import { todayCivilDate } from '@datropix/date-utils';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { formatSar } from '../payrollModel';
-import { inPayOrder } from './runPageModel';
+import { inPayOrder, percentChange } from './runPageModel';
 import { closePanel, filterBy, openFilters, openNotes, openSheetState, openSummary, pickPeople, rowNote, runAction, runActions, showNet } from './runPageTestKit';
 
 // The run page as approved for T-0278 S2: head, stages, figures, both looks of the table, tabs and pages.
@@ -393,7 +393,7 @@ describe('the rows (T-0278 S2)', () => {
     second!.lines = [];
     api.show();
     const grid = await table();
-    const housing = within(within(grid).getAllByRole('row')[1]!).getAllByRole('columnheader').findIndex((head) => head.textContent === 'بدل السكن');
+    const housing = within(within(grid).getAllByRole('row')[1]!).getAllByRole('columnheader').findIndex((head) => head.textContent === 'بدل سكن');
     const cell = (id: string) => grid.querySelectorAll(`tr[data-employee="${id}"] > *`)[housing]!;
     expect(cell(first!.employee_id)).toHaveTextContent(/^0\.00$/);
     expect(cell(second!.employee_id)).toHaveTextContent(/^—$/);
@@ -491,6 +491,131 @@ describe('the figures', () => {
       await showNet(user);
       expect(await tile('net')).toHaveAttribute('aria-pressed', 'true');
       expect((await figures()).querySelector('[data-tile="employer"]')).toBeNull();
+    });
+
+    describe('with loans in the run (T-0280)', () => {
+      /** A loan paid out with this salary and an installment taken back from it, as the calculation writes them. */
+      const lend = (api: ReturnType<typeof setup>, runId: string, at: number, paidOut: number, takenBack: number, code = 'LOAN_INSTALLMENT') => {
+        const run = api.db.runs.find(({ id }) => id === runId)!;
+        const slip = api.db.payslips.get(runId)![at]!;
+        const line = { quantity: null, unit: null, rate_bp: null };
+        slip.lines.push({ ...line, code: 'LOAN_PAYOUT', kind: 'EARNING', amount: paidOut }, { ...line, code, kind: 'DEDUCTION', amount: takenBack });
+        slip.gross_amount += paidOut;
+        slip.deduction_amount += takenBack;
+        slip.net_amount += paidOut - takenBack;
+        run.gross_total += paidOut;
+        run.deduction_total += takenBack;
+        run.net_total += paidOut - takenBack;
+      };
+      const halalasOf = (element: HTMLElement) => Math.round(Number(/[\d,]+\.\d{2}(?!%)/.exec(element.textContent!)![0].replaceAll(',', '')) * 100);
+      const apart = () => document.querySelector<HTMLElement>('[data-loans-apart]');
+
+      it('the shown parts add up to the shown cost, now and in the last run; the loans stand in a line of their own', async () => {
+        const api = setup();
+        const without = summaryOf(api);
+        lend(api, api.run.id, 0, 300_000, 70_000);
+        lend(api, api.run.id, 1, 0, 5_000, 'ADVANCE_RECOVERY');
+        lend(api, without.previous!.run_id, 2, 900_000, 20_000);
+        const { user } = api.show();
+        const now = summaryOf(api);
+        // Nothing of it is cost: the same as without the loans, in both months.
+        expect([now.net_plus_employer, now.previous!.net_plus_employer]).toEqual([without.net_plus_employer, without.previous!.net_plus_employer]);
+        expect(await tile('cost')).toHaveTextContent(formatSar(without.net_plus_employer!));
+        const shown = async (key: string) => halalasOf(await tile(key));
+        expect(await shown('additions')).toBe(without.in_run!.additions);
+        expect(await shown('deductions')).toBe(without.in_run!.deductions);
+        expect((await shown('earnings')) + (await shown('additions')) - (await shown('deductions')) + (await shown('employer'))).toBe(await shown('cost'));
+        // Each percentage is against the same sum of the last run, without its loans.
+        for (const [key, sum] of [['additions', 'additions'], ['deductions', 'deductions'], ['cost', 'cost']] as const) {
+          const change = percentChange(without.in_run![sum]!, without.previous!.in_run![sum]);
+          if (change) expect(await tile(key)).toHaveTextContent(change);
+          else expect(await tile(key)).not.toHaveTextContent('%');
+        }
+        expect(apart()).toHaveTextContent(`سلف مصروفة ${formatSar(300_000)}`);
+        expect(apart()).toHaveTextContent(`أقساط سلف مخصومة ${formatSar(75_000)}`);
+        // The items of the cost are without them, those of the net are not.
+        await user.click(await tile('deductions'));
+        const ofCost = listed();
+        expect(ofCost).toHaveLength(without.by_item.filter(({ group, amount }) => group === 'DEDUCTION' && amount !== 0).length);
+        await showNet(user);
+        expect(apart()).toBeNull();
+        expect(await shown('additions')).toBe(now.totals.additions);
+        expect(await shown('deductions')).toBe(now.totals.deductions);
+        await user.click(await tile('deductions'));
+        expect(listed()).toHaveLength(ofCost.length + 2);
+      });
+
+      it('the report names them under its cost too', async () => {
+        const api = setup();
+        lend(api, api.run.id, 0, 300_000, 70_000);
+        const { user } = api.show();
+        await tile('cost');
+        const report = await openSummary(user);
+        await report.findByText('التكلفة على المنشأة');
+        expect(report.getByText('سلف مصروفة', { exact: false, selector: '[data-loans=paidOut]' })).toHaveTextContent(formatSar(300_000));
+        expect(report.getByText('أقساط سلف مخصومة', { exact: false, selector: '[data-loans=takenBack]' })).toHaveTextContent(formatSar(70_000));
+      });
+
+      /** One more line of his payslip, and its sums. */
+      const give = (api: ReturnType<typeof setup>, at: number, kind: 'EARNING' | 'DEDUCTION', code: string, amount: number) => {
+        const slip = api.slips()[at]!;
+        slip.lines.push({ quantity: null, unit: null, rate_bp: null, code, kind, amount });
+        slip[kind === 'EARNING' ? 'gross_amount' : 'deduction_amount'] += amount;
+        slip.net_amount += kind === 'EARNING' ? amount : -amount;
+        api.run[kind === 'EARNING' ? 'gross_total' : 'deduction_total'] += amount;
+        api.run.net_total += kind === 'EARNING' ? amount : -amount;
+      };
+      const addsUp = async () => {
+        const shown = async (key: string) => halalasOf(await tile(key));
+        expect((await shown('earnings')) + (await shown('additions')) - (await shown('deductions')) + (await shown('employer'))).toBe(await shown('cost'));
+      };
+
+      it('left out with a loan payout as his only addition: the additions of the cost are all of the paid people, so their items are shown (q1010-7)', async () => {
+        const api = setup();
+        const out = api.slips()[1]!;
+        expect(runColumnsOf(api.db, api.run.id, [out]).totals.additions).toBe(0);
+        give(api, 0, 'EARNING', 'BONUS', 40_000);
+        give(api, 1, 'EARNING', 'LOAN_PAYOUT', 300_000);
+        leaveOut(api.db, api.run.id, out.employee_id, 'NO_CONTRACT');
+        const { user } = api.show();
+        await user.click(await tile('additions'));
+        await addsUp();
+        const { by_item, in_run: paid } = summaryOf(api);
+        const items = by_item.filter(({ group, code, amount }) => group === 'ADDITION' && code !== 'LOAN_PAYOUT' && amount !== 0);
+        expect(items.reduce((sum, { amount }) => sum + amount, 0)).toBe(paid!.additions);
+        expect(listed()).toHaveLength(items.length);
+        // His loan is not paid out by this run.
+        expect(apart()).toBeNull();
+      });
+
+      it('left out with an installment and an absence: the items hold his absence, so they are not shown (q1010-7)', async () => {
+        const api = setup();
+        // Nothing else is taken from him: the absence alone makes the difference.
+        const out = api.slips()[1]!;
+        for (const line of out.lines.filter(({ kind }) => kind === 'DEDUCTION')) give(api, 1, 'DEDUCTION', line.code, -line.amount);
+        give(api, 1, 'DEDUCTION', 'LOAN_INSTALLMENT', 70_000);
+        give(api, 1, 'DEDUCTION', 'ABSENCE', 25_000);
+        leaveOut(api.db, api.run.id, out.employee_id, 'NO_CONTRACT');
+        const { user } = api.show();
+        await user.click(await tile('deductions'));
+        await addsUp();
+        expect(listed()).toEqual([]);
+        expect(screen.getByText(/^بنود هذا الجزء معروفة للمسير كله/)).toBeInTheDocument();
+        expect(apart()).toBeNull();
+      });
+
+      it('only the sum that is not zero is named, and no line without loans', async () => {
+        const api = setup();
+        lend(api, api.run.id, 0, 0, 70_000);
+        const first = api.show();
+        await tile('cost');
+        expect(apart()!.querySelector('[data-loans="paidOut"]')).toBeNull();
+        expect(apart()!.querySelector('[data-loans="takenBack"]')).not.toBeNull();
+        first.unmount();
+        setup().show();
+        await tile('cost');
+        expect(apart()).toBeNull();
+      });
     });
 
     it('is without the left-out people, and says that the items are not known without them', async () => {

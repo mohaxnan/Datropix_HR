@@ -1015,6 +1015,113 @@ async fn approval_rechecks_the_loan_balance() {
     );
 }
 
+/// T-0280 S4a: an allowance that reaches the last working day after the settlement was sent is never left out. The approval
+/// sends it back to DRAFT; calculated again it carries the wage a run of that month pays.
+#[tokio::test]
+async fn approval_rechecks_the_last_wage() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let input = SettlementInput {
+        employee_id: w.junior,
+        termination_type: TerminationType::ContractEnd,
+        last_working_day: CivilDate::from_naive(date(2026, 12, 31)),
+        note: None,
+    };
+    let draft = eos::settlements::create(&w.eos, &hr, &meta(), &input)
+        .await
+        .unwrap();
+    let before = draft.wage_base.halalas();
+    let pending = eos::settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, effective_from) \
+         VALUES ($1, $2, 'TRANSPORT', 'بدل النقل', 'Transport allowance', 60000, DATE '2026-01-01')",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.junior)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    // FIXED_AMOUNT * 2 for the housing of the contract, 2,000.
+    sqlx::query(
+        "INSERT INTO payroll_item_settings (tenant_id, item_kind, item_code, calculation, formula) \
+         VALUES ($1, 'ALLOWANCE', 'HOUSING', 'FORMULA', $2)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(serde_json::json!([
+        {"type": "VARIABLE", "key": "FIXED_AMOUNT"},
+        {"type": "OPERATOR", "name": "TIMES"},
+        {"type": "NUMBER", "value": "2"}
+    ]))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let approve = async |request: Option<Uuid>| {
+        let owner = [&w.owner];
+        decide_all(
+            &w.eos.approvals,
+            &w,
+            request.unwrap(),
+            Decision::Approve,
+            &owner,
+        )
+        .await;
+        drain(&w).await;
+    };
+    approve(pending.approval_request_id).await;
+    let back = eos::settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(back.status, SettlementStatus::Draft);
+    let code = eos::settlements::WAGE_CHANGED.to_owned();
+    assert_eq!(back.warnings.iter().filter(|w| **w == code).count(), 1);
+
+    let again =
+        eos::settlements::recalculate(&w.eos, &hr, &meta(), draft.id, &RecalculateInput::default())
+            .await
+            .unwrap();
+    assert_eq!(again.wage_base.halalas(), before + 60_000 + 200_000);
+    assert!(!again.warnings.contains(&code));
+    let month = PayrollRunInput {
+        legal_entity_id: w.entity,
+        month: "2026-12".to_owned(),
+    };
+    let run = create_run(&w.payroll, &hr, &meta(), &month).await.unwrap();
+    payroll::runs::calculate_run(&w.payroll, &hr, &meta(), run.id)
+        .await
+        .unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let paid: i64 = sqlx::query_scalar(
+        "SELECT (facts->'employment'->>'monthly_wage')::bigint FROM payroll_payslips WHERE run_id = $1 AND employee_id = $2",
+    )
+    .bind(run.id)
+    .bind(w.junior)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(again.wage_base.halalas(), paid);
+
+    let pending = eos::settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap();
+    // A formula changed after the sending does not reach it (ADR-0018, point 7).
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE payroll_item_settings SET formula = jsonb_set(formula, '{2,value}', '\"3\"') WHERE item_code = 'HOUSING'",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    approve(pending.approval_request_id).await;
+    let done = eos::settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(done.status, SettlementStatus::Confirmed);
+    assert_eq!(done.net_amount, again.net_amount);
+    assert_eq!(done.wage_parts, again.wage_parts);
+}
+
 /// The statuses the decision job wrote to the audit log for `action` on a record, oldest first (T-0223).
 async fn audited_decisions(w: &World, action: &str, id: Uuid) -> Vec<String> {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();

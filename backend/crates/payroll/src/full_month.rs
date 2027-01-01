@@ -25,6 +25,12 @@ pub struct FullMonthPay {
     pub stopped: Vec<String>,
 }
 
+/// Has the company, or a pay group of it, a formula for housing or an allowance? A formula keeps no dates, so
+/// [`full_month_pay`] of a past day then reads the ones in force now.
+pub async fn formulas_set(tx: &mut TenantTx) -> Result<bool, AppError> {
+    Ok(item_rules::stated(tx).await?.values().any(Option::is_some))
+}
+
 /// The full-month pay of `employees` in the month of `on`, for the allowances valid on that day, or on his last paid day when
 /// that is earlier. It is what a run of the month adds up as the full wage, also for somebody who worked a part of the month.
 ///

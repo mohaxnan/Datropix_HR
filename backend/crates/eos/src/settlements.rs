@@ -27,10 +27,11 @@ use uuid::Uuid;
 use crate::decision::LOAN_PAYOUT_IN_PAYROLL;
 use crate::exit_lines::{self, CompensationBasis, CompensationTerm, SettlementExit};
 use crate::rules::{
-    ContractWage, EosInput, EosLine, EosLineKind, EosRules, QuantityUnit, TerminationType,
+    EosInput, EosLine, EosLineKind, EosRules, QuantityUnit, TerminationType,
     calculate as calculate_award,
 };
 use crate::settlement_payments::{self, SettlementPayment, SettlementPaymentReversal};
+use crate::wage::{SettlementWagePart, last_wages};
 use crate::{
     APPROVAL_TYPE_CODE, Eos, RULE_MANAGE, SETTLEMENT_MANAGE, SETTLEMENT_READ, conflict,
     ensure_setup, field_error, invalid, query_failed,
@@ -69,6 +70,13 @@ pub const TERMS_FROM_EXIT_CASE: &str = "TERMS_FROM_EXIT_CASE";
 /// sent; HR recalculates, sees the new amounts and confirms again. The same while a notice deduction that was
 /// taken back earlier waits for HR's answer ([`NOTICE_CONFIRMATION_TAKEN_BACK`]).
 pub const CONFIRMATION_OUTDATED: &str = "CONFIRMATION_OUTDATED";
+
+/// Warning: the wage of the last working day is another one than the settlement was calculated with.
+pub const WAGE_CHANGED: &str = "WAGE_CHANGED";
+/// Warning, and 409 `wage` at the sending: a formula of his wage cannot be worked out for him, so nobody is settled on a guess.
+pub const FORMULA_STOPPED: &str = "FORMULA_STOPPED";
+/// No contract covers the last working day: the wage is not known, and the settlement is not sent.
+pub const NO_CONTRACT: &str = "NO_CONTRACT";
 
 macro_rules! settlement_columns {
     () => {
@@ -146,6 +154,10 @@ struct Calculation {
     /// and in older rows).
     #[serde(default)]
     exit: Option<SettlementExit>,
+    /// What the wage was made of (T-0280 S4a). Absent in rows calculated before: they left out the allowances beyond the
+    /// contract.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    wage_parts: Option<Vec<SettlementWagePart>>,
 }
 
 /// One un-returned custody item of the employee on the settlement (T-0125).
@@ -202,8 +214,13 @@ pub struct Settlement {
     /// Hire date … last working day, inclusive.
     pub service_days: i32,
     pub service: ServicePeriod,
-    /// Monthly wage the award is based on (the rules' `wage_components` of the last contract).
+    /// Monthly wage the award is based on: the rules' `wage_components` of the last contract and every recurring
+    /// allowance of the employee valid on the last working day.
     pub wage_base: Money,
+    /// What the wage is made of, as calculated. Absent when calculated before the allowances beyond the contract
+    /// counted; a draft gets it with its next calculation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wage_parts: Option<Vec<SettlementWagePart>>,
     /// The Art. 84 award before any reduction.
     pub full_award: Money,
     /// The fraction applied ("1/1", "1/3", "0/1", …).
@@ -282,14 +299,17 @@ pub struct Settlement {
     /// The rules version used.
     pub rules_effective_from: CivilDate,
     /// LOAN_PAYOUT_IN_PAYROLL (a salary that is not paid yet pays him a loan; blocks sending, T-0279 S5),
-    /// NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
+    /// NO_CONTRACT (blocks sending), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
     /// CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
     /// ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: `GET /v1/payroll/open-differences`;
     /// they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's
     /// confirmation), NOTICE_CONFIRMATION_TAKEN_BACK (HR had confirmed that deduction and its amount
     /// changed: blocks sending while a debt is left, until HR deducts it or not on the exit lines),
     /// NOTICE_AND_COMPENSATION_BOTH (blocks sending until HR confirmed it), PAID_BEFORE_LAST_DAY (the
-    /// recorded payment is dated before the last working day).
+    /// recorded payment is dated before the last working day), FORMULA_STOPPED (a formula of his wage cannot be worked out
+    /// for him: the amount entered stands in for it, blocks sending), WAGE_CHANGED (not confirmed yet, and the wage of
+    /// the last working day is not the one it was calculated with: recalculate. Once sent only an amount entered in the contract or the
+    /// allowances counts, not a formula changed since; its approval then sends it back to DRAFT).
     pub warnings: Vec<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub approval_request_id: Option<Uuid>,
@@ -600,25 +620,17 @@ async fn compute(
     ensure_setup(tx).await?;
     let (rules_from, rules, needs_verification) = rules_on(tx, last_day).await?;
     let mut warnings = Vec::new();
-    let paid = people::payroll::employees_for_period(
-        tx,
-        facts.legal_entity_id,
-        last_day,
-        last_day,
-        Some(employee_id),
-    )
-    .await?;
-    let wage = match paid.first().and_then(|e| e.contract) {
-        Some(contract) => ContractWage {
-            basic: contract.basic_salary,
-            housing: contract.housing_allowance,
-            other: contract.other_allowances,
-        },
-        None => {
-            warnings.push("NO_CONTRACT");
-            ContractWage::default()
-        }
-    };
+    let last = last_wages(tx, facts.legal_entity_id, last_day, Some(employee_id))
+        .await?
+        .remove(&employee_id);
+    if last.is_none() {
+        warnings.push(NO_CONTRACT);
+    }
+    let last = last.unwrap_or_default();
+    if last.stopped() {
+        warnings.push(FORMULA_STOPPED);
+    }
+    let wage = last.wage;
     // Both counts of the same balance: hundredths to show, exact days to pay (T-0152 S2).
     let leave = leave::payroll::annual_days(tx, employee_id, last_day).await?;
     if leave.is_none() {
@@ -794,9 +806,77 @@ async fn compute(
             service: service_period(facts.hire_date, last_day),
             custody,
             exit: notice.map(|n| n.exit),
+            wage_parts: Some(last.parts(&rules)),
         },
         warnings,
     })
+}
+
+/// Is the wage of the last working day another one than this settlement was calculated with (T-0280 S4a)? So a settlement
+/// from before the allowances beyond the contract counted is never confirmed with the lower wage.
+///
+/// Once sent it keeps the formulas it was calculated with (ADR-0018, point 7): only another amount entered in the contract or
+/// the allowances counts then.
+pub(crate) async fn wage_changed(tx: &mut TenantTx, s: &Settlement) -> Result<bool, AppError> {
+    let facts = people::directory::employee_facts(tx, s.employee_id)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    let last_day = s.last_working_day.as_naive();
+    let last = last_wages(tx, facts.legal_entity_id, last_day, Some(s.employee_id))
+        .await?
+        .remove(&s.employee_id);
+    let sent = s.status != SettlementStatus::Draft;
+    // No contract covers the day: not a wage of 0.
+    let Some(last) = last else {
+        return Ok(sent || s.wage_base.halalas() > 0);
+    };
+    let (_, rules, _) = rules_on(tx, last_day).await?;
+    Ok(match &s.wage_parts {
+        Some(then) if sent => {
+            let entered = |parts: &[SettlementWagePart]| -> Vec<(String, Money)> {
+                let parts = parts.iter().filter(|p| p.entered.halalas() > 0);
+                parts.map(|p| (p.code.clone(), p.entered)).collect()
+            };
+            entered(then) != entered(&last.parts(&rules))
+        }
+        Some(then) => {
+            let amounts = |parts: &[SettlementWagePart]| -> Vec<(String, Money, bool)> {
+                let parts = parts.iter();
+                parts
+                    .map(|p| (p.code.clone(), p.amount, p.formula_stopped))
+                    .collect()
+            };
+            amounts(then) != amounts(&last.parts(&rules))
+        }
+        None => {
+            // No parts kept: every wage it was paid on, of the award, the leave balance and the exit lines.
+            let exit = last.wage.of(&exit_lines::EXIT_WAGE_COMPONENTS);
+            let leave = last.wage.of(&rules.leave_wage_components);
+            last.stopped()
+                || last.wage.of(&rules.wage_components) != s.wage_base.halalas()
+                || s.exit.is_some_and(|then| then.wage_base.halalas() != exit)
+                || s.lines.iter().any(|line| {
+                    let now = match line.code.as_str() {
+                        "LEAVE_ENCASHMENT" => leave,
+                        "NOTICE_PAY" | "ART_77_COMPENSATION" => exit,
+                        _ => return false,
+                    };
+                    line.wage_base.is_some_and(|then| then != now)
+                })
+        }
+    })
+}
+
+/// Says [`WAGE_CHANGED`] on a settlement that is read and not confirmed yet.
+async fn say_wage_changed(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), AppError> {
+    let open = matches!(
+        s.status,
+        SettlementStatus::Draft | SettlementStatus::PendingApproval
+    );
+    if open && !s.warnings.iter().any(|w| w == WAGE_CHANGED) && wage_changed(tx, s).await? {
+        s.warnings.push(WAGE_CHANGED.to_owned());
+    }
+    Ok(())
 }
 
 // --- create / recalculate -----------------------------------------------------------------------
@@ -1249,6 +1329,20 @@ pub async fn submit(
             CUSTODY_OUTSTANDING,
         ));
     }
+    if fresh.warnings.iter().any(|w| w == NO_CONTRACT) {
+        return Err(conflict(
+            "No contract covers his last working day, so his last wage is not known: enter the contract, then recalculate.",
+            "wage",
+            NO_CONTRACT,
+        ));
+    }
+    if fresh.warnings.iter().any(|w| w == FORMULA_STOPPED) {
+        return Err(conflict(
+            "A formula of his pay cannot be worked out for him, so his last wage is not known: correct the formula or the data it needs, then recalculate.",
+            "wage",
+            FORMULA_STOPPED,
+        ));
+    }
     if fresh.warnings.iter().any(|w| w == LOAN_PAYOUT_IN_PAYROLL) {
         return Err(conflict(
             "A payroll run pays a loan to the employee and that salary is not paid yet: record its payment, or calculate the run again without the loan, first.",
@@ -1633,7 +1727,8 @@ pub async fn get(module: &Eos, caller: &Caller<'_>, id: Uuid) -> Result<Settleme
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, SETTLEMENT_READ).await?;
-    let found = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
+    let mut found = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
+    say_wage_changed(&mut tx, &mut found).await?;
     tx.commit().await?;
     Ok(found)
 }
@@ -1713,7 +1808,8 @@ pub async fn document(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, SETTLEMENT_READ).await?;
-    let settlement = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
+    let mut settlement = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
+    say_wage_changed(&mut tx, &mut settlement).await?;
     let facts = people::directory::employee_facts(&mut tx, settlement.employee_id)
         .await?
         .ok_or_else(AppError::internal)?;
@@ -1795,6 +1891,7 @@ fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, sqlx::Error>
         service_days: row.try_get("service_days")?,
         service: calculation.service,
         wage_base: money("wage_base")?,
+        wage_parts: calculation.wage_parts,
         full_award: Money::from_halalas(calculation.full_award),
         award_fraction: format!("{}/{}", calculation.fraction.0, calculation.fraction.1),
         award_amount: money("award_amount")?,

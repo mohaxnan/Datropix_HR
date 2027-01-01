@@ -334,7 +334,7 @@ describe('working in the columns', () => {
     const all = Object.values(groups()).flat();
     expect(all).toEqual(expect.arrayContaining(['القسم', 'عمولة', 'طريقة الدفع', 'قسائم الراتب']));
     // What he hid stays hidden, and what is off by default is not given to him.
-    for (const name of ['بدل السكن', 'الجنسية', 'المسمى الوظيفي', 'الراتب الإجمالي', 'التكلفة']) expect(all).not.toContain(name);
+    for (const name of ['بدل سكن', 'الجنسية', 'المسمى الوظيفي', 'الراتب الإجمالي', 'التكلفة']) expect(all).not.toContain(name);
   });
 
   it('the Excel file is asked for the items of the run only, and the page says it', async () => {
