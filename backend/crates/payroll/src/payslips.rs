@@ -626,8 +626,9 @@ pub struct PayslipEmployee {
     pub work_location_name_en: Option<String>,
     /// Full time or part time, by his latest contract that has started; null without one.
     pub employment_kind: Option<EmploymentKind>,
-    /// The last day of his employment, when it is recorded (T-0278 S10); null without one. One after the end of the run's
-    /// month is sent only to a reader with company-wide `people.employee.read`; for others it is null as well.
+    /// The last day of his employment, when it is recorded (T-0278 S10); null without one. Only in the payslips of a run;
+    /// every other list sends null. One after the end of the run's month is sent only to a reader with company-wide
+    /// `people.employee.read`; for others it is null as well.
     pub end_date: Option<CivilDate>,
     /// His business unit (T-0278 S10); null when none is set.
     pub business_unit_name_ar: Option<String>,
@@ -710,7 +711,8 @@ impl From<people::payroll::PayrollRowFacts> for PayslipEmployee {
             work_location_name_ar,
             work_location_name_en,
             employment_kind: facts.employment_kind,
-            end_date: facts.end_date.map(CivilDate::from_naive),
+            // Not every reader may know it: only `list_as` checks that and fills it in.
+            end_date: None,
             business_unit_name_ar,
             business_unit_name_en,
             identity: None,
@@ -801,22 +803,25 @@ pub async fn list_as(
         PageInfo::last()
     };
     let ids: Vec<Uuid> = items.iter().map(|payslip| payslip.employee_id).collect();
+    let reads_people = holds(&mut tx, caller, people::EMPLOYEE_READ).await?;
+    let month_end = run.period_end.as_naive();
     let mut employees: Vec<PayslipEmployee> = people::payroll::row_facts(&mut tx, &ids)
         .await?
         .into_iter()
-        .map(PayslipEmployee::from)
+        .map(|facts| {
+            // Who leaves later is not for every reader of a run.
+            let last_day = facts
+                .end_date
+                .filter(|day| reads_people || *day <= month_end);
+            PayslipEmployee {
+                end_date: last_day.map(CivilDate::from_naive),
+                ..PayslipEmployee::from(facts)
+            }
+        })
         .collect();
-    if holds(&mut tx, caller, people::EMPLOYEE_READ).await? {
-        if listing.with_identity {
-            let reader = (&caller.principal, meta);
-            add_identity(module, &mut tx, reader, run_id, &mut employees).await?;
-        }
-    } else {
-        // Who leaves later is not for every reader of a run.
-        let month_end = run.period_end.as_naive();
-        for person in &mut employees {
-            person.end_date = person.end_date.filter(|day| day.as_naive() <= month_end);
-        }
+    if reads_people && listing.with_identity {
+        let reader = (&caller.principal, meta);
+        add_identity(module, &mut tx, reader, run_id, &mut employees).await?;
     }
     show_old_insurable_wages(&mut tx, &mut items).await?;
     let establishment = RunEstablishment::read(&mut tx, caller, run.legal_entity_id).await?;

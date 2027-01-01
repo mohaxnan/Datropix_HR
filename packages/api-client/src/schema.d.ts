@@ -20292,8 +20292,9 @@ export interface components {
             employee_id: string;
             employment_kind?: components["schemas"]["EmploymentKind"] | null;
             /**
-             * @description The last day of his employment, when it is recorded (T-0278 S10); null without one. One after the end of the run's
-             *     month is sent only to a reader with company-wide `people.employee.read`; for others it is null as well.
+             * @description The last day of his employment, when it is recorded (T-0278 S10); null without one. Only in the payslips of a run;
+             *     every other list sends null. One after the end of the run's month is sent only to a reader with company-wide
+             *     `people.employee.read`; for others it is null as well.
              */
             end_date?: components["schemas"]["CivilDate"] | null;
             /** @description His name: the list of employees is read in pages, so a larger run must not depend on it. */

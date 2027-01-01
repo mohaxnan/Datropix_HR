@@ -340,6 +340,62 @@ async fn masked_numbers_only_for_who_reads_the_employee_file() {
     w.db.drop_database().await;
 }
 
+/// Review of #997, B1: a last day after the month is in no other list of people either, whoever reads.
+#[tokio::test]
+async fn other_lists_of_people_never_have_the_last_day() {
+    let w = filled().await;
+    let group = w.default_group().await;
+    // He leaves later too, and has no contract in the month: this run does not pay him.
+    let later = "UPDATE employees SET end_date = '2027-03-15', status = 'INACTIVE' WHERE id = $1";
+    run_sql(&w, later, w.people[2]).await;
+    let none = "UPDATE contracts SET start_date = '2027-03-01' WHERE employee_id = $1";
+    run_sql(&w, none, w.people[2]).await;
+    let run = w.open(group, "2027-01").await;
+    locked(&w, run).await;
+
+    let viewer = group_member(&w, group, GroupRole::RunViewer).await;
+    for who in [&viewer, &w.hr] {
+        let me = caller(who);
+        let payments = payroll::payments::list(&w.module, &me, run).await.unwrap();
+        let him = payments
+            .items
+            .iter()
+            .find(|item| item.employee.employee_id == w.people[1])
+            .unwrap();
+        let history = payroll::payments::history(&w.module, &me, him.payslip_id)
+            .await
+            .unwrap();
+        let excluded = payroll::exclusions::of_run(&w.module, &me, run)
+            .await
+            .unwrap();
+        assert_eq!(excluded.total, 1);
+        assert_eq!(
+            excluded.groups[0].people[0].employee.employee_id,
+            w.people[2]
+        );
+        let filter = payroll::open_payments::OpenSalaryFilter::default();
+        let page = PageRequest::new(None, None).unwrap();
+        let open = payroll::open_payments::list(&w.module, &me, &filter, &page).await;
+        // The salaries still due of the whole company are not for a viewer of one group.
+        let open = if who == &w.hr {
+            serde_json::to_string(&open.unwrap()).unwrap()
+        } else {
+            assert_eq!(open.unwrap_err().code, ErrorCode::Forbidden);
+            String::new()
+        };
+        for (what, text) in [
+            ("payments", serde_json::to_string(&payments).unwrap()),
+            ("history", serde_json::to_string(&history).unwrap()),
+            ("exclusions", serde_json::to_string(&excluded).unwrap()),
+            ("open payments", open),
+        ] {
+            assert!(!text.contains("2027-03-15"), "{what}");
+            assert!(!text.contains("2027-01-31"), "{what}");
+        }
+    }
+    w.db.drop_database().await;
+}
+
 /// q994-3: one damaged value leaves out one identity, never the list or an amount.
 #[tokio::test]
 async fn a_damaged_number_does_not_hide_the_payslips() {
