@@ -65,6 +65,22 @@ target is **B**. An ADR comes before the build. It fixes:
     worked counts the full month. FORMULA_STOPPED: the amount entered stands in, the draft and the report say so, the settlement is not sent (409 `wage`).
   - s4a-7 **Conditions q1007-5 and q1007-6: done 2027-01-01.** A settlement whose last day no contract covers is not sent (409 `wage` NO_CONTRACT). Each part
     keeps the amount entered next to the result; a formula changed after the sending moves nothing and its approval confirms, another amount entered sends it back to DRAFT.
+  - **S4b — server, 2027-01-01, rows of the review of #1006 (branch `task/T-0280-s4b-eos-rows`), no migration.** q1006-3: overlapping rows of one allowance are one part with their
+    sum. q1006-4: a sent settlement without parts compares the wage of the award, the leave balance and the exit lines. q1006-8: ADR-0018 point 7 corrected, and the
+    liability report says when a past date uses the formulas of today (`formulas_of_today`). q1006-9: `formula_stopped_count` and its note at the totals.
+    s3w-12: `cost` and `net_plus_employer` leave out loans paid out and are not lowered by installments taken back; `loan_payouts` and `loan_installments` are sent
+    apart. An ADVANCE_RECOVERY that HR entered by hand counts as money returned too.
+  - **S4b — web, 2027-01-01, rows of the review of #1010.** B1 done: in the cost view of the run page the additions are without `loan_payouts` and the deductions without
+    `loan_installments`, for this run and the last one, so the shown parts add up to the shown cost; both sums stand in a line below (only when not zero) and their items are
+    not in the breakdown; the net view is as before. The report of the run (screen and print) names them under its cost too (the loan part of q1006-10). q1010-2 done: the
+    sentence under the cost, and the sign of the column "cost", which said "less every deduction". q1010-3 done: the mock counts as the server does and sends both sums.
+  - Open, with owner:
+    - q1006-5 (server, letters) The letters name basic + housing + other as the total and leave out the allowances of the list.
+    - q1006-6 (LAWYER) A formula amount ÷ 30 × days in service gives 560 of 600 in February, and so lowers the last wage: may it?
+    - q1006-7 (server and web) A hint on the settlement when allowances changed in the last months before the last day.
+    - q1006-10 (claude-web) Liability report: show `formula_stopped_count` and `formulas_of_today`. The part about loans under the cost of the run page is done, see B1 below.
+    - NO_CONTRACT does not lock HR out: read 2027-01-01, `POST /v1/people/employees/{employee_id}/contracts` and the change of a contract do not look at the employee's status, so a
+      contract can be added for somebody who left (server; whether the web still shows the button then is not checked). For a non-Saudi it must be a fixed term.
   - s4a-2 **Agreement of Art. 86.** There is no place to record per employee, with its date, that commissions stay out of the award. Until there is one a monthly
     commission counts. It always counts in the leave balance.
   - s4a-3 **Money of one month** (a commission or another addition entered in a run) is not in the wage: the law check found no method for basic plus commission (LAWYER).
