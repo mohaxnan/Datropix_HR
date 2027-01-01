@@ -10752,36 +10752,45 @@ export interface components {
             /** @description The half starts on the day after this date (the second half of a night shift). */
             starts_next_day: boolean;
         };
-        /** @description A deduction that attendance or leave works out, for the company or for one pay group. */
+        /** @description A deduction that attendance or leave works out, a disciplinary penalty or overtime, for the company or for one pay group. */
         AttendanceItem: {
             /**
-             * @description What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in full
-             *     wage.
+             * @description What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in one:
+             *     the full wage, of a penalty the basic salary.
              */
             base: components["schemas"]["FormulaPart"][];
             /** @description Not stated here: a pay group follows the company, the company the built-in base. */
             base_inherited: boolean;
             /**
-             * @description The code of its payslip line: UNPAID_LEAVE, SICK_LEAVE_REDUCED, ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or
-             *     MISSING_PUNCH. Of a missing punch only the days that somebody settled as not worked on the attendance sheet are taken;
-             *     every other one costs nothing.
+             * @description The code of its payslip line: UNPAID_LEAVE, SICK_LEAVE_REDUCED, ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS,
+             *     MISSING_PUNCH, DISCIPLINARY_DEDUCTION or OVERTIME. Of a missing punch only the days that somebody settled as not worked
+             *     on the attendance sheet are taken; every other one costs nothing. DISCIPLINARY_DEDUCTION is every penalty that takes
+             *     money: its base is read when a violation is recorded, and a recorded one keeps its amount.
              */
             code: string;
             /** @description It is deducted. False: what attendance finds stays on the sheet, and no line takes it. */
             enabled: boolean;
             /** @description Not stated here: a pay group follows the company, the company the built-in value. */
             enabled_inherited: boolean;
-            /** @description The whole formula, the base in its frame. Nobody is charged more than the same days or minutes at the full wage. */
+            /**
+             * @description The whole formula, the base in its frame. Nobody is charged more than the same days or minutes at the full wage, and no
+             *     hour of overtime pays less than the hour of the full wage and half the hour of the basic salary.
+             */
             formula: components["schemas"]["ItemFormula"];
             /**
-             * @description `enabled` can be sent here. Never for unpaid leave and sick days. Of the minutes and of a missing punch the company's switch is a company
-             *     setting: `setting_key`.
+             * @description False: nothing is taken whatever `enabled` says, because of where attendance is taken from here (the pay group's choice,
+             *     else the company's). From live attendance only absence and lateness are ever deducted; with no attendance neither. Of the
+             *     company it says so for the company's own choice: a pay group can have another.
+             */
+            has_effect: boolean;
+            /** @description ADDITION for OVERTIME, DEDUCTION for the others. */
+            kind: components["schemas"]["PayItemKind"];
+            /**
+             * @description `enabled` can be sent here. Never for unpaid leave, sick days, penalties and overtime. Of the minutes and of a missing
+             *     punch the company's switch is a company setting: `setting_key`.
              */
             may_switch: boolean;
-            /**
-             * @description `enabled: true` can be sent here as well. False with `may_switch`: a pay group can only send false, or null to follow the
-             *     company. So it is for LATE, EARLY_LEAVE and SHORT_HOURS: the attendance sheet counts minutes by the company's switch.
-             */
+            /** @description `enabled: true` can be sent here as well: wherever `may_switch` is true. */
             may_switch_on: boolean;
             name_ar: string;
             name_en: string;
@@ -10792,9 +10801,8 @@ export interface components {
             pay_group_id: string | null;
             /**
              * @description Only for LATE, EARLY_LEAVE, SHORT_HOURS and MISSING_PUNCH: the key of the company setting that is the company's switch, changed like every
-             *     setting. A month whose attendance sheet is confirmed keeps the value of that time, unless the pay group states its own.
-             *     Early leave, short hours and a missing punch are only ever taken from a confirmed or open sheet, never from live
-             *     attendance.
+             *     setting. A month whose attendance sheet is confirmed keeps the value of that time, and so it keeps what the pay group stated
+             *     then: a change of either reaches that month only when its sheet is opened and confirmed again.
              */
             setting_key: string | null;
             /**
@@ -10809,9 +10817,9 @@ export interface components {
         };
         /** @description What the company or the pay group states about the item from now on. It replaces what was stated. */
         AttendanceItemInput: {
-            /** @description At most 60 parts. Null or left out: not stated here, so the base of the company, or the full wage, is in force. */
+            /** @description At most 60 parts. Null or left out: not stated here, so the base of the company, or the built-in one, is in force. */
             base?: components["schemas"]["FormulaPart"][] | null;
-            /** @description Null or left out: not stated here. NOT_OFFERED where `may_switch` is false, and true where `may_switch_on` is. */
+            /** @description Null or left out: not stated here. NOT_OFFERED where `may_switch` is false. */
             enabled?: boolean | null;
             /**
              * Format: int32
@@ -10852,7 +10860,7 @@ export interface components {
              * @description The part of the hourly basic wage paid on top for overtime, from his overtime policy (T-0237); 5000 = 50 %, also for payslips calculated before policies existed.
              */
             overtime_premium_bp?: number;
-            /** @description ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or MISSING_PUNCH → taken or not, where payroll states it over the policy of the attendance sheet (T-0280). Not sent when it states nothing. */
+            /** @description ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or MISSING_PUNCH → taken or not, where payroll states it over the policy of the attendance sheet (T-0280). Of a sheet that kept what his pay group stated, that. Not sent when it states nothing. */
             switches?: {
                 [key: string]: boolean;
             };
@@ -16126,6 +16134,7 @@ export interface components {
         ItemBase: {
             /** @description The base for a full month, in riyals and exact: a whole number, or a fraction such as `10000/3`. */
             monthly: string;
+            problem?: components["schemas"]["FormulaStopReason"] | null;
             rule: components["schemas"]["LineFormula"];
         };
         /** @description A formula with its rule in words. */
@@ -17576,8 +17585,9 @@ export interface components {
             lowered_to?: number | null;
             /**
              * Format: int64
-             * @description Halalas. Only with housing, when the formula gives less than the contract does for the days of this month: what the
-             *     contract gives, which is the amount of the line. Not sent otherwise.
+             * @description Halalas, and the amount of the line. Only with housing, when the formula gives less than the contract does for the days of
+             *     this month: what the contract gives; and with overtime, when the base gives less than the law: what the law gives. Not
+             *     sent otherwise.
              */
             raised_to?: number | null;
             sentence: components["schemas"]["FormulaSentence"];
@@ -19334,7 +19344,7 @@ export interface components {
             monthly_basic: number;
             /**
              * Format: int64
-             * @description Every fixed component of a full month.
+             * @description Every fixed component of a full month; with `formula` on the line, what its base gives for a full month (T-0280).
              */
             monthly_wage: number;
             /**
@@ -21858,7 +21868,10 @@ export interface components {
         };
         /** @description The penalty the table proposes for a violation. */
         PenaltyProposal: {
-            /** @description Basic salary / 30 on `occurred_on` (0 without a contract). */
+            /**
+             * @description The monthly base / 30 on `occurred_on` (0 without a contract). The base is the basic salary, or for a penalty that takes
+             *     money the one the company or the pay group chose (T-0280).
+             */
             daily_wage: components["schemas"]["Money"];
             /** @description The money the penalty takes (DEDUCTION / SUSPENSION), else 0. */
             deduction_amount: components["schemas"]["Money"];
@@ -21879,7 +21892,8 @@ export interface components {
             prior_count: number;
             violation_code: string;
             /**
-             * @description NO_CONTRACT, DISMISSAL_NEEDS_EOS, TABLE_NEEDS_VERIFICATION. (DISCOVERED_OVER_30_DAYS_AGO is
+             * @description NO_CONTRACT, DISMISSAL_NEEDS_EOS, TABLE_NEEDS_VERIFICATION, PENALTY_BASE_NOT_WORKED_OUT (the chosen base cannot be
+             *     worked out for him, so the basic salary counts). (DISCOVERED_OVER_30_DAYS_AGO is
              *     a 422 since T-0128; violations recorded before may still carry it.)
              */
             warnings: string[];

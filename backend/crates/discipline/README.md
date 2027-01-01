@@ -4,8 +4,8 @@ Discipline (الجزاءات): the violation and penalty table of the work regul
 investigation, the penalty proposed by the table for the occurrence (180-day look-back, capped at the 4th step),
 approval through the approvals engine, and the payroll deduction of approved money penalties.
 
-- `rules` — pure: penalty steps + validation (≤ 5 days' wage, suspension ≤ 5 days), money from the basic salary
-  (basic / 30, rounded once), occurrence, the default table (flagged `needs_verification`).
+- `rules` — pure: penalty steps + validation (≤ 5 days' wage, suspension ≤ 5 days), money from the monthly base
+  (base / 30, rounded once; the basic salary, or what the company chose, port `PenaltyWage`, T-0280), occurrence, the default table (flagged `needs_verification`).
 - `types` — the table per company: seeded on first use, create / edit by HR (recorded violations keep their frozen
   penalty). A company that still has the old default of `absence_11_14_days` (dismissal at the 2nd offence) and never
   saved that row gets the corrected one on the next use.

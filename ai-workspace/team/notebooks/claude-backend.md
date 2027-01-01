@@ -2252,3 +2252,4 @@
 - 2027-01-02 T-0280 S5 printed papers and the switch per pay group (branch `task/T-0280-s5-run-print-server`, no migration). Lessons: (1) an English name of a company item can be the name of a later
   ready type too; only the types that came later give way, the old ones were always found first, and turning that round would save a file twice. (2) A list of ids in an audit entry needs parts of 500.
   (3) A switch with two levels changes every place that reads `stopped_at` of a name: offered, typed, chosen, file, and who blocks the switch. NEXT: web row s5p-1.
+- 2027-01-02 T-0280 S3h/S3i: what is taken from one person on the attendance sheet is `Records::policy` (company + his pay group), never `scope.policy`; a confirmed version keeps both (0140). State and next steps: `reports/daily/2027-01-02_claude-backend_T-0280-s3h-s3i.md`.
