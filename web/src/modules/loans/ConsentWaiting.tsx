@@ -5,11 +5,13 @@ import { percentOf } from './loansModel';
 import { useMonthLabel } from './loansUi';
 import type { Loan } from './loanTypes';
 import { LOANS_PATHS } from './paths';
+import { useLoanTypeName } from './useLoanTypeName';
 import { useLoansTranslation } from './useLoansTranslation';
 
 /** My loans that wait for my yes or no to the deduction, each with the way to its question (T-0228). Nothing when none does. */
 export function ConsentWaiting({ loans }: { loans: readonly Loan[] }) {
   const { t } = useLoansTranslation();
+  const typeName = useLoanTypeName();
   const monthLabel = useMonthLabel();
   const waiting = loans.flatMap((loan) => (loan.consent_check?.state === 'MISSING' ? [{ loan, check: loan.consent_check }] : []));
   if (waiting.length === 0) return null;
@@ -20,7 +22,7 @@ export function ConsentWaiting({ loans }: { loans: readonly Loan[] }) {
       </h2>
       <ul className="flex flex-col gap-3">
         {waiting.map(({ loan, check }) => {
-          const name = t('consent.waiting.loan', { kind: t(`kind.${loan.kind}`), amount: formatSar(loan.principal) });
+          const name = t('consent.waiting.loan', { kind: typeName(loan), amount: formatSar(loan.principal) });
           return (
             <li key={loan.id} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex min-w-0 flex-col gap-0.5">

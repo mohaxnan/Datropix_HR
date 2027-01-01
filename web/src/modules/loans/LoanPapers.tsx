@@ -3,6 +3,7 @@ import { RecordPapers } from '@/components/attachments/RecordPapers';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import type { Loan } from './loanTypes';
 import { LOAN_PAPERS_ID } from './paths';
+import { useLoanTypeName } from './useLoanTypeName';
 import { useLoansTranslation } from './useLoansTranslation';
 
 /** The code loans registered for its papers: `loans::paper::PAPER_OWNER_TYPE`. */
@@ -18,6 +19,7 @@ export const mayOpenPapers = (can: (code: string) => boolean): boolean =>
  */
 export function LoanPapers({ loan, name, own, onClosed }: { loan: Loan; name: string; own: boolean; onClosed: () => void }) {
   const { t } = useLoansTranslation();
+  const typeName = useLoanTypeName();
   const { can } = usePermissions();
   const id = useId();
   const ref = useRef<HTMLElement>(null);
@@ -54,7 +56,7 @@ export function LoanPapers({ loan, name, own, onClosed }: { loan: Loan; name: st
         mayOpen={mayOpen}
         mayAdd={open}
         mayRemove={mayRemove}
-        title={t('paper.of', { kind: t(`kind.${loan.kind}`), name })}
+        title={t('paper.of', { kind: typeName(loan), name })}
         description={`${t(own ? 'paper.audienceMine' : 'paper.audience')} ${t(!open ? 'paper.closed' : mayRemove ? 'paper.removes' : 'paper.addOnly')}`}
         field={t('paper.title')}
         onClosed={onClosed}

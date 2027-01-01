@@ -121,6 +121,8 @@ interface RecordDetails {
   consent_check?: LoanConsentCheck | null;
   stage?: LoanStage;
   first_month?: string;
+  /** The company's own name of its type (T-0279 S4); the facts of the request hold only the rule it follows. */
+  loan_type?: { name_ar: string; name_en: string } | null;
   /** A custody request (T-0154): the company's own type, and when it is needed. */
   custody_type?: { name_ar: string; name_en: string } | null;
   wanted_on?: string;
@@ -194,7 +196,7 @@ export function RequestFactsList({ request, withheld = false }: { request: Appro
             <div key={row.key} className="flex flex-col gap-0.5">
               <dt className="text-xs text-muted-foreground">{t(`fact.label.${row.label}`)}</dt>
               <dd className="text-sm">
-                <Value row={row} request={request} />
+                {row.key === 'kind' && details?.loan_type ? pick(details.loan_type.name_ar, details.loan_type.name_en) : <Value row={row} request={request} />}
               </dd>
             </div>
           ))}

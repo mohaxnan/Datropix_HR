@@ -24,6 +24,7 @@ describe('request form', () => {
 
   it('requires amount, installments and first month', () => {
     expect(validateLoan(EMPTY_LOAN_FORM, ctx).errors).toEqual({
+      loan_type_id: 'form.required',
       amount: 'form.required',
       installments: 'form.required',
       first_month: 'form.required',
@@ -32,7 +33,7 @@ describe('request form', () => {
   });
 
   it('checks the limits and the month', () => {
-    const values = { ...EMPTY_LOAN_FORM, amount: '20000000', installments: '121', first_month: '2026-11' };
+    const values = { ...EMPTY_LOAN_FORM, loan_type_id: 't1', amount: '20000000', installments: '121', first_month: '2026-11' };
     expect(validateLoan(values, ctx).errors).toEqual({
       amount: 'request.error.amount',
       installments: 'request.error.count',
@@ -41,18 +42,18 @@ describe('request form', () => {
   });
 
   it('defaults an advance to one installment', () => {
-    const { errors, body } = validateLoan({ ...EMPTY_LOAN_FORM, kind: 'ADVANCE', amount: '500', first_month: '2026-12' }, ctx);
+    const { errors, body } = validateLoan({ ...EMPTY_LOAN_FORM, loan_type_id: 't2', kind: 'ADVANCE', amount: '500', first_month: '2026-12' }, ctx);
     expect(errors).toEqual({});
     expect(body).toMatchObject({ kind: 'ADVANCE', principal: 50_000, installment_count: 1 });
   });
 
   it('builds the body from Arabic-Indic digits', () => {
     const { errors, body } = validateLoan(
-      { employee_id: 'e1', kind: 'LOAN', amount: '٣٠٠٠٫٥٠', installments: '٦', first_month: '2027-01', note: ' سفر ' },
+      { employee_id: 'e1', loan_type_id: 't1', kind: 'LOAN', amount: '٣٠٠٠٫٥٠', installments: '٦', first_month: '2027-01', note: ' سفر ' },
       { ...ctx, onBehalf: true },
     );
     expect(errors).toEqual({});
-    expect(body).toEqual({ employee_id: 'e1', kind: 'LOAN', principal: 300_050, installment_count: 6, first_month: '2027-01', note: 'سفر' });
+    expect(body).toEqual({ employee_id: 'e1', kind: 'LOAN', loan_type_id: 't1', principal: 300_050, installment_count: 6, first_month: '2027-01', note: 'سفر' });
   });
 });
 

@@ -82,7 +82,7 @@ function figuresOf(db: LoansDb, loan: Loan): Figures | null {
   if (!check) return null;
   const loans = db.loans
     .filter((one) => one === loan || runningBeside(db, loan).includes(one))
-    .map((one) => ({ loan_id: one.id, kind: one.kind, amount: inMonth(dueOf(one), check.month) }))
+    .map((one) => ({ loan_id: one.id, kind: one.kind, loan_type: one.loan_type, amount: inMonth(dueOf(one), check.month) }))
     .filter((part) => part.amount > 0);
   return {
     principal: loan.principal,

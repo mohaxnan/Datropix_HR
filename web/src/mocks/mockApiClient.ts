@@ -29,6 +29,7 @@ import { createBalanceYearDb, createBalanceYearHandlers, yearEndLine } from './l
 import { createEntitlementDb, createEntitlementHandlers } from './leaveEntitlementHandlers';
 import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
 import { createLettersDb, createLettersHandlers } from './lettersHandlers';
+import { seedLoanTypes } from './loanTypeHandlers';
 import { createLoansDb, createLoansHandlers, linkLoanPapers, loanGuard, seedConsents, seedRunLoans } from './loansHandlers';
 import { createMeDb, createMeHandlers } from './meHandlers';
 import { createMePunchDb, createMePunchHandlers } from './mePunchHandlers';
@@ -121,6 +122,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const consents = seedConsents(loans);
   // The run deducts the installments that are due (T-0279 S2).
   const runLoans = seedRunLoans(loans);
+  seedLoanTypes(loans, runLoans.carried);
   linkRunLoans(payroll, loans);
   seedFile(files, 'loan_paper', runLoans.long.id, { name: 'loan-agreement-signed.pdf' });
   approvals.lastApproval = loanGuard(loans);
@@ -300,7 +302,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createTasksHandlers(tasks),
     ...createReportsHandlers(createReportsDb({ people, payroll })),
     ...createFilesHandlers(files),
-    ...createSettingsHandlers(),
+    ...createSettingsHandlers({ loans }),
   ];
   return createMockApiClient(handlers, { baseUrl });
 }
