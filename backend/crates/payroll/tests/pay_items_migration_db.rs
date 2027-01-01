@@ -171,8 +171,8 @@ async fn fingerprint(w: &World) -> Vec<(String, String)> {
     for (table, sql) in [
         (
             "runs",
-            // Without the column 0131 adds.
-            "SELECT COALESCE(string_agg((to_jsonb(t) - 'item_rules')::text, '|' ORDER BY id), '') FROM payroll_runs t",
+            // Without the columns 0131 and 0135 add.
+            "SELECT COALESCE(string_agg((to_jsonb(t) - 'item_rules' - 'item_switches')::text, '|' ORDER BY id), '') FROM payroll_runs t",
         ),
         (
             "payslips",
@@ -322,9 +322,12 @@ async fn the_ready_names_reach_only_what_nobody_named() {
     write(2, "COMMISSION_ALLOWANCE", "عمولة المبيعات", None, true).await;
     let before = fingerprint(&w).await;
 
-    db::migrations::MIGRATOR.run(w.db.migrator()).await.unwrap();
-
+    db::migrations::MIGRATOR
+        .run_to(134, w.db.migrator())
+        .await
+        .unwrap();
     assert_eq!(fingerprint(&w).await, before);
+    db::migrations::MIGRATOR.run(w.db.migrator()).await.unwrap();
     let stored = async |who: usize| -> Vec<(String, String, Option<String>, bool)> {
         let mut tx = w.db.app_user().begin_tenant(&companies[who]).await.unwrap();
         sqlx::query_as(

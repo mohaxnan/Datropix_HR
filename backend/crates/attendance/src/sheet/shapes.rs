@@ -300,6 +300,7 @@ pub enum SheetDecisionCode {
     Confirmed,
     Excused,
     Kept,
+    NotWorked,
     Accepted,
     Refused,
     NotAWorkDay,
@@ -307,10 +308,11 @@ pub enum SheetDecisionCode {
 }
 
 impl SheetDecisionCode {
-    pub const ALL: [SheetDecisionCode; 7] = [
+    pub const ALL: [SheetDecisionCode; 8] = [
         SheetDecisionCode::Confirmed,
         SheetDecisionCode::Excused,
         SheetDecisionCode::Kept,
+        SheetDecisionCode::NotWorked,
         SheetDecisionCode::Accepted,
         SheetDecisionCode::Refused,
         SheetDecisionCode::NotAWorkDay,
@@ -322,6 +324,7 @@ impl SheetDecisionCode {
             SheetDecisionCode::Confirmed => "CONFIRMED",
             SheetDecisionCode::Excused => "EXCUSED",
             SheetDecisionCode::Kept => "KEPT",
+            SheetDecisionCode::NotWorked => "NOT_WORKED",
             SheetDecisionCode::Accepted => "ACCEPTED",
             SheetDecisionCode::Refused => "REFUSED",
             SheetDecisionCode::NotAWorkDay => "NOT_A_WORK_DAY",

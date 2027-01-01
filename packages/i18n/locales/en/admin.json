@@ -268,7 +268,7 @@
       },
       "payroll_missing_punch_deduction": {
         "label": "Missing punch deduction",
-        "desc": "A day with a missing punch counts as present and nothing is deducted for it. Choosing \"No deduction\" ends the reminder."
+        "desc": "A day with a missing punch counts as present. With \"The wage of the day\" it is deducted once you settle on the attendance sheet that the employee did not work it. Choosing \"No deduction\" ends the reminder."
       },
       "payroll_attendance_difference_recovery": {
         "label": "Is an attendance difference recovered from a later salary?",
@@ -535,7 +535,8 @@
       "deduction": {
         "UNSET": "Not set",
         "NONE": "No deduction",
-        "MINUTE_RATE": "The wage of the minutes"
+        "MINUTE_RATE": "The wage of the minutes",
+        "DAY_RATE": "The wage of the day"
       },
       "overtime_day": {
         "EIGHT_OR_CONTRACT": "8 hours, or the contract's day when it is shorter",

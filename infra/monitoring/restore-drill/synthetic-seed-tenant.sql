@@ -437,6 +437,17 @@ VALUES (:'tenant'::uuid, 'DEDUCTION', 'TRAFFIC_FINE', now());
 INSERT INTO payroll_ticket_policies (tenant_id, pays, includes_family, max_family_members, version)
 VALUES (:'tenant'::uuid, 'YEARLY', true, 3, 2);
 INSERT INTO payroll_ticket_costs (tenant_id, nationality, amount) VALUES (:'tenant'::uuid, 'EGY', 90000);
+-- T-0283 (migration 0136): a trip policy with one city and every employee.
+INSERT INTO payroll_trip_cities (tenant_id, name, name_key) VALUES (:'tenant'::uuid, 'مدينة تجريبية', 'مدينه تجريبيه');
+INSERT INTO payroll_trip_policies (tenant_id, name, name_key, stay_basis)
+VALUES (:'tenant'::uuid, 'Synthetic trips', 'synthetic trips', 'PER_NIGHT');
+INSERT INTO payroll_trip_policy_destinations (tenant_id, policy_id, city_id, position, travel_days, accommodation, transport, food)
+SELECT p.tenant_id, p.id, c.id, 1, 1, 50000, 20000, 15000
+FROM payroll_trip_policies p JOIN payroll_trip_cities c ON c.tenant_id = p.tenant_id WHERE p.tenant_id = :'tenant'::uuid;
+INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id)
+SELECT p.tenant_id, p.id, e.id
+FROM payroll_trip_policies p JOIN employees e ON e.tenant_id = p.tenant_id WHERE p.tenant_id = :'tenant'::uuid;
+
 -- T-0280 S4c (migration 0137): what a legal entity states of the loan policy and of a type of loan.
 INSERT INTO loan_entity_policies (tenant_id, legal_entity_id, max_wage_multiple)
 SELECT :'tenant'::uuid, id, 3 FROM legal_entities WHERE tenant_id = :'tenant'::uuid LIMIT 1;

@@ -396,6 +396,17 @@ const TICKET_POLICY_ELSEWHERE: [(&str, &str); 2] = [
     ("PUT", "/v1/payroll/ticket-policy/costs/{nationality}"),
 ];
 
+/// T-0283: a name exists once, a version fits one change, and the matrix knows no policy. Every default role (owner, hr_admin
+/// allowed through `payroll.component.manage`; hr_officer, manager, employee 403) and another company (404) are in
+/// crates/payroll tests/trip_policies_db.rs.
+const TRIP_POLICIES_ELSEWHERE: [(&str, &str); 5] = [
+    ("POST", "/v1/payroll/trip-policies"),
+    ("GET", "/v1/payroll/trip-policies/{policy_id}"),
+    ("PUT", "/v1/payroll/trip-policies/{policy_id}"),
+    ("DELETE", "/v1/payroll/trip-policies/{policy_id}"),
+    ("POST", "/v1/payroll/trip-cities"),
+];
+
 /// T-0279 S4: a name exists once, and a deleted type is gone, so one request fits one caller only. Who may (owner, hr_admin;
 /// hr_officer, employee 403) and another company (404) are in crates/eos tests/loan_types.
 const LOAN_TYPES_ELSEWHERE: [(&str, &str); 2] = [
@@ -2507,10 +2518,53 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"parts": [{"type": "VARIABLE", "key": "FIXED_AMOUNT"}]})),
             ADMINS,
         ),
+        // T-0280 S3d: nothing stated before, nothing stated now.
+        case(
+            "GET",
+            "/v1/payroll/attendance-items",
+            "/v1/payroll/attendance-items".to_owned(),
+            None,
+            HR,
+        ),
+        case(
+            "PUT",
+            "/v1/payroll/attendance-items/{code}",
+            "/v1/payroll/attendance-items/ABSENCE".to_owned(),
+            Some(json!({"expected_version": 0})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/attendance-items/{code}/base-check",
+            "/v1/payroll/attendance-items/ABSENCE/base-check".to_owned(),
+            Some(json!({"base": [{"type": "VARIABLE", "key": "BASIC_SALARY"}]})),
+            ADMINS,
+        ),
         case(
             "GET",
             "/v1/payroll/ticket-policy",
             "/v1/payroll/ticket-policy".to_owned(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/trip-policies",
+            "/v1/payroll/trip-policies".to_owned(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/trip-policies/candidates",
+            "/v1/payroll/trip-policies/candidates".to_owned(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/trip-cities",
+            "/v1/payroll/trip-cities".to_owned(),
             None,
             HR,
         ),
@@ -3282,6 +3336,7 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"expected_version": 0})),
             ADMINS,
         ),
+        // Read with `platform.settings.read` too, as the company's loan settings are; changed by who manages loans.
         case(
             "GET",
             "/v1/loan-policy",
@@ -3290,14 +3345,14 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
                 fixture.legal_entity_id
             ),
             None,
-            ADMINS,
+            HR,
         ),
         case(
             "GET",
             "/v1/loan-policy/legal-entities",
             "/v1/loan-policy/legal-entities".into(),
             None,
-            ADMINS,
+            HR,
         ),
         case(
             "PUT",
@@ -6961,6 +7016,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(SALARY_CHANGE_ELSEWHERE.iter())
         .chain(PAY_ITEMS_ELSEWHERE.iter())
         .chain(TICKET_POLICY_ELSEWHERE.iter())
+        .chain(TRIP_POLICIES_ELSEWHERE.iter())
         .chain(LOAN_TYPES_ELSEWHERE.iter())
         .chain(ROSTER_FILE_OWNED.iter())
         .chain(FILE_UPDATE_OWNED.iter())

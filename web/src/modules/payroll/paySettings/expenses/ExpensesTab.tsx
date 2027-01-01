@@ -9,26 +9,48 @@ import { payrollApi } from '../../payrollApi';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { SettingsCard } from '../SettingsHead';
 import { TicketPolicyPage } from './TicketPolicyPage';
+import { TripPoliciesPage } from './TripPoliciesPage';
 
 const TAB = '/admin/settings/pay-components?tab=expenses';
 
-/** The last tab of the pay components: benefits that are not part of a wage (T-0282). `&policy=ticket` opens the ticket policy. */
+/** The last tab of the pay components: benefits that are not part of a wage. `&policy=` opens one of its policies. */
 export function ExpensesTab() {
   const { t } = usePayrollTranslation();
-  const open = new URLSearchParams(useLocationSearch()).get('policy') === 'ticket';
-  if (open) return <TicketPolicyView />;
+  const open = new URLSearchParams(useLocationSearch()).get('policy');
+  if (open === 'ticket') return <TicketPolicyView />;
+  if (open === 'trip')
+    return (
+      <div className="flex flex-col gap-6">
+        <BackLink />
+        <TripPoliciesPage />
+      </div>
+    );
   return (
-    <SettingsCard
-      id="pay-tickets"
-      title={t('paySettings.expenses.ticket.title')}
-      about={t('paySettings.expenses.ticket.about')}
-      action={
-        <Link href={`${TAB}&policy=ticket`} className={cn(buttonVariants({ variant: 'outline' }), 'max-md:h-11')}>
-          {t('paySettings.expenses.show')}
-          <span className="sr-only">: {t('paySettings.expenses.ticket.title')}</span>
-        </Link>
-      }
-    />
+    <div className="flex flex-col gap-4">
+      {(['ticket', 'trip'] as const).map((policy) => (
+        <SettingsCard
+          key={policy}
+          id={`pay-${policy}s`}
+          title={t(`paySettings.expenses.${policy}.title`)}
+          about={t(`paySettings.expenses.${policy}.about`)}
+          action={
+            <Link href={`${TAB}&policy=${policy}`} className={cn(buttonVariants({ variant: 'outline' }), 'max-md:h-11')}>
+              {t('paySettings.expenses.show')}
+              <span className="sr-only">: {t(`paySettings.expenses.${policy}.title`)}</span>
+            </Link>
+          }
+        />
+      ))}
+    </div>
+  );
+}
+
+function BackLink() {
+  const { t } = usePayrollTranslation();
+  return (
+    <Link href={TAB} className="inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
+      {t('paySettings.expenses.back')}
+    </Link>
   );
 }
 
@@ -38,9 +60,7 @@ function TicketPolicyView() {
   const { state, reload, setData } = useApiLoad(() => payrollApi.ticketPolicy(client), [client]);
   return (
     <div className="flex flex-col gap-6">
-      <Link href={TAB} className="inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
-        {t('paySettings.expenses.back')}
-      </Link>
+      <BackLink />
       {state.status === 'loading' ? (
         <LoadingState lines={6} />
       ) : state.status === 'failed' ? (

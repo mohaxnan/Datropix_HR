@@ -2313,11 +2313,25 @@
 - `RowSwitch` without `onPress` is locked; its label says that it cannot be turned off. Who may change nothing on the page sees none.
 - Typecheck is `tsc -p tsconfig.json`. In tests the buttons of a form page stand in the head, outside the `form` role.
 
+## 2027-01-02 — T-0280 S3e (branch `task/T-0280-s3e-deductions-web`)
+- `attendanceRules.ts` holds which attendance item is a company setting and what it holds while on (`deductsOf`: a missing punch DAY_RATE, the others MINUTE_RATE).
+- `PUT /v1/payroll/attendance-items/{code}` replaces what is stated, so always send base and switch together; `enabled` only where `may_switch`, else 400.
+- The fixed part around a base is found with `frameAround` from the server's own formula; never build it in the web.
+- The mock has no pay group of its own, so the picker does not show: create one at `/payroll/runs/new-group` in the same page load (the demo API lives in the page, there is no service worker).
+- Names of variables come from the server and from `formula.frame.*`: compare them with `formula/parts.rs`, the mock had another word.
+- `time.test.tsx` ran red across midnight: a test that stores "now" needs a fixed clock.
+
 ## 2027-01-01 — T-0280 S4a web: what the wage of a settlement is made of (branch `task/T-0280-s4a-eos-web`)
 - `wage_parts` is absent in an old settlement: `wagePartsOf` gives null and the page says nothing of parts. Only `in_award` parts add up to `wage_base`.
 - WAGE_CHANGED is added when a settlement is read, not in the list; a sent one cannot be recalculated, so it has another sentence.
 - In the mock `EosDb.pay` gives an employee allowances beyond the contract; code HOUSING there is the result of its formula.
 - `useItemValue.unknown`: the last save had no answer and could not be read again. Say "we do not know", never "not saved".
+
+## 2027-01-02 — T-0280 S3g web: rows of #1009 (branch `task/T-0280-s3g-web-rows`)
+- The version of a setting also counts the switch, the way of paying and, for housing, the description. Compare `choiceOf` before saying that somebody changed the way.
+- `SavedValue.reread`: read the list before the item goes on, or an old description comes back with a new version.
+- `PayLine` in `payrollTypes.ts` is written by hand, not taken from the contract: a new field of a line has to be added there.
+- Lines merged into one row go through `withName`, which drops what is true of only one of them (`name_*`, `of_code`).
 
 ## 2027-01-02 — T-0280 S4c web: loan policy per legal entity (branch `task/T-0280-s4c-loan-policy-web`)
 - A save sends all that the entity states (`statedWith`, `statedAfter`): a value nobody touched goes as null and stays with the company. The same for a type, or its other half is lost.

@@ -565,6 +565,95 @@ describe('the form', () => {
     expect(api.db.payItems.settings.get('HOUSING')?.get(id)).toMatchObject({ calculation: 'FORMULA' });
   });
 
+  const describeHousing = async (api: Api, description: string) => {
+    const expected_version = api.db.payItems.settings.get('HOUSING')?.get('')?.version ?? 0;
+    const { response } = await api.client.PATCH('/v1/payroll/pay-items/{kind}/{code}', { params: { path: { kind: 'ALLOWANCE', code: 'HOUSING' } }, body: { description, expected_version } });
+    expect(response.status).toBe(200);
+  };
+  const housing = (api: Api, scope = '') => api.db.payItems.settings.get('HOUSING')?.get(scope);
+  const description = (form: Form) => form.getByRole('textbox', { name: /^الوصف/ });
+
+  it('housing: a formula is saved over a description somebody else wrote meanwhile, and the list has his description (q1009-6)', async () => {
+    const api = setup();
+    const { user } = await open(api);
+    const form = await edit(user, 'HOUSING');
+    await user.selectOptions(way(form), 'قيمة ثابتة');
+    await describeHousing(api, 'كتبه زميل');
+    await user.click(save(form));
+    expect(await screen.findByText(/حُفظ «بدل سكن»/)).toBeInTheDocument();
+    expect(api.puts().map(({ body }) => (body as { expected_version: number }).expected_version)).toEqual([0, 1]);
+    expect(housing(api)).toMatchObject({ version: 2, calculation: 'FIXED_AMOUNT', description: 'كتبه زميل' });
+    await waitFor(() => expect(row('HOUSING')).toHaveTextContent('كتبه زميل'));
+  });
+
+  it('housing: never says that the way was changed while only the description keeps changing (q1009-6)', async () => {
+    const api: Api = setup([
+      http.put(SETTING, () => {
+        const scopes = api.db.payItems.settings.get('HOUSING')!;
+        scopes.set('', { ...scopes.get('')!, version: scopes.get('')!.version + 1 });
+        return undefined;
+      }),
+    ]);
+    await describeHousing(api, 'أول');
+    const { user } = await open(api);
+    const form = await edit(user, 'HOUSING');
+    await user.selectOptions(way(form), 'قيمة ثابتة');
+    await user.click(save(form));
+    expect(await form.findByText(/لم تُحفظ طريقة الحساب حتى الآن/)).toBeInTheDocument();
+    expect(form.queryByText(/لأن شخصًا آخر غيّرها/)).toBeNull();
+    expect(way(form)).toHaveValue('FIXED_AMOUNT');
+    expect(api.puts()).toHaveLength(3);
+  });
+
+  it('housing: a formula somebody else wrote is still not overwritten without a word (q1009-6)', async () => {
+    const api = setup();
+    const { user } = await open(api);
+    const form = await edit(user, 'HOUSING');
+    await user.selectOptions(way(form), 'قيمة ثابتة');
+    await set(api, 'HOUSING', [number('900')]);
+    await user.click(save(form));
+    expect(await form.findByText(/لأن شخصًا آخر غيّرها قبلك/)).toBeInTheDocument();
+    expect(housing(api)).toMatchObject({ version: 1, formula: [number('900')] });
+  });
+
+  it('housing: after half a save the form has the description of the other one, and does not send the old one back (q1009-6)', async () => {
+    let down = true;
+    const api = setup([http.put(SETTING, ({ request }) => (down && new URL(request.url).searchParams.has('pay_group_id') ? gone() : undefined))]);
+    const id = await newGroup(api);
+    const { user } = await open(api);
+    const form = await edit(user, 'HOUSING');
+    await user.selectOptions(way(form), 'قيمة ثابتة');
+    await typeForGroup(user, form, id, '2000');
+    await describeHousing(api, 'كتبه زميل');
+    await user.click(save(form));
+    expect(await form.findByText(/لم تُحفظ طريقة الحساب حتى الآن/)).toBeInTheDocument();
+    await waitFor(() => expect(description(form)).toHaveValue('كتبه زميل'));
+    down = false;
+    await user.click(save(form));
+    expect(await screen.findByText(/حُفظ «بدل سكن»/)).toBeInTheDocument();
+    expect(housing(api)).toMatchObject({ version: 2, calculation: 'FIXED_AMOUNT', description: 'كتبه زميل' });
+    expect(housing(api, id)).toMatchObject({ formula: [number('2000')] });
+  });
+
+  it('housing: a refused description shows the formula somebody else wrote, and keeps what was chosen here for a group (q1009-7)', async () => {
+    const api = setup();
+    const id = await newGroup(api);
+    const { user } = await open(api);
+    const form = await edit(user, 'HOUSING');
+    await typeForGroup(user, form, id, '2000');
+    await user.selectOptions(form.getByRole('combobox', { name: 'يسري على' }), '');
+    await user.type(description(form), 'سكن');
+    await set(api, 'HOUSING', [number('900')]);
+    await user.click(save(form));
+    expect(await form.findByText(/لم يُحفظ شيء، لأن شخصًا آخر غيّر هذا البند قبلك/)).toBeInTheDocument();
+    await waitFor(() => expect(chips()).toEqual(['900']));
+    expect(description(form)).toHaveValue('سكن');
+    await user.click(save(form));
+    expect(await screen.findByText(/حُفظ «بدل سكن»/)).toBeInTheDocument();
+    expect(housing(api)).toMatchObject({ version: 2, formula: [number('900')], description: 'سكن' });
+    expect(housing(api, id)).toMatchObject({ formula: [number('2000')] });
+  });
+
   it('names the formulas that use an item, when it is to be turned off', async () => {
     const api = setup();
     await set(api, 'TRANSPORT', [{ type: 'ITEM', code: 'COMMISSION_ALLOWANCE' }]);

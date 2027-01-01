@@ -2,6 +2,7 @@ import { http, HttpResponse } from 'msw';
 import { allowanceKey } from '@/modules/payroll/entryName';
 import { ENTRY_TYPES } from '@/modules/payroll/payrollModel';
 import type { PayItem, PayItemInput, PayItemKind, PayItemPatch, RunColumn } from '@/modules/payroll/payrollTypes';
+import { type AttendanceItemsMock, attendanceItemHandlers } from './attendanceItemsMock';
 import type { MockEntryName } from './companyNameHandlers';
 import { type ItemSettingsMock, bumpSetting, calculationOf, formulaHandlers, usersOf } from './formulaMock';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
@@ -18,8 +19,11 @@ export interface PayItemsMock {
   /** What the company changed about a ready addition or deduction, by code. */
   ready: Map<string, Kept>;
   settings: ItemSettingsMock;
+  attendance: AttendanceItemsMock;
+  /** The company's switch of the minutes, which is a company setting (not read from the settings mock). */
+  minutes: Map<string, boolean>;
 }
-export const createPayItemsMock = (): PayItemsMock => ({ allowances: new Map(), ready: new Map(), settings: new Map() });
+export const createPayItemsMock = (): PayItemsMock => ({ allowances: new Map(), ready: new Map(), settings: new Map(), attendance: new Map(), minutes: new Map([['LATE', true]]) });
 
 /** As the server: what a ready allowance or housing is for. */
 const ABOUT: Record<string, readonly [ar: string, en: string]> = {
@@ -205,6 +209,7 @@ export function payItemHandlers(db: PayrollDb) {
   const params = (raw: Record<string, unknown>) => ({ kind: String(raw.kind) as PayItemKind, code: String(raw.code) });
   return [
     ...formulaHandlers(db, (kind) => itemsOf(db, kind)),
+    ...attendanceItemHandlers(db, () => itemsOf(db, 'ALLOWANCE')),
     http.get('*/v1/payroll/pay-items', ({ request }) => {
       const kind = new URL(request.url).searchParams.get('kind') as PayItemKind | null;
       return HttpResponse.json({ items: (['ALLOWANCE', 'ADDITION', 'DEDUCTION'] as const).filter((one) => !kind || one === kind).flatMap((one) => itemsOf(db, one)), may_change: true });

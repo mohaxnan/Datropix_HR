@@ -446,6 +446,7 @@ struct Columns {
     refused: Vec<i32>,
     absence: Vec<i32>,
     requested: Vec<Option<i32>>,
+    not_worked: Vec<bool>,
 }
 
 fn clamp(minutes: i64, most: i64) -> i32 {
@@ -464,6 +465,7 @@ impl Columns {
         self.check_ins.push(day.check_in);
         self.check_outs.push(day.check_out);
         self.missing_punch.push(value.missing_punch);
+        self.not_worked.push(value.missing_punch_not_worked);
         self.no_pattern.push(day.no_pattern);
         self.excused.push(value.absence_excused);
         self.waived.push(value.minutes_waived);
@@ -510,10 +512,10 @@ async fn insert_days(
         "INSERT INTO time_sheet_days (tenant_id, version_id, employee_id, work_date, status, leave_type_code, \
          check_in_at, check_out_at, missing_punch, no_pattern, absence_excused, minutes_waived, worked_minutes, \
          late_minutes, early_leave_minutes, short_minutes, overtime_accepted_minutes, overtime_refused_minutes, \
-         excused_minutes, overtime_requested_minutes) \
+         excused_minutes, overtime_requested_minutes, missing_punch_not_worked) \
          SELECT $1::uuid, $2::uuid, d.* FROM UNNEST($3::uuid[], $4::date[], $5::text[], $6::text[], $7::timestamptz[], \
          $8::timestamptz[], $9::bool[], $10::bool[], $11::bool[], $12::bool[], $13::int[], $14::int[], \
-         $15::int[], $16::int[], $17::int[], $18::int[], $19::int[], $20::int[]) AS d",
+         $15::int[], $16::int[], $17::int[], $18::int[], $19::int[], $20::int[], $21::bool[]) AS d",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(version)
@@ -535,6 +537,7 @@ async fn insert_days(
     .bind(columns.refused)
     .bind(columns.absence)
     .bind(columns.requested)
+    .bind(columns.not_worked)
     .execute(&mut **tx)
     .await
     .map(|_| ())
