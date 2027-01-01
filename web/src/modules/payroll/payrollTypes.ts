@@ -401,3 +401,26 @@ export type TicketPolicy = Schemas['TicketPolicy'];
 export type TicketPolicyInput = Schemas['TicketPolicyInput'];
 export type TicketCostInput = Schemas['TicketCostInput'];
 export type TicketPayment = Schemas['TicketPayment'];
+
+/** The business trip policies of the company (T-0283). */
+export type TripPolicy = Schemas['TripPolicy'];
+export type TripPolicySummary = Schemas['TripPolicySummary'];
+export type TripPolicyList = Schemas['TripPolicyList'];
+export type TripPolicyInput = Schemas['TripPolicyInput'];
+export type TripPolicyUpdate = Schemas['TripPolicyUpdate'];
+export type TripDestinationInput = Schemas['TripDestinationInput'];
+export type TripStayBasis = Schemas['TripStayBasis'];
+export type TripCity = Schemas['TripCity'];
+export type TripCandidate = Schemas['TripCandidate'];
+export type TripCandidatePage = Schemas['TripCandidatePage'];
+export interface TripCandidateQuery {
+  policy_id?: string;
+  q?: string;
+  work_location_id?: string;
+  org_unit_id?: string;
+  grade_id?: string;
+  position_id?: string;
+  legal_entity_id?: string;
+  limit?: number;
+  cursor?: string;
+}

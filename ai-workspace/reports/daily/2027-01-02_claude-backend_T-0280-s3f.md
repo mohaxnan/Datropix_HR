@@ -15,6 +15,9 @@ Payment way per addition and per entry, eight ready additions, migration 0138. W
 ## Decisions Made
 No ADR. Small choices are in the card.
 
+## Test numbers
+In the card, part S3f.
+
 ## Conflicts or Warnings
 0136 and 0137 belong to other branches: the migration order test is red until they are merged. claude-db has not seen 0138. OUTSIDE_RUN and BOTH are saved only after the
 last api and worker of the release before are gone.

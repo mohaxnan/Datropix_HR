@@ -43,6 +43,7 @@ pub mod payroll_pay_items;
 pub mod payroll_payments;
 pub mod payroll_salary;
 pub mod payroll_ticket_policy;
+pub mod payroll_trip_policies;
 pub mod people;
 pub mod people_catalogues;
 pub mod people_chart;
@@ -640,6 +641,20 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll_ticket_policy::set_ticket_policy
         ))
         .routes(routes!(payroll_ticket_policy::set_ticket_cost))
+        .routes(routes!(
+            payroll_trip_policies::list_trip_policies,
+            payroll_trip_policies::create_trip_policy
+        ))
+        .routes(routes!(payroll_trip_policies::list_trip_policy_candidates))
+        .routes(routes!(
+            payroll_trip_policies::get_trip_policy,
+            payroll_trip_policies::replace_trip_policy,
+            payroll_trip_policies::delete_trip_policy
+        ))
+        .routes(routes!(
+            payroll_trip_policies::list_trip_cities,
+            payroll_trip_policies::create_trip_city
+        ))
         .routes(routes!(
             payroll_pay_items::get_pay_item_setting,
             payroll_pay_items::set_pay_item_setting

@@ -133,6 +133,7 @@ pub mod summary_pdf;
 pub mod ticket_policy;
 pub mod time_locks;
 pub mod trial;
+pub mod trip_policies;
 pub mod work_days;
 pub mod wps;
 

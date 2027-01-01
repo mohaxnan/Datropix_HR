@@ -12784,6 +12784,250 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/trip-policies:
+    get:
+      tags:
+        - payroll
+      operationId: listTripPolicies
+      responses:
+        "200":
+          description: "The business trip policies of the company with their destinations and the number of their employees; getTripPolicy has their names (T-0283). Stored only: nothing pays from them yet. Needs payroll.run.read."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripPolicyList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - payroll
+      operationId: createTripPolicy
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TripPolicyInput"
+        required: true
+      responses:
+        "201":
+          description: The new policy. An employee has one trip policy at most. 400 `name` REQUIRED, TOO_LONG, INVALID_VALUE; `destinations`, `employee_ids` TOO_MANY; `destinations[n].city_id` DUPLICATE, NOT_FOUND; `destinations[n].travel_days`, `.accommodation`, `.transport`, `.food` OUT_OF_RANGE; `employee_ids[n]` DUPLICATE, NOT_FOUND (no active employee of the company). 409 `name` NAME_TAKEN; `employee_ids[n]` IN_OTHER_POLICY (the candidates say which). Needs payroll.component.manage. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripPolicy"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/trip-policies/candidates:
+    get:
+      tags:
+        - payroll
+      operationId: listTripPolicyCandidates
+      parameters:
+        - name: policy_id
+          in: query
+          description: "The policy that is being changed: its own employees can be chosen, also those who left. Left out: a new policy."
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: q
+          in: query
+          description: Part of the name or the employee number, at most 100 characters.
+          required: false
+          schema:
+            type: string
+        - name: work_location_id
+          in: query
+          description: Needs people.employee.read.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: Exactly this unit, without the units below it.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: grade_id
+          in: query
+          description: Needs people.employee.read.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: position_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: Items per page (1-200, default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "Who can be chosen for a trip policy: the active employees by name, number and job title, and what the list can be filtered by. Whoever has another trip policy is listed with its name and cannot be chosen. 404 unknown `policy_id`; 400 `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). Needs payroll.component.manage; `work_location_id` and `grade_id` also need people.employee.read, and their options are null without it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripCandidatePage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/trip-policies/{policy_id}:
+    get:
+      tags:
+        - payroll
+      operationId: getTripPolicy
+      parameters:
+        - name: policy_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: One trip policy. 404 unknown policy. Needs payroll.run.read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripPolicy"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - payroll
+      operationId: replaceTripPolicy
+      parameters:
+        - name: policy_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TripPolicyUpdate"
+        required: true
+      responses:
+        "200":
+          description: The policy after the change; the whole policy is replaced, its destinations and employees included. Somebody who left the company and has the policy may stay in it. 404 unknown policy; 409 `expected_version` STALE_VERSION; else as createTripPolicy. Needs payroll.component.manage. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripPolicy"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - payroll
+      operationId: deleteTripPolicy
+      parameters:
+        - name: policy_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: expected_version
+          in: query
+          description: The `version` that was read.
+          required: true
+          schema:
+            type: integer
+            format: int32
+      responses:
+        "204":
+          description: Deleted. Its employees are free for another policy; the cities stay. 404 unknown policy; 409 `expected_version` STALE_VERSION. Needs payroll.component.manage. Audited.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/trip-cities:
+    get:
+      tags:
+        - payroll
+      operationId: listTripCities
+      responses:
+        "200":
+          description: The cities a trip policy can name, by name. Needs payroll.run.read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripCityList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - payroll
+      operationId: createTripCity
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TripCityInput"
+        required: true
+      responses:
+        "201":
+          description: The new city; it stays for every policy of the company. 400 `name` REQUIRED, TOO_LONG, INVALID_VALUE; 409 `name` NAME_TAKEN, in any spelling. Needs payroll.component.manage. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripCity"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/pay-items:
     get:
       tags:
@@ -40531,6 +40775,354 @@ components:
           format: int32
           description: The `version` of the policy the caller read.
       additionalProperties: false
+    TripStayBasis:
+      type: string
+      description: "How the days of stay of a trip are counted. PER_DAY: as many as the trip has. PER_NIGHT: one less."
+      enum:
+        - PER_DAY
+        - PER_NIGHT
+    TripCity:
+      type: object
+      description: A city a trip policy can name.
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    TripCityList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          description: By name.
+          items:
+            $ref: "#/components/schemas/TripCity"
+    TripCityInput:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          description: 1 to 100 characters; once per company, in any spelling.
+      additionalProperties: false
+    TripDestination:
+      type: object
+      description: What a policy pays for a trip to one city.
+      required:
+        - city_id
+        - city_name
+        - travel_days
+        - accommodation
+        - transport
+        - food
+        - total
+      properties:
+        city_id:
+          type: string
+          format: uuid
+        city_name:
+          type: string
+        travel_days:
+          type: integer
+          format: int32
+        accommodation:
+          $ref: "#/components/schemas/Money"
+        transport:
+          $ref: "#/components/schemas/Money"
+        food:
+          $ref: "#/components/schemas/Money"
+        total:
+          $ref: "#/components/schemas/Money"
+          description: The three amounts added; not multiplied by days.
+    TripPolicyEmployee:
+      type: object
+      description: An employee of a trip policy.
+      required:
+        - employee
+        - active
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        active:
+          type: boolean
+          description: "false: he left the company. He stays here until he is taken out."
+    TripPolicy:
+      type: object
+      description: "A business trip policy (T-0283). Stored only: nothing pays from it yet."
+      required:
+        - id
+        - name
+        - stay_basis
+        - version
+        - destinations
+        - employees
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        stay_basis:
+          $ref: "#/components/schemas/TripStayBasis"
+        version:
+          type: integer
+          format: int32
+          description: Of the policy with its destinations and employees; sent back as `expected_version`.
+        destinations:
+          type: array
+          description: In the order they were saved.
+          items:
+            $ref: "#/components/schemas/TripDestination"
+        employees:
+          type: array
+          description: By employee number.
+          items:
+            $ref: "#/components/schemas/TripPolicyEmployee"
+    TripPolicySummary:
+      type: object
+      description: "A trip policy in the list: how many employees it has, without their names (`GET` of the policy has them)."
+      required:
+        - id
+        - name
+        - stay_basis
+        - version
+        - destinations
+        - employee_count
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        stay_basis:
+          $ref: "#/components/schemas/TripStayBasis"
+        version:
+          type: integer
+          format: int32
+          description: Of the policy with its destinations and employees; sent back as `expected_version`.
+        destinations:
+          type: array
+          description: In the order they were saved.
+          items:
+            $ref: "#/components/schemas/TripDestination"
+        employee_count:
+          type: integer
+          format: int64
+    TripPolicyList:
+      type: object
+      required:
+        - items
+        - may_change
+      properties:
+        items:
+          type: array
+          description: Oldest first.
+          items:
+            $ref: "#/components/schemas/TripPolicySummary"
+        may_change:
+          type: boolean
+          description: The caller may add, change and delete them, and add cities.
+    TripDestinationInput:
+      type: object
+      required:
+        - city_id
+        - travel_days
+        - accommodation
+        - transport
+        - food
+      properties:
+        city_id:
+          type: string
+          format: uuid
+          description: A city of the company, once per policy.
+        travel_days:
+          type: integer
+          format: int32
+          description: 0 to 365.
+        accommodation:
+          $ref: "#/components/schemas/Money"
+          description: "Each amount: 0 to 10,000,000 SAR."
+        transport:
+          $ref: "#/components/schemas/Money"
+        food:
+          $ref: "#/components/schemas/Money"
+      additionalProperties: false
+    TripPolicyInput:
+      type: object
+      description: A whole trip policy, as it is to be from now on.
+      required:
+        - name
+        - stay_basis
+        - destinations
+        - employee_ids
+      properties:
+        name:
+          type: string
+          description: 1 to 100 characters; once per company, in any spelling.
+        stay_basis:
+          $ref: "#/components/schemas/TripStayBasis"
+        destinations:
+          type: array
+          description: At most 200; may be empty.
+          items:
+            $ref: "#/components/schemas/TripDestinationInput"
+        employee_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Everybody who has this policy, at most 10,000; may be empty. Nobody who has another trip policy.
+      additionalProperties: false
+    TripPolicyUpdate:
+      type: object
+      description: A whole trip policy in place of the one that was read.
+      required:
+        - name
+        - stay_basis
+        - destinations
+        - employee_ids
+        - expected_version
+      properties:
+        name:
+          type: string
+          description: 1 to 100 characters; once per company, in any spelling.
+        stay_basis:
+          $ref: "#/components/schemas/TripStayBasis"
+        destinations:
+          type: array
+          description: At most 200; may be empty. Whatever is not in the list is removed.
+          items:
+            $ref: "#/components/schemas/TripDestinationInput"
+        employee_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Everybody who has this policy, at most 10,000; may be empty. Nobody who has another trip policy.
+        expected_version:
+          type: integer
+          format: int32
+          description: The `version` the caller read.
+      additionalProperties: false
+    TripFilterOption:
+      type: object
+      description: Something the list can be filtered by.
+      required:
+        - id
+        - name_ar
+        - name_en
+      properties:
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+    TripCandidateOptions:
+      type: object
+      description: What the whole list, without any filter, can be filtered by; each only when somebody has it.
+      required:
+        - work_locations
+        - org_units
+        - grades
+        - positions
+        - legal_entities
+      properties:
+        work_locations:
+          type:
+            - array
+            - "null"
+          description: "Null = the caller may not filter by it: who works where is for readers with `people.employee.read`."
+          items:
+            $ref: "#/components/schemas/TripFilterOption"
+        org_units:
+          type: array
+          items:
+            $ref: "#/components/schemas/TripFilterOption"
+        grades:
+          type:
+            - array
+            - "null"
+          description: "Null = the caller may not filter by it: the grades are for readers with `people.employee.read`."
+          items:
+            $ref: "#/components/schemas/TripFilterOption"
+        positions:
+          type: array
+          items:
+            $ref: "#/components/schemas/TripFilterOption"
+        legal_entities:
+          type: array
+          items:
+            $ref: "#/components/schemas/TripFilterOption"
+    TripPolicyRef:
+      type: object
+      description: The name of a trip policy.
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    TripCandidate:
+      type: object
+      description: Somebody who can be chosen for a trip policy, or who has another one.
+      required:
+        - employee
+        - active
+        - job_title_ar
+        - job_title_en
+        - other_policy
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        active:
+          type: boolean
+          description: "false: he left, and is listed because the policy has him."
+        job_title_ar:
+          type:
+            - string
+            - "null"
+        job_title_en:
+          type:
+            - string
+            - "null"
+        other_policy:
+          oneOf:
+            - $ref: "#/components/schemas/TripPolicyRef"
+              description: Another trip policy has him, so he cannot be chosen (409 IN_OTHER_POLICY). Null = he can.
+            - type: "null"
+    TripCandidatePage:
+      type: object
+      required:
+        - total
+        - items
+        - options
+        - page
+      properties:
+        total:
+          type: integer
+          format: int64
+          description: How many match, on all pages.
+        items:
+          type: array
+          description: By employee number.
+          items:
+            $ref: "#/components/schemas/TripCandidate"
+        options:
+          $ref: "#/components/schemas/TripCandidateOptions"
+        page:
+          $ref: "#/components/schemas/PageInfo"
     PayItemKind:
       type: string
       description: |-

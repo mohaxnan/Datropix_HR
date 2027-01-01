@@ -96,6 +96,10 @@ contract block in `contracts/openapi.yaml`).
 - The history shows recurring allowances (`allowance:<code>`) only with `payroll.run.read` (q970-5).
 - Lock order: the employee row, then his contracts. The rows are written by `payroll::salary` only (it also knows the closed months).
 
+## Where the employees stand today (`placements`, T-0283)
+`placements::placements(tx, also)`: every active employee, and those of `also` who left, with legal entity, unit, work location, position and grade, for lists
+another module filters. No right is asked here: the caller has asked its own.
+
 ## Organization catalogues (T-0249, migration 0086)
 - `business_units` (names ar / en, optional code unique in the company, optional manager = an ACTIVE employee when set, on / off)
   and `grades` (names ar / en, optional code, `sort_order` 1–999 = the company's own ladder, ties allowed, on / off).

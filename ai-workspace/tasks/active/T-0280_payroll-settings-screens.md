@@ -495,6 +495,11 @@ So nobody is paid twice, and no report says that the run paid him. A run with on
 Small choices: a later change of the setting changes no entry and marks no run; another item or days on an entry whose way does not fit is refused, not changed in silence; days are always in
 the run (the run prices them); a repeat with the same key compares the way only when it was sent.
 
+Checks on 2027-01-02 (Mac), before the last merges (#1013 with main, #1014): payroll unit tests 272, loans 45, files 29; database suites `addition_ways_db` 6, `entry_import_db` 9,
+`corrections_db` 18, `entry_history_db` 5, `item_settings_db` 8, `pay_items_db` 13, `pay_items_migration_db` 2, `payroll_db` 83, `run_table_server_db` 7, `summary_db` 3; SQL scan 7;
+contract check, `cargo fmt` and clippy (payroll, loans, reports, discipline, files) clean. Left to CI: the other payroll suites, permission matrix, isolation, discipline, reports,
+restore drill, and q1014-10 with the state after the merges. No real server; the bank file was not run with an entry outside the run (it reads the net amount only).
+
 **Deploy note.** OUTSIDE_RUN and BOTH are saved only after the last api AND worker of the release before are gone: that one would pay such an entry with the salary.
 
 | Row | For | What |
