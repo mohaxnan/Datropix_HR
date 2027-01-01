@@ -13,6 +13,7 @@ import { usePick } from '@/modules/approvals/approvalsUi';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import type { ItemGroups } from '../amountParts';
 import { PayDetails, PayLines, PayNotice, PayWarnings } from '../EmployeePayPanel';
+import { BaseProblems } from '../formula/LineFormula';
 import { isOpenRun } from '../entryMonth';
 import { PAYROLL_PATHS } from '../paths';
 import { payrollApi } from '../payrollApi';
@@ -135,6 +136,7 @@ export function PersonDrawer({
         </>
       )}
       <PayWarnings payslip={payslip} open={isOpenRun(run)} />
+      <BaseProblems payslip={payslip} />
       <More key={person.id} onOpen={() => setOpenedFor(person.id)}>
         <Link href={PAYROLL_PATHS.payslip(run.id, person.id)} className="w-fit text-sm text-primary underline-offset-4 hover:underline max-md:py-3">
           {t('panel.payslip')}

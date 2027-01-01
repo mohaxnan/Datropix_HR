@@ -5290,6 +5290,19 @@
       "VALUE": "Value",
       "MULTIPLIER": "Multiplier",
       "RATE": "Rate of the hour"
+    },
+    "base": {
+      "title": "Formulas that give no amount for this employee",
+      "later": "This month has none of them, so the pay is not affected. But if his attendance changes later, it is not priced until the formula is corrected in “Pay components”.",
+      "reason": {
+        "DIVIDED_BY_ZERO": "The formula divides by zero.",
+        "BELOW_ZERO": "The result of the formula is below zero.",
+        "ROOT_BELOW_ZERO": "The formula takes the root of a number below zero.",
+        "TOO_LARGE": "A number in the formula is too large to be exact.",
+        "ABOVE_MAXIMUM": "The result of the formula is more than the maximum.",
+        "VALUE_MISSING": "A value the formula needs is not there for him.",
+        "USES_STOPPED_ITEM": "The formula uses an item that could not be worked out for him."
+      }
     }
   },
   "oldLine": {

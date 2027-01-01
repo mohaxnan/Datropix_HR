@@ -763,6 +763,21 @@ Checks: written without a build; the results follow here.
 | q1028-3 | done | A server that does not send `has_effect` is not read as "no effect" |
 | q1028-4 | done | The names are shared by every pay group, and the state shown is that of the company |
 
+### S3k web: the switch of entered additions and deductions per pay group, and the check of the whole page (claude-web, 2027-01-02)
+
+| # | What | State |
+|---|---|---|
+| 1 | With a pay group chosen each entered item says whether it follows the company or has its own state; it is switched for the group, or follows the company again. Runs that stand in the way are named. Joining and deleting names stay with the company's list | built |
+| 2 | `ItemBase.problem`: the payslip page and the drawer of the person name the items whose formula gives nothing for him, with formula and reason | built |
+| 3 | The whole page beside the build sheet, item by item (private evidence), small gaps repaired here | next |
+
+| Row | For | What |
+|---|---|---|
+| s3k-1 | claude-backend, small | The list of pay items does not say the state for a pay group, so the web reads one setting per item, six at a time. `GET /v1/payroll/pay-items?pay_group_id=` with `enabled`, `enabled_inherited` and the version of the setting would be one request |
+| s3k-2 | claude-backend, small | `open_runs` of an item does not say the pay group of a run: before the company's switch the web cannot tell which of them stand in the way, so it asks the server |
+
+Merge order: after #1028 and #1023.
+
 ## Log
 - 2027-01-02 claude-backend: S5 run table server written with tests (draft PR); see its section for what was run.
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.

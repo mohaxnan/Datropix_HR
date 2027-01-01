@@ -86,3 +86,31 @@ export function StoppedNote({ payslip, code }: { payslip: Pick<Payslip, 'facts'>
   const stop = payslip.facts.formula_stops?.find((one) => one.code === code);
   return stop ? <InlineMessage tone="warning">{pick(stop.text_ar, stop.text_en)}</InlineMessage> : null;
 }
+
+/**
+ * What a day or an hour of an item is priced from, where the formula gives nothing for this employee and the month has no such day:
+ * a later change of his attendance would not be priced (`ItemBase.problem`). With such a day it is a stop, and said there.
+ */
+export function BaseProblems({ payslip }: { payslip: Pick<Payslip, 'facts'> }) {
+  const { t, i18n } = usePayrollTranslation();
+  const language = currentLocale(i18n) === 'en' ? 'en' : 'ar';
+  const stopped = new Set(payslip.facts.formula_stops?.map(({ code }) => code));
+  const bases = Object.entries(payslip.facts.attendance?.rates?.bases ?? {}).filter(([code, { problem }]) => problem && !stopped.has(code));
+  if (bases.length === 0) return null;
+  return (
+    <section data-base-problems="" className="flex flex-col gap-2 text-sm print:hidden">
+      <h2 className="font-semibold">{t('formula.base.title')}</h2>
+      <ul className="flex list-disc flex-col gap-1.5 ps-5">
+        {bases.map(([code, { rule, problem }]) => (
+          <li key={code}>
+            <span className="font-medium">{t(`line.${code}`, { defaultValue: code })}</span>: {t(`formula.base.reason.${problem!}`, { defaultValue: '' })}
+            <span className="block text-xs wrap-anywhere text-muted-foreground">
+              {t('formula.label')}: {withNamesApart(rule.sentence[language], language)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-muted-foreground">{t('formula.base.later')}</p>
+    </section>
+  );
+}

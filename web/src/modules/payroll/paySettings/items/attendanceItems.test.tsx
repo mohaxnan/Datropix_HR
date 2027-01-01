@@ -78,7 +78,7 @@ describe('the list for the company and a pay group', () => {
     expect(row('LATE').getAllByText('التفعيل خاص بهذه المجموعة').length).toBeGreaterThan(0);
     expect(row('ABSENCE').queryByText('إعداد خاص بهذه المجموعة')).toBeNull();
     expect(address()).toBe(`${LIST}&group=${api.shops.id}`);
-    expect(screen.getByText('الأسماء هنا مشتركة بين كل مجموعات الرواتب، والحالة المعروضة هي حالة الشركة.')).toBeInTheDocument();
+    expect(await screen.findByText('القائمة واحدة لكل مجموعات الرواتب. التفعيل والإيقاف هنا لهذه المجموعة وحدها.')).toBeInTheDocument();
   });
 
   it('turns lateness off for the group alone and keeps its base', async () => {
@@ -207,7 +207,7 @@ describe('overtime, on the tab of the additions', () => {
     await user.selectOptions(await picker(), api.shops.id);
     await waitFor(() => expect(row('OVERTIME').getAllByText('إعداد خاص بهذه المجموعة').length).toBeGreaterThan(0));
     expect(address()).toBe(`${ADDITIONS}&group=${api.shops.id}`);
-    expect(screen.getByText('الأسماء هنا مشتركة بين كل مجموعات الرواتب، والحالة المعروضة هي حالة الشركة.')).toBeInTheDocument();
+    expect(await screen.findByText('القائمة واحدة لكل مجموعات الرواتب. التفعيل والإيقاف هنا لهذه المجموعة وحدها.')).toBeInTheDocument();
   });
 
   it('its form: the amount, the floor of the law, the policy; saved for the group', async () => {

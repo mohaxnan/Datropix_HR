@@ -13,7 +13,7 @@ import { usePdfLanguage } from '@/modules/me/meUi';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { OvertimeRow } from './OvertimeExplanation';
-import { LineFormulaRow, WarningDetail } from './formula/LineFormula';
+import { BaseProblems, LineFormulaRow, WarningDetail } from './formula/LineFormula';
 import { useRunOwner } from './payGroups/PayGroupUi';
 import { OutsideRunSection } from './OutsideRun';
 import { PAYROLL_PATHS } from './paths';
@@ -313,6 +313,8 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
             </ul>
           </section>
         ) : null}
+
+        <BaseProblems payslip={slip} />
 
         <footer className="border-t border-border pt-3 text-xs text-muted-foreground">{t('payslip.footer')}</footer>
       </article>
