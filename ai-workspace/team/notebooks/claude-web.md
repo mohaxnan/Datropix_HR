@@ -2284,3 +2284,8 @@
 - The audit drops keys with the same value on both sides: what names the row goes only in `after`.
 - Two cards over one record: each keeps the record its typing began on (`from`) and compares with it; the newest one only gives the version (q1005-1).
 - A delayed focus (`requestAnimationFrame`) in a test: wait one frame before typing on, also when the field already has the focus (q1005-2).
+
+## 2027-01-01 — T-0280 S4b: the cost of a run without loans (branch `task/T-0280-s4b-eos-rows`)
+- The cost view takes its parts from `costOf(summary).totals` (`costTotals`: without the loans) and its items from `costItems`; the net view takes the server's sums as they are. Never mix them.
+- `LoansApart` names both loan sums beside a cost (run page, report). The sign of the column "cost" is `columnRule.cost.*`.
+- A fresh worktree needs `npm run tokens` in `web/` before `vite --mode mock`, else every page is an error of `tokens.css`.
