@@ -198,6 +198,15 @@ async fn an_addition_outside_the_run_is_shown_and_counted_nowhere() {
         ("BONUS", 70_001, 2)
     );
     assert_eq!(sheet.outside_run_total.halalas(), 70_001);
+    assert_eq!(sheet.outside_run_left_out.halalas(), 0);
+    // Somebody has it, so it is not one of the items nobody has (q1017-2).
+    let nobody = |sheet: &RunColumns| -> Vec<String> {
+        let items = sheet.items_nobody_has.iter();
+        items.map(|item| item.code.clone()).collect()
+    };
+    assert!(nobody(&columns_without).contains(&"BONUS".to_owned()));
+    assert!(!nobody(&sheet).contains(&"BONUS".to_owned()));
+    assert!(nobody(&sheet).contains(&"ADD_READY_EID".to_owned()));
     let of_people: i64 = sheet.rows.iter().map(|row| row.outside_run.halalas()).sum();
     assert_eq!(of_people, 70_001);
     let summary = payroll::summary::summary(&w.module, &caller(&w.hr), run)
@@ -233,6 +242,58 @@ async fn an_addition_outside_the_run_is_shown_and_counted_nowhere() {
             .filter(|line| line.code == "BONUS")
             .count(),
         1
+    );
+    w.db.drop_database().await;
+}
+
+/// The run leaves somebody out, what he gets by hand outside it stays: it is in the sum, and told apart (q1017-3).
+#[tokio::test]
+async fn what_left_out_people_get_outside_the_run_is_told_apart() {
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let no_contract: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+         family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         VALUES ($1, 'E4', 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', '2020-01-01', $2) RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    set_ways(&w, "BONUS", None, Some(PaymentWay::OutsideRun), None)
+        .await
+        .unwrap();
+    let run = w.open(w.default_group().await, MONTH).await;
+    for (person, amount) in [(w.people[0], 50_000), (no_contract, 30_000)] {
+        add(&w, run, &bonus(person, amount, None)).await.unwrap();
+    }
+    w.calculate(run).await;
+    let sheet = columns(&w, run).await;
+    let out: Vec<(Uuid, i64)> = sheet
+        .rows
+        .iter()
+        .filter(|row| row.left_out.is_some())
+        .map(|row| (row.employee_id, row.outside_run.halalas()))
+        .collect();
+    assert_eq!(out, [(no_contract, 30_000)]);
+    assert_eq!(
+        (
+            sheet.outside_run_total.halalas(),
+            sheet.outside_run_left_out.halalas()
+        ),
+        (80_000, 30_000)
+    );
+    let summary = payroll::summary::summary(&w.module, &caller(&w.hr), run)
+        .await
+        .unwrap();
+    assert_eq!(
+        (summary.outside_run, summary.outside_run_left_out),
+        (
+            Some(sheet.outside_run_total),
+            Some(sheet.outside_run_left_out)
+        )
     );
     w.db.drop_database().await;
 }
@@ -644,6 +705,50 @@ async fn the_ready_additions_and_an_own_one_of_the_same_name() {
         ..typed
     };
     assert_eq!(add(&b, run, &typed).await.unwrap().code, own);
+
+    // Its item can have the name in English only (q1017-1): typed in English it is that item too, and no second one is offered.
+    let (arabic, english) = ("عيدية الموظفين", "Eid bonus");
+    let mut tx = b.db.app_user().begin_tenant(&b.tenant).await.unwrap();
+    let eid: String = sqlx::query_scalar(
+        "INSERT INTO payroll_entry_names (tenant_id, kind, name_ar, name_en, match_key, match_key_en) \
+         VALUES ($1, 'ADDITION', $2, $3, $4, $5) RETURNING code",
+    )
+    .bind(b.tenant.tenant_id.as_uuid())
+    .bind(arabic)
+    .bind(english)
+    .bind(payroll::entry_names::match_key(arabic))
+    .bind(payroll::entry_names::match_key(english))
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let theirs = additions(&b).await;
+    assert_eq!(theirs.len(), 13);
+    assert!(theirs.iter().any(|item| item.code == eid));
+    assert!(theirs.iter().all(|item| item.code != "ADD_READY_EID"));
+    let typed = RunEntryInput {
+        name_ar: Some("eid  BONUS".into()),
+        ..typed
+    };
+    assert_eq!(add(&b, run, &typed).await.unwrap().code, eid);
+    // The older listed types are found before such a name, as they always were.
+    let mut tx = b.db.app_user().begin_tenant(&b.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_entry_names (tenant_id, kind, name_ar, name_en, match_key, match_key_en) \
+         VALUES ($1, 'ADDITION', 'تكريم', 'Bonus', $2, $3)",
+    )
+    .bind(b.tenant.tenant_id.as_uuid())
+    .bind(payroll::entry_names::match_key("تكريم"))
+    .bind(payroll::entry_names::match_key("Bonus"))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let typed = RunEntryInput {
+        name_ar: Some("Bonus".into()),
+        ..typed
+    };
+    assert_eq!(add(&b, run, &typed).await.unwrap().code, "BONUS");
     b.db.drop_database().await;
     w.db.drop_database().await;
 }

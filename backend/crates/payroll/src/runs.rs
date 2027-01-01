@@ -1322,8 +1322,15 @@ fn one_problem(problem: FieldError) -> AppError {
 
 /// What a valid entry is; its amount fits its kind. The names of the company come before the listed types.
 async fn check_entry(tx: &mut TenantTx, input: &RunEntryInput) -> Result<EntryItem, AppError> {
-    let own = entry_names::has_own(tx, input.kind, input.name_ar.as_deref()).await?;
-    entry_problems(input, own).map_err(AppError::validation)
+    let name = input.name_ar.as_deref();
+    let own = entry_names::has_own(tx, input.kind, name).await?;
+    let by_english = if own || input.code.is_some() || input.days.is_some() {
+        None
+    } else {
+        entry_names::own_by_english(tx, input.kind, name).await?
+    };
+    let item = entry_problems(input, own || by_english.is_some()).map_err(AppError::validation)?;
+    Ok(by_english.map_or(item, EntryItem::Code))
 }
 
 /// [`check_entry`] with every problem as a list; the file of entries (T-0170) checks its rows with it. `own`: the company has
