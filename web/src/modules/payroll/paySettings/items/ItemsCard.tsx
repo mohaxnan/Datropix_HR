@@ -202,7 +202,13 @@ export function ItemsCard({ tasks, kind, section, add = false, children }: { tas
       ),
       // Of the contract it is changed there, but for how housing is worked out; joined for good, there is nothing left to do with it.
       actions:
-        isHousing(item) && mayChange ? button('edit', <PencilIcon aria-hidden="true" />) : contract || item.joined_into || !(mayChange || mayJoin(item)) ? undefined : (
+        isHousing(item) && mayChange ? (
+          <>
+            {button('edit', <PencilIcon aria-hidden="true" />)}
+            {/* In place of the switch, so that the pencils stand in one line. */}
+            <span aria-hidden="true" className="size-9 shrink-0 max-md:size-11" />
+          </>
+        ) : contract || item.joined_into || !(mayChange || mayJoin(item)) ? undefined : (
           <>
             {mayJoin(item) ? button('join', <MergeIcon aria-hidden="true" />) : null}
             {mayChange ? (

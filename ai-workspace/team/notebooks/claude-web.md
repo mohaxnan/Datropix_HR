@@ -2284,3 +2284,9 @@
 - The audit drops keys with the same value on both sides: what names the row goes only in `after`.
 - Two cards over one record: each keeps the record its typing began on (`from`) and compares with it; the newest one only gives the version (q1005-1).
 - A delayed focus (`requestAnimationFrame`) in a test: wait one frame before typing on, also when the field already has the focus (q1005-2).
+
+## 2027-01-01 — T-0280 S3b: housing by a formula (branch `task/T-0280-s3b-allowances-web`)
+- `isHousing` (`items/itemValue.ts`) is the one item of the contract that opens; BASIC and OTHER stay closed (409 CONTRACT_ITEM). Its setting is sent with `enabled: true`.
+- The list has no `open_runs` for items of the contract, so a text about months cannot be built from it.
+- `raised_to` stands on the formula of the line (`LineFormula`), so every place that shows the formula says it.
+- A sentence about what an amount counts for (insurance, end of service) depends on server slices that are still open: ask before writing it.

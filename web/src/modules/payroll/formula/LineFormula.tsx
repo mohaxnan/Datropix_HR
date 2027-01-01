@@ -31,7 +31,7 @@ export function LineFormula({ basis }: { basis: Basis }) {
   const sentence = withNamesApart(basis.sentence[language], language);
   return (
     <div className="rounded-input bg-muted px-3 py-2 text-xs text-muted-foreground" data-line-formula="">
-      <p className="font-medium text-foreground">{t('formula.line.title')}</p>
+      <p className="font-medium text-foreground">{t(basis.raised_to != null ? 'formula.label' : 'formula.line.title')}</p>
       <p className="mt-1 wrap-anywhere">{sentence}</p>
       {basis.values.length > 0 ? (
         <>
