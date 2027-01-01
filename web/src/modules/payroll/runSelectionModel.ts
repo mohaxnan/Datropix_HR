@@ -44,10 +44,12 @@ export function factNames(person: PayslipEmployee, fact: 'department' | 'busines
 }
 
 /** One of his numbers, masked as the server sends it; null = not recorded, or not read. */
-export function identityText(person: PayslipEmployee | undefined, fact: IdentityFact): string | null {
+export function identityText(person: PayslipEmployee | undefined, fact: IdentityFact, pick: (ar: string, en: string) => string): string | null {
   const identity = person?.identity;
+  // The bank as it was typed, else the one the server read from a Saudi IBAN; some have only an English name.
+  if (fact === 'bank') return identity ? identity.bank_name || pick(identity.bank_name_ar ?? '', identity.bank_name_en ?? '') || null : null;
   // Of a long account the stars that say nothing are left out.
-  return (fact === 'idNumber' ? identity?.id_number_masked : fact === 'bank' ? identity?.bank_name : identity?.account_masked?.slice(-8)) ?? null;
+  return (fact === 'idNumber' ? identity?.id_number_masked : identity?.account_masked?.slice(-8)) ?? null;
 }
 
 /** Why there is no number, as a key under `facts.none`. */
@@ -56,7 +58,9 @@ export function identityGap(person: PayslipEmployee | undefined, fact: IdentityF
   if (!person?.identity) return asked === 'read' ? 'notSent' : asked;
   if (fact === 'idNumber') return 'idNumber';
   if (person.salary_destination === 'CASH') return 'cash';
-  return fact === 'bank' && person.identity.account_masked ? 'bank' : 'account';
+  if (fact !== 'bank' || !person.identity.account_masked) return 'account';
+  // An IBAN says which bank it is of, unless its code is not known to us; of a payroll card nobody recorded one.
+  return person.salary_destination === 'BANK_ACCOUNT_KSA' ? 'bankUnknown' : 'bank';
 }
 
 /** How he is paid. The server counts cash as "no bank account"; where the salary goes tells the two apart. */
@@ -72,7 +76,7 @@ export function factText(
   date: (civil: string) => string = (civil) => civil,
 ): string | null {
   if (!person || fact === 'workDays' || fact === 'establishment') return null;
-  if (isIdentityFact(fact)) return identityText(person, fact);
+  if (isIdentityFact(fact)) return identityText(person, fact, pick);
   if (fact === 'code') return person.employee_code;
   if (fact === 'hireDate') return person.hire_date ? date(person.hire_date) : null;
   if (fact === 'employmentKind') return person.employment_kind ? t(`runSummary.kind.${person.employment_kind}`) : null;

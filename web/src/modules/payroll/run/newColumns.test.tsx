@@ -78,8 +78,8 @@ describe('the new columns', () => {
     expect(cellOf(slips[0]!, 'insurableWage')).toHaveTextContent(formatSar(insurance.insurable_wage!));
     expect(cellOf(slips[0]!, 'insuranceTotal')).toHaveTextContent(formatSar(insurance.employee_share + insurance.employer_share));
     expect(cellOf(slips[0]!, 'establishment')).toHaveTextContent(/شركة المثال للتجارةرقم الاشتراك: 900000001/);
-    // The bank of an account in the Kingdom is not recorded anywhere, and that is said.
-    expect(cellOf(slips[0]!, 'bank')).toHaveTextContent('— اسم البنك غير مسجل');
+    // Nobody typed it: the server reads it from the IBAN.
+    expect(cellOf(slips[0]!, 'bank')).toHaveTextContent(/^مصرف الراجحي$/);
     // Nothing of a whole number is on the page.
     expect(document.body.textContent).not.toContain(employeeOf(slips[0]!).iban!);
     for (const id of ['insurableWage', 'insuranceTotal'] as const) {
@@ -152,7 +152,7 @@ describe('the new columns', () => {
     show(HR, 'en');
     const page = await table();
     for (const name of ['Insurable wage', 'Total social insurance', 'Insurance establishment', 'Bank', 'Bank account']) expect(page.getByRole('columnheader', { name })).toBeInTheDocument();
-    await waitFor(() => expect(cellOf(slips[0]!, 'bank')).toHaveTextContent('— Bank name not recorded'));
+    await waitFor(() => expect(cellOf(slips[0]!, 'bank')).toHaveTextContent(/^Al Rajhi Bank$/));
     expect(cellOf(slips[0]!, 'establishment')).toHaveTextContent('Registration no. 900000001');
   });
 });
@@ -177,6 +177,33 @@ describe('what is not known', () => {
     expect(footOf('insurableWage')).toHaveTextContent('— غير محفوظ لبعضهم');
     expect(cellOf(slips[1]!, 'establishment')).toHaveTextContent(/^— لا تأمينات له$/);
     expect(cellOf(slips[2]!, 'establishment')).toHaveTextContent('900000001');
+  });
+
+  it('the bank: read from a Saudi IBAN, as typed for a foreign account, and why there is none', async () => {
+    const change = (all: Payslip[], db: PayrollDb) => {
+      const ibanOf = (n: number, code: string) => {
+        const person = db.people.employees.find(({ id }) => id === all[n]!.employee_id)!;
+        person.iban = `SA00${code}000000000000001234`;
+      };
+      ibanOf(0, '95');
+      ibanOf(1, '99');
+      setDetails(db.people, all[2]!.employee_id, { salary_destination: 'PAYROLL_CARD', payroll_card_number: '80800000000000001234' });
+      setDetails(db.people, all[3]!.employee_id, { salary_destination: 'FOREIGN_BANK_ACCOUNT', foreign_account: '12345678', foreign_bank_name: 'بنك تجريبي' });
+    };
+    const texts = { ar: ['— البنك غير معروف من رقم الآيبان', '— اسم البنك غير مسجل'], en: ['— Bank not known from the IBAN', '— Bank name not recorded'] };
+    for (const locale of ['ar', 'en'] as const) {
+      const { slips, show } = setup(change);
+      const { unmount } = show(HR, locale);
+      await table();
+      // Only its English name is confirmed.
+      await waitFor(() => expect(cellOf(slips[0]!, 'bank')).toHaveTextContent(/^Emirates NBD$/));
+      expect(cellOf(slips[1]!, 'bank')).toHaveTextContent(texts[locale][0]!);
+      // An unknown bank is no warning about the payment.
+      expect(cellOf(slips[1]!, 'account')).toHaveTextContent(/^\*+1234$/);
+      expect(cellOf(slips[2]!, 'bank')).toHaveTextContent(texts[locale][1]!);
+      expect(cellOf(slips[3]!, 'bank')).toHaveTextContent(/^بنك تجريبي$/);
+      unmount();
+    }
   });
 
   it('the total of the insurable wages is a dash when nobody shown is insured', async () => {
@@ -283,6 +310,7 @@ describe('the drawer of one person', () => {
     const drawer = await open(user, person.full_name_ar);
     expect(await drawer.findByText(`******${person.national_id!.slice(-4)}`)).toBeInTheDocument();
     expect(asked.at(-1)!.get('employee_id')).toBe(person.id);
+    expect(drawer.getByText('البنك').nextSibling).toHaveTextContent(/^مصرف الراجحي$/);
     const section = within(drawer.getByRole('region', { name: 'التأمينات' }));
     expect(section.getByText('الأجر الخاضع للتأمينات').nextSibling).toHaveTextContent(formatSar(slips[0]!.social_insurance!.insurable_wage!));
     expect(section.getByText('إجمالي التأمينات').nextSibling).toHaveTextContent(formatSar(slips[0]!.social_insurance!.total));

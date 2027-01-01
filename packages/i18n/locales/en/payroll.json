@@ -1635,6 +1635,7 @@
       "cash": "Paid in cash",
       "account": "No account on file",
       "bank": "Bank name not recorded",
+      "bankUnknown": "Bank not known from the IBAN",
       "businessUnit": "No unit",
       "registrationNo": "Registration no. not recorded",
       "insurableWage": "Not kept by an earlier calculation",

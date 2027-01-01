@@ -236,7 +236,7 @@ function EmployeeData({ runId, employeeId, facts, code, table, seen }: { runId: 
     ['kind', facts.employment_kind ? t(`person.kind.${facts.employment_kind}`) : null],
     ...(numbers
       ? IDENTITY_FACTS.map((fact): [string, ReactNode] => {
-          const text = identityText(numbers.person, fact);
+          const text = identityText(numbers.person, fact, pick);
           if (text === null) return [fact, <NoValue key={fact} why={t(`facts.none.${identityGap(numbers.person, fact, numbers.asked)}`)} />];
           return [fact, fact === 'bank' ? text : <bdi key={fact} dir="ltr">{text}</bdi>];
         })
