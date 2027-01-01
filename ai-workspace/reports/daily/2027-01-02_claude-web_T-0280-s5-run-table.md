@@ -2,7 +2,7 @@
 
 **Done:** W1, D2, W3, W5, W4 of the card: tab counts that follow search and filters, dashes for whoever is not paid, what each percentage is counted from, more column signs, marks on entered columns, search in the customise drawer, count on its button.
 
-**Checked:** on mock data only. New tests in `run/tableGaps.test.tsx`. Pictures in Arabic and English, wide and phone (not in the repo). No real server.
+**Checked:** full web suite 266 files, 4729 tests passed; tsc, lint, build, budget, private paths. On mock data only. New tests in `run/tableGaps.test.tsx`. Pictures in Arabic and English, wide and phone (not in the repo). No real server.
 
 **Not done:** the picture of a left-out row (the mock month has nobody left out; covered by tests).
 
