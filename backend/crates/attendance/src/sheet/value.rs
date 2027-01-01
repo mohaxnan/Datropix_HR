@@ -231,7 +231,7 @@ pub fn with_short(value: &SheetDayValue, short_minutes: i64) -> SheetDayValue {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use chrono::{NaiveDate, TimeZone, Utc};
     use tenancy::settings::{
         SheetAttendanceSource, SheetDifferenceRecovery, SheetOpenExceptionsRule,
@@ -239,7 +239,7 @@ mod tests {
 
     use super::*;
 
-    fn policy(rule: SheetDeductionRule, rounding: i64) -> SheetPolicy {
+    pub(in crate::sheet) fn policy(rule: SheetDeductionRule, rounding: i64) -> SheetPolicy {
         SheetPolicy {
             attendance_source: SheetAttendanceSource::ConfirmedSheet,
             late_deduction: rule,

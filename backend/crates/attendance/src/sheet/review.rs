@@ -166,7 +166,8 @@ impl JobHandler for ReviewDecisionHandler {
     fn run<'a>(&'a self, job: &'a JobContext) -> BoxFuture<'a, Result<(), JobFailure>> {
         Box::pin(async move {
             if apply(self.payroll_locks.as_ref(), job).await? == ReviewApplied::Ignored {
-                self.decisions.run(job).await?;
+                let calendar = self.decisions.calendar.as_ref();
+                crate::decision::apply_with((calendar, self.payroll_locks.as_ref()), job).await?;
             }
             Ok(())
         })

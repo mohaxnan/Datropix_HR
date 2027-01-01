@@ -29,6 +29,7 @@ import { createBalanceYearDb, createBalanceYearHandlers, yearEndLine } from './l
 import { createEntitlementDb, createEntitlementHandlers } from './leaveEntitlementHandlers';
 import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
 import { createLettersDb, createLettersHandlers } from './lettersHandlers';
+import { seedLoanEntities } from './loanEntityHandlers';
 import { seedLoanTypes } from './loanTypeHandlers';
 import { createLoansDb, createLoansHandlers, linkLoanPapers, loanGuard, seedConsents, seedRunLoans, seedRunPayouts } from './loansHandlers';
 import { createMeDb, createMeHandlers } from './meHandlers';
@@ -114,6 +115,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   // The run deducts the installments that are due (T-0279 S2).
   const runLoans = seedRunLoans(loans);
   seedLoanTypes(loans, runLoans.carried);
+  seedLoanEntities(loans);
   seedRunPayouts(loans);
   linkRunLoans(payroll, loans);
   const paidWith = seedPaidPayout(payroll, loans);

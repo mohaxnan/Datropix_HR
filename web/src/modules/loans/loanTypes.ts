@@ -24,6 +24,12 @@ export type LoanTypeRef = Schemas['LoanTypeRef'];
 export type LoanTypeList = Schemas['LoanTypeList'];
 export type LoanTypeInput = Schemas['LoanTypeInput'];
 export type LoanTypePatch = Schemas['LoanTypePatch'];
+/** What one legal entity has of its own (T-0280 S4c). */
+export type LoanPolicyEntity = Schemas['LoanPolicyEntity'];
+export type LoanPolicyEntityList = Schemas['LoanPolicyEntityList'];
+export type LoanScopePolicy = Schemas['LoanScopePolicy'];
+export type LoanEntityPolicyInput = Schemas['LoanEntityPolicyInput'];
+export type LoanTypeEntityInput = Schemas['LoanTypeEntityInput'];
 export type LoanPayoutWay = Schemas['LoanPayoutWay'];
 export type LoanPayoutWayInput = Schemas['LoanPayoutWayInput'];
 export type LoanStage = Schemas['LoanStage'];

@@ -63,6 +63,14 @@ export const DEFAULT_VIEW: TableView = { design: 'new', layout: 'grouped', colum
 /** What is added to the table in the look it has now. */
 export const extraOf = (view: Pick<TableView, 'design' | 'extra' | 'extraOld'>): readonly ExtraColumn[] => (view.design === 'old' ? view.extraOld : view.extra);
 
+/** How many choices of the reader differ from the standard table of the look he has; its order is no difference. */
+export function changedChoices(view: TableView): number {
+  const standard = view.design === 'old' ? DEFAULT_VIEW.extraOld : DEFAULT_VIEW.extra;
+  const differing = (now: readonly string[], then: readonly string[]) => now.filter((id) => !then.includes(id)).length + then.filter((id) => !now.includes(id)).length;
+  if (view.layout !== DEFAULT_VIEW.layout) return 1 + differing(view.columns, DEFAULT_VIEW.columns);
+  return differing(extraOf(view), standard) + view.hidden.length + Number(view.hideEmpty) + Number(view.dense);
+}
+
 /** The table shows an ID number or an account: only then are they read. */
 export const showsIdentity = (view: TableView): boolean => (view.layout === 'compact' ? view.columns : extraOf(view)).some(isIdentityFact);
 
@@ -101,8 +109,9 @@ export function withoutLostSort(view: TableView): TableView {
   return lost ? { ...view, sort: null } : view;
 }
 
-/** Equal rows keep their order; a row without a value stands last in both directions. */
-export function sorted<Row>(rows: readonly Row[], down: boolean, valueOf: (row: Row) => string | number | null, locale: string): Row[] {
+/** Equal rows keep their order; a row without a value stands last in both directions, and after it every row that is `last`, in the order they came. */
+export function sorted<Row>(rows: readonly Row[], down: boolean, valueOf: (row: Row) => string | number | null, locale: string, last?: (row: Row) => boolean): Row[] {
+  if (last) return [...sorted(rows.filter((row) => !last(row)), down, valueOf, locale), ...rows.filter(last)];
   const words = new Intl.Collator(locale, { numeric: true });
   return rows
     .map((row) => ({ row, value: valueOf(row) }))

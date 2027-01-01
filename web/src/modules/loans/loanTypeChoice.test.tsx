@@ -1,6 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { seedLoanEntities } from '@/mocks/loanEntityHandlers';
+import type { LoansDb } from '@/mocks/loansHandlers';
+import { MOCK_LEGAL_ENTITIES } from '@/mocks/peopleData';
 import { seedLoanTypes } from '@/mocks/loanTypeHandlers';
 import { renderScreen } from '@/test/fakeApi';
 import { LoanPage } from './LoanPage';
@@ -12,6 +15,7 @@ import { ALL, HR, mockApi } from './loans.testApi';
 
 beforeEach(() => window.history.replaceState(null, '', '/'));
 
+const [FIRST, SECOND] = MOCK_LEGAL_ENTITIES.map(({ id }) => id) as [string, string];
 const refuse = (status: number, details: Array<{ field: string; code: string }>) =>
   HttpResponse.json({ error: { code: status === 409 ? 'CONFLICT' : 'VALIDATION_FAILED', message: 'x', request_id: 'r', details } }, { status });
 
@@ -37,7 +41,11 @@ async function ask({ staff = false, extra = [], prepare }: { staff?: boolean; ex
 
 describe('the type of a request', () => {
   it.each([['his own', false], ['for an employee', true]])('offers only what can be asked for and says what it is: %s', async (_whose, staff) => {
-    const { names, form, type, user } = await ask({ staff });
+    const { names, form, people, type, user } = await ask({ staff });
+    if (staff) {
+      expect(type).toBeDisabled();
+      await user.selectOptions(await form.findByRole('combobox', { name: /^الموظف/ }), people.employees.find((one) => one.status === 'ACTIVE' && one.legal_entity_id === FIRST)!.id);
+    }
     await waitFor(() => expect(names()).toEqual(['سلفة', 'سلفة على الراتب', 'سلفة السيارة']));
     await user.selectOptions(type, 'سلفة السيارة');
     expect(form.getByText('لشراء سيارة، بعد موافقة المدير المالي.')).toBeInTheDocument();
@@ -50,6 +58,42 @@ describe('the type of a request', () => {
     await send();
     await waitFor(() => expect(sent.length).toBeGreaterThan(0));
     expect(sent[0]).toMatchObject({ kind: 'LOAN', loan_type_id: db.types[2]!.names.id });
+  });
+
+  /** The car loan is off in the second legal entity and the marriage loan is on only there. */
+  const inSecond = (db: LoansDb) => {
+    seedLoanEntities(db);
+    db.entities.types.set(`${db.types[3]!.names.id} ${SECOND}`, { stopped: false, payout: null, version: 1 });
+  };
+  const asking = () => {
+    const asked: string[] = [];
+    return { asked, spy: http.get('*/v1/loan-types', ({ request }) => void asked.push(new URL(request.url).search)) };
+  };
+
+  it('for an employee: those of his legal entity, read again when another one is chosen (q1019-3)', async () => {
+    const { asked, spy } = asking();
+    const { people, form, names, user } = await ask({ staff: true, extra: [spy], prepare: inSecond });
+    const of = (entity: string) => people.employees.find((one) => one.status === 'ACTIVE' && one.legal_entity_id === entity)!.id;
+    const [here, there] = [of(FIRST), of(SECOND)];
+    const employee = await form.findByRole('combobox', { name: /^الموظف/ });
+    await user.selectOptions(employee, there);
+    await waitFor(() => expect(names()).toEqual(['سلفة', 'سلفة على الراتب', 'سلفة الزواج']));
+    await user.selectOptions(employee, here);
+    await waitFor(() => expect(names()).toEqual(['سلفة', 'سلفة على الراتب', 'سلفة السيارة']));
+    expect(asked).toEqual(['', `?employee_id=${there}`, `?employee_id=${here}`]);
+  });
+
+  it('for himself: those of his own legal entity, also when he reads the loan settings (q1019-3)', async () => {
+    const { asked, spy } = asking();
+    const { db, names } = await ask({
+      extra: [spy],
+      prepare: (now) => {
+        inSecond(now);
+        now.people.employees.find(({ id }) => id === now.meEmployeeId)!.legal_entity_id = SECOND;
+      },
+    });
+    await waitFor(() => expect(names()).toEqual(['سلفة', 'سلفة على الراتب', 'سلفة الزواج']));
+    expect(asked).toEqual([`?employee_id=${db.meEmployeeId}`]);
   });
 
   it('an advance that the policy holds back is not offered', async () => {

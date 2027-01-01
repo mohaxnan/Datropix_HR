@@ -129,7 +129,7 @@ pub struct AttendanceRates {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub bases: BTreeMap<String, ItemBase>,
     /// ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or MISSING_PUNCH → taken or not, where payroll states it over the policy of the attendance sheet
-    /// (T-0280). Not sent when it states nothing.
+    /// (T-0280). Of a sheet that kept what his pay group stated, that. Not sent when it states nothing.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub switches: BTreeMap<String, bool>,
 }
@@ -235,6 +235,8 @@ pub(crate) struct Attended {
     not_priced: Vec<UnpricedAttendance>,
     sheets: Vec<PayslipSheet>,
     confirmed: Vec<ConfirmedDay>,
+    /// What is stated over the policy of his sheets; None: as for the whole run.
+    switches: Option<Switches>,
 }
 
 /// The minutes of all days, those of one day together counted up to the length of his day: the minutes
@@ -292,10 +294,9 @@ impl Attended {
         within_the_day(&self.deducted, weekly_hours, work_days_per_week)
     }
 
-    /// Counts the days of one sheet.
-    fn add(&mut self, sheet: &PaySheet, part: &PayDays) {
+    /// Counts the days of one sheet by `policy`: the sheet's with what is stated over it.
+    fn add(&mut self, sheet: &PaySheet, part: &PayDays, policy: &SheetPolicy) {
         self.left_out |= part.left_out;
-        let policy = &sheet.policy;
         let rule = late_rule_of(policy);
         // Two sheets of one month (he moved): the larger allowance counts once.
         self.late_rule.by_minute |= rule.by_minute;
@@ -429,12 +430,9 @@ pub(crate) async fn read(
         Reading::From(SheetAttendanceSource::None) => {}
         Reading::From(SheetAttendanceSource::ConfirmedSheet) => {
             let entity = run.legal_entity_id;
-            let mut sheets =
+            let sheets =
                 attendance::sheet::pay_month(&module.attendance, tx, entity, (from, to), people)
                     .await?;
-            for sheet in &mut sheets.sheets {
-                sheet.policy = month.switches.over(sheet.policy);
-            }
             let own = sheets.sheets.iter().find(|sheet| sheet.entity == entity);
             let last = own.map_or(yesterday, |sheet| sheet.last);
             let own_version = own.and_then(|sheet| sheet.version);
@@ -449,7 +447,7 @@ pub(crate) async fn read(
                 month.month_warnings.push(ATTENDANCE_NOT_CONFIRMED);
             }
             let silent = month.unrecorded && own_version.is_none();
-            month.people = from_sheets(&sheets, silent);
+            month.people = from_sheets(&sheets, silent, &month.switches);
         }
     }
     if let Reading::From(source) = reading {
@@ -563,8 +561,10 @@ async fn live(
     Ok(out)
 }
 
-/// The days of the sheets. `silent` = an open sheet of a month without any punch: no day counts.
-fn from_sheets(month: &PayMonth, silent: bool) -> HashMap<Uuid, Attended> {
+/// The days of the sheets. `silent` = an open sheet of a month without any punch: no day counts. `stated`: by payroll, now or
+/// for a run that was sent; a sheet that kept what his pay group stated counts by that.
+fn from_sheets(month: &PayMonth, silent: bool, stated: &Switches) -> HashMap<Uuid, Attended> {
+    let before_0140 = stated.before_0140();
     let sheets: HashMap<Uuid, &PaySheet> = month
         .sheets
         .iter()
@@ -584,8 +584,17 @@ fn from_sheets(month: &PayMonth, silent: bool) -> HashMap<Uuid, Attended> {
                     version_id: sheet.version.map(|version| version.id),
                     version_no: sheet.version.map(|version| version.number),
                 });
+                let own = match (&part.switches, sheet.version) {
+                    (Some(kept), _) => stated.with_kept(kept),
+                    (None, Some(_)) => before_0140.clone(),
+                    (None, None) => stated.clone(),
+                };
                 if !silent {
-                    found.add(sheet, part);
+                    found.add(sheet, part, &own.over(sheet.policy));
+                }
+                // Differences read it for a sheet that kept none, so such a sheet says it.
+                if found.switches.is_none() || part.switches.is_none() {
+                    found.switches = Some(own);
                 }
             }
             (*employee, found)
@@ -725,7 +734,7 @@ impl RunMonth {
                 overtime_day: month.overtime_day,
                 overtime_premium_bp: month.overtime_premium_bp,
                 bases: month.bases.clone(),
-                switches: self.switches.0.clone(),
+                switches: found.switches.as_ref().unwrap_or(&self.switches).0.clone(),
             }),
             differences: if month.is_some() { due } else { Vec::new() },
             waiting: Vec::new(),
@@ -1172,6 +1181,7 @@ pub(crate) fn repeats_check(payslips: &[Payslip]) -> Result<Option<String>, AppE
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use attendance::sheet::{PayVersion, SheetSwitches};
     use tenancy::settings::{SheetDifferenceRecovery, SheetOpenExceptionsRule};
 
     use super::*;
@@ -1213,13 +1223,23 @@ pub(crate) mod tests {
     }
 
     fn attended(rule: SheetDeductionRule, days: Vec<SheetDayValue>) -> Attended {
+        of_sheet(policy(rule), (None, None), &Switches::default(), days)
+    }
+
+    /// `kept` and the version of the sheet, then what payroll states.
+    fn of_sheet(
+        policy: SheetPolicy,
+        (kept, version): (Option<SheetSwitches>, Option<PayVersion>),
+        stated: &Switches,
+        days: Vec<SheetDayValue>,
+    ) -> Attended {
         let entity = Uuid::from_u128(1);
         let date = NaiveDate::from_ymd_opt(2026, 11, 8).unwrap();
         let month = PayMonth {
             sheets: vec![PaySheet {
                 entity,
-                version: None,
-                policy: policy(rule),
+                version,
+                policy,
                 last: date,
             }],
             people: HashMap::from([(
@@ -1228,10 +1248,13 @@ pub(crate) mod tests {
                     entity,
                     days: days.into_iter().map(|day| (date, day)).collect(),
                     left_out: false,
+                    switches: kept,
                 }],
             )]),
         };
-        from_sheets(&month, false).remove(&Uuid::nil()).unwrap()
+        from_sheets(&month, false, stated)
+            .remove(&Uuid::nil())
+            .unwrap()
     }
 
     #[test]
@@ -1272,6 +1295,44 @@ pub(crate) mod tests {
             assert_eq!(found.to_deduct(40, 5).1, minutes, "{rule:?}");
             assert_eq!(found.not_priced.len(), unpriced, "{rule:?}");
             assert_eq!((found.early_leave_minutes, found.short_minutes), (30, 60));
+        }
+    }
+
+    /// What the group stated at the confirmation stands, whatever it states now; a sheet from before 0140 takes no minutes the
+    /// company does not take.
+    #[test]
+    fn a_confirmed_sheet_counts_by_what_his_group_stated_then() {
+        let mut short = day(DayStatus::Present);
+        (short.late_minutes, short.short_minutes) = (40, 60);
+        let version = PayVersion {
+            id: Uuid::nil(),
+            number: 1,
+            confirmed_at: DateTime::<Utc>::UNIX_EPOCH,
+            confirmed_by: Uuid::nil(),
+            without_effect: false,
+        };
+        let on = |code: &str, on: bool| Switches(BTreeMap::from([(code.to_owned(), on)]));
+        let now = on(crate::calc::SHORT_HOURS, true);
+        let kept = SheetSwitches {
+            late: Some(false),
+            ..SheetSwitches::default()
+        };
+        for (kept, version, minutes, recorded) in [
+            (Some(kept), Some(version), (0, 0), on(LATE, false)),
+            (
+                Some(SheetSwitches::default()),
+                Some(version),
+                (40, 0),
+                Switches::default(),
+            ),
+            (None, Some(version), (40, 0), Switches::default()),
+            (None, None, (40, 60), now.clone()),
+        ] {
+            let policy = policy(SheetDeductionRule::Unset);
+            let found = of_sheet(policy, (kept, version), &now, vec![short.clone()]);
+            let (late, others) = found.to_deduct(40, 5);
+            assert_eq!((late, others.short), minutes);
+            assert_eq!(found.switches, Some(recorded));
         }
     }
 

@@ -55,7 +55,7 @@ function serverErrors(failure: ApiFailure): Errors {
 }
 
 /** The form of a new type (`type` = null) and of one that is there. */
-export function LoanTypeFormDialog({ type: opened, types, read, onClose, onSaved, onGone }: Omit<DialogProps, 'type'> & { type: LoanType | null; /** The types on the screen. */ types: readonly LoanType[] }) {
+export function LoanTypeFormDialog({ type: opened, types, perEntity = false, read, onClose, onSaved, onGone }: Omit<DialogProps, 'type'> & { type: LoanType | null; /** The types on the screen. */ types: readonly LoanType[]; perEntity?: boolean }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const nameOf = useItemName();
@@ -159,6 +159,7 @@ export function LoanTypeFormDialog({ type: opened, types, read, onClose, onSaved
       </Field>
       <PayoutCard values={values} error={error('payout')} onChange={(next) => change(next, 'payout')} />
       <p className="text-sm text-muted-foreground">{t(type ? 'paySettings.loans.types.renameEffect' : 'paySettings.loans.types.next')}</p>
+      {type && perEntity ? <p className="text-sm text-muted-foreground">{t('paySettings.loans.entity.types.companyKeeps')}</p> : null}
     </FormDialog>
   );
 }
@@ -171,13 +172,14 @@ export function LoanTypeSwitchDialog({
   type: opened,
   stop,
   types,
+  perEntity,
   settings,
   onSettings,
   read,
   onClose,
   onSaved,
   onGone,
-}: DialogProps & { stop: boolean; types: readonly LoanType[]; settings: readonly SettingView[]; onSettings: (settings: SettingView[]) => void }) {
+}: DialogProps & { stop: boolean; types: readonly LoanType[]; /** A legal entity may have its own setting for the type. */ perEntity: boolean; settings: readonly SettingView[]; onSettings: (settings: SettingView[]) => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const nameOf = useItemName();
@@ -251,6 +253,7 @@ export function LoanTypeSwitchDialog({
   const effects = [
     t(stop ? 'paySettings.loans.turnOff' : 'paySettings.loans.turnOn'),
     ...(heldBack ? [t('paySettings.loans.types.policyToo')] : []),
+    ...(perEntity ? [t('paySettings.loans.entity.types.companyKeeps')] : []),
     t('paySettings.loans.keeps'),
     ...(alsoOn.length > 0 ? [t('paySettings.loans.types.alsoOn', { names: alsoOn.map(nameOf).join(t('paySettings.items.form.and')) })] : []),
     ...(stop ? [t('paySettings.items.switch.again')] : []),
@@ -266,7 +269,7 @@ export function LoanTypeSwitchDialog({
       onSubmit={submit}
       submitLabel={t(stop ? 'paySettings.items.turn.offAction' : 'paySettings.items.turn.onAction')}
     >
-      {stop && !others.some(({ offered }) => offered) ? <InlineMessage tone="warning">{t('paySettings.loans.types.lastOne')}</InlineMessage> : null}
+      {stop && !others.some(({ offered }) => offered) ? <InlineMessage tone="warning">{t(perEntity ? 'paySettings.loans.entity.types.companyLast' : 'paySettings.loans.types.lastOne')}</InlineMessage> : null}
       <ul className="flex list-disc flex-col gap-1.5 ps-5 text-sm">
         {effects.map((effect) => (
           <li key={effect}>{effect}</li>

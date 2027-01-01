@@ -1,22 +1,30 @@
 import { CheckIcon, UserPlusIcon } from 'lucide-react';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
-import { Link, navigate } from '@/app/router';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, DeniedState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
+import { InlineMessage, focusRingClasses } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { type ClientResult, useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { useGroupForm } from '../payGroups/groupForm';
+import { ChoiceRow, SwitchRow } from '../payGroups/GroupSettingsCards';
+import { type AttendanceSource, type GroupSettings, PAY_DAYS } from '../payGroups/groupSettingsModel';
+import { GroupTeam } from '../payGroups/GroupTeam';
+import { payGroupsApi } from '../payGroups/payGroupsApi';
 import type { PayGroup } from '../payGroups/payGroupsModel';
 import { useGroupName, usePayGroups } from '../payGroups/PayGroupUi';
 import { PeoplePicker } from '../payGroups/PeoplePicker';
 import { PAYROLL_PATHS } from '../paths';
 import { useLegalEntities } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { type FirstChoices, saveFirstChoices, sourceOf } from './firstChoices';
 
 const FORM_ID = 'new-pay-group';
 
-/** `/payroll/runs/new-group`: the group itself, then its people. The group exists from the end of the first step. */
+/** `/payroll/runs/new-group`: the group itself, its people, then who works on its runs. The group exists from the end of the first step. */
 export function CreateGroupPage() {
   const { t } = usePayrollTranslation();
   const mayManage = usePermissions().can(PERMISSION.payrollRunManage);
@@ -32,27 +40,49 @@ function Steps() {
 
 function StepsForm({ entities }: { entities: ReturnType<typeof useLegalEntities> }) {
   const { t } = usePayrollTranslation();
+  const client = useApiClient();
+  const { can } = usePermissions();
+  const mayChoose = can(PERMISSION.payrollComponentManage);
+  const withTeam = can(PERMISSION.approvalsTypeManage) || can(PERMISSION.roleAssign);
   const [group, setGroup] = useState<PayGroup | null>(null);
+  const [step, setStep] = useState<'info' | 'people' | 'team'>('info');
+  const before = usePayGroups();
+  const company = useCompanySource(mayChoose ? before.groups[0]?.id : undefined);
+  const [choices, setChoices] = useState<FirstChoices>({ payDay: null, attendance: null });
+  const [finishing, setFinishing] = useState(false);
+  /** The group is there; what was chosen with it perhaps not. */
+  const [choicesLost, setChoicesLost] = useState(false);
   const [tried, setTried] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const form = useGroupForm({
     entities: entities.list.map(({ id }) => ({ id, name: entities.name(id) })),
     defaultEntity: '',
-    onSaved: setGroup,
+    known: before.load.state.status === 'ready' ? before.groups : null,
+    onSaved: (after) => void made(after),
   });
+
+  async function made(after: PayGroup) {
+    setFinishing(true);
+    const wanted = { pay_day: choices.payDay, attendance_source: sourceOf(choices.attendance, company) };
+    if (wanted.pay_day !== null || wanted.attendance_source !== null) setChoicesLost(!(await saveFirstChoices(client, after.id, wanted)));
+    setFinishing(false);
+    setGroup(after);
+    setStep('people');
+  }
+  const busy = form.saving || finishing;
 
   // A refused form takes the reader to what is missing; the next step starts at its heading.
   useEffect(() => {
     if (tried > 0) formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, [tried]);
   useEffect(() => {
-    if (group) headingRef.current?.focus();
-  }, [group]);
+    if (step !== 'info') headingRef.current?.focus();
+  }, [step]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!form.saving && (await form.submit())) setTried((before) => before + 1);
+    if (!busy && (await form.submit())) setTried((before) => before + 1);
   }
 
   return (
@@ -62,12 +92,19 @@ function StepsForm({ entities }: { entities: ReturnType<typeof useLegalEntities>
         title={t('landing.create.title')}
         actions={
           group ? (
-            <Button type="button" className="max-md:h-11" onClick={() => navigate(PAYROLL_PATHS.groupRuns(group.id))}>
-              {t('landing.create.done')}
-            </Button>
+            step === 'people' && withTeam ? (
+              <Button type="button" className="max-md:h-11" onClick={() => setStep('team')}>
+                {t('landing.create.next')}
+              </Button>
+            ) : (
+              // A link, so that the last step can ask before something unsaved is left.
+              <Button asChild className="max-md:h-11">
+                <Link href={PAYROLL_PATHS.groupRuns(group.id)}>{t('landing.create.done')}</Link>
+              </Button>
+            )
           ) : (
             <>
-              <Button type="submit" form={FORM_ID} className="max-md:h-11" aria-disabled={form.saving || undefined} aria-busy={form.saving || undefined}>
+              <Button type="submit" form={FORM_ID} className="max-md:h-11" aria-disabled={busy || undefined} aria-busy={busy || undefined}>
                 {t('landing.create.next')}
               </Button>
               <Button asChild variant="outline" className="max-md:h-11">
@@ -77,19 +114,74 @@ function StepsForm({ entities }: { entities: ReturnType<typeof useLegalEntities>
           )
         }
       />
-      <Stepper names={[t('landing.create.info'), t('landing.create.people')]} current={group ? 1 : 0} />
-      <div className="mx-auto max-w-120">
-        {group ? (
+      <Stepper
+        names={[t('landing.create.info'), t('landing.create.people'), ...(withTeam ? [t('landing.create.team')] : [])]}
+        current={step === 'info' ? 0 : step === 'people' ? 1 : 2}
+      />
+      <div className={cn('mx-auto flex flex-col gap-4', step === 'team' ? 'max-w-160' : 'max-w-120')}>
+        {group && choicesLost ? (
+          <InlineMessage tone="warning" role="alert">
+            {t('landing.create.choicesLost')}{' '}
+            <Link href={PAYROLL_PATHS.payGroup(group.id, 'data')} className={cn('rounded-input underline underline-offset-4 hover:no-underline', focusRingClasses)}>
+              {t('landing.create.choicesLink')}
+            </Link>
+            .
+          </InlineMessage>
+        ) : null}
+        {group && step === 'team' ? (
+          <>
+            <StepHead title={t('landing.create.teamTitle')} text={t('landing.create.teamText')} headingRef={headingRef} />
+            <GroupTeam groupId={group.id} />
+          </>
+        ) : group ? (
           <PeopleStep group={group} entity={entities.name(group.legal_entity_id)} headingRef={headingRef} />
         ) : (
           <form id={FORM_ID} ref={formRef} noValidate onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
             <StepHead title={t('landing.create.infoTitle')} text={t('landing.create.infoText')} />
             {form.failure ? <SaveFailureMessage failure={form.failure} /> : null}
             {form.fields}
+            {mayChoose ? <Choices value={choices} company={company} disabled={busy} onChange={setChoices} /> : null}
           </form>
         )}
       </div>
     </>
+  );
+}
+
+const NOTHING: ClientResult<GroupSettings | null> = { data: null, response: new Response() };
+
+/** What a group without a choice of its own takes from attendance, read from a group there is; null = not known. */
+function useCompanySource(groupId: string | undefined): AttendanceSource | null {
+  const client = useApiClient();
+  const { state } = useApiLoad<GroupSettings | null>(() => (groupId ? payGroupsApi.settings(client, groupId) : Promise.resolve(NOTHING)), [client, groupId]);
+  return state.status === 'ready' ? (state.data?.company_attendance_source ?? null) : null;
+}
+
+/** What the group may choose from the start; the rest is on the page of its settings. */
+function Choices({ value, company, disabled, onChange }: { value: FirstChoices; company: AttendanceSource | null; disabled: boolean; onChange: (next: FirstChoices) => void }) {
+  const { t } = usePayrollTranslation();
+  const id = useId();
+  return (
+    <section aria-labelledby={id} className="mt-3 flex flex-col gap-3 border-t border-border pt-5">
+      <div>
+        <h3 id={id} className="font-semibold">
+          {t('landing.create.choices')}
+        </h3>
+        <p className="text-sm text-muted-foreground">{t('landing.create.choicesText')}</p>
+      </div>
+      <ChoiceRow label={t('paySettings.payDay.name')} value={value.payDay === null ? '' : String(value.payDay)} disabled={disabled} onChange={(day) => onChange({ ...value, payDay: day ? Number(day) : null })}>
+        <option value="">{t('paySettings.payDay.none')}</option>
+        {PAY_DAYS.map((day) => (
+          <option key={day} value={day}>
+            {t('paySettings.payDay.monthly', { n: day })}
+          </option>
+        ))}
+      </ChoiceRow>
+      <p className="text-sm text-muted-foreground">{t('paySettings.payDay.about')}</p>
+      {company ? (
+        <SwitchRow label={t('paySettings.sheet.include')} hint={t('paySettings.sheet.includeHint')} checked={value.attendance ?? company !== 'NONE'} disabled={disabled} onChange={(attendance) => onChange({ ...value, attendance })} />
+      ) : null}
+    </section>
   );
 }
 

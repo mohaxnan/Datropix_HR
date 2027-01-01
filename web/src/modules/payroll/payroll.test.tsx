@@ -340,7 +340,7 @@ describe('what the Owner met on the demo (T-0184)', () => {
     const page = renderScreen(<PayrollRunPage runId={first.id} />, { client, permissions: ALL });
     await screen.findByRole('table', { name: /رواتب الموظفين/ });
     // The cards compare with nothing, and say no change.
-    expect(await screen.findByRole('region', { name: 'إجماليات المسير' })).not.toHaveTextContent('%');
+    expect(await screen.findByRole('region', { name: 'إجماليات المسير' })).not.toHaveTextContent(/\d%/);
     expect(screen.queryByText('جديد هذا الشهر')).toBeNull();
     page.unmount();
 

@@ -4,7 +4,7 @@ import { sarInputValue } from '../../payrollModel';
 
 /** The company's rules for loans (contract group `LOANS`), in the order of the form. The limits are those of the server. */
 export const LOAN_FIELDS = [
-  { key: 'loans.max_wage_multiple', kind: 'select', min: 0, max: 24 },
+  { key: 'loans.max_wage_multiple', kind: 'select', min: 0, max: 25 },
   { key: 'loans.wage_basis', kind: 'choice' },
   { key: 'loans.one_active', kind: 'flag' },
   { key: 'loans.min_amount', kind: 'money', min: 100, max: 1_000_000_000 },

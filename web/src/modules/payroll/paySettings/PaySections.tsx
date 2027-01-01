@@ -6,6 +6,7 @@ import { SettingsSectionPage } from '@/modules/settings/SettingsSectionPage';
 import { EosRulesPage, GosiRatesPage } from '@/modules/settings/SettingsViewPages';
 import { type SectionDef, sectionDef } from '@/modules/settings/settingsSections';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { ExemptTab } from './exempt/ExemptTab';
 import { ExpensesTab } from './expenses/ExpensesTab';
 import { AllowancesTab } from './items/AllowancesTab';
 import { AttendanceAdditions } from './items/AttendanceItems';
@@ -102,14 +103,25 @@ function AttendanceRulesLink() {
   );
 }
 
-/** `/admin/settings/payroll` — the payroll settings of the company: how an hour is counted, and what paying out needs. */
+/**
+ * `/admin/settings/payroll` — what attendance does to pay: how an hour is counted (with what paying out needs), and in the
+ * second tab who is exempt. `?focus=` names a setting of the first one.
+ */
 export function AttendancePoliciesPage({ def }: { def: SectionDef }) {
   const { t } = usePayrollTranslation();
+  const { can } = usePermissions();
+  const query = new URLSearchParams(useLocationSearch());
+  const mayHours = def.readCodes.some(can);
+  const mayExempt = can(PERMISSION.timeAttendanceRead);
+  const tab = mayExempt && (!mayHours || (query.get('tab') === 'exempt' && !query.has('focus'))) ? 'exempt' : 'hours';
+  const tabs = mayHours && mayExempt ? (['hours', 'exempt'] as const).map((key) => ({ key, label: t(`paySettings.policies.tab.${key}`), href: `${def.href}?tab=${key}` })) : [];
+  const title = t('paySettings.menu.attendancePolicies');
+  if (tab === 'exempt') return <ExemptTab head={<SettingsHead title={title} tabs={tabs} tab={tab} />} />;
   return (
     <SettingsSectionPage
       def={def}
       frame={{
-        head: (actions) => <SettingsHead title={t('paySettings.menu.attendancePolicies')} actions={actions} />,
+        head: (actions) => <SettingsHead title={title} actions={actions} tabs={tabs} tab={tab} />,
         parts: [
           { title: t('paySettings.policies.hours'), about: t('paySettings.policies.hoursAbout'), keys: ['payroll.overtime_day_hours'] },
           { title: t('paySettings.policies.paying'), about: t('paySettings.policies.payingAbout'), keys: ['payroll.receipt_reminder_days', 'payroll.cash_exemption_reference', 'payroll.cash_exemption_date'] },
