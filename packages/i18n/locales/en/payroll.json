@@ -291,8 +291,8 @@
     "CORRECTION_ADDED": "Correction of an earlier payslip",
     "CORRECTION_DEDUCTED": "Taken back: correction of an earlier payslip",
     "SALARY_HELD": "Held by court order",
-    "BASIC": "Basic salary",
-    "HOUSING": "Housing allowance",
+    "BASIC": "Basic Salary",
+    "HOUSING": "Housing",
     "OTHER": "Other allowances",
     "OVERTIME": "Overtime",
     "ABSENCE": "Absence",
@@ -305,7 +305,7 @@
     "GOSI_EMPLOYER": "GOSI (employer share)",
     "ADDITION": "Addition",
     "DEDUCTION": "Deduction",
-    "TRANSPORT": "Transport allowance",
+    "TRANSPORT": "Transportation",
     "LOAN_INSTALLMENT": "Loan installment",
     "SALARY_ADVANCE": "Salary advance",
     "ADVANCE_RECOVERY": "Salary advance recovery",
@@ -353,7 +353,9 @@
     "added": "The allowance was added.",
     "removed": "The allowance was deleted.",
     "error": {
-      "toBeforeFrom": "The end date is before the start date."
+      "toBeforeFrom": "The end date is before the start date.",
+      "off": "“{{name}}” is off for your company, so it cannot be added for an employee until it is switched on.",
+      "offLink": "Open the allowances in “Pay components” to switch it on"
     }
   },
   "payslip": {
@@ -4262,8 +4264,8 @@
       "about": {
         "FIXED": "A permanent part of the wage protection system. The insurance wage is the basic salary with the housing allowance only.",
         "REMAINING": "By role or policy. They are part of the wage protection system and not of social insurance.",
-        "ADDITION": "Amounts written in the run for one employee or more, such as a bonus or a commission.",
-        "DEDUCTION": "Amounts written in the run for one employee or more, such as a bill or a traffic fine."
+        "ADDITION": "Based on performance, sales or special occasions.",
+        "DEDUCTION": "Individual or custom deductions, entered by hand."
       },
       "col": {
         "name": "Name",
@@ -4284,8 +4286,8 @@
       "editSetting": "Change the setting of “{{name}}”",
       "openPeople": "Open employees",
       "fromAttendance": "Based on attendance",
-      "fromAttendanceAdds": "What attendance adds to the wage.",
-      "fromAttendanceTakes": "What attendance, leave and violations take from the wage.",
+      "fromAttendanceAdds": "Linked to the attendance of the employee or the hours worked.",
+      "fromAttendanceTakes": "Automatic deductions, by attendance.",
       "missingPunch": "Missing punch",
       "basis": {
         "OVERTIME": "Hourly wage plus a share of the basic hourly wage: from the employee's overtime policy, 50% at least",
@@ -4374,8 +4376,8 @@
       "form": {
         "add": {
           "ALLOWANCE": "Add new allowance",
-          "ADDITION": "Add a variable addition",
-          "DEDUCTION": "Add a variable deduction"
+          "ADDITION": "Variable additions",
+          "DEDUCTION": "Deductions"
         },
         "edit": "Edit “{{name}}”",
         "save": "Save",
@@ -4392,7 +4394,7 @@
         "descriptionLong": "The description is too long. Write 500 characters at most.",
         "basisMissing": "Choose what allows this deduction. The Labor Law allows no deduction from a wage without a basis.",
         "readyName": "This is a ready name for every company, so it is not changed. You can change its description.",
-        "contractName": "This item belongs to the contract of the employee, so its name is not changed here and it is not turned off.",
+        "contractName": "This item belongs to the contract of the employee, so its name is not changed here and it is not turned off. You can change its description.",
         "takenOff": "The other item with this name is not active. If you mean that one, turn it on in the list.",
         "takenJoined": "This name was joined into another one before, so it is not used again.",
         "renameEffect": "A new name changes no amount. It shows in runs that are not sent yet; a calculated one has to be calculated again. Runs that were sent or locked, and their payslips, keep the old name.",
@@ -4402,23 +4404,57 @@
           "DEDUCTION": "Adding it deducts from nobody. The name is offered when you add a deduction in a run."
         },
         "differs": "“{{name}}” is in the list now, but not as you wrote it here: {{fields}}. Press “Save” to save what you wrote.",
-        "details": "Allowance details",
-        "sendAllowance": "Submit",
-        "saveAllowance": "Save changes",
-        "exampleAr": "مثال: الزي أو الإنترنت",
-        "exampleEn": "e.g. Uniform, Internet",
         "nameAr": "Name (Arabic)",
         "nameEn": "Name (English)",
-        "editAllowance": "Edit allowance",
         "editNamed": "Edit {{name}}",
-        "back": "Back to the allowances",
         "cancel": "Cancel",
         "saving": "Saving…",
-        "leave": "If you leave now, what you changed in this allowance is lost.",
-        "notHere": "There is no allowance at this address that can be changed. It may have been deleted or joined into another one.",
         "summary": "Check the marked fields before saving.",
-        "stillSaving": "Wait until the save is done. Then the list of allowances opens; if it fails, what you typed is still here.",
-        "addAgain": "What you typed is still here: press “Submit” to add it again."
+        "addAgain": "What you typed is still here: press “Submit” to add it again.",
+        "details": {
+          "ALLOWANCE": "Allowance details",
+          "ADDITION": "Variable addition details",
+          "DEDUCTION": "Deduction details"
+        },
+        "editOne": {
+          "ALLOWANCE": "Edit allowance",
+          "ADDITION": "Edit variable addition",
+          "DEDUCTION": "Edit deduction"
+        },
+        "back": {
+          "ALLOWANCE": "Back to the allowances",
+          "ADDITION": "Back to variable pay",
+          "DEDUCTION": "Back to the deductions"
+        },
+        "leave": {
+          "ALLOWANCE": "If you leave now, what you changed in this allowance is lost.",
+          "ADDITION": "If you leave now, what you changed in this addition is lost.",
+          "DEDUCTION": "If you leave now, what you changed in this deduction is lost."
+        },
+        "notHere": {
+          "ALLOWANCE": "There is no allowance at this address that can be changed. It may have been deleted or joined into another one.",
+          "ADDITION": "There is no addition at this address that can be changed. It may have been deleted or joined into another one.",
+          "DEDUCTION": "There is no deduction at this address that can be changed. It may have been deleted or joined into another one."
+        },
+        "stillSaving": {
+          "ALLOWANCE": "Wait until the save is done. Then the list of allowances opens; if it fails, what you typed is still here.",
+          "ADDITION": "Wait until the save is done. Then the list opens; if it fails, what you typed is still here.",
+          "DEDUCTION": "Wait until the save is done. Then the list opens; if it fails, what you typed is still here."
+        },
+        "exampleAr": {
+          "ALLOWANCE": "مثال: الزي أو الإنترنت",
+          "ADDITION": "Enter the name in Arabic",
+          "DEDUCTION": "Asset damage"
+        },
+        "exampleEn": {
+          "ALLOWANCE": "e.g. Uniform, Internet",
+          "ADDITION": "Enter the name in English",
+          "DEDUCTION": "Asset damage"
+        },
+        "send": "Submit",
+        "saveChanges": "Save changes",
+        "differsForm": "“{{name}}” is in the list now, but not as you wrote it here: {{fields}}. Press “Save changes” to save what you wrote.",
+        "descriptionReady": "Left empty, our ready description is shown: {{text}}"
       },
       "switch": {
         "offAllowance": "It is no longer offered, and not accepted for one more employee.",
@@ -4508,8 +4544,11 @@
         "notSaved": "The way of working out is not saved so far. Try again.",
         "unknown": "No answer came from the server, so we do not know whether the way of working out was saved. Try again: saving twice does no harm.",
         "companySaved": "This is what is saved for the company now. What you changed for the whole company is not saved yet.",
-        "writeOwn": "Remove it and write another"
-      }
+        "writeOwn": "Remove it and write another",
+        "descriptionSaved": "The description of “{{name}}” was saved."
+      },
+      "useLocked": "Use “{{name}}”, cannot be turned off",
+      "openPolicy": "Overtime policy"
     },
     "loans": {
       "policy": "General loan policy",
@@ -4927,5 +4966,10 @@
       "CIRCLE": "The pay items use each other in a circle, so they cannot be worked out."
     },
     "circleInGroup": "In the pay group “{{group}}” the formulas use each other in a circle, so they cannot be worked out: {{names}}. Take one of these items out of the formula, or change the formula of the group."
+  },
+  "oldLine": {
+    "BASIC": "Basic salary",
+    "HOUSING": "Housing allowance",
+    "TRANSPORT": "Transport allowance"
   }
 }

@@ -9,7 +9,7 @@ import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { formatDaysX100 } from '@/modules/leave/leaveModel';
 import { useCustodyTranslation } from '@/modules/custody/useCustodyTranslation';
 import { formatSar } from '@/modules/payroll/payrollModel';
-import { articleOf, formatYears, fractionKey, rateBp, wagePartsOf, yearsX1000 } from './eosModel';
+import { articleOf, formatYears, fractionKey, rateBp, shownWarnings, wagePartsOf, yearsX1000 } from './eosModel';
 import type { Settlement, SettlementStatus, SettlementWagePart } from './eosTypes';
 import { useEosTranslation } from './useEosTranslation';
 
@@ -93,6 +93,7 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
   const negative = s.net_amount < 0;
   const partName = usePartName();
   const wage = wagePartsOf(s);
+  const warnings = shownWarnings(s);
   const custody = useCustodyTranslation();
   const charged = s.custody.filter((item) => item.charge !== null);
   const waivedCount = s.custody.length - charged.length;
@@ -113,15 +114,15 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
           <Row label={t('breakdown.wage')}>
             <Money halalas={s.wage_base} unit />
           </Row>
-          {wage?.award.map((part) => (
+          {wage?.award.map((part, index) => (
             <Row
-              key={part.code}
+              key={`${part.code}-${index}`}
               label={
                 <span className="block ps-4">
                   {partName(part)}
                   {part.formula_stopped ? (
                     <span className="block text-xs">{t('wagePart.stopped')}</span>
-                  ) : part.amount !== part.entered ? (
+                  ) : part.byFormula ? (
                     <span className="block text-xs">
                       {t('wagePart.byFormula')} <Money halalas={part.entered} unit />
                     </span>
@@ -249,10 +250,10 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
           <Money halalas={Math.abs(s.net_amount)} unit />
         </span>
       </div>
-      {!print && s.warnings.length > 0 ? (
+      {!print && warnings.length > 0 ? (
         <InlineMessage tone="warning" className="print:hidden">
           <ul className="list-disc ps-5">
-            {s.warnings.map((warning) => (
+            {warnings.map((warning) => (
               <li key={warning}>
                 {/* The server keeps this warning after HR confirmed both amounts: then it blocks nothing any more. */}
                 {warning === 'NOTICE_AND_COMPENSATION_BOTH' && s.notice_and_compensation_confirmed

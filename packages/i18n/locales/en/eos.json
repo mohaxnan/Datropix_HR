@@ -126,7 +126,7 @@
     "NOTICE_AND_COMPENSATION_BOTH": "The settlement has both the notice pay and the Article 77 compensation. It cannot be sent for approval until HR confirms that both are due.",
     "FORMULA_STOPPED": "A formula in this employee's pay cannot be worked out, so the amount entered was counted in its place. The settlement cannot be sent for approval until the formula, or the data it needs, is corrected and the settlement is recalculated.",
     "WAGE_CHANGED": "The employee's wage on the last working day is no longer the one this settlement was calculated with. Recalculate, check the amounts, then send it for approval.",
-    "wageChangedSent": "The employee's wage on the last working day changed after this settlement was sent. If it is approved, it goes back to draft and is not confirmed, so that it is recalculated and sent again.",
+    "wageChangedSent": "The wage on the last working day is not the one this settlement was calculated with. If it is approved, it goes back to draft and is not confirmed, so that it is recalculated and sent again.",
     "NOTICE_CONFIRMATION_TAKEN_BACK": "HR had confirmed that the notice amount is deducted, then the amount changed, so that confirmation no longer counts and nothing is deducted. If the employee still owes an amount for notice, the settlement cannot be sent for approval until you decide under “Exit amounts” whether to deduct it, and save.",
     "PAID_BEFORE_LAST_DAY": "The recorded payment date is before the employee's last working day. Check the date."
   },

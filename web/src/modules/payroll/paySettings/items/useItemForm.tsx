@@ -9,11 +9,11 @@ import { MAX_ENTRY_NAME, nameProblem } from '../../entryName';
 import type { PayItem, PayItemInput, PayItemKind } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { type ItemOutcome, type ReadItems, addItem, changeItem, cleanName } from './itemChanges';
-import { useItemName } from './itemName';
+import { useItemAbout, useItemName } from './itemName';
 import { useTrouble } from './itemTrouble';
-import type { ItemValue } from './itemValue';
+import { type ItemValue, isHousing } from './itemValue';
 
-// What the form of a pay item holds, checks and saves (T-0280 S2, S3). An allowance has a page for it, the others a dialog.
+// What the form of a pay item holds, checks and saves (T-0280 S2, S3). Each has a page for it (`ItemFormPage`).
 
 /** Contract `PayItemInput`: the longest name of an allowance, and the longest description. */
 const MAX_ALLOWANCE_NAME = 100;
@@ -90,6 +90,7 @@ export function useItemForm({
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const nameOf = useItemName();
+  const aboutItem = useItemAbout();
   const [known] = useState(() => new Set(items.map(({ code }) => code)));
   const [values, setValues] = useState(() => valuesOf(item));
   const [errors, setErrors] = useState<Errors>({});
@@ -105,10 +106,9 @@ export function useItemForm({
   const most = kind === 'ALLOWANCE' ? MAX_ALLOWANCE_NAME : MAX_ENTRY_NAME;
   // A ready item keeps its name, also one the company changed before that was so.
   const named = !item || item.source === 'COMPANY';
-  const allowance = kind === 'ALLOWANCE';
   const withBasis = kind === 'DEDUCTION' && named;
-  /** A new allowance is named in both languages, and one that has both keeps both. */
-  const englishNeeded = named && kind === 'ALLOWANCE' && (!item || item.name_en !== null);
+  /** A new item is named in both languages, and one that has both keeps both. */
+  const englishNeeded = named && (!item || item.name_en !== null);
   /** A new deduction needs a basis, and one that has a basis keeps one. */
   const basisNeeded = withBasis && (!item || item.legal_basis !== null);
 
@@ -172,7 +172,7 @@ export function useItemForm({
     const now = valuesOf(added);
     const other = (Object.keys(now) as Array<keyof Values>).filter((field) => now[field] !== (field === 'name_ar' || field === 'name_en' ? cleanName(values[field]) : values[field].trim()));
     setItem(added);
-    trouble.setNotice(t('paySettings.items.form.differs', { name: nameOf(added), fields: other.map((field) => t(`paySettings.items.form.field.${field}`)).join(t('paySettings.items.form.and')) }));
+    trouble.setNotice(t('paySettings.items.form.differsForm', { name: nameOf(added), fields: other.map((field) => t(`paySettings.items.form.field.${field}`)).join(t('paySettings.items.form.and')) }));
   }
 
   async function submit() {
@@ -257,12 +257,13 @@ export function useItemForm({
       }
     }
     if (first || outcome.changed) {
-      setItem(now);
+      // Housing has one version with its setting, which a part of this may have raised.
+      setItem(outcome.after);
       setBefore({ recalculate: recalculate || outcome.changed, value: outcome.changed || before?.value === true });
       if (!item) setAdded(true);
       void read();
     }
-    const part = first ? `${t(item ? 'paySettings.items.value.namesSaved' : 'paySettings.items.value.itemAdded', { name: nameOf(now) })} ` : '';
+    const part = first ? `${t(isHousing(now) ? 'paySettings.items.value.descriptionSaved' : item ? 'paySettings.items.value.namesSaved' : 'paySettings.items.value.itemAdded', { name: nameOf(now) })} ` : '';
     if (outcome.kind === 'refused' || outcome.kind === 'missing') {
       trouble.setFailure(outcome.failure);
       if (part) trouble.setNotice(part.trim());
@@ -288,18 +289,19 @@ export function useItemForm({
   const error = (field: keyof Values) => (errors[field] ? t(errors[field]) : undefined);
 
   const arabicName = (
-    <Field label={t(allowance ? 'paySettings.items.form.nameAr' : 'paySettings.items.form.field.name_ar')} required={named} error={error('name_ar')}>
-      {(control) => <Input {...control} lang="ar" dir="rtl" placeholder={allowance ? t('paySettings.items.form.exampleAr') : undefined} disabled={!named} value={values.name_ar} onChange={({ target }) => change({ name_ar: target.value })} />}
+    <Field label={t('paySettings.items.form.nameAr')} required={named} error={error('name_ar')}>
+      {(control) => <Input {...control} lang="ar" dir="rtl" placeholder={named ? t(`paySettings.items.form.exampleAr.${kind}`) : undefined} disabled={!named} value={values.name_ar} onChange={({ target }) => change({ name_ar: target.value })} />}
     </Field>
   );
   const englishName = (
-    <Field label={t(allowance ? 'paySettings.items.form.nameEn' : 'names.nameEnLabel')} required={englishNeeded} hint={named && !allowance ? t('entries.nameEnHint') : undefined} error={error('name_en')}>
-      {(control) => <Input {...control} lang="en" dir="ltr" placeholder={allowance ? t('paySettings.items.form.exampleEn') : undefined} disabled={!named} value={values.name_en} onChange={({ target }) => change({ name_en: target.value })} />}
+    <Field label={t('paySettings.items.form.nameEn')} required={englishNeeded} error={error('name_en')}>
+      {(control) => <Input {...control} lang="en" dir="ltr" placeholder={named ? t(`paySettings.items.form.exampleEn.${kind}`) : undefined} disabled={!named} value={values.name_en} onChange={({ target }) => change({ name_en: target.value })} />}
     </Field>
   );
 
+  const ready = item ? aboutItem.ready(item) : null;
   const description = (
-    <Field label={t(allowance ? 'paySettings.items.form.field.description' : 'paySettings.items.form.description')} error={error('description')}>
+    <Field label={t('paySettings.items.form.field.description')} hint={ready ? t('paySettings.items.form.descriptionReady', { text: ready }) : undefined} error={error('description')}>
       {(control) => <textarea {...control} rows={3} dir="auto" className={cn(controlClasses, 'h-auto py-2')} value={values.description} onChange={({ target }) => change({ description: target.value })} />}
     </Field>
   );

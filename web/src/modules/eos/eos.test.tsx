@@ -176,26 +176,68 @@ describe('what the wage of a settlement is made of (T-0280 S4a)', () => {
     db.pay.set(employee.id, [TRANSPORT, PHONE]);
     const draft = await draftFor(client, employee.id);
     const award = draft.wage_parts!.filter((part) => part.in_award);
-    expect(award.map(({ code }) => code)).toEqual(['BASIC', 'HOUSING', 'TRANSPORT', 'PHONE']);
+    expect(award.map(({ code }) => code)).toEqual(['BASIC', 'HOUSING', 'OTHER', 'TRANSPORT', 'PHONE']);
     expect(award.reduce((sum, { amount }) => sum + amount, 0)).toBe(draft.wage_base);
     renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
 
     const service = await section('مدة الخدمة');
-    for (const [name, amount] of [['الراتب الأساسي', award[0]!.amount], ['بدل سكن', award[1]!.amount], ['بدل مواصلات', 60_000], ['بدل الاتصال', 45_000]] as const) {
+    for (const [name, amount] of [['الراتب الأساسي', award[0]!.amount], ['بدل سكن', award[1]!.amount], ['البدلات الأخرى في العقد', award[2]!.amount], ['بدل مواصلات', 60_000], ['بدل الاتصال', 45_000]] as const) {
       expect(rowOf(service.getByText(name))).toHaveTextContent(formatSar(amount));
     }
     // Only the one with a formula says what was entered.
     expect(rowOf(service.getByText('بدل الاتصال'))).toHaveTextContent('نتيجة المعادلة لشهر كامل. المبلغ المكتوب: 300.00');
     expect(service.getAllByText(/نتيجة المعادلة/)).toHaveLength(1);
-    // What counts for the leave only is not among the parts of the award.
-    expect(service.queryByText('البدلات الأخرى في العقد')).toBeNull();
   });
 
-  it('the wage of the leave balance is said when it is another one', async () => {
+  it('the other allowances of the contract count for the award, and the leave is paid on the same wage (q1012-4)', async () => {
     const { client, people } = mockApi();
     const employee = people.employees[0]!;
     const contract = people.contracts.get(employee.id)!.at(-1)!;
     contract.other_allowances = 50_000;
+    const draft = await draftFor(client, employee.id);
+    expect(draft.wage_base).toBe(contract.basic_salary + contract.housing_allowance + 50_000);
+    renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
+    const service = await section('مدة الخدمة');
+    expect(rowOf(service.getByText('البدلات الأخرى في العقد'))).toHaveTextContent('500.00');
+    expect(screen.queryByText('الأجر الشهري الذي يُحسب عليه بدل الإجازة')).toBeNull();
+  });
+
+  it('one allowance twice, as it was kept before: both are shown, and no formula is claimed (q1012-2)', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { client, db, people } = mockApi();
+    const employee = people.employees[0]!;
+    db.pay.set(employee.id, [TRANSPORT, { ...TRANSPORT, amount: 20_000 }, PHONE]);
+    const draft = await draftFor(client, employee.id);
+    renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
+    const service = await section('مدة الخدمة');
+    const rows = service.getAllByText('بدل مواصلات').map(rowOf);
+    expect(rows.map((row) => row.querySelector('dd')!.textContent)).toEqual([formatSar(60_000), formatSar(20_000)]);
+    for (const row of rows) expect(row).not.toHaveTextContent('نتيجة المعادلة');
+    expect(rowOf(service.getByText('بدل الاتصال'))).toHaveTextContent('نتيجة المعادلة');
+    expect(errors.mock.calls.filter(([text]) => String(text).includes('same key'))).toEqual([]);
+    errors.mockRestore();
+  });
+
+  it.each(['CONFIRMED', 'CANCELLED'] as const)('%s: what was to be done before is not said any more, a fact about the amounts is (q1012-3)', async (status) => {
+    const { client, db, people } = mockApi();
+    const draft = await draftFor(client, people.employees[0]!.id);
+    Object.assign(db.settlements[0]!, { warnings: ['RULES_NEED_VERIFICATION', 'WAGE_CHANGED', 'FORMULA_STOPPED', 'CUSTODY_WAIVED'] });
+    const open = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
+    expect(await screen.findByText(/راجعها قبل الاعتماد/)).toBeInTheDocument();
+    open.unmount();
+    db.settlements[0]!.status = status;
+    renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
+    expect(await screen.findByText(/تم التنازل عن بعض العهد/)).toBeInTheDocument();
+    for (const todo of [/راجعها قبل الاعتماد/, /أعد الحساب وراجع المبالغ/, /لا تُرسل التسوية للاعتماد/]) expect(screen.queryByText(todo)).toBeNull();
+  });
+
+  it('the wage of the leave balance is said when it is another one', async () => {
+    const { client, db, people } = mockApi();
+    const employee = people.employees[0]!;
+    const contract = people.contracts.get(employee.id)!.at(-1)!;
+    contract.other_allowances = 50_000;
+    // A company whose rule leaves them out of the award.
+    db.otherInAward = false;
     const draft = await draftFor(client, employee.id);
     renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL, locale: 'en' });
     const others = await section('Other dues and deductions');
@@ -261,7 +303,8 @@ describe('what the wage of a settlement is made of (T-0280 S4a)', () => {
     await eosApi.submit(client, draft.id);
     db.pay.set(employee.id, [TRANSPORT, PHONE]);
     const second = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
-    expect(await screen.findByText(/إن وُوفق عليها رجعت مسودة بدل أن تُعتمد/)).toBeInTheDocument();
+    // True also of one sent before the allowances counted, whose wage did not change (q1012-1).
+    expect(await screen.findByText(/^الأجر في آخر يوم عمل ليس الأجر الذي حُسبت به هذه التسوية\. إن وُوفق عليها رجعت مسودة بدل أن تُعتمد/)).toBeInTheDocument();
     expect(screen.queryByText(/أعد الحساب وراجع المبالغ/)).toBeNull();
     second.unmount();
 
@@ -426,12 +469,14 @@ describe('EOS settlement — un-returned custody (T-0125)', () => {
   });
 
   it.each([
-    ['NOTICE_CONFIRMATION_TAKEN_BACK', /مهلة الإشعار.*أُلغي التأكيد/, /that confirmation no longer counts/],
-    ['PAID_BEFORE_LAST_DAY', /أقدم من آخر يوم عمل/, /before the employee's last working day/],
-  ])('says %s in words, not as a code', async (code, ar, en) => {
+    ['NOTICE_CONFIRMATION_TAKEN_BACK', 'DRAFT', /مهلة الإشعار.*أُلغي التأكيد/, /that confirmation no longer counts/],
+    // A payment is recorded on a confirmed settlement.
+    ['PAID_BEFORE_LAST_DAY', 'CONFIRMED', /أقدم من آخر يوم عمل/, /before the employee's last working day/],
+  ] as const)('says %s in words, not as a code', async (code, status, ar, en) => {
     const { client, db, people } = mockApi();
     const draft = await draftFor(client, people.employees[0]!.id);
     db.settlements[0]!.warnings.push(code);
+    db.settlements[0]!.status = status;
     const first = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
     expect(await screen.findByText(ar)).toBeInTheDocument();
     first.unmount();

@@ -277,19 +277,26 @@ describe('what attendance takes', () => {
     const states = ['UNPAID_LEAVE', 'SICK_LEAVE_REDUCED', 'MISSING_PUNCH', 'LATE', 'EARLY_LEAVE', 'SHORT_HOURS', 'ABSENCE', 'DISCIPLINARY_DEDUCTION'].map((key) => [
       key,
       row(key).queryByText('نشطة') ? 'on' : row(key).queryByText('غير نشط') ? 'off' : 'unknown',
-      row(key).queryByRole('switch') !== null,
+      row(key).queryByRole('switch') === null ? 'none' : (row(key).getByRole('switch') as HTMLButtonElement).disabled ? 'locked' : 'free',
     ]);
     expect(states).toEqual([
-      ['UNPAID_LEAVE', 'on', false],
-      ['SICK_LEAVE_REDUCED', 'on', false],
-      ['MISSING_PUNCH', 'off', false],
-      ['LATE', 'off', true],
-      ['EARLY_LEAVE', 'off', true],
-      ['SHORT_HOURS', 'on', true],
-      ['ABSENCE', 'on', false],
-      ['DISCIPLINARY_DEDUCTION', 'on', false],
+      ['UNPAID_LEAVE', 'on', 'locked'],
+      ['SICK_LEAVE_REDUCED', 'on', 'locked'],
+      ['MISSING_PUNCH', 'off', 'none'],
+      ['LATE', 'off', 'free'],
+      ['EARLY_LEAVE', 'off', 'free'],
+      ['SHORT_HOURS', 'on', 'free'],
+      ['ABSENCE', 'on', 'none'],
+      ['DISCIPLINARY_DEDUCTION', 'on', 'locked'],
     ]);
     expect(row('LATE').getByRole('link')).toHaveAttribute('href', '/admin/settings/attendance?focus=payroll.late_deduction');
+    expect(row('UNPAID_LEAVE').getByRole('switch', { name: 'استخدام «إجازة بدون راتب»، لا يُوقف' })).toBeChecked();
+    // Each is worked out by a formula, and what the formula does stands under that.
+    expect(row('UNPAID_LEAVE').getAllByText('معادلة مخصصة').length).toBeGreaterThan(0);
+    expect(row('UNPAID_LEAVE').getAllByText('أجر اليوم × عدد الأيام').length).toBeGreaterThan(0);
+    expect(row('MISSING_PUNCH').queryByText('معادلة مخصصة')).toBeNull();
+    expect(screen.getByText('خصومات تلقائية وفقًا للحضور.')).toBeInTheDocument();
+    expect(screen.getByText('خصومات فردية أو مخصصة تُدخل يدويًا.')).toBeInTheDocument();
   });
 
   it('says why a kind that is turned on takes nothing', async () => {
@@ -370,9 +377,17 @@ describe('what attendance takes', () => {
 
 describe('the variable additions', () => {
   it('overtime: the share comes from the policy, and hours come by themselves from the sheet only', async () => {
-    open(`${PAGE}?tab=additions`, ADMIN);
+    const { unmount } = open(`${PAGE}?tab=additions`, ADMIN);
     await screen.findByText('اسم C1');
-    expect(row('OVERTIME').getByRole('link')).toHaveAttribute('href', '/admin/settings/payroll?focus=payroll.overtime_day_hours');
+    // The page of the policies is not for everybody who reads this one.
+    expect(row('OVERTIME').queryByRole('link')).toBeNull();
+    unmount();
+    open(`${PAGE}?tab=additions`, [...ADMIN, 'time.attendance.read']);
+    await screen.findByText('اسم C1');
+    expect(row('OVERTIME').getByRole('link', { name: 'سياسة العمل الإضافي' })).toHaveAttribute('href', '/admin/time/policies');
+    expect(row('OVERTIME').getByRole('switch')).toBeDisabled();
+    expect(screen.getByText('مرتبطة بحضور الموظف أو عدد ساعات العمل.')).toBeInTheDocument();
+    expect(screen.getByText('بناءً على الأداء أو المبيعات أو المناسبات الخاصة.')).toBeInTheDocument();
     expect(row('OVERTIME').getAllByText(/من سياسة العمل الإضافي للموظف، و50٪ على الأقل/).length).toBeGreaterThan(0);
     expect(row('OVERTIME').getAllByText(/إن كان المسير يأخذ الحضور من الكشف المؤكد فالساعات المعتمدة تدخل من نفسها\. وفي غير ذلك تُكتب الساعات في المسير يدويًا/).length).toBeGreaterThan(0);
   });

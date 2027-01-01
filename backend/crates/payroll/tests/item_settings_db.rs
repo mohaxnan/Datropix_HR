@@ -415,6 +415,7 @@ async fn housing_has_a_formula_and_no_switch() {
 #[tokio::test]
 async fn a_circle_is_refused_for_the_company_and_for_every_group_it_reaches() {
     let w = world().await;
+    w.commission_on().await;
     let (a, b) = (group(&w, "مجموعة أ").await, group(&w, "مجموعة ب").await);
     save(&w, TRANSPORT, None, formula(of(COMMISSION)))
         .await

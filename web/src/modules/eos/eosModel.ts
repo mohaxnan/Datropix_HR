@@ -91,6 +91,8 @@ export interface EosFacts {
   leave_days_x100: number;
   loan_outstanding: number;
   loans_in_payroll?: number;
+  /** False: a company's rule that leaves the other allowances of the contract out of the award. The built-in rule counts them. */
+  other_in_award?: boolean;
 }
 
 type Calculated = Pick<
@@ -113,8 +115,8 @@ type Calculated = Pick<
 /** The settlement amounts and lines, as the backend's `calculate` builds them (default rules). */
 export function calculateSettlement(facts: EosFacts): Calculated {
   const days = daysInclusive(facts.hire_date, facts.last_working_day);
-  const wageBase = facts.wage.basic + facts.wage.housing + (facts.wage.allowances ?? 0);
-  const leaveWage = wageBase + facts.wage.other;
+  const leaveWage = facts.wage.basic + facts.wage.housing + facts.wage.other + (facts.wage.allowances ?? 0);
+  const wageBase = leaveWage - (facts.other_in_award === false ? facts.wage.other : 0);
   const firstDays = Math.min(days, FIRST_YEARS * DAYS_PER_YEAR);
   const laterDays = days - firstDays;
   const first = mulDiv(wageBase, 5_000 * firstDays, DAYS_PER_YEAR * 10_000);
@@ -326,6 +328,18 @@ export function isBothLinesUnconfirmed(failure: Refusal): boolean {
 /** A salary that is not paid yet pays him a loan (409 `loans`, T-0279 S5): what he owes is not final. */
 export const isLoanPayoutInPayroll = (failure: Refusal): boolean => failure.details.some((detail) => detail.code === 'LOAN_PAYOUT_IN_PAYROLL');
 
+/**
+ * What a warning says also once the settlement is closed: a fact about its amounts or its payment, which is recorded only
+ * then. The others say what to do before that.
+ */
+const CLOSED_FACTS: readonly string[] = ['CUSTODY_WAIVED', 'LOANS_IN_PAYROLL', 'NO_ANNUAL_LEAVE_TYPE', 'NOTICE_OWED_NOT_DEDUCTED', 'PAID_BEFORE_LAST_DAY'];
+
+/** The warnings to show: confirmed or cancelled, nothing is left to be done about it. */
+export function shownWarnings(s: Pick<Settlement, 'status' | 'warnings' | 'notice_and_compensation_confirmed'>): string[] {
+  if (s.status === 'DRAFT' || s.status === 'PENDING_APPROVAL') return s.warnings;
+  return s.warnings.filter((code) => CLOSED_FACTS.includes(code) || (code === 'NOTICE_AND_COMPENSATION_BOTH' && s.notice_and_compensation_confirmed));
+}
+
 /** The last wage is not known (409 `wage`, T-0280 S4a): no contract covers the last working day, or a formula stopped. */
 export function wageRefusal(failure: Refusal): 'NO_CONTRACT' | 'FORMULA_STOPPED' | null {
   const code = failure.details.find((detail) => detail.field === 'wage')?.code;
@@ -338,10 +352,12 @@ export function wageRefusal(failure: Refusal): 'NO_CONTRACT' | 'FORMULA_STOPPED'
  */
 export function wagePartsOf(s: Pick<Settlement, 'wage_parts'>) {
   if (!s.wage_parts) return null;
-  const leave = s.wage_parts.filter((part) => part.in_leave);
+  const parts = s.wage_parts;
+  const leave = parts.filter((part) => part.in_leave);
   return {
-    award: s.wage_parts.filter((part) => part.in_award),
-    otherLeaveWage: s.wage_parts.some((part) => part.in_award !== part.in_leave) ? { parts: leave, amount: leave.reduce((sum, { amount }) => sum + amount, 0) } : null,
+    // Settlements calculated before T-0280 S4b may have one allowance twice, each with the entered amount of the first: that says nothing of a formula.
+    award: parts.filter((part) => part.in_award).map((part) => ({ ...part, byFormula: part.amount !== part.entered && parts.filter(({ code }) => code === part.code).length === 1 })),
+    otherLeaveWage: parts.some((part) => part.in_award !== part.in_leave) ? { parts: leave, amount: leave.reduce((sum, { amount }) => sum + amount, 0) } : null,
   };
 }
 

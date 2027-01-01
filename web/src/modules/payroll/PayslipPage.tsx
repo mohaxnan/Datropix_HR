@@ -52,7 +52,8 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
   // Without the employee list his name is with the payslips of the run (T-0280 S1c).
   const named = useAllPayslips(runId, !mayFile && run.state.status === 'ready' ? run.state.data.calculated_at : null);
   const payslip = useApiLoad(() => payrollApi.getPayslip(client, runId, employeeId), [client, runId, employeeId]);
-  const lineLabel = useLineLabel(payslip.state.status === 'ready' ? payslip.state.data.component_names : []);
+  const shown = payslip.state.status === 'ready' ? payslip.state.data : undefined;
+  const lineLabel = useLineLabel(shown?.component_names, shown?.facts);
   const language = usePdfLanguage();
   const [busy, setBusy] = useState(false);
   const [pdfFailure, setPdfFailure] = useState<ApiFailure | null>(null);

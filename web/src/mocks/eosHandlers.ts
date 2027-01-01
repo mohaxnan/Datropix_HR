@@ -77,11 +77,13 @@ export interface EosDb {
   exitSaid: Map<string, ExitSaid>;
   /** By employee. */
   pay: Map<string, MockPay[]>;
+  /** False: the company's rule leaves the other allowances of the contract out of the award; the built-in one counts them. */
+  otherInAward: boolean;
   seq: number;
 }
 
 export function createEosDb({ loans = createLoansDb(), custody = null }: { loans?: LoansDb; custody?: CustodyDb | null } = {}): EosDb {
-  return { loans, custody, settlements: [], resolutions: new Map(), frozen: new Map(), fromExitCase: new Set(), outdatedConfirmation: new Set(), exits: new Map(), exitSaid: new Map(), pay: new Map(), seq: 0 };
+  return { loans, custody, settlements: [], resolutions: new Map(), frozen: new Map(), fromExitCase: new Set(), outdatedConfirmation: new Set(), exits: new Map(), exitSaid: new Map(), pay: new Map(), otherInAward: true, seq: 0 };
 }
 
 /** The OPEN custody assignments of an employee, oldest first (`custody::clearance::outstanding_of`). */
@@ -128,13 +130,13 @@ function employeeOf(db: EosDb, id: string) {
 
 const contractOf = (db: EosDb, employeeId: string) => db.loans.people.contracts.get(employeeId)?.at(-1);
 
-/** What the last wage is made of (`eos::wage::LastWage::parts`), with the built-in rules: the award leaves out OTHER, the leave nothing. */
+/** What the last wage is made of (`eos::wage::LastWage::parts`), with the rules of the company: the leave leaves out nothing. */
 function wageParts(db: EosDb, employeeId: string): SettlementWagePart[] {
   const contract = contractOf(db, employeeId);
   if (!contract) return [];
   const pay = db.pay.get(employeeId) ?? [];
   const housing = pay.find(({ code }) => code === 'HOUSING');
-  const plain = (code: string, amount: number) => ({ code, name_ar: null, name_en: null, amount, entered: amount, in_award: code !== 'OTHER', in_leave: true });
+  const plain = (code: string, amount: number) => ({ code, name_ar: null, name_en: null, amount, entered: amount, in_award: code !== 'OTHER' || db.otherInAward, in_leave: true });
   return [
     plain('BASIC', contract.basic_salary),
     // Never less than the contract.
@@ -178,6 +180,7 @@ function compute(db: EosDb, input: Pick<SettlementInput, 'employee_id' | 'termin
     wage,
     leave_days_x100: 500 + (index % 5) * 350,
     loan_outstanding: outstandingFor(db.loans, employee.id),
+    other_in_award: db.otherInAward,
   });
   if (!contract) result.warnings.unshift('NO_CONTRACT');
   if (parts.some((part) => part.formula_stopped)) result.warnings.push('FORMULA_STOPPED');
