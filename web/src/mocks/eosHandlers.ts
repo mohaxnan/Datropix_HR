@@ -11,6 +11,7 @@ import {
   type SettlementExit,
   type SettlementExitLinesInput,
   type SettlementInput,
+  type SettlementWagePart,
 } from '@/modules/eos/eosTypes';
 import type { CustodyDb } from './custodyHandlers';
 import { MOCK_LEGAL_ENTITIES } from './peopleData';
@@ -30,7 +31,8 @@ import { leaves, onUnpaidPayslip } from './loansRules';
  * terms → 409 TERMS_FROM_EXIT_CASE on the changed field) or `outdatedConfirmation` (submit → 409 `exit_lines`
  * CONFIRMATION_OUTDATED until it is recalculated). `exits` gives a settlement the facts of its exit case: the notice
  * lines and the Art. 77 compensation follow, PUT …/exit-lines confirms them, and a confirmation holds only for the
- * amounts it was given for. Synthetic data only.
+ * amounts it was given for. `pay` gives an employee what he has beyond the amounts of his contract (T-0280 S4a): monthly
+ * allowances, and under the code HOUSING what its formula gives. Synthetic data only.
  */
 
 const T0 = '2026-12-01T07:00:00Z';
@@ -45,6 +47,9 @@ export interface MockExit {
   given: number;
   compensation?: { amount: number; basis: string; days: number | null };
 }
+
+/** A monthly allowance of an employee, or (code HOUSING) what the formula gives for the housing of his contract. */
+export type MockPay = Omit<SettlementWagePart, 'in_award' | 'in_leave'>;
 
 interface ExitSaid {
   input: SettlementExitLinesInput;
@@ -70,11 +75,15 @@ export interface EosDb {
   /** The exit case of a settlement, and what HR said about its exit lines. */
   exits: Map<string, MockExit>;
   exitSaid: Map<string, ExitSaid>;
+  /** By employee. */
+  pay: Map<string, MockPay[]>;
+  /** False: the company's rule leaves the other allowances of the contract out of the award; the built-in one counts them. */
+  otherInAward: boolean;
   seq: number;
 }
 
 export function createEosDb({ loans = createLoansDb(), custody = null }: { loans?: LoansDb; custody?: CustodyDb | null } = {}): EosDb {
-  return { loans, custody, settlements: [], resolutions: new Map(), frozen: new Map(), fromExitCase: new Set(), outdatedConfirmation: new Set(), exits: new Map(), exitSaid: new Map(), seq: 0 };
+  return { loans, custody, settlements: [], resolutions: new Map(), frozen: new Map(), fromExitCase: new Set(), outdatedConfirmation: new Set(), exits: new Map(), exitSaid: new Map(), pay: new Map(), otherInAward: true, seq: 0 };
 }
 
 /** The OPEN custody assignments of an employee, oldest first (`custody::clearance::outstanding_of`). */
@@ -96,6 +105,7 @@ export function decideSettlement(db: EosDb, id: string, outcome: 'APPROVED' | 'R
   const frozen = db.frozen.get(id) ?? [];
   const changed = now.length !== frozen.length || now.some((item) => !frozen.includes(item));
   if (outcome === 'APPROVED' && changed) Object.assign(settlement, toDraft, { warnings: [...settlement.warnings, 'CUSTODY_CHANGED'] });
+  else if (outcome === 'APPROVED' && wageChanged(db, settlement)) Object.assign(settlement, toDraft, { warnings: [...settlement.warnings, 'WAGE_CHANGED'] });
   else if (outcome === 'APPROVED') Object.assign(settlement, { status: 'CONFIRMED', confirmed_at: T0 });
   else Object.assign(settlement, toDraft);
 }
@@ -118,25 +128,62 @@ function employeeOf(db: EosDb, id: string) {
   return { index, employee: people.employees[index] };
 }
 
+const contractOf = (db: EosDb, employeeId: string) => db.loans.people.contracts.get(employeeId)?.at(-1);
+
+/** What the last wage is made of (`eos::wage::LastWage::parts`), with the rules of the company: the leave leaves out nothing. */
+function wageParts(db: EosDb, employeeId: string): SettlementWagePart[] {
+  const contract = contractOf(db, employeeId);
+  if (!contract) return [];
+  const pay = db.pay.get(employeeId) ?? [];
+  const housing = pay.find(({ code }) => code === 'HOUSING');
+  const plain = (code: string, amount: number) => ({ code, name_ar: null, name_en: null, amount, entered: amount, in_award: code !== 'OTHER' || db.otherInAward, in_leave: true });
+  return [
+    plain('BASIC', contract.basic_salary),
+    // Never less than the contract.
+    { ...plain('HOUSING', contract.housing_allowance), amount: Math.max(contract.housing_allowance, housing?.amount ?? 0), ...(housing?.formula_stopped ? { formula_stopped: true } : {}) },
+    plain('OTHER', contract.other_allowances),
+    ...pay.filter((one) => one !== housing).map((one) => ({ ...one, in_award: true, in_leave: true })),
+  ].filter(({ amount, entered, ...part }) => amount > 0 || entered > 0 || ('formula_stopped' in part && part.formula_stopped));
+}
+
+/** The wage of now is not the one it was calculated with. Once sent only an amount that was entered counts (`settlements::wage_changed`). */
+function wageChanged(db: EosDb, settlement: Settlement): boolean {
+  const now = wageParts(db, settlement.employee_id);
+  const sent = settlement.status !== 'DRAFT';
+  if (!contractOf(db, settlement.employee_id)) return sent || settlement.wage_base > 0;
+  if (!settlement.wage_parts) return now.some((part) => part.formula_stopped) || now.reduce((sum, part) => sum + (part.in_award ? part.amount : 0), 0) !== settlement.wage_base;
+  const key = (parts: SettlementWagePart[]) =>
+    JSON.stringify(sent ? parts.filter(({ entered }) => entered > 0).map(({ code, entered }) => [code, entered]) : parts.map(({ code, amount, formula_stopped }) => [code, amount, formula_stopped === true]));
+  return key(settlement.wage_parts) !== key(now);
+}
+
+/** One settlement as it is read: with WAGE_CHANGED while it is not confirmed. The list does not say it. */
+function asRead(db: EosDb, settlement: Settlement): Settlement {
+  const open = settlement.status === 'DRAFT' || settlement.status === 'PENDING_APPROVAL';
+  return open && !settlement.warnings.includes('WAGE_CHANGED') && wageChanged(db, settlement) ? { ...settlement, warnings: [...settlement.warnings, 'WAGE_CHANGED'] } : settlement;
+}
+
 function compute(db: EosDb, input: Pick<SettlementInput, 'employee_id' | 'termination_type' | 'last_working_day'>, settlementId?: string) {
   const { index, employee } = employeeOf(db, input.employee_id);
   if (!employee) throw new Invalid([{ field: 'employee_id', code: 'NOT_FOUND' }]);
   if (!ALL_TERMINATION_TYPES.includes(input.termination_type)) throw new Invalid([{ field: 'termination_type', code: 'INVALID_VALUE' }]);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.last_working_day ?? '')) throw new Invalid([{ field: 'last_working_day', code: 'INVALID_FORMAT' }]);
   if (input.last_working_day < employee.hire_date) throw new Invalid([{ field: 'last_working_day', code: 'BEFORE_HIRE_DATE' }]);
-  const contracts = db.loans.people.contracts.get(employee.id) ?? [];
-  const contract = contracts[contracts.length - 1];
+  const contract = contractOf(db, employee.id);
+  const parts = wageParts(db, employee.id);
+  const of = (code: string) => parts.find((part) => part.code === code)?.amount ?? 0;
+  const wage = { basic: of('BASIC'), housing: of('HOUSING'), other: of('OTHER'), allowances: parts.reduce((sum, { code, amount }) => sum + (['BASIC', 'HOUSING', 'OTHER'].includes(code) ? 0 : amount), 0) };
   const result = calculateSettlement({
     termination_type: input.termination_type,
     hire_date: employee.hire_date,
     last_working_day: input.last_working_day,
-    wage: contract
-      ? { basic: contract.basic_salary, housing: contract.housing_allowance, other: contract.other_allowances }
-      : { basic: 0, housing: 0, other: 0 },
+    wage,
     leave_days_x100: 500 + (index % 5) * 350,
     loan_outstanding: outstandingFor(db.loans, employee.id),
+    other_in_award: db.otherInAward,
   });
   if (!contract) result.warnings.unshift('NO_CONTRACT');
+  if (parts.some((part) => part.formula_stopped)) result.warnings.push('FORMULA_STOPPED');
   // Custody: charges of items returned since drop out; the rest is deducted; uncharged items need a waiver.
   const resolution = (settlementId ? db.resolutions.get(settlementId) : undefined) ?? { charges: [], reason: null };
   const custody: CustodyItem[] = outstandingCustody(db, employee.id).map((item) => ({
@@ -150,7 +197,7 @@ function compute(db: EosDb, input: Pick<SettlementInput, 'employee_id' | 'termin
   }));
   const deduction = custody.reduce((sum, item) => sum + (item.charge ?? 0), 0);
   if (deduction > 0) result.lines.push({ code: 'CUSTODY_CHARGE', kind: 'DEDUCTION', amount: deduction, quantity: null, unit: null, rate: null });
-  const exit = exitLines(db, settlementId, input.last_working_day, contract ? contract.basic_salary + contract.housing_allowance + contract.other_allowances : 0);
+  const exit = exitLines(db, settlementId, input.last_working_day, wage.basic + wage.housing + wage.other + wage.allowances);
   result.lines.push(...exit.lines);
   const net = result.net_amount - deduction + exit.fields.notice_pay + exit.fields.compensation - exit.fields.notice_owed;
   const open = custody.some((item) => item.charge === null);
@@ -165,6 +212,7 @@ function compute(db: EosDb, input: Pick<SettlementInput, 'employee_id' | 'termin
   return {
     ...result,
     ...exit.fields,
+    wage_parts: parts,
     loan_covered: result.loan_deduction - uncovered,
     loan_uncovered: uncovered,
     net_amount: net,
@@ -297,7 +345,7 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       const { employee } = employeeOf(db, settlement.employee_id);
       const entity = MOCK_LEGAL_ENTITIES.find((candidate) => candidate.id === employee?.legal_entity_id) ?? MOCK_LEGAL_ENTITIES[0]!;
       const body: SettlementDocument = {
-        settlement,
+        settlement: asRead(db, settlement),
         employee: {
           employee_code: employee?.employee_code ?? '',
           full_name_ar: employee?.full_name_ar ?? '',
@@ -312,7 +360,7 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
     }),
     http.get('*/v1/eos/settlements/:id', ({ params }) => {
       const settlement = find(String(params.id));
-      return settlement ? HttpResponse.json(settlement) : error(404, 'NOT_FOUND');
+      return settlement ? HttpResponse.json(asRead(db, settlement)) : error(404, 'NOT_FOUND');
     }),
     http.post('*/v1/eos/settlements/:id/recalculate', async ({ params, request }) => {
       const settlement = find(String(params.id));
@@ -394,6 +442,8 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       const takenBack =
         (settlement.notice_owed_confirmed && !fresh.notice_owed_confirmed) || (settlement.notice_and_compensation_confirmed && !fresh.notice_and_compensation_confirmed);
       if (!fresh.warnings.includes('CUSTODY_OUTSTANDING')) {
+        const wage = ['NO_CONTRACT', 'FORMULA_STOPPED'].find((code) => fresh.warnings.includes(code));
+        if (wage) return error(409, 'CONFLICT', [{ field: 'wage', code: wage }]);
         if (takenBack) return error(409, 'CONFLICT', [{ field: 'exit_lines', code: 'CONFIRMATION_OUTDATED' }]);
         if (fresh.warnings.includes('NOTICE_AND_COMPENSATION_BOTH') && !fresh.notice_and_compensation_confirmed) {
           return error(409, 'CONFLICT', [{ field: 'exit_lines', code: 'NOTICE_AND_COMPENSATION_BOTH' }]);

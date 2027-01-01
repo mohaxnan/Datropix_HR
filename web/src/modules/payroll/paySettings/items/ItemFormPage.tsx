@@ -184,7 +184,7 @@ function ItemForm({ kind, opened, tasks, onCode }: Props & { opened: PayItem | n
           </div>
           {fields.taking}
           {named ? null : <p className="text-sm text-muted-foreground">{t(item && isHousing(item) ? 'paySettings.items.form.contractName' : 'paySettings.items.form.readyName')}</p>}
-          {item && isHousing(item) ? null : fields.description}
+          {fields.description}
           {form.withBasis ? (
             <BasisFields required={form.basisNeeded} values={form.values} basisError={form.error('basis')} error={form.error('note')} onChange={({ basis, note }) => form.change({ basis, note })} />
           ) : null}
