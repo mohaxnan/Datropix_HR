@@ -1507,6 +1507,49 @@ async fn the_company_chooses_what_a_penalty_is_priced_from() {
             .warnings
             .contains(&"PENALTY_BASE_NOT_WORKED_OUT".to_owned())
     );
-    set(3, None).await;
+
+    // An allowance whose formula stops for him: the full wage is not known, the basic salary is.
+    let component = payroll::components::PayComponentInput {
+        code: None,
+        name_ar: "بدل مواصلات".into(),
+        name_en: None,
+        amount: kernel::Money::from_halalas(50_000),
+        effective_from: day(2026, 1, 1),
+        effective_to: None,
+    };
+    payroll::components::create(&w.payroll, &hr, &meta(), w.senior, &component)
+        .await
+        .unwrap();
+    let fixed = serde_json::json!({"type": "VARIABLE", "key": "FIXED_AMOUNT"});
+    let stops = serde_json::json!([fixed, by, open, fixed, minus, fixed, close]);
+    let transport = (payroll::pay_items::PayItemKind::Allowance, "TRANSPORT");
+    let now = payroll::item_settings::get(&w.payroll, &hr, transport.0, transport.1, None)
+        .await
+        .unwrap();
+    let input = payroll::item_settings::PayItemSettingInput {
+        expected_version: now.version,
+        enabled: Some(now.enabled),
+        payment_way: None,
+        calculation: Some(payroll::pay_items::PayItemCalculation::Formula),
+        formula: Some(serde_json::from_value(stops).unwrap()),
+    };
+    payroll::item_settings::set(&w.payroll, &hr, &meta(), transport, None, &input)
+        .await
+        .unwrap();
+    let said = |preview: &discipline::violations::PenaltyProposal| {
+        let code = "PENALTY_BASE_NOT_WORKED_OUT".to_owned();
+        (
+            preview.daily_wage.halalas(),
+            preview.warnings.contains(&code),
+        )
+    };
+    set(3, Some(serde_json::json!([full]))).await;
+    assert_eq!(said(&preview(&code).await), (33_333, true));
+    let basic = serde_json::json!({"type": "VARIABLE", "key": "BASIC_SALARY"});
+    let one = serde_json::json!({"type": "NUMBER", "value": "1"});
+    set(4, Some(serde_json::json!([basic, times, one]))).await;
+    assert_eq!(said(&preview(&code).await), (33_333, false));
+
+    set(5, None).await;
     assert_eq!(preview(&code).await, before);
 }

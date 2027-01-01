@@ -451,7 +451,7 @@ async fn overtime_follows_its_base_and_a_penalty_marks_no_run() {
     let run = w.open(default, "2027-01").await;
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query(
-        "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, minutes) \
+        "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, overtime_minutes) \
          VALUES ($1, $2, $3, 'OVERTIME', 'OVERTIME', 180)",
     )
     .bind(*w.tenant.tenant_id.as_uuid())
