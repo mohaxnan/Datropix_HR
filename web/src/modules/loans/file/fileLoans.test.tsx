@@ -200,3 +200,26 @@ describe('early payments', () => {
     expect(api.sent.filter(({ path }) => path === 'settle')).toHaveLength(1);
   });
 });
+
+describe('a loan that is paid by hand', () => {
+  it('takes a due date, which stands in the list, and its history says what it was', async () => {
+    const api = await setup({ of: 3 });
+    const waits = api.loans.loans.find((loan) => loan.employee_id === api.person.id)!;
+    const drawer = await open(api, waits.id);
+    const due = async (day: string) => {
+      await api.user.click(await drawer.findByRole('button', { name: 'تغيير طريقة الصرف' }));
+      const form = within(await screen.findByRole('dialog', { name: /طريقة صرف/ }));
+      await api.user.clear(form.getByLabelText(/^تاريخ الاستحقاق/));
+      if (day) await api.user.type(form.getByLabelText(/^تاريخ الاستحقاق/), day);
+      await api.user.click(form.getByRole('button', { name: 'حفظ' }));
+    };
+    await due('2027-12-20');
+    expect(await screen.findByText('حُفظ تاريخ استحقاق الصرف.')).toBeInTheDocument();
+    expect(waits.payout_due_on).toBe('2027-12-20');
+    await due('');
+    expect(await screen.findByText('أُزيل تاريخ استحقاق الصرف.')).toBeInTheDocument();
+    await api.user.click(tab('جدولة السلفة'));
+    expect(await screen.findByText(/^حُدّد تاريخ استحقاق الصرف/)).toBeInTheDocument();
+    expect(screen.getByText(/^أُزيل تاريخ استحقاق الصرف، وكان/)).toBeInTheDocument();
+  });
+});

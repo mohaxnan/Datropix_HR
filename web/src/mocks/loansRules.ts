@@ -41,7 +41,7 @@ export const isFree = (item: LoanInstallment) => item.status === 'SCHEDULED' && 
 export const sumOf = (items: ReadonlyArray<{ amount: number }>) => items.reduce((sum, item) => sum + item.amount, 0);
 
 /** Steps somebody takes on the loan itself: the server names him, and nobody in the employee's own view. */
-const STEPS: readonly Event['kind'][] = ['DISBURSED', 'DISBURSEMENT_CORRECTED', 'PAYOUT_SET_IN_RUN', 'PAYOUT_SET_OUTSIDE', 'POSTPONED', 'RESCHEDULED', 'SETTLED_EARLY', 'CANCELLED', 'GUARANTORS_ADDED', 'DESCRIPTION_ADDED'];
+const STEPS: readonly Event['kind'][] = ['DISBURSED', 'DISBURSEMENT_CORRECTED', 'PAYOUT_SET_IN_RUN', 'PAYOUT_SET_OUTSIDE', 'PAYOUT_DUE_CHANGED', 'POSTPONED', 'RESCHEDULED', 'SETTLED_EARLY', 'CANCELLED', 'GUARANTORS_ADDED', 'DESCRIPTION_ADDED'];
 
 export function record(db: LoansDb, loan: Loan, kind: Event['kind'], more: Partial<Event> = {}) {
   const entry: Event = { at: now(), kind, month: null, to_month: null, amount: null, count: null, reason: null, change_request_id: null, ...(STEPS.includes(kind) && loan.employee_id !== db.meEmployeeId ? { actor: loanActor(db) } : {}), ...more };
@@ -197,11 +197,17 @@ function setPayoutWay(db: LoansDb, loan: Loan, { payout_way: way, payout_due_on:
   if (due && way === 'IN_RUN') throw invalid('payout_due_on', 'NOT_ALLOWED');
   if (due && due < loan.created_at.slice(0, 10)) throw invalid('payout_due_on', 'OUT_OF_RANGE');
   if (way !== loan.payout_way && !waysOf(db, loan).includes(way)) throw invalid('payout_way', 'NOT_ALLOWED');
-  loan.payout_due_on = way === 'IN_RUN' ? null : due === undefined ? (loan.payout_due_on ?? null) : due;
-  if (way === loan.payout_way) return;
+  const was = loan.payout_due_on ?? null;
+  const next = way === 'IN_RUN' ? null : due === undefined ? was : due;
+  const moved = () => {
+    loan.payout_due_on = next;
+    if (next !== was) record(db, loan, 'PAYOUT_DUE_CHANGED', { ...(was ? { due_before: was } : {}), ...(next ? { due_after: next } : {}) });
+  };
+  if (way === loan.payout_way) return moved();
   letGo(db, loan);
   loan.payout_way = way;
   record(db, loan, way === 'IN_RUN' ? 'PAYOUT_SET_IN_RUN' : 'PAYOUT_SET_OUTSIDE');
+  moved();
 }
 
 /** He leaves: his unpaid loans come off the open runs and are paid by hand; one that a sent run carries stays (`leaves`). */

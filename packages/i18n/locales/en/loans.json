@@ -68,7 +68,7 @@
   "request": {
     "title": "Request a loan",
     "titleFor": "Loan for an employee",
-    "hint": "Set the type, the amount, the number of installments and the first month. The request goes straight to approval.",
+    "hint": "Set the type, the amount, the installments and the first month. The request goes straight to approval.",
     "submit": "Send request",
     "employee": "Employee",
     "pickEmployee": "Pick an employee",
@@ -498,7 +498,10 @@
     "OTHER": "Another change to the loan was recorded.",
     "GUARANTORS_ADDED": "Guarantors were added: {{text}}",
     "DESCRIPTION_ADDED": "The description was extended: {{text}}",
-    "installment": "The monthly installment was {{before}} SAR and is now {{after}} SAR."
+    "installment": "The monthly installment was {{before}} SAR and is now {{after}} SAR.",
+    "PAYOUT_DUE_CHANGED": "The due date of the payout changed from {{before}} to {{after}}.",
+    "dueSet": "The due date of the payout was set: {{after}}.",
+    "dueGone": "The due date of the payout was removed; it was {{before}}."
   },
   "correct": {
     "open": "Correct the payout record",

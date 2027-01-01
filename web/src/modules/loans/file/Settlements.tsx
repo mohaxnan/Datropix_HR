@@ -9,11 +9,11 @@ import { useDateFormatters } from '@/lib/date';
 import { usePermissions } from '@/lib/permissions';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import { formatSar } from '@/modules/payroll/payrollModel';
+import { Sar } from '@/modules/payroll/payrollUi';
 import { FileNames } from '@/modules/payroll/run/loans/OriginalRequest';
 import { type Fact, FactRows } from '@/modules/payroll/run/SideDrawer';
 import { mayOpenPapers } from '../LoanPapers';
 import { loansApi } from '../loansApi';
-import { Money } from '../loansUi';
 import type { Loan, LoanSettlement } from '../loanTypes';
 import { SETTLEMENT_FILE_OWNER_TYPE } from '../settlementFiles';
 import { useLoansTranslation } from '../useLoansTranslation';
@@ -67,7 +67,7 @@ function Payment({ row, own, manages, onFiles }: { row: LoanSettlement; own: boo
   return (
     <section aria-labelledby={heading} data-settlement={row.id} className="flex flex-col gap-3 rounded-card border border-border p-3.5 text-sm">
       <h4 id={heading} aria-label={title} className="text-base font-semibold">
-        <Money halalas={row.amount} unit />
+        <Sar halalas={row.amount} unit />
       </h4>
       <FactRows facts={facts} />
       {row.note ? (

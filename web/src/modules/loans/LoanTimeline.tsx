@@ -11,6 +11,7 @@ import { useLoansTranslation } from './useLoansTranslation';
 /** One event in words, from the values the server gives. */
 export function useSentence(): (entry: LoanTimelineEntry) => string {
   const { t } = useLoansTranslation();
+  const dates = useDateFormatters();
   const monthLabel = useMonthLabel();
   const event = (entry: LoanTimelineEntry): string =>
     t(`timeline.${entry.kind}`, {
@@ -23,6 +24,10 @@ export function useSentence(): (entry: LoanTimelineEntry) => string {
       defaultValue: t('timeline.OTHER'),
     });
   return (entry) => {
+    if (entry.kind === 'PAYOUT_DUE_CHANGED') {
+      const { due_before: was, due_after: now } = entry;
+      return t(now ? (was ? 'timeline.PAYOUT_DUE_CHANGED' : 'timeline.dueSet') : 'timeline.dueGone', { before: was ? dates.civil(was) : '—', after: now ? dates.civil(now) : '—' });
+    }
     const { installment_before: before, installment_after: after } = entry;
     if (before == null || after == null || before === after) return event(entry);
     return `${event(entry)} ${t('timeline.installment', { before: formatSar(before), after: formatSar(after) })}`;

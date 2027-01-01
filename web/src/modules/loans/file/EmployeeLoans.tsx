@@ -8,7 +8,7 @@ import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { ThemeScopeProvider } from '@/lib/themeScope';
-import { Notice, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
+import { TableRegion, usePick } from '@/modules/approvals/approvalsUi';
 import { RiyalText } from '@/modules/payroll/RiyalText';
 import { readLoans } from '@/modules/payroll/run/loans/runLoans';
 import { useLoanTitle } from '@/modules/payroll/run/loans/useLoanTitle';
@@ -68,7 +68,9 @@ export function EmployeeLoans({ person }: { person: FilePerson }) {
           </Button>
         ) : null}
       </div>
-      <Notice text={notice} />
+      <div role="status" className="empty:hidden">
+        {notice ? <InlineMessage tone="success">{notice}</InlineMessage> : null}
+      </div>
       {me.state.status === 'failed' && manages && loans.length > 0 ? (
         <InlineMessage tone="warning">
           <p>{t('inFile.ownerUnknown')}</p>
@@ -180,7 +182,7 @@ function LoansTable({ loans, caption, titleOf, edits, onOpen }: { loans: readonl
                     {values[key as keyof typeof values]}
                   </td>
                 ))}
-                <td className="bg-card px-3 py-1.5 text-end sm:sticky sm:end-0">
+                <td className="bg-background px-3 py-1.5 text-end sm:sticky sm:end-0">
                   <Button type="button" variant="outline" size="icon" className="size-8 max-md:size-11" aria-haspopup="dialog" aria-label={t(edit ? 'inFile.edit' : 'inFile.view', { name: titleOf(loan) })} onClick={() => onOpen(loan.id)}>
                     {edit ? <PencilIcon aria-hidden="true" /> : <EyeIcon aria-hidden="true" />}
                   </Button>

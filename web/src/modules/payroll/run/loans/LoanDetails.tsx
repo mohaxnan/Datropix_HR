@@ -214,7 +214,7 @@ export function LoanDetails({
   return (
     <SideDrawer
       title={t(editable ? 'runLoans.edit' : 'runLoans.details')}
-      back
+      back={run !== null}
       locked={saving}
       onClose={() => (changes.length > 0 ? setLeaving(true) : close())}
       action={
@@ -260,10 +260,9 @@ export function LoanDetails({
           <InlineMessage>{!paying ? t('runLoans.info.mayMove') : run ? t('runLoans.info.startsAfter') : tLoans('payout.way.startsAfterMonth', { month: monthLabel(paying) })}</InlineMessage>
         ) : null}
         {tab === 'info' ? (
-          <>
-            <Info loan={loan} month={run?.month ?? null} paying={paying} own={own} />
+          <Info loan={loan} month={run?.month ?? null} paying={paying} own={own}>
             {inFile?.info(changes.length > 0)}
-          </>
+          </Info>
         ) : tab === 'settlements' ? (
           inFile?.settlements(changes.length > 0)
         ) : (
@@ -390,7 +389,7 @@ const payingMonth = (loan: Loan, run: Pick<PayrollRun, 'id' | 'month'>) => (loan
 const letGo = (before: Plan, after: Plan) => before.open.some((row) => row.runId !== null && !after.open.some((now) => now.seq === row.seq && now.runId === row.runId));
 
 /** The loan as it is: nothing here is changed from the run. `month` = of the run that is open before the reader, `paying` = of the one that pays the loan. */
-function Info({ loan, month, paying, own }: { loan: Loan; month: string | null; paying: string | null; own: boolean }) {
+function Info({ loan, month, paying, own, children }: { loan: Loan; month: string | null; paying: string | null; own: boolean; /** What is done with it, in the file. */ children?: ReactNode }) {
   const { t } = usePayrollTranslation();
   const { t: tLoans } = useLoansTranslation();
   const typeName = useLoanTypeName();
@@ -429,6 +428,7 @@ function Info({ loan, month, paying, own }: { loan: Loan; month: string | null; 
     <>
       <FactRows facts={facts} />
       <LoanWords loan={loan} />
+      {children}
       <section aria-labelledby={heading}>
         <h3 id={heading} className="mb-2.5 font-semibold">
           {t('runLoans.request.title')}
