@@ -76,6 +76,8 @@ describe('a new type', () => {
     expect(way(form, /داخل مسير الرواتب/)).toBeChecked();
     expect(way(form, /داخل مسير الرواتب/)).toBeDisabled();
     expect(way(form, /صرف يدوي/)).not.toBeChecked();
+    // Before the two ways, so that a phone shows it above "Add".
+    expect(form.getByText(/لا يُطبَّق بعد/).compareDocumentPosition(way(form, /داخل مسير/))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(form.getByText(/لا يُطبَّق بعد: كل السلف ما زالت تُصرف يدويًا/)).toBeInTheDocument();
     await user.click(form.getByRole('button', { name: 'إضافة' }));
     expect(form.getAllByText('هذا الحقل مطلوب.')).toHaveLength(2);
@@ -230,6 +232,70 @@ describe('a type that is there', () => {
     expect(api.sent.filter(([, body]) => body && 'stopped' in (body as object))).toEqual([]);
   });
 
+  const turnOn = async (user: ReturnType<typeof open>['user']) => {
+    await user.click(row('ADVANCE').getByRole('switch'));
+    const question = await dialog('تفعيل «سلفة على الراتب»؟');
+    return { question, press: () => user.click(question.getByRole('button', { name: 'تفعيل' })) };
+  };
+  const policyOff = (client: ReturnType<typeof open>['client']) => client.PATCH('/v1/tenancy/settings', { body: { changes: [{ key: 'loans.advance_enabled', value: false }] } });
+  const policySent = (sent: Array<[string, unknown]>) => sent.filter(([, body]) => JSON.stringify(body).includes('"value":true'));
+
+  it('held back by somebody else after the page opened: turning it on turns the policy on too, and the question says so', async () => {
+    const { client, db, sent, user } = open();
+    await addButton();
+    await policyOff(client);
+    // Any change reads the types again; the settings on the page still say "on".
+    await user.click(row(car(db).names.id).getByRole('switch'));
+    await user.click((await dialog('إيقاف «سلفة السيارة»؟')).getByRole('button', { name: 'إيقاف' }));
+    await waitFor(() => expect(row('ADVANCE').getByText('غير نشطة')).toBeInTheDocument());
+    const { question, press } = await turnOn(user);
+    expect(question.getByText(/يتغير معه إعداد للشركة أيضًا/)).toBeInTheDocument();
+    await press();
+    expect(await screen.findByText('فُعّل «سلفة على الراتب».')).toBeInTheDocument();
+    expect(policySent(sent)).toHaveLength(1);
+    expect(db.advanceEnabled).toBe(true);
+    expect(row('ADVANCE').getByRole('switch')).toBeChecked();
+  });
+
+  it('stopped, and the policy turned off unseen: not called active, and the setting changes only after he is asked', async () => {
+    const { client, db, sent, user } = open({ prepare: (before) => (before.types[1]!.stopped_at = '2026-12-01T00:00:00Z') });
+    await addButton();
+    await policyOff(client);
+    const { question, press } = await turnOn(user);
+    expect(question.queryByText(/يتغير معه إعداد للشركة أيضًا/)).toBeNull();
+    await press();
+    expect(await question.findByRole('alert')).toHaveTextContent('إعداد الشركة «السلفة على الراتب» موقوف');
+    expect(policySent(sent)).toEqual([]);
+    expect(question.getByText(/يتغير معه إعداد للشركة أيضًا/)).toBeInTheDocument();
+    await press();
+    expect(await screen.findByText('فُعّل «سلفة على الراتب».')).toBeInTheDocument();
+    expect(db.advanceEnabled).toBe(true);
+  });
+
+  it('the type is saved and the policy is not: says which half, and trying again sends only the other', async () => {
+    let fail = false;
+    const { client, db, sent, unmount } = open({
+      prepare: (before) => (before.types[1]!.stopped_at = '2026-12-01T00:00:00Z'),
+      extra: [http.patch('*/v1/tenancy/settings', () => (fail ? error(403, 'FORBIDDEN') : undefined))],
+    });
+    await addButton();
+    await policyOff(client);
+    unmount();
+    const again = renderScreen(<SettingsRoutePage />, { client, permissions: grantedPermissions(['loans.loan.manage']) });
+    await addButton();
+    fail = true;
+    const { question, press } = await turnOn(again.user);
+    await press();
+    expect(await question.findByText(/^حُفظ تفعيل «سلفة على الراتب»، أما إعداد الشركة «السلفة على الراتب» فلم يُحفظ\./)).toBeInTheDocument();
+    expect(question.getByText(/ليست لديك صلاحية لإجراء هذا التغيير/)).toBeInTheDocument();
+    expect(db.types[1]!.stopped_at).toBeNull();
+    expect(screen.queryByText('فُعّل «سلفة على الراتب».')).toBeNull();
+    fail = false;
+    await press();
+    expect(await screen.findByText('فُعّل «سلفة على الراتب».')).toBeInTheDocument();
+    expect(sent.filter(([, body]) => body && 'stopped' in (body as object))).toHaveLength(1);
+  });
+
   it('the last one on offer warns that nobody can ask for a loan then', async () => {
     const { user } = open({ prepare: (db) => db.types.splice(1) });
     await user.click(await screen.findByRole('switch'));
@@ -242,7 +308,9 @@ describe('the wage of the cap', () => {
     const { sent, user } = open();
     const wage = await screen.findByRole('combobox', { name: 'يُحسب بناء على' });
     expect(within(wage).getAllByRole('option').map((option) => option.textContent)).toEqual(['كامل الراتب', 'الراتب الأساسي']);
+    expect(wage).toHaveAccessibleDescription(/^كامل الراتب: الأساسي والسكن/);
     await user.selectOptions(wage, 'الراتب الأساسي');
+    expect(wage).toHaveAccessibleDescription(/^الراتب الأساسي وحده/);
     expect(sent).toEqual([]);
     await user.click(screen.getAllByRole('button', { name: 'حفظ التغييرات' })[0]!);
     expect(await screen.findByText('حُفظت سياسة السلف. تُطبّق على الطلبات الجديدة فقط.')).toBeInTheDocument();

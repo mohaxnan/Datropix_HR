@@ -185,50 +185,72 @@ export function LoanTypeSwitchDialog({
   const [saving, setSaving] = useState(false);
   const trouble = useTrouble(REFUSED);
   const name = nameOf(type);
-  const heldBack = !stop && type.kind === 'ADVANCE' && settings.find(({ key }) => key === ADVANCE_KEY)?.value !== true;
+  /** The type itself was turned on here, and the setting of the company was not yet. */
+  const [half, setHalf] = useState(false);
+  /** The policy stands in the way: a type that is not stopped says so itself, for one that is stopped the setting is asked. */
+  const isHeldBack = (one: LoanType) => one.kind === 'ADVANCE' && (one.stopped_at === null ? !one.offered : settings.find(({ key }) => key === ADVANCE_KEY)?.value !== true);
+  const heldBack = !stop && isHeldBack(type);
   const others = types.filter(({ id }) => id !== type.id);
   const alsoOn = heldBack ? others.filter((other) => other.kind === 'ADVANCE' && other.stopped_at === null) : [];
 
-  /** The policy lets advances be asked for again; false when that is not certain, and then it is said. */
-  async function release(): Promise<boolean> {
-    const outcome = await saveSettings(client, settings, [{ key: ADVANCE_KEY, value: true }]);
-    if (outcome.kind === 'failed') {
-      trouble.setFailure(outcome.failure);
-      return false;
+  /** The policy lets advances be asked for again. Only an answer that says so counts; anything else is said. */
+  async function release(now: LoanType, turnedOn: boolean): Promise<void> {
+    // The setting on the page may be older than the type: it is off now, and that is what he was asked about.
+    const seen = settings.map((setting) => (setting.key === ADVANCE_KEY ? { ...setting, value: false } : setting));
+    const outcome = await saveSettings(client, seen, [{ key: ADVANCE_KEY, value: true }]);
+    if (outcome.kind !== 'failed' && outcome.settings) onSettings(outcome.settings);
+    const list = await read();
+    const fresh = list?.find(({ id }) => id === now.id);
+    if (list && !fresh) return onGone();
+    if (fresh?.offered) return onSaved(fresh);
+    if (fresh) setType(fresh);
+    if (outcome.kind === 'saved') {
+      if (!fresh) return onSaved({ ...now, offered: true });
+      return trouble.setNotice(t('paySettings.loans.types.refused.stale'));
     }
-    if (outcome.settings) onSettings(outcome.settings);
-    if (outcome.kind === 'saved') return true;
-    trouble.lost(outcome.kind === 'unknown' && !outcome.settings ? 'unknown' : 'notSaved');
-    return false;
+    const lost = outcome.kind === 'unknown' && !outcome.settings ? 'unknown' : 'notSaved';
+    if (turnedOn) {
+      trouble.setNotice(t(`paySettings.loans.types.half.${lost}`, { name }));
+      // Trying again does not help him then; the other reasons would say that nothing was changed.
+      if (outcome.kind === 'failed' && ['denied', 'unauthenticated'].includes(outcome.failure.kind)) trouble.setFailure(outcome.failure);
+    } else if (outcome.kind === 'failed') trouble.setFailure(outcome.failure);
+    else trouble.lost(lost);
   }
 
   async function submit() {
     trouble.clear();
     setSaving(true);
+    await save();
+    setSaving(false);
+    return false;
+  }
+
+  async function save(): Promise<void> {
     let now = type;
+    let turnedOn = half;
     if (stop !== (type.stopped_at !== null)) {
       const outcome = await changeType(client, type, { stopped: stop }, read);
-      if (outcome.kind !== 'saved') {
-        setSaving(false);
-        if (outcome.kind === 'gone') onGone();
-        else if (outcome.kind === 'stale') {
-          setType(outcome.item);
-          trouble.setNotice(t('paySettings.loans.types.refused.stale'));
-        } else if (outcome.kind === 'refused') trouble.setFailure(outcome.failure);
-        else if (outcome.kind !== 'differs') trouble.lost(outcome.kind);
-        return false;
-      }
+      if (outcome.kind === 'gone') return onGone();
+      if (outcome.kind === 'refused') return trouble.setFailure(outcome.failure);
+      if (outcome.kind === 'notSaved' || outcome.kind === 'unknown') return trouble.lost(outcome.kind);
+      setType(outcome.item);
+      if (outcome.kind !== 'saved') return trouble.setNotice(t('paySettings.loans.types.refused.stale'));
       now = outcome.item;
-      setType(now);
+      turnedOn = !stop;
+      setHalf(turnedOn);
     }
-    const done = !heldBack || (await release());
-    setSaving(false);
-    if (done) onSaved({ ...now, offered: !stop });
-    return false;
+    if (stop || now.offered) return onSaved(now);
+    // The question did not speak of the setting: it does now, and he is asked again.
+    if (!heldBack) {
+      void read();
+      return trouble.setNotice(t('paySettings.loans.types.policyOff', { name }));
+    }
+    return release(now, turnedOn);
   }
 
   const effects = [
     t(stop ? 'paySettings.loans.turnOff' : 'paySettings.loans.turnOn'),
+    ...(heldBack ? [t('paySettings.loans.types.policyToo')] : []),
     t('paySettings.loans.keeps'),
     ...(alsoOn.length > 0 ? [t('paySettings.loans.types.alsoOn', { names: alsoOn.map(nameOf).join(t('paySettings.items.form.and')) })] : []),
     ...(stop ? [t('paySettings.items.switch.again')] : []),

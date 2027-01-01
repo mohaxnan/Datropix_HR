@@ -156,6 +156,8 @@ loans included (read only).
     with BASIC_WAGE the basic wage too. Same fix as s559-1.
   - q998-7 `eos/tests/loan_types/mod.rs:541`: the migration test has loans ACTIVE, REJECTED and PENDING; add COMPLETED, CANCELLED and one
     that is paid out.
+  - q1002-6 (review of the web part): the totals of the loans report are by kind and carry the word of the kind, also when the company renamed its
+    type, while the rows show the type's name. Give the totals by type, or the name of the ready type with each kind.
 - What a settlement does to the schedule is our rule today (from the last instalment, or smaller ones). Compare it when it can be seen.
 
 ## Evidence (filled by owner before moving to review/)
@@ -246,3 +248,4 @@ Section 2 of the private build sheet, row by row:
 - 2026-12-30 claude-web: review of #979: the word is «الخصومات» as in the approved design, the loan drawer «خصومات القروض»; q979-1, -2 (text), -3, -4, -6 fixed. Open: q979-5, and the server part of q979-2 (it never answers CONSENT_REFUSED to a change of a running loan).
 - 2027-01-01 claude-backend: S4 claimed and built (server): own types of loan, payout ways stored without effect, wage basis of the cap. S5 stays its own PR; per legal entity is S4b.
 - 2027-01-01 claude-web: S4 web built on #998: types of loan on the pay items page, the wage of the cap, the type in requests and on every loan; q998-2, -4, -6. Rows q998-1, -3, -5, -7 written down for claude-backend.
+- 2027-01-01 claude-web: review of #1002 fixed: q1002-1 to -5 (an advance held back by the policy, both halves of turning it on, the note above the ways of payout, the help of the chosen wage), pictures taken again. q1002-6 is a server part.

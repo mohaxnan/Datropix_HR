@@ -4427,7 +4427,13 @@
         },
         "deleteAbout": "This type leaves the list and cannot be brought back. No loan was ever asked for with it.",
         "lastOne": "This is the last type on offer. Once it is off, nobody can ask for a loan.",
-        "alsoOn": "These are offered again with it: {{names}}."
+        "alsoOn": "These are offered again with it: {{names}}.",
+        "policyToo": "A company setting changes with it: “Salary advance” is allowed again.",
+        "policyOff": "“{{name}}” is on, but the company setting “Salary advance” is off, so this type cannot be asked for yet. Press “Turn on” again to turn the setting on too.",
+        "half": {
+          "notSaved": "“{{name}}” was turned on, but the company setting “Salary advance” was not saved. This type cannot be asked for until the setting is on. Try again.",
+          "unknown": "“{{name}}” was turned on, but no answer came for the company setting “Salary advance”, so we do not know whether it was saved. Try again: saving twice does no harm."
+        }
       },
       "what": {
         "LOAN": "An amount paid back from the wage in monthly installments.",
@@ -4449,6 +4455,10 @@
         "text": "If you leave now, what you typed in the loan policy is lost.",
         "stay": "Stay on the page",
         "go": "Leave without saving"
+      },
+      "wageAbout": {
+        "FULL_WAGE": "Full wage: the basic wage, housing and the other allowances of the contract. It concerns this limit only; the employee's consent to the deduction always counts the full wage.",
+        "BASIC_WAGE": "The basic wage alone, without housing and the other allowances. It concerns this limit only; the employee's consent to the deduction always counts the full wage."
       }
     },
     "policies": {

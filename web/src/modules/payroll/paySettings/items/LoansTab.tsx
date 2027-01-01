@@ -200,10 +200,12 @@ function PolicyForm({ fields: asked, settings, onSettings, onTyped }: PartProps 
         : field.kind === 'choice'
           ? (CHOICES[key]?.values ?? [])
           : null;
-    // The number and the wage it counts stand side by side: the help of the second says what both mean.
+    // The number and the wage it counts stand side by side: the help of the second says what both mean, for the wage chosen now.
+    const hint =
+      field.kind === 'select' ? undefined : field.kind === 'choice' ? t(`paySettings.loans.wageAbout.${String(shown)}`) : ta(`settings.key.${i18nKeyOf(key)}.desc`);
     return (
       <div key={key} data-setting={key}>
-        <Field label={field.kind === 'choice' ? t('paySettings.loans.wageBasis') : label(key)} hint={field.kind === 'select' ? undefined : ta(`settings.key.${i18nKeyOf(key)}.desc`)} error={error}>
+        <Field label={field.kind === 'choice' ? t('paySettings.loans.wageBasis') : label(key)} hint={hint} error={error}>
           {(props) =>
             options ? (
               <Select {...props} name={key} value={String(shown)} disabled={saving} onChange={(event) => type(key, event.target.value)}>

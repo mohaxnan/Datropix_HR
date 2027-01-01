@@ -28,6 +28,9 @@ export function PayoutCard({ values, error, onChange }: { values: Ways; error?: 
     <fieldset className="flex min-w-0 flex-col gap-3" aria-describedby={`${id}-note${error ? ` ${id}-error` : ''}`}>
       <legend className="text-sm font-semibold">{t('paySettings.loans.types.payout.title')}</legend>
       <p className="text-sm text-muted-foreground">{t('paySettings.loans.types.payout.question')}</p>
+      <div id={`${id}-note`}>
+        <InlineMessage>{t('paySettings.loans.types.payout.note')}</InlineMessage>
+      </div>
       {WAYS.map((way) => {
         const isDefault = values.default_payout === way;
         const name = t(`paySettings.loans.types.payout.way.${way}`);
@@ -69,9 +72,6 @@ export function PayoutCard({ values, error, onChange }: { values: Ways; error?: 
           {error}
         </p>
       ) : null}
-      <div id={`${id}-note`}>
-        <InlineMessage>{t('paySettings.loans.types.payout.note')}</InlineMessage>
-      </div>
     </fieldset>
   );
 }
