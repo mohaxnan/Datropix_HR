@@ -3166,8 +3166,13 @@
       "cost": "Total cost to the company",
       "costShort": "Cost to the company",
       "switch": "What the summary shows",
-      "costOf_one": "This is the cost of the 1 employee paid in this run. The employee share of social insurance is one of the deductions, so it isn't included.",
-      "costOf_other": "This is the cost of the {{count}} employees paid in this run. The employee share of social insurance is one of the deductions, so it isn't included.",
+      "costOf_one": "This is the cost of the 1 employee paid in this run. The employee share of social insurance is one of the deductions, so it isn't included. Loans paid out and installments taken back aren't part of the cost either.",
+      "costOf_other": "This is the cost of the {{count}} employees paid in this run. The employee share of social insurance is one of the deductions, so it isn't included. Loans paid out and installments taken back aren't part of the cost either.",
+      "loans": {
+        "title": "Not part of the cost:",
+        "paidOut": "Loans paid out",
+        "takenBack": "Loan installments taken back"
+      },
       "wholeRunOnly": "The items of this part are known for the whole run, with the left-out employees, and not for those who are paid only.",
       "against": "Compared with the {{month}} run",
       "plus": "plus",
@@ -4805,7 +4810,8 @@
       "beforeJoining": "One thirtieth of the monthly amount for each day before the start date; at least one day stays paid."
     },
     "cost": {
-      "sum": "Salary, allowances and additions, less every deduction, plus the company’s share of social insurance.",
+      "sum": "Salary, allowances and additions, less deductions, plus the company’s share of social insurance.",
+      "loans": "Loans paid out and loan installments taken back are not in this figure.",
       "employee": "The employee’s share of social insurance is one of the deductions, so it is not in this figure although the company pays it over."
     },
     "insurable": {

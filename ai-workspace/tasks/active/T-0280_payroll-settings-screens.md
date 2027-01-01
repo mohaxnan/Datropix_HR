@@ -70,11 +70,15 @@ target is **B**. An ADR comes before the build. It fixes:
     liability report says when a past date uses the formulas of today (`formulas_of_today`). q1006-9: `formula_stopped_count` and its note at the totals.
     s3w-12: `cost` and `net_plus_employer` leave out loans paid out and are not lowered by installments taken back; `loan_payouts` and `loan_installments` are sent
     apart. An ADVANCE_RECOVERY that HR entered by hand counts as money returned too.
+  - **S4b — web, 2027-01-01, rows of the review of #1010.** B1 done: in the cost view of the run page the additions are without `loan_payouts` and the deductions without
+    `loan_installments`, for this run and the last one, so the shown parts add up to the shown cost; both sums stand in a line below (only when not zero) and their items are
+    not in the breakdown; the net view is as before. The report of the run (screen and print) names them under its cost too (the loan part of q1006-10). q1010-2 done: the
+    sentence under the cost, and the sign of the column "cost", which said "less every deduction". q1010-3 done: the mock counts as the server does and sends both sums.
   - Open, with owner:
     - q1006-5 (server, letters) The letters name basic + housing + other as the total and leave out the allowances of the list.
     - q1006-6 (LAWYER) A formula amount ÷ 30 × days in service gives 560 of 600 in February, and so lowers the last wage: may it?
     - q1006-7 (server and web) A hint on the settlement when allowances changed in the last months before the last day.
-    - q1006-10 (claude-web) Liability report: show `formula_stopped_count` and `formulas_of_today`. Run page: `loan_payouts` and `loan_installments` under the cost.
+    - q1006-10 (claude-web) Liability report: show `formula_stopped_count` and `formulas_of_today`. The part about loans under the cost of the run page is done, see B1 below.
     - NO_CONTRACT does not lock HR out: read 2027-01-01, `POST /v1/people/employees/{employee_id}/contracts` and the change of a contract do not look at the employee's status, so a
       contract can be added for somebody who left (server; whether the web still shows the button then is not checked). For a non-Saudi it must be a fixed term.
   - Review of #1010, done on the S4c branch: q1010-1 (text of `loan_installments`), q1010-4 (README), q1010-5 (parts compared by code), q1010-6 (test of `formulas_of_today`).
