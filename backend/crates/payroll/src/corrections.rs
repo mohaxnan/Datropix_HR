@@ -33,6 +33,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::attendance_month::Basis;
+use crate::attendance_month::RaisedRates;
 use crate::calc::{
     self, CORRECTION_ADDED, CORRECTION_DEDUCTED, CorrectedPayslip, EmployeeMonth, LineKind,
     LineUnit, PayLine, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED, calculate,
@@ -1026,30 +1027,32 @@ fn side(lines: &[PayLine], kind: LineKind, code: &str) -> (i64, Option<i64>, Opt
         .filter(|l| l.kind == kind && l.code == code)
         .collect();
     let unit = of.iter().find_map(|l| l.unit);
-    let quantities = of.iter().filter_map(|l| l.quantity);
-    // The days before joining, and those of annual leave, are the same days on the line of each allowance.
-    let quantity = unit.map(|_| {
-        if calc::is_part_of_component(code) {
-            quantities.max().unwrap_or(0)
-        } else {
-            quantities.sum()
-        }
+    let quantity = unit.map(|unit| match unit {
+        // Two half days are a whole one.
+        LineUnit::Days => days_x100(lines, kind, code) / calc::DAY_X100,
+        LineUnit::Minutes => of.iter().filter_map(|l| l.quantity).sum(),
     });
     (of.iter().map(|l| l.amount).sum(), quantity, unit)
 }
 
-/// The days of a code on one side in hundredths, added up as [`side`] does; None when they are whole.
+/// The days of a code on one side in hundredths; None when they are whole.
 fn part_days(lines: &[PayLine], kind: LineKind, code: &str) -> Option<i64> {
+    let days = days_x100(lines, kind, code);
+    (days % calc::DAY_X100 != 0).then_some(days)
+}
+
+/// The days of a code on one side in hundredths: those of its lines added up. The days before joining, those of annual leave
+/// and those before a salary change are the same days on the line of each allowance.
+fn days_x100(lines: &[PayLine], kind: LineKind, code: &str) -> i64 {
     let of = lines
         .iter()
         .filter(|l| l.kind == kind && l.code == code && l.unit == Some(LineUnit::Days))
         .filter_map(calc::days_x100_of);
-    let days = if calc::is_part_of_component(code) {
+    if calc::is_part_of_component(code) {
         of.max().unwrap_or(0)
     } else {
         of.sum()
-    };
-    (days % calc::DAY_X100 != 0).then_some(days)
+    }
 }
 
 /// The two sides beside each other, one row per code and kind.
@@ -1805,8 +1808,8 @@ pub(crate) struct RaisedPayslip<'a> {
     /// Its standing lines ([`standing_lines`]) and the same month at the new pay.
     pub wrong: &'a [PayLine],
     pub right: &'a [PayLine],
-    /// What a day of the month is priced from now.
-    pub monthly_wage: i64,
+    /// What the days and hours of the month are priced from now, with the differences `parts` prices again.
+    pub rates: &'a RaisedRates,
     /// Together the difference of the two sides, 0 or more.
     pub parts: &'a [SalaryPartOwed],
     pub insurable_wage_before: Option<Money>,
@@ -1851,8 +1854,8 @@ pub(crate) async fn record_raise(
     sqlx::query_scalar(
         "INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, \
          by_hand, monthly_wage, net_difference, employer_difference, reason, created_by_membership_id, \
-         contract_pay_change_id, salary_parts, insurable_wage_before, insurable_wage_now) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10, $11, $12, $13, $14, $15) RETURNING id",
+         contract_pay_change_id, salary_parts, insurable_wage_before, insurable_wage_now, attendance_rates) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10, $11, $12, $13, $14, $15, $16) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(month.run.id)
@@ -1861,7 +1864,7 @@ pub(crate) async fn record_raise(
     .bind(json(month.wrong)?)
     .bind(json(month.right)?)
     .bind(by_hand)
-    .bind(Some(month.monthly_wage).filter(|wage| *wage > 0))
+    .bind(Some(month.rates.wage_of_days()).filter(|wage| *wage > 0))
     .bind(difference)
     // The reason of the change itself is for the people of payroll; this text is printed for the employee.
     .bind(format!(
@@ -1872,6 +1875,7 @@ pub(crate) async fn record_raise(
     .bind(sqlx::types::Json(month.parts))
     .bind(month.insurable_wage_before.map(Money::halalas))
     .bind(month.insurable_wage_now.map(Money::halalas))
+    .bind(sqlx::types::Json(month.rates))
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("record what a salary change owes"))

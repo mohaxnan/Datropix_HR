@@ -5,7 +5,8 @@
 //!   twice from what its payslip counted, at the pay before and at the new pay; the difference is what he is owed.
 //! - **What the payslip counted stays:** its days and minutes ([`as_paid`]), the day rules and the formulas of the run, the
 //!   overtime hour as it was priced. Amounts that somebody typed, loans, penalties and the differences of other months do
-//!   not move. Social insurance is not in the sum: only the wage it is counted on is named, before and now.
+//!   not move. A changed day of the month that a later salary settled is worked out again too ([`at_new_pay`]), and one that
+//!   changes later is priced at the new pay ([`RaisedRates`]). Social insurance is not in the sum: only the wage it is counted on is named, before and now.
 //! - **The months that are not worked out** are named with the reason ([`NotCalculatedReason`]).
 //! - **Refused:** a month that is sent or approved, more than [`MAX_MONTHS`] closed months, a month that would come out
 //!   lower, a formula that cannot be worked out, somebody whose last month is closed.
@@ -27,11 +28,12 @@ use people::pay_changes::{PayAmounts, Recorded};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::attendance_month::Basis;
+use crate::attendance_difference::{Repriced, at_new_pay, is_line_code, line_code, name_lines};
+use crate::attendance_month::{Basis, RaisedRates};
 use crate::calc::{
     Calculated, DAY_X100, EARLY_LEAVE, EmployeeMonth, LateRule, LineKind, PayLine, SHORT_HOURS,
     SICK_LEAVE_REDUCED, SickReduction, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED, calculate,
-    days_x100_of,
+    days_x100_of, line,
 };
 use crate::components::{Known, known_allowances};
 use crate::corrections::{
@@ -89,7 +91,8 @@ pub struct NotCalculatedMonth {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct SalaryDifferenceItem {
-    /// The earning or the deduction. What belongs to an earning (the days before joining) is counted in it.
+    /// The earning or the deduction; ATTENDANCE_DIFFERENCE_<year>_<month> is what later salaries settled for changed days of
+    /// this month. What belongs to an earning (the days before joining) is counted in it.
     pub code: String,
     pub kind: LineKind,
     /// As the payslip of the month prints it.
@@ -238,8 +241,8 @@ struct RaisedMonth {
     shown: SalaryDifferenceMonth,
     /// The lines of the month at the new pay.
     right: Vec<PayLine>,
-    /// What a day is priced from at the new pay.
-    day_wage: i64,
+    /// What its days and hours are priced from at the new pay.
+    rates: RaisedRates,
 }
 
 impl SalaryMonths<'_> {
@@ -265,13 +268,21 @@ impl SalaryMonths<'_> {
         let recorded = write(tx, caller, state, input, pay, reason, known).await?;
         let mut months = Vec::with_capacity(closed.len());
         for (month, before) in closed.into_iter().zip(&before) {
-            let (now, day_wage) = worked_out(module, tx, &month).await?;
-            let (shown, right) = difference_of(tx, &month, before, &now).await?;
+            let (now, mut rates) = worked_out(module, tx, &month).await?;
+            let of_month = month.run.period_start.as_naive();
+            let settled = at_new_pay(tx, self.employee_id, of_month, &rates)
+                .await?
+                .ok_or_else(|| formula_stopped(&month.run))?;
+            let (shown, right) = difference_of(tx, &month, before, &now, &settled).await?;
+            rates.settled = settled
+                .into_iter()
+                .flat_map(|one| one.difference_ids)
+                .collect();
             months.push(RaisedMonth {
                 closed: month,
                 shown,
                 right,
-                day_wage,
+                rates,
             });
         }
         refuse_lowered(&months)?;
@@ -316,7 +327,7 @@ impl SalaryMonths<'_> {
                 employee_id: self.employee_id,
                 wrong: &month.closed.lines,
                 right: &month.right,
-                monthly_wage: month.day_wage,
+                rates: &month.rates,
                 parts: &parts,
                 insurable_wage_before: month.shown.insurable_wage_before,
                 insurable_wage_now: month.shown.insurable_wage_now,
@@ -388,8 +399,10 @@ fn parts_of(items: &[SalaryDifferenceItem]) -> Vec<SalaryPartOwed> {
     let mut rest = 0;
     for item in items {
         let difference = item.difference.halalas();
-        let fixed =
-            item.kind == LineKind::Earning && item.code != OVERTIME && item.code != WORK_DAYS_ADDED;
+        let fixed = item.kind == LineKind::Earning
+            && item.code != OVERTIME
+            && item.code != WORK_DAYS_ADDED
+            && !is_line_code(&item.code);
         if fixed && difference > 0 {
             parts.push(SalaryPartOwed {
                 code: item.code.clone(),
@@ -552,21 +565,31 @@ async fn closed_months(
     Ok((closed, left_out))
 }
 
-/// The month at the pay that is recorded now, with what its payslip counted, and what a day of it is priced from.
+/// 409 `effective_from` about a closed month that cannot be worked out.
+fn cannot(run: &PayrollRun, code: &str, message: &str) -> AppError {
+    let mut error = conflict(message, "effective_from", code);
+    error.details.push(field_error(
+        format!("closed_month:{}", run.month),
+        run.status.db_value(),
+    ));
+    error
+}
+
+fn formula_stopped(run: &PayrollRun) -> AppError {
+    cannot(
+        run,
+        FORMULA_STOPPED,
+        "A formula cannot be worked out for a closed month with the data of today. Repair the data, or date the raise after it.",
+    )
+}
+
+/// The month at the pay that is recorded now, with what its payslip counted, and what its days and hours are priced from.
 async fn worked_out(
     module: &Payroll,
     tx: &mut TenantTx,
     closed: &ClosedMonth,
-) -> Result<(Calculated, i64), AppError> {
+) -> Result<(Calculated, RaisedRates), AppError> {
     let run = &closed.run;
-    let cannot = |code: &str, message: &str| {
-        let mut error = conflict(message, "effective_from", code);
-        error.details.push(field_error(
-            format!("closed_month:{}", run.month),
-            run.status.db_value(),
-        ));
-        error
-    };
     let entries = entries_of(tx, run.id).await?;
     let to = Some(run.period_end.as_naive());
     let basis = Basis::of(run, std::slice::from_ref(&closed.payslip), to);
@@ -578,17 +601,16 @@ async fn worked_out(
         .as_ref()
         .is_some_and(|person| !person.facts.formula_stops.is_empty())
     {
-        return Err(cannot(
-            FORMULA_STOPPED,
-            "A formula cannot be worked out for a closed month with the data of today. Repair the data, or date the raise after it.",
-        ));
+        return Err(formula_stopped(run));
     }
     let month = person.and_then(|person| person.month).ok_or_else(|| {
         cannot(
+            run,
             "NOT_IN_RUN",
             "A closed month that paid this person no longer covers him today. Repair his data, or date the raise after it.",
         )
     })?;
+    let rates = RaisedRates::of(&month);
     let month = as_paid(
         month,
         &closed.lines,
@@ -598,7 +620,7 @@ async fn worked_out(
             .days_x100
             .map_or(0, |days| days.same_day_halves),
     );
-    Ok((calculate(&month), month.wage_of_days()))
+    Ok((calculate(&month), rates))
 }
 
 /// `month` with the days and minutes that `paid` counted, and without what does not follow the wage.
@@ -642,10 +664,23 @@ async fn difference_of(
     closed: &ClosedMonth,
     before: &Calculated,
     now: &Calculated,
+    settled: &[Repriced],
 ) -> Result<(SalaryDifferenceMonth, Vec<PayLine>), AppError> {
-    let moved = moved(closed, before, now);
-    let right = raised_lines(&closed.lines, now, &moved);
-    let all: Vec<PayLine> = before.lines.iter().chain(&now.lines).cloned().collect();
+    let mut moved = moved(closed, before, now);
+    let mut right = raised_lines(&closed.lines, now, &moved);
+    let changed_days = changed_days(&closed.run.month, settled);
+    right.extend(changed_days.values().map(|(_, line)| line.clone()));
+    right.sort_by_key(|line| line.kind);
+    let all: Vec<PayLine> = [&before.lines, &now.lines, &right]
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect();
+    moved.extend(
+        changed_days
+            .into_iter()
+            .map(|(key, (sides, _))| (key, sides)),
+    );
     let names = names_on(tx, &closed.payslip, &all).await?;
     let items: Vec<SalaryDifferenceItem> = moved
         .into_iter()
@@ -675,6 +710,44 @@ async fn difference_of(
         insurable_wage_now: now.insurable_wage.map(Money::from_halalas),
     };
     Ok((shown, right))
+}
+
+/// What later salaries settled for changed days of `month`, by (kind, code): before and now, and the line of the difference
+/// for the corrected payslip. Days given back and days taken stand apart.
+#[allow(clippy::type_complexity)]
+fn changed_days(
+    month: &str,
+    settled: &[Repriced],
+) -> BTreeMap<(LineKind, String), ((i64, i64), PayLine)> {
+    let code = line_code(month);
+    let mut sides: BTreeMap<LineKind, (i64, i64)> = BTreeMap::new();
+    for one in settled {
+        let taken = one.before <= 0 && one.now <= 0;
+        let (kind, sign) = if taken {
+            (LineKind::Deduction, -1)
+        } else {
+            (LineKind::Earning, 1)
+        };
+        let side = sides.entry(kind).or_default();
+        side.0 += sign * one.before;
+        side.1 += sign * one.now;
+    }
+    sides.retain(|_, (before, now)| before != now);
+    sides
+        .into_iter()
+        .map(|(kind, (before, now))| {
+            let more = in_his_favour(kind, before, now);
+            let on = if more > 0 {
+                LineKind::Earning
+            } else {
+                LineKind::Deduction
+            };
+            let mut lines = [line(&code, on, more.abs())];
+            name_lines(&mut lines);
+            let [difference] = lines;
+            ((kind, code.clone()), ((before, now), difference))
+        })
+        .collect()
 }
 
 /// What was paid of each part, by (kind, code of the component).
@@ -756,7 +829,7 @@ fn moved(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::calc::{DayRules, days_line, line};
+    use crate::calc::{DayRules, days_line};
 
     fn item(code: &str, kind: LineKind, difference: i64) -> SalaryDifferenceItem {
         SalaryDifferenceItem {

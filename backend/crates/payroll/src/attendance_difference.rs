@@ -7,6 +7,8 @@
 //! - **Only against a payslip that used that very sheet.** A month paid from live attendance (the release
 //!   before, or the source LIVE) may have counted the change already, so nothing is paid or taken: the
 //!   warning [`NOT_PAID`] tells HR to settle it by hand.
+//! - **After a raise** that reached back over the month, a day is priced at the new pay, which the correction of the payslip
+//!   keeps ([`RaisedRates`], T-0280 S7). What salaries had settled before it, the raise itself prices again ([`at_new_pay`]).
 //! - **Once.** A payslip keeps the ids of what it settled. A difference belongs to the salary HR added it to;
 //!   when that run is locked without it (no contract that month), the next run takes it. No other run takes
 //!   what a payslip of any run holds. "That run" is the run of the pay group that held the employee in the month HR
@@ -25,7 +27,9 @@ use serde::{Deserialize, Serialize};
 use tenancy::settings::SheetPolicy;
 use uuid::Uuid;
 
-use crate::attendance_month::{AttendanceRates, deducted_minutes, late_rule_of, within_the_day};
+use crate::attendance_month::{
+    AttendanceRates, RaisedRates, deducted_minutes, late_rule_of, within_the_day,
+};
 use crate::calc::{
     EARLY_LEAVE, EmployeeMonth, PayLine, SHORT_HOURS, SICK_LEAVE_REDUCED, SickReduction, calculate,
 };
@@ -274,9 +278,21 @@ async fn priced(
     differences: &[Uuid],
     unpaid_types: &HashSet<String>,
 ) -> Result<Option<Priced>, AppError> {
-    let Some((rates, entered_overtime)) = rates_of(tx, employee, month, version).await? else {
+    let Some(used) = rates_of(tx, employee, month, version, differences).await? else {
         return Ok(None);
     };
+    priced_at(tx, employee, version, differences, unpaid_types, used).await
+}
+
+/// [`priced`] with the wages and the overtime typed into the run of that month.
+async fn priced_at(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    version: Uuid,
+    differences: &[Uuid],
+    unpaid_types: &HashSet<String>,
+    (rates, entered_overtime): (AttendanceRates, i64),
+) -> Result<Option<Priced>, AppError> {
     let corrected = attendance::sheet::corrected_month(tx, version, employee, differences).await?;
     let Some(mut corrected) = corrected else {
         return Ok(None);
@@ -376,6 +392,80 @@ pub(crate) async fn worth(
     let (employee, month, version) = (day.employee, day.month, day.version);
     let found = priced(tx, employee, month, version, &[day.id], unpaid_types).await?;
     Ok(found.map(|priced| (priced.amount(), priced.by_hand())))
+}
+
+/// Differences of one month that a salary settled, at two pays: halalas, below zero = taken, without what is settled by hand.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Repriced {
+    pub difference_ids: Vec<Uuid>,
+    pub before: i64,
+    pub now: i64,
+}
+
+/// What salaries settled already for changed days of `month`, at the pay that holds for it until now and at `raise`. None when
+/// one of them cannot be worked out at the new pay.
+pub(crate) async fn at_new_pay(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    month: NaiveDate,
+    raise: &RaisedRates,
+) -> Result<Option<Vec<Repriced>>, AppError> {
+    let settled = settled_of(tx, employee, month).await?;
+    if settled.is_empty() {
+        return Ok(Some(Vec::new()));
+    }
+    let all: Vec<Uuid> = settled.iter().flatten().copied().collect();
+    let versions = attendance::sheet::versions_of(tx, &all).await?;
+    let unpaid_types = leave::payroll::unpaid_type_codes(tx).await?;
+    let mut out = Vec::with_capacity(settled.len());
+    for ids in settled {
+        let version = ids.first().and_then(|id| versions.get(id));
+        let version = *version.ok_or_else(AppError::internal)?;
+        // No exception for what an earlier raise priced: this one starts from there.
+        let Some((rates, typed)) = rates_of(tx, employee, month, version, &[]).await? else {
+            return Ok(None);
+        };
+        let new = rates.clone().at(raise);
+        let before = priced_at(tx, employee, version, &ids, &unpaid_types, (rates, typed)).await?;
+        let now = priced_at(tx, employee, version, &ids, &unpaid_types, (new, typed)).await?;
+        let (Some(before), Some(now)) = (before, now) else {
+            return Ok(None);
+        };
+        out.push(Repriced {
+            difference_ids: ids,
+            before: before.amount(),
+            now: now.amount(),
+        });
+    }
+    Ok(Some(out))
+}
+
+/// The differences of `month` that a salary settled for good, as each payslip holds them: those of a locked run, and those an
+/// earlier raise priced again, also when that run is open once more.
+async fn settled_of(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    month: NaiveDate,
+) -> Result<Vec<Vec<Uuid>>, AppError> {
+    let rows: Vec<Vec<Uuid>> = sqlx::query_scalar(
+        "SELECT kept.ids FROM payroll_payslips p \
+         JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+         CROSS JOIN LATERAL jsonb_array_elements(p.facts->'attendance'->'differences') AS of(settled) \
+         CROSS JOIN LATERAL (SELECT array_agg(id::uuid) AS ids, array_agg(id) AS texts \
+                             FROM jsonb_array_elements_text(of.settled->'difference_ids') AS held(id)) AS kept \
+         WHERE p.tenant_id = $1 AND p.employee_id = $2 AND of.settled->>'month' = $3 AND kept.ids IS NOT NULL \
+           AND (r.status = 'LOCKED' OR EXISTS (SELECT 1 FROM payroll_payslip_corrections c \
+                WHERE c.tenant_id = p.tenant_id AND c.employee_id = p.employee_id AND c.cancelled_at IS NULL \
+                  AND c.attendance_rates->'settled' ?| kept.texts)) \
+         ORDER BY r.period_start, r.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(month.format("%Y-%m").to_string())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read which differences of a month were settled"))?;
+    Ok(rows)
 }
 
 type Days = HashMap<NaiveDate, SheetDayValue>;
@@ -523,16 +613,28 @@ async fn sick_shares(
     Ok((before, after))
 }
 
-/// The wages the payslip of `employee` for `month` used, when it was calculated from `version`.
+/// The wages `differences` of `month` are priced from, when the payslip of `employee` was calculated from `version`: those of the
+/// payslip, or of the last raise that stands for it. The raise that prices one of `differences` itself, and every later one,
+/// is left out: what it is worth more is in those corrections.
 async fn rates_of(
     tx: &mut TenantTx,
     employee: Uuid,
     month: NaiveDate,
     version: Uuid,
+    differences: &[Uuid],
 ) -> Result<Option<(AttendanceRates, i64)>, AppError> {
-    let found: Option<(serde_json::Value, Option<i64>)> = sqlx::query_as(
-        "SELECT p.facts->'attendance'->'rates', (p.facts->>'overtime_minutes')::bigint FROM payroll_payslips p \
-         JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+    type Kept = (serde_json::Value, Option<i64>, Option<serde_json::Value>);
+    let found: Option<Kept> = sqlx::query_as(
+        "SELECT p.facts->'attendance'->'rates', (p.facts->>'overtime_minutes')::bigint, \
+                (SELECT c.attendance_rates FROM payroll_payslip_corrections c \
+                 WHERE c.tenant_id = p.tenant_id AND c.run_id = p.run_id AND c.employee_id = p.employee_id \
+                   AND c.attendance_rates IS NOT NULL AND c.cancelled_at IS NULL \
+                   AND NOT EXISTS (SELECT 1 FROM payroll_payslip_corrections e \
+                                   WHERE e.tenant_id = c.tenant_id AND e.run_id = c.run_id \
+                                     AND e.employee_id = c.employee_id AND e.seq <= c.seq AND e.cancelled_at IS NULL \
+                                     AND e.attendance_rates->'settled' ?| $5) \
+                 ORDER BY c.seq DESC LIMIT 1) \
+         FROM payroll_payslips p JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
          WHERE p.tenant_id = $1 AND p.employee_id = $2 AND r.period_start = $3 \
            AND p.facts->'attendance'->'sheets' @> $4 AND p.facts->'attendance'->'rates' IS NOT NULL \
          ORDER BY r.created_at LIMIT 1",
@@ -541,12 +643,22 @@ async fn rates_of(
     .bind(employee)
     .bind(month)
     .bind(serde_json::json!([{ "version_id": version }]))
+    .bind(differences.iter().map(Uuid::to_string).collect::<Vec<_>>())
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("read the wages of an earlier payslip"))?;
     found
-        .map(|(rates, entered)| {
-            let rates = serde_json::from_value(rates).map_err(|_| AppError::internal())?;
+        .map(|(rates, entered, raise)| {
+            let broken = |_: serde_json::Error| AppError::internal();
+            let rates: AttendanceRates = serde_json::from_value(rates).map_err(broken)?;
+            let raise: Option<RaisedRates> = raise
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(broken)?;
+            let rates = match raise {
+                Some(raise) => rates.at(&raise),
+                None => rates,
+            };
             Ok((rates, entered.unwrap_or(0)))
         })
         .transpose()

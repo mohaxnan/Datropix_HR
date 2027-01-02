@@ -294,6 +294,22 @@ pub async fn added_differences(
         .collect())
 }
 
+/// The confirmed version each of `differences` was measured against.
+pub async fn versions_of(
+    tx: &mut TenantTx,
+    differences: &[Uuid],
+) -> Result<HashMap<Uuid, Uuid>, AppError> {
+    let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT id, version_id FROM time_sheet_differences WHERE tenant_id = $1 AND id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(differences)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the versions of differences"))?;
+    Ok(rows.into_iter().collect())
+}
+
 /// A changed day that HR has not decided, or added to a salary (T-0231). Whether a salary paid it already,
 /// only payroll knows.
 #[derive(Debug, Clone, PartialEq, Eq)]
