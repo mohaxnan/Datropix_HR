@@ -326,7 +326,7 @@ describe('the correction that a salary change made', () => {
     const { user } = renderScreen(<PayslipPage runId={api.closed.id} employeeId={api.him.id} />, { client: api.client, permissions: HR });
     await user.click(within(await screen.findByRole('article', { name: /^تصحيح \d/ })).getByRole('button', { name: 'إلغاء التصحيح' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'نعم، ألغِ التصحيح' }));
-    expect(await screen.findByText(/حُسب يوم متغيّر من هذا الشهر بالراتب الذي في هذا التصحيح، ودخل في مسير نوفمبر 2026 \(حالته: بانتظار الاعتماد\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/حُسب يوم متغيّر من هذا الشهر بالراتب الذي في هذا التصحيح، ودخل في مسير نوفمبر 2026 \(حالته: بانتظار الموافقة\)/)).toBeInTheDocument();
   });
 
   it('nothing but overtime paid by hand: it is open, and no run owes money', async () => {

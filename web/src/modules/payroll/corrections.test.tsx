@@ -145,7 +145,7 @@ describe('correcting a locked payslip (T-0203)', () => {
     const { user } = api.form();
     await user.click(await screen.findByRole('radio', { name: /ابدأ من القسيمة/ }));
     expect((await screen.findAllByText('3.5 يوم')).length).toBeGreaterThan(0);
-    await user.click(screen.getByRole('button', { name: /^اكتب الصحيح: خصم الغياب/ }));
+    await user.click(screen.getByRole('button', { name: /^اكتب الصحيح: غياب/ }));
     const field = within(await screen.findByRole('dialog')).getByLabelText(/الأيام الصحيحة/);
     expect(field).toHaveValue('');
     expect(field).toHaveAccessibleDescription(/المسجّل الآن 3\.5 يوم\. هنا تُكتب الأيام الكاملة فقط/);

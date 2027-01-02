@@ -101,7 +101,7 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("settlement_deductions", "خصومات على المخالصة", "Deductions from the settlement", Kind::Money),
     // T-0280 S7, q1111-3: the months before whose run was locked without him.
     ("earlier_months_paid_less", "إضافات الأشهر السابقة أقل من المبلغ الذي تقرر صرفه بمقدار", "The additions for earlier months are below the amount decided for them by", Kind::Money),
-    ("earlier_months_in_settlement", "عدد الأشهر السابقة التي تُصرف بإضافة في التسوية", "Earlier months to be paid by an addition of this settlement", Kind::Count),
+    ("earlier_months_in_settlement", "عدد الأشهر السابقة التي تُصرف بإضافة في المخالصة", "Earlier months to be paid by an addition of this settlement", Kind::Count),
     ("earlier_months_paid_outside", "عدد الأشهر السابقة التي صُرفت بطريقة أخرى أو لا شيء مستحق فيها", "Earlier months paid in another way or with nothing owed", Kind::Count),
     ("net_amount", "صافي المستحقات", "Net due", Kind::Money),
     ("platform", "نظام الجوال", "Phone system", Kind::Code),

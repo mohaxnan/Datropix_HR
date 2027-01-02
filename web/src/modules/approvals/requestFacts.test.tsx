@@ -319,7 +319,7 @@ describe('a payroll run waiting for approval (T-0184)', () => {
     const api = mockApi();
     const { run, request } = payrollRequest(api);
     renderScreen(<RequestDetailPage id={request.id} />, { client: api.client, permissions: grantedPermissions([PERMISSION.payrollRunRead]) });
-    const card = within(await screen.findByRole('region', { name: 'المسير المطلوب اعتماده' }));
+    const card = within(await screen.findByRole('region', { name: 'المسير المطلوب الموافقة عليه' }));
     expect(await card.findByText('282,288.51')).toBeInTheDocument();
     expect(card.getByText('300,000.00')).toBeInTheDocument();
     expect(card.getByText('17,711.49')).toBeInTheDocument();
@@ -336,13 +336,13 @@ describe('a payroll run waiting for approval (T-0184)', () => {
     const { request } = payrollRequest(api);
     const show = () => renderScreen(<RequestDetailPage id={request.id} />, { client: api.client, permissions: NOBODY });
     const before = show();
-    let card = within(await screen.findByRole('region', { name: 'المسير المطلوب اعتماده' }));
+    let card = within(await screen.findByRole('region', { name: 'المسير المطلوب الموافقة عليه' }));
     expect(card.getByText('صافي المسير كله').nextElementSibling).toHaveTextContent('282,288.51');
     expect(card.getByText(/^عدد الموظفين والمبالغ للمسير كله/)).toBeInTheDocument();
     before.unmount();
     Object.assign(request, { facts: { ...request.facts, gross_total: 30_000_000, left_out_people: 1, paid_net_total: 20_000_000, attendance_left_out_people: 3, attendance_left_out_days: 12, raises_without_past_count: 2 } });
     show();
-    card = within(await screen.findByRole('region', { name: 'المسير المطلوب اعتماده' }));
+    card = within(await screen.findByRole('region', { name: 'المسير المطلوب الموافقة عليه' }));
     const valueOf = (label: string) => card.getByText(label, { selector: 'dt' }).nextElementSibling;
     expect(valueOf('موظفون يُصرف لهم')).toHaveTextContent(/^4$/);
     expect(valueOf('المستبعدون')).toHaveTextContent(/^1$/);
@@ -369,7 +369,7 @@ describe('a payroll run waiting for approval (T-0184)', () => {
     const api = mockApi();
     const { request } = payrollRequest(api);
     renderScreen(<RequestDetailPage id={request.id} />, { client: api.client, permissions: NOBODY });
-    const card = within(await screen.findByRole('region', { name: 'المسير المطلوب اعتماده' }));
+    const card = within(await screen.findByRole('region', { name: 'المسير المطلوب الموافقة عليه' }));
     expect(card.getByText('282,288.51')).toBeInTheDocument();
     expect(card.getByText('نوفمبر 2026')).toBeInTheDocument();
     expect(card.getByText(/لا تملك صلاحية فتح المسير/)).toBeInTheDocument();
@@ -380,7 +380,7 @@ describe('a payroll run waiting for approval (T-0184)', () => {
     const api = mockApi([http.get('*/v1/payroll/runs/:id', () => HttpResponse.error())]);
     const { request } = payrollRequest(api);
     renderScreen(<RequestDetailPage id={request.id} />, { client: api.client });
-    const card = within(await screen.findByRole('region', { name: 'المسير المطلوب اعتماده' }));
+    const card = within(await screen.findByRole('region', { name: 'المسير المطلوب الموافقة عليه' }));
     expect(await card.findByRole('button', { name: 'حاول مرة أخرى' })).toBeInTheDocument();
     expect(card.getByText('282,288.51')).toBeInTheDocument();
   });
@@ -390,7 +390,7 @@ describe('a payroll run waiting for approval (T-0184)', () => {
     const { run, request } = payrollRequest(api);
     Object.assign(run, { approval_request_id: ENTITY_REF, net_total: 1_000_000, gross_total: 1_100_000 });
     renderScreen(<RequestDetailPage id={request.id} />, { client: api.client });
-    const card = within(await screen.findByRole('region', { name: 'المسير المطلوب اعتماده' }));
+    const card = within(await screen.findByRole('region', { name: 'المسير المطلوب الموافقة عليه' }));
     expect(await card.findByText(/تغيّر المسير بعد هذا الطلب/)).toBeInTheDocument();
     expect(card.getByText('282,288.51')).toBeInTheDocument();
     expect(card.queryByText('11,000.00')).toBeNull();

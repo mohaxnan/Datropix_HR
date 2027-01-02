@@ -54909,7 +54909,7 @@ components:
             - $ref: "#/components/schemas/Money"
             - type: "null"
           description: >-
-            The part for overtime when the month of the day paid it by hand (T-0280), in neither `amount` nor a sum; below zero = he got more by hand than is right now. Not sent when there is none.
+            The part for overtime when the month of the day paid it by hand (T-0280): not in `amount`; in the `by_hand_` sums; below zero = he got more by hand than is right now. Not sent when there is none.
         overtime_waiting_minutes:
           type: integer
           format: int64
@@ -54963,6 +54963,15 @@ components:
           format: int64
           description: >-
             Differences without an amount: they are in no sum.
+        by_hand_to_pay:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            Overtime in favour of employees that the month of the day paid by hand, above 0: HR hands it over, no run pays it. Not in
+            `to_pay`. Not sent when there is none.
+        by_hand_to_take:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            The same where he got more by hand than is right now, below 0. Not in `to_take`. Not sent when there is none.
     OpenAttendanceDifferencePage:
       type: object
       description: >-

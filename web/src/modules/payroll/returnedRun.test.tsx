@@ -287,7 +287,7 @@ describe('what the request itself says since T-0185', () => {
     });
     const nobody = grantedPermissions([]);
     const page = renderScreen(<RequestDetailPage id={api.request.id} />, { client: api.client, permissions: nobody });
-    const card = within(await screen.findByRole('region', { name: 'المسير المطلوب اعتماده' }));
+    const card = within(await screen.findByRole('region', { name: 'المسير المطلوب الموافقة عليه' }));
     expect(card.getByText('شركة المثال للتجارة')).toBeInTheDocument();
     expect(card.getByText('300,000.00')).toBeInTheDocument();
     expect(card.getByText('17,711.49')).toBeInTheDocument();
@@ -305,17 +305,17 @@ describe('what the request itself says since T-0185', () => {
     const { month, employee_count, net_total } = api.request.facts as Record<string, unknown>;
     Object.assign(api.request, { facts: asApiObject({ month, employee_count, net_total }) });
     const page = renderScreen(<RequestDetailPage id={api.request.id} />, { client: api.client, permissions: HR });
-    let card = within(await screen.findByRole('region', { name: 'المسير المطلوب اعتماده' }));
+    let card = within(await screen.findByRole('region', { name: 'المسير المطلوب الموافقة عليه' }));
     expect(await card.findByText('إجمالي الاستحقاقات')).toBeInTheDocument();
     expect(await card.findByText('شركة المثال للتجارة')).toBeInTheDocument();
     page.unmount();
     renderScreen(<RequestDetailPage id={api.request.id} />, { client: api.client, permissions: grantedPermissions([]) });
-    card = within(await screen.findByRole('region', { name: 'المسير المطلوب اعتماده' }));
+    card = within(await screen.findByRole('region', { name: 'المسير المطلوب الموافقة عليه' }));
     expect(card.getByText(/لا تملك صلاحية فتح المسير/)).toBeInTheDocument();
     expect(card.queryByText('إجمالي الاستحقاقات')).toBeNull();
   });
 
-  const card = async () => within(await screen.findByRole('region', { name: 'المسير المطلوب اعتماده' }));
+  const card = async () => within(await screen.findByRole('region', { name: 'المسير المطلوب الموافقة عليه' }));
   /** An earning and an equal deduction added after the return: other totals, the same net. */
   const recalculate = (run: { gross_total: number; deduction_total: number }) =>
     Object.assign(run, { gross_total: run.gross_total + 12_345, deduction_total: run.deduction_total + 12_345 });

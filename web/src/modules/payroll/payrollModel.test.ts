@@ -318,7 +318,7 @@ describe('warning texts (T-0182)', () => {
   });
 
   it('a sent or locked run is not told to recalculate, to review before sending or to enter anything (T-0279 S2d F10)', () => {
-    const toDo = { ar: /أعد (الاحتساب|الحساب)|قبل (الاعتماد|الإرسال)|لا يُرسل/, en: /calculate again|before (approval|you send)|cannot be sent/i };
+    const toDo = { ar: /أعد (الاحتساب|الحساب)|قبل (الموافقة|الإرسال)|لا يُرسل/, en: /calculate again|before (approval|you send)|cannot be sent/i };
     for (const locale of ['ar', 'en'] as const) {
       const all = payrollResources[locale] as unknown as Record<string, Record<string, string>>;
       for (const code of Object.keys(all.warning!)) {

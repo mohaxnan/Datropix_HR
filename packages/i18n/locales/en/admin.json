@@ -1225,7 +1225,9 @@
         "othersOff": "Your choice on the commission holds for the scheme you saved only. On {{date}} the fixed commission does not count in the contribution wage of the schemes below. Add a version for each to count it there too.",
         "othersOn": "Your choice on the commission holds for the scheme you saved only. On {{date}} the fixed commission still counts in the contribution wage of the schemes below. Add a version for each to stop it there too.",
         "addFor": "Version for “{{regime}}”",
-        "leave": "Leave the others as they are"
+        "sameDayOn": "The scheme “{{regime}}” has a version from that same day, {{date}}, and the fixed commission counts in it. A day has one version only. To stop it there, add a version from a later date.",
+          "sameDayOff": "The scheme “{{regime}}” has a version from that same day, {{date}}, and the fixed commission does not count in it. A day has one version only. To count it there, add a version from a later date.",
+          "leave": "Leave the others as they are"
       }
     },
     "eos": {
