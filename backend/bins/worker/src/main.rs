@@ -418,7 +418,7 @@ mod tests {
     /// its `BuiltinType` stores, and the decision job its handler is registered under.
     #[tokio::test]
     async fn every_kind_is_the_one_its_module_wires() {
-        let wired_kinds: [(BuiltinType, JobKind); 14] = [
+        let wired_kinds: [(BuiltinType, JobKind); 15] = [
             (leave::approval_type(), leave::decision::DECISION_JOB),
             (
                 attendance::approval_type(),

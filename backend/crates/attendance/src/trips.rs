@@ -65,9 +65,7 @@ async fn changed(
 }
 
 /// (employee, first day, last day) of every approved trip of the company.
-pub(crate) async fn all(
-    tx: &mut TenantTx,
-) -> Result<Vec<(Uuid, NaiveDate, NaiveDate)>, AppError> {
+pub(crate) async fn all(tx: &mut TenantTx) -> Result<Vec<(Uuid, NaiveDate, NaiveDate)>, AppError> {
     sqlx::query_as(
         "SELECT employee_id, first_day, last_day FROM time_trip_days WHERE tenant_id = $1",
     )

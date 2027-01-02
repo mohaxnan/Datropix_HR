@@ -373,7 +373,10 @@ mod tests {
         assert_eq!(of([0, 0, 0], [true, true, true]), Ok(0));
         assert_eq!(of([40_000, 15_000, 9_000], [false, false, false]), Ok(0));
         let all = of([40_000, 0, 9_000], [true, true, true]).unwrap_err();
-        assert_eq!(all.open, [TripAllowance::Accommodation, TripAllowance::Food]);
+        assert_eq!(
+            all.open,
+            [TripAllowance::Accommodation, TripAllowance::Food]
+        );
         let error = all.as_error();
         assert!(error.message.contains("accommodation, food"));
         assert!(error.message.contains("can stay as it is"));

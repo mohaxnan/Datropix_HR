@@ -268,7 +268,10 @@ mod tests {
             }
         }
         let mut worded: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-        for (fact, code, _, _) in CODES.iter().filter(|(fact, ..)| !["warnings", "allowances"].contains(fact)) {
+        for (fact, code, _, _) in CODES
+            .iter()
+            .filter(|(fact, ..)| !["warnings", "allowances"].contains(fact))
+        {
             worded.entry(fact).or_default().insert(code);
         }
         assert_eq!(offered, worded);

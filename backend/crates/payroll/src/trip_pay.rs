@@ -29,14 +29,7 @@ use crate::{conflict, query_failed};
 pub(crate) const BUSINESS_TRIP: &str = "ADD_READY_BUSINESS_TRIP";
 
 /// (trip, employee, amount, when it was decided, the run that carries it, its way there).
-type Row = (
-    Uuid,
-    Uuid,
-    i64,
-    DateTime<Utc>,
-    Option<Uuid>,
-    Option<String>,
-);
+type Row = (Uuid, Uuid, i64, DateTime<Utc>, Option<Uuid>, Option<String>);
 
 fn entry(run_id: Uuid, row: &Row, way: EntryPaymentWay) -> RunEntry {
     RunEntry {
@@ -273,7 +266,6 @@ pub(crate) async fn ask_for_calculation(
     .map_err(query_failed("ask for a new calculation after a trip"))?;
     Ok(())
 }
-
 
 #[cfg(test)]
 mod tests {

@@ -331,11 +331,7 @@ fn stored(row: &sqlx::postgres::PgRow) -> Result<Stored, sqlx::Error> {
     let run: Option<Uuid> = row.try_get("pay_run_id")?;
     let month: Option<NaiveDate> = row.try_get("pay_month")?;
     let way: Option<String> = row.try_get("pay_way")?;
-    let withdrawn: (
-        Option<DateTime<Utc>>,
-        Option<Uuid>,
-        Option<String>,
-    ) = (
+    let withdrawn: (Option<DateTime<Utc>>, Option<Uuid>, Option<String>) = (
         row.try_get("withdrawn_at")?,
         row.try_get("withdrawn_by_membership_id")?,
         row.try_get("withdraw_reason")?,
@@ -367,7 +363,9 @@ fn stored(row: &sqlx::postgres::PgRow) -> Result<Stored, sqlx::Error> {
             .map_err(|_| unknown("unreadable trip terms"))?,
         amount: row.try_get("amount")?,
         problem: problem
-            .map(|code| TripProblem::from_code(&code).ok_or_else(|| unknown("unknown trip problem")))
+            .map(|code| {
+                TripProblem::from_code(&code).ok_or_else(|| unknown("unknown trip problem"))
+            })
             .transpose()?,
         payment: match (run, month, way) {
             (Some(run_id), Some(month), Some(way)) => Some(TripPayment {
@@ -452,8 +450,7 @@ async fn resolve_employee(
     caller: &Caller<'_>,
     employee_id: Option<Uuid>,
 ) -> Result<EmployeeFacts, AppError> {
-    let own =
-        people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
+    let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
     match employee_id {
         Some(id) if Some(id) != own => {
             require_on_employee(tx, caller, TRIP_REQUEST_ON_BEHALF, id).await
@@ -876,9 +873,9 @@ pub async fn list(
         None => viewer.own,
     };
     let found = match &text {
-        Some(text) => Some(
-            people::insights::ids_matching_name(&mut tx, text, i64::from(i32::MAX)).await?,
-        ),
+        Some(text) => {
+            Some(people::insights::ids_matching_name(&mut tx, text, i64::from(i32::MAX)).await?)
+        }
         None => None,
     };
     let status = filter.status.map(TripStatus::db_value);
@@ -1003,6 +1000,7 @@ pub async fn withdraw(
     }
     let days = trip.fact_days();
     attendance::trips::remove(module.attendance.calendar.as_ref(), &mut tx, id, days).await?;
+    attendance_moved(&mut tx, &trip).await?;
     if let Some(approval) = trip.approval_request_id {
         // Nobody has to finish what a task rule opened for it.
         let payload = json!({
@@ -1153,12 +1151,28 @@ pub(crate) async fn decide(
             crate::trip_pay::ask_for_calculation(tx, trip.employee_id, trip.days.first, on).await?;
         }
         attendance::trips::add(calendar, tx, id, trip.fact_days()).await?;
+        attendance_moved(tx, &trip).await?;
     }
     let before = json!({ "status": TripStatus::Pending });
     let after = json!({ "status": status, "problem": problem });
     let meta = RequestMeta::default();
-    record(tx, &Actor::System, &meta, DECIDED, id, (Some(before), after)).await?;
+    record(
+        tx,
+        &Actor::System,
+        &meta,
+        DECIDED,
+        id,
+        (Some(before), after),
+    )
+    .await?;
     Ok(true)
+}
+
+/// The calculated runs that read attendance on these days have another day now, also when the trip pays nothing. The caller holds the
+/// open runs.
+async fn attendance_moved(tx: &mut TenantTx, trip: &Stored) -> Result<(), AppError> {
+    let (first, last) = (trip.days.first.as_naive(), trip.days.last.as_naive());
+    crate::time_locks::mark_recalculation(tx, trip.employee_id, first, Some(last)).await
 }
 
 async fn record(
@@ -1250,7 +1264,10 @@ mod tests {
             assert_eq!(TripStatus::from_db(status.db_value()), Some(status));
         }
         for problem in TripProblem::ALL {
-            assert_eq!(serde_json::to_value(problem).unwrap(), json!(problem.code()));
+            assert_eq!(
+                serde_json::to_value(problem).unwrap(),
+                json!(problem.code())
+            );
         }
         for allowance in TripAllowance::ALL {
             assert_eq!(

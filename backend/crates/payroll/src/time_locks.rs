@@ -240,7 +240,7 @@ impl ServiceDates for RecordFollows {
 
 /// Marks the calculated open runs that pay `employee` in the months from that of `from` to that of `to`, and the trial runs
 /// with his payslip that nobody works on. Holds his open runs until the transaction ends; 409 PAYROLL_BUSY, never waits.
-async fn mark_recalculation(
+pub(crate) async fn mark_recalculation(
     tx: &mut TenantTx,
     employee: Uuid,
     from: NaiveDate,
