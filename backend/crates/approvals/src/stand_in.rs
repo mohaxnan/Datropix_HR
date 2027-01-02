@@ -234,7 +234,7 @@ pub(crate) async fn check_ordinary_approval(
 // --- the rules ------------------------------------------------------------------------------------
 
 /// The request, locked and waiting at `activation`, and its approver: the assigned person, or the only
-/// one who could decide for the role (none: nobody could).
+/// one who can approve for the role (none: nobody can).
 async fn open(
     engine: &Approvals,
     tx: &mut TenantTx,
@@ -283,17 +283,20 @@ async fn open(
                 crate::remind::deciders(tx, engine.org.as_ref(), &request, assignee, engine.now())
                     .await?;
             let free = able_to_approve(engine, tx, &request, &deciders).await?;
-            let for_him = !free.is_empty();
-            if deciders.len() > 1 && for_him {
+            if free.len() > 1 {
                 return Err(refused(
                     "assignee",
                     "SEVERAL_APPROVERS",
                     "More than one person can decide this step: another one of them decides.",
                 ));
             }
-            // None of several may approve it: as if there were nobody, or the request would wait for ever (q1076-2).
-            let only = deciders.first().copied().filter(|_| deciders.len() == 1);
-            (only, for_him)
+            // One of several may still approve it: it waits for him alone, and he can be away (q1109-5). None of several: as if there
+            // were nobody, or the request would wait for ever (q1076-2).
+            match (free.as_slice(), deciders.as_slice()) {
+                ([only], _) => (Some(*only), true),
+                (_, [only]) => (Some(*only), false),
+                _ => (None, false),
+            }
         }
     };
     if approver == Some(me) && for_him {

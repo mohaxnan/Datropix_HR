@@ -1009,10 +1009,6 @@ async fn nobody_decides_two_steps_by_taking_one_over() {
     let id = w.send(w.ali, "leave", json!({"days": 3})).await;
     let given = w.approve_for(w.admin, id).await.unwrap();
     assert_eq!(given.current_step, Some(2));
-    assert_eq!(
-        code_of(w.approve_for(w.owner, id).await),
-        "SEVERAL_APPROVERS"
-    );
     let input = DecisionInput {
         decision: Decision::Approve,
         activation: given.activation,
@@ -1058,6 +1054,15 @@ async fn two_who_decided_other_steps_are_not_sent_to_each_other() {
     };
     let twice = |next| Some(("DECIDES_TWICE".to_owned(), next));
 
+    // Both can approve step 3: one of them does, and nobody takes it over.
+    let id = w.send(w.ali, "three_steps", json!({"days": 1})).await;
+    w.approve(w.owner, id).await;
+    w.approve(w.top, id).await;
+    assert_eq!(
+        code_of(w.approve_for(w.owner, id).await),
+        "SEVERAL_APPROVERS"
+    );
+
     // One of them took step 1 over: the other one can approve step 3.
     let id = w.send(w.ali, "three_steps", json!({"days": 2})).await;
     w.approve_for(w.admin, id).await.unwrap();
@@ -1068,10 +1073,12 @@ async fn two_who_decided_other_steps_are_not_sent_to_each_other() {
     );
     assert_eq!(refusal(second, id).await, None);
     assert_eq!(
-        code_of(w.approve_for(w.owner, id).await),
-        "SEVERAL_APPROVERS"
+        code_of(w.hand_over(second, id, w.basma).await),
+        "WAITS_FOR_YOU"
     );
-    w.approve(second, id).await;
+    // q1109-5: that one is away, so it is decided in his place.
+    let done = w.approve_for(w.owner, id).await.unwrap();
+    assert_eq!(done.status, RequestStatus::Approved);
 
     // The other one gave step 2 away: neither can, and both read that it has to be handed over.
     let id = w.send(w.ali, "three_steps", json!({"days": 3})).await;
