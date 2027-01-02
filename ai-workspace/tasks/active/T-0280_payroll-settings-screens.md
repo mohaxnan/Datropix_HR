@@ -892,4 +892,4 @@ Merge order: after #1028 and #1023.
   - "Process the run again" for a returned run that did not open by itself; the drawers of the old view and of the loans lead back.
   - Review of #1041: q1041-1 to -5, each with a test.
   - What the server still has to send stands in `ai-workspace/reports/issues/2027-01-02_run-page-server-parts.md` (rows 2 and 3).
-  - Checks: CHECKS_HERE
+  - Checks: full web suite 279 files, 5044 passed, on main 9e2f74318 with #1041 and #1044 merged in; tsc, lint, build, private paths. Not run: CI, a real server, any Rust test of #1044 here.
