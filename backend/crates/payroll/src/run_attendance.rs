@@ -8,7 +8,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use access::Caller;
-use attendance::sheet::{SheetReminder, SheetStatus, SheetsWaitFor};
+use attendance::sheet::{SheetKey, SheetReminder, SheetStatus, SheetsWaitFor};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Utc};
 use kernel::{AppError, CivilDate, EmployeeRef, Timestamp};
@@ -18,7 +18,7 @@ use tenancy::settings::SheetAttendanceSource;
 use uuid::Uuid;
 
 use crate::attendance_month::{
-    PayslipAttendance, SheetKey, Used, repeats_check, source_of_run, used_by_run,
+    PayslipAttendance, Used, repeats_check, sheet_of_run, source_of_run, used_by_run,
 };
 use crate::group_rights::{GroupRight, on_run};
 use crate::one_calculation::{Attempts, stands};
@@ -56,6 +56,18 @@ pub enum RunAttendanceState {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct RunAttendanceSheet {
     pub legal_entity_id: Uuid,
+    /// Set on the sheet of the pay group itself, when it counts other days than the calendar month (T-0288); null on the one of the
+    /// legal entity. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub pay_group_id: Option<Uuid>,
+    /// The days the sheet judges: while it is OPEN these are the days that are not confirmed (T-0288). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub from: CivilDate,
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub to: CivilDate,
+    /// Who can confirm this one while it is OPEN, as in `waits_for` of the run: by employee code, at most 10 (T-0288). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub waits_for: Vec<EmployeeRef>,
     pub status: SheetStatus,
     /// Null while it is open.
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -192,7 +204,7 @@ pub async fn of_run(
         _ => source_of_run(&mut tx, &run).await?,
     };
     let mut wanted: BTreeSet<SheetKey> = used.sheets.keys().copied().collect();
-    wanted.insert((run.legal_entity_id, run.period_start.as_naive()));
+    wanted.insert(sheet_of_run(&run));
     // One read says which sheets pay may use and whom the others wait for.
     let sheets_now = if open {
         attendance::sheet::for_pay(&mut tx, &wanted).await?
@@ -234,6 +246,8 @@ pub async fn of_run(
         .chain(confirmations.values().map(|version| version.confirmed_by))
         .chain(waits.members.iter().copied())
         .collect();
+    let days =
+        attendance::sheet::days_of(&module.attendance, &mut tx, wanted.iter().copied()).await?;
     let org = module.attendance.approvals.org.clone();
     let names = org.names(&mut tx, &people).await?;
     tx.commit().await?;
@@ -241,10 +255,23 @@ pub async fn of_run(
     if source != SheetAttendanceSource::ConfirmedSheet {
         wanted.clear();
     }
+    let named = |members: &BTreeSet<Uuid>| {
+        let members = members.iter().filter_map(|member| names.get(member));
+        let mut named: Vec<EmployeeRef> = members.cloned().collect();
+        named.sort_by(|a, b| a.employee_code.cmp(&b.employee_code));
+        named.truncate(MAX_NAMED);
+        named
+    };
+    let whole = (run.period_start.as_naive(), run.period_end.as_naive());
     let sheets = wanted.into_iter().map(|sheet| {
         let version = in_force.get(&sheet).and_then(|id| confirmations.get(id));
+        let (from, to) = days.get(&sheet).copied().unwrap_or(whole);
         RunAttendanceSheet {
-            legal_entity_id: sheet.0,
+            legal_entity_id: sheet.of.entity,
+            pay_group_id: sheet.of.group,
+            from: CivilDate::from_naive(from),
+            to: CivilDate::from_naive(to),
+            waits_for: waits.by_sheet.get(&sheet).map(named).unwrap_or_default(),
             status: if version.is_some() {
                 SheetStatus::Confirmed
             } else {
@@ -256,13 +283,7 @@ pub async fn of_run(
             without_effect: version.is_some_and(|version| version.without_effect),
         }
     });
-    let mut waits_for: Vec<EmployeeRef> = waits
-        .members
-        .iter()
-        .filter_map(|member| names.get(member).cloned())
-        .collect();
-    waits_for.sort_by(|a, b| a.employee_code.cmp(&b.employee_code));
-    waits_for.truncate(MAX_NAMED);
+    let waits_for = named(&waits.members);
     let mut out = RunAttendance {
         source,
         state,
@@ -342,7 +363,7 @@ pub async fn remind(
     }
     let used = used_by_run(&mut tx, run_id).await?;
     let mut wanted: BTreeSet<SheetKey> = used.sheets.keys().copied().collect();
-    wanted.insert((run.legal_entity_id, run.period_start.as_naive()));
+    wanted.insert(sheet_of_run(&run));
 
     let member = caller.principal.membership_id;
     let mut sent: Option<(DateTime<Utc>, u64)> = None;
@@ -465,7 +486,8 @@ mod tests {
     #[test]
     fn the_state_says_what_to_do_next() {
         use SheetAttendanceSource::{ConfirmedSheet, Live, None as Nothing};
-        let key = (Uuid::nil(), NaiveDate::from_ymd_opt(2026, 11, 1).unwrap());
+        let november = NaiveDate::from_ymd_opt(2026, 11, 1).unwrap();
+        let key = SheetKey::of_entity(Uuid::nil(), november);
         let version = Uuid::from_u128(1);
         let wanted = BTreeSet::from([key]);
         let used = |source: Option<SheetAttendanceSource>, version: Option<Uuid>| Used {

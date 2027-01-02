@@ -271,6 +271,9 @@ impl SheetDifferenceStatus {
 pub struct SheetDifference {
     pub id: Uuid,
     pub legal_entity_id: Uuid,
+    /// The pay group whose confirmed sheet has the day; null on the sheet of the legal entity. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub pay_group_id: Option<Uuid>,
     /// The month of the confirmed sheet (`YYYY-MM`).
     pub month: String,
     pub work_date: CivilDate,

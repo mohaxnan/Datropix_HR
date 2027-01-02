@@ -1440,6 +1440,15 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, id, month, $3 FROM s"
         ),
     },
+    // T-0288 S2: the days of a person on a version that is not confirmed yet.
+    TenantTable {
+        name: "time_sheet_people",
+        insert: concat!(
+            sheet_version_cte!(),
+            " INSERT INTO time_sheet_people (tenant_id, version_id, employee_id, first_day, last_day) \
+             SELECT v.tenant_id, v.id, e.id, v.closed_through, v.closed_through FROM v, employees e LIMIT 1"
+        ),
+    },
     TenantTable {
         name: "time_sheet_versions",
         insert: concat!(
@@ -2136,6 +2145,10 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, 1, DATE '2026-03-31', '{}', $3 FROM time_sheets WHERE tenant_id = $1",
         "INSERT INTO time_sheet_days (tenant_id, version_id, employee_id, work_date, status, absence_excused) \
          SELECT $1, v.id, e.id, DATE '2026-03-04', 'ABSENT', true \
+         FROM time_sheet_versions v JOIN employees e ON e.tenant_id = v.tenant_id WHERE v.tenant_id = $1",
+        // T-0288 S2: somebody whose days stand there from the 2nd on.
+        "INSERT INTO time_sheet_people (tenant_id, version_id, employee_id, first_day, last_day) \
+         SELECT $1, v.id, e.id, DATE '2026-03-02', DATE '2026-03-31' \
          FROM time_sheet_versions v JOIN employees e ON e.tenant_id = v.tenant_id WHERE v.tenant_id = $1",
         "UPDATE time_sheets SET current_version_id = \
          (SELECT id FROM time_sheet_versions WHERE tenant_id = $1) WHERE tenant_id = $1",

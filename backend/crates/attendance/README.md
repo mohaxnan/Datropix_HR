@@ -288,3 +288,9 @@ minutes of an approved short absence). The job looks for an end reminder from it
 minutes later, and only then reads the person's punches, accepted punches and approved absences (batched, never per
 person); nothing is sent at the plain end to a person whose end moved. Whether he "is in" is still read from the raw
 punches of the day's window, not from the judged day.
+
+## The sheet of a pay group (`sheet::places`, T-0288 S2, migration 0163)
+- A sheet is `SheetOf { entity, group }` and a month. Without `group` it is the sheet of the legal entity, as before. A pay group that counts other days than the calendar month has its own: the people it pays, each with his days.
+- **Who stands where is asked of payroll** (`PayrollLocks::sheet_places`) while a sheet is open; there is no second rule here. A confirmed version keeps it (`time_sheet_people`, `counted_from`), so a confirmed day never changes its sheet.
+- Every day of a person is on exactly one sheet: a day confirmed elsewhere is left out of an open one, and the database refuses a second confirmation of it (`time_sheets_one_sheet_a_day`).
+- The sheet of a group can be confirmed from the day after its last day; the closing day of the company is not for it. A corrected day goes into the next open sheet of the group that pays him.

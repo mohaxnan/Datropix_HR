@@ -17,7 +17,7 @@ use tenancy::settings::{SheetDeductionRule, SheetPolicy};
 use uuid::Uuid;
 
 use super::Records;
-use super::{Scope, sheet_scope};
+use super::{Scope, SheetKey, scope_of};
 use crate::query_failed;
 
 /// Taken or not, for one person. None: as the company.
@@ -90,20 +90,20 @@ impl Records {
     }
 }
 
-/// The policy the day `date` of `employee` is judged by on the sheet of `entity`.
+/// The policy `employee` is judged by on `sheet`.
 pub(crate) async fn policy_at(
     payroll: &dyn crate::PayrollLocks,
     tx: &mut TenantTx,
-    (employee, entity): (Uuid, Uuid),
-    date: chrono::NaiveDate,
+    (employee, sheet): (Uuid, SheetKey),
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<SheetPolicy, AppError> {
-    let scope = sheet_scope(tx, entity, date, now).await?;
+    let scope = scope_of(payroll, tx, sheet.of, sheet.month, now).await?;
+    let scope = scope.ok_or_else(AppError::not_found)?;
     let switches = match scope.version() {
         Some(version) => kept(tx, version.id).await?,
         None => {
             payroll
-                .sheet_switches(tx, scope.from, std::slice::from_ref(&employee))
+                .sheet_switches(tx, scope.month, std::slice::from_ref(&employee))
                 .await?
         }
     };

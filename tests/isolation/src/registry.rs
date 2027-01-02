@@ -898,6 +898,15 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT s.tenant_id, s.id, DATE '2026-02-02', p.membership_id FROM s, p"
         ),
     },
+    // T-0288 S2 (0163): the days of a person on a version that is not confirmed yet.
+    TenantTable {
+        name: "public.time_sheet_people",
+        insert: with_params!(
+            sheet_version_cte!(),
+            " INSERT INTO time_sheet_people (tenant_id, version_id, employee_id, first_day, last_day) \
+             SELECT v.tenant_id, v.id, e.id, DATE '2026-02-02', DATE '2026-02-28' FROM v, e"
+        ),
+    },
     TenantTable {
         name: "public.time_sheet_versions",
         insert: with_params!(
@@ -2848,6 +2857,31 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::LegalEntity,
         statement: "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) \
              VALUES ($2, $1::uuid, DATE '2031-01-01')",
+    },
+    // T-0288 S2 (0163): the sheet of a pay group, and who stands on a confirmed sheet.
+    FkProbe {
+        constraint: "public.time_sheets.time_sheets_pay_group_fk",
+        target: FkTarget::PayGroup,
+        statement: "INSERT INTO time_sheets (tenant_id, legal_entity_id, month, pay_group_id) \
+             SELECT $2, id, DATE '2031-01-01', $1::uuid FROM legal_entities WHERE tenant_id = $2 ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_sheet_people.time_sheet_people_version_fk",
+        target: FkTarget::TimeSheetVersion,
+        statement: concat!(
+            sheet_probe_cte!(),
+            "INSERT INTO time_sheet_people (tenant_id, version_id, employee_id) SELECT $2, $1::uuid, e.id FROM e"
+        ),
+    },
+    FkProbe {
+        constraint: "public.time_sheet_people.time_sheet_people_employee_fk",
+        target: FkTarget::Employee,
+        statement: concat!(
+            sheet_probe_cte!(),
+            ", v AS (INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, confirmed_by_membership_id) \
+             SELECT $2, s.id, 1, DATE '2031-01-31', '{}', $3 FROM s RETURNING id) ",
+            "INSERT INTO time_sheet_people (tenant_id, version_id, employee_id) SELECT $2, v.id, $1::uuid FROM v"
+        ),
     },
     FkProbe {
         constraint: "public.time_sheets.time_sheets_current_version_fk",
