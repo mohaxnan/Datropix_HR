@@ -38,6 +38,7 @@ pub struct ListPayrollTripsQuery {
     #[param(inline)]
     pub status: Option<TripStatus>,
     /// Part of the employee's name or number, at most 100 characters.
+    #[param(max_length = 100)]
     pub q: Option<String>,
     /// Page size, 1–200 (default 50).
     #[param(minimum = 1, maximum = 200)]

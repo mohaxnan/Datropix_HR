@@ -10,7 +10,7 @@
 //! **Which month.** The first open run that is calculated after the approval and does not end before the trip begins: the month of
 //! the trip, and a later one when that month is closed.
 //!
-//! An item that is off takes no new trip; the trips wait.
+//! The switch of the item stops new requests ([`crate::trip_switch`]), never the payment of an approved trip.
 
 use std::collections::HashMap;
 
@@ -19,7 +19,6 @@ use db::TenantTx;
 use kernel::{AppError, CivilDate, Money, Timestamp};
 use uuid::Uuid;
 
-use crate::entry_switches::EntrySwitches;
 use crate::entry_ways::{EntryPaymentWay, Ways};
 use crate::runs::{EntryKind, PayrollRun, RunEntry, RunStatus};
 use crate::trips::IN_PAYROLL;
@@ -54,6 +53,18 @@ fn entry(run_id: Uuid, row: &Row, way: EntryPaymentWay) -> RunEntry {
     }
 }
 
+/// $2 the run, $3 it was sent, $4 its last day.
+macro_rules! trips_to_pay {
+    () => {
+        "SELECT id, employee_id, amount, decided_at, pay_run_id, pay_way FROM payroll_trips \
+         WHERE tenant_id = $1 AND status = 'APPROVED' AND amount > 0 \
+           AND (pay_run_id = $2 OR (pay_run_id IS NULL AND NOT $3 AND first_day <= $4)) \
+         ORDER BY decided_at, id"
+    };
+}
+const READ_TRIPS: &str = trips_to_pay!();
+const HOLD_TRIPS: &str = concat!(trips_to_pay!(), " FOR UPDATE");
+
 /// The trips `run` may carry, as entries of it (their id is the id of the trip), oldest decision first. `sent`: it was sent, so only
 /// those it carries. `kept`: it was sent or was ever locked, so those it carries keep their way. They stay locked until the
 /// transaction ends; a trial run only reads them, and those another run carries are not its own.
@@ -64,17 +75,11 @@ pub(crate) async fn for_run(
     kept: bool,
 ) -> Result<Vec<RunEntry>, AppError> {
     let read = if run.is_trial {
-        "SELECT id, employee_id, amount, decided_at, pay_run_id, pay_way FROM payroll_trips \
-         WHERE tenant_id = $1 AND status = 'APPROVED' AND amount > 0 \
-           AND (pay_run_id = $2 OR (pay_run_id IS NULL AND NOT $3 AND first_day <= $4)) \
-         ORDER BY decided_at, id"
+        sqlx::query_as::<_, Row>(READ_TRIPS)
     } else {
-        "SELECT id, employee_id, amount, decided_at, pay_run_id, pay_way FROM payroll_trips \
-         WHERE tenant_id = $1 AND status = 'APPROVED' AND amount > 0 \
-           AND (pay_run_id = $2 OR (pay_run_id IS NULL AND NOT $3 AND first_day <= $4)) \
-         ORDER BY decided_at, id FOR UPDATE"
+        sqlx::query_as::<_, Row>(HOLD_TRIPS)
     };
-    let rows: Vec<Row> = sqlx::query_as(read)
+    let rows: Vec<Row> = read
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(run.id)
         .bind(sent)
@@ -90,14 +95,7 @@ pub(crate) async fn for_run(
         .await?
         .of(kind, BUSINESS_TRIP)
         .default;
-    let company = crate::entry_names::stopped_types(tx)
-        .await?
-        .contains(&(kind.db_value().to_owned(), BUSINESS_TRIP.to_owned()));
-    let off = EntrySwitches::read(tx, Some(run.pay_group_id))
-        .await?
-        .is_off(kind, BUSINESS_TRIP, company);
     rows.iter()
-        .filter(|row| row.4.is_some() || !off)
         .map(|row| {
             let stored = row
                 .5
@@ -108,6 +106,42 @@ pub(crate) async fn for_run(
             Ok(entry(run.id, row, stored.unwrap_or(way)))
         })
         .collect()
+}
+
+/// Marks the entries typed by hand as [`BUSINESS_TRIP`] for somebody whose approved trip is not paid yet: that one comes into a run by
+/// itself (q1128-4). A warning; nothing is refused.
+pub(crate) async fn warn_by_hand(
+    tx: &mut TenantTx,
+    entries: &mut [RunEntry],
+) -> Result<(), AppError> {
+    fn typed(entry: &RunEntry) -> bool {
+        entry.kind == EntryKind::Addition && entry.code == BUSINESS_TRIP
+    }
+    let people: Vec<Uuid> = entries
+        .iter()
+        .filter(|entry| typed(entry))
+        .map(|entry| entry.employee_id)
+        .collect();
+    if people.is_empty() {
+        return Ok(());
+    }
+    let unpaid: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT t.employee_id FROM payroll_trips t \
+         LEFT JOIN payroll_runs r ON r.tenant_id = t.tenant_id AND r.id = t.pay_run_id \
+         WHERE t.tenant_id = $1 AND t.employee_id = ANY($2) AND t.status = 'APPROVED' AND t.amount > 0 \
+           AND (t.pay_run_id IS NULL OR r.status <> 'LOCKED')",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&people)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find unpaid trips of typed entries"))?;
+    for entry in entries.iter_mut().filter(|entry| typed(entry)) {
+        if unpaid.contains(&entry.employee_id) {
+            entry.also_taken_by_system = Some(BUSINESS_TRIP.to_owned());
+        }
+    }
+    Ok(())
 }
 
 /// The trips of one employee a run carries, as entries of it: for the month of a payslip that is worked out again.

@@ -418,7 +418,7 @@ way HOUSING is worked out is set here (next section).
 - **Housing** takes a description of the company (`payroll_item_settings.description`), and its `version` is the one of its setting. Nothing else of it changes here.
 - **What was printed stays:** `PayslipFacts::words` below 2 prints the names BASIC, HOUSING and TRANSPORT had before (`payslip_pdf::OLD_NAMES`).
 - A new deduction needs its `legal_basis` here. A name typed in a run is remembered as before, without one.
-- **Locked switch** (`switch_lock`): EXPENSE_CLAIM and BUSINESS_TRIP stay on while nothing fills them; switching off is refused.
+- **Locked switch** (`switch_lock`): EXPENSE_CLAIM stays on while nothing fills it; switching off is refused.
 - **The switch of HOUSING** is refused while a contract that runs, or a planned change of one, has housing, with the number of people. While it is off, every
   write of housing into a contract is refused with ITEM_OFF (`people::housing_item`, and the triggers of 0162). Both sides take the lock `housing_item:<tenant>`.
 - **The example line** of a deduction of attendance (`item_example.rs`): `base-check` with a `sample` works the line out with the code of a run from the numbers
@@ -580,6 +580,8 @@ cost per nationality (`payroll_ticket_costs`).
 - **Paid once.** `pay_run_id` is the one run that carries a trip. `trip_pay::for_run` offers the trips to a calculation, `hold` keeps those on a payslip and frees the rest, `release` frees them when the run is
   deleted or its month skipped. First open run that does not end before the trip begins. The database refuses a change once the run was sent.
 - **Cancelling** takes it off an open run (`needs_recalculation`); 409 IN_PAYROLL in a sent, approved or locked one.
+- **Its item** (src/trip_switch.rs) is switched like the others, for the company or a pay group. Off: no new trip (`TRIPS_STOPPED`). It stays
+  on while trips it reaches wait for a decision or a run (`IN_OPEN_TRIPS`) or an open run carries one (`IN_OPEN_RUN`). An approved trip is always paid, also in a group where the item is off.
 - **Its days** are `time_trip_days` of attendance: no punch is asked for from the approval on; a confirmed sheet gets a difference (`BUSINESS_TRIP`).
 - Not covered: somebody who leaves and is in no later run keeps an unpaid trip, the final settlement does not know it. The answer of a run deletion does not count released trips.
 

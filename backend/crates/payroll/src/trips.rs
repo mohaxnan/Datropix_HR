@@ -43,6 +43,7 @@ use crate::trip_amount::{
 use crate::trip_policies::{
     TripCity, TripDestination, TripPolicyRef, TripPolicySummary, TripStayBasis, of_employees,
 };
+use crate::trip_switch;
 use crate::{
     MODULE, Payroll, RUN_READ, TRIP_MANAGE, TRIP_READ, TRIP_REQUEST, TRIP_REQUEST_ON_BEHALF,
     conflict, ensure_setup, field_error, invalid, query_failed,
@@ -167,12 +168,13 @@ pub struct Trip {
     pub problem: Option<TripProblem>,
     /// With `problem` TRIP_AMOUNT_RULE_OPEN of a waiting trip the allowances that stop the approval; otherwise empty.
     pub open_allowances: Vec<TripAllowance>,
-    /// false: `terms`, `amount` and `payment` are null because the caller is neither the employee nor holds `payroll.run.read` on him.
+    /// false: `terms`, `amount` and `payment` are null because the caller is neither the employee nor a step of its approval chain nor holds
+    /// `payroll.run.read` on him. A list shows a step nothing more than his rights.
     pub amounts_shown: bool,
     /// Null also while the trip waits and `problem` is NO_TRIP_POLICY or CITY_NOT_IN_POLICY, and for a trip that was never approved.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub terms: Option<TripTerms>,
-    /// Frozen at the approval; null before it.
+    /// While it waits: what it pays if it is approved now, null while `problem` says why not. Frozen at the approval.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub amount: Option<Money>,
     /// Null while no run carries it: an approved trip with an amount above 0 enters the next calculation of an open run of its first
@@ -227,6 +229,9 @@ pub struct TripChoice {
 #[cfg_attr(feature = "openapi", schema(as = PayrollTripForm))]
 pub struct TripForm {
     pub employee: EmployeeRef,
+    /// Business trips are switched off in the pay items, for the company or his pay group of this month: no trip can be asked for
+    /// (409 TRIPS_STOPPED).
+    pub stopped: bool,
     /// Null: no trip policy has him, so no trip can be asked for (409 NO_TRIP_POLICY).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub policy: Option<TripPolicyRef>,
@@ -281,17 +286,14 @@ pub struct TripFilter {
 
 /// A trip with its city and its run.
 macro_rules! select_trips {
-    ($rest:literal) => {
-        concat!(
-            "SELECT t.id, t.employee_id, t.city_id, c.name AS city_name, t.first_day, t.last_day, t.purpose, t.accommodation, \
+    () => {
+        "SELECT t.id, t.employee_id, t.city_id, c.name AS city_name, t.first_day, t.last_day, t.purpose, t.accommodation, \
              t.transport, t.food, t.status, t.approval_request_id, t.requested_by_membership_id, t.decided_at, t.terms, t.amount, \
              t.amount_problem, t.pay_run_id, t.pay_way, r.period_start AS pay_month, t.withdrawn_at, t.withdrawn_by_membership_id, \
              t.withdraw_reason, t.created_at \
              FROM payroll_trips t \
              JOIN payroll_trip_cities c ON c.tenant_id = t.tenant_id AND c.id = t.city_id \
-             LEFT JOIN payroll_runs r ON r.tenant_id = t.tenant_id AND r.id = t.pay_run_id ",
-            $rest
-        )
+             LEFT JOIN payroll_runs r ON r.tenant_id = t.tenant_id AND r.id = t.pay_run_id "
     };
 }
 
@@ -385,16 +387,19 @@ fn stored(row: &sqlx::postgres::PgRow) -> Result<Stored, sqlx::Error> {
 }
 
 async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<Stored>, AppError> {
-    sqlx::query(select_trips!("WHERE t.tenant_id = $1 AND t.id = $2"))
-        .bind(tx.tenant().tenant_id.as_uuid())
-        .bind(id)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(query_failed("read a business trip"))?
-        .as_ref()
-        .map(stored)
-        .transpose()
-        .map_err(query_failed("decode a business trip"))
+    sqlx::query(concat!(
+        select_trips!(),
+        "WHERE t.tenant_id = $1 AND t.id = $2"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read a business trip"))?
+    .as_ref()
+    .map(stored)
+    .transpose()
+    .map_err(query_failed("decode a business trip"))
 }
 
 /// The trip, locked until the transaction ends.
@@ -512,12 +517,13 @@ impl Viewer {
     }
 }
 
-/// The trips as the caller may see them, in the order given.
+/// The trips as the caller may see them, in the order given. `decides`: he is a step of their approval chain.
 async fn shown(
     module: &Payroll,
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     trips: Vec<Stored>,
+    decides: bool,
 ) -> Result<Vec<Trip>, AppError> {
     if trips.is_empty() {
         return Ok(Vec::new());
@@ -545,19 +551,23 @@ async fn shown(
         .into_iter()
         .map(|trip| {
             let subject = subjects.get(&trip.employee_id);
-            let amounts_shown = viewer.sees_amounts(caller, trip.employee_id, subject);
+            let amounts_shown = decides || viewer.sees_amounts(caller, trip.employee_id, subject);
             let may_withdraw = viewer.may_withdraw(caller, &trip, subject, today);
-            let (problem, open_allowances, terms) = match trip.status {
+            let (problem, open_allowances, terms, amount) = match trip.status {
                 TripStatus::Pending => {
                     let offer = trip.offer(policies.get(&trip.employee_id));
-                    let refusal = offer.amount.err();
+                    let (amount, refusal) = match offer.amount {
+                        Ok(amount) => (Some(amount), None),
+                        Err(refusal) => (None, Some(refusal)),
+                    };
                     (
                         refusal.as_ref().map(|refusal| refusal.problem),
                         refusal.map(|refusal| refusal.open).unwrap_or_default(),
                         offer.terms,
+                        amount,
                     )
                 }
-                _ => (trip.problem, Vec::new(), trip.terms),
+                _ => (trip.problem, Vec::new(), trip.terms, trip.amount),
             };
             Ok(Trip {
                 id: trip.id,
@@ -577,10 +587,7 @@ async fn shown(
                 open_allowances,
                 amounts_shown,
                 terms: terms.filter(|_| amounts_shown),
-                amount: trip
-                    .amount
-                    .filter(|_| amounts_shown)
-                    .map(Money::from_halalas),
+                amount: amount.filter(|_| amounts_shown).map(Money::from_halalas),
                 payment: trip.payment.filter(|_| amounts_shown),
                 may_withdraw,
                 approval_request_id: trip.approval_request_id,
@@ -606,7 +613,7 @@ async fn show_one(
     id: Uuid,
 ) -> Result<Trip, AppError> {
     let trip = load(tx, id).await?.ok_or_else(AppError::internal)?;
-    let mut shown = shown(module, tx, caller, vec![trip]).await?;
+    let mut shown = shown(module, tx, caller, vec![trip], false).await?;
     shown.pop().ok_or_else(AppError::internal)
 }
 
@@ -623,6 +630,8 @@ pub async fn form(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let employee = resolve_employee(&mut tx, caller, employee_id).await?;
+    let today = module.today();
+    let stopped = trip_switch::is_off(&mut tx, &employee, today, today).await?;
     let policy = of_employees(&mut tx, &[employee.id])
         .await?
         .remove(&employee.id);
@@ -636,6 +645,7 @@ pub async fn form(
     tx.commit().await?;
     Ok(TripForm {
         employee,
+        stopped,
         open_allowances: policy.as_ref().map(open_allowances).unwrap_or_default(),
         stay_basis: policy.as_ref().map(|policy| policy.stay_basis),
         policy: policy.as_ref().map(|policy| TripPolicyRef {
@@ -677,7 +687,7 @@ fn format_errors(input: &TripInput, today: NaiveDate) -> Vec<kernel::FieldError>
 
 /// Asks for a trip: for oneself with `payroll.trip.request`, for another employee with `payroll.trip.request_on_behalf` on him. The
 /// approvals permissions apply as well. 400 `employee_id` NOT_LINKED, `first_day` OUT_OF_RANGE, `last_day` BEFORE_FIRST_DAY / TOO_LONG,
-/// `purpose` INVALID_LENGTH; 409 `employee_id` NO_TRIP_POLICY, `city_id` CITY_NOT_IN_POLICY, `first_day` TRIP_OVERLAPS / NOT_EMPLOYED.
+/// `purpose` INVALID_LENGTH; 409 `employee_id` TRIPS_STOPPED (the item is off for him) / NO_TRIP_POLICY, `city_id` CITY_NOT_IN_POLICY, `first_day` TRIP_OVERLAPS / NOT_EMPLOYED.
 /// An amount rule that is open refuses nothing here. Audited.
 pub async fn submit(
     module: &Payroll,
@@ -695,6 +705,10 @@ pub async fn submit(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let employee = resolve_employee(&mut tx, caller, input.employee_id).await?;
+    trip_switch::hold_on(&mut tx).await?;
+    if trip_switch::is_off(&mut tx, &employee, first, module.today()).await? {
+        return Err(trip_switch::stopped());
+    }
     ensure_setup(&mut tx).await?;
     // Two requests about one employee are checked one after the other.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('payroll.trip:' || $1::text, 0))")
@@ -807,7 +821,8 @@ pub async fn submit(
     Ok(created)
 }
 
-/// Needs `payroll.trip.read` covering the employee, or the caller is a step of the trip's approval chain. 404 for an unknown id.
+/// Needs `payroll.trip.read` covering the employee, or the caller is a step of the trip's approval chain: he sees what it pays
+/// without any right on runs, since nobody approves an amount he cannot see (q1128-5). 404 for an unknown id.
 pub async fn get(module: &Payroll, caller: &Caller<'_>, id: Uuid) -> Result<Trip, AppError> {
     let mut tx = module
         .database()
@@ -828,7 +843,7 @@ pub async fn get(module: &Payroll, caller: &Caller<'_>, id: Uuid) -> Result<Trip
     if !decides {
         require_on_employee(&mut tx, caller, TRIP_READ, trip.employee_id).await?;
     }
-    let mut shown = shown(module, &mut tx, caller, vec![trip]).await?;
+    let mut shown = shown(module, &mut tx, caller, vec![trip], decides).await?;
     tx.commit().await?;
     shown.pop().ok_or_else(AppError::internal)
 }
@@ -890,7 +905,7 @@ pub async fn list(
         .map_err(query_failed("count business trips"))?;
     let (after_day, after_id) = after.unzip();
     let rows = sqlx::query(concat!(
-        select_trips!(""),
+        select_trips!(),
         listed!(),
         "AND ($5::date IS NULL OR (t.first_day, t.id) < ($5, $6)) ORDER BY t.first_day DESC, t.id DESC LIMIT $7"
     ))
@@ -916,7 +931,7 @@ pub async fn list(
         answer.page = PageInfo::more(format!("{}_{}", last.days.first, last.id.simple()))
             .map_err(|_| AppError::internal())?;
     }
-    answer.items = shown(module, &mut tx, caller, trips).await?;
+    answer.items = shown(module, &mut tx, caller, trips, false).await?;
     tx.commit().await?;
     Ok(answer)
 }

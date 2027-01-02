@@ -276,6 +276,7 @@ mod tests {
                 "outside_run_excess",
             ],
         ),
+        ("business_trip", "payroll.run.read", true, &[]),
         (
             "eos_settlement",
             "eos.settlement.read",
