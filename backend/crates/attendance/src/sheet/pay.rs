@@ -394,6 +394,8 @@ pub struct CorrectedMonth {
     /// The version knows what his pay group stated; false before 0140.
     pub switches_kept: bool,
     pub confirmed_at: DateTime<Utc>,
+    /// The days of the confirmed version, which the salary of that month counted.
+    pub confirmed: HashMap<NaiveDate, SheetDayValue>,
     /// A day that is missing was paid in full, without any effect of attendance.
     pub before: HashMap<NaiveDate, SheetDayValue>,
     pub after: HashMap<NaiveDate, SheetDayValue>,
@@ -442,7 +444,7 @@ pub async fn corrected_month(
     .await
     .map_err(query_failed("read settled differences"))?;
     let mut before = known.clone();
-    let mut after = known;
+    let mut after = known.clone();
     for (id, date, value) in rows {
         let value: SheetDayValue = serde_json::from_value(value).map_err(read)?;
         if !differences.contains(&id) {
@@ -454,6 +456,7 @@ pub async fn corrected_month(
         policy: own.unwrap_or_default().over(policy),
         switches_kept,
         confirmed_at,
+        confirmed: known,
         before,
         after,
     }))
