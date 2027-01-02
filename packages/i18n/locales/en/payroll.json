@@ -4357,7 +4357,8 @@
         "insurance": {
           "REGISTERED": "Insurance wage recorded",
           "NOT_REGISTERED": "No insurance wage recorded"
-        }
+        },
+        "button": "Filter employees"
       }
     },
     "roles": {

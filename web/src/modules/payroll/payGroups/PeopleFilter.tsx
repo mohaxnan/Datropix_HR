@@ -86,7 +86,7 @@ export function PeopleFilter({ legalEntityId, filters, onFilters, children }: { 
         ref={button}
         type="button"
         variant="outline"
-        className="max-md:h-11"
+        className="ms-auto max-md:h-11"
         aria-haspopup="dialog"
         onClick={() => {
           setAsked(true);
@@ -94,7 +94,7 @@ export function PeopleFilter({ legalEntityId, filters, onFilters, children }: { 
         }}
       >
         <FunnelIcon aria-hidden="true" />
-        {t('view.filter')}
+        {t('paySettings.people.filter.button')}
         {active.length > 0 ? <span className="tabular-nums">{`(${active.length})`}</span> : null}
       </Button>
       {children}

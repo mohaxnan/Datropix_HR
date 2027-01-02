@@ -214,26 +214,26 @@ function MembersTable({
     <>
       <div className="flex flex-wrap items-center gap-2.5">
         <PeopleSearch value={list.typed} onChange={list.setTyped} />
+        <Input
+          type="month"
+          className="w-auto grow basis-36 sm:max-w-48"
+          aria-label={t('paySettings.people.month')}
+          value={month}
+          max={last ?? undefined}
+          onChange={({ target: { value } }) => {
+            // An emptied field is no month to ask for.
+            if (!isMonth(value)) return;
+            const late = last !== null && value > last;
+            setTooLate(late);
+            if (!late) onMonth(value);
+          }}
+        />
         <PeopleFilter legalEntityId={legalEntityId} filters={list.filters} onFilters={list.setFilters}>
-          <Input
-            type="month"
-            className="w-auto grow basis-36 sm:max-w-48"
-            aria-label={t('paySettings.people.month')}
-            value={month}
-            max={last ?? undefined}
-            onChange={({ target: { value } }) => {
-              // An emptied field is no month to ask for.
-              if (!isMonth(value)) return;
-              const late = last !== null && value > last;
-              setTooLate(late);
-              if (!late) onMonth(value);
-            }}
-          />
           {onRemove ? (
             <Button
               type="button"
               variant="ghost"
-              className="ms-auto max-md:h-11"
+              className="max-md:h-11"
               aria-haspopup="dialog"
               onClick={onRemove}
             >
