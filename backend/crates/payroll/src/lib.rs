@@ -150,6 +150,7 @@ pub mod ticket_policy;
 pub mod time_locks;
 pub mod trial;
 pub mod trip_policies;
+pub mod unconfirmed;
 pub mod windows;
 pub mod work_days;
 pub mod wps;
@@ -288,8 +289,10 @@ impl Payroll {
         calendar: Arc<dyn AbsenceCalendar>,
         keyring: Option<Arc<Keyring>>,
     ) -> Self {
+        // The sheets payroll reads are those of its own pay groups and days: without the locks every sheet is a whole month (T-0288).
+        let attendance = Attendance::new(database, clock, calendar);
         Payroll {
-            attendance: Attendance::new(database, clock, calendar),
+            attendance: attendance.with_payroll_locks(Arc::new(time_locks::LockedMonths)),
             keyring,
             leavers: None,
         }

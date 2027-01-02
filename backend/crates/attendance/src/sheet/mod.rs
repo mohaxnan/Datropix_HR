@@ -52,6 +52,7 @@ mod reconcile;
 mod review;
 mod shapes;
 mod switches;
+mod unpaid;
 mod value;
 mod waiting;
 mod write;
@@ -81,15 +82,18 @@ pub use leaver::{
     LeaverDay, LeaverDayItem, LeaverDays, holders_over, may_confirm_days_of, may_read_days_of,
     unreviewed_days,
 };
-pub use list::{confirmed_at, sheets, versions_confirmed_at};
+pub use list::{
+    confirmed_at, confirmed_days, first_days, last_confirmed_of, months_confirmed, sheets,
+    versions_confirmed_at,
+};
 pub use me::my_month;
 pub use month_end::{
     MONTH_END_JOB, MonthEndHandler, Ran, entities as month_end_entities, run as run_month_end,
 };
 pub use pay::{
-    AddedDifference, ChangedDays, CorrectedMonth, OpenDay, PayDays, PayMonth, PaySheet, PayVersion,
-    added_differences, confirmations, corrected_month, differences_of, open_days, pay_month,
-    settled_outside, versions_in_force, versions_of,
+    AddedDifference, ChangedDays, CorrectedMonth, LeftOutPunches, OpenDay, PayDays, PayMonth,
+    PaySheet, PayVersion, added_differences, confirmations, corrected_month, differences_of,
+    left_out_punches, open_days, pay_month, settled_outside, versions_in_force, versions_of,
 };
 pub use places::{GroupSheet, SheetKey, SheetOf, SheetPlaces};
 pub use read::{ItemFilter, PeopleFilter, employees, items, sheet};
@@ -103,6 +107,7 @@ pub use review::{
 pub use shapes::*;
 pub(crate) use switches::policy_at;
 pub use switches::{SheetSwitches, SwitchesOf};
+pub use unpaid::{PaidPerson, PaidWithout, paid_without_of, run_locked};
 pub use waiting::{
     SheetForPay, SheetReminder, SheetsWaitFor, confirmed_from, days_of, for_pay, may_confirm,
     remind, waits_for,
@@ -131,6 +136,8 @@ struct Version {
     /// The first judged day when it is before the month (T-0288 S2).
     counted_from: Option<NaiveDate>,
     without_effect: bool,
+    /// Left out of pay as a whole, on purpose (T-0288 S2c); always without effect.
+    left_out: bool,
     policy: SheetPolicy,
 }
 
@@ -497,7 +504,7 @@ macro_rules! stored_columns {
         "s.id, s.legal_entity_id, s.pay_group_id, s.month, s.version_count, \
          s.later_days_version_id IS NOT DISTINCT FROM s.current_version_id AS later_days_judged, \
          v.id AS version_id, v.confirmed_by_membership_id, v.confirmed_at, v.closed_through, \
-         v.counted_from, v.without_effect, v.policy, \
+         v.counted_from, v.without_effect, v.left_out, v.policy, \
          CASE WHEN s.review_pending THEN v.review_request_id END AS review_request_id"
     };
 }
@@ -517,6 +524,7 @@ fn to_stored(row: &sqlx::postgres::PgRow) -> Result<Stored, AppError> {
                 closed_through: row.try_get("closed_through").map_err(read())?,
                 counted_from: row.try_get("counted_from").map_err(read())?,
                 without_effect: row.try_get("without_effect").map_err(read())?,
+                left_out: row.try_get("left_out").map_err(read())?,
                 policy: serde_json::from_value(policy).map_err(|_| {
                     tracing::error!("the policy of a confirmed attendance sheet is not readable");
                     AppError::internal()
@@ -561,7 +569,7 @@ async fn stored_sheet(
 /// The id of the row of a sheet, created when it is needed first.
 async fn ensure_sheet(tx: &mut TenantTx, of: SheetOf, month: NaiveDate) -> Result<Uuid, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    // Either of the two unique keys: of the legal entity, or of the pay group.
+    // No key is named: either of the two unique ones, of the legal entity or of the pay group.
     sqlx::query(
         "INSERT INTO time_sheets (tenant_id, legal_entity_id, month, pay_group_id) VALUES ($1, $2, $3, $4) \
          ON CONFLICT DO NOTHING",
@@ -588,12 +596,71 @@ async fn ensure_sheet(tx: &mut TenantTx, of: SheetOf, month: NaiveDate) -> Resul
 
 /// The grants that open the sheet: `time.attendance.read` beyond oneself. 403 for a caller who
 /// reaches only his own record (he has his own page, spec ux/15 §11).
-async fn read_grants(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<Grants, AppError> {
-    let grants = beyond_self(&caller.grants(tx, ATTENDANCE_READ).await?);
+async fn read_grants(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    of: SheetOf,
+) -> Result<Grants, AppError> {
+    let reach = Reach::of(module, tx, caller, ATTENDANCE_READ).await?;
+    let grants = Reach {
+        grants: beyond_self(&reach.grants),
+        ..reach
+    }
+    .on(of);
     if grants.is_empty() {
         return Err(AccessDenied.into());
     }
     Ok(grants)
+}
+
+/// The grants of a permission the caller may not hold: none instead of 403.
+async fn held(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    permission: Permission,
+) -> Result<Grants, AppError> {
+    match caller.grants(tx, permission).await {
+        Ok(grants) => Ok(grants),
+        Err(error) if error.code == ErrorCode::Forbidden => Ok(Grants::none()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Whom the caller reaches with one permission, and the sheets of pay groups he is the named reviewer of (T-0288 S2b).
+#[derive(Debug, Clone)]
+struct Reach {
+    grants: Grants,
+    reviews: Vec<SheetOf>,
+}
+
+impl Reach {
+    /// 403 for whoever has neither.
+    async fn of(
+        module: &Attendance,
+        tx: &mut TenantTx,
+        caller: &Caller<'_>,
+        permission: Permission,
+    ) -> Result<Self, AppError> {
+        let member = caller.principal.membership_id;
+        let reviews = module.payroll_locks.reviewed_by(tx, member).await?;
+        let grants = if reviews.is_empty() {
+            caller.grants(tx, permission).await?
+        } else {
+            held(tx, caller, permission).await?
+        };
+        Ok(Reach { grants, reviews })
+    }
+
+    /// What he reaches on the sheet `of`: as its reviewer everybody on it, who all count as people of its legal entity there. Use it
+    /// for the people of that sheet only.
+    fn on(&self, of: SheetOf) -> Grants {
+        let all = self
+            .reviews
+            .contains(&of)
+            .then_some(DataScope::LegalEntity(of.entity));
+        Grants::new(self.grants.scopes().iter().copied().chain(all))
+    }
 }
 
 fn beyond_self(grants: &Grants) -> Grants {
@@ -1062,7 +1129,7 @@ fn refusal(code: ErrorCode, field: &str, detail: &str, message: &str) -> AppErro
     }
 }
 
-/// The permission of a write (held anywhere), then the sheet: the order of every write here.
+/// The permission of a write (held anywhere) or the named reviewer of this sheet, then the sheet: the order of every write here.
 async fn open_for_write(
     module: &Attendance,
     tx: &mut TenantTx,
@@ -1071,7 +1138,10 @@ async fn open_for_write(
     of: SheetOf,
     month: (NaiveDate, NaiveDate),
 ) -> Result<(Grants, Scope), AppError> {
-    let grants = caller.grants(tx, permission).await?;
+    let grants = Reach::of(module, tx, caller, permission).await?.on(of);
+    if grants.is_empty() {
+        return Err(AccessDenied.into());
+    }
     let scope = open_scope(module, tx, of, month).await?;
     Ok((grants, scope))
 }

@@ -425,6 +425,18 @@ pub trait AbsenceCalendar: Send + Sync {
         to: NaiveDate,
     ) -> CalendarFuture<'a, Vec<LeaveSpan>>;
 
+    /// [`Self::approved_leave`] as it was in force at `at`: also what was taken back since, without what was approved since. Today's leave
+    /// unless the implementation knows the past.
+    fn leave_in_force<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employees: &'a [Uuid],
+        (from, to): (NaiveDate, NaiveDate),
+        _at: chrono::DateTime<chrono::Utc>,
+    ) -> CalendarFuture<'a, Vec<LeaveSpan>> {
+        self.approved_leave(tx, employees, from, to)
+    }
+
     /// The leave requests of `employees` that wait for approval and overlap `from..=to` (none
     /// unless the implementation knows them).
     fn pending_leave<'a>(
@@ -500,6 +512,19 @@ pub trait PayrollLocks: Send + Sync {
         to: NaiveDate,
     ) -> CalendarFuture<'a, bool>;
 
+    /// A LOCKED payroll run that pays one of `employees`, who belong to `legal_entities`, covers a day of `from..=to` (T-0288). An
+    /// implementation that knows no pay groups answers for the legal entities.
+    fn locked_of<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        _employees: &'a [Uuid],
+        legal_entities: &'a [Uuid],
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> CalendarFuture<'a, bool> {
+        self.locked(tx, legal_entities, from, to)
+    }
+
     /// The pay run of `legal_entity` and the month that starts on `month`, the furthest one (T-0149).
     /// `hold` keeps the run from moving until the caller's transaction ends; 409 `PAYROLL_BUSY`
     /// (field `month`) while the run is being processed. None unless the implementation knows runs.
@@ -525,6 +550,18 @@ pub trait PayrollLocks: Send + Sync {
         self.run_state(tx, of.entity, month, hold)
     }
 
+    /// Who was paid without the attendance of the sheet `of`: his run was sent before it was confirmed (T-0288 S2d). The runs that read
+    /// it are held until the transaction ends, so none is sent meanwhile; 409 `PAYROLL_BUSY` (field `month`) while one is being
+    /// processed. Nobody unless the implementation knows runs.
+    fn paid_without<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _of: sheet::SheetOf,
+        _month: NaiveDate,
+    ) -> CalendarFuture<'a, sheet::PaidWithout> {
+        Box::pin(async { Ok(sheet::PaidWithout::default()) })
+    }
+
     /// The pay groups with a sheet of their own for the month that starts on `month`, and who stands where because of them (T-0288
     /// S2). Empty unless the implementation knows pay groups: then everybody stands on the sheet of his legal entity.
     fn sheet_places<'a>(
@@ -533,6 +570,25 @@ pub trait PayrollLocks: Send + Sync {
         _month: NaiveDate,
     ) -> CalendarFuture<'a, sheet::SheetPlaces> {
         Box::pin(async { Ok(sheet::SheetPlaces::default()) })
+    }
+
+    /// The sheets of pay groups whose named reviewer is `member` (T-0288 S2b): he reads, decides and confirms them as if he had the
+    /// permissions for the people on them. None unless the implementation knows pay groups.
+    fn reviewed_by<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _member: Uuid,
+    ) -> CalendarFuture<'a, Vec<sheet::SheetOf>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// The named reviewer of the sheets of the pay group `group` (T-0288 S2b), while he is an active member.
+    fn reviewer_of<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _group: Uuid,
+    ) -> CalendarFuture<'a, Option<Uuid>> {
+        Box::pin(async { Ok(None) })
     }
 
     /// Where payroll takes the attendance of `employee` from in the month that starts on `month` (T-0280 S1). None unless

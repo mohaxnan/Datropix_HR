@@ -38,7 +38,7 @@ use super::{
     stored_columns, to_stored,
 };
 use crate::report::{compute_days, week_start};
-use crate::{AbsenceCalendar, query_failed};
+use crate::{AbsenceCalendar, LeaveSpan, query_failed};
 
 /// The last day on which a sheet can begin its month and still hold `day`.
 fn sheets_until(day: NaiveDate) -> NaiveDate {
@@ -204,11 +204,28 @@ struct Known {
     /// What HR left as it is after that.
     ignored: Option<SheetDayValue>,
     pending: Option<(Uuid, SheetDayValue)>,
+    /// His run was sent before the sheet was confirmed, and the day it paid is not the one HR found (T-0288 S2d): what it paid, None = in
+    /// full. Without this the two pay the same.
+    paid_before: Option<Option<SheetDayValue>>,
 }
 
 impl Known {
     /// What was paid for the day; none when attendance had no effect on it.
     fn paid(&self) -> Option<&SheetDayValue> {
+        let in_month = match &self.paid_before {
+            Some(paid) => paid.as_ref(),
+            None => self.confirmed.as_ref(),
+        };
+        self.settled.as_ref().or(in_month)
+    }
+
+    /// His run paid the day in full and counted no leave on it: a leave on it now is not taken yet.
+    fn paid_in_full(&self) -> bool {
+        self.settled.is_none() && self.paid_before == Some(None)
+    }
+
+    /// The day whose answers still hold.
+    fn answered(&self) -> Option<&SheetDayValue> {
         self.settled.as_ref().or(self.confirmed.as_ref())
     }
 }
@@ -243,13 +260,26 @@ async fn known_days(
             row.try_get("employee_id").map_err(read())?,
             row.try_get("work_date").map_err(read())?,
         );
-        known.entry(day).or_default().confirmed = Some(to_value(row)?);
+        let entry = known.entry(day).or_default();
+        entry.confirmed = Some(to_value(row)?);
     }
-    type Line = (Uuid, Uuid, NaiveDate, String, serde_json::Value);
+    type Line = (
+        Uuid,
+        Uuid,
+        NaiveDate,
+        String,
+        serde_json::Value,
+        bool,
+        Option<serde_json::Value>,
+    );
     let rows: Vec<Line> = sqlx::query_as(
-        "SELECT id, employee_id, work_date, status, day_after FROM time_sheet_differences \
-         WHERE tenant_id = $1 AND version_id = $2 AND employee_id = ANY($3) AND work_date BETWEEN $4 AND $5 \
-           AND status <> 'VOID' ORDER BY decided_at NULLS LAST, created_at, id",
+        "SELECT d.id, d.employee_id, d.work_date, d.status, d.day_after, \
+                d.cause = 'PAID_BEFORE' AND NOT EXISTS (SELECT 1 FROM time_sheet_differences later WHERE later.tenant_id = d.tenant_id \
+                  AND later.version_id = d.version_id AND later.employee_id = d.employee_id AND later.work_date = d.work_date \
+                  AND later.cause = 'PAID_BEFORE' AND later.created_at > d.created_at), d.day_before \
+         FROM time_sheet_differences d \
+         WHERE d.tenant_id = $1 AND d.version_id = $2 AND d.employee_id = ANY($3) AND d.work_date BETWEEN $4 AND $5 \
+           AND (d.status <> 'VOID' OR d.cause = 'PAID_BEFORE') ORDER BY d.decided_at NULLS LAST, d.created_at, d.id",
     )
     .bind(tenant)
     .bind(version)
@@ -259,11 +289,17 @@ async fn known_days(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read differences"))?;
-    for (id, employee, date, status, after) in rows {
+    // `opening`: what the run paid, as it was measured last (q1106-9).
+    for (id, employee, date, status, after, opening, before) in rows {
         let after: SheetDayValue =
             serde_json::from_value(after).map_err(|_| AppError::internal())?;
         let entry = known.entry((employee, date)).or_default();
+        if opening && entry.paid_before.is_none() {
+            let before = before.map(serde_json::from_value).transpose();
+            entry.paid_before = Some(before.map_err(|_| AppError::internal())?);
+        }
         match status.as_str() {
+            "VOID" => {}
             "PENDING" => entry.pending = Some((id, after)),
             "IGNORED" => entry.ignored = Some(after),
             _ => {
@@ -290,16 +326,21 @@ enum Verdict {
 fn verdict(now: &SheetDay, version: &Version, known: &Known, whole: bool) -> Verdict {
     let before = known.paid();
     let pending = known.pending.as_ref();
-    let after = match pending.map(|(_, value)| value).or(before) {
+    // HR left the whole sheet out: nothing that changes on it reaches pay (T-0288 S2c).
+    if version.left_out {
+        return pending.map_or(Verdict::Nothing, |(id, _)| Verdict::Void(*id));
+    }
+    let answered = known.answered();
+    let after = match pending.map(|(_, value)| value).or(answered) {
         Some(stored) if !whole => with_short(stored, now.short_minutes),
-        _ => now.value_after(&version.policy, before),
+        _ => now.value_after(&version.policy, answered),
     };
     let effect = after.effect(&version.policy);
     // With nothing stored the day was paid in full. Payroll deducts a leave from the leave module, so
     // a leave alone is no difference there.
     let paid = before.map_or_else(
         || Effect {
-            leave: effect.leave.clone(),
+            leave: effect.leave.clone().filter(|_| !known.paid_in_full()),
             ..Effect::default()
         },
         |b| b.effect(&version.policy),
@@ -405,21 +446,21 @@ async fn store(
         )
         .bind(tenant)
         .bind(id),
-        Verdict::Open(after) => sqlx::query(
-            "INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, \
-             day_before, day_after) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-        )
-        .bind(tenant)
-        .bind(version.id)
-        .bind(employee)
-        .bind(date)
-        .bind(cause.db_value())
-        .bind(known.paid().map(wire).transpose()?)
-        .bind(wire(&after)?),
+        Verdict::Open(after) => {
+            // The day before says only "in full": who reads the difference knows by the cause that a leave on it counts.
+            let cause = if known.paid_in_full() {
+                SheetDifferenceCause::PaidBefore
+            } else {
+                cause
+            };
+            return insert(tx, version.id, (employee, date), (known.paid(), &after), cause)
+                .await
+                .map(|_| ());
+        }
         // A day nobody judged before stays one, whatever changed in it since.
         Verdict::Change(id, after) => sqlx::query(
             "UPDATE time_sheet_differences SET day_after = $3, \
-             cause = CASE WHEN cause IN ('AFTER_CLOSE', 'EXCLUSION') THEN cause ELSE $4 END \
+             cause = CASE WHEN cause IN ('AFTER_CLOSE', 'EXCLUSION', 'PAID_BEFORE') THEN cause ELSE $4 END \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(tenant)
@@ -432,6 +473,150 @@ async fn store(
         .await
         .map(|_| ())
         .map_err(query_failed("store attendance difference"))
+}
+
+async fn insert(
+    tx: &mut TenantTx,
+    version: Uuid,
+    (employee, date): Day,
+    (before, after): (Option<&SheetDayValue>, &SheetDayValue),
+    cause: SheetDifferenceCause,
+) -> Result<Uuid, AppError> {
+    sqlx::query_scalar(
+        "INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, \
+         day_before, day_after) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(version)
+    .bind(employee)
+    .bind(date)
+    .bind(cause.db_value())
+    .bind(before.map(wire).transpose()?)
+    .bind(wire(after)?)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("store attendance difference"))
+}
+
+/// The waiting differences of `employees` against `version`, by day: the row and the day as it is.
+pub(super) async fn waiting_days(
+    tx: &mut TenantTx,
+    version: Uuid,
+    employees: &[Uuid],
+) -> Result<HashMap<Day, (Uuid, SheetDayValue)>, AppError> {
+    let rows: Vec<(Uuid, Uuid, NaiveDate, serde_json::Value)> = sqlx::query_as(
+        "SELECT id, employee_id, work_date, day_after FROM time_sheet_differences \
+         WHERE tenant_id = $1 AND version_id = $2 AND employee_id = ANY($3) AND status = 'PENDING'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(version)
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the waiting differences of a sheet"))?;
+    rows.into_iter()
+        .map(|(id, employee, date, after)| {
+            let after = serde_json::from_value(after).map_err(|_| AppError::internal())?;
+            Ok(((employee, date), (id, after)))
+        })
+        .collect()
+}
+
+/// Ends the waiting difference `id`.
+pub(super) async fn end(tx: &mut TenantTx, id: Uuid) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE time_sheet_differences SET status = 'VOID', decided_at = now() \
+         WHERE tenant_id = $1 AND id = $2 AND status = 'PENDING'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .execute(&mut **tx)
+    .await
+    .map(|_| ())
+    .map_err(query_failed("end an attendance difference"))
+}
+
+/// A difference of a day whose run was sent without the sheet: what it paid (None = in full) and what the day is. `same`: the two pay the
+/// same, so nothing waits; the row only keeps what was paid, because the confirmed day says something else.
+pub(super) async fn paid_before(
+    tx: &mut TenantTx,
+    version: Uuid,
+    of: Day,
+    days: (Option<&SheetDayValue>, &SheetDayValue),
+    same: bool,
+) -> Result<(), AppError> {
+    let id = insert(tx, version, of, days, SheetDifferenceCause::PaidBefore).await?;
+    if same {
+        end(tx, id).await?;
+    }
+    Ok(())
+}
+
+/// The run of `people` is locked with the leave of today, and `version` took force between its sending and now: what it paid of each day is
+/// measured again (q1106-9). A day HR has answered already keeps its answer. The caller holds the lock of the legal entity.
+pub(super) async fn paid_at_lock(
+    calendar: &dyn AbsenceCalendar,
+    tx: &mut TenantTx,
+    version: &Version,
+    people: &[Uuid],
+) -> Result<(), AppError> {
+    let days: (Option<NaiveDate>, Option<NaiveDate>) = sqlx::query_as(
+        "SELECT min(work_date), max(work_date) FROM time_sheet_days \
+         WHERE tenant_id = $1 AND version_id = $2 AND employee_id = ANY($3)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(version.id)
+    .bind(people)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read the days of a sheet whose run is locked"))?;
+    let (Some(first), Some(last)) = days else {
+        return Ok(());
+    };
+    let counted = calendar.approved_leave(tx, people, first, last).await?;
+    let stated = switches::kept(tx, version.id).await?.unwrap_or_default();
+    let mut known: Vec<(Day, Known)> = known_days(tx, version.id, people, (first, last))
+        .await?
+        .into_iter()
+        .collect();
+    known.sort_by_key(|(day, _)| *day);
+    for ((employee, date), known) in known {
+        let Some(confirmed) = known.confirmed.as_ref() else {
+            continue;
+        };
+        if known.settled.is_some() || known.ignored.is_some() {
+            continue;
+        }
+        let day = match (&known.pending, &known.paid_before) {
+            (Some((_, day)), _) => day,
+            (None, None) => confirmed,
+            // Nothing waits: the day is what was paid.
+            (None, Some(Some(day))) => day,
+            (None, Some(None)) => continue,
+        };
+        let policy = stated
+            .get(&employee)
+            .copied()
+            .unwrap_or_default()
+            .over(version.policy);
+        let his: Vec<LeaveSpan> = counted
+            .iter()
+            .filter(|leave| leave.employee_id == employee)
+            .cloned()
+            .collect();
+        let paid = day.leave_alone(date, &his);
+        let effect =
+            |day: Option<&SheetDayValue>| day.map(|day| day.effect(&policy)).unwrap_or_default();
+        if effect(paid.as_ref()) == effect(known.paid()) {
+            continue;
+        }
+        let same = effect(paid.as_ref()) == effect(Some(day));
+        if let Some((id, _)) = &known.pending {
+            end(tx, *id).await?;
+        }
+        paid_before(tx, version.id, (employee, date), (paid.as_ref(), day), same).await?;
+    }
+    Ok(())
 }
 
 /// [`judge`] for days that nobody judged yet: all of each day counts.
@@ -790,6 +975,7 @@ mod tests {
             closed_through: date(30),
             counted_from: None,
             without_effect,
+            left_out: false,
             policy: SheetPolicy {
                 attendance_source: SheetAttendanceSource::ConfirmedSheet,
                 late_deduction: rule,
@@ -902,6 +1088,62 @@ mod tests {
             verdict(&day(DayStatus::Absent, 0, 0), &version(false), &none, true),
             Verdict::Open(_)
         ));
+    }
+
+    #[test]
+    fn nothing_of_a_sheet_left_out_reaches_pay_later() {
+        let mut v = version(true);
+        v.left_out = true;
+        let mut stored = known(&day(DayStatus::Present, 0, 0));
+        let late = day(DayStatus::Present, 30, 0);
+        for now in [&late, &day(DayStatus::Absent, 0, 0)] {
+            assert_eq!(verdict(now, &v, &stored, true), Verdict::Nothing);
+            assert_eq!(verdict(now, &v, &Known::default(), true), Verdict::Nothing);
+        }
+        let id = Uuid::from_u128(7);
+        stored.pending = Some((id, late.value()));
+        assert_eq!(verdict(&late, &v, &stored, true), Verdict::Void(id));
+    }
+
+    /// T-0288 S2d: what HR confirmed after his run was sent is not what was paid, but the answers on it hold.
+    #[test]
+    fn a_day_that_was_paid_before_it_was_confirmed_is_measured_against_the_full_pay() {
+        let v = version(false);
+        let mut absent = known(&day(DayStatus::Absent, 0, 0));
+        absent.paid_before = Some(None);
+        let found = verdict(&day(DayStatus::Absent, 0, 0), &v, &absent, true);
+        assert!(matches!(found, Verdict::Open(_)), "{found:?}");
+        // He was there after all: nothing is left of it.
+        let id = Uuid::from_u128(7);
+        absent.pending = Some((id, day(DayStatus::Absent, 0, 0).value()));
+        let present = day(DayStatus::Present, 0, 0);
+        assert_eq!(verdict(&present, &v, &absent, true), Verdict::Void(id));
+        // HR excused the day when it confirmed the sheet.
+        let mut excused = known(&day(DayStatus::Absent, 0, 0));
+        if let Some(day) = excused.confirmed.as_mut() {
+            day.absence_excused = true;
+        }
+        let found = verdict(&day(DayStatus::Absent, 0, 0), &v, &excused, true);
+        assert_eq!(found, Verdict::Nothing);
+        // A leave his run did not know costs what it costs; one it counted does not count twice, and comes back when it was taken back.
+        let mut unpaid = day(DayStatus::OnLeave, 0, 0);
+        unpaid.leave_type_code = Some("unpaid".into());
+        absent.pending = None;
+        assert!(matches!(
+            verdict(&unpaid, &v, &absent, true),
+            Verdict::Open(_)
+        ));
+        absent.paid_before = Some(Some(SheetDayValue::on_leave("unpaid")));
+        assert_eq!(verdict(&unpaid, &v, &absent, true), Verdict::Nothing);
+        assert!(matches!(
+            verdict(&present, &v, &absent, true),
+            Verdict::Open(_)
+        ));
+        // Nothing of the day is stored: the leave module took it, as for everybody.
+        assert_eq!(
+            verdict(&unpaid, &v, &Known::default(), true),
+            Verdict::Nothing
+        );
     }
 
     #[test]

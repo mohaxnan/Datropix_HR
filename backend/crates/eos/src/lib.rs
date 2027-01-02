@@ -40,6 +40,7 @@ pub mod exit_list;
 pub mod exit_rules;
 pub mod formula_rules;
 pub mod leavers;
+pub mod open_attendance;
 pub mod reporting;
 pub mod resignation_decision;
 pub mod resignations;

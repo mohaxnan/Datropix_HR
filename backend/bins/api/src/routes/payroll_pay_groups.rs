@@ -8,8 +8,8 @@ use payroll::pay_group_members::{
     self, PayGroupMemberFilter, PayGroupPeopleFilter, PayGroupPersonPage,
 };
 use payroll::pay_group_people::{
-    self, MyPayGroupList, PayGroupApprovalInput, PayGroupCandidatePage, PayGroupManagersInput,
-    PayGroupPeople,
+    self, MyPayGroupList, PayGroupApprovalInput, PayGroupAttendanceReviewerInput,
+    PayGroupCandidatePage, PayGroupManagersInput, PayGroupPeople,
 };
 use payroll::pay_group_settings::{self, PayGroupSettings, PayGroupSettingsInput};
 use payroll::pay_groups::{
@@ -127,7 +127,7 @@ pub async fn update_pay_group(
     params(PayGroupPath),
     request_body = PayGroupMemberInput,
     responses(
-        (status = 200, description = "The employee is paid by this group from `from_month` on, until his next move. Only for a month that no run of his old or new group covers yet: 409 `from_month` MONTH_OPENED (detail `opened_month:<YYYY-MM>` = that run's status), so a month never changes its group once a run of it exists. Also 409 MONTH_OPENED for a month before the latest live run of this group, whatever his next move is (the detail names that latest run): a group never adds a run before its latest one. 404 unknown group; 400 `from_month` INVALID_FORMAT, `employee_id` NOT_IN_LEGAL_ENTITY; 409 `pay_group_id` GROUP_OFF or ALREADY_IN_GROUP; 409 `expected_pay_group_id` MOVED_MEANWHILE when it was sent and another group pays him in that month by now. Needs payroll.run.manage. Audited.", body = PayGroupMember),
+        (status = 200, description = "The employee is paid by this group from `from_month` on, until his next move. Only for a month that no run of his old or new group covers yet: 409 `from_month` MONTH_OPENED (detail `opened_month:<YYYY-MM>` = that run's status), so a month never changes its group once a run of it exists. Also 409 MONTH_OPENED for a month before the latest live run of this group, whatever his next move is (the detail names that latest run): a group never adds a run before its latest one. 409 `from_month` SHEET_CONFIRMED when one of the two groups has its own attendance sheet (`cutoff_day`) and a sheet of it or of the legal entity is confirmed for that month or a later one: open it again first. 404 unknown group; 400 `from_month` INVALID_FORMAT, `employee_id` NOT_IN_LEGAL_ENTITY; 409 `pay_group_id` GROUP_OFF or ALREADY_IN_GROUP; 409 `expected_pay_group_id` MOVED_MEANWHILE when it was sent and another group pays him in that month by now. Needs payroll.run.manage. Audited.", body = PayGroupMember),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -285,7 +285,7 @@ pub async fn get_pay_group_settings(
     params(PayGroupPath),
     request_body = PayGroupSettingsInput,
     responses(
-        (status = 200, description = "The settings after the change; it replaces all of them. The pay day shows on the open runs at once and changes no amount. The attendance source reaches the runs opened from now on: an open run keeps what it was opened with. Sharing off hides every payslip of the group from its employees, old ones too; the days count for the runs locked from now on. **The cut-off day** counts from the next month without a run: `next_window` has its days, and the first one is shorter or longer than a month. The salary stays that of the calendar month; absence, lateness, unpaid leave and reduced sick days follow the days of the run, and together they never take more than the salary of the month (warning ATTENDANCE_OVER_SALARY, the rest in `facts.attendance.window.not_taken`; no later run takes it). With such days the group has an attendance sheet of its own (`pay_group_id` of the routes of the sheet), which can be confirmed from the day after its last day; everybody else stays on the sheet of the legal entity. Not for use yet and not complete: a day of the month before is priced with the pay of this month, also when a raise came between; no run counts the attendance of a leaver from the day after the cut-off of his last month to his last day; the payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days in `facts.attendance.window.not_counted`. The same warning names the days of a month that had no run or was skipped: they are not counted by themselves. 404 unknown group; 400 `pay_day`, `cutoff_day` (1-31), `payslip_sharing.share_after_days` (0-31) OUT_OF_RANGE; 409 `expected_version` STALE_VERSION; `cutoff_day` GROUP_RUN_OPEN (a run of the group is neither locked nor skipped), SHEET_CONFIRMED (the attendance sheet of the group, or the one of its legal entity, is confirmed for the first month without a run or a later one: open it again first). Needs payroll.component.manage, or the role PAYROLL_ADMIN in this group. Audited with the old and the new values.", body = PayGroupSettings),
+        (status = 200, description = "The settings after the change; it replaces all of them. The pay day shows on the open runs at once and changes no amount. The attendance source reaches the runs opened from now on: an open run keeps what it was opened with. Sharing off hides every payslip of the group from its employees, old ones too; the days count for the runs locked from now on. **The cut-off day** counts from the next month without a run: `next_window` has its days, and the first one is shorter or longer than a month. The salary stays that of the calendar month; absence, lateness, unpaid leave and reduced sick days follow the days of the run, and together they never take more than the salary of the month (warning ATTENDANCE_OVER_SALARY, the rest in `facts.attendance.window.not_taken`; no later run takes it). With such days the group has an attendance sheet of its own (`pay_group_id` of the routes of the sheet), which can be confirmed from the day after its last day; everybody else stays on the sheet of the legal entity. Not complete yet: no run counts the attendance of a leaver from the day after the cut-off of his last month to his last day; the payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days in `facts.attendance.window.not_counted`. The same warning names the days of a month that had no run or was skipped: they are not counted by themselves. 404 unknown group; 400 `pay_day`, `cutoff_day` (1-31), `payslip_sharing.share_after_days` (0-31) OUT_OF_RANGE; 409 `expected_version` STALE_VERSION; `cutoff_day` GROUP_RUN_OPEN (a run of the group is neither locked nor skipped), SHEET_CONFIRMED (the attendance sheet of the group, or the one of its legal entity, is confirmed for the first month without a run or a later one: open it again first). Needs payroll.component.manage, or the role PAYROLL_ADMIN in this group. Audited with the old and the new values.", body = PayGroupSettings),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -351,7 +351,7 @@ pub struct PayGroupWindowPath {
     params(PayGroupWindowPath),
     request_body = PayGroupWindowInput,
     responses(
-        (status = 200, description = "The settings of the group with their new `version` (T-0288). The last day whose attendance this one month counts is another one; the cut-off day of the group stays, and the month after begins on the day after. The first day follows from the month before and cannot be chosen. An open run of the month has to be calculated again. The attendance sheet of the group has the same days. Not for use yet and not complete: a day of the month before is priced with the pay of this month, also when a raise came between; no run counts the attendance of a leaver from the day after the cut-off of his last month to his last day; the payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days in `facts.attendance.window.not_counted`. The same warning names the days of a month that had no run or was skipped: they are not counted by themselves. 404 unknown group; 400 `month` INVALID_FORMAT, OUT_OF_RANGE (more than a year ahead), `to` OUT_OF_RANGE (not a day of that month); 409 `expected_version` STALE_VERSION, `month` GROUP_RUN_SENT (the run was sent or ever locked), LATER_MONTH_OPENED, `to` SHEET_CONFIRMED (the attendance sheet of the group, or the one of its legal entity, is confirmed for this month or a later one: open it again first). Needs payroll.component.manage, or the role PAYROLL_ADMIN in this group. Audited with the old and the new day.", body = PayGroupSettings),
+        (status = 200, description = "The settings of the group with their new `version` (T-0288). The last day whose attendance this one month counts is another one; the cut-off day of the group stays, and the month after begins on the day after. The first day follows from the month before and cannot be chosen. An open run of the month has to be calculated again. The attendance sheet of the group has the same days. Not complete yet: no run counts the attendance of a leaver from the day after the cut-off of his last month to his last day; the payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days in `facts.attendance.window.not_counted`. The same warning names the days of a month that had no run or was skipped: they are not counted by themselves. 404 unknown group; 400 `month` INVALID_FORMAT, OUT_OF_RANGE (more than a year ahead), `to` OUT_OF_RANGE (not a day of that month); 409 `expected_version` STALE_VERSION, `month` GROUP_RUN_SENT (the run was sent or ever locked), LATER_MONTH_OPENED, NEXT_MONTH_COUNTED (the next month of somebody, in another pay group, was counted from another day than the one after this: a detail `employee:<id>` for each), `to` SHEET_CONFIRMED (the attendance sheet of the group, or the one of its legal entity, is confirmed for this month or a later one: open it again first). Needs payroll.component.manage, or the role PAYROLL_ADMIN in this group. Audited with the old and the new day.", body = PayGroupSettings),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -377,7 +377,7 @@ pub async fn set_pay_group_window(
     params(PayGroupPath),
     request_body = PayGroupRunInput,
     responses(
-        (status = 201, description = "A new DRAFT run (or trial run with `is_trial`) of the group for the month, paying the people the group holds in that month. The rules of `POST /v1/payroll/runs` and `/v1/payroll/trial-runs` hold for the runs of this group only: 409 `month` DUPLICATE, EARLIER_THAN_LATEST, PREVIOUS_UNCLOSED; a live run also 409 `month` MEMBER_MONTH_UNRUN while somebody is placed in the group from an earlier month it has no run for (detail `unrun_month:<YYYY-MM>` = the oldest: run or skip it first); 409 `legal_entity_id` LIVE_RUN_LOCKED for a trial run. 404 unknown group; 409 `pay_group_id` GROUP_OFF. Needs payroll.run.manage. Audited.", body = PayrollRun),
+        (status = 201, description = "A new DRAFT run (or trial run with `is_trial`) of the group for the month, paying the people the group holds in that month. The rules of `POST /v1/payroll/runs` and `/v1/payroll/trial-runs` hold for the runs of this group only: 409 `month` DUPLICATE, EARLIER_THAN_LATEST, PREVIOUS_UNCLOSED; a live run also 409 `month` MEMBER_MONTH_UNRUN while somebody is placed in the group from an earlier month it has no run for (detail `unrun_month:<YYYY-MM>` = the oldest: run or skip it first); a live run also 409 `month` NEXT_MONTH_COUNTED when the next month of somebody of the group was counted already, by a sent or locked run of another group, from another day than the one after the last day of this month (a detail `employee:<id>` for each: set the last day by hand first); 409 `legal_entity_id` LIVE_RUN_LOCKED for a trial run. 404 unknown group; 409 `pay_group_id` GROUP_OFF. Needs payroll.run.manage. Audited.", body = PayrollRun),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -465,6 +465,38 @@ pub async fn set_pay_group_managers(
     Ok(ApiJson(
         pay_group_people::set_managers(&module(&state), &caller, &meta, path.pay_group_id, &input)
             .await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/payroll/pay-groups/{pay_group_id}/attendance-reviewer",
+    tag = "payroll",
+    operation_id = "setPayGroupAttendanceReviewer",
+    params(PayGroupPath),
+    request_body = PayGroupAttendanceReviewerInput,
+    responses(
+        (status = 200, description = "The group after the change. The named member reads, decides and confirms the attendance sheets of this group only, beside whoever has the permissions, from the next request on and only for a month in which the group has a sheet of its own (`cutoff_day`); null = nobody is named. listTimeSheets shows him the sheets he reviews. His own days stay with somebody else. Needs platform.role.assign, and to hold for the whole company time.attendance.read, time.sheet.review, time.sheet.manage and time.sheet.confirm (403). 409 `expected_version` STALE_VERSION; 400 `membership_id` NOT_FOUND (not an active member). 404 unknown group. Audited.", body = PayGroupPeople),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn set_pay_group_attendance_reviewer(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayGroupPath>,
+    ApiJson(input): ApiJson<PayGroupAttendanceReviewerInput>,
+) -> Result<ApiJson<PayGroupPeople>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        pay_group_people::set_attendance_reviewer(
+            &module(&state),
+            &caller,
+            &meta,
+            path.pay_group_id,
+            &input,
+        )
+        .await?,
     ))
 }
 

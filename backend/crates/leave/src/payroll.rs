@@ -337,6 +337,17 @@ fn counted_in(one: &StoredLeave, span: &SickSpan) -> bool {
     }
 }
 
+/// The leave of `employee` that overlaps `from..=to`, of every type, half days too: in force at `at`, or today (T-0288 S2d: what a salary
+/// that was locked then counted).
+pub async fn leave_counted(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    days: (NaiveDate, NaiveDate),
+    at: Option<DateTime<Utc>>,
+) -> Result<Vec<attendance::LeaveSpan>, AppError> {
+    crate::calendar::leave_spans(tx, &[employee], days, at).await
+}
+
 /// (start, end, day count, tiers, decided at, taken back at, pays nothing) of a request that
 /// was approved.
 type OnceApproved = (

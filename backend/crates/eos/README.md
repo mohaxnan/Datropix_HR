@@ -88,12 +88,19 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
 - The way out: `PUT …/earlier-months/{month}` with a reason: PAID_OUTSIDE until it is paid, or IN_SETTLEMENT with an addition of the draft.
   Payroll keeps it. Deleting the addition or cancelling the settlement (the exit case too) opens the month again in the same transaction.
   Once it was sent, a month its addition pays stays so. What a cancelled settlement said was paid outside is shown by the next one, which
-  can answer anew. An answer names the one it replaces (`replaces`); when another one is in force it is refused (409 ANSWERED_MEANWHILE), and
-  the same answer of the same person again stores nothing.
+  can answer anew. An answer names what it replaces (`replaces`: an answer, or the decision that a run pays the month); when something
+  else stands it is refused (409 ANSWERED_MEANWHILE), and the same answer of the same person again stores nothing.
 - An addition lower than what runs were to pay for its months: EARLIER_MONTH_PAID_LESS, with both amounts in `answered_months`, and a fact
   in the approval request beside the number of months answered either way. `payroll_late_joiners.amount` of IN_SETTLEMENT is the whole
   addition when it was answered: never add it up or show it as the pay of the month, read the addition (q0167-3).
 - Whoever answers had a hand in the settlement: he does not approve it.
+
+## Attendance that no run settles any more (T-0288 S2d, `open_attendance`)
+
+- Read anew with the settlement until it is paid, and it stops nothing. A monthly sheet that is open although his run was sent without it:
+  PAID_WITHOUT_SHEET with `unconfirmed_sheets`, without an amount, for nobody knows yet what it says. Changed days that no run has:
+  ATTENDANCE_DIFFERENCES_OPEN with what they are worth (`attendance_differences`).
+- Nobody pays or takes them by himself: HR settles them by hand. That the settlement takes them as lines is a row of its own.
 
 ## What the company states about settlements (T-0290 S-C, migration 0156)
 

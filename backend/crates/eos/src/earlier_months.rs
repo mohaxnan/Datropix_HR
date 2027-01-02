@@ -90,14 +90,14 @@ pub struct EarlierMonthAnswerInput {
     pub entry_id: Option<Uuid>,
     /// 10–300 characters after trimming (400 LENGTH).
     pub reason: String,
-    /// The `id` of the answer in `answered_months` that this one replaces; null when the month has none there. Another one is in force
-    /// by now, or that one is not any more: 409 ANSWERED_MEANWHILE.
+    /// What this answer replaces: the `id` of the month in `answered_months`, or its `decision_id` in `owed_months` (a run was to pay
+    /// it); null when nobody decided. Something else stands by now: 409 ANSWERED_MEANWHILE.
     #[serde(default)]
     pub replaces: Option<Uuid>,
 }
 
 /// Is there anything left to ask? A cancelled and a paid settlement say nothing.
-fn asks(s: &Settlement) -> bool {
+pub(crate) fn asks(s: &Settlement) -> bool {
     s.status != SettlementStatus::Cancelled && s.payment.is_none()
 }
 
@@ -439,6 +439,7 @@ mod tests {
             state,
             amount: None,
             run_id: None,
+            decision_id: None,
         }
     }
 

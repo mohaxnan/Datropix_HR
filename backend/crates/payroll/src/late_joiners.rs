@@ -508,6 +508,9 @@ pub struct OwedEarlierMonth {
     /// does: after he left maybe none ever will.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub run_id: Option<Uuid>,
+    /// The decision that a run pays it; null when it is UNDECIDED. An answer of the settlement names it in `replaces`.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub decision_id: Option<Uuid>,
 }
 
 /// For the final settlement of `employee_id`: the months whose runs were locked without him and that are neither paid nor settled,
@@ -536,6 +539,7 @@ pub async fn owed_to(
             state: OwedEarlierMonthState::Undecided,
             amount: None,
             run_id: None,
+            decision_id: None,
         })
         .collect();
     let mut decided = standing(tx, months, &[employee_id]).await?;
@@ -557,6 +561,7 @@ pub async fn owed_to(
             },
             amount: Some(Money::from_halalas(one.amount)),
             run_id: sent.or(runs.first()).map(|(run, _)| *run),
+            decision_id: Some(one.id),
         });
     }
     owed.sort_by(|a, b| a.month.cmp(&b.month));
@@ -594,7 +599,8 @@ pub struct SettlementAnswer<'a> {
     /// The addition of the settlement that pays it, and its amount. `None`: he was paid in another way, or nothing is owed.
     pub paid_by: Option<(Uuid, Money)>,
     pub reason: &'a str,
-    /// The `id` of the answer it replaces ([`answered_by`]); `None`: whoever answers knows of none (q1121-2).
+    /// What it replaces, as whoever answers saw it: the `id` of the answer ([`answered_by`]), or the decision that a run pays the month
+    /// ([`OwedEarlierMonth::decision_id`]); `None`: he knows of neither (q1121-2, q1111-5).
     pub replaces: Option<Uuid>,
 }
 
@@ -645,9 +651,9 @@ pub async fn answer_for_settlement(
         None => LateJoinerDecision::PaidOtherwise,
     };
     let entry = answer.paid_by.map(|(entry, _)| entry);
-    // What a run is to pay is no answer: `owed_to` says it.
-    let answered = before.iter().find(|one| one.settlement_id.is_some());
-    if answered.is_some_and(|one| {
+    // One stands at most for a person and a month: an answer, or that a run is to pay it.
+    let stands = before.first();
+    if stands.is_some_and(|one| {
         one.settlement_id == Some(answer.settlement_id)
             && one.decided_by_membership_id == member
             && one.settlement_entry_id == entry
@@ -655,9 +661,9 @@ pub async fn answer_for_settlement(
     }) {
         return Ok(false);
     }
-    if answered.map(|one| one.id) != answer.replaces {
+    if stands.map(|one| one.id) != answer.replaces {
         return Err(conflict(
-            "Somebody answered this month meanwhile, or took the answer back. Read the settlement again.",
+            "Somebody decided about this month meanwhile, or took the decision back. Read the settlement again.",
             "replaces",
             "ANSWERED_MEANWHILE",
         ));

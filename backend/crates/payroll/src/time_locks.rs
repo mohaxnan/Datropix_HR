@@ -1,7 +1,9 @@
 //! [`attendance::PayrollLocks`] (card T-0144 D4): a schedule change never reaches a day inside a
 //! LOCKED payroll run of the employee's legal entity. Read in the caller's tenant transaction.
 
-use attendance::sheet::{DifferenceHolder, SheetOf, SheetPayRunState, SheetPlaces, SwitchesOf};
+use attendance::sheet::{
+    DifferenceHolder, PaidWithout, SheetOf, SheetPayRunState, SheetPlaces, SwitchesOf,
+};
 use attendance::{CalendarFuture, PayrollLocks};
 use chrono::{Datelike, NaiveDate};
 use db::TenantTx;
@@ -33,7 +35,7 @@ macro_rules! runs_of_sheet {
 }
 const RUNS_OF_SHEET: &str = runs_of_sheet!("");
 /// The same, held until the transaction ends.
-const HOLD_RUNS_OF_SHEET: &str = runs_of_sheet!(" FOR SHARE NOWAIT");
+pub(crate) const HOLD_RUNS_OF_SHEET: &str = runs_of_sheet!(" FOR SHARE NOWAIT");
 
 /// The payroll module's locked months.
 #[derive(Debug, Clone, Copy, Default)]
@@ -63,6 +65,40 @@ impl PayrollLocks for LockedMonths {
             .fetch_one(&mut **tx)
             .await
             .map_err(query_failed("read locked payroll months"))
+        })
+    }
+
+    /// T-0288: two groups of one legal entity can count a day in two months, so only the run of his own group closes it for him.
+    fn locked_of<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employees: &'a [Uuid],
+        _legal_entities: &'a [Uuid],
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> CalendarFuture<'a, bool> {
+        Box::pin(async move {
+            if employees.is_empty() || to < from {
+                return Ok(false);
+            }
+            sqlx::query_scalar(concat!(
+                "SELECT EXISTS (SELECT 1 FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id AND e.id = ANY($2) \
+                 WHERE r.tenant_id = $1 AND r.status = 'LOCKED' \
+                   AND COALESCE(r.counted_from, r.window_from, r.period_start) <= $4 \
+                   AND COALESCE(r.window_to, r.period_end) >= $3 \
+                   AND (EXISTS (SELECT 1 FROM payroll_payslips p WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id \
+                                AND p.employee_id = e.id) \
+                        OR (e.legal_entity_id = r.legal_entity_id AND",
+                crate::pay_groups::run_pays!("r", "e.id"),
+                ")))"
+            ))
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(employees)
+            .bind(from)
+            .bind(to)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(query_failed("read the locked payroll months of people"))
         })
     }
 
@@ -141,6 +177,34 @@ impl PayrollLocks for LockedMonths {
         month: NaiveDate,
     ) -> CalendarFuture<'a, SheetPlaces> {
         Box::pin(crate::sheet_places::of_month(tx, month))
+    }
+
+    /// T-0288 S2d.
+    fn paid_without<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        of: SheetOf,
+        month: NaiveDate,
+    ) -> CalendarFuture<'a, PaidWithout> {
+        Box::pin(crate::unconfirmed::paid_without(tx, of, month))
+    }
+
+    /// T-0288 S2b.
+    fn reviewed_by<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        member: Uuid,
+    ) -> CalendarFuture<'a, Vec<SheetOf>> {
+        Box::pin(crate::pay_group_people::sheets_reviewed_by(tx, member))
+    }
+
+    /// T-0288 S2b.
+    fn reviewer_of<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        group: Uuid,
+    ) -> CalendarFuture<'a, Option<Uuid>> {
+        Box::pin(crate::pay_group_people::active_reviewer_of(tx, group))
     }
 
     /// T-0280 S1: what the pay group of `employee` chose for that month, else the company.
@@ -546,16 +610,20 @@ fn loan_run(
     }
 }
 
-/// The runs that count a day of somebody's leave (T-0288: from one cut-off day to the next), with their month: those that hold a payslip of his, and those of the legal
-/// entities ($3) he belonged to on these days, also before they are calculated.
+/// The runs that count a day of somebody's leave (T-0288: from one cut-off day to the next), with their month: those that hold a payslip of his, and those of his
+/// pay group in the legal entities ($3) he belonged to on these days, also before they are calculated.
 macro_rules! runs_of_leave {
     () => {
+        concat!(
         "SELECT r.id, r.legal_entity_id, r.period_start, r.period_end, r.status FROM payroll_runs r \
          WHERE r.tenant_id = $1 AND COALESCE(r.counted_from, r.window_from, r.period_start) <= $5 \
            AND COALESCE(r.window_to, r.period_end) >= $4 \
-           AND (r.legal_entity_id = ANY($3) OR EXISTS (SELECT 1 FROM payroll_payslips p \
-                WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id AND p.employee_id = $2)) \
-         ORDER BY r.period_start, r.id"
+           AND (EXISTS (SELECT 1 FROM payroll_payslips p \
+                WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id AND p.employee_id = $2) \
+                OR (r.legal_entity_id = ANY($3) AND",
+            crate::pay_groups::run_pays!("r", "$2"),
+            ")) ORDER BY r.period_start, r.id"
+        )
     };
 }
 
@@ -622,7 +690,7 @@ fn leave_state(status: &str) -> LeavePayRunStatus {
 }
 
 /// SQLSTATE 55P03 `lock_not_available`: a `NOWAIT` lock met a concurrent holder.
-fn is_lock_not_available(error: &sqlx::Error) -> bool {
+pub(crate) fn is_lock_not_available(error: &sqlx::Error) -> bool {
     error
         .as_database_error()
         .and_then(|db| db.code())
@@ -630,7 +698,7 @@ fn is_lock_not_available(error: &sqlx::Error) -> bool {
 }
 
 /// 409 `PAYROLL_BUSY` (field `month`): a payroll run of that month is being processed right now.
-fn busy() -> AppError {
+pub(crate) fn busy() -> AppError {
     conflict(
         "A payroll run of this month is being processed right now; try again in a moment.",
         "month",

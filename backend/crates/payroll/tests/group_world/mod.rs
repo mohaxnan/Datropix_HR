@@ -247,9 +247,17 @@ pub async fn approve(w: &World, run: Uuid) {
 /// HR asks for the action, and the worker does it with the rights of its own database role.
 pub async fn queued(w: &World, action: RunAction, run: Uuid) -> Operation {
     let (by, key) = (caller(&w.hr), Uuid::now_v7());
-    let asked = run_operations::start(&w.module, &by, &meta(), action, run, key, None)
-        .await
-        .unwrap();
+    let asked = run_operations::start(
+        &w.module,
+        &by,
+        &meta(),
+        action,
+        run,
+        key,
+        payroll::runs::Accepts::default(),
+    )
+    .await
+    .unwrap();
     let handler = RunActionHandler {
         module: module(w.db.app_worker()),
         access: Arc::new(RoleAccess),

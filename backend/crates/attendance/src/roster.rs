@@ -473,7 +473,9 @@ pub(crate) async fn refuse_locked_days(
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    if module.payroll_locks.locked(tx, &entities, from, to).await? {
+    let ids: Vec<Uuid> = employees.iter().map(|e| e.id).collect();
+    let locks = &module.payroll_locks;
+    if locks.locked_of(tx, &ids, &entities, from, to).await? {
         return Err(conflict(
             "from",
             "PAYROLL_LOCKED",

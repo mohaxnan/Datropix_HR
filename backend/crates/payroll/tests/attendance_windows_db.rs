@@ -384,3 +384,56 @@ async fn a_trial_run_follows_the_cut_off_day() {
     assert_eq!(days(&slip(&w, trial.id, 0).await), (0, 0));
     w.db.drop_database().await;
 }
+
+/// No cut-off day and no day by hand changes while the run of the month is sent, so a run that comes back counts the days it was sent with
+/// (q0154-1). Once it is back the days can change, and the run has to be calculated again.
+#[tokio::test]
+async fn the_days_of_a_sent_run_cannot_change_until_it_comes_back() {
+    let w = world().await;
+    let main = w.default_group().await;
+    choose(&w, main, Some(25), Some(Live)).await.unwrap();
+    punches(&w, &[]).await;
+    let run = w.open(main, "2027-02").await;
+    w.calculate(run).await;
+    let (hr, owner) = (caller(&w.hr), caller(&w.owner));
+    let sent = payroll::runs::review(&w.module, &hr, &meta(), run)
+        .await
+        .unwrap();
+    refused(
+        choose(&w, main, Some(20), Some(Live)).await,
+        ErrorCode::Conflict,
+        "cutoff_day",
+        windows::GROUP_RUN_OPEN,
+    );
+    refused(
+        by_hand(&w, main, "2027-02", Some(day(2, 20))).await,
+        ErrorCode::Conflict,
+        "month",
+        windows::GROUP_RUN_SENT,
+    );
+
+    let engine = &w.module.attendance.approvals;
+    let request = sent.approval_request_id.unwrap();
+    let seen = approvals::requests::get(engine, &owner, request)
+        .await
+        .unwrap();
+    let back = approvals::requests::DecisionInput {
+        decision: approvals::requests::Decision::Return,
+        activation: seen.request.activation,
+        comment: Some("A synthetic note".into()),
+    };
+    approvals::requests::decide(engine, &owner, &meta(), request, &back)
+        .await
+        .unwrap();
+    group_world::drain(&w).await;
+    let returned = w.run(run).await;
+    assert!(!returned.needs_recalculation);
+    assert_eq!(returned.attendance_window, span(day(2, 1), day(2, 25)));
+    by_hand(&w, main, "2027-02", Some(day(2, 20)))
+        .await
+        .unwrap();
+    let moved = w.run(run).await;
+    assert!(moved.needs_recalculation);
+    assert_eq!(moved.attendance_window, span(day(2, 1), day(2, 20)));
+    w.db.drop_database().await;
+}

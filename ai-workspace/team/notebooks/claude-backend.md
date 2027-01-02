@@ -2288,9 +2288,6 @@
   closed month is a correction of that payslip (T-0203), so who made it, one run at a time, skipped and deleted runs and the final settlement came for free. (2) Every key of a tenant table needs an `FkProbe`
   in `tests/isolation/src/registry.rs`, also one added to an old table. (3) A `check` over what was shown must leave out ids and codes that are made at writing: a preview that rolls back makes others. (4) Money
   that moves to another line is a change for everything that compares lines by code (`changed_codes`): ask each reader. (5) Four slices on top of each other without a compiler cost three CI rounds for three one-line errors.
-- 2027-01-02 T-0280 S3q pay items page (branch `task/T-0280-s3q-pay-items-server`, #1088, migration 0162). Lessons: (1) a new advisory lock has a place in the order of all locks, also of those a foreign key takes: a payslip waits for its
-  person. Open runs first, housing last. (2) No helper function in SQL that `app_user` may execute (catalog guard): one trigger function, and the service runs the same SQL. (3) A mark the release before does not know is cleared wherever the
-  state it belongs to changes. (4) `let q = match { .. => query.bind(tx.tenant()..) }` does not compile: bind a copied value.
 - 2027-01-02 T-0290 S-C settlement settings (branch `task/T-0290-settlement-settings-server`, migration 0156). Lessons: (1) a setting without an effect says so in the answer itself (`not_in_effect`), not
   only on the page. (2) Allowances are chosen by item code, not by id: HOUSING and OTHER of the contract have no row. NEXT: S-D, the list (migration 0157).
 - 2027-01-02 T-0290 S-D list of settlements (branch `task/T-0290-settlement-list-server`, migration 0157). Lessons: (1) a list ordered by people: take the ids in order from `people` and join them
@@ -2300,5 +2297,6 @@
   (`whole_payslip_db.rs`), written by the code before. NEXT: S2 (own sheet of the group, 0163), S2b, S2c, S3.
 - 2027-01-02 T-0290 S-B formulas of a settlement (branches `task/T-0290-settlement-formulas-server`, migration 0166, and `…-formulas-pay`). Lessons: (1) a check of samples on saving proves nothing for the next
   person: the floor belongs in the calculation, and the test needs a formula that passes the samples and fails him. (2) "Calculated" is no longer "legal" once a formula can give more: every text that said so had to change.
+- 2027-01-02 T-0288 S2 to S2d (#1096, #1103 to #1106). Lessons: (1) five stacked PRs were written before one compile; the first test run then showed 20 of 24 red. Take one short turn after each PR. (2) A module that reads through another one's port (`PayrollLocks`) needs the port set in its own constructor: `NoPayrollLocks` is silent. (3) Test people who punch on Friday and Saturday have overtime that must be decided; refuse it in the helper.
 - 2027-01-02 T-0280 S7 (d) and the facts of a raise (#1086, #1093). Lessons: (1) a test set-up has to pass the legal stops of sending too (half the wage): fifteen days off by hand are refused. (2) After a locked run no trial can be
   opened in that legal entity. (3) Payslip facts also go to the employee: what only HR may see is filled when it is read (`skip_deserializing`), never stored. NEXT: run permission_matrix, isolation and the contract comparison on #1093.

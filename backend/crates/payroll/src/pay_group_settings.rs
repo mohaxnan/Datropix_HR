@@ -95,8 +95,8 @@ pub struct PayGroupSettings {
     pub pay_day: Option<i32>,
     /// The cut-off day (T-0288): 1-31, the last day in a shorter month. A run counts absence, lateness, unpaid leave and reduced
     /// sick days up to this day of its month, and the next run from the day after; the salary stays that of the calendar month.
-    /// Null = the calendar month. **Not for use yet; not complete:** a day of the month before is priced with the pay of this month,
-    /// also when a raise came between; no run counts the attendance of a leaver from the day after the cut-off of
+    /// Null = the calendar month. A day of the month before is priced with the pay in force on it.
+    /// **Not complete yet:** no run counts the attendance of a leaver from the day after the cut-off of
     /// his last month to his last day; his payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days.
     /// Somebody who joins after the cut-off is paid in his own month. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
@@ -189,7 +189,7 @@ async fn stored(tx: &mut TenantTx, group: Uuid, lock: bool) -> Result<(Stored, i
     const READ: &str = "SELECT pay_day, cutoff_day, attendance_source, payslip_sharing, payslip_share_after_days, payslip_email, \
          settings_version FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2";
     const HOLD: &str = "SELECT pay_day, cutoff_day, attendance_source, payslip_sharing, payslip_share_after_days, payslip_email, \
-         settings_version FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2 FOR UPDATE";
+         settings_version FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE";
     let query = if lock {
         sqlx::query(HOLD)
     } else {

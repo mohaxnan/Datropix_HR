@@ -142,11 +142,8 @@ pub async fn get_my_attendance_month(
     ApiPath(path): ApiPath<MyMonthPath>,
 ) -> Result<ApiJson<attendance::sheet::MyAttendanceMonth>, ApiError> {
     let caller = caller(&state, principal);
-    let module = attendance::Attendance::new(
-        state.database.clone(),
-        Arc::new(SystemClock),
-        Arc::new(leave::calendar::LeaveCalendar),
-    );
+    // With the sheets of the pay groups: his month is the one his salary counts (q1106-10).
+    let module = super::time::time_module(&state);
     Ok(ApiJson(
         attendance::sheet::my_month(&module, &caller, &path.month).await?,
     ))

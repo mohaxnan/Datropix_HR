@@ -1040,7 +1040,16 @@ async fn the_worker_does_what_a_run_executor_asks_and_stops_when_his_role_is_tak
     let me = caller(&executor);
     let start = async |action, run| {
         let key = Uuid::now_v7();
-        run_operations::start(&w.module, &me, &meta(), action, run, key, None).await
+        run_operations::start(
+            &w.module,
+            &me,
+            &meta(),
+            action,
+            run,
+            key,
+            payroll::runs::Accepts::default(),
+        )
+        .await
     };
     let read = async |who: &Principal, id| run_operations::read(&w.module, &caller(who), id).await;
     let queued = start(RunAction::Calculate, run).await.unwrap();

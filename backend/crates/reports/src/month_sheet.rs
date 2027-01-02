@@ -246,6 +246,7 @@ const fn cause_ar(cause: SheetDifferenceCause) -> &'static str {
         SheetDifferenceCause::Employment => "تغيّر مدة الخدمة",
         SheetDifferenceCause::ShortAbsence => "استئذان",
         SheetDifferenceCause::OvertimeRequest => "طلب عمل إضافي",
+        SheetDifferenceCause::PaidBefore => "اعتُمد الكشف بعد إرسال المسير",
     }
 }
 
@@ -707,6 +708,7 @@ mod tests {
                 suspicious_days: Vec::new(),
                 team_reviews: Vec::new(),
                 without_effect: false,
+                left_out: false,
                 facts_key: None,
                 pay_run_state: SheetPayRunState::None,
                 differences: SheetDifferenceCounts::default(),
