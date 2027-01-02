@@ -345,7 +345,7 @@ describe('what attendance takes', () => {
   };
 
   it('shows the true state of each kind and a switch only where one works', async () => {
-    open(`${PAGE}?tab=deductions`, ADMIN);
+    const { user } = open(`${PAGE}?tab=deductions`, ADMIN);
     await table();
     const states = ['UNPAID_LEAVE', 'SICK_LEAVE_REDUCED', 'MISSING_PUNCH', 'LATE', 'EARLY_LEAVE', 'SHORT_HOURS', 'ABSENCE', 'DISCIPLINARY_DEDUCTION'].map((key) => [
       key,
@@ -366,7 +366,9 @@ describe('what attendance takes', () => {
     expect(row('UNPAID_LEAVE').getByRole('switch', { name: 'استخدام «إجازة غير مدفوعة»، لا يُوقف' })).toBeChecked();
     // Each is worked out by a formula, and what the formula does stands under that.
     expect(row('UNPAID_LEAVE').getAllByText('معادلة مخصصة').length).toBeGreaterThan(0);
-    expect(row('UNPAID_LEAVE').getAllByText('نص المعادلة').length).toBeGreaterThan(0);
+    await user.click(row('UNPAID_LEAVE').getByRole('button', { name: 'معلومات عن «إجازة غير مدفوعة»' }));
+    expect(await screen.findByText('نص المعادلة')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
     // Only where it can be changed (q1011-2).
     expect(row('MISSING_PUNCH').getAllByText('معادلة مخصصة').length).toBeGreaterThan(0);
     expect(row('DISCIPLINARY_DEDUCTION').queryByText('معادلة مخصصة')).toBeNull();

@@ -46,7 +46,7 @@ export function LoanTypeSwitchDialog({
   onClose,
   onSaved,
   onGone,
-}: DialogProps & { stop: boolean; atOnce: boolean; types: readonly LoanType[]; /** A legal entity may have its own setting for the type. */ perEntity: boolean; settings: readonly SettingView[]; onSettings: (settings: SettingView[]) => void }) {
+}: Omit<DialogProps, 'onSaved'> & { /** `also`: what else changed with it, when nobody was asked before. */ onSaved: (type: LoanType, also: string | null) => void; stop: boolean; atOnce: boolean; types: readonly LoanType[]; /** A legal entity may have its own setting for the type. */ perEntity: boolean; settings: readonly SettingView[]; onSettings: (settings: SettingView[]) => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const nameOf = useItemName();
@@ -62,6 +62,8 @@ export function LoanTypeSwitchDialog({
   const others = types.filter(({ id }) => id !== type.id);
   const alsoOn = heldBack ? others.filter((other) => other.kind === 'ADVANCE' && other.stopped_at === null) : [];
 
+  const withIt = [t('paySettings.loans.types.policyToo'), ...(alsoOn.length > 0 ? [t('paySettings.loans.types.alsoOn', { names: alsoOn.map(nameOf).join(t('paySettings.items.form.and')) })] : [])];
+
   /** The policy lets advances be asked for again. Only an answer that says so counts; anything else is said. */
   async function release(now: LoanType, turnedOn: boolean): Promise<void> {
     // The setting on the page may be older than the type: it is off now, and that is what he was asked about.
@@ -71,10 +73,12 @@ export function LoanTypeSwitchDialog({
     const list = await read();
     const fresh = list?.find(({ id }) => id === now.id);
     if (list && !fresh) return onGone();
-    if (fresh?.offered) return onSaved(fresh);
+    // Somebody who was asked has read it.
+    const also = hidden ? withIt.join(' ') : null;
+    if (fresh?.offered) return onSaved(fresh, also);
     if (fresh) setType(fresh);
     if (outcome.kind === 'saved') {
-      if (!fresh) return onSaved({ ...now, offered: true });
+      if (!fresh) return onSaved({ ...now, offered: true }, also);
       return trouble.setNotice(t('paySettings.loans.types.refused.stale'));
     }
     const lost = outcome.kind === 'unknown' && !outcome.settings ? 'unknown' : 'notSaved';
@@ -108,7 +112,7 @@ export function LoanTypeSwitchDialog({
       turnedOn = !stop;
       setHalf(turnedOn);
     }
-    if (stop || now.offered) return onSaved(now);
+    if (stop || now.offered) return onSaved(now, null);
     // The question did not speak of the setting: it does now, and he is asked again.
     if (!heldBack) {
       void read();

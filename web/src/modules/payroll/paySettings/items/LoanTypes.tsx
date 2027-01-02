@@ -147,7 +147,7 @@ export function LoanTypes({ settings, onSettings, perEntity }: { settings: Setti
           read={read}
           onClose={close}
           onGone={gone(task.type)}
-          onSaved={(after) => finish(t(task.what === 'off' ? 'paySettings.items.turn.offDone' : 'paySettings.items.turn.onDone', { name: nameOf(after) }), put(after), 'success', !asksFirst(task) && !task.sure)}
+          onSaved={(after, also) => finish([t(task.what === 'off' ? 'paySettings.items.turn.offDone' : 'paySettings.items.turn.onDone', { name: nameOf(after) }), also].filter(Boolean).join(' '), put(after), 'success', !asksFirst(task) && !task.sure)}
         />
       ) : task?.what === 'delete' ? (
         <LoanTypeDeleteDialog

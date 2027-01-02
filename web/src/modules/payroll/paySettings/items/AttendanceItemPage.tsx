@@ -403,7 +403,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, o
           ) : followed ? (
             <FormulaSentence title={t('paySettings.items.value.companyFormula')} text={sentenceOf(followed)} />
           ) : null}
-          {example && local.length === 0 && problems.length === 0 ? <ExampleLine code={code} written={example} words={known.words} /> : null}
+          {example ? <ExampleLine code={code} written={example} ready={problems.length === 0} words={known.words} /> : null}
           {kept ? (
             <InlineMessage>
               <p>{t(way === 'WHOLE' ? 'paySettings.items.amount.whole.kept' : 'paySettings.items.amount.whole.keptCompany')}</p>

@@ -58,6 +58,11 @@ async function addVariable(user: User, name: string) {
   await user.click(press('إضافة متغير'));
   await user.type(await screen.findByRole('combobox', { name: 'ابحث عن متغير' }), `${name}{Enter}`);
 }
+/** What stands behind the mark beside the name of a row. */
+async function behind(user: User, code: string) {
+  await user.click(row(code).getByRole('button', { name: /^(معلومات|تنبيه) عن/ }));
+  return within(await screen.findByRole('dialog'));
+}
 async function toBasic(user: User) {
   await user.click(press('إزالة'));
   await addVariable(user, 'الراتب الأساسي');
@@ -70,11 +75,11 @@ describe('the list for the company and a pay group', () => {
     const rule = /^يُخصم اليوم الذي فيه دخول بلا خروج أو العكس/;
     const reader = open(setup(), '', { codes: ['payroll.run.read'] });
     await listed();
-    expect(row('MISSING_PUNCH').getAllByText(rule).length).toBeGreaterThan(0);
+    expect((await behind(reader.user, 'MISSING_PUNCH')).getByText(rule)).toBeInTheDocument();
     reader.unmount();
     const writer = open(setup(), '', { codes: ['payroll.run.read', 'payroll.component.manage'] });
     await listed();
-    expect(row('MISSING_PUNCH').queryByText(rule)).toBeNull();
+    expect(row('MISSING_PUNCH').queryByRole('button', { name: /^(معلومات|تنبيه) عن/ })).toBeNull();
     await writer.user.click(row('MISSING_PUNCH').getByRole('link', { name: /^تعديل/ }));
     expect(await screen.findByText(rule)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'إعدادات الحضور' })).toBeNull();
@@ -91,10 +96,13 @@ describe('the list for the company and a pay group', () => {
     expect(row('LATE').getByText('نشطة')).toBeInTheDocument();
     await user.selectOptions(await picker(), 'الفروع');
     await waitFor(() => expect(row('LATE').getByText('غير نشط')).toBeInTheDocument());
-    expect(row('LATE').getAllByText('إعداد خاص بهذه المجموعة').length).toBeGreaterThan(0);
-    expect(row('LATE').getAllByText('التفعيل خاص بهذه المجموعة').length).toBeGreaterThan(0);
-    expect(row('ABSENCE').queryByText('إعداد خاص بهذه المجموعة')).toBeNull();
+    const about = await behind(user, 'LATE');
+    expect(about.getByText('إعداد خاص بهذه المجموعة')).toBeInTheDocument();
+    expect(about.getByText('التفعيل خاص بهذه المجموعة')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(row('ABSENCE').queryByRole('button', { name: /^(معلومات|تنبيه) عن/ })).toBeNull();
     expect(address()).toBe(`${LIST}&group=${api.shops.id}`);
+    await user.click(screen.getByRole('button', { name: 'معلومات عن «خصومات متغيرة»' }));
     expect(await screen.findByText('القائمة واحدة لكل مجموعات الرواتب. التفعيل والإيقاف هنا لهذه المجموعة وحدها.')).toBeInTheDocument();
   });
 
@@ -108,7 +116,7 @@ describe('the list for the company and a pay group', () => {
     const question = within(await screen.findByRole('dialog'));
     expect(question.getByText(/يسري على مجموعة الرواتب «الفروع» وحدها/)).toBeInTheDocument();
     await user.click(question.getByRole('button', { name: 'إيقاف' }));
-    await screen.findByText('أُوقف «خصم التأخير» لمجموعة الرواتب «الفروع».');
+    await screen.findByText('أُوقف «تأخير» لمجموعة الرواتب «الفروع».');
     expect(row('LATE').getByText('غير نشط')).toBeInTheDocument();
     expect(api.writes).toEqual([{ path: 'LATE', group: api.shops.id, body: { expected_version: 1, base: [BASIC], enabled: false } }]);
   });
@@ -120,7 +128,7 @@ describe('the list for the company and a pay group', () => {
     expect(row('UNPAID_LEAVE').getByRole('switch')).toBeDisabled();
     await user.click(row('ABSENCE').getByRole('switch'));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'إيقاف' }));
-    await screen.findByText('أُوقف «خصم الغياب».');
+    await screen.findByText('أُوقف «غياب».');
     expect(api.writes).toEqual([{ path: 'ABSENCE', group: null, body: { expected_version: 0, base: null, enabled: false } }]);
   });
 
@@ -129,10 +137,8 @@ describe('the list for the company and a pay group', () => {
     const { user } = open(api, `&group=${api.shops.id}`);
     await listed();
     await user.click(row('MISSING_PUNCH').getByRole('switch'));
-    const question = within(await screen.findByRole('dialog'));
-    expect(question.getByText(/قُرر في كشف الحضور المؤكد أن الموظف لم يعمل يومها/)).toBeInTheDocument();
-    await user.click(question.getByRole('button', { name: 'تفعيل' }));
-    await screen.findByText('فُعّل «خصم البصمة الناقصة» لمجموعة الرواتب «الفروع».');
+    await screen.findByText(/^فُعّل «نسيان بصمة» لمجموعة الرواتب «الفروع»\. هذا خصم من الأجر/);
+    expect(row('MISSING_PUNCH').getByRole('switch')).toHaveFocus();
     expect(api.writes).toEqual([{ path: 'MISSING_PUNCH', group: api.shops.id, body: { expected_version: 0, base: null, enabled: true } }]);
     expect(row('MISSING_PUNCH').getByRole('link', { name: /تعديل/ })).toHaveAttribute('href', expect.stringContaining('item=MISSING_PUNCH'));
   });
@@ -141,25 +147,24 @@ describe('the list for the company and a pay group', () => {
     const api = setup();
     const { user } = open(api, `&group=${api.shops.id}`);
     await listed();
+    await put(api, 'MISSING_PUNCH', { expected_version: 0, base: [BASIC] }, api.shops.id);
     await user.click(row('MISSING_PUNCH').getByRole('switch'));
     const question = within(await screen.findByRole('dialog'));
-    await put(api, 'MISSING_PUNCH', { expected_version: 0, base: [BASIC] }, api.shops.id);
-    await user.click(question.getByRole('button', { name: 'تفعيل' }));
     expect(await question.findByRole('alert')).toHaveTextContent('غيّر هذا البند قبلك');
     await user.click(question.getByRole('button', { name: 'تفعيل' }));
-    await screen.findByText('فُعّل «خصم البصمة الناقصة» لمجموعة الرواتب «الفروع».');
+    await screen.findByText(/^فُعّل «نسيان بصمة» لمجموعة الرواتب «الفروع»\./);
     expect(api.writes.at(-1)?.body).toEqual({ expected_version: 1, base: [BASIC], enabled: true });
   });
 
   it('offers the company alone where there are no groups of its own; who only reads has no form and sees the formula', async () => {
     const api = setup();
     api.shops.is_default = true;
-    open(api, '', { codes: ['payroll.run.read'] });
+    const { user } = open(api, '', { codes: ['payroll.run.read'] });
     await listed();
     expect(screen.getByText('ما في هذه الصفحة يسري على كل مجموعات الرواتب.')).toBeInTheDocument();
     expect(within(await picker()).getAllByRole('option').map(({ textContent }) => textContent)).toEqual(['الشركة كلها']);
     expect(row('UNPAID_LEAVE').queryByRole('link')).toBeNull();
-    expect(plain(row('UNPAID_LEAVE').getAllByText(/÷/)[0]!.textContent)).toContain('كامل الراتب');
+    expect(plain((await behind(user, 'UNPAID_LEAVE')).getByText(/÷/).textContent)).toContain('كامل الراتب');
     expect(row('ABSENCE').queryByRole('switch')).toBeNull();
   });
 
@@ -182,11 +187,7 @@ describe('minutes, which a pay group turns on by itself too', () => {
     await listed();
     expect(row('EARLY_LEAVE').getByRole('switch')).toBeEnabled();
     await user.click(row('EARLY_LEAVE').getByRole('switch'));
-    const question = within(await screen.findByRole('dialog'));
-    expect(question.getByText(/«الفروع» وحدها/)).toBeInTheDocument();
-    expect(question.getByText(/الشهر الذي أُكد كشفه يبقى على ما أُكد به/)).toBeInTheDocument();
-    await user.click(question.getByRole('button', { name: 'تفعيل' }));
-    await screen.findByText('فُعّل «خصم الخروج المبكر» لمجموعة الرواتب «الفروع».');
+    await screen.findByText(/^فُعّل «خروج مبكر» لمجموعة الرواتب «الفروع»\./);
     expect(api.writes).toEqual([{ path: 'EARLY_LEAVE', group: api.shops.id, body: { expected_version: 0, base: null, enabled: true } }]);
   });
 
@@ -200,12 +201,61 @@ describe('minutes, which a pay group turns on by itself too', () => {
     const api = setup();
     payGroupsOf(api.db).companySource = 'LIVE';
     await put(api, 'MISSING_PUNCH', { expected_version: 0, enabled: true }, api.shops.id);
-    open(api, `&group=${api.shops.id}`);
+    const { user } = open(api, `&group=${api.shops.id}`);
     await listed();
     expect(row('MISSING_PUNCH').getByRole('switch')).toBeChecked();
     expect(row('MISSING_PUNCH').getAllByText('غير نشط').length).toBeGreaterThan(0);
-    expect(row('MISSING_PUNCH').getAllByText(/يحتاج أن يأخذ المسير الحضور من الكشف المؤكد/).length).toBeGreaterThan(0);
+    expect((await behind(user, 'MISSING_PUNCH')).getByText(/يحتاج أن يأخذ المسير الحضور من الكشف المؤكد/)).toBeInTheDocument();
     expect(row('LATE').queryByText(/^لا يُخصم الآن/)).toBeNull();
+  });
+});
+
+describe('the example line in the form', () => {
+  const example = () => within(document.querySelector<HTMLElement>('[data-example]')!);
+  it('says what a made-up employee would lose, and follows what is typed', async () => {
+    const api = setup();
+    const { user } = open(api, '&item=UNPAID_LEAVE');
+    // (6,000 + 1,500) ÷ 30 × 1 day.
+    expect(await screen.findByText(/^يُخصم من الراتب: 250\.00/, {}, { timeout: 3000 })).toBeInTheDocument();
+    await user.clear(example().getByRole('textbox', { name: 'عدد الأيام' }));
+    await user.type(example().getByRole('textbox', { name: 'عدد الأيام' }), '2');
+    expect(await screen.findByText(/^يُخصم من الراتب: 500\.00/, {}, { timeout: 3000 })).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole('combobox', { name: /^يُحسب بناء على/ }), 'FORMULA');
+    await toBasic(user);
+    expect(await screen.findByText(/^يُخصم من الراتب: 400\.00/, {}, { timeout: 3000 })).toBeInTheDocument();
+    // The formula was without a part in between: what is typed here stays.
+    expect(example().getByRole('textbox', { name: 'عدد الأيام' })).toHaveValue('2');
+    expect(api.writes).toEqual([]);
+  });
+
+  it('asks nothing with a number it cannot use, and says so at the field', async () => {
+    const { user } = open(setup(), '&item=LATE');
+    await screen.findByText(/^يُخصم من الراتب: /, {}, { timeout: 3000 });
+    const hours = example().getByRole('textbox', { name: 'عدد الساعات' });
+    await user.clear(hours);
+    await user.type(hours, '40');
+    expect(hours).toHaveAccessibleDescription('اكتب رقمًا من 1 إلى 31.');
+    expect(example().queryByText(/^يُخصم من الراتب/)).toBeNull();
+  });
+
+  it('of days, a month has 30 at most', async () => {
+    const { user } = open(setup(), '&item=UNPAID_LEAVE');
+    await screen.findByText(/^يُخصم من الراتب: /, {}, { timeout: 3000 });
+    const days = example().getByRole('textbox', { name: 'عدد الأيام' });
+    await user.clear(days);
+    await user.type(days, '31');
+    expect(days).toHaveAccessibleDescription('اكتب رقمًا من 1 إلى 30.');
+  });
+
+  it('leaves housing out while the company switched it off', async () => {
+    const api = setup();
+    for (const contracts of api.db.people.contracts.values()) for (const contract of contracts) contract.housing_allowance = 0;
+    const off = await api.client.PATCH('/v1/payroll/pay-items/{kind}/{code}', { params: { path: { kind: 'ALLOWANCE', code: 'HOUSING' } }, body: { expected_version: 0, stopped: true } });
+    expect(off.response.status).toBe(200);
+    open(api, '&item=UNPAID_LEAVE');
+    // 6,000 ÷ 30 × 1 day.
+    expect(await screen.findByText(/^يُخصم من الراتب: 200\.00/, {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(example().getAllByRole('textbox')).toHaveLength(2);
   });
 });
 
@@ -223,8 +273,11 @@ describe('overtime, on the tab of the additions', () => {
     await waitFor(() => expect(row('OVERTIME').getByRole('link', { name: /^تعديل/ })).toBeInTheDocument());
     expect(row('OVERTIME').getByRole('switch')).toBeDisabled();
     await user.selectOptions(await picker(), api.shops.id);
-    await waitFor(() => expect(row('OVERTIME').getAllByText('إعداد خاص بهذه المجموعة').length).toBeGreaterThan(0));
+    await waitFor(() => expect(row('OVERTIME').getByRole('button', { name: 'معلومات عن «وقت إضافي»' })).toBeInTheDocument());
+    expect((await behind(user, 'OVERTIME')).getByText('إعداد خاص بهذه المجموعة')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
     expect(address()).toBe(`${ADDITIONS}&group=${api.shops.id}`);
+    await user.click(screen.getByRole('button', { name: 'معلومات عن «إضافات متغيرة»' }));
     expect(await screen.findByText('القائمة واحدة لكل مجموعات الرواتب. التفعيل والإيقاف هنا لهذه المجموعة وحدها.')).toBeInTheDocument();
   });
 
@@ -245,7 +298,7 @@ describe('overtime, on the tab of the additions', () => {
     expect(amount.queryByText(ofFullWage)).toBeNull();
     expect(sentence()).toContain('((الراتب الأساسي) ÷ أيام الشهر ÷ ساعات اليوم) + (معدل الساعة − 1) × (الراتب الأساسي ÷ أيام الشهر) ÷ ساعات اليوم');
     await user.click(press('حفظ التغييرات'));
-    await screen.findByText(/^حُفظ «العمل الإضافي»\. المسيرات المحسوبة/);
+    await screen.findByText(/^حُفظ «وقت إضافي»\. المسيرات المحسوبة/);
     expect(address()).toBe(`${ADDITIONS}&group=${api.shops.id}`);
     expect(api.writes).toEqual([{ path: 'OVERTIME', group: api.shops.id, body: { expected_version: 0, base: [BASIC], formula: null } }]);
   });
@@ -289,10 +342,10 @@ describe('the words of the company about one (s3m-1)', () => {
     expect(screen.getByText(/^إن تركته فارغًا ظهر وصفنا الجاهز: دقائق الوصول/)).toBeInTheDocument();
     await user.type(await field(), ' حسب لائحة الشركة ');
     await user.click(press('حفظ التغييرات'));
-    expect(await screen.findByText('حُفظ «خصم التأخير».')).toBeInTheDocument();
+    expect(await screen.findByText('حُفظ «تأخير».')).toBeInTheDocument();
     expect(api.writes).toEqual([{ path: 'LATE', group: null, body: { expected_version: 0, base: null, description: 'حسب لائحة الشركة' } }]);
     await waitFor(() => expect(row('LATE').getAllByText('حسب لائحة الشركة').length).toBeGreaterThan(0));
-    await user.click(row('LATE').getByRole('link', { name: 'تعديل: خصم التأخير' }));
+    await user.click(row('LATE').getByRole('link', { name: 'تعديل: تأخير' }));
     await user.clear(await field());
     await user.click(press('حفظ التغييرات'));
     await waitFor(() => expect(row('LATE').getAllByText(/^دقائق الوصول/).length).toBeGreaterThan(0));
@@ -334,14 +387,14 @@ describe('the form of one', () => {
     const api = setup();
     const { user } = open(api);
     await listed();
-    await user.click(row('UNPAID_LEAVE').getByRole('link', { name: 'تعديل: إجازة بدون راتب' }));
+    await user.click(row('UNPAID_LEAVE').getByRole('link', { name: 'تعديل: إجازة غير مدفوعة' }));
     await screen.findByRole('region', { name: 'مبلغ الخصم' });
     for (const name of screen.getAllByLabelText(/^الاسم/)) expect(name).toBeDisabled();
     expect(sentence()).toContain('((كامل الراتب) ÷ أيام الشهر) × عدد الأيام');
     await toBasic(user);
     expect(sentence()).toContain('((الراتب الأساسي) ÷ أيام الشهر) × عدد الأيام');
     await user.click(press('حفظ التغييرات'));
-    await screen.findByText(/^حُفظ «إجازة بدون راتب»/);
+    await screen.findByText(/^حُفظ «إجازة غير مدفوعة»/);
     expect(address()).toBe(LIST);
     expect(api.writes).toEqual([{ path: 'UNPAID_LEAVE', group: null, body: { expected_version: 0, base: [BASIC] } }]);
   });
@@ -357,7 +410,7 @@ describe('the form of one', () => {
     await toBasic(user);
     await user.selectOptions(screen.getByRole('combobox', { name: 'الخصم' }), 'موقوف');
     await user.click(press('حفظ التغييرات'));
-    await screen.findByText(/^حُفظ «خصم التأخير»/);
+    await screen.findByText(/^حُفظ «تأخير»/);
     expect(address()).toBe(`${LIST}${group}`);
     expect(api.writes.at(-1)).toEqual({ path: 'LATE', group: api.shops.id, body: { expected_version: 0, base: [BASIC], enabled: false } });
     await listed();
@@ -365,7 +418,7 @@ describe('the form of one', () => {
     await user.selectOptions(await screen.findByRole('combobox', { name: /^يُحسب بناء على/ }), 'مثل الشركة');
     await waitFor(() => expect(sentence()).toContain('كامل الراتب'));
     await user.click(press('حفظ التغييرات'));
-    await screen.findByText(/^حُفظ «خصم التأخير»/);
+    await screen.findByText(/^حُفظ «تأخير»/);
     expect(api.writes.at(-1)?.body).toEqual({ expected_version: 1, base: null, enabled: false });
   });
 
@@ -381,7 +434,7 @@ describe('the form of one', () => {
     expect(alert).toHaveTextContent('(موقوف)');
     expect(sentence()).toContain('((الراتب الأساسي) ÷');
     await user.click(press('حفظ التغييرات'));
-    await screen.findByText(/^حُفظ «خصم الغياب»/);
+    await screen.findByText(/^حُفظ «غياب»/);
     // The switch he turned stays as he turned it.
     expect(api.writes.at(-1)?.body).toEqual({ expected_version: 1, base: [BASIC], enabled: false });
   });
@@ -400,7 +453,7 @@ describe('the form of one', () => {
     await screen.findByRole('region', { name: 'مبلغ الخصم' });
     await toBasic(user);
     await user.click(press('حفظ التغييرات'));
-    await screen.findByText(/^حُفظ «خصم الغياب»/);
+    await screen.findByText(/^حُفظ «غياب»/);
   });
 
   it('an empty base is refused at the field, and a problem of the server stands there too', async () => {
@@ -546,7 +599,7 @@ it('after a lost answer that was saved all the same, another choice stays, blame
   expect(screen.queryByText(/شخصًا آخر/)).toBeNull();
   expect(take).toHaveDisplayValue('مثل الشركة');
   await user.click(press('حفظ التغييرات'));
-  await screen.findByText(/^حُفظ «خصم الغياب»/);
+  await screen.findByText(/^حُفظ «غياب»/);
   expect(api.writes.at(-1)?.body).toEqual({ expected_version: 1, base: null, enabled: null });
 });
 
@@ -590,7 +643,7 @@ describe('a stored base the server no longer takes, while only the switch is tur
     await user.click(question.getByRole('button', { name: 'إيقاف' }));
     const alert = within(await question.findByRole('alert'));
     expect(alert.getByText(/المعادلة المحفوظة لهذا الخصم لم تعد مقبولة/)).toBeInTheDocument();
-    await user.click(alert.getByRole('link', { name: 'فتح نموذج «خصم الغياب»' }));
+    await user.click(alert.getByRole('link', { name: 'فتح نموذج «غياب»' }));
     expect(await screen.findByRole('region', { name: 'مبلغ الخصم' })).toBeInTheDocument();
     expect(address()).toBe(`${LIST}&group=${api.shops.id}&item=ABSENCE`);
   });
@@ -616,6 +669,5 @@ it('an allowance a base names cannot be turned off, and the deduction is named',
   await waitFor(() => expect(document.querySelector('[data-item="PAY_READY_FOOD"]')).not.toBeNull());
   await user.click(row('PAY_READY_FOOD').getByRole('switch'));
   const question = within(await screen.findByRole('dialog'));
-  await user.click(question.getByRole('button', { name: 'إيقاف' }));
-  await waitFor(() => expect(plain(question.getByRole('alert').textContent)).toContain('«خصم التأخير»'));
+  await waitFor(() => expect(plain(question.getByRole('alert').textContent)).toContain('«تأخير»'));
 });

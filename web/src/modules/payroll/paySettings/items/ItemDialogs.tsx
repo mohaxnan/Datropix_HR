@@ -193,7 +193,8 @@ export function ItemDeleteDialog({ item: opened, items, read, onClose, onSaved, 
         <Alert>{t(`paySettings.items.lock.${locked}`)}</Alert>
       ) : used ? (
         <Alert>
-          <p>{t(instead ? 'paySettings.items.refused.used' : 'paySettings.items.refused.usedOff')}</p>
+          {/* Without a number the sentence says what else counts as use. */}
+          <p>{t(`paySettings.items.${counts.length > 0 ? 'delete' : 'refused'}.${item.stopped_at ? 'usedOff' : 'used'}`)}</p>
           {counts.map((count) => (
             <p key={String(count)}>{count}</p>
           ))}

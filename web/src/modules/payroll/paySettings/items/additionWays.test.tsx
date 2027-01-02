@@ -163,7 +163,7 @@ describe('the ready additions', () => {
     const view = open(api, null);
     const row = (code: string) => document.querySelector<HTMLElement>(`[data-item="${code}"]`);
     await waitFor(() => expect(row('ADD_READY_EID')).not.toBeNull());
-    expect(row('ADD_READY_EID')).toHaveTextContent('مكافأة العيد');
+    expect(row('ADD_READY_EID')).toHaveTextContent('بدل العيد');
     expect(row('ADD_READY_EID')).toHaveTextContent('مكافأة بمناسبة العيد');
     expect(document.querySelectorAll('[data-item^="ADD_READY_"]')).toHaveLength(10);
     const codes = [...document.querySelectorAll<HTMLElement>('[data-item]')].map(({ dataset }) => dataset.item!);
@@ -172,7 +172,7 @@ describe('the ready additions', () => {
     expect(row('ADD_READY_BUSINESS_TRIP')).toHaveTextContent('ما يستحقه الموظف عن رحلة عمل كلفه بها صاحب العمل');
     expect(row('ADD_READY_EXPENSE_CLAIM')).toHaveTextContent('مبلغ دفعه الموظف عن العمل ويُعاد إليه');
     view.unmount();
-    api.db.entryNames.push({ code: 'NAME_EID', kind: 'ADDITION', name_ar: 'مكافأة العيد', name_en: null, listed: false });
+    api.db.entryNames.push({ code: 'NAME_EID', kind: 'ADDITION', name_ar: 'بدل العيد', name_en: null, listed: false });
     open(api, null);
     await waitFor(() => expect(row('NAME_EID')).not.toBeNull());
     expect(row('ADD_READY_EID')).toBeNull();

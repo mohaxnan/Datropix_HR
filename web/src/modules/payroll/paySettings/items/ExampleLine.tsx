@@ -15,16 +15,16 @@ import { useItemName } from './itemName';
 // run would; no employee is read and nothing is saved.
 
 const ASK_AFTER_MS = 400;
-/** Contract `AttendanceItemSample.quantity`. */
-const MAX_QUANTITY = 31;
+/** Contract `AttendanceItemSample.quantity`: a month of the example has 30 days. */
+const MOST = { HOURS: 31, DAYS: 30 };
 /** What the fields start with. */
 const START = { basic: '6000.00', HOUSING: '1500.00', other: '500.00', quantity: '1' };
 const ofHours = (code: AttendanceCode) => ['LATE', 'EARLY_LEAVE', 'SHORT_HOURS', 'OVERTIME'].includes(code);
 
 const amountOf = (typed: string) => readUnits(typed, { decimals: 2, digits: 8, money: true });
 
-/** `written`: what is asked about, without a known problem. `words`: what it may name. */
-export function ExampleLine({ code, written, words }: { code: AttendanceCode; written: { base: FormulaPart[] } | { formula: FormulaPart[] }; words: FormulaWords }) {
+/** `written`: what is asked about. `ready`: no problem is known in it; until then nothing is asked, and what was typed here stays. `words`: what it may name. */
+export function ExampleLine({ code, written, ready, words }: { code: AttendanceCode; written: { base: FormulaPart[] } | { formula: FormulaPart[] }; ready: boolean; words: FormulaWords }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const nameOf = useItemName();
@@ -40,8 +40,9 @@ export function ExampleLine({ code, written, words }: { code: AttendanceCode; wr
   const basicAmount = amountOf(basic);
   const count = readUnits(quantity, { decimals: 0, digits: 2 });
   const given = items.map((item) => ({ code: item, amount: amountOf(typedOf(item)) }));
-  const wrongCount = count === null || count < 1 || count > MAX_QUANTITY;
-  const valid = basicAmount !== null && !wrongCount && given.every(({ amount }) => amount !== null);
+  const unit = ofHours(code) ? 'HOURS' : 'DAYS';
+  const wrongCount = count === null || count < 1 || count > MOST[unit];
+  const valid = ready && basicAmount !== null && !wrongCount && given.every(({ amount }) => amount !== null);
   const key = JSON.stringify({ ...written, sample: { basic_salary: basicAmount, items: given, quantity: count } });
   const waits = valid && answer?.key !== key;
   useEffect(() => {
@@ -59,7 +60,6 @@ export function ExampleLine({ code, written, words }: { code: AttendanceCode; wr
   }, [waits, client, code, key]);
 
   const kind = attendanceKind(code);
-  const unit = ofHours(code) ? 'HOURS' : 'DAYS';
   const example = valid && answer?.key === key ? answer.example : undefined;
   const money = (label: string, value: string, onChange: (value: string) => void, name: string) => (
     <Field key={name} label={label} error={amountOf(value) === null ? t('paySettings.items.example.amount') : undefined}>
@@ -74,7 +74,7 @@ export function ExampleLine({ code, written, words }: { code: AttendanceCode; wr
       <div className="grid items-start gap-3 sm:grid-cols-3">
         {money(t('line.BASIC'), basic, setBasic, 'BASIC')}
         {items.map((item) => money(nameOf(words.items.find((one) => one.code === item)!), typedOf(item), (value) => setAmounts((before) => ({ ...before, [item]: value })), item))}
-        <Field label={t(`paySettings.items.example.${unit}`)} error={wrongCount ? t('paySettings.loans.range', { min: 1, max: MAX_QUANTITY }) : undefined}>
+        <Field label={t(`paySettings.items.example.${unit}`)} error={wrongCount ? t('paySettings.loans.range', { min: 1, max: MOST[unit] }) : undefined}>
           {(control) => <Input {...control} name="example quantity" inputMode="numeric" value={quantity} onChange={({ target }) => setQuantity(target.value)} />}
         </Field>
       </div>

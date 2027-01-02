@@ -46,13 +46,13 @@ afterEach(() => window.history.replaceState(null, '', '/'));
 
 describe('the types of loan', () => {
   it('stand in a table with their state, description and what can be done', async () => {
-    const { db } = open();
+    const { db, user } = open();
     await addButton();
     expect(row('LOAN').getByText('Loan')).toBeInTheDocument();
-    expect(row('LOAN').queryByRole('button', { name: /حذف/ })).toBeNull();
     expect(row(car(db).names.id).getAllByText('لشراء سيارة، بعد موافقة المدير المالي.').length).toBeGreaterThan(0);
-    expect(row(car(db).names.id).getAllByText('عدد السلف: 1').length).toBeGreaterThan(0);
-    expect(row(car(db).names.id).queryByRole('button', { name: /حذف/ })).toBeNull();
+    await user.click(row(car(db).names.id).getByRole('button', { name: 'معلومات عن «سلفة السيارة»' }));
+    expect(await screen.findByText('عدد السلف: 1')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
     expect(row(off(db).names.id).getByText('غير نشط')).toBeInTheDocument();
     expect(row(off(db).names.id).getByRole('button', { name: 'حذف: سلفة الزواج' })).toBeInTheDocument();
     expect(row(off(db).names.id).getByRole('switch')).not.toBeChecked();
@@ -89,7 +89,7 @@ describe('a new type', () => {
     expect(form.getByText(/يسري اختيارك على السلف التي تُطلب بعد حفظه/).compareDocumentPosition(way(form, /داخل مسير/))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(form.getByText(/يسري اختيارك على السلف التي تُطلب بعد حفظه/)).toBeInTheDocument();
     await user.click(form.getByRole('button', { name: 'إرسال' }));
-    expect(form.getAllByText('هذا الحقل مطلوب.')).toHaveLength(2);
+    expect(form.getAllByText('الحقل مطلوب')).toHaveLength(2);
     await waitFor(() => expect(form.getByRole('textbox', { name: /الاسم \(بالإنجليزية\)/ })).toHaveFocus());
     expect(sent).toEqual([]);
     await user.type(form.getByRole('textbox', { name: /الاسم \(بالإنجليزية\)/ }), 'Urgent  loan');
@@ -221,7 +221,7 @@ describe('a type that is there', () => {
   });
 
   it('is deleted after a question; used meanwhile, it is not and the reason is said', async () => {
-    const { db, user } = open();
+    const { client, db, unmount, user } = open();
     await addButton();
     await user.click(row(off(db).names.id).getByRole('button', { name: /حذف/ }));
     db.loans[1]!.loan_type = off(db).names;
@@ -229,21 +229,37 @@ describe('a type that is there', () => {
     await user.click(question.getByRole('button', { name: 'حذف' }));
     expect(await question.findByRole('alert')).toHaveTextContent('سلفة واحدة على الأقل مسجلة به');
     db.loans[1]!.loan_type = db.types[0]!.names;
-    await user.click(question.getByRole('button', { name: 'حذف' }));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // The list was read again and says how many there are; it is read anew with the next visit.
+    expect(row(off(db).names.id).getByRole('button', { name: /^معلومات عن/ })).toBeInTheDocument();
+    unmount();
+    window.history.replaceState(null, '', '/admin/settings/pay-components?tab=loans');
+    const again = renderScreen(<SettingsRoutePage />, { client, permissions: grantedPermissions(['loans.loan.manage']) });
+    await addButton();
+    await again.user.click(row(off(db).names.id).getByRole('button', { name: /حذف/ }));
+    await again.user.click((await dialog('حذف «سلفة الزواج»؟')).getByRole('button', { name: 'حذف' }));
     expect(await screen.findByText('حُذف «سلفة الزواج».')).toBeInTheDocument();
     expect(db.types).toHaveLength(3);
   });
 
-  it('a ready type the server will not delete has its own sentence', async () => {
-    const { db, user } = open({ extra: [http.delete('*/v1/loan-types/:id', () => error(409, 'CONFLICT', [{ field: 'loan_type_id', code: 'READY_TYPE' }]))] });
+  it('one that loans have, and a ready one, stay: how many, and turned off in place of it', async () => {
+    const { db, sent, user } = open();
     await addButton();
-    await user.click(row(off(db).names.id).getByRole('button', { name: /حذف/ }));
-    const question = await dialog('حذف «سلفة الزواج»؟');
-    await user.click(question.getByRole('button', { name: 'حذف' }));
-    expect(await question.findByRole('alert')).toHaveTextContent('هذا نوع جاهز لكل الشركات');
+    await user.click(row('LOAN').getByRole('button', { name: /حذف/ }));
+    const ready = await dialog('حذف «سلفة»؟');
+    expect(ready.getByRole('alert')).toHaveTextContent('هذا نوع جاهز لكل الشركات');
+    expect(ready.queryByRole('button', { name: 'حذف' })).toBeNull();
+    await user.keyboard('{Escape}');
+    await user.click(row(car(db).names.id).getByRole('button', { name: /حذف/ }));
+    const used = await dialog('حذف «سلفة السيارة»؟');
+    expect(used.getByRole('alert')).toHaveTextContent('عدد السلف: 1');
+    await user.click(used.getByRole('button', { name: 'إيقافه بدلًا من حذفه' }));
+    expect(await screen.findByText('أُوقف «سلفة السيارة».')).toBeInTheDocument();
+    expect(sent).toEqual([['PATCH', { stopped: true, expected_version: 1 }]]);
   });
 
-  it('is turned off and on after a question, by keyboard too', async () => {
+  it('is turned off after a question and on at once, by keyboard too', async () => {
     const { db, sent, user } = open();
     const toggle = await screen.findByRole('switch', { name: 'استخدام «سلفة على الراتب»' });
     toggle.focus();
@@ -255,7 +271,6 @@ describe('a type that is there', () => {
     expect(sent).toEqual([['PATCH', { stopped: true, expected_version: 1 }]]);
     expect(row('ADVANCE').getByText('غير نشط')).toBeInTheDocument();
     await user.click(row('ADVANCE').getByRole('switch'));
-    await user.click((await dialog('تفعيل «سلفة على الراتب»؟')).getByRole('button', { name: 'تفعيل' }));
     await waitFor(() => expect(db.types[1]!.stopped_at).toBeNull());
   });
 
@@ -271,21 +286,22 @@ describe('a type that is there', () => {
     await waitFor(() => expect(toggle).toHaveFocus());
     expect(toggle).not.toBeChecked();
     await user.click(toggle);
-    await user.click((await dialog('تفعيل «سلفة على الراتب»؟')).getByRole('button', { name: 'تفعيل' }));
-    expect(await screen.findByText('فُعّل «سلفة على الراتب».')).toBeInTheDocument();
+    // Nobody was asked, so it is said.
+    expect(await screen.findByText(/^فُعّل «سلفة على الراتب»\. يتغير معه إعداد للشركة أيضًا/)).toBeInTheDocument();
     expect(api.db.advanceEnabled).toBe(true);
     expect(api.sent.filter(([, body]) => body && 'stopped' in (body as object))).toEqual([]);
   });
 
-  const turnOn = async (user: ReturnType<typeof open>['user']) => {
-    await user.click(row('ADVANCE').getByRole('switch'));
+  const turnOn = (user: ReturnType<typeof open>['user']) => user.click(row('ADVANCE').getByRole('switch'));
+  /** A change that did not end well shows its question. */
+  const asked = async (user: ReturnType<typeof open>['user']) => {
     const question = await dialog('تفعيل «سلفة على الراتب»؟');
     return { question, press: () => user.click(question.getByRole('button', { name: 'تفعيل' })) };
   };
   const policyOff = (client: ReturnType<typeof open>['client']) => client.PATCH('/v1/tenancy/settings', { body: { changes: [{ key: 'loans.advance_enabled', value: false }] } });
   const policySent = (sent: Array<[string, unknown]>) => sent.filter(([, body]) => JSON.stringify(body).includes('"value":true'));
 
-  it('held back by somebody else after the page opened: turning it on turns the policy on too, and the question says so', async () => {
+  it('held back by somebody else after the page opened: turning it on turns the policy on too, and says so', async () => {
     const { client, db, sent, user } = open();
     await addButton();
     await policyOff(client);
@@ -293,10 +309,8 @@ describe('a type that is there', () => {
     await user.click(row(car(db).names.id).getByRole('switch'));
     await user.click((await dialog('إيقاف «سلفة السيارة»؟')).getByRole('button', { name: 'إيقاف' }));
     await waitFor(() => expect(row('ADVANCE').getByText('غير نشط')).toBeInTheDocument());
-    const { question, press } = await turnOn(user);
-    expect(question.getByText(/يتغير معه إعداد للشركة أيضًا/)).toBeInTheDocument();
-    await press();
-    expect(await screen.findByText('فُعّل «سلفة على الراتب».')).toBeInTheDocument();
+    await turnOn(user);
+    expect(await screen.findByText(/^فُعّل «سلفة على الراتب»\. يتغير معه إعداد للشركة أيضًا/)).toBeInTheDocument();
     expect(policySent(sent)).toHaveLength(1);
     expect(db.advanceEnabled).toBe(true);
     expect(row('ADVANCE').getByRole('switch')).toBeChecked();
@@ -306,9 +320,8 @@ describe('a type that is there', () => {
     const { client, db, sent, user } = open({ prepare: (before) => (before.types[1]!.stopped_at = '2026-12-01T00:00:00Z') });
     await addButton();
     await policyOff(client);
-    const { question, press } = await turnOn(user);
-    expect(question.queryByText(/يتغير معه إعداد للشركة أيضًا/)).toBeNull();
-    await press();
+    await turnOn(user);
+    const { question, press } = await asked(user);
     expect(await question.findByRole('alert')).toHaveTextContent('إعداد الشركة «السلفة على الراتب» موقوف');
     expect(policySent(sent)).toEqual([]);
     expect(question.getByText(/يتغير معه إعداد للشركة أيضًا/)).toBeInTheDocument();
@@ -329,8 +342,8 @@ describe('a type that is there', () => {
     const again = renderScreen(<SettingsRoutePage />, { client, permissions: grantedPermissions(['loans.loan.manage']) });
     await addButton();
     fail = true;
-    const { question, press } = await turnOn(again.user);
-    await press();
+    await turnOn(again.user);
+    const { question, press } = await asked(again.user);
     expect(await question.findByText(/^حُفظ تفعيل «سلفة على الراتب»، أما إعداد الشركة «السلفة على الراتب» فلم يُحفظ\./)).toBeInTheDocument();
     expect(question.getByText(/ليست لديك صلاحية لإجراء هذا التغيير/)).toBeInTheDocument();
     expect(db.types[1]!.stopped_at).toBeNull();
@@ -349,15 +362,14 @@ describe('a type that is there', () => {
 });
 
 describe('the wage of the cap', () => {
-  it('stands beside the number of wages and is saved with the same step', async () => {
+  it('stands beside the number of wages and is saved as it is chosen; what it means stands behind its mark', async () => {
     const { sent, user } = open();
     const wage = await screen.findByRole('combobox', { name: 'يُحسب بناء على' });
     expect(within(wage).getAllByRole('option').map((option) => option.textContent)).toEqual(['كامل الراتب', 'الراتب الأساسي']);
-    expect(wage).toHaveAccessibleDescription(/^كامل الراتب: الأساسي والسكن/);
+    await user.click(screen.getByRole('button', { name: 'معلومات عن «يُحسب بناء على»' }));
+    expect(await screen.findByText(/^كامل الراتب: الأساسي والسكن/)).toBeInTheDocument();
+    await user.keyboard('{Escape}');
     await user.selectOptions(wage, 'الراتب الأساسي');
-    expect(wage).toHaveAccessibleDescription(/^الراتب الأساسي وحده/);
-    expect(sent).toEqual([]);
-    await user.click(screen.getAllByRole('button', { name: 'حفظ التغييرات' })[0]!);
     expect(await screen.findByText('حُفظت سياسة السلف. تُطبّق على الطلبات الجديدة فقط.')).toBeInTheDocument();
     expect(sent).toEqual([['PATCH', { changes: [{ key: 'loans.wage_basis', value: 'BASIC_WAGE' }] }]]);
   });

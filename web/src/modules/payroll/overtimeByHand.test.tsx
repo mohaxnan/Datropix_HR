@@ -131,7 +131,7 @@ describe('the way in the form of hours', () => {
     const api = setup({ extra: [http.get('*/v1/payroll/attendance-items', down)] });
     const entry = await api.add(120);
     const { user } = renderScreen(
-      <EntryDialog drawer item={{ code: 'OVERTIME', label: 'العمل الإضافي', whose: null }} run={api.run} employeeId={api.person.id} existing={[]} editing={entry} fixedKind source="TABLE_CELL" name="x" title={() => 'تعديل'} submitLabel={() => 'احفظ'} onClose={() => {}} />,
+      <EntryDialog drawer item={{ code: 'OVERTIME', label: 'وقت إضافي', whose: null }} run={api.run} employeeId={api.person.id} existing={[]} editing={entry} fixedKind source="TABLE_CELL" name="x" title={() => 'تعديل'} submitLabel={() => 'احفظ'} onClose={() => {}} />,
       { client: api.client, permissions: HR },
     );
     const hours = await screen.findByLabelText(/^ساعات العمل الإضافي/);
@@ -184,7 +184,7 @@ describe('hours paid by hand, beside the run', () => {
     const line = api.slip().lines.find(({ code }) => code === 'OVERTIME')!;
     const { user } = api.show();
     await screen.findByRole('columnheader', { name: 'يُصرف يدويًا خارج المسير' });
-    await user.click(row(api).getAllByRole('button', { name: new RegExp(`^${formatSar(line.amount)} .*العمل الإضافي|^${formatSar(line.amount)} .*عمل إضافي`) })[0]!);
+    await user.click(row(api).getAllByRole('button', { name: new RegExp(`^${formatSar(line.amount)} .*وقت إضافي|^${formatSar(line.amount)} .*عمل إضافي`) })[0]!);
     const drawer = within(await screen.findByRole('dialog'));
     expect(drawer.getByText(/^له أيضًا عمل إضافي/)).toHaveTextContent('2:00');
   });
@@ -219,7 +219,7 @@ describe('rules of the hours', () => {
 
   it('a whole formula stands there with the sentence that it is of all hours, and no price of an hour', () => {
     const item = {
-      code: 'OVERTIME', name_ar: 'العمل الإضافي', name_en: 'Overtime', amount: 4_000, minutes: 60,
+      code: 'OVERTIME', name_ar: 'وقت إضافي', name_en: 'Overtime', amount: 4_000, minutes: 60,
       overtime: { whole_formula: true, hour_amount: 12_345 },
       formula: { sentence: { ar: 'عدد الساعات × 20', en: 'Hours × 20' }, values: [] },
     };

@@ -4767,7 +4767,7 @@
       },
       "refused": {
         "inOpenRun": "It cannot be turned off now, because it has amounts in runs that were not sent yet:",
-        "used": "This item is in use, so it is not deleted. Turn it off instead.",
+        "used": "This item is not deleted, because it was used in a run, a salary or a payslip, or another name was joined into it. Turn it off instead.",
         "ready": "Every company has this item, so it is not deleted. Turn it off instead.",
         "contract": "This item is part of the employee's contract and is changed there, not here.",
         "stale": "Nothing was saved, because someone else changed this item before you. Check it, then try again if you still want the change.",
@@ -4775,7 +4775,7 @@
         "inSomeFormula": "This is not possible now, because the formula of another item uses it. Take it out of it first.",
         "locked": "Nothing was changed: it cannot be turned off or deleted yet, because the page that fills it is not there yet.",
         "inContracts": "Housing stays on while it is in the contracts of employees. Employees: {{n}}.",
-        "usedOff": "This item is in use, so it is not deleted. It is off now."
+        "usedOff": "This item is not deleted, because it was used in a run, a salary or a payslip, or another name was joined into it. It is off now."
       },
       "lost": {
         "notSaved": "No answer came from the server, and the change is not saved so far. Try again.",
@@ -4791,7 +4791,9 @@
         "runs": "Payroll runs: {{n}}",
         "entries": "Times used: {{n}}",
         "instead": "Turn it off instead",
-        "aboutReady": "Nobody has used it. It leaves the list, and can be put back later from the form that adds an item."
+        "aboutReady": "Nobody has used it. It leaves the list, and can be put back later from the form that adds an item.",
+        "used": "This item is in use, so it is not deleted. Turn it off instead.",
+        "usedOff": "This item is in use, so it is not deleted. It is off now."
       },
       "done": {
         "added": "“{{name}}” was added.",
@@ -4892,7 +4894,7 @@
         },
         "rules": {
           "TAKEN": "Attendance",
-          "OVERTIME": "Attendance",
+          "OVERTIME": "Attendance policy",
           "PENALTY": "Violations and penalties"
         },
         "rulesAbout": {
