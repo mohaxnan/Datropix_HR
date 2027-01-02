@@ -23,6 +23,7 @@ export const MAX_DESCRIPTION = 500;
 export const REFUSED: Record<string, string> = {
   IN_OPEN_RUN: 'paySettings.items.refused.inOpenRun',
   IN_OPEN_TRIPS: 'paySettings.items.refused.inOpenTrips',
+  IN_OPEN_TICKETS: 'paySettings.items.refused.inOpenTickets',
   ITEM_USED: 'paySettings.items.refused.used',
   READY_ITEM: 'paySettings.items.refused.ready',
   CONTRACT_ITEM: 'paySettings.items.refused.contract',

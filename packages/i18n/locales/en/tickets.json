@@ -1,0 +1,218 @@
+{
+  "sar": "SAR",
+  "retry": "Try again",
+  "toPolicy": "Ticket policy",
+  "sent": "The ticket request was sent for approval.",
+  "cancelled": "The ticket request was cancelled.",
+  "status": {
+    "PENDING": "Waiting for approval",
+    "APPROVED": "Approved",
+    "REJECTED": "Rejected",
+    "CANCELLED": "Cancelled before approval",
+    "WITHDRAWN": "Cancelled after approval"
+  },
+  "col": {
+    "employee": "Employee",
+    "year": "Year",
+    "tickets": "Tickets",
+    "status": "Status",
+    "amount": "Amount",
+    "actions": "Actions"
+  },
+  "count": {
+    "own": "For the employee only",
+    "family": "For the employee and family members: {{n}}"
+  },
+  "fact": {
+    "hired": "Hire date",
+    "months": "Full months of service",
+    "monthsThen": "Full months of service on the day of the request",
+    "paid": "Was a ticket paid in {{year}}?"
+  },
+  "paid": {
+    "in": "Yes, the last one in the run of {{month}}",
+    "none": "No, not in any locked run",
+    "yesThen": "Yes, when the request was sent",
+    "noThen": "No, when the request was sent"
+  },
+  "links": {
+    "again": "Try again: my flight tickets",
+    "staff": "Tickets of the employees",
+    "failed": "We could not find out whether you have ticket requests, those sent on your behalf among them."
+  },
+  "mine": {
+    "title": "My flight tickets",
+    "subtitle": "Ask for the tickets of the year and follow your requests.",
+    "ask": "Ask for tickets",
+    "notLinked": "Your account is not linked to an employee file, so you have no tickets here. Ask HR to link it.",
+    "notAllowed": "You don't have the right to ask for flight tickets.",
+    "emptyTitle": "You have no ticket requests yet",
+    "empty": "Ask for the tickets of the year and the request shows here with its status.",
+    "emptyRead": "Your ticket requests show here once somebody sends one for you.",
+    "caption": "My flight tickets"
+  },
+  "manage": {
+    "title": "Flight tickets",
+    "subtitle": "The ticket requests of the employees and the status of each.",
+    "policy": "Ticket policy",
+    "ask": "Ask for an employee",
+    "everybody": "All employees",
+    "search": "Search by employee name",
+    "find": "Search",
+    "filter": "Filter by status",
+    "all": "All",
+    "total": "Requests: {{n}}",
+    "chooseTitle": "Choose an employee",
+    "choose": "You see the requests of each employee on their own. Choose one from the list above.",
+    "emptyTitle": "No ticket requests yet",
+    "empty": "Every request shows here once it is sent.",
+    "emptyFiltered": "No requests match",
+    "emptyFilteredHint": "Change the employee, the status or the search.",
+    "caption": "Ticket requests of the employees"
+  },
+  "row": {
+    "open": "Open the request of the tickets of {{year}}",
+    "openStaff": "Open the request of {{name}}'s tickets of {{year}}",
+    "cancel": "Cancel the request",
+    "cancelOf": "Cancel the request of the tickets of {{year}}",
+    "cancelOfStaff": "Cancel the request of {{name}}'s tickets of {{year}}",
+    "withdraw": "Cancel the tickets",
+    "withdrawOf": "Cancel the approved tickets of {{year}}",
+    "withdrawOfStaff": "Cancel {{name}}'s approved tickets of {{year}}",
+    "problem": {
+      "NO_TICKET_POLICY": "Cannot get its final approval yet: the company has not set when tickets are paid.",
+      "TICKET_BY_CONTRACT_OPEN": "Cannot get its final approval yet: the policy is by contract, and how that is paid is not set.",
+      "TOO_MANY_FAMILY_MEMBERS": "Cannot get its final approval yet: more family members than allowed now.",
+      "NO_TICKET_COST": "Cannot get its final approval yet: no ticket cost is written for the nationality of the employee."
+    },
+    "policyMoved": "No amount: the policy changed at the moment of the approval."
+  },
+  "amount": {
+    "hidden": "Amounts are not shown to you",
+    "later": "Set at the approval",
+    "expected": "Expected if it is approved now",
+    "none": "No amount",
+    "noRun": "In no payroll run yet",
+    "withdrawn": "Not paid, because the tickets were cancelled",
+    "way": {
+      "IN_RUN": "In the run of {{month}}, with the salary",
+      "OUTSIDE_RUN": "In the run of {{month}}, paid by hand outside it"
+    }
+  },
+  "terms": {
+    "title": "What the ticket policy says",
+    "nationality": "Nationality of the employee",
+    "cost": "Cost of one ticket",
+    "tickets": "Tickets",
+    "noteNow": "This is the cost in the policy today; it can change before the approval.",
+    "noteThen": "This is the cost in the policy at the approval."
+  },
+  "form": {
+    "title": "Ask for flight tickets",
+    "titleFor": "Ask for flight tickets: {{name}}",
+    "titleOther": "Ask for flight tickets for an employee",
+    "about": "The request goes for approval as soon as it is saved. Once it is approved, the amount goes into the payroll run.",
+    "submit": "Send the request",
+    "required": "This field is required.",
+    "textHint": "{{min}} to {{max}} characters.",
+    "family": "Family members",
+    "familyHint": "Besides your own ticket. The most you can ask for: {{max}}.",
+    "familyHintOther": "Besides the employee's own ticket. The most that can be asked for: {{max}}.",
+    "noFamily": "No family members",
+    "only": "The ticket is for you only: the policy does not include the family, or your file has no family members for travel tickets.",
+    "onlyOther": "The ticket is for the employee only: the policy does not include the family, or their file has no family members for travel tickets.",
+    "total": "Tickets asked for: {{n}}",
+    "chooseEmployee": "Choose the employee",
+    "reading": "Loading…",
+    "readFailed": "What can be asked for could not be loaded, so the request cannot be sent now.",
+    "denied": "You don't have the right to ask for tickets for this employee.",
+    "peopleFailed": "The list of employees could not be loaded.",
+    "manyPeople": "The first 200 employees are listed. For anybody else start from \"New request\" on behalf of the employee.",
+    "blocked": {
+      "stopped": "Flight tickets are off for your pay group, so you cannot ask for them. Ask the payroll officer.",
+      "stoppedOther": "Flight tickets are off for the pay group of this employee, so none can be asked for. Turn them on in the pay items, or ask the payroll officer to.",
+      "already": "You have a ticket request for {{year}} that is approved or waiting, so another one is not accepted.",
+      "alreadyOther": "The employee has a ticket request for {{year}} that is approved or waiting, so another one is not accepted.",
+      "NO_TICKET_POLICY": "Your company has not set in the ticket policy when tickets are paid, so none can be asked for. Ask the payroll officer.",
+      "NO_TICKET_POLICYOther": "The ticket policy does not say when tickets are paid, so none can be asked for. Set it in the policy first, or ask the payroll officer to.",
+      "TICKET_BY_CONTRACT_OPEN": "The tickets of your company are paid by contract, and asking for them in the system is not available yet. Ask the payroll officer.",
+      "TICKET_BY_CONTRACT_OPENOther": "The ticket policy is by contract, and asking for such tickets in the system is not available yet."
+    },
+    "noCost": "No ticket cost is written for the nationality of the employee. You can send the request now: it stays as it is and does not get its final approval until the payroll officer writes the cost in the ticket policy.",
+    "doubt": "The connection was lost and we don't know whether the request arrived. Look at the list of requests before sending it again; two requests for the same year are not accepted."
+  },
+  "refused": {
+    "NOT_LINKED": "Your account is not linked to an employee file. Ask HR to link it.",
+    "NOT_THIS_YEAR": "The year changed since the form was opened. Check what shows now, then send the request.",
+    "OUT_OF_RANGE": "Choose a number from the list.",
+    "TICKETS_STOPPED": "Flight tickets are off for the employee, so no new request is accepted.",
+    "NOT_EMPLOYED": "The employee is not employed today.",
+    "NO_TICKET_POLICY": "The ticket policy does not say any more when tickets are paid.",
+    "TICKET_BY_CONTRACT_OPEN": "The ticket policy is by contract now, and asking for such tickets in the system is not available yet.",
+    "TOO_MANY_FAMILY_MEMBERS": "The most family members that can be asked for has changed. Check the number, then send the request.",
+    "ONE_A_YEAR": "The employee has another request for this year that is approved or waiting."
+  },
+  "blocked": {
+    "title": "This request cannot get its final approval now.",
+    "stays": "The request stays where it is and is not lost; it can be approved once the reason is gone.",
+    "why": {
+      "NO_TICKET_POLICY": "The ticket policy does not say any more when tickets are paid, so the amount is not known.",
+      "TICKET_BY_CONTRACT_OPEN": "The ticket policy is by contract now, and how that is paid is not set yet, so the amount is not known.",
+      "TOO_MANY_FAMILY_MEMBERS": "The request has more family members than the policy allows, or more than the file of the employee has for travel tickets.",
+      "NO_TICKET_COST": "No ticket cost is written for the nationality of the employee, and nobody is paid a guessed amount."
+    },
+    "who": {
+      "approver": "The approver:",
+      "requester": "Who sent the request:",
+      "policy": "Who keeps the ticket policy:"
+    },
+    "can": {
+      "approver": "approve your step unless it is the last one. At the last: leave it waiting, reject it or return it.",
+      "requester": {
+        "NO_TICKET_POLICY": "wait, or cancel it.",
+        "TICKET_BY_CONTRACT_OPEN": "wait, or cancel it.",
+        "TOO_MANY_FAMILY_MEMBERS": "wait, or cancel it and ask again with fewer.",
+        "NO_TICKET_COST": "wait, or cancel it."
+      },
+      "policy": {
+        "NO_TICKET_POLICY": "say in the policy when tickets are paid; if yearly, the request can then be approved.",
+        "TICKET_BY_CONTRACT_OPEN": "nothing to do now. The request can be approved if the policy is yearly again.",
+        "TOO_MANY_FAMILY_MEMBERS": "check the number in the policy. The family members in the file of the employee are recorded by HR.",
+        "NO_TICKET_COST": "write the cost of a ticket for this nationality; then the request can be approved."
+      }
+    }
+  },
+  "detail": {
+    "title": "Flight tickets",
+    "reading": "Loading the ticket request…",
+    "unavailable": "The ticket request itself cannot be shown. What you see here is what was sent for approval.",
+    "applying": "The decision was made; the ticket request is updated in a moment.",
+    "noWait": "The system checks no length of service before a request; the approver decides.",
+    "effect": "After the approval the amount of the tickets goes into the payroll run.",
+    "moved": "The request was approved without an amount: the policy or the file of the employee changed at the moment of the approval, so nothing is paid for it."
+  },
+  "withdrawn": {
+    "byYou": "You cancelled them on {{date}}.",
+    "by": "{{name}} cancelled them on {{date}}.",
+    "at": "Cancelled on {{date}}.",
+    "reason": "Reason: {{reason}}"
+  },
+  "withdraw": {
+    "title": "Cancel approved tickets",
+    "of": "Tickets of {{year}}",
+    "ofStaff": "{{name}}'s tickets of {{year}}",
+    "confirm": "Cancel the tickets",
+    "keep": "Keep the tickets",
+    "close": "Close",
+    "reason": "Reason",
+    "reasonHint": "{{min}} to {{max}} characters. The employee can read it.",
+    "effect": "The amount of the tickets is not paid, and this request no longer stands in the way of another one for the same year. If an open payroll run carries the amount, that run asks to be calculated again.",
+    "told": "The employee is told that they were cancelled.",
+    "done": "The tickets were cancelled.",
+    "refused": {
+      "NOT_APPROVED": "The request is not approved any more. Close this window to see its status now.",
+      "IN_PAYROLL": "The amount of the tickets is in a payroll run that was sent for approval, approved or locked. That run is returned or reopened first, then the tickets can be cancelled.",
+      "BANK_FILE_EXPORTED": "The bank file of the run that carries the amount of the tickets was exported, so the money may be on its way. The tickets cannot be cancelled now."
+    }
+  }
+}

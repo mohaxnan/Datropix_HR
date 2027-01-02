@@ -61,6 +61,7 @@ import { createSheetDb, createSheetHandlers } from './sheetHandlers';
 import { createTaskRulesDb, createTaskRulesHandlers } from './taskRulesMock';
 import { linkTaskRules } from './taskRunsMock';
 import { createTasksDb, createTasksHandlers, seedAnswerTasks } from './tasksHandlers';
+import { createTicketRequestHandlers, createTicketRequestsDb, seedTickets } from './ticketRequestHandlers';
 import { createTripRequestHandlers, createTripRequestsDb, seedTrips } from './tripRequestHandlers';
 import { seedOvertimeRequests } from './overtimeRequestHandlers';
 import { seedShortAbsences } from './shortAbsenceHandlers';
@@ -206,6 +207,8 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   seedOvertimeRequests(time);
   const tripRequests = createTripRequestsDb({ trips: payroll.trips, employees: people.employees, approvals, today: people.today });
   seedTrips(tripRequests);
+  const ticketRequests = createTicketRequestsDb({ tickets: payroll.tickets, employees: people.employees, approvals, today: people.today });
+  seedTickets(ticketRequests);
   approvals.departmentHead = (subjectRef, requester) => departmentHeadFor(people, subjectRef, requester);
   linkGroupsToApprovals(people.groups, approvals);
   const tasks = createTasksDb({ people });
@@ -371,6 +374,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createTodayHandlers(),
     ...createSickReviewHandlers(payroll),
     ...createTripRequestHandlers(tripRequests),
+    ...createTicketRequestHandlers(ticketRequests),
     ...createPayrollHandlers(payroll),
     ...createLoansHandlers(loans),
     ...createEosHandlers(eos),

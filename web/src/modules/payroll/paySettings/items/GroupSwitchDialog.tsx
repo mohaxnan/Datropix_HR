@@ -7,7 +7,7 @@ import { PAYROLL_PATHS } from '../../paths';
 import type { PayItem, PayItemSetting } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { type GroupState, type GroupSwitch, changeGroupSwitch } from './groupSwitch';
-import { Alert, BUSINESS_TRIP, useTrouble } from './itemTrouble';
+import { Alert, offRequests, useTrouble } from './itemTrouble';
 import { useAtOnce } from './useAtOnce';
 import { REFUSED } from './useItemForm';
 
@@ -20,7 +20,7 @@ export function GroupSwitchDialog({ item: listed, atOnce, read, state: opened, t
   const [state, setState] = useState(opened);
   const [saving, setSaving] = useState(false);
   const [runs, setRuns] = useState<ReadonlyArray<{ id: string; month: string }> | null>(null);
-  const trouble = useTrouble({ SWITCH_LOCKED: REFUSED.SWITCH_LOCKED!, IN_OPEN_TRIPS: REFUSED.IN_OPEN_TRIPS! });
+  const trouble = useTrouble({ SWITCH_LOCKED: REFUSED.SWITCH_LOCKED!, IN_OPEN_TRIPS: REFUSED.IN_OPEN_TRIPS!, IN_OPEN_TICKETS: REFUSED.IN_OPEN_TICKETS! });
   const company = item.stopped_at === null;
   const on = to ?? company;
 
@@ -51,7 +51,7 @@ export function GroupSwitchDialog({ item: listed, atOnce, read, state: opened, t
   const effects = [
     to === null ? t(company ? 'paySettings.items.turn.asCompanyOn' : 'paySettings.items.turn.asCompanyOff', { group: group.name }) : t('paySettings.items.turn.onlyGroup', { group: group.name }),
     t(on ? 'paySettings.items.groupSwitch.on' : 'paySettings.items.groupSwitch.off'),
-    ...(!on && item.code === BUSINESS_TRIP ? [t('paySettings.items.switch.offTrips')] : []),
+    ...(on ? [] : offRequests(item.code).map((key) => t(key))),
     t(on ? 'paySettings.items.switch.onKeeps' : 'paySettings.items.groupSwitch.keeps'),
   ];
   return (

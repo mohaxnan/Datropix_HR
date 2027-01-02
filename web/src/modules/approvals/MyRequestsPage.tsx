@@ -8,6 +8,7 @@ import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { TicketLinks } from '@/modules/tickets/TicketLinks';
 import { TripLinks } from '@/modules/trips/TripLinks';
 import { shortRef } from './approvalsForms';
 import { approvalsApi } from './approvalsApi';
@@ -56,7 +57,10 @@ export function MyRequestsPage() {
           ) : null
         }
       />
-      <TripLinks />
+      <div className="mb-4 flex flex-wrap items-center gap-2 empty:hidden">
+        <TripLinks />
+        <TicketLinks />
+      </div>
       {list.state.status === 'loading' ? (
         <LoadingState lines={5} />
       ) : list.state.status === 'failed' ? (

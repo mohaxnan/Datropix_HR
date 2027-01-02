@@ -3,6 +3,7 @@ import { CUSTODY_PATHS } from '@/modules/custody/paths';
 import { LETTERS_PATHS } from '@/modules/letters/paths';
 import { LOANS_PATHS } from '@/modules/loans/paths';
 import { TIME_PATHS } from '@/modules/time/paths';
+import { TICKETS_PATHS } from '@/modules/tickets/paths';
 import { TRIPS_PATHS } from '@/modules/trips/paths';
 import type { AvailableType } from './approvalsTypes';
 
@@ -54,6 +55,7 @@ const TYPE_SCREENS: Readonly<Record<string, ModuleScreens>> = {
     onBehalf: PERMISSION.timeCorrectionSubmitOnBehalf,
   },
   business_trip: { mine: TRIPS_PATHS.ask, forEmployee: TRIPS_PATHS.manageFor, onBehalf: PERMISSION.tripRequestOnBehalf },
+  flight_ticket: { mine: TICKETS_PATHS.ask, forEmployee: TICKETS_PATHS.manageFor, onBehalf: PERMISSION.ticketRequestOnBehalf },
 };
 
 /** Built-in types that start on a record (a change starts on the loan itself), not on their module's request page. */

@@ -381,6 +381,7 @@
     "ADD_READY_EID": "Eid bonus",
     "ADD_READY_TRIP_EXPENSES": "Business trip expenses",
     "ADD_READY_BUSINESS_TRIP": "Business trip",
+    "ADD_READY_FLIGHT_TICKET": "Flight ticket",
     "ADD_READY_EXPENSE_CLAIM": "Expense claim",
     "SALARY_CHANGE_BASIC": "Retroactive salary increase adjustment",
     "SALARY_CHANGE_ALLOWANCE": "Retroactive salary increase adjustment: allowances",
@@ -961,7 +962,8 @@
       "ABSENCE": "The system may deduct absence by itself. If you enter it under this item too, the employee could be charged twice.",
       "GOSI_EMPLOYEE": "The system may deduct social insurance by itself. If you enter it under this item too, the employee could be charged twice.",
       "DISCIPLINARY_DEDUCTION": "The system may deduct the penalty of a recorded violation by itself. If you enter it under this item too, the employee could be charged twice.",
-      "ADD_READY_BUSINESS_TRIP": "The employee has an approved business trip that is not paid yet, and its amount comes into a run by itself. If this amount is for that trip, they could be paid twice."
+      "ADD_READY_BUSINESS_TRIP": "The employee has an approved business trip that is not paid yet, and its amount comes into a run by itself. If this amount is for that trip, they could be paid twice.",
+      "ADD_READY_FLIGHT_TICKET": "The employee has approved flight tickets that are not paid yet, and their amount comes into a run by itself. If this amount is for them, they could be paid twice."
     }
   },
   "carried": {
@@ -5050,6 +5052,7 @@
         "nobody": "No employee has it now.",
         "offName": "It is no longer offered when you add an entry in a run, and not accepted there or in an Excel file. It stays available when you correct an earlier payslip.",
         "offTrips": "No new business trip can be asked for while it is off.",
+        "offTickets": "No new flight tickets can be asked for while it is off.",
         "keepsName": "The entries recorded with it so far ({{n}}) keep their amounts.",
         "again": "You can turn it on again at any time.",
         "onAllowance": "It is offered again, and accepted for any employee.",
@@ -5067,6 +5070,8 @@
         "inOpenRun": "It cannot be turned off now, because it has amounts in runs that were not sent yet:",
         "inOpenTrips": "It cannot be turned off or deleted now, because business trips wait for their decision or were approved with an amount that is in no run yet. Trips: {{n}}.",
         "openTrips": "Open the trips of the employees",
+        "inOpenTickets": "It cannot be turned off or deleted now, because ticket requests wait for their decision or were approved with an amount that is in no run yet. Requests: {{n}}.",
+        "openTickets": "Open the tickets of the employees",
         "used": "This item is not deleted, because it was used in a run, a salary or a payslip, or another name was joined into it. Turn it off instead.",
         "ready": "Every company has this item, so it is not deleted. Turn it off instead.",
         "contract": "This item is part of the employee's contract and is changed there, not here.",
@@ -5528,6 +5533,7 @@
         "title": "Flight ticket",
         "about": "A travel ticket every year or by the contract, with its cost set for each nationality.",
         "settings": "Ticket settings",
+        "requests": "Tickets of the employees",
         "later": "Paying tickets by the contract comes later: this choice is only saved for now, and nothing is paid by it.",
         "family": "Include family members",
         "members": "Most family members",

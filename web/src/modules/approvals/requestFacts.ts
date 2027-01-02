@@ -30,6 +30,7 @@ const CODES = {
     'WAGE_UNKNOWN',
   ],
   tripAllowance: ['ACCOMMODATION', 'TRANSPORT', 'FOOD'],
+  yesNo: ['YES', 'NO'],
   penaltyKind: [
     'WRITTEN_WARNING',
     'DEDUCTION',
@@ -112,6 +113,11 @@ const names =
       ? { kind: 'names', keys: codes.map((code) => `${group}.${code}` as FactCodes) }
       : null;
   };
+
+/** A yes or no: as itself or as its code. */
+const yesNo = (value: unknown) => names('yesNo')(typeof value === 'boolean' ? (value ? 'YES' : 'NO') : value);
+/** A year is no quantity. */
+const year = (value: unknown): FactValue | null => (typeof value === 'number' && Number.isSafeInteger(value) ? { kind: 'text', text: String(value) } : null);
 
 export const FACT_LABELS = [
   'month',
@@ -199,6 +205,11 @@ export const FACT_LABELS = [
   'trip_first_day',
   'trip_last_day',
   'trip_allowances',
+  'ticket_year',
+  'ticket_count',
+  'ticket_family',
+  'ticket_hired',
+  'ticket_paid',
 ] as const;
 type FactLabel = (typeof FACT_LABELS)[number];
 
@@ -340,6 +351,14 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'last_day', label: 'trip_last_day', read: date },
     { key: 'days', label: 'days', read: count, line: true, lineLabel: true },
     { key: 'allowances', label: 'trip_allowances', read: names('tripAllowance') },
+  ],
+  // For which year and how many, and what the system does not check but the approver may (T-0297).
+  flight_ticket: [
+    { key: 'ticket_year', label: 'ticket_year', read: year, line: true },
+    { key: 'ticket_count', label: 'ticket_count', read: count, line: true, lineLabel: true },
+    { key: 'family_members', label: 'ticket_family', read: count },
+    { key: 'hire_date', label: 'ticket_hired', read: date },
+    { key: 'ticket_paid_this_year', label: 'ticket_paid', read: yesNo },
   ],
   custody_request: [
     { key: 'kind', label: 'custody_kind', read: names('custodyKind') },

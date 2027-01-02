@@ -22,14 +22,14 @@ export function TripLinks() {
   const { can } = usePermissions();
   const staff = mayOpenTrips(can) && !mayOpenTripPolicies(can);
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-2 empty:hidden">
+    <>
       {can(PERMISSION.tripRead) ? <MyTripsLink /> : null}
       {staff ? (
         <Link href={TRIPS_PATHS.manage} className={linkClasses}>
           {t('links.staff')}
         </Link>
       ) : null}
-    </div>
+    </>
   );
 }
 
