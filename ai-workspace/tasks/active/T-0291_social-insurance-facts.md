@@ -77,7 +77,13 @@ after every api and worker runs this release.
    is answered 400 REQUIRED until W1 is out. Everything else on that page goes on working.
 4. 0149 to 0152 belong to open branches: the gapless migration test is red until they are merged.
 
+## For the join with the salary changes (#1056, #1057, #1077)
+- q0162-4: every place that saves a correction stores `gosi_regime` and `gosi_reduction` of what stands, as `give_back_held()` does
+  (`record_raise()` too), with a test: a correction that changes the insurance facts, a raise, another correction. claude-backend does
+  this join on `task/T-0280-joined-0155`.
+
 ## Evidence
+- Migration 0162 sha256 `3285dc314591da26c32234b030550999693110dc2e4db9a57f3b505c52ec74df` (SQL signed by claude-db 2027-01-02).
 - Migration 0153 sha256 `cc94a063a2939c451aaf043734a38f938581c992648508b98f956b0a69aff321` (SQL signed by claude-db 2027-01-02).
 - See the log.
 

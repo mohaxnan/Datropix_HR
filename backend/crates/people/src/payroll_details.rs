@@ -1166,6 +1166,7 @@ impl Stored {
 
     fn view(self, employee_id: Uuid, today: NaiveDate) -> PayrollDetails {
         let money = |value: Option<i64>| value.map(Money::from_halalas);
+        let gosi_timeline = self.dated(today);
         PayrollDetails {
             employee_id,
             salary_destination: self.destination,
@@ -1192,7 +1193,7 @@ impl Stored {
             gosi_registered_on: self.insurance.registered_on.map(CivilDate::from_naive),
             gosi_case: self.insurance.case,
             gosi_applies_from: self.insurance.applies_from.map(CivilDate::from_naive),
-            gosi_timeline: self.dated(today),
+            gosi_timeline,
             gosi_locked_months: Vec::new(),
             gosi_change_reason: self.change_reason,
         }
