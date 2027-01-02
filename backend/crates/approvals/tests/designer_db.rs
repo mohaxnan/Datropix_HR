@@ -1193,6 +1193,83 @@ async fn the_switches_of_every_company_start_as_told() {
     assert_eq!(trigger, "O");
 }
 
+/// T-0236: a published company type without a draft is checked with its published form: a path that asks
+/// for one of its fields is no fault, and nothing counts as removed. A path that names no such field is.
+#[tokio::test]
+async fn a_published_type_without_a_draft_is_checked_with_its_published_form() {
+    let w = World::new().await;
+    let (engine, hr) = (w.engine(), w.caller(w.hr));
+    let kind = w
+        .designer_type("Expense", Some(RequestTemplate::ExpenseClaim))
+        .await;
+    let chains = approvals::config::list_chains(&engine, &hr, kind.id)
+        .await
+        .unwrap();
+    assert!(chains.items.iter().any(|chain| chain.condition.is_some()));
+    assert!(w.publish(kind.id).await.publishable);
+
+    let nothing_new = [("NOTHING_TO_PUBLISH", "form")];
+    let check = approvals::designer::publish_check(&engine, &hr, kind.id)
+        .await
+        .unwrap();
+    let errors: Vec<_> = check
+        .errors
+        .iter()
+        .map(|issue| (issue.code.as_str(), issue.path.as_str()))
+        .collect();
+    assert_eq!(errors, nothing_new);
+    assert!(check.warnings.iter().all(|w| w.code != "FIELD_REMOVED"));
+    assert!(check.changes.is_empty());
+    let listed = approvals::designer::get_type(&engine, &hr, kind.id)
+        .await
+        .unwrap();
+    assert!(!listed.has_draft_form && listed.publishable);
+
+    // Its fields are enough without a description.
+    let bare = RequestTypeUpdate {
+        name_ar: kind.name_ar.clone(),
+        name_en: kind.name_en.clone(),
+        enabled: true,
+        submit_mode: SubmitMode::Both,
+        category: None,
+        description_ar: Some(String::new()),
+        description_en: Some(String::new()),
+        submit_limit: None,
+        requester_can_cancel: None,
+        reference_prefix: None,
+    };
+    let meta = RequestMeta::default();
+    let bare = approvals::config::update_type(&engine, &hr, &meta, kind.id, &bare)
+        .await
+        .unwrap();
+    assert!(bare.description_ar.is_none() && bare.description_en.is_none());
+    assert!(bare.publishable);
+
+    // A path that asks for a field the published form does not have is still a fault.
+    let wrong = w
+        .chain(
+            kind.id,
+            50,
+            Some(json!({"field": "request.f99", "op": "eq", "value": 1})),
+            vec![role_step("hr_admin", 0, OnTimeout::Escalate)],
+        )
+        .await;
+    let check = approvals::designer::publish_check(&engine, &hr, kind.id)
+        .await
+        .unwrap();
+    let missing: Vec<&str> = check
+        .errors
+        .iter()
+        .filter(|issue| issue.code == "CONDITION_FIELD_MISSING")
+        .map(|issue| issue.path.as_str())
+        .collect();
+    assert_eq!(missing, [format!("chains[{wrong}].condition")]);
+    let listed = approvals::designer::get_type(&engine, &hr, kind.id)
+        .await
+        .unwrap();
+    assert!(!listed.publishable);
+}
+
 /// §10.7: deleting a field a chain condition uses is blocked, naming the chain.
 #[tokio::test]
 async fn removing_a_field_used_in_a_condition_is_blocked() {

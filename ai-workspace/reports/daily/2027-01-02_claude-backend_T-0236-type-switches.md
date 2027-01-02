@@ -11,6 +11,8 @@ Short Title: No extra fields on built-in types; "tell the employee concerned" do
   NOT_ALLOWED). Fields saved there before are kept and listed on the page as not in use.
 - The two switches "employee concerned" (on approval, on refusal) are followed by the server, and are on by default. Migration 0188
   sets them on once in every stored row, so nobody falls silent.
+- Older fault repaired (own commit): a published company type without a draft was checked against an empty form, so a path that asks for
+  one of its fields made the list say "not publishable". Found and proven by reading; the test was written first but never seen red.
 
 ## Files Changed
 approvals `{config,designer,notices}.rs` + `tests/designer_db.rs`, contract and client, `bins/api` response texts, migration 0188,

@@ -754,7 +754,8 @@ async fn check(
         .map(|row| row.fields.clone())
         .unwrap_or_default();
     let draft_row = rows.iter().find(|row| row.published_at.is_none());
-    let draft: Vec<FormField> = draft_row.map(|row| row.fields.clone()).unwrap_or_default();
+    // The form this check is about: the draft, or the published one when nothing is drafted.
+    let fields = draft_row.map_or_else(|| published.clone(), |row| row.fields.clone());
     let next_version = draft_row
         .map(|row| row.version)
         .unwrap_or(request_type.published_form_version.unwrap_or(0) + 1);
@@ -769,7 +770,7 @@ async fn check(
     }
     let custom = request_type.module.is_none();
     if custom
-        && draft.is_empty()
+        && fields.is_empty()
         && request_type.description_ar.is_none()
         && request_type.description_en.is_none()
     {
@@ -785,18 +786,13 @@ async fn check(
     } else if chains.iter().all(|chain| chain.condition.is_none()) {
         warnings.push(issue("FALLBACK_ONLY", "chains".to_owned()));
     }
-    // The form this check is about: the draft, or the published one when nothing is drafted.
-    let amount = form::asks_amount(if draft_row.is_some() {
-        &draft
-    } else {
-        &published
-    });
+    let amount = form::asks_amount(&fields);
     for chain in &chains {
         if let Some(condition) = chain
             .condition
             .as_ref()
             .and_then(|c| Condition::parse(c).ok())
-            && !condition_fits(&condition, &draft, custom)
+            && !condition_fits(&condition, &fields, custom)
         {
             errors.push(issue(
                 "CONDITION_FIELD_MISSING",
@@ -837,7 +833,7 @@ async fn check(
     if members.is_empty() {
         errors.push(issue("AUDIENCE_EMPTY", "audience".to_owned()));
     }
-    let changes = form::changes(&published, &draft);
+    let changes = form::changes(&published, &fields);
     for change in &changes {
         if change.kind == form::FormChangeKind::Removed {
             warnings.push(issue(
