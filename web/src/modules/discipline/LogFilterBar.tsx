@@ -4,15 +4,15 @@ import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/field';
 import { EmployeeSelect, useEmployeeDirectory } from '@/modules/time/timeUi';
 import type { Categories } from './categories';
-import { SEVERITIES, type ViolationSeverity } from './disciplineTypes';
 import { LOG_SEARCH_MAX, type LogFilters, NO_LOG_FILTERS, foldedFilters, isFiltered } from './logModel';
+import type { Severities } from './severities';
 import { useDisciplineTranslation } from './useDisciplineTranslation';
 
 /** How long after the last key the search starts. */
 const TYPING_MS = 400;
 
 /** The search and the filters of the log. Each choice asks at once, the search when the typing stops. */
-export function LogFilterBar({ filters, categories, onApply }: { filters: LogFilters; categories: Categories; onApply: (next: LogFilters) => void }) {
+export function LogFilterBar({ filters, categories, severities, onApply }: { filters: LogFilters; categories: Categories; severities: Severities; onApply: (next: LogFilters) => void }) {
   const { t } = useDisciplineTranslation();
   const directory = useEmployeeDirectory();
   const fieldsId = useId();
@@ -47,6 +47,9 @@ export function LogFilterBar({ filters, categories, onApply }: { filters: LogFil
   };
   // A category of the address that is not there any more stays chosen, so that it can be seen and removed.
   const known = [...new Set([...categories.items.map(({ code }) => code), ...(filters.category ? [filters.category] : [])])];
+
+  // Those switched off too: older violations hold them.
+  const levels = [...new Set([...severities.items.map(({ code }) => code), ...(filters.severity ? [filters.severity] : [])])];
 
   return (
     <form
@@ -105,11 +108,11 @@ export function LogFilterBar({ filters, categories, onApply }: { filters: LogFil
           </Field>
           <Field label={t('severity.label')}>
             {(control) => (
-              <Select {...control} name="severity" value={filters.severity} onChange={(event) => onApply({ ...filters, severity: event.target.value as ViolationSeverity | '' })}>
+              <Select {...control} name="severity" value={filters.severity} onChange={(event) => onApply({ ...filters, severity: event.target.value })}>
                 <option value="">{t('log.anySeverity')}</option>
-                {SEVERITIES.map((severity) => (
+                {levels.map((severity) => (
                   <option key={severity} value={severity}>
-                    {t(`severity.${severity}`)}
+                    {severities.name(severity)}
                   </option>
                 ))}
               </Select>

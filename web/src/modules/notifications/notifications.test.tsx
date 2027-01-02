@@ -69,6 +69,8 @@ describe('notification model', () => {
     for (const kind of ['SALARY_PAID', 'SALARY_RECEIPT_REMINDER', 'SALARY_SHEET_RECORDED', 'SALARY_RECORD_UNDONE'] as const) {
       expect(href({ kind, entity_type: 'PAYSLIP', params: { run_id: 'run1' } })).toBe('/me/payslips');
     }
+    // To HR, never to the employee: the violation itself, where telling him is recorded (T-0327).
+    expect(href({ kind: 'VIOLATION_NOT_TOLD', entity_type: 'VIOLATION', entity_id: 'v1' }, true)).toBe('/discipline/violations/v1');
     expect(href({ kind: 'VIOLATION_DECIDED', entity_type: 'VIOLATION', entity_id: 'v1' }, true)).toBe('/me/violations');
     expect(href({ kind: 'LETTER_READY', entity_type: 'HR_LETTER' }, true)).toBe('/letters/mine');
     // Sent to HR: the HR screens.
@@ -132,6 +134,7 @@ describe('notification model', () => {
     expect(sentenceKey(notification({ kind: 'VIOLATION_DECIDED', params: { decision: 'REJECTED' } })).key).toBe(
       'kind.VIOLATION_DECIDED_REJECTED',
     );
+    expect(sentenceKey(notification({ kind: 'VIOLATION_NOT_TOLD', params: {} })).key).toBe('kind.VIOLATION_NOT_TOLD');
     expect(sentenceKey(notification({ kind: 'VIOLATION_DECIDED', params: { decision: 'ODD' } })).key).toBe(
       'kind.VIOLATION_DECIDED',
     );

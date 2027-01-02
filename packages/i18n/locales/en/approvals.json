@@ -431,7 +431,8 @@
       "TICKET_BY_CONTRACT_OPEN": "The ticket policy is by contract now, and how that is paid is not set yet, so the amount is not known.",
       "TOO_MANY_FAMILY_MEMBERS": "The request has more family members than the policy allows, or more than the file of the employee has for travel tickets.",
       "NO_TICKET_COST": "No ticket cost is written for the nationality of the employee. It is written in the ticket policy, then the request can be approved.",
-      "CHANGED_THE_AMOUNT": "You changed the amount of this trip or what is recorded about its payment, so you do not give it its final approval."
+      "CHANGED_THE_AMOUNT": "You changed the amount of this trip or what is recorded about its payment, so you do not give it its final approval.",
+      "EMPLOYEE_NOT_TOLD": "The employee was not told of this violation yet. It can be approved once HR records that he was told and his time for a statement has ended or the statement has arrived."
     },
     "next": {
       "ANOTHER_APPROVER": "Another approver of this step can approve it.",

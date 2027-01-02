@@ -245,7 +245,10 @@ export const SECTIONS: readonly SectionDef[] = [
     groups: ['DISCIPLINE'],
     changeCode: 'discipline.rule.manage',
     readCodes: ['platform.settings.read', 'discipline.rule.manage', 'discipline.violation.read'],
-    links: [{ id: 'violation_types', href: '/discipline/table' }],
+    links: [
+      { id: 'violation_types', href: '/discipline/table' },
+      { id: 'violation_severities', href: '/discipline/table?view=severities' },
+    ],
   },
   {
     section: 'LETTERS',
@@ -446,6 +449,8 @@ export const AFFECTS: Readonly<Record<string, string>> = {
   'alerts.disabled_kinds': 'alerts',
   'today.show_birthdays': 'today',
   'discipline.statement_window_days': 'statement_window',
+  'discipline.violation_expiry_days': 'violation_expiry',
+  'discipline.tell_by_task': 'violation_telling',
   'custody.objection_days': 'custody_objection',
   'general.timezone': 'timezone',
   'display.calendar': 'display',

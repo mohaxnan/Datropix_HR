@@ -28,6 +28,8 @@ export const KNOWN_KINDS = [
   'CUSTODY_UNACKNOWLEDGED',
   'APPROVAL_PENDING_LONG',
   'VIOLATION_RECORDED',
+  // To who may record violations of him, never to himself (T-0327).
+  'VIOLATION_NOT_TOLD',
   'OBJECTION_SUBMITTED',
   'OBJECTION_DECIDED',
   'OBJECTION_UNANSWERED',
@@ -283,6 +285,7 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'CUSTODY_ASSIGNED':
     case 'BANK_ACCOUNT_CHANGED':
     case 'VIOLATION_RECORDED': // Discipline (T-0142): fixed sentences, no names / amounts / text (spec 09 §9).
+    case 'VIOLATION_NOT_TOLD':
     case 'OBJECTION_SUBMITTED':
     case 'OBJECTION_DECIDED':
     case 'OBJECTION_UNANSWERED':

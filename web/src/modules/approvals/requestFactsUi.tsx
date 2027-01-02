@@ -15,6 +15,7 @@ import { lettersApi } from '@/modules/letters/lettersApi';
 import { loansApi } from '@/modules/loans/loansApi';
 import { LOANS_PATHS } from '@/modules/loans/paths';
 import type { LoanConsentCheck, LoanStage } from '@/modules/loans/loanTypes';
+import { useSeverities } from '@/modules/discipline/severities';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { useDuration, useMonthLabel } from '@/modules/time/timeUi';
 import type { ApprovalRequest } from './approvalsTypes';
@@ -33,7 +34,7 @@ function useFactText() {
   const monthLabel = useMonthLabel();
   const duration = useDuration();
   const pick = usePick();
-  return (value: Exclude<FactValue, { kind: 'violation' }>): ReactNode => {
+  return (value: Exclude<FactValue, { kind: 'violation' | 'severity' }>): ReactNode => {
     switch (value.kind) {
       case 'money':
         return (
@@ -88,10 +89,20 @@ function ViolationName({ id, reported = false }: { id: string; reported?: boolea
   return <>{pick(state.data.violation_name_ar ?? '', state.data.violation_name_en ?? '') || t('fact.noName')}</>;
 }
 
+const READS_SEVERITIES = [PERMISSION.disciplineRead, PERMISSION.disciplineRecord, PERMISSION.disciplineReport] as const;
+
+/** In the words of the company, for who may read them; the report names it for everybody else. */
+function SeverityName({ code }: { code: string }) {
+  const { t } = useApprovalsTranslation();
+  const severities = useSeverities();
+  return <>{severities.state.status === 'failed' ? t('fact.noName') : severities.name(code)}</>;
+}
+
 function Value({ row, request }: { row: FactRow; request: ApprovalRequest }) {
   const { t } = useApprovalsTranslation();
   const text = useFactText();
   const permissions = usePermissions();
+  if (row.value.kind === 'severity') return READS_SEVERITIES.some((right) => permissions.can(right)) ? <SeverityName code={row.value.code} /> : <>{t('fact.noName')}</>;
   if (row.value.kind !== 'violation') return <>{text(row.value)}</>;
   if (request.request_type_code === 'violation_report') return request.entity_ref ? <ViolationName id={request.entity_ref} reported /> : <>{t('fact.noName')}</>;
   return request.entity_ref && permissions.can(PERMISSION.disciplineRead) ? <ViolationName id={request.entity_ref} /> : <>{t('fact.noName')}</>;
@@ -284,8 +295,10 @@ export function LoanPaperLink({ request }: { request: ApprovalRequest }) {
 export function RequestFactsLine({ request, className }: { request: ApprovalRequest; className?: string }) {
   const { t } = useApprovalsTranslation();
   const text = useFactText();
+  const { can } = usePermissions();
+  const namesSeverity = READS_SEVERITIES.some((right) => can(right));
   const parts = readFacts(request.request_type_code, request.facts).rows.filter(
-    (row) => row.line && !(row.value.kind === 'money' && row.value.halalas === 0 && !row.lineLabel),
+    (row) => row.line && (row.value.kind !== 'severity' || namesSeverity) && !(row.value.kind === 'money' && row.value.halalas === 0 && !row.lineLabel),
   );
   if (parts.length === 0) return null;
   return (
@@ -294,7 +307,7 @@ export function RequestFactsLine({ request, className }: { request: ApprovalRequ
         <Fragment key={row.key}>
           {index > 0 ? ' · ' : null}
           {row.lineLabel ? `${t(`fact.label.${row.label}`)} ` : null}
-          {row.value.kind === 'violation' ? null : text(row.value)}
+          {row.value.kind === 'violation' ? null : row.value.kind === 'severity' ? <SeverityName code={row.value.code} /> : text(row.value)}
         </Fragment>
       ))}
     </span>

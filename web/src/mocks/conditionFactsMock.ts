@@ -197,6 +197,8 @@ const OPERATORS: Record<ValueType, string[]> = {
   REFERENCE_LIST: ['has_any', 'has_none', ...PRESENCE],
 };
 
+const SEVERITY_NAMES: Record<string, [string, string]> = { LOW: ['منخفضة', 'Low'], MEDIUM: ['متوسطة', 'Medium'], HIGH: ['عالية', 'High'] };
+
 function fixed(source: Fact['source'], key: string, entry: Entry): Fact {
   const reference = typeof entry === 'object' && 'reference' in entry ? entry : null;
   const codes = Array.isArray(entry) ? (entry as readonly string[]) : [];
@@ -209,7 +211,8 @@ function fixed(source: Fact['source'], key: string, entry: Entry): Fact {
     // Groups are asked about by name only.
     operators: key === 'group_ids' ? ['has_any', 'has_none'] : OPERATORS[value_type],
     reference: reference?.reference ?? null,
-    options: codes.map((code) => ({ code, label_ar: null, label_en: null })),
+    // The severities are a list of the company: the server sends their names (T-0327).
+    options: codes.map((code) => ({ code, label_ar: key === 'severity' ? (SEVERITY_NAMES[code]?.[0] ?? null) : null, label_en: key === 'severity' ? (SEVERITY_NAMES[code]?.[1] ?? null) : null })),
     field_type: null,
     label_ar: null,
     label_en: null,

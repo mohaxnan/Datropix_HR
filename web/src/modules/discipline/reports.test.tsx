@@ -44,19 +44,20 @@ describe('the report form', () => {
   const values = { employee_id: 'e', violation_code: 'late', occurred_on: today, occurred_time: '', severity: '' as const, description: ' seen ' };
 
   it('takes a violation of the last 30 days only and leaves the severity to the rule', () => {
-    expect(validateReport(values, today).body).toEqual({ employee_id: 'e', violation_code: 'late', occurred_on: today, occurred_time: null, description: 'seen' });
+    expect(validateReport(values, today, true).body).toEqual({ employee_id: 'e', violation_code: 'late', occurred_on: today, occurred_time: null, description: 'seen' });
     expect(earliestReport(today)).toBe('2026-11-20');
-    expect(validateReport({ ...values, occurred_on: '2026-11-20' }, today).body).not.toBeNull();
-    expect(validateReport({ ...values, occurred_on: '2026-11-19' }, today).errors.occurred_on).toBe('report.error.tooOld');
-    expect(validateReport({ ...values, occurred_on: '2026-12-21' }, today).errors.occurred_on).toBe('record.error.future');
-    expect(validateReport({ ...values, description: ' ' }, today).errors.description).toBe('form.required');
+    expect(validateReport({ ...values, occurred_on: '2026-11-20' }, today, true).body).not.toBeNull();
+    expect(validateReport({ ...values, occurred_on: '2026-11-19' }, today, true).errors.occurred_on).toBe('report.error.tooOld');
+    expect(validateReport({ ...values, occurred_on: '2026-12-21' }, today, true).errors.occurred_on).toBe('record.error.future');
+    expect(validateReport({ ...values, description: ' ' }, today, true).errors.description).toBe('form.required');
+    expect(validateReport({ ...values, description: ' ' }, today, false).body).toMatchObject({ description: null });
   });
 
   it('a correction counts the 30 days from the day the report was sent, in Riyadh (q1184-3)', () => {
     // 22:00 UTC is already the next day in Riyadh.
     const reportedOn = sentOn({ created_at: '2026-12-31T22:00:00Z' });
     expect(reportedOn).toBe('2027-01-01');
-    const on = (occurred_on: string) => validateReportUpdate({ occurred_on, occurred_time: '', description: 'x' }, reportedOn).errors.occurred_on;
+    const on = (occurred_on: string) => validateReportUpdate({ occurred_on, occurred_time: '', description: 'x' }, reportedOn, true).errors.occurred_on;
     expect(on('2026-12-05')).toBeUndefined();
     expect(on('2026-12-02')).toBeUndefined();
     expect(on('2026-12-01')).toBe('report.error.tooOldWhenSent');
@@ -76,13 +77,16 @@ describe('the report form', () => {
     const { user } = renderScreen(<ReportsPage />, { client, permissions: MANAGER, locale: 'en' });
     const dialog = await screen.findByRole('dialog', { name: 'Report a violation' });
     await user.click(within(dialog).getByRole('button', { name: 'Send the report' }));
-    expect(within(dialog).getAllByText('This field is required.')).toHaveLength(3);
+    // Whether words are needed is known with the rule.
+    expect(within(dialog).getAllByText('This field is required.')).toHaveLength(2);
     const employee = dialog.querySelector<HTMLSelectElement>('select[name="employee_id"]')!;
     await waitFor(() => expect(employee.options.length).toBeGreaterThan(3));
     await user.selectOptions(employee, people.employees[1]!.id);
     const rule = dialog.querySelector<HTMLSelectElement>('select[name="violation_code"]')!;
     await waitFor(() => expect(rule.querySelector('option[value="smoking_in_banned_area"]')).not.toBeNull());
     await user.selectOptions(rule, 'smoking_in_banned_area');
+    await user.click(within(dialog).getByRole('button', { name: 'Send the report' }));
+    expect(within(dialog).getByText('This field is required.')).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText(/^What happened/), 'Smoked in the meeting room.');
     await user.click(within(dialog).getByRole('button', { name: 'Send the report' }));
     await waitFor(() => expect(db.reports).toHaveLength(1));

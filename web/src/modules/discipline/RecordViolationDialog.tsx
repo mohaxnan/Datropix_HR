@@ -21,7 +21,7 @@ import {
 } from './disciplineModel';
 import type { PenaltyProposal, Violation } from './disciplineTypes';
 import { Money, WarningsList, useOccurrenceLabel, usePenaltyLabel } from './disciplineUi';
-import { FilesField, SeverityField, TimeField, TypeSelect, filesError, filesRefusal, useDropForeignType, useHeldFiles, useTypesFor } from './ViolationFormParts';
+import { FilesField, SeverityField, TimeField, TypeSelect, asksReason, filesError, filesRefusal, useDropForeignType, useHeldFiles, useTypesFor } from './ViolationFormParts';
 import { useDisciplineTranslation } from './useDisciplineTranslation';
 
 const SERVER_FIELD: Record<string, keyof ViolationFormValues> = {
@@ -30,6 +30,7 @@ const SERVER_FIELD: Record<string, keyof ViolationFormValues> = {
   occurred_on: 'occurred_on',
   discovered_on: 'discovered_on',
   occurred_time: 'occurred_time',
+  severity: 'severity',
   investigation_notes: 'investigation_notes',
 };
 
@@ -45,7 +46,7 @@ const laterOf = (a: string, b: string) => (a && a > b ? a : b);
 
 /**
  * Record a violation (HR): employee, violation type, date, investigation notes. While it is typed,
- * the table's proposed penalty is shown (occurrence within 180 days, amount from the basic salary,
+ * the table's proposed penalty is shown (how many earlier ones still count, amount from the basic salary,
  * warnings). Saving records it and sends the penalty for approval in one step.
  */
 export function RecordViolationDialog({
@@ -104,7 +105,7 @@ export function RecordViolationDialog({
   }
 
   async function submit() {
-    const { errors: next, body } = validateViolation(values, today);
+    const { errors: next, body } = validateViolation(values, today, asksReason(rule));
     setErrors(next);
     const wrongFiles = filesError(files.held, rule?.attachments_required === true);
     files.setError(wrongFiles);
@@ -112,7 +113,7 @@ export function RecordViolationDialog({
       setConfirming(false);
       return true;
     }
-    // Spec 09 §2: the facts are frozen once saved and the employee is notified at once → a second, explicit press.
+    // Spec 09 §2: the facts are frozen once saved → a second, explicit press.
     if (!confirming) {
       setConfirming(true);
       return false;
@@ -132,6 +133,7 @@ export function RecordViolationDialog({
     }
     // INACTIVE of the rule is not INACTIVE of the person.
     if (outcome.failure.details.some(({ field, code }) => field === 'violation_code' && code === 'INACTIVE')) fields.violation_code = 'record.error.typeInactive';
+    if (outcome.failure.details.some(({ field, code }) => field === 'severity' && code === 'INACTIVE')) fields.severity = 'severities.inactive';
     const refusedFiles = filesRefusal(outcome.failure);
     files.setError(refusedFiles);
     if (Object.keys(fields).length > 0 || refusedFiles) {
@@ -200,9 +202,9 @@ export function RecordViolationDialog({
           )}
         </Field>
         <TimeField value={values.occurred_time} error={err('occurred_time')} onChange={(value) => set('occurred_time', value)} />
-        <SeverityField value={values.severity} rule={rule} onChange={(value) => set('severity', value)} />
+        <SeverityField value={values.severity} rule={rule} error={err('severity')} onChange={(value) => set('severity', value)} />
       </div>
-      <Field label={t('record.notes')} hint={t('record.notesHint', { max: NOTES_MAX })} required error={err('investigation_notes')}>
+      <Field label={t('record.notes')} hint={t(asksReason(rule) || !rule ? 'record.notesHint' : 'record.notesHintOptional', { max: NOTES_MAX })} required={asksReason(rule)} error={err('investigation_notes')}>
         {(control) => (
           <textarea
             {...control}

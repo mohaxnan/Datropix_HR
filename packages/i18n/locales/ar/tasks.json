@@ -141,7 +141,8 @@
     "CLEARED": "مُخلى الطرف",
     "CONFIRMED": "مؤكدة",
     "OBJECTION_DECIDED": "تم البت في الاعتراض",
-    "RENEWED": "مُجدَّدة"
+    "RENEWED": "مُجدَّدة",
+    "TOLD": "أُبلغ بها الموظف"
   },
   "fact": {
     "other": "معلومة",
@@ -565,7 +566,8 @@
     "payroll_pay": "صرف الرواتب وتسجيل من دُفع له",
     "document_renew": "تجديد وثيقة {{employee}}",
     "onboarding": "تجهيز تعيين {{employee}}",
-    "offboarding": "إخلاء طرف {{employee}}"
+    "offboarding": "إخلاء طرف {{employee}}",
+    "violation_tell": "إبلاغ الموظف بالمخالفة"
   },
   "rule": {
     "title": "المهام التلقائية",
@@ -596,7 +598,8 @@
       "PAYROLL_RUN_LOCKED": "يُقفل مسير الرواتب",
       "DOCUMENT_EXPIRING": "تقترب وثيقة موظف من الانتهاء",
       "EMPLOYEE_HIRED": "يُعيَّن موظف جديد",
-      "EOS_CASE_OPENED": "تبدأ نهاية خدمة موظف"
+      "EOS_CASE_OPENED": "تبدأ نهاية خدمة موظف",
+      "VIOLATION_TO_TELL": "تُسجَّل مخالفة تبلّغ الموارد البشرية الموظف بها"
     },
     "if": {
       "none": "في كل مرة، بلا شرط",

@@ -24,9 +24,10 @@ import {
   typeFormOf,
   validateType,
 } from './disciplineModel';
-import { PENALTY_KINDS, type PenaltyKind, SEVERITIES, type ViolationSeverity, type ViolationType } from './disciplineTypes';
+import { PENALTY_KINDS, type PenaltyKind, type ViolationType } from './disciplineTypes';
 import { usePenaltyLabel, useTypeName } from './disciplineUi';
 import { codeFromName, differsFromLaw, isLawRule } from './ruleModel';
+import type { Severities } from './severities';
 import { useDisciplineTranslation } from './useDisciplineTranslation';
 
 /** The server names a step as `penalties[3]…`. */
@@ -39,6 +40,7 @@ const STEP_FIELD = /^penalties(?:\[|\.)(\d+)/;
 export function RuleDrawer({
   type,
   categories,
+  severities,
   step,
   onStep,
   onClose,
@@ -47,6 +49,7 @@ export function RuleDrawer({
 }: {
   type: ViolationType | null;
   categories: Categories;
+  severities: Severities;
   /** The rule before and the one after in the list as it is filtered; null at an end. */
   step: { previous: ViolationType | null; next: ViolationType | null };
   onStep: (type: ViolationType) => void;
@@ -97,8 +100,8 @@ export function RuleDrawer({
     const fields: TypeFormErrors = {};
     for (const detail of outcome.failure.details) {
       const at = STEP_FIELD.exec(detail.field)?.[1];
-      const key = at !== undefined ? (`step${Number(at)}` as const) : (['code', 'category', 'name_ar', 'name_en'] as const).find((name) => name === detail.field);
-      if (key) fields[key] = key === 'category' && detail.code === 'NOT_FOUND' ? 'table.error.category' : (SERVER_CODE[detail.code] ?? 'form.invalid');
+      const key = at !== undefined ? (`step${Number(at)}` as const) : (['code', 'category', 'name_ar', 'name_en', 'severity'] as const).find((name) => name === detail.field);
+      if (key) fields[key] = key === 'category' && detail.code === 'NOT_FOUND' ? 'table.error.category' : key === 'severity' && detail.code === 'INACTIVE' ? 'severities.inactive' : (SERVER_CODE[detail.code] ?? 'form.invalid');
     }
     setErrors(fields);
     const audienceRefused = outcome.failure.details.some(({ field }) => field.startsWith('applies_to'));
@@ -195,18 +198,21 @@ export function RuleDrawer({
           </div>
         </fieldset>
 
-        <Field label={t('severity.label')} hint={t('rule.severityHint')}>
+        <Field label={t('severity.label')} hint={t(severities.state.status === 'failed' ? 'severities.failed' : 'rule.severityHint')} error={err('severity')}>
           {(control) => (
-            <Select {...control} name="severity" value={values.severity} onChange={(event) => set('severity', event.target.value as ViolationSeverity | '')}>
+            <Select {...control} name="severity" value={values.severity} onChange={(event) => set('severity', event.target.value)}>
               <option value="">{t('severity.none')}</option>
-              {SEVERITIES.map((severity) => (
-                <option key={severity} value={severity}>
-                  {t(`severity.${severity}`)}
+              {/* Its own one stands there also while the names are read. */}
+              {type?.severity && !severities.items.some(({ code }) => code === type.severity) ? <option value={type.severity}>{severities.name(type.severity)}</option> : null}
+              {severities.offered(type?.severity).map(({ code }) => (
+                <option key={code} value={code}>
+                  {severities.name(code)}
                 </option>
               ))}
             </Select>
           )}
         </Field>
+        <CheckboxField name="reason_required" label={t('rule.reasonRequired')} checked={values.reason_required} onChange={(checked) => set('reason_required', checked)} />
         <CheckboxField name="attachments_required" label={t('rule.filesRequired')} checked={values.attachments_required} onChange={(checked) => set('attachments_required', checked)} />
         <LeaveAudienceFields
           value={audience}

@@ -10,6 +10,7 @@ import {
   ClockIcon,
   HourglassIcon,
   type LucideIcon,
+  MegaphoneIcon,
   MessageSquareIcon,
   PauseCircleIcon,
   Undo2Icon,
@@ -25,6 +26,7 @@ import { useDisciplineTranslation } from './useDisciplineTranslation';
 type Tone = 'muted' | 'info' | 'success' | 'danger' | 'warning';
 
 const STAGE_LOOK: Record<Stage, { tone: Tone; icon: LucideIcon }> = {
+  S0: { tone: 'warning', icon: MegaphoneIcon },
   S1: { tone: 'info', icon: MessageSquareIcon },
   S2: { tone: 'info', icon: HourglassIcon },
   S3: { tone: 'warning', icon: ClockIcon },

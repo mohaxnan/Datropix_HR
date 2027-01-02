@@ -84,7 +84,9 @@ export type FactValue =
   /** Names of one or more choices: keys under `fact.value.` in the approvals strings. */
   | { kind: 'names'; keys: FactCodes[] }
   /** The violation is named by its own record, not by the request. */
-  | { kind: 'violation' };
+  | { kind: 'violation' }
+  /** The code of a severity of the company's own list: only that list names it (T-0327). */
+  | { kind: 'severity'; code: string };
 
 const count = (value: unknown): FactValue | null =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? { kind: 'count', n: value } : null;
@@ -102,6 +104,7 @@ const clock = (value: unknown): value is string => typeof value === 'string' && 
 const whole = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const minutesIn = (value: unknown): FactValue | null => (whole(value) ? { kind: 'minutes', minutes: value } : null);
 const written: FactSpec['read'] = (value) => (typeof value === 'string' && value.trim() ? { kind: 'text', text: value } : null);
+const severity = matching(/^[A-Z][A-Z0-9_]{1,39}$/, (code) => ({ kind: 'severity', code }));
 const violation = matching(/\S/, () => ({ kind: 'violation' }));
 /** Basis points of the monthly wage (3333 = 33.33%). */
 const share = (value: unknown): FactValue | null =>
@@ -407,7 +410,7 @@ const SPECS: Record<string, readonly FactSpec[]> = {
   // No words of the report and no day: whoever decides reads them from the report itself (T-0299).
   violation_report: [
     { key: 'violation_code', label: 'violation_code', read: violation },
-    { key: 'severity', label: 'severity', read: names('severity'), line: true, lineLabel: true },
+    { key: 'severity', label: 'severity', read: severity, line: true, lineLabel: true },
   ],
   eos_settlement: [
     // Less than the calculated amount by hand: before anything else, in the line too (T-0290).

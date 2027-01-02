@@ -45,6 +45,16 @@ export function seedDisciplineDemo(db: DisciplineDb, files: FilesDb): void {
   const taken = add(9, 'absence_one_day', 32, null, 'غياب يوم دون عذر مقبول.');
   decideViolation(db, taken.id, true, back(24));
   Object.assign(taken, { deduction_status: 'DEDUCTED', deducted_amount: taken.deduction_amount, deducted_at: `${back(15)}T12:00:00Z` });
+  // Told of its penalty so long ago that it no longer counts.
+  const expired = add(10, 'late_up_to_15_min', 215, '08:09', 'تأخر 9 دقائق.');
+  expired.created_at = `${back(214)}T07:00:00Z`;
+  decideViolation(db, expired.id, true, back(205));
+  // The company lets HR tell the employee: one has its task, for the other nobody gets one (T-0327).
+  db.tellByTask = true;
+  add(11, 'late_up_to_15_min', 2, '08:13', 'تأخر 13 دقيقة.');
+  db.nobodyToTell = true;
+  add(12, 'absence_one_day', 24, null, 'غياب يوم دون إشعار.').discovered_on = back(23);
+  Object.assign(db, { tellByTask: false, nobodyToTell: false });
   const pending = add(8, 'smoking_in_banned_area', 3, '10:05', 'شوهد يدخن في الممر.');
   seedFile(files, 'discipline_violation', pending.id, { name: 'guard-note.pdf' });
   seedFile(files, 'discipline_violation', pending.id, { name: 'corridor.png' });

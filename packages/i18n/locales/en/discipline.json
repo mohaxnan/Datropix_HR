@@ -66,7 +66,7 @@
   },
   "table": {
     "title": "Violations and penalties table",
-    "subtitle": "The penalty of each violation by how often it was repeated within 180 days. The last step counts for every later time.",
+    "subtitle": "The penalty of each violation by how often it was repeated. Earlier violations count until they expire, and the last step counts for every later time.",
     "caption": "Violations and penalties table",
     "add": "Add a violation",
     "needsVerification": "Some rows come from the model regulation and nobody has reviewed them yet. Check each row and save it before relying on it.",
@@ -109,10 +109,10 @@
   },
   "record": {
     "title": "Record a violation",
-    "hint": "The table proposes the penalty by how often the violation was repeated within 180 days. Saving sends the penalty for approval.",
-    "submit": "Record and notify the employee",
-    "confirmSubmit": "Confirm and notify the employee",
-    "notice": "The employee is notified now and can give a statement within the company window ({{days}} days by default). The penalty can't be approved before then unless the statement comes in.",
+    "hint": "The table proposes the penalty by how often the violation was repeated. Saving sends the penalty for approval.",
+    "submit": "Record the violation",
+    "confirmSubmit": "Confirm",
+    "notice": "After recording, the employee is told: by the system at once, or by HR when the company chose so in its settings. He then has time to give a statement ({{days}} days by default), and the penalty can't be approved before it ends unless the statement comes in.",
     "confirm": "Facts can't be edited after recording. To fix a mistake, cancel the case and record it again. Press “Confirm” to continue.",
     "employee": "Employee",
     "pickEmployee": "Choose an employee",
@@ -129,8 +129,8 @@
     "previewLoading": "Working out the proposed penalty…",
     "previewFailed": "The proposed penalty could not be worked out now. You can still save; it is calculated when recorded.",
     "proposed": "Penalty:",
-    "noPrior": "no similar violation within 180 days",
-    "prior": "similar violations within 180 days: {{count}}",
+    "noPrior": "no earlier violation of this kind counts",
+    "prior": "earlier violations of this kind that count: {{count}}",
     "amount": "Deduction amount:",
     "dailyWage": "daily wage",
     "error": {
@@ -159,7 +159,8 @@
     "files": "Attachments",
     "filesRequired": "This violation can't be recorded without an attachment.",
     "filesOptional": "Optional, up to {{max}} files.",
-    "pickEmployeeFirst": "Choose the employee first"
+    "pickEmployeeFirst": "Choose the employee first",
+    "notesHintOptional": "Optional for this violation, up to {{max}} characters."
   },
   "col": {
     "employee": "Employee",
@@ -188,7 +189,9 @@
   "tab": {
     "caption": "Employee violations",
     "emptyTitle": "No violations",
-    "empty": "No violation has been recorded for this employee."
+    "empty": "No violation has been recorded for this employee.",
+    "reportedBy": "Reported by: {{name}}",
+    "logFailed": "The numbers of the violations and who reported them could not be loaded."
   },
   "detail": {
     "back": "Back to violations",
@@ -230,7 +233,13 @@
     "filesEmployee": "The employee can read the investigation record and the attachments.",
     "filesHidden": "The employee sees neither the investigation record nor the attachments.",
     "logFailed": "The number, place and attachments of the violation could not be loaded.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "expiresOn": "Counts for repetition",
+    "counts": "Until {{date}}",
+    "expired": "Ended on {{date}}",
+    "monthlyBase": "Monthly wage it was worked out from",
+    "notesNone": "No investigation record was written.",
+    "notesNotShown": "No investigation record is shown."
   },
   "stage": {
     "hr": {
@@ -242,7 +251,8 @@
       "S6": "Penalty cancelled after objection",
       "S7": "Penalty not approved",
       "S8": "Cancelled",
-      "S9": "Exempted from the penalty"
+      "S9": "Exempted from the penalty",
+      "S0": "Waiting to tell the employee"
     },
     "employee": {
       "S1": "Waiting for your statement",
@@ -309,7 +319,8 @@
     "OBJECTION_WITHDRAWN": "Employee withdrew the objection",
     "OBJECTION_UNANSWERED": "Objection answer deadline passed",
     "OBJECTION_ANSWERED": "Objection answered",
-    "EXEMPTED": "Employee exempted from the penalty"
+    "EXEMPTED": "Employee exempted from the penalty",
+    "EXPIRED": "The violation expired and is not counted for repetition"
   },
   "outcome": {
     "APPROVED": "penalty approved",
@@ -424,7 +435,8 @@
     "confirm": "The case and its approval request will be cancelled, and the employee notified.",
     "reason": "Reason for cancelling",
     "submit": "Cancel the case",
-    "done": "The case was cancelled."
+    "done": "The case was cancelled.",
+    "confirmUntold": "The case and its approval request will be cancelled. The employee was not told of it, so he is not notified."
   },
   "print": {
     "chargeTitle": "Notice of a violation",
@@ -463,7 +475,8 @@
       "ALL": "All",
       "OPEN": "Open",
       "CLOSED": "Closed",
-      "EXEMPTED": "Exempted"
+      "EXEMPTED": "Exempted",
+      "EXPIRED": "Expired"
     },
     "why": {
       "PENDING": "Penalty awaiting approval",
@@ -472,7 +485,8 @@
       "REJECTED": "Penalty not approved",
       "CANCELLED": "Case cancelled",
       "EXEMPTED": "Exempted from the penalty",
-      "OBJECTION_ACCEPTED": "Objection accepted"
+      "OBJECTION_ACCEPTED": "Objection accepted",
+      "EXPIRED": "Not counted for repetition"
     },
     "search": "Search",
     "searchPlaceholder": "Employee name or number, or violation number",
@@ -501,7 +515,11 @@
     "noReporter": "Unknown",
     "reducedAmount": "Reduced after the objection",
     "takenBefore": "SAR {{amount}} was deducted before that",
-    "file": "Attachments: {{n}}"
+    "file": "Attachments: {{n}}",
+    "byCategory": "By category:",
+    "ruleGone": "Violations no longer in the table",
+    "countsUntil": "Counts for repetition until {{date}}",
+    "countedUntil": "Counted until {{date}}"
   },
   "exempt": {
     "action": "Exempt from the penalty",
@@ -612,7 +630,9 @@
       "own": "You can't report yourself.",
       "afterSent": "This date is after the day the report was sent.",
       "tooOldWhenSent": "A violation of more than {{days}} days before the report was sent can't be reported."
-    }
+    },
+    "descriptionHintOptional": "Optional for this violation, up to {{max}} characters.",
+    "noDescription": "Nothing was written."
   },
   "rule": {
     "search": "Search the violations",
@@ -659,7 +679,9 @@
     "inUse": "It can't be deleted, because a recorded violation or a report names it. You can switch it off, so that it is no longer offered.",
     "inUseOff": "It can't be deleted, because a recorded violation or a report names it. It is switched off, so it is not offered.",
     "switchOffInstead": "Switch it off",
-    "chooseCategory": "Choose a category"
+    "chooseCategory": "Choose a category",
+    "reasonRequired": "Not recorded without a written reason",
+    "reasonMark": "Needs a written reason"
   },
   "categories": {
     "title": "Violation categories",
@@ -676,5 +698,59 @@
     "removeTitle": "Delete the category “{{name}}”",
     "removeHint": "No violation is in this category.",
     "inUse": "A violation was added to this category, so it can't be deleted."
+  },
+  "telling": {
+    "badge": {
+      "TO_TELL": "Employee not told yet",
+      "NOBODY_TO_TELL": "Nobody has to tell the employee"
+    },
+    "action": "The employee was told",
+    "toldAt": "Recorded as told on",
+    "by": "Last date to tell the employee: {{date}}",
+    "waiting": "The employee was not told of this violation yet. Tell him, then record it here.",
+    "nobody": "The employee was not told of this violation, and no task to tell him is open.",
+    "nobodyHow": "Nobody but the employee would have got the task, or the rule of this task is switched off. Whoever may record violations about him can tell him and record it here.",
+    "until": "Until that is recorded he does not see the violation, his time for a statement does not start, and the penalty cannot be approved.",
+    "never": "This case ended before the employee was told. It is not shown to him.",
+    "noStatementYet": "His time for a statement starts when it is recorded that he was told.",
+    "title": "Was {{name}} told of the violation?",
+    "question": "Confirm only if the company has told him already. After that:",
+    "seesIt": "He sees the violation in his account.",
+    "daysBegin": "His time for a statement starts today.",
+    "noUndo": "It cannot be undone.",
+    "proof": "The system keeps only who recorded it and when. The company keeps the written proof itself.",
+    "submit": "Yes, he was told",
+    "notYet": "Not yet",
+    "close": "Close",
+    "done": "It was recorded that the employee was told.",
+    "doneUntil": "It was recorded that the employee was told. He can give a statement until {{date}}.",
+    "refused": {
+      "ALREADY_TOLD": "It was already recorded that the employee was told.",
+      "NOT_TOLD_BY_HR": "The system notified the employee when this violation was recorded, so there is nothing to record.",
+      "VIOLATION_NOT_PENDING": "This case was decided or cancelled, so telling him can no longer be recorded.",
+      "DISCOVERED_OVER_30_DAYS_AGO": "More than 30 days have passed since the violation was discovered, so the employee can no longer be told of it (Labour Law Art. 69). Cancel the case or reject its request.",
+      "OWN_VIOLATION_RECORD": "You can't record this on your own employee record."
+    }
+  },
+  "severities": {
+    "title": "Severities",
+    "subtitle": "What is chosen for violations in the table and when one is recorded or reported.",
+    "parts": "Parts of the table",
+    "hint": "From the least to the most serious. None is deleted, because recorded violations may have it: switched off, it is not offered any more and stays where it is used.",
+    "empty": "No severities",
+    "off": "Off",
+    "add": "Add a severity",
+    "newTitle": "New severity",
+    "newHint": "It is added last, as the most serious; you can move it afterwards.",
+    "renameTitle": "Rename the severity",
+    "renameHint": "Recorded violations show the new name too.",
+    "up": "Move “{{name}}” up",
+    "down": "Move “{{name}}” down",
+    "moved": "“{{name}}” was moved.",
+    "switchedOn": "“{{name}}” was switched on.",
+    "switchedOff": "“{{name}}” was switched off and is not offered any more.",
+    "saved": "The severity was saved.",
+    "failed": "The severities could not be loaded. The one of the table is taken.",
+    "inactive": "This severity was switched off. Choose another."
   }
 }

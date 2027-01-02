@@ -67,6 +67,8 @@ export interface TypeFormValues {
   /** '' = none stated. */
   severity: ViolationSeverity | '';
   attachments_required: boolean;
+  /** Nobody records or reports it without words. */
+  reason_required: boolean;
   steps: StepValues[];
 }
 
@@ -78,6 +80,7 @@ export const EMPTY_TYPE_FORM: TypeFormValues = {
   active: true,
   severity: '',
   attachments_required: false,
+  reason_required: true,
   steps: [{ kind: 'WRITTEN_WARNING', amount: '', law: false }],
 };
 
@@ -96,6 +99,7 @@ export function typeFormOf(type: ViolationType): TypeFormValues {
     active: type.active,
     severity: type.severity ?? '',
     attachments_required: type.attachments_required ?? false,
+    reason_required: type.reason_required ?? false,
     steps,
   };
 }
@@ -123,7 +127,7 @@ export function stepPenalty(step: Pick<StepValues, 'kind' | 'amount'>): { penalt
   return { penalty: { kind: step.kind, deduction_bp: null, suspension_days: null } };
 }
 
-export type TypeFormErrors = Errors<'code' | 'category' | 'name_ar' | 'name_en' | `step${number}`>;
+export type TypeFormErrors = Errors<'code' | 'category' | 'name_ar' | 'name_en' | 'severity' | `step${number}`>;
 
 /** `law`: the penalties of the law of this rule, for the steps that follow it. */
 export function validateType(values: TypeFormValues, { isNew, law = [] }: { isNew: boolean; law?: readonly Penalty[] }): { errors: TypeFormErrors; body: ViolationTypeInput | null } {
@@ -158,6 +162,7 @@ export function validateType(values: TypeFormValues, { isNew, law = [] }: { isNe
       active: values.active,
       penalties,
       attachments_required: values.attachments_required,
+      reason_required: values.reason_required,
       // Null takes a stated one away again.
       severity: values.severity || null,
     },
@@ -200,7 +205,8 @@ export function discoveredTooLate(discoveredOn: string, today: string): boolean 
   return isCivil(discoveredOn) && discoveredOn < earliestDiscovery(today);
 }
 
-export function validateViolation(values: ViolationFormValues, today: string): { errors: Errors<keyof ViolationFormValues>; body: ViolationInput | null } {
+/** `reasonRequired`: the chosen rule is not recorded without words. */
+export function validateViolation(values: ViolationFormValues, today: string, reasonRequired: boolean): { errors: Errors<keyof ViolationFormValues>; body: ViolationInput | null } {
   const errors: Errors<keyof ViolationFormValues> = {};
   if (!values.employee_id) errors.employee_id = 'form.required';
   if (!values.violation_code) errors.violation_code = 'form.required';
@@ -215,7 +221,7 @@ export function validateViolation(values: ViolationFormValues, today: string): {
   }
   if (values.occurred_time && !isClock(values.occurred_time)) errors.occurred_time = 'record.error.time';
   const notes = values.investigation_notes.trim();
-  if (!notes) errors.investigation_notes = 'form.required';
+  if (!notes && reasonRequired) errors.investigation_notes = 'form.required';
   else if (notes.length > NOTES_MAX) errors.investigation_notes = 'form.tooLong';
   if (Object.keys(errors).length > 0) return { errors, body: null };
   return {
@@ -225,7 +231,7 @@ export function validateViolation(values: ViolationFormValues, today: string): {
       violation_code: values.violation_code,
       occurred_on: values.occurred_on,
       discovered_on: values.discovered_on || null,
-      investigation_notes: notes,
+      ...(notes ? { investigation_notes: notes } : {}),
       ...(values.occurred_time ? { occurred_time: values.occurred_time } : {}),
       ...(values.severity ? { severity: values.severity } : {}),
       share_with_employee: values.share,
@@ -243,6 +249,7 @@ export const SERVER_CODE: Record<string, string> = {
   INACTIVE: 'record.error.inactive',
   NOT_FOR_EMPLOYEE: 'record.error.notForEmployee',
   OWN_VIOLATION_RECORD: 'record.error.ownRecord',
+  UNKNOWN: 'form.invalid',
   TOO_LONG: 'form.tooLong',
   INVALID_LENGTH: 'form.tooLong',
   REQUIRED: 'form.required',

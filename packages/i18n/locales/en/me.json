@@ -126,7 +126,7 @@
     "statusLabel": "Status:",
     "what": "What was recorded?",
     "occurred": "Date of the violation: {{date}}.",
-    "occurrence": "This is occurrence {{n}} of this type within 180 days.",
+    "occurrence": "This is occurrence {{n}} of this type among those that count.",
     "proposed": "Proposed penalty: {{penalty}}",
     "penalty": "Penalty: {{penalty}}",
     "money": {

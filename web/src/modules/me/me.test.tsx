@@ -355,7 +355,7 @@ describe('My violation page (spec 09 §8)', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'التأخر عن العمل حتى 15 دقيقة' })).toBeInTheDocument();
     expect(screen.getByText('بانتظار إفادتك')).toBeInTheDocument();
     expect(screen.getByText(/متبقٍ 5 أيام/)).toBeInTheDocument();
-    expect(screen.getByText('هذه المرة 2 لهذا النوع خلال 180 يوماً.')).toBeInTheDocument();
+    expect(screen.getByText('المرة 2 لهذا النوع من بين المخالفات التي تُحسب عند التكرار.')).toBeInTheDocument();
     expect(screen.getByText(/الجزاء المقترح: خصم 5٪ من أجر يوم/)).toBeInTheDocument();
     expect(screen.getByText(/لن يُعتمد الجزاء قبل .* إلا إذا قدّمت إفادتك قبل ذلك/)).toBeInTheDocument();
     // Never the investigation notes (D4/A2).

@@ -3,6 +3,7 @@ import type { MyPayslipItem, SalaryAnswerInput, MySummary } from '@/modules/me/m
 import type { CustodyDb } from './custodyHandlers';
 import {
   type DisciplineDb,
+  violationsOf,
   acknowledge,
   fileObjection,
   submitStatement,
@@ -98,7 +99,7 @@ export function summaryOf(db: MeDb): MySummary {
     pending_requests: 1,
     custody_open: open.length,
     custody_unacknowledged: open.filter((item) => !item.acknowledged).length,
-    open_violations: db.discipline.violations.filter((v) => v.employee_id === me.id && v.status === 'PENDING_APPROVAL').length,
+    open_violations: violationsOf(db.discipline, me.id).filter((v) => v.status === 'PENDING_APPROVAL').length,
     latest_payslip: db.payslips[0] ?? null,
     recent_letters: db.letters.letters.filter((letter) => letter.employee_id === me.id).slice(0, 5),
   };
@@ -117,7 +118,7 @@ function conflict(field: string, code: string) {
 
 /** The employee's own case pages (T-0142): anyone else's violation is a 404. */
 function myViolationHandlers(db: MeDb): RequestHandler[] {
-  const mine = (id: unknown) => db.discipline.violations.find((v) => v.id === String(id) && v.employee_id === db.employeeId);
+  const mine = (id: unknown) => violationsOf(db.discipline, db.employeeId ?? '').find((v) => v.id === String(id));
   return [
     http.get('*/v1/me/violations/:id', ({ params }) => {
       const v = mine(params.id);
@@ -206,8 +207,8 @@ export function createMeHandlers(db: MeDb): RequestHandler[] {
     http.get('*/v1/me/violations', ({ request }) => {
       const url = new URL(request.url);
       const status = url.searchParams.get('status');
-      const mine = db.discipline.violations
-        .filter((v) => v.employee_id === db.employeeId && (!status || v.status === status))
+      const mine = violationsOf(db.discipline, db.employeeId ?? '')
+        .filter((v) => !status || v.status === status)
         .map((v) => toMyViolation(db.discipline, v));
       return HttpResponse.json(page(mine, url));
     }),
