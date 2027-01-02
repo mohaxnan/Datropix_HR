@@ -692,6 +692,48 @@ async fn a_direct_take_back_closes_the_change_that_waits() {
     .await
     .unwrap();
     assert_eq!(approval.request.status, RequestStatus::Cancelled);
+    // It was the manager's turn: he still opens it and reads that it is over (T-0290).
+    let read = async |who: &Principal, id: Uuid| {
+        approvals::requests::get(&w.leave.approvals, &caller(who), id).await
+    };
+    let his = read(&w.manager, waiting.approval_request_id).await.unwrap();
+    assert_eq!(his.request.status, RequestStatus::Cancelled);
+    assert!(!his.can_decide && !his.facts_withheld);
+    let last = his.history.last().unwrap();
+    assert_eq!(last.reason.as_deref(), Some("leave_taken_back"));
+
+    // Another manager from now on: nobody asked him, and the one who was asked keeps it (q1207-1).
+    let next = member(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        &[("manager", DataScope::Team)],
+    )
+    .await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let his_record: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, family_name_en, \
+           nationality, gender, hire_date, legal_entity_id) \
+         SELECT tenant_id, 'MGR2', first_name_ar, family_name_ar, first_name_en, family_name_en, nationality, gender, hire_date, \
+           legal_entity_id FROM employees WHERE id = $1 RETURNING id",
+    )
+    .bind(w.staff_employee)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    people::directory::seed_user_link(&mut tx, his_record, next.membership_id)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE employees SET manager_id = $1 WHERE id = $2")
+        .bind(his_record)
+        .bind(w.staff_employee)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let refused_to_him = read(&next, waiting.approval_request_id).await;
+    assert_eq!(refused_to_him.unwrap_err().code, ErrorCode::Forbidden);
+    assert!(read(&w.manager, waiting.approval_request_id).await.is_ok());
     assert_eq!(taken(&w).await, (0, 0));
     assert_eq!(
         refusal(send(&w, &w.staff, leave.id, &until(dec(20))).await),

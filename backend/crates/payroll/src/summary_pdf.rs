@@ -499,6 +499,7 @@ mod tests {
             employer_contribution_total: halalas(120_000),
             warning_count: 0,
             needs_recalculation: false,
+            recalculation: None,
             calculated_at: Some(at),
             reviewed_at: None,
             approved_at: None,

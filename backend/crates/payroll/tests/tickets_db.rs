@@ -55,8 +55,12 @@ async fn policy(w: &World, pays: TicketPayment, family: Option<i32>) {
 
 /// What a ticket costs for Saudis, as everybody in the test world is.
 async fn cost(w: &World, amount: i64) {
+    cost_is(w, Some(amount)).await;
+}
+
+async fn cost_is(w: &World, amount: Option<i64>) {
     let input = TicketCostInput {
-        amount: Money::from_halalas(amount),
+        amount: amount.map(Money::from_halalas),
         expected_version: version(w).await,
     };
     ticket_policy::set_cost(&w.module, &caller(&w.hr), &meta(), "SAU", &input)
@@ -396,6 +400,12 @@ async fn without_a_cost_only_the_last_approval_waits_and_a_refusal_frees_the_yea
         .await
         .unwrap();
     drain(&w).await;
+    // Emptied after the approval: it keeps what it was approved with.
+    cost_is(&w, None).await;
+    assert_eq!(
+        read(&w, third.id).await.amount,
+        Some(Money::from_halalas(160_000))
+    );
     cost(&w, 1).await;
     let done = read(&w, third.id).await;
     assert_eq!(

@@ -31,7 +31,7 @@ use payroll::name_join::{EntryNameJoinInput, EntryNameJoinPreview, EntryNamesJoi
 use payroll::payslips::PaymentDestination;
 use payroll::payslips::{ComparisonChange, Payslip, PayslipSourceKind};
 use payroll::runs::{
-    EntryKind, PayrollRunInput, RunEntry, RunEntryInput, RunEntryUpdate, RunStatus,
+    EntryKind, PayrollRunInput, Recalculation, RunEntry, RunEntryInput, RunEntryUpdate, RunStatus,
 };
 use payroll::work_days::UnpaidReason;
 use payroll::wps::{SkipReason, WageType, WpsFileInput, WpsHeaderGap};
@@ -6516,7 +6516,7 @@ async fn assert_out_of_date(w: &World, run: Uuid, employee: &str, reason: &str) 
         page.unwrap().items
     };
     let before = slips().await;
-    assert_eq!(state(w, run).await, (RunStatus::Calculated, false));
+    assert_eq!(state(w, run).await.0, RunStatus::Calculated);
     let error = payroll::runs::review(&w.module, &hr, &meta(), run)
         .await
         .unwrap_err();
@@ -6563,6 +6563,7 @@ async fn a_run_is_not_sent_when_anything_changed_its_pay() {
     let paid_out = "UPDATE loans SET disbursed_on = DATE '2026-11-05', disbursement_method = 'CASH', \
                     disbursement_recorded_at = now() WHERE tenant_id = $1 AND employee_id = $2";
     elsewhere(&w, &[paid_out], w.saudi).await;
+    assert!(state(&w, run).await.1, "the run says so before it is sent");
     assert_out_of_date(&w, run, "SAU01", "LOAN_CHANGED").await;
     assert_eq!(loan_line().await, Some(30_000));
 
@@ -6587,6 +6588,7 @@ async fn a_run_is_not_sent_when_anything_changed_its_pay() {
 
     // The wage: the contract, a recurring component, a first contract.
     set_basic_salary(&w, w.saudi, 1_100_000).await;
+    assert!(state(&w, run).await.1);
     assert_out_of_date(&w, run, "SAU01", "WAGE_CHANGED").await;
     payroll::components::create(
         &w.module,
@@ -6612,6 +6614,7 @@ async fn a_run_is_not_sent_when_anything_changed_its_pay() {
 
     // Leave, punches, a penalty.
     approved_leave(&w, w.expat, "unpaid", "2026-11-17", "2026-11-18").await;
+    assert!(state(&w, run).await.1);
     assert_out_of_date(&w, run, "EGY01", "LEAVE_CHANGED").await;
     punch(&w, w.expat, 19, 5, "IN").await;
     punch(&w, w.expat, 19, 14, "OUT").await;
@@ -6629,7 +6632,9 @@ async fn a_run_is_not_sent_when_anything_changed_its_pay() {
         w.saudi,
     )
     .await;
+    assert!(state(&w, run).await.1);
     assert_out_of_date(&w, run, "SAU01", "PENALTY_CHANGED").await;
+    assert!(!state(&w, run).await.1, "the calculation answers it");
 
     // Joined earlier, left before the end of the month, moved to another legal entity.
     let joined =
@@ -6677,6 +6682,59 @@ async fn a_run_is_not_sent_when_anything_changed_its_pay() {
     assert_eq!(payment.status, payroll::payments::SalaryPaymentStatus::Due);
     assert_eq!(locked, checked);
     assert_eq!(state(&w, run).await, (RunStatus::Locked, false));
+    w.db.drop_database().await;
+}
+
+/// A run says how sure it is that it has to be calculated again, alone and in the list: surely, and sending is refused; possibly, and
+/// it is sent when nobody's pay moved; not at all.
+#[tokio::test]
+async fn a_run_says_whether_it_surely_or_possibly_needs_a_calculation() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let says = async || {
+        let one = payroll::runs::get(&w.module, &hr, run).await.unwrap();
+        let listed = payroll::runs::list(
+            &w.module,
+            &hr,
+            payroll::runs::RunFilter::default(),
+            &PageRequest::new(None, None).unwrap(),
+        )
+        .await
+        .unwrap()
+        .items;
+        let same = listed.iter().find(|r| r.id == run).unwrap();
+        assert_eq!(same.recalculation, one.recalculation);
+        assert_eq!(one.needs_recalculation, one.recalculation.is_some());
+        one.recalculation
+    };
+    assert_eq!(says().await, None);
+
+    // The contract was changed in something that pays nothing.
+    let trial = "UPDATE contracts SET probation_end_date = start_date + 60 \
+                 WHERE tenant_id = $1 AND employee_id = $2";
+    elsewhere(&w, &[trial], w.saudi).await;
+    assert_eq!(says().await, Some(Recalculation::Possible));
+
+    // An entry changed as well: now it is sure.
+    add_bonus(&w, run, w.saudi, 40_000).await;
+    assert_eq!(says().await, Some(Recalculation::Needed));
+    assert_review_refused(&w, run).await;
+    calculate(&w, run).await;
+    assert_eq!(says().await, None);
+
+    // Only possible: it is sent as it was calculated.
+    let again = "UPDATE contracts SET probation_end_date = start_date + 90 \
+                 WHERE tenant_id = $1 AND employee_id = $2";
+    elsewhere(&w, &[again], w.saudi).await;
+    assert_eq!(says().await, Some(Recalculation::Possible));
+    let before = payslip_of(&w, run, w.saudi).await;
+    let sent = payroll::runs::review(&w.module, &hr, &meta(), run)
+        .await
+        .unwrap();
+    assert_eq!(sent.status, RunStatus::Reviewed);
+    assert_eq!(says().await, None);
+    assert_eq!(payslip_of(&w, run, w.saudi).await, before);
     w.db.drop_database().await;
 }
 
