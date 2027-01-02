@@ -16,6 +16,7 @@ import { TerminationSelect, eosFieldErrors } from './EosCalculatorPage';
 import { ExitCasePlan } from '@/modules/tasks/exitPlans/ExitCasePlan';
 import { EosCustodySection } from './EosCustodySection';
 import { EosExitLinesSection } from './EosExitLinesSection';
+import { useMonthLabel } from '@/modules/time/timeUi';
 import { eosApi } from './eosApi';
 import {
   type CalculatorErrors,
@@ -33,6 +34,8 @@ import {
 import type { Settlement, SettlementDocument, TerminationType } from './eosTypes';
 import { PaymentBadge, PaymentSection } from './payment/PaymentSection';
 import { SentBack } from './SentBack';
+import { EarlierMonthsSection } from './months/EarlierMonthsSection';
+import { monthStop, paidBy } from './months/monthsModel';
 import { EosBreakdown, SettlementStatusBadge, useServiceText } from './eosUi';
 import { EOS_PATHS } from './paths';
 import { useEosTranslation } from './useEosTranslation';
@@ -98,6 +101,8 @@ function SettlementView({
   const [loanBlocked, setLoanBlocked] = useState(false);
   const [rulesBlocked, setRulesBlocked] = useState(false);
   const [editBlocked, setEditBlocked] = useState(false);
+  const [monthBlocked, setMonthBlocked] = useState(false);
+  const monthsHeading = useRef<HTMLHeadingElement | null>(null);
   const [wageBlocked, setWageBlocked] = useState<ReturnType<typeof wageRefusal>>(null);
   const custodyHeading = useRef<HTMLHeadingElement | null>(null);
   // The exit lines (T-0152 S2): why sending stopped, a change not saved yet, and what the last save changed.
@@ -158,6 +163,7 @@ function SettlementView({
     setLoanBlocked(false);
     setRulesBlocked(false);
     setWageBlocked(null);
+    setMonthBlocked(false);
     setEditBlocked(false);
     const outcome = await callApi(() => eosApi.submit(client, s.id));
     if (outcome.ok) {
@@ -173,6 +179,15 @@ function SettlementView({
       if (fresh.ok) onChange(fresh.data);
       setCustodyBlocked(true);
       requestAnimationFrame(jumpToCustody);
+      return;
+    }
+    if (monthStop(outcome.failure)) {
+      // Which months are owed is read anew: another one may have come since.
+      const fresh = await callApi(() => eosApi.get(client, s.id));
+      setBusy(false);
+      if (fresh.ok) onChange(fresh.data);
+      setMonthBlocked(true);
+      requestAnimationFrame(() => jumpTo(monthsHeading));
       return;
     }
     setBusy(false);
@@ -299,6 +314,14 @@ function SettlementView({
             {t(s.warnings.includes('RULES_BELOW_LAW') ? 'rulesBelowLaw.refused' : 'rulesBelowLaw.refusedRecalculate')}
           </InlineMessage>
         ) : null}
+        {monthBlocked ? (
+          <InlineMessage tone="danger" role="alert">
+            <p>{t('months.notSent')}</p>
+            <button type="button" className="mt-1 inline-flex min-h-11 items-center underline underline-offset-4" onClick={() => jumpTo(monthsHeading)}>
+              {t('months.goTo')}
+            </button>
+          </InlineMessage>
+        ) : null}
         {loanBlocked ? (
           <InlineMessage tone="danger" role="alert">
             {t('warning.LOAN_PAYOUT_IN_PAYROLL')}
@@ -354,6 +377,18 @@ function SettlementView({
             setFailure(null);
             setNotice(said);
           }}
+          onReload={onReload}
+        />
+        <EarlierMonthsSection
+          settlement={s}
+          mayChange={mayChange}
+          headingRef={monthsHeading}
+          onOpen={() => {
+            setNotice(null);
+            setMonthBlocked(false);
+          }}
+          onChange={onChange}
+          onDone={byHand.onDone}
           onReload={onReload}
         />
         {/* The exit lines (T-0152 S2): notice debt, notice pay, Art. 77 compensation, confirmed by HR. */}
@@ -595,6 +630,8 @@ function CancelDialog({ settlement, onClose, onDone }: { settlement: Settlement;
   const client = useApiClient();
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const month = useMonthLabel();
+  const months = paidBy(settlement);
 
   async function submit() {
     setSaving(true);
@@ -609,7 +646,7 @@ function CancelDialog({ settlement, onClose, onDone }: { settlement: Settlement;
   return (
     <FormDialog
       title={t('detail.cancelTitle')}
-      description={`${t('detail.cancelHint')} ${t(settlement.exit ? 'detail.cancelExit' : 'detail.cancelPerson')}`}
+      description={`${t('detail.cancelHint')} ${t(settlement.exit ? 'detail.cancelExit' : 'detail.cancelPerson')}${months.length > 0 ? ` ${t('months.opensAgain', { months: months.map(month).join(t('months.and')) })}` : ''}`}
       saving={saving}
       failure={failure}
       hasErrors={false}

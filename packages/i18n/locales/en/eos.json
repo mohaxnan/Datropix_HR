@@ -446,7 +446,10 @@
       "NOTHING_TO_PAY": "Nothing was saved: this settlement has no amount to pay to the employee.",
       "ALREADY_REVERSED": "What you typed was not saved: this payment record was already undone. Close this window and check the records.",
       "NO_SUCH_PAYMENT": "Nothing was saved: this payment record was not found. Close this window and check the records.",
-      "OTHER_OPEN_CASE": "Nothing was saved: undoing this record would open the exit case of this settlement again, and the employee has another open case. Cancel or finish that one first."
+      "OTHER_OPEN_CASE": "Nothing was saved: undoing this record would open the exit case of this settlement again, and the employee has another open case. Cancel or finish that one first.",
+      "EARLIER_MONTH_UNDECIDED": "Nothing was saved: an earlier month was not paid to the employee yet. Close this window and say how it was settled under \"Earlier months\".",
+      "EARLIER_MONTH_NOT_PAID": "Nothing was saved: an earlier month was not paid to the employee yet. Close this window and say how it was settled under \"Earlier months\".",
+      "EARLIER_MONTH_RUN_NOT_LOCKED": "Nothing was saved: the payroll run that pays an earlier month of the employee is not locked yet. Lock it first."
     },
     "error": {
       "FUTURE_DATE": "Record a payment after it was made, not before.",
@@ -1170,7 +1173,51 @@
       "NOTHING_TO_UNDO": "There is no edit: the calculated amount is the one that is paid. Close this window.",
       "KEY_REUSED": "What you sent the first time was saved, then somebody else changed it. Close this window and check the list.",
       "TOO_MANY": "Nothing was saved: the settlement has reached the limit. Delete an item first.",
-      "AMOUNT_CHANGED": "What you typed was not saved: somebody else changed this amount. Close this window and check it as it is now."
+      "AMOUNT_CHANGED": "What you typed was not saved: somebody else changed this amount. Close this window and check it as it is now.",
+      "CANCELLED": "Nothing was saved: this settlement was cancelled. Close this window.",
+      "ALREADY_PAID": "Nothing was saved: the payment of this settlement is recorded. Close this window.",
+      "NOT_OWED": "Nothing was saved: this month no longer waits for an answer here. Close this window and check the list.",
+      "CHANGED": "Nothing was saved: somebody else changed the decision about this month. Close this window and check how it stands now."
     }
+  },
+  "months": {
+    "title": "Earlier months",
+    "hint": "The payroll runs of these months were locked without the employee after he joined. How each month was settled must be known before this settlement ends.",
+    "owed": "Not paid yet",
+    "answered": "Settled",
+    "state": {
+      "UNDECIDED": "This month was not paid to him, and nobody decided about it. The settlement is not sent before you say how it was settled.",
+      "DECIDED_NOT_PAID": "It was decided that a payroll run pays it, and no run that pays it was sent yet. The settlement can be sent, but not approved or recorded as paid while this is open. After he left, maybe no run will cover him.",
+      "RUN_NOT_LOCKED": "A run that was sent pays it, and that run is not locked yet. Lock it before the payment of the settlement is recorded."
+    },
+    "openRun": "Open the run",
+    "answer": "Say how it was settled",
+    "change": "Change the answer",
+    "how": {
+      "PAID_OUTSIDE": "Paid in another way, or nothing is owed",
+      "IN_SETTLEMENT": "Paid by an addition of this settlement"
+    },
+    "shared": "for more than one month",
+    "runAmount": "A run was to pay:",
+    "because": "Reason: {{reason}}",
+    "fromCancelled": "This answer comes from a settlement that was cancelled, and still counts. Change it if it is no longer right.",
+    "paidLess": "The addition is below what was decided for the months it covers. The approver sees the difference in the request.",
+    "dialog": "How was {{month}} settled?",
+    "dialogText": "After this answer no payroll run pays this month. The system calculates no amount here. Whoever answers does not approve the settlement.",
+    "question": "Answer",
+    "pick": "Choose",
+    "sentHint": "The settlement was sent, so no amount can be added to it now.",
+    "addFirst": "This settlement has no addition. First add the amount under \"Additions and deductions\" on this page, then come back here.",
+    "entry": "Which addition pays it?",
+    "entryHint": "One addition can cover more than one month.",
+    "entryOption": "{{name}}: SAR {{amount}}",
+    "entryGone": "This addition is no longer available. Choose another one.",
+    "reasonHint": "{{min}} to {{max}} characters: how and when it was paid, or why nothing is owed. People who can see the settlement can read it.",
+    "reasonLength": "Write {{min}} to {{max}} characters.",
+    "done": "The answer was saved.",
+    "notSent": "The settlement was not sent: an earlier month was not paid to the employee and nobody decided about it. Say how it was settled, then send it.",
+    "goTo": "Go to the earlier months",
+    "opensAgain": "These months are then unpaid again: {{months}}.",
+    "and": ", "
   }
 }

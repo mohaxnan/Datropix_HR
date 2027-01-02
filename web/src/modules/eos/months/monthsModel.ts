@@ -1,0 +1,28 @@
+import type { ApiFailure } from '@/lib/apiResult';
+import type { AnsweredEarlierMonth, EarlierMonthAnswerInput, Settlement, SettlementEntry } from '../eosTypes';
+
+// The months a leaver is still owed from before (T-0280 S7): he joined in a month whose payroll run was locked without him.
+// The rules are the server's (`eos/src/earlier_months.rs`).
+
+export const MONTH_REASON_MIN = 10;
+export const MONTH_REASON_MAX = 300;
+/** The warnings that stand on the card of these months. */
+export const MONTH_WARNINGS: readonly string[] = ['EARLIER_MONTH_OWED', 'EARLIER_MONTH_PAID_LESS'];
+
+export const owedOf = (s: Settlement) => s.owed_months ?? [];
+export const answeredOf = (s: Settlement) => s.answered_months ?? [];
+export const additionsOf = (s: Settlement): SettlementEntry[] => (s.entries ?? []).filter(({ kind }) => kind === 'ADDITION');
+
+/** Once it is sent, the addition that pays a month is paid with it: that answer stays. Nothing changes after the payment. */
+export const mayAnswerAgain = (s: Settlement, one: AnsweredEarlierMonth): boolean => s.status !== 'CANCELLED' && !s.payment && (s.status === 'DRAFT' || one.answer === 'PAID_OUTSIDE');
+
+/** The months an addition pays here, and so are owed again without it; without one, those of every addition. */
+export const paidBy = (s: Settlement, entryId?: string): string[] => answeredOf(s).filter((one) => one.entry_id !== null && !one.from_cancelled && (!entryId || one.entry_id === entryId)).map(({ month }) => month);
+
+export const stands = (now: Settlement, month: string, sent: EarlierMonthAnswerInput): boolean =>
+  answeredOf(now).some((one) => one.month === month && !one.from_cancelled && one.answer === sent.answer && one.entry_id === (sent.entry_id ?? null) && one.reason === sent.reason);
+
+export type MonthStop = 'EARLIER_MONTH_UNDECIDED' | 'EARLIER_MONTH_NOT_PAID' | 'EARLIER_MONTH_RUN_NOT_LOCKED';
+const STOPS: readonly MonthStop[] = ['EARLIER_MONTH_UNDECIDED', 'EARLIER_MONTH_NOT_PAID', 'EARLIER_MONTH_RUN_NOT_LOCKED'];
+/** Why a month stops sending, approving or paying; what can be answered here comes first. */
+export const monthStop = (failure: Pick<ApiFailure, 'details'>): MonthStop | null => STOPS.find((code) => failure.details.some((detail) => detail.code === code)) ?? null;

@@ -380,7 +380,9 @@
       "INSUFFICIENT_BALANCE": "The employee's balance no longer covers the days of this request.",
       "STATEMENT_WINDOW_OPEN": "The time for the employee's statement is still running, and no statement has arrived.",
       "INACTIVE": "The employee is no longer active.",
-      "DECISION_TOO_LATE": "The time limit to impose this penalty has passed (Labour Law, Article 69), so nobody can approve it any more. What remains is to reject it."
+      "DECISION_TOO_LATE": "The time limit to impose this penalty has passed (Labour Law, Article 69), so nobody can approve it any more. What remains is to reject it.",
+      "EARLIER_MONTH_UNDECIDED": "An earlier month was not paid to the employee and nobody decided about it. Somebody who manages settlements says on the settlement how it was settled; then it can be approved.",
+      "EARLIER_MONTH_NOT_PAID": "A payroll run was to pay an earlier month of the employee, and no run that pays it was sent yet. It can be approved once that run is sent, or once somebody who manages settlements says how the month was settled."
     },
     "next": {
       "ANOTHER_APPROVER": "Another approver of this step can approve it.",
@@ -1197,7 +1199,10 @@
       "leave_calculated": "Leave balance pay as calculated",
       "leave_edited": "Leave balance pay set by hand, which is paid",
       "settlement_additions": "Additions put in by hand",
-      "settlement_deductions": "Deductions put in by hand"
+      "settlement_deductions": "Deductions put in by hand",
+      "earlier_months_paid_less": "The additions for earlier months are below the amount decided for them by",
+      "earlier_months_in_settlement": "Earlier months paid by this settlement",
+      "earlier_months_paid_outside": "Earlier months paid in another way or with nothing owed"
     },
     "record": {
       "note": "Note with the request",
