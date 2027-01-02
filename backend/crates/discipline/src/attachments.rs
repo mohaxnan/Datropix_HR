@@ -190,7 +190,8 @@ async fn of_report(
 }
 
 async fn case_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Case>, AppError> {
-    let row: Option<(Uuid, String, Option<Uuid>, bool, bool, bool, bool)> = sqlx::query_as(
+    type Row = (Uuid, String, Option<Uuid>, bool, bool, bool, bool);
+    let row: Option<Row> = sqlx::query_as(
         "SELECT v.employee_id, v.status, v.approval_request_id, v.share_with_employee, x.violation_id IS NOT NULL, \
                 p.id IS NOT NULL, v.tell_by_task AND v.told_at IS NULL \
          FROM discipline_violations v \
